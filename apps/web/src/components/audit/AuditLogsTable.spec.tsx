@@ -104,7 +104,7 @@ describe('AuditLogsTable', () => {
     expect(screen.queryByText('Básico')).not.toBeInTheDocument();
     expect(screen.queryByText('CSV', { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Descargar CSV' })).toHaveAccessibleDescription(
-      'El CSV usa los filtros de acción y fechas del historial.',
+      'El CSV incluye los cambios del listado',
     );
     expect(screen.queryByText('Metadata técnica')).not.toBeInTheDocument();
     expect(screen.queryByText('Actor')).not.toBeInTheDocument();
@@ -136,40 +136,21 @@ describe('AuditLogsTable', () => {
     });
   });
 
-  it('empty park vs empty filtro', () => {
-    const { rerender } = render(<AuditLogsTable {...baseProps} entries={[]} />);
-    expect(screen.getByText('Sin actividad registrada')).toBeInTheDocument();
-
-    rerender(
-      <AuditLogsTable
-        {...baseProps}
-        entries={[]}
-        actionFilter="LOGIN"
-        onActionFilterChange={jest.fn()}
-      />,
+  it('usa el vacío que le da la pantalla y lo calla si la lectura falló', () => {
+    const emptyState = { title: 'No hay cambios en este grupo', hint: 'Elige «Total».' };
+    const { rerender } = render(
+      <AuditLogsTable {...baseProps} entries={[]} emptyState={emptyState} />,
     );
-    expect(screen.getByText('Sin cambios con estos filtros')).toBeInTheDocument();
+    expect(screen.getByText('No hay cambios en este grupo')).toBeInTheDocument();
+
+    rerender(<AuditLogsTable {...baseProps} entries={[]} emptyState={emptyState} hasError />);
+    expect(screen.queryByText('No hay cambios en este grupo')).not.toBeInTheDocument();
   });
 
-  it('CA-FR-07: empty preset distinto de empty park y empty filtro', () => {
-    render(<AuditLogsTable {...baseProps} entries={[]} emptySummaryPreset />);
-
-    expect(
-      screen.getByText('Sin cambios en el lote del resumen con este filtro'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Quita el filtro del resumen para ver todos los cambios.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Sin actividad registrada')).not.toBeInTheDocument();
-    expect(screen.queryByText('Sin cambios con estos filtros')).not.toBeInTheDocument();
-  });
-
-  it('con summaryPresetActive oculta Anterior/Siguiente y tamaño de página', () => {
-    render(<AuditLogsTable {...baseProps} hasNextPage hasPrevPage summaryPresetActive />);
-
-    expect(screen.queryByRole('button', { name: /Anterior/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Siguiente/ })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Cambios por página')).not.toBeInTheDocument();
+  it('nombra la tabla y su región con el grupo que lista', () => {
+    render(<AuditLogsTable {...baseProps} listName="Cambios: Accesos, Fallidos" />);
+    expect(screen.getByRole('table', { name: 'Cambios: Accesos, Fallidos' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Cambios: Accesos, Fallidos' })).toBeInTheDocument();
   });
 
   it('audit-ux §7:277: los dos selectores de fecha usan size="lg" y ya no llevan min-h-11 literal', () => {

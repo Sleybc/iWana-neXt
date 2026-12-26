@@ -3,6 +3,7 @@ import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TenantStatus, type TenantStatusSummaryMonth } from '@iwana/shared';
+import { toLocalDay } from '@/lib/audit-date';
 import { makeHealthDays, makePlatformHealthHistory } from '@/test-utils/platform-health-history';
 import { makePlatformUsersSummary } from '@/test-utils/platform-users-summary';
 import { makeMonthlySeries, makeTenantStatusSummary } from '@/test-utils/tenant-status-summary';
@@ -545,7 +546,7 @@ describe('DashboardClient', () => {
     expect(within(activity).getByRole('time')).toHaveAttribute('dateTime', createdAt);
     expect(within(activity).getByRole('link', { name: 'Abrir historial' })).toHaveAttribute(
       'href',
-      '/audit-logs',
+      `/audit-logs?from=${toLocalDay(new Date(createdAt))}`,
     );
   });
 

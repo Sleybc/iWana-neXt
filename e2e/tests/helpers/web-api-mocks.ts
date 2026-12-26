@@ -105,6 +105,147 @@ export const { AUDIT_SESSION_ACTIONS, AUDIT_ACCESS_ACTIONS } = requireShared(
   '../../../packages/shared/src/enums/audit-session-actions.enum',
 ) as typeof import('../../../packages/shared/src/enums/audit-session-actions.enum');
 
+const AUDIT_HISTORY = requireShared(
+  '../../../packages/shared/src/enums/audit-history',
+) as typeof import('../../../packages/shared/src/enums/audit-history');
+
+type AuditMockEntry = {
+  action: string;
+  oldValue: Record<string, unknown> | null;
+  newValue: Record<string, unknown> | null;
+  createdAt: string;
+};
+
+/** Mismo reparto que `audit-history.query.ts` del API, sobre los datos del doble. */
+function auditMatches(entry: AuditMockEntry, group: string | null, part: string | null): boolean {
+  const { action, oldValue, newValue } = entry;
+  const changed = [...new Set([...Object.keys(oldValue ?? {}), ...Object.keys(newValue ?? {})])]
+    .filter((key) => JSON.stringify(oldValue?.[key]) !== JSON.stringify(newValue?.[key]))
+    .map(String);
+  const severity = AUDIT_HISTORY.deriveAuditSeverity(action, changed);
+  const isIn = (list: readonly string[]) => list.includes(action);
+  const groups: Record<string, boolean> = {
+    critical: severity === 'critical',
+    access: isIn(AUDIT_HISTORY.AUDIT_AUTH_ACTIONS),
+    security: isIn([
+      ...AUDIT_HISTORY.AUDIT_SECURITY_ACTIONS,
+      ...AUDIT_HISTORY.AUDIT_TENANT_ACTIONS,
+    ]),
+  };
+  if (group && !groups[group]) return false;
+  if (!part) return true;
+  if (!group) return severity === (part === 'normal' ? 'info' : part);
+  const passwords = action.startsWith('PASSWORD_');
+  const twoStep = action.startsWith('MFA_');
+  const sensitive = action === 'UPDATE' && severity === 'critical';
+  const parts: Record<string, Record<string, boolean>> = {
+    critical: {
+      failedLogins: action === 'LOGIN_FAILED',
+      deletions: action === 'DELETE',
+      sensitiveChanges: sensitive,
+      other: !sensitive && action !== 'LOGIN_FAILED' && action !== 'DELETE',
+    },
+    access: {
+      successful: action === 'LOGIN',
+      failed: action === 'LOGIN_FAILED',
+      other: action !== 'LOGIN' && action !== 'LOGIN_FAILED',
+    },
+    security: {
+      passwords,
+      twoStep,
+      companies: isIn(AUDIT_HISTORY.AUDIT_TENANT_ACTIONS),
+    },
+  };
+  return parts[group]?.[part] ?? false;
+}
+
+/** Filtros comunes de listado, exportación y resumen (fechas inclusivas). */
+function filterAuditMock<T extends AuditMockEntry>(entries: T[], params: URLSearchParams): T[] {
+  const from = params.get('fromDate');
+  const to = params.get('toDate');
+  const action = params.get('action');
+  return entries.filter(
+    (entry) =>
+      (!from || new Date(entry.createdAt) >= new Date(from)) &&
+      (!to || new Date(entry.createdAt) <= new Date(to)) &&
+      (!action || entry.action === action) &&
+      auditMatches(entry, params.get('group'), params.get('part')),
+  );
+}
+
+/** Página por cursor (id de la última fila entregada), como los listados del API. */
+function pageAuditMock<T extends AuditMockEntry & { id: string }>(
+  entries: T[],
+  params: URLSearchParams,
+): { data: T[]; nextCursor: string | null; total: number } {
+  const cursor = params.get('cursor');
+  const start = cursor ? entries.findIndex((entry) => entry.id === cursor) + 1 : 0;
+  const limit = Number(params.get('limit'));
+  const end = Number.isInteger(limit) && limit > 0 ? start + limit : entries.length;
+  const data = entries.slice(start, end);
+  return {
+    data,
+    nextCursor: end < entries.length ? (data[data.length - 1]?.id ?? null) : null,
+    total: entries.length,
+  };
+}
+
+/** Doble de `…/audit-logs/export`: una línea por cambio del mismo corte que el listado. */
+function exportAuditMock(entries: (AuditMockEntry & { id: string })[], params: URLSearchParams) {
+  return {
+    status: 200,
+    contentType: 'text/csv; charset=utf-8',
+    body: ['id,action', ...filterAuditMock(entries, params).map((e) => `${e.id},${e.action}`)].join(
+      '\n',
+    ),
+  };
+}
+
+/** `GET …/audit-logs/summary`: `{ from, to, previousFrom, total, groups, parts, previous }`. */
+function summarizeAuditMock(entries: AuditMockEntry[], params: URLSearchParams) {
+  const explicit = params.has('fromDate') || params.has('toDate');
+  const to = params.get('toDate') ? new Date(params.get('toDate')!) : new Date();
+  const hours = params.get('window') === '7d' ? 168 : 24;
+  const from = !explicit
+    ? new Date(to.getTime() - hours * 3_600_000)
+    : params.get('fromDate')
+      ? new Date(params.get('fromDate')!)
+      : null;
+  const previousFrom = from ? new Date(2 * from.getTime() - to.getTime()) : null;
+  const action = params.get('action');
+  const matching = entries.filter((entry) => !action || entry.action === action);
+  const between = (start: Date | null, end: Date) =>
+    matching.filter(
+      (entry) => (!start || new Date(entry.createdAt) >= start) && new Date(entry.createdAt) <= end,
+    );
+  const current = between(from, to);
+  const count = (list: AuditMockEntry[], group: string | null, part: string | null = null) =>
+    list.filter((entry) => auditMatches(entry, group, part)).length;
+  const groups = (list: AuditMockEntry[]) => ({
+    critical: count(list, 'critical'),
+    access: count(list, 'access'),
+    security: count(list, 'security'),
+  });
+  const previous = from ? between(previousFrom, new Date(from.getTime() - 1)) : null;
+
+  return {
+    from: from?.toISOString() ?? null,
+    to: to.toISOString(),
+    previousFrom: previousFrom?.toISOString() ?? null,
+    total: current.length,
+    groups: groups(current),
+    parts: Object.fromEntries(
+      Object.entries(AUDIT_HISTORY.AUDIT_HISTORY_PARTS).map(([name, keys]) => [
+        name,
+        Object.fromEntries(
+          keys.map((key) => [key, count(current, name === 'total' ? null : name, key)]),
+        ),
+      ]),
+    ),
+    previous: previous ? { total: previous.length, ...groups(previous) } : null,
+  };
+}
+
 /** `YYYY-MM` de `date` desplazado `offset` meses (calendario local del runner). */
 function monthKey(date: Date, offset: number): string {
   const value = new Date(date.getFullYear(), date.getMonth() + offset, 1);
@@ -811,6 +952,27 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
         return;
       }
 
+      if (new URL(url).pathname.endsWith('/tenants/status-counts') && method === 'GET') {
+        const search = new URL(url).searchParams.get('search')?.trim().toLowerCase() ?? '';
+        const found = tenants.filter((tenant) =>
+          [tenant.name, tenant.slug, tenant.contactEmail].join(' ').toLowerCase().includes(search),
+        );
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            total: found.length,
+            byStatus: Object.fromEntries(
+              TENANT_STATUS_KEYS.map((key) => [
+                key,
+                found.filter((tenant) => tenant.status === key).length,
+              ]),
+            ),
+          }),
+        });
+        return;
+      }
+
       if (url.includes('/tenants') && method === 'GET') {
         const searchParams = new URL(url).searchParams;
         const status = searchParams.get('status');
@@ -823,7 +985,8 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
             (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
         );
         if (status) {
-          filtered = filtered.filter((tenant) => tenant.status === status);
+          const statuses = status.split(',');
+          filtered = filtered.filter((tenant) => statuses.includes(tenant.status));
         }
         if (search) {
           filtered = filtered.filter((tenant) => {
@@ -834,9 +997,10 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
           });
         }
 
+        const tenantOffset = Number(searchParams.get('offset')) || 0;
         const tenantLimit = Number(searchParams.get('limit'));
         if (Number.isInteger(tenantLimit) && tenantLimit > 0) {
-          filtered = filtered.slice(0, tenantLimit);
+          filtered = filtered.slice(tenantOffset, tenantOffset + tenantLimit);
         }
 
         await route.fulfill({
@@ -849,10 +1013,21 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
 
       if (url.includes('/platform-audit-logs') && method === 'GET') {
         const searchParams = new URL(url).searchParams;
-        const fromParam = searchParams.get('fromDate');
-        const toParam = searchParams.get('toDate');
+        if (new URL(url).pathname.endsWith('/summary')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(summarizeAuditMock(platformAuditData, searchParams)),
+          });
+          return;
+        }
 
-        let filtered = platformAuditData;
+        if (new URL(url).pathname.endsWith('/export')) {
+          await route.fulfill(exportAuditMock(platformAuditData, searchParams));
+          return;
+        }
+
+        let filtered = filterAuditMock(platformAuditData, searchParams);
         if (searchParams.get('excludeSessionEvents') === 'true') {
           filtered = filtered.filter(
             (entry) => !(AUDIT_SESSION_ACTIONS as readonly string[]).includes(entry.action),
@@ -863,26 +1038,10 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
             (entry) => !(AUDIT_ACCESS_ACTIONS as readonly string[]).includes(entry.action),
           );
         }
-        if (fromParam) {
-          const fromDate = new Date(fromParam);
-          filtered = filtered.filter((entry) => new Date(entry.createdAt) >= fromDate);
-        }
-        if (toParam) {
-          const toDate = new Date(toParam);
-          filtered = filtered.filter((entry) => new Date(entry.createdAt) <= toDate);
-        }
-        const limitParam = Number(searchParams.get('limit'));
-        const page =
-          Number.isInteger(limitParam) && limitParam > 0 ? filtered.slice(0, limitParam) : filtered;
-
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({
-            data: page,
-            nextCursor: page.length < filtered.length ? (page[page.length - 1]?.id ?? null) : null,
-            total: filtered.length,
-          }),
+          body: JSON.stringify(pageAuditMock(filtered, searchParams)),
         });
         return;
       }
@@ -929,27 +1088,23 @@ export function setupWebApiMocks(options: SetupWebApiMocksOptions = {}) {
         const data = tenantAuditDataBySlug[tenantSlug] ?? fallbackData;
 
         const searchParams = new URL(url).searchParams;
-        const fromParam = searchParams.get('fromDate');
-        const toParam = searchParams.get('toDate');
-
-        let filtered = data;
-        if (fromParam) {
-          const fromDate = new Date(fromParam);
-          filtered = filtered.filter((entry) => new Date(entry.createdAt) >= fromDate);
+        if (new URL(url).pathname.endsWith('/summary')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(summarizeAuditMock(data, searchParams)),
+          });
+          return;
         }
-        if (toParam) {
-          const toDate = new Date(toParam);
-          filtered = filtered.filter((entry) => new Date(entry.createdAt) <= toDate);
+        if (new URL(url).pathname.endsWith('/export')) {
+          await route.fulfill(exportAuditMock(data, searchParams));
+          return;
         }
 
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({
-            data: filtered,
-            nextCursor: null,
-            total: filtered.length,
-          }),
+          body: JSON.stringify(pageAuditMock(filterAuditMock(data, searchParams), searchParams)),
         });
         return;
       }

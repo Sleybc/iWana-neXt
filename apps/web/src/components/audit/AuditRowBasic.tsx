@@ -19,7 +19,7 @@ import { describePlatformActivityLine } from '@/lib/platform-audit-vocabulary';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { pickKeyChange } from './helpers/pickKeyChange';
 import { deriveSeverity, severityLabel, severityTone } from './helpers/deriveSeverity';
-import { computeDiff, renderValue, formatFieldName } from './helpers/computeDiff';
+import { auditChanges, renderValue, formatFieldName } from './helpers/computeDiff';
 import { formatRelativeTime } from '@iwana/shared';
 import { AuditExpandedDetails } from './AuditExpandedDetails';
 
@@ -42,6 +42,7 @@ export interface AuditBasicEntry {
   requestId: string | null;
   oldValue: Record<string, unknown> | null;
   newValue: Record<string, unknown> | null;
+  changedFields?: string[] | null | undefined;
   createdAt: string;
 }
 
@@ -71,10 +72,28 @@ export function AuditRowBasic({
   companyName,
   showTechnicalMeta = false,
 }: AuditRowBasicProps) {
-  const diff = computeDiff(entry.oldValue, entry.newValue);
+  const diff = auditChanges(entry.oldValue, entry.newValue, entry.changedFields);
   const severity = deriveSeverity(entry.action, entry.entityType, diff);
   const tone = severityTone(severity);
-  const keyChange = pickKeyChange(entry.oldValue, entry.newValue, entry.action);
+  const keyChange = pickKeyChange(
+    entry.oldValue,
+    entry.newValue,
+    entry.action,
+    entry.changedFields,
+  );
+  const keyValue = (value: unknown) =>
+    renderValue(value, {
+      field: keyChange?.field ?? '',
+      entityType: entry.entityType,
+      mode: 'reading',
+    });
+  const unchanged = entry.action === 'UPDATE' && entry.changedFields?.length === 0;
+  const moreChanges =
+    keyChange && keyChange.extraCount > 0 ? (
+      <span className="ml-1 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        +{keyChange.extraCount} más
+      </span>
+    ) : null;
   const narrative = describePlatformActivityLine(entry);
   const actorDisplayName =
     entry.actor?.displayName?.trim() ||
@@ -152,11 +171,25 @@ export function AuditRowBasic({
 
               {keyChange && fieldLabel ? (
                 <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                  {keyChange.newVal === null ? (
+                  {keyChange.listed && keyChange.newVal === undefined ? (
+                    <>
+                      <span className="font-medium">{fieldLabel}:</span>{' '}
+                      {PLATFORM_UI_COPY.audit.valueNotRecorded}
+                      {moreChanges}
+                    </>
+                  ) : keyChange.listed && keyChange.oldVal === undefined ? (
+                    <>
+                      <span className="font-medium">{fieldLabel}:</span>{' '}
+                      <span className="text-iwana-primary dark:text-white/90">
+                        {keyValue(keyChange.newVal)}
+                      </span>
+                      {moreChanges}
+                    </>
+                  ) : keyChange.newVal === null ? (
                     <>
                       <span className="font-medium">{fieldLabel}:</span>{' '}
                       <span className={toneTextVariants({ tone: 'error' })}>
-                        {renderValue(keyChange.oldVal)}
+                        {keyValue(keyChange.oldVal)}
                       </span>{' '}
                       eliminado
                     </>
@@ -164,26 +197,27 @@ export function AuditRowBasic({
                     <>
                       <span className="font-medium">{fieldLabel}:</span>{' '}
                       <span className={toneTextVariants({ tone: 'success' })}>
-                        {renderValue(keyChange.newVal)}
+                        {keyValue(keyChange.newVal)}
                       </span>
                     </>
                   ) : (
                     <>
                       <span className="font-medium">{fieldLabel}:</span>{' '}
                       <span className="line-through text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                        {renderValue(keyChange.oldVal)}
+                        {keyValue(keyChange.oldVal)}
                       </span>
                       {' → '}
                       <span className="text-iwana-primary dark:text-white/90">
-                        {renderValue(keyChange.newVal)}
+                        {keyValue(keyChange.newVal)}
                       </span>
-                      {keyChange.extraCount > 0 ? (
-                        <span className="ml-1 text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                          +{keyChange.extraCount} más
-                        </span>
-                      ) : null}
+                      {moreChanges}
                     </>
                   )}
+                </p>
+              ) : null}
+              {unchanged ? (
+                <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {PLATFORM_UI_COPY.audit.noChanges}
                 </p>
               ) : null}
             </div>
@@ -194,22 +228,27 @@ export function AuditRowBasic({
       {expanded ? (
         <TableRow key={`${entry.id}-expanded`}>
           <TableCell>
-            <Card variant="soft">
-              <AuditExpandedDetails
-                id={entry.id}
-                action={entry.action}
-                entityId={entry.entityId}
-                userId={entry.userId}
-                ipAddress={entry.ipAddress}
-                userAgent={entry.userAgent}
-                requestId={entry.requestId}
-                createdAt={entry.createdAt}
-                oldValue={entry.oldValue}
-                newValue={entry.newValue}
-                showTechnicalMeta={showTechnicalMeta}
-                fieldMode="reading"
-              />
-            </Card>
+            {/* Ocupa el ancho visible, no el desplazable: en un celular quedaba fuera de la vista. */}
+            <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">
+              <Card variant="soft">
+                <AuditExpandedDetails
+                  id={entry.id}
+                  action={entry.action}
+                  entityType={entry.entityType}
+                  entityId={entry.entityId}
+                  userId={entry.userId}
+                  ipAddress={entry.ipAddress}
+                  userAgent={entry.userAgent}
+                  requestId={entry.requestId}
+                  createdAt={entry.createdAt}
+                  oldValue={entry.oldValue}
+                  newValue={entry.newValue}
+                  changedFields={entry.changedFields}
+                  showTechnicalMeta={showTechnicalMeta}
+                  fieldMode="reading"
+                />
+              </Card>
+            </div>
           </TableCell>
         </TableRow>
       ) : null}

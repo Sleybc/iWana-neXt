@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { formatRelativeTime } from '@iwana/shared';
 import { ActivityBell, type ActivityBellEvent, type ActivityBellStatus } from '@iwana/ui';
 import { ApiError, platformAuditApi, type PlatformAuditLogEntry } from '@/lib/api-client';
+import { auditHistoryHref } from '@/lib/audit-date';
 import { platformActivityPresentation } from '@/lib/platform-activity-map';
 import { describePlatformFeedSummary, isSafeVisibleName } from '@/lib/platform-audit-vocabulary';
 
@@ -74,7 +75,7 @@ export function NotificationBell({
       onRetry={() => void load()}
       open={open}
       onOpenChange={onOpenChange}
-      viewAllHref="/audit-logs"
+      viewAllHref={auditHistoryHref(events.map((event) => event.dateTime))}
       viewAllDestination="Registro de actividad"
       emptyDescription="Cuando el equipo de la plataforma haga cambios, aparecerán aquí."
       linkComponent={Link}

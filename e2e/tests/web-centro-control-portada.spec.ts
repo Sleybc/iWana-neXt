@@ -777,6 +777,9 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
         'group-data-[selected=true]/row:text-iwana-secondary-800',
         'dark:group-aria-selected/row:text-iwana-secondary-400',
         'dark:group-data-[selected=true]/row:text-iwana-secondary-400',
+        // El mismo par 800/400 dentro de un aviso de color: con 700 el enlace no llegaba a 4,5:1.
+        'group-data-[tinted=true]/alert:text-iwana-secondary-800',
+        'dark:group-data-[tinted=true]/alert:text-iwana-secondary-400',
       ]);
       for (const el of Array.from(main.querySelectorAll<HTMLElement>('*'))) {
         // Contrato §3.1: solo el texto de la variante `link` de `Button` (un `a` o `button`) es lima permitido:

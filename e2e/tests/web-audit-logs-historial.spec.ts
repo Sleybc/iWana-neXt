@@ -3,7 +3,7 @@
  * Selectores por rol/nombre. Capturas sin PII.
  */
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expectControlHeights } from './helpers/datalist-r3';
 import { evidenceDir } from './helpers/evidence';
@@ -11,6 +11,55 @@ import { measurePaintedFocusContour, resolveColorToken } from './helpers/painted
 import { loginAsPlatformAdmin, setupWebApiMocks } from './helpers/web-api-mocks';
 
 const EVIDENCE_DIR = evidenceDir('quality/evidence-web-audit-logs');
+
+/** Entradas de la última hora: la pantalla entra en «Últimas 24 h». */
+function auditData() {
+  const createdAt = new Date(Date.now() - 3_600_000).toISOString();
+  const base = {
+    oldValue: null,
+    newValue: null,
+    ipAddress: '127.0.0.1',
+    userAgent: 'Playwright',
+    createdAt,
+  };
+  const operator = (id: string, displayName: string, tenantId: string) => ({
+    ...base,
+    id,
+    tenantId,
+    userId: id,
+    actor: { id, type: 'tenant' as const, displayName },
+    action: 'UPDATE',
+    entityType: 'subscriber',
+    entityId: 'subscriber-1',
+    requestId: `req-${id}`,
+  });
+  return {
+    platformAuditData: [
+      {
+        ...base,
+        id: 'platform-audit-1',
+        userId: 'platform-user-1',
+        actor: {
+          id: 'platform-user-1',
+          type: 'platform' as const,
+          displayName: 'Administrador plataforma',
+        },
+        action: 'TENANT_ACTIVATED',
+        entityType: 'tenant',
+        entityId: 'tenant-1',
+        newValue: { status: 'ACTIVE' },
+        requestId: 'req-platform-1',
+      },
+    ],
+    tenantAuditDataBySlug: {
+      'demo-isp': [operator('tenant-audit-demo-1', 'Operador demo', 'tenant-1')],
+      'fibernet-col': [operator('tenant-audit-fibernet-1', 'Operador fibernet', 'tenant-2')],
+    },
+  };
+}
+
+const card = (page: Page, label: string) =>
+  page.getByRole('group', { name: 'Cifras del historial' }).getByRole('button', { name: label });
 
 async function openHistorialViaSidebar(page: Page) {
   await loginAsPlatformAdmin(page);
@@ -22,11 +71,7 @@ async function openHistorialViaSidebar(page: Page) {
 }
 
 test.describe('Web Historial — audit-logs alineación', () => {
-  test.beforeEach(
-    setupWebApiMocks({
-      onUnhandledApiRoute: '404',
-    }),
-  );
+  test.beforeEach(setupWebApiMocks({ ...auditData(), onUnhandledApiRoute: '404' }));
 
   test('D-4: sidebar → H1, tabs, chrome Lectura/Descargar, picker empresa', async ({ page }) => {
     await openHistorialViaSidebar(page);
@@ -51,7 +96,7 @@ test.describe('Web Historial — audit-logs alineación', () => {
     await expect(page.getByText('Operador demo', { exact: true })).toBeVisible();
   });
 
-  test('D-5: 375 H1 + tabs + resumen + tabla', async ({ page }) => {
+  test('D-5: 375 H1 + tabs + cifras + tabla', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await loginAsPlatformAdmin(page);
@@ -63,24 +108,18 @@ test.describe('Web Historial — audit-logs alineación', () => {
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(page.getByRole('tab', { name: 'Cambios de plataforma' })).toBeVisible();
-    await expect(page.getByText('Cambios críticos')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Últimas 24 h' })).toBeVisible();
+    await expect(card(page, 'Cambios críticos')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Últimas 24 h', pressed: true })).toBeVisible();
 
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, '375.png'),
       fullPage: true,
     });
 
-    const jump = page.getByRole('button', { name: 'Ir al listado de cambios' });
-    await expect(jump).toBeInViewport();
-    await jump.press('Enter');
-    const title = page.getByRole('heading', { name: 'Listado de cambios' });
-    await expect(title).toBeFocused();
-    await expect(title).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   });
 
-  test('D-5: 1280 chrome Lectura y señales en fila', async ({ page }) => {
+  test('D-5: 1280 chrome Lectura y tarjetas', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsPlatformAdmin(page);
     await page.goto('/audit-logs');
@@ -91,7 +130,7 @@ test.describe('Web Historial — audit-logs alineación', () => {
 
     await expect(page.getByRole('button', { name: 'Lectura', pressed: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Descargar CSV' })).toBeVisible();
-    await expect(page.getByText('Empresas con cambios')).toBeVisible();
+    await expect(card(page, 'Total')).toHaveAttribute('aria-pressed', 'true');
 
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, '1280.png'),
@@ -115,30 +154,28 @@ test.describe('Web Historial — audit-logs alineación', () => {
     expect(auditA11y.violations).toEqual([]);
   });
 
-  test('permite reintentar un resumen fallido sin ocultar el listado', async ({ page }) => {
+  test('permite reintentar las cifras fallidas sin ocultar el listado', async ({ page }) => {
     let summaryUnavailable = true;
-    await page.route('**/api/v1/platform-audit-logs?limit=100', (route) => {
+    await page.route('**/api/v1/platform-audit-logs/summary**', (route) => {
       if (!summaryUnavailable) return route.fallback();
       return route.fulfill({ status: 503, json: {} });
     });
     await openHistorialViaSidebar(page);
 
-    const summary = page.getByRole('region', { name: 'Resumen' });
-    await expect(summary.getByText('No pudimos cargar el resumen de cambios.')).toBeVisible();
-    await expect(summary.getByText('Cambios críticos')).toHaveCount(0);
+    await expect(page.getByText('No se pudieron cargar las cifras')).toBeVisible();
+    await expect(card(page, 'Cambios críticos')).toContainText('Sin dato');
     await expect(page.getByRole('button', { name: 'Ver detalle' })).toBeVisible();
     summaryUnavailable = false;
-    await summary.getByRole('button', { name: 'Reintentar' }).click();
-    await expect(summary.getByText('Cambios críticos')).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a cargar' }).click();
+    await expect(card(page, 'Total')).not.toContainText('Sin dato');
+    await expect(card(page, 'Total')).toBeFocused();
   });
 
-  // Contrato DS v2.42 §3.41.12 y §3.41.15: `AuditSummary` conserva `interactiveFocusClassName` (sin cambio respecto de
-  // `bef07f66`) para pintar el color de foco del sistema; sin ella Chromium dibuja su contorno nativo. Ese contorno también
-  // pasa 3:1 (en píxeles: 17,76:1 en oscuro y 18,07:1 en claro; el 1,07:1 anotado era el `outline-color` declarado, no
-  // el pintado), pero no es el color del DS, y `Panel titleRef` quita el contorno y `ErrorState` no tiene `ref`.
-  // Se mide el contorno pintado (píxeles con y sin foco), no la clase ni el color declarado: WCAG 1.4.11 pide ≥ 3:1.
+  // Contrato DS v2.42 §3.41.12 y §3.41.15: el aviso que recibe el foco programático pinta el color de foco del sistema, no
+  // el contorno nativo de Chromium. Se mide el contorno pintado (píxeles con y sin foco), no la clase ni el color
+  // declarado: WCAG 1.4.11 pide ≥ 3:1.
   for (const theme of ['dark', 'light'] as const) {
-    test(`el contorno de foco del resumen fallido se pinta con ≥ 3:1 contra su fondo (${theme})`, async ({
+    test(`el contorno de foco del listado fallido se pinta con ≥ 3:1 contra su fondo (${theme})`, async ({
       page,
     }) => {
       await page.addInitScript((value: string) => {
@@ -146,7 +183,7 @@ test.describe('Web Historial — audit-logs alineación', () => {
       }, theme);
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.route('**/api/v1/platform-audit-logs?limit=100', (route) =>
+      await page.route(/\/api\/v1\/platform-audit-logs\?/, (route) =>
         route.fulfill({ status: 503, json: {} }),
       );
       await openHistorialViaSidebar(page);
@@ -154,13 +191,11 @@ test.describe('Web Historial — audit-logs alineación', () => {
         theme === 'dark' ? /(^|\s)dark(\s|$)/ : /^((?!\bdark\b).)*$/,
       );
 
-      const summary = page.getByRole('region', { name: 'Resumen' });
-      await expect(summary.getByText('No pudimos cargar el resumen de cambios.')).toBeVisible();
       // «Reintentar» por teclado: el reintento vuelve a fallar y el foco programático cae en el aviso.
-      const retry = summary.getByRole('button', { name: 'Reintentar' });
+      const retry = page.getByRole('button', { name: 'Reintentar' });
       await retry.focus();
       await page.keyboard.press('Enter');
-      const notice = summary.locator('[tabindex="-1"]');
+      const notice = page.locator('div[tabindex="-1"]').filter({ has: retry });
       await expect(notice).toBeFocused();
       expect(await notice.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
 
@@ -179,28 +214,22 @@ test.describe('Web Historial — audit-logs alineación', () => {
     });
   }
 
-  test('FR smoke: chip lote del resumen + Quitar filtro (CA-FR-12/13)', async ({ page }) => {
+  test('tarjeta y chip filtran el listado, la dirección y el CSV', async ({ page }) => {
     await loginAsPlatformAdmin(page);
     await page.goto('/audit-logs');
     await expect(
       page.getByRole('heading', { name: 'Historial de cambios', exact: true }),
     ).toBeVisible();
 
-    // Mock platform audit está a −2d → fuera de 24 h; 7d habilita CTA de seguridad.
-    await page.getByRole('button', { name: 'Últimos 7 días' }).click();
-    await page.getByRole('button', { name: 'Ver seguridad' }).click();
+    await card(page, 'Seguridad').click();
+    const parts = page.getByRole('group', { name: 'Reparto de Seguridad' });
+    await parts.getByRole('button', { name: /^Empresas/ }).click();
 
-    await expect(page.getByText(/Mostrando: Acceso y seguridad · lote del resumen/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Quitar filtro' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Cambios: Seguridad, Empresas' })).toBeAttached();
+    await expect(page).toHaveURL(/group=security&part=companies/);
     await expect(page.getByRole('button', { name: 'Descargar CSV' })).toHaveAccessibleDescription(
-      /usa los filtros de acción y fechas.*solo se aplica al listado/,
+      'El CSV incluye los cambios del listado',
     );
-    // Pager oculto con preset (DS v1.2)
-    await expect(page.getByRole('button', { name: /Anterior/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Siguiente/ })).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Quitar filtro' }).click();
-    await expect(page.getByText(/Mostrando: Acceso y seguridad · lote del resumen/)).toHaveCount(0);
   });
 });
 
@@ -212,7 +241,7 @@ for (const pointer of ['fine', 'coarse'] as const) {
     if (pointer === 'coarse') {
       test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
     }
-    test.beforeEach(setupWebApiMocks({ onUnhandledApiRoute: '404' }));
+    test.beforeEach(setupWebApiMocks({ ...auditData(), onUnhandledApiRoute: '404' }));
 
     test('CA-AUD-07: ventana, pestañas y chrome operativo miden 44 px', async ({ page }) => {
       await loginAsPlatformAdmin(page);
@@ -225,22 +254,105 @@ for (const pointer of ['fine', 'coarse'] as const) {
       await expectControlHeights(page, pointer, {
         'Cambios de plataforma': page.getByRole('tab', { name: 'Cambios de plataforma' }),
         'Cambios por empresa': page.getByRole('tab', { name: 'Cambios por empresa' }),
-        'Últimas 24 h': page.getByRole('button', { name: 'Últimas 24 h' }),
-        'Últimos 7 días': page.getByRole('button', { name: 'Últimos 7 días' }),
+        // Los chips de periodo miden como los demás: 32 con ratón y 44 táctil.
+        ...(pointer === 'coarse'
+          ? {
+              'Últimas 24 h': page.getByRole('button', { name: 'Últimas 24 h' }),
+              'Últimos 7 días': page.getByRole('button', { name: 'Últimos 7 días' }),
+            }
+          : {}),
         Lectura: page.getByRole('button', { name: 'Lectura' }),
         Detalle: page.getByRole('button', { name: 'Detalle', exact: true }),
         'Fecha desde': page.getByRole('button', { name: 'Fecha desde' }),
         'Descargar CSV': page.getByRole('button', { name: 'Descargar CSV' }),
         'Ver detalle': page.getByRole('button', { name: 'Ver detalle' }),
       });
-
-      // El preset del resumen muestra «Ver seguridad» y «Quitar filtro»: también son chrome operativo.
-      await page.getByRole('button', { name: 'Últimos 7 días' }).click();
-      await page.getByRole('button', { name: 'Ver seguridad' }).click();
-      await expectControlHeights(page, pointer, {
-        'Ver seguridad': page.getByRole('button', { name: 'Ver seguridad' }),
-        'Quitar filtro': page.getByRole('button', { name: 'Quitar filtro' }),
-      });
     });
   });
 }
+
+test.describe('Web Historial — campos cambiados del servidor', () => {
+  const data = auditData();
+  test.beforeEach(
+    setupWebApiMocks({
+      ...data,
+      platformAuditData: [
+        {
+          ...data.platformAuditData[0]!,
+          action: 'UPDATE',
+          newValue: { name: 'Empresa Demo', status: 'ACTIVE' },
+          changedFields: ['name', 'contactEmail'],
+        },
+      ],
+      onUnhandledApiRoute: '404',
+    }),
+  );
+
+  test('muestra solo los campos de la lista, sin inventar un «antes»', async ({ page }) => {
+    await openHistorialViaSidebar(page);
+    const list = page.getByRole('table');
+
+    await expect(list.getByText('Medio', { exact: true })).toBeVisible();
+    await expect(list.getByText('Crítico', { exact: true })).toHaveCount(0);
+    await list.getByRole('button', { name: 'Ver detalle' }).click();
+
+    await expect(list.getByText('Cambios (2 campos modificados)')).toBeVisible();
+    await expect(list.getByText('Correo de contacto', { exact: true })).toBeVisible();
+    await expect(list.getByText('Valor no registrado')).toBeVisible();
+    await expect(list.getByText('Estado', { exact: true })).toHaveCount(0);
+    await expect(list.getByText('→')).toHaveCount(0);
+  });
+});
+
+test.describe('Web Historial — el panel abierto cabe en la pantalla', () => {
+  const data = auditData();
+  Object.assign(data.platformAuditData[0]!, {
+    action: 'UPDATE',
+    oldValue: { commercialName: 'Nombre anterior bastante largo de la empresa', status: 'ACTIVE' },
+    newValue: { commercialName: 'Nombre nuevo bastante largo de la empresa', status: 'SUSPENDED' },
+  });
+  test.beforeEach(setupWebApiMocks({ ...data, onUnhandledApiRoute: '404' }));
+
+  const open = async (page: Page, width: number, mode: 'Lectura' | 'Detalle') => {
+    await page.setViewportSize({ width, height: 800 });
+    await loginAsPlatformAdmin(page);
+    await page.goto('/audit-logs');
+    await page.getByRole('button', { name: mode, exact: true }).click();
+    await page.getByRole('button', { name: 'Ver detalle' }).click();
+    const panel = page.getByText(/^Cambios \(/);
+    await expect(panel).toBeVisible();
+    return panel.locator('xpath=ancestor::div[contains(@class,"sticky")][1]');
+  };
+  const overflow = (page: Page) =>
+    page
+      .getByRole('table')
+      .evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth);
+  const assertFits = async (page: Page, panel: Locator, width: number) => {
+    const box = (await panel.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    // Nada dentro del panel se sale de él.
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  };
+
+  for (const width of [320, 768]) {
+    test(`Detalle a ${width} px: el panel queda a la vista`, async ({ page }) => {
+      const panel = await open(page, width, 'Detalle');
+      // Con la fila de cabecera la tabla sigue desplazando; el panel no viaja con ella.
+      await assertFits(page, panel, width);
+    });
+  }
+
+  for (const width of [320, 375]) {
+    test(`Lectura a ${width} px: la lista no se ensancha y «Ocultar» se ve`, async ({ page }) => {
+      const panel = await open(page, width, 'Lectura');
+      await assertFits(page, panel, width);
+      expect(await overflow(page)).toBe(0);
+      const toggle = (await page
+        .getByRole('button', { name: 'Ocultar', exact: true })
+        .boundingBox())!;
+      expect(toggle.x + toggle.width).toBeLessThanOrEqual(width);
+    });
+  }
+});

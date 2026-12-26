@@ -125,14 +125,17 @@ describe('NotificationBell de la consola (ActivityBell, §3.26 y §3.38)', () =>
     expect(within(dialog).queryByRole('link', { name: /Cambio/ })).not.toBeInTheDocument();
   });
 
-  it('«Ver todo» va al Registro de actividad', async () => {
+  it('«Ver todo» va al Registro de actividad desde el día del cambio más antiguo', async () => {
     const user = userEvent.setup();
+    listMock.mockResolvedValue(
+      page([entry({ createdAt: new Date(2026, 4, 9, 23, 30).toISOString() })]),
+    );
     render(<NotificationBell />);
     await screen.findByRole('button', { name: 'Actividad reciente, 1 evento reciente' });
     await user.click(bellTrigger());
 
     const link = await screen.findByRole('link', { name: /Ver todo/ });
-    expect(link).toHaveAttribute('href', '/audit-logs');
+    expect(link).toHaveAttribute('href', '/audit-logs?from=2026-05-09');
     expect(link).toHaveAccessibleName(/Ver todo\s*,\s*Registro de actividad/);
   });
 

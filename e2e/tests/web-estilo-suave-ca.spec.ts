@@ -159,7 +159,7 @@ test.describe('Encabezado de tabla v2.53: sin desborde horizontal a 1280 px', ()
       await applyTheme(page, theme);
       await loginToDashboard(page);
       await page.goto('/tenants');
-      const table = page.getByRole('table', { name: 'Lista de empresas' });
+      const table = page.getByRole('table', { name: 'Empresas: Total' });
       await expect(table).toBeVisible();
       const overflow = await table.evaluate((node) => {
         const scroller = node.parentElement as HTMLElement;

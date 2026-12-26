@@ -3,6 +3,7 @@
  * Extraído de AuditLogsTable para uso compartido en helpers y componentes.
  */
 import { describeAuditFieldLabel } from '@/lib/platform-audit-vocabulary';
+import { auditCompositeLabel, auditValueLabel, type AuditValueContext } from './valueLabel';
 
 export function computeDiff(
   oldValue: Record<string, unknown> | null,
@@ -38,6 +39,25 @@ export function computeDiff(
   return diffs.sort((a, b) => a.field.localeCompare(b.field));
 }
 
+/**
+ * Cambios de una entrada. La lista del servidor (`changedFields`) manda: ahí `old`/`new` en
+ * `undefined` significa que ese valor no llegó. Sin lista (`null`), se compara como siempre.
+ */
+export function auditChanges(
+  oldValue: Record<string, unknown> | null,
+  newValue: Record<string, unknown> | null,
+  changedFields?: readonly string[] | null,
+): Array<{ field: string; old: unknown; new: unknown }> {
+  if (!changedFields) return computeDiff(oldValue, newValue);
+  const read = (values: Record<string, unknown> | null, field: string) =>
+    values && Object.prototype.hasOwnProperty.call(values, field) ? values[field] : undefined;
+  return changedFields.map((field) => ({
+    field,
+    old: read(oldValue, field),
+    new: read(newValue, field),
+  }));
+}
+
 /** Trunca un string a maxLength chars con '…' si lo supera */
 export function truncate(value: unknown, maxLength = 50): string {
   if (value === null || value === undefined) return '—';
@@ -46,11 +66,17 @@ export function truncate(value: unknown, maxLength = 50): string {
 }
 
 /** Renderiza un valor desconocido como string legible */
-export function renderValue(val: unknown): string {
+export function renderValue(val: unknown, context: AuditValueContext): string {
   if (val === null || val === undefined) return '—';
   if (typeof val === 'boolean') return val ? 'Sí' : 'No';
+  if (typeof val === 'object' && context.mode === 'reading') {
+    return auditCompositeLabel(val, context.field);
+  }
+  if (Array.isArray(val) && val.every((item) => typeof item === 'string')) {
+    return truncate(val.map((item) => auditValueLabel(item, context)).join(', ') || '—', 80);
+  }
   if (typeof val === 'object') return truncate(JSON.stringify(val), 80);
-  return String(val);
+  return typeof val === 'string' ? auditValueLabel(val, context) : String(val);
 }
 
 /** Formatea el nombre de un campo camelCase a texto de producto */

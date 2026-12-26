@@ -10,8 +10,8 @@ import { loginToDashboard, setupWebApiMocks } from './helpers/web-api-mocks';
 
 const EVIDENCE_DIR = evidenceDir('quality/evidence-web-empresas-directorio');
 
-const PULSE_LABEL = 'Resumen de empresas por estado';
-const DIRECTORY_CHIPS = ['Activas', 'En configuración', 'Requieren atención'] as const;
+const FIGURES_LABEL = 'Cifras de empresas';
+const DIRECTORY_CARDS = ['Activas', 'En configuración', 'Requieren atención', 'Total'] as const;
 
 const DIRECTORIO_TENANTS = [
   {
@@ -92,26 +92,21 @@ test.describe('Web Empresas — directorio', () => {
   test('D-4: centro → En configuración → heading, filtro y búsqueda', async ({ page }) => {
     await openEmpresasDirectory(page);
 
-    // Desde B11 el filtro son chips: el grupo contiene todos los nombres, así que se comprueba el chip activo.
-    await expect(
-      page.getByRole('button', { name: 'En configuración', pressed: true }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Todas', pressed: false })).toBeVisible();
-    await expect(
-      page
-        .getByRole('region', { name: PULSE_LABEL })
-        .getByText('En configuración', { exact: true }),
-    ).toBeVisible();
+    const figures = page.getByRole('group', { name: FIGURES_LABEL });
+    await expect(figures.getByRole('button', { name: /^En configuración/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await expect(
       page
-        .getByRole('table', { name: 'Lista de empresas' })
+        .getByRole('table', { name: 'Empresas: En configuración' })
         .getByRole('cell', { name: 'En configuración', exact: true }),
     ).toBeVisible();
     await expect(page.getByText('Configurando', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Configuración fallida')).toHaveCount(0);
     await expect(page.getByText('En puesta en marcha')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Limpiar filtro' }).click();
+    await figures.getByRole('button', { name: /^Total/ }).click();
     await expect(page.getByRole('searchbox', { name: 'Buscar empresa' })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Buscar empresa' }).fill('Fibernet');
 
@@ -120,7 +115,7 @@ test.describe('Web Empresas — directorio', () => {
     await expect(page.getByRole('cell', { name: /Alta Andina/ })).toHaveCount(0);
   });
 
-  test('D-5: 375 y 320 px: pulso y directorio en una columna', async ({ page }) => {
+  test('D-5: 375 y 320 px: tarjetas y directorio en una columna', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await loginToDashboard(page);
     await page.goto('/tenants');
@@ -128,8 +123,8 @@ test.describe('Web Empresas — directorio', () => {
     await expect(page.getByRole('cell', { name: /Fibernet Colombia/ })).toBeVisible();
 
     const heading = page.getByRole('heading', { name: 'Empresas', exact: true });
-    const chips = page.getByRole('region', { name: PULSE_LABEL });
-    const table = page.getByRole('table', { name: 'Lista de empresas' });
+    const chips = page.getByRole('group', { name: FIGURES_LABEL });
+    const table = page.getByRole('table', { name: 'Empresas: Total' });
 
     await expect(heading).toBeVisible();
     await expect(chips).toBeVisible();
@@ -147,15 +142,14 @@ test.describe('Web Empresas — directorio', () => {
     expect(offset, 'una columna chips/tabla').toBeGreaterThanOrEqual(0);
     expect(offset, 'una columna chips/tabla').toBeLessThan(chipsBox.width / 4);
 
-    const chipBoxes = [];
-    for (const label of DIRECTORY_CHIPS) {
-      chipBoxes.push(await measureBox(chips.getByText(label, { exact: true })));
+    // Dos tarjetas por fila en celular.
+    const boxes = [];
+    for (const label of DIRECTORY_CARDS) {
+      boxes.push(await measureBox(chips.getByRole('button', { name: new RegExp(`^${label}`) })));
     }
-    for (let index = 1; index < chipBoxes.length; index += 1) {
-      expect(chipBoxes[index].y, `chip ${index} debajo en 375`).toBeGreaterThan(
-        chipBoxes[index - 1].y,
-      );
-    }
+    expect(boxes[1]!.y).toBe(boxes[0]!.y);
+    expect(boxes[2]!.y).toBeGreaterThan(boxes[0]!.y);
+    for (const box of boxes) expect(box.height).toBe(122);
 
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, '375.png'),
@@ -165,54 +159,52 @@ test.describe('Web Empresas — directorio', () => {
     await page.setViewportSize({ width: 320, height: 812 });
     for (const control of [
       page.getByRole('searchbox', { name: 'Buscar empresa' }),
-      page.getByLabel('Filtrar por estado'),
       page.getByRole('link', { name: 'Nueva empresa' }),
     ]) {
       const box = await measureBox(control);
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(320);
     }
-    const tableRegion = page.getByRole('region', { name: 'Directorio', exact: true });
+    const tableRegion = page.getByRole('region', { name: 'Empresas: Total', exact: true });
     expect(await tableRegion.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
       true,
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   });
 
-  test('Requieren atención revela el directorio con movimiento reducido', async ({ page }) => {
+  test('Requieren atención filtra el directorio y conserva el foco', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 540 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await loginToDashboard(page);
     await page.goto('/tenants');
-    const attention = page.getByRole('button', { name: /requieren atención.*directorio/i });
+    const attention = page
+      .getByRole('group', { name: FIGURES_LABEL })
+      .getByRole('button', { name: /^Requieren atención/ });
     await attention.press('Enter');
 
-    const heading = page.getByRole('heading', { level: 2, name: 'Directorio' });
-    await expect(heading).toBeFocused();
-    await expect(heading).toBeInViewport();
+    await expect(page).toHaveURL(/group=attention/);
+    await expect(attention).toHaveAttribute('aria-pressed', 'true');
+    await expect(attention).toBeFocused();
+    await expect(page.getByRole('cell', { name: /Empresa Sierra/ })).toBeVisible();
+    await expect(page.getByRole('cell', { name: /Demo ISP/ })).toHaveCount(0);
   });
 
-  test('D-5: 1280 chips en fila', async ({ page }) => {
+  test('D-5: 1280 tarjetas en fila', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginToDashboard(page);
     await page.goto('/tenants');
     await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
     await expect(page.getByRole('cell', { name: /Fibernet Colombia/ })).toBeVisible();
 
-    const chips = page.getByRole('region', { name: PULSE_LABEL });
+    const chips = page.getByRole('group', { name: FIGURES_LABEL });
     await expect(chips).toBeVisible();
 
-    const chipBoxes = [];
-    for (const label of DIRECTORY_CHIPS) {
-      chipBoxes.push(await measureBox(chips.getByText(label, { exact: true })));
+    const boxes = [];
+    for (const label of DIRECTORY_CARDS) {
+      boxes.push(await measureBox(chips.getByRole('button', { name: new RegExp(`^${label}`) })));
     }
-    const chipYs = chipBoxes.map((box) => box.y);
-    const chipRowSpread = Math.max(...chipYs) - Math.min(...chipYs);
-    expect(chipRowSpread, 'chips en una fila').toBeLessThan(24);
-    for (let index = 1; index < chipBoxes.length; index += 1) {
-      expect(chipBoxes[index].x, `chip ${index} a la derecha`).toBeGreaterThan(
-        chipBoxes[index - 1].x,
-      );
+    for (let index = 1; index < boxes.length; index += 1) {
+      expect(boxes[index]!.y, 'tarjetas en una fila').toBe(boxes[0]!.y);
+      expect(boxes[index]!.x, `tarjeta ${index} a la derecha`).toBeGreaterThan(boxes[index - 1]!.x);
     }
 
     await page.screenshot({

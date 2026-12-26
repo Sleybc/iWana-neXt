@@ -73,7 +73,7 @@ describe('LoginForm', () => {
     expect(
       document.querySelectorAll('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])'),
     ).toHaveLength(0);
-    expect(submit).toHaveClass('h-14', 'bg-iwana-secondary', 'text-iwana-primary', 'font-bold');
+    expect(submit).toHaveClass('min-h-14', 'bg-iwana-secondary', 'text-iwana-primary', 'font-bold');
     expect(screen.queryByText('Acceso administrativo')).not.toBeInTheDocument();
     expect(screen.getByText('Protegido con verificación en dos pasos')).toBeInTheDocument();
   });

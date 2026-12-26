@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useId, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import '@/lib/zod-es';
 import {
   Alert,
   AlertTitle,
@@ -41,6 +42,7 @@ import {
   getWebUserStatusLabel,
   WEB_USER_ROLE_ASSIGNABLE_OPTIONS,
   WEB_USER_ROLE_OPTIONS,
+  WEB_DOCUMENT_TYPE_OPTIONS,
   WEB_USER_ROLES,
   WEB_USER_STATUS_OPTIONS,
   WEB_USER_STATUSES,
@@ -48,13 +50,6 @@ import {
 import { CheckCircle2, CircleAlert, KeyRound, ShieldCheck, Trash2 } from 'lucide-react';
 /** Alineado a USER_PHONE_E164_PATTERN del backend. */
 const USER_PHONE_E164_PATTERN = /^\+\d{7,15}$/;
-
-const DOCUMENT_TYPES = [
-  { value: 'CC', label: 'Cédula de Ciudadanía (CC)' },
-  { value: 'CE', label: 'Cédula de Extranjería (CE)' },
-  { value: 'PASAPORTE', label: 'Pasaporte' },
-  { value: 'NIT_PERSONA', label: 'NIT Persona Natural' },
-];
 
 function normalizePhoneE164(raw: string): string {
   const cleaned = raw.trim().replace(/\s/g, '');
@@ -108,7 +103,7 @@ type PendingConfirm = 'delete' | 'resetPassword' | null;
 
 const DOCUMENT_TYPE_OPTIONS = [
   { value: '', label: 'Sin definir' },
-  ...DOCUMENT_TYPES.map((dt) => ({ value: dt.value, label: dt.label })),
+  ...WEB_DOCUMENT_TYPE_OPTIONS.map((dt) => ({ value: dt.value, label: dt.label })),
 ];
 
 export function UserManagementModal({

@@ -109,8 +109,8 @@ test.describe('Web tenant create happy path real', () => {
 
     await page.getByLabel('Nombre comercial').fill(tenantName);
     await page.getByLabel('Identificador (slug)').fill(tenantSlug);
-    await page.getByLabel('Email de contacto').fill(`srqa-web-alta-${RUN_ID}@example.invalid`);
-    await page.getByLabel('Email del administrador').fill(adminEmail);
+    await page.getByLabel('Correo de contacto').fill(`srqa-web-alta-${RUN_ID}@example.invalid`);
+    await page.getByLabel('Correo del administrador').fill(adminEmail);
 
     await page.getByRole('button', { name: 'Crear empresa' }).click();
 

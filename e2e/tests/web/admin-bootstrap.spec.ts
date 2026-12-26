@@ -283,6 +283,26 @@ function setupAdminBootstrapMocks() {
         return;
       }
 
+      if (url.includes('/tenants/status-counts') && method === 'GET') {
+        // Cuadra con el listado de abajo: una sola empresa activa.
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            total: 1,
+            byStatus: {
+              PROVISIONING: 0,
+              ACTIVE: 1,
+              SUSPENDED: 0,
+              INACTIVE: 0,
+              MARKED_FOR_DELETION: 0,
+              PROVISIONING_FAILED: 0,
+            },
+          }),
+        });
+        return;
+      }
+
       if (url.includes('/tenants?limit=100&offset=0') && method === 'GET') {
         await route.fulfill({
           status: 200,

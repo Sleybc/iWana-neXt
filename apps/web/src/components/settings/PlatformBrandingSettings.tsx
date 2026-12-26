@@ -5,6 +5,7 @@ import { Camera, CheckCircle2, CircleAlert, ImageUp, RotateCcw, Save, Trash2 } f
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { z } from 'zod';
+import '@/lib/zod-es';
 import {
   Alert,
   AlertDescription,
@@ -313,6 +314,8 @@ function BrandingSlotCard({
         <input
           ref={fileInputRef}
           type="file"
+          aria-label={`Archivo de ${label.toLowerCase()}`}
+          tabIndex={-1}
           accept={accept}
           disabled={isUploading || disabled}
           className="sr-only"

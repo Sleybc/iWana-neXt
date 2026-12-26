@@ -1,11 +1,14 @@
+import { AUDIT_CRITICAL_UPDATE_FIELDS, AUDIT_MEDIUM_UPDATE_FIELDS } from '@iwana/shared';
+import { auditChanges } from './computeDiff';
+
+/** Configuración de la empresa: parte de los campos medios, con menos prioridad que la identidad. */
+const CONFIG_FIELDS = ['slug', 'schemaName', 'plan'];
+
 /** Campos de mayor prioridad para identificar el cambio clave en un UPDATE */
-const PRIORITY_GROUPS = [
-  // Seguridad — cambios de mayor impacto
-  ['role', 'mfaEnabled', 'status', 'isActive', 'password'],
-  // Identidad — cambios de nombre o credenciales
-  ['email', 'name', 'firstName', 'lastName'],
-  // Configuración crítica de tenant
-  ['slug', 'schemaName', 'plan'],
+const PRIORITY_GROUPS: readonly (readonly string[])[] = [
+  AUDIT_CRITICAL_UPDATE_FIELDS,
+  AUDIT_MEDIUM_UPDATE_FIELDS.filter((field) => !CONFIG_FIELDS.includes(field)),
+  CONFIG_FIELDS,
 ];
 
 /** Campos de auditoría interna / internos de producto que no se muestran como cambio clave */
@@ -20,6 +23,17 @@ export interface KeyChange {
   newVal: unknown;
   /** Cantidad de cambios adicionales en el mismo evento */
   extraCount: number;
+  /** Viene de la lista del servidor: un valor `undefined` no llegó. */
+  listed?: boolean;
+}
+
+/** Elige el cambio por jerarquía (seguridad → identidad → config → primero). */
+function mostRelevant(diffs: ReturnType<typeof auditChanges>): KeyChange | null {
+  const match =
+    PRIORITY_GROUPS.map((group) => diffs.find((d) => group.includes(d.field))).find(Boolean) ??
+    diffs[0];
+  if (!match) return null;
+  return { field: match.field, oldVal: match.old, newVal: match.new, extraCount: diffs.length - 1 };
 }
 
 /**
@@ -30,7 +44,14 @@ export function pickKeyChange(
   oldValue: Record<string, unknown> | null,
   newValue: Record<string, unknown> | null,
   action: string,
+  changedFields?: readonly string[] | null,
 ): KeyChange | null {
+  if (action === 'UPDATE' && changedFields) {
+    const listed = mostRelevant(
+      auditChanges(oldValue, newValue, changedFields).filter((d) => !SKIP_FIELDS.has(d.field)),
+    );
+    return listed ? { ...listed, listed: true } : null;
+  }
   if (!oldValue && !newValue) return null;
 
   if (action === 'UPDATE' && oldValue && newValue) {
@@ -44,29 +65,7 @@ export function pickKeyChange(
       }
     }
 
-    if (allDiffs.length === 0) return null;
-
-    // Buscar por grupos de prioridad
-    for (const group of PRIORITY_GROUPS) {
-      const match = allDiffs.find((d) => group.includes(d.field));
-      if (match) {
-        return {
-          field: match.field,
-          oldVal: match.old,
-          newVal: match.new,
-          extraCount: allDiffs.length - 1,
-        };
-      }
-    }
-
-    // Fallback: primer campo con cambio real
-    const first = allDiffs[0]!;
-    return {
-      field: first.field,
-      oldVal: first.old,
-      newVal: first.new,
-      extraCount: allDiffs.length - 1,
-    };
+    return mostRelevant(allDiffs);
   }
 
   if (action === 'CREATE' && newValue) {

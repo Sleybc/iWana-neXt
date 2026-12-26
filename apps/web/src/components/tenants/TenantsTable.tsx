@@ -34,22 +34,10 @@ import { useRouter } from 'next/navigation';
 import { TenantStatusBadge } from '@/components/tenants/TenantStatusBadge';
 import type { TenantListItem } from '@/lib/api-client';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
-import { labelForTenantStatus, type TenantStatus } from '@/lib/tenant-status-label';
+import type { TenantStatus } from '@/lib/tenant-status-label';
 
 export type SortField = 'name' | 'status' | 'updatedAt' | 'createdAt';
 export type SortDir = 'asc' | 'desc';
-
-const ALL_STATUSES = 'TODAS' as const;
-export type StatusFilterValue = TenantStatus | typeof ALL_STATUSES;
-
-const STATUS_ORDER: TenantStatus[] = [
-  'ACTIVE',
-  'PROVISIONING',
-  'PROVISIONING_FAILED',
-  'SUSPENDED',
-  'INACTIVE',
-  'MARKED_FOR_DELETION',
-];
 
 type Tenant = Pick<TenantListItem, 'id' | 'name' | 'slug' | 'status' | 'createdAt'> &
   Partial<Pick<TenantListItem, 'contactEmail' | 'updatedAt'>>;
@@ -61,8 +49,10 @@ interface TenantsTableProps {
   onRetry?: () => void;
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
-  statusFilter?: StatusFilterValue;
-  onStatusFilterChange?: (value: StatusFilterValue) => void;
+  /** Nombre del listado y de la tabla: «Empresas: {grupo}[, {tramo}]». */
+  listName?: string;
+  /** Hay una tarjeta o un tramo que filtra (los elige la pantalla). */
+  hasGroup?: boolean;
   onSuspend?: (id: string) => void;
   onActivate?: (id: string) => void;
   onRetryProvisioning?: (id: string) => void;
@@ -77,14 +67,6 @@ interface TenantsTableProps {
   /** Destino del foco si el reintento vuelve a fallar. */
   errorRef?: Ref<HTMLDivElement>;
 }
-
-const STATUS_FILTER_OPTIONS = [
-  { value: ALL_STATUSES, label: 'Todas' },
-  ...STATUS_ORDER.map((key) => ({
-    value: key,
-    label: labelForTenantStatus(key, { form: 'plural' }),
-  })),
-];
 
 const TENANTS_RESOURCE: TableResource = {
   singular: 'empresa',
@@ -200,7 +182,7 @@ function ActionsDropdown({
 
 /**
  * Tabla de empresas para el dashboard administrativo.
- * Soporta búsqueda por nombre/contacto, filtro por estado, ordenamiento por columna
+ * Soporta búsqueda por nombre/contacto, ordenamiento por columna
  * y un dropdown de acciones (3 puntos) por fila con navegación a configuración,
  * suspensión, reactivación y reintento de provisioning.
  */
@@ -211,8 +193,8 @@ export function TenantsTable({
   onRetry,
   searchQuery = '',
   onSearchChange,
-  statusFilter: controlledStatus,
-  onStatusFilterChange,
+  listName = 'Lista de empresas',
+  hasGroup = false,
   onSuspend,
   onActivate,
   onRetryProvisioning,
@@ -227,15 +209,13 @@ export function TenantsTable({
 }: TenantsTableProps) {
   const router = useRouter();
   const [internalSearch, setInternalSearch] = useState(searchQuery);
-  const [internalStatus, setInternalStatus] = useState<StatusFilterValue>(ALL_STATUSES);
   const [internalSortField, setInternalSortField] = useState<SortField>('createdAt');
   const [internalSortDir, setInternalSortDir] = useState<SortDir>('desc');
 
   const search = onSearchChange ? searchQuery : internalSearch;
-  const statusFilter = onStatusFilterChange ? (controlledStatus ?? ALL_STATUSES) : internalStatus;
   const sortField = onSortChange ? (controlledSortField ?? 'createdAt') : internalSortField;
   const sortDir = onSortChange ? (controlledSortDir ?? 'desc') : internalSortDir;
-  const isServerFiltered = Boolean(onSearchChange && onStatusFilterChange);
+  const isServerFiltered = Boolean(onSearchChange);
 
   const setSearch = (value: string) => {
     if (onSearchChange) {
@@ -245,21 +225,13 @@ export function TenantsTable({
     setInternalSearch(value);
   };
 
-  const setStatusFilter = (value: StatusFilterValue) => {
-    if (onStatusFilterChange) {
-      onStatusFilterChange(value);
-      return;
-    }
-    setInternalStatus(value);
-  };
-
   useEffect(() => {
     if (!onSearchChange) {
       setInternalSearch(searchQuery);
     }
   }, [onSearchChange, searchQuery]);
 
-  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== ALL_STATUSES;
+  const hasSearch = Boolean(search.trim());
 
   const applySort = (field: SortField, dir: SortDir) => {
     if (onSortChange) {
@@ -286,14 +258,12 @@ export function TenantsTable({
     const q = search.toLowerCase();
     const source = isServerFiltered
       ? tenants
-      : tenants.filter((tenant) => {
-          const matchSearch =
+      : tenants.filter(
+          (tenant) =>
             tenant.name.toLowerCase().includes(q) ||
             tenant.slug.toLowerCase().includes(q) ||
-            tenant.contactEmail?.toLowerCase().includes(q);
-          const matchStatus = statusFilter === ALL_STATUSES || tenant.status === statusFilter;
-          return matchSearch && matchStatus;
-        });
+            tenant.contactEmail?.toLowerCase().includes(q),
+        );
 
     return [...source].sort((a, b) => {
       let cmp = 0;
@@ -304,27 +274,11 @@ export function TenantsTable({
       else cmp = a.createdAt.localeCompare(b.createdAt);
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [isServerFiltered, search, statusFilter, sortField, sortDir, tenants]);
+  }, [isServerFiltered, search, sortField, sortDir, tenants]);
 
-  const activeFilters: TableActiveFilter[] = [
-    ...(search.trim()
-      ? [{ key: 'search', label: `Búsqueda: ${search.trim()}`, onRemove: () => setSearch('') }]
-      : []),
-    ...(statusFilter !== ALL_STATUSES
-      ? [
-          {
-            key: 'status',
-            label: `Estado: ${labelForTenantStatus(statusFilter, { form: 'plural' })}`,
-            onRemove: () => setStatusFilter(ALL_STATUSES),
-          },
-        ]
-      : []),
-  ];
-
-  const clearFilters = () => {
-    setSearch('');
-    setStatusFilter(ALL_STATUSES);
-  };
+  const activeFilters: TableActiveFilter[] = hasSearch
+    ? [{ key: 'search', label: `Búsqueda: ${search.trim()}`, onRemove: () => setSearch('') }]
+    : [];
 
   const isEmpty = !error && !isLoading && rows.length === 0;
 
@@ -339,6 +293,10 @@ export function TenantsTable({
         </Button>
       </CardHeader>
 
+      <span id="tenants-list-name" className="sr-only">
+        {listName}
+      </span>
+
       <ListToolbar
         size="lg"
         busy={isLoading}
@@ -347,12 +305,6 @@ export function TenantsTable({
           onSearchChange: setSearch,
           label: 'Buscar empresa',
           placeholder: PLATFORM_UI_COPY.tenants.searchPlaceholder,
-        }}
-        statusFilter={{
-          label: 'Filtrar por estado',
-          options: STATUS_FILTER_OPTIONS,
-          value: statusFilter,
-          onValueChange: (value) => setStatusFilter(value as StatusFilterValue),
         }}
         sort={{
           options: SORT_OPTIONS,
@@ -364,11 +316,11 @@ export function TenantsTable({
         }}
       />
 
-      {(!error || isLoading) && (tenants.length > 0 || hasActiveFilters) ? (
+      {(!error || isLoading) && (tenants.length > 0 || hasSearch) ? (
         <TableResultsStrip
           size="lg"
           activeFilters={activeFilters}
-          onClearFilters={clearFilters}
+          onClearFilters={() => setSearch('')}
           {...(sortLabel ? { sortLabel } : {})}
         />
       ) : null}
@@ -390,17 +342,21 @@ export function TenantsTable({
         <EmptyState
           variant="embedded"
           title={
-            hasActiveFilters
+            hasSearch
               ? PLATFORM_UI_COPY.tenants.emptyFilterTitle
-              : PLATFORM_UI_COPY.tenants.emptyParkTitle
+              : hasGroup
+                ? PLATFORM_UI_COPY.tenants.emptyGroupTitle
+                : PLATFORM_UI_COPY.tenants.emptyParkTitle
           }
           message={
-            hasActiveFilters
+            hasSearch
               ? PLATFORM_UI_COPY.tenants.emptyFilterHint
-              : PLATFORM_UI_COPY.tenants.emptyParkHint
+              : hasGroup
+                ? PLATFORM_UI_COPY.tenants.emptyGroupHint
+                : PLATFORM_UI_COPY.tenants.emptyParkHint
           }
           action={
-            hasActiveFilters ? undefined : (
+            hasSearch || hasGroup ? undefined : (
               <Button asChild variant="primary" size="lg">
                 <Link href="/tenants/new">{PLATFORM_UI_COPY.tenants.firstCompanyCta}</Link>
               </Button>
@@ -408,11 +364,7 @@ export function TenantsTable({
           }
         />
       ) : (
-        <Table
-          caption="Lista de empresas"
-          regionLabelledBy="tenants-directory-title"
-          busy={isLoading}
-        >
+        <Table caption={listName} regionLabelledBy="tenants-list-name" busy={isLoading}>
           <TableHeader>
             <TableRow>
               <TableSortableHead

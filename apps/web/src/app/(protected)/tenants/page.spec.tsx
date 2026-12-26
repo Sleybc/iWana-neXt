@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import {
+  act,
   fireEvent,
   render as renderComponent,
   screen,
@@ -12,7 +13,30 @@ import TenantsPage from './page';
 import { ApiError } from '@/lib/api-client';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
-import { makeTenantStatusSummary } from '@/test-utils/tenant-status-summary';
+function makeCounts(byStatus: Partial<Record<string, number>> = {}) {
+  const full = {
+    ACTIVE: 0,
+    PROVISIONING: 0,
+    PROVISIONING_FAILED: 0,
+    SUSPENDED: 0,
+    INACTIVE: 0,
+    MARKED_FOR_DELETION: 0,
+    ...byStatus,
+  };
+  return { total: Object.values(full).reduce<number>((a, b) => a + (b ?? 0), 0), byStatus: full };
+}
+
+const card = (label: string) =>
+  within(screen.getByRole('group', { name: 'Cifras de empresas' }))
+    .getByText(label, { selector: 'span' })
+    .closest('button') as HTMLButtonElement;
+
+const parts = (label: string) => screen.getByRole('group', { name: `Reparto de ${label}` });
+
+const announcer = () =>
+  screen
+    .getAllByRole('status')
+    .find((node) => node.tagName === 'P' && node.classList.contains('sr-only'))!;
 
 const render = (element: React.ReactElement) =>
   renderComponent(element, { wrapper: TooltipProvider });
@@ -54,7 +78,7 @@ jest.mock('@/lib/api-client', () => ({
   ApiError: jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client').ApiError,
   tenantApi: {
     list: jest.fn(),
-    summary: jest.fn(),
+    statusCounts: jest.fn(),
     suspend: jest.fn(),
     activate: jest.fn(),
     retryProvisioning: jest.fn(),
@@ -96,7 +120,7 @@ describe('TenantsPage', () => {
   const { tenantApi } = jest.requireMock('@/lib/api-client') as {
     tenantApi: {
       list: jest.Mock;
-      summary: jest.Mock;
+      statusCounts: jest.Mock;
       suspend: jest.Mock;
       activate: jest.Mock;
       retryProvisioning: jest.Mock;
@@ -123,9 +147,9 @@ describe('TenantsPage', () => {
     jest.clearAllMocks();
     useSearchParams.mockReturnValue(new URLSearchParams());
     tenantApi.list.mockResolvedValue(mixedTenants);
-    // El parque (chips) sale de GET /tenants/summary, con el mismo reparto que mixedTenants.
-    tenantApi.summary.mockResolvedValue(
-      makeTenantStatusSummary({ ACTIVE: 1, PROVISIONING: 1, PROVISIONING_FAILED: 1 }),
+    // Las cifras salen de GET /tenants/status-counts, con el mismo reparto que mixedTenants.
+    tenantApi.statusCounts.mockResolvedValue(
+      makeCounts({ ACTIVE: 1, PROVISIONING: 1, PROVISIONING_FAILED: 1 }),
     );
     tenantApi.suspend.mockResolvedValue(undefined);
     tenantApi.activate.mockResolvedValue(undefined);
@@ -146,7 +170,7 @@ describe('TenantsPage', () => {
     expect(text).toMatch(/Activas|Activa/);
   });
 
-  it('CA-EMP-02: status=PROVISIONING muestra En configuración en filtro y badge', async () => {
+  it('CA-EMP-02: status=PROVISIONING elige la tarjeta En configuración y muestra su badge', async () => {
     useSearchParams.mockReturnValue(new URLSearchParams('status=PROVISIONING'));
     tenantApi.list.mockResolvedValue([
       makeTenant({ id: 't-prov', name: 'Alta Andina', status: 'PROVISIONING' }),
@@ -155,12 +179,12 @@ describe('TenantsPage', () => {
     render(<TenantsPage />);
 
     expect(await screen.findByText('Alta Andina')).toBeInTheDocument();
+    expect(card('En configuración')).toHaveAttribute('aria-pressed', 'true');
     expect(
-      within(screen.getByRole('group', { name: 'Filtrar por estado' })).getByRole('button', {
-        name: 'En configuración',
+      within(parts('En configuración')).getByRole('button', {
+        name: 'En configuración, 1 empresa',
       }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getAllByText('En configuración').length).toBeGreaterThan(1);
+    ).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('CA-EMP-03: list rechazado muestra directoryError', async () => {
@@ -185,9 +209,18 @@ describe('TenantsPage', () => {
 
     useSearchParams.mockReturnValue(new URLSearchParams('status=ACTIVE'));
     tenantApi.list.mockResolvedValue([]);
-    render(<TenantsPage />);
+    const filtered = render(<TenantsPage />);
 
+    expect(await screen.findByText('No hay empresas en este grupo')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Registrar primera empresa' }),
+    ).not.toBeInTheDocument();
+    filtered.unmount();
+
+    useSearchParams.mockReturnValue(new URLSearchParams('search=zz'));
+    render(<TenantsPage />);
     expect(await screen.findByText('Sin empresas con estos filtros')).toBeInTheDocument();
+    expect(screen.getByText('Ajusta la búsqueda o elige «Total».')).toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: 'Registrar primera empresa' }),
     ).not.toBeInTheDocument();
@@ -257,32 +290,80 @@ describe('TenantsPage', () => {
     expect(await screen.findByText(PLATFORM_UI_COPY.tenants.actionError)).toBeInTheDocument();
   });
 
-  it('CA-EMP-08: chip Activas con count>0 enlaza a status=ACTIVE', async () => {
-    render(<TenantsPage />);
-
-    const chip = await screen.findByRole('link', {
-      name: /^Activas: \d+\. Ver empresas activas$/,
-    });
-    expect(chip).toHaveAttribute('href', expect.stringContaining('status=ACTIVE'));
-  });
-
-  it('Requieren atención lleva el foco al título del directorio', async () => {
-    render(<TenantsPage />);
-
-    fireEvent.click(
-      await screen.findByRole('button', { name: /^Requieren atención: \d+\. Ir al directorio$/ }),
+  it('entra en Total con las cifras del servidor, sus tramos y la lista rotulada', async () => {
+    tenantApi.statusCounts.mockResolvedValue(
+      makeCounts({ ACTIVE: 1200, PROVISIONING: 3, SUSPENDED: 1, INACTIVE: 2 }),
     );
-    expect(screen.getByRole('heading', { name: 'Directorio', level: 2 })).toHaveFocus();
-  });
-
-  it('muestra los ceros del resumen sin acciones de filtro ni de atención', async () => {
-    tenantApi.summary.mockResolvedValue(makeTenantStatusSummary({}));
     render(<TenantsPage />);
 
-    const strip = within(screen.getByRole('region', { name: PLATFORM_UI_COPY.tenants.pulseLabel }));
-    expect(await strip.findAllByText('0', { exact: true })).toHaveLength(3);
-    expect(strip.queryByRole('link')).not.toBeInTheDocument();
-    expect(strip.queryByRole('button')).not.toBeInTheDocument();
+    expect(await screen.findByText('Fibernet Colombia')).toBeInTheDocument();
+    expect(card('Total')).toHaveAttribute('aria-pressed', 'true');
+    expect(card('Total')).toHaveTextContent('1.206');
+    expect(card('Total')).toHaveTextContent('Todo el directorio');
+    expect(card('Activas')).toHaveTextContent('1.200');
+    expect(card('Requieren atención')).toHaveTextContent('1 suspendida');
+    expect(
+      within(parts('Total'))
+        .getAllByRole('button')
+        .map((chip) => chip.getAttribute('aria-label')),
+    ).toEqual([
+      'Activas, 1.200 empresas',
+      'En configuración, 3 empresas',
+      'Requieren atención, 1 empresa',
+      'Inactivas, 2 empresas',
+    ]);
+    expect(screen.getByRole('table', { name: 'Empresas: Total' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Empresas: Total' })).toBeInTheDocument();
+    expect(tenantApi.list.mock.calls[0]?.[0]).not.toHaveProperty('status');
+  });
+
+  it('pulsar tarjetas y chips escribe la dirección; la elegida no se quita y un chip de Total lleva a su tarjeta', async () => {
+    render(<TenantsPage />);
+    expect(await screen.findByText('Fibernet Colombia')).toBeInTheDocument();
+
+    fireEvent.click(card('Activas'));
+    expect(mockRouterReplace).toHaveBeenLastCalledWith('/tenants?status=ACTIVE', { scroll: false });
+    fireEvent.click(card('Requieren atención'));
+    expect(mockRouterReplace).toHaveBeenLastCalledWith('/tenants?group=attention', {
+      scroll: false,
+    });
+    fireEvent.click(within(parts('Total')).getByRole('button', { name: /^Inactivas/ }));
+    expect(mockRouterReplace).toHaveBeenLastCalledWith('/tenants?status=INACTIVE', {
+      scroll: false,
+    });
+    fireEvent.click(within(parts('Total')).getByRole('button', { name: /^En configuración/ }));
+    expect(mockRouterReplace).toHaveBeenLastCalledWith('/tenants?status=PROVISIONING', {
+      scroll: false,
+    });
+    expect(card('En configuración')).toHaveFocus();
+  });
+
+  it('group=attention pide los tres estados; un estado de atención abre su tarjeta y su chip', async () => {
+    useSearchParams.mockReturnValue(new URLSearchParams('group=attention'));
+    const view = render(<TenantsPage />);
+
+    await waitFor(() =>
+      expect(tenantApi.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: ['PROVISIONING_FAILED', 'SUSPENDED', 'MARKED_FOR_DELETION'],
+        }),
+      ),
+    );
+    expect(card('Requieren atención')).toHaveAttribute('aria-pressed', 'true');
+
+    useSearchParams.mockReturnValue(new URLSearchParams('status=SUSPENDED'));
+    view.rerender(<TenantsPage />);
+    await waitFor(() =>
+      expect(tenantApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'SUSPENDED' }),
+      ),
+    );
+    expect(
+      await within(parts('Requieren atención')).findByRole('button', { name: /^Suspendidas/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      await screen.findByRole('table', { name: 'Empresas: Requieren atención, Suspendidas' }),
+    ).toBeInTheDocument();
   });
 
   it('CA-EMP-09: th con aria-sort; celdas de estado y fecha sin onClick', async () => {
@@ -325,8 +406,8 @@ describe('TenantsPage', () => {
     expect(tenantApi.list).toHaveBeenCalledWith(
       expect.objectContaining({ limit: expect.any(Number), offset: 0 }),
     );
-    // El parque ya no se pide como lista sin filtro (tope de 100): sale del resumen.
-    expect(tenantApi.summary).toHaveBeenCalled();
+    // El directorio no se cuenta desde la lista (tope de 100): lo cuenta el servidor.
+    expect(tenantApi.statusCounts).toHaveBeenCalledWith('');
     expect(
       tenantApi.list.mock.calls.every(
         (call) => (call[0] as { status?: string } | undefined)?.status === 'ACTIVE',
@@ -358,49 +439,101 @@ describe('TenantsPage', () => {
     expect(statuses).toEqual(['ACTIVE', 'PROVISIONING']);
   });
 
-  it('KPI del directorio usa el parque, no el lote filtrado', async () => {
-    useSearchParams.mockReturnValue(new URLSearchParams('status=PROVISIONING'));
-    tenantApi.list.mockImplementation(async (params?: { status?: string }) => {
-      if (params?.status === 'PROVISIONING') {
-        return [makeTenant({ id: 't-prov', name: 'Alta Andina', status: 'PROVISIONING' })];
-      }
-      return mixedTenants;
-    });
-
+  it('las cifras cuentan con la búsqueda y no con la tarjeta elegida', async () => {
+    useSearchParams.mockReturnValue(new URLSearchParams('status=PROVISIONING&search=alta'));
     render(<TenantsPage />);
 
-    expect(await screen.findByText('Alta Andina')).toBeInTheDocument();
-    expect(screen.queryByText('Fibernet Colombia')).not.toBeInTheDocument();
-
-    const activeChip = screen.getByRole('link', {
-      name: /^Activas: \d+\. Ver empresas activas$/,
-    });
-    expect(activeChip).toHaveTextContent('1');
-    expect(activeChip).toHaveAttribute('href', expect.stringContaining('status=ACTIVE'));
+    await waitFor(() => expect(card('Activas')).toHaveTextContent('1'));
+    expect(tenantApi.statusCounts).toHaveBeenCalledWith('alta');
+    expect(card('Total')).toHaveTextContent('3');
+    expect(card('Total')).toHaveTextContent('Con esta búsqueda');
   });
 
-  it('F1-D1 (b): si falla el resumen, la franja muestra error con reintento, no ceros', async () => {
-    tenantApi.summary.mockRejectedValueOnce(new Error('boom'));
-
+  it('carga: sin ninguna cifra, tampoco un 0', () => {
+    tenantApi.list.mockReturnValue(new Promise(() => undefined));
+    tenantApi.statusCounts.mockReturnValue(new Promise(() => undefined));
     render(<TenantsPage />);
 
-    const alert = await screen.findByRole('alert');
-    const strip = screen.getByRole('region', { name: PLATFORM_UI_COPY.tenants.pulseLabel });
-    expect(strip).toContainElement(alert);
-    expect(alert).toHaveTextContent(PLATFORM_UI_COPY.tenants.parkSummaryError);
-    expect(within(strip).queryByRole('link', { name: /Ver empresas activas$/ })).toBeNull();
-    expect(within(strip).queryByText('0')).toBeNull();
+    const cards = screen.getByRole('group', { name: 'Cifras de empresas' });
+    expect(cards.textContent).not.toMatch(/\b0\b/);
+  });
 
-    fireEvent.click(within(strip).getByRole('button', { name: PLATFORM_UI_COPY.dashboard.retry }));
-    await waitFor(() => {
-      const recovered = screen.getByRole('region', { name: PLATFORM_UI_COPY.tenants.pulseLabel });
-      expect(
-        within(recovered).getByRole('link', {
-          name: /^Activas: \d+\. Ver empresas activas$/,
-        }),
-      ).toHaveTextContent('1');
+  it('sin cifras dice «Sin dato» (nunca 0), conserva los chips y el reintento devuelve el foco', async () => {
+    tenantApi.statusCounts.mockRejectedValueOnce(new Error('boom'));
+    render(<TenantsPage />);
+
+    expect(await screen.findByText('No se pudieron cargar las cifras')).toBeInTheDocument();
+    expect(card('Activas')).toHaveTextContent('Sin dato');
+    expect(card('Activas')).not.toHaveTextContent('0');
+    expect(within(parts('Total')).getAllByRole('button')).toHaveLength(4);
+    fireEvent.click(card('Activas'));
+    expect(mockRouterReplace).toHaveBeenLastCalledWith('/tenants?status=ACTIVE', { scroll: false });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a cargar' }));
+    await waitFor(() => expect(card('Activas')).toHaveTextContent('1'));
+    await waitFor(() => expect(card('Total')).toHaveFocus());
+  });
+
+  it('«Cargar más» no duplica una empresa que cambió de sitio entre páginas', async () => {
+    const page = Array.from({ length: 100 }, (_, index) =>
+      makeTenant({ id: `t-${index}`, name: `Empresa ${index}`, status: 'ACTIVE' }),
+    );
+    tenantApi.list.mockResolvedValueOnce(page);
+    tenantApi.list.mockResolvedValueOnce([
+      page[99]!,
+      makeTenant({ id: 't-next', name: 'Siguiente', status: 'ACTIVE' }),
+    ]);
+    render(<TenantsPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar más' }));
+    expect(await screen.findByText('Siguiente')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Empresa 99' })).toHaveLength(1);
+  });
+
+  it('suspender relee lista y cifras; si las cifras fallan, se conservan con aviso persistente', async () => {
+    render(<TenantsPage />);
+    await waitFor(() => expect(card('Total')).toHaveTextContent('3'));
+    tenantApi.statusCounts.mockRejectedValueOnce(new Error('boom'));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Abrir menú de acciones' })[0]!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Suspender' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, suspender' }));
+
+    expect(await screen.findByText('No se pudieron actualizar las cifras')).toBeInTheDocument();
+    expect(card('Total')).toHaveTextContent('3');
+    expect(tenantApi.statusCounts).toHaveBeenCalledTimes(2);
+    expect(tenantApi.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('las cifras de otra búsqueda no se conservan si la nueva falla', async () => {
+    const view = render(<TenantsPage />);
+    await waitFor(() => expect(card('Total')).toHaveTextContent('3'));
+
+    tenantApi.statusCounts.mockRejectedValueOnce(new Error('boom'));
+    useSearchParams.mockReturnValue(new URLSearchParams('search=otra'));
+    view.rerender(<TenantsPage />);
+
+    expect(await screen.findByText('No se pudieron cargar las cifras')).toBeInTheDocument();
+    expect(card('Total')).toHaveTextContent('Sin dato');
+  });
+
+  it('una respuesta atrasada no pisa la búsqueda vigente', async () => {
+    let late!: (value: unknown) => void;
+    let lateCounts!: (value: unknown) => void;
+    tenantApi.list.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    tenantApi.statusCounts.mockReturnValueOnce(new Promise((resolve) => (lateCounts = resolve)));
+    const view = render(<TenantsPage />);
+
+    useSearchParams.mockReturnValue(new URLSearchParams('search=alta'));
+    view.rerender(<TenantsPage />);
+    expect(await screen.findByText('Alta Andina')).toBeInTheDocument();
+
+    await act(async () => {
+      late([makeTenant({ id: 't-old', name: 'Vieja', status: 'ACTIVE' })]);
+      lateCounts(makeCounts({ ACTIVE: 99 }));
     });
-    expect(tenantApi.summary).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Vieja')).not.toBeInTheDocument();
+    expect(card('Total')).toHaveTextContent('3');
   });
 
   it('CA-EMP-10: list pide search cuando la URL trae search', async () => {
@@ -416,37 +549,23 @@ describe('TenantsPage', () => {
     });
   });
 
-  it('CA-PS-05: status=ACTIVE de la URL llega al filtro', async () => {
+  it('CA-PS-05: status=ACTIVE de la URL elige la tarjeta Activas', async () => {
     useSearchParams.mockReturnValue(new URLSearchParams('status=ACTIVE'));
-    tenantApi.list.mockResolvedValue([
-      makeTenant({ id: 't-active', name: 'Fibernet Colombia', status: 'ACTIVE' }),
-    ]);
-
     render(<TenantsPage />);
 
-    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
-    expect(within(group).getByRole('button', { name: 'Activas' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await waitFor(() => expect(card('Activas')).toHaveAttribute('aria-pressed', 'true'));
   });
 
-  it('CA-PS-05: status inválido de la URL cae a TODAS', async () => {
+  it('CA-PS-05: status inválido de la URL cae a Total', async () => {
     useSearchParams.mockReturnValue(new URLSearchParams('status=NO_EXISTE'));
 
     render(<TenantsPage />);
 
-    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
-    expect(within(group).getByRole('button', { name: 'Todas' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
     await waitFor(() => {
       expect(tenantApi.list).toHaveBeenCalled();
     });
-    const firstCall = tenantApi.list.mock.calls[0]?.[0] as { status?: string } | undefined;
-    expect(firstCall).toBeDefined();
-    expect(firstCall).not.toHaveProperty('status');
+    expect(card('Total')).toHaveAttribute('aria-pressed', 'true');
+    expect(tenantApi.list.mock.calls[0]?.[0]).not.toHaveProperty('status');
   });
 
   it('espera el resultado real del retry y muestra error si el provisioning vuelve a fallar', async () => {
@@ -479,6 +598,9 @@ describe('TenantsPage', () => {
       );
     });
     expect(await screen.findByText(PLATFORM_UI_COPY.tenants.actionError)).toBeInTheDocument();
+    // El alta reintentada refresca cifras (al enviar y al resolver) y lista.
+    await waitFor(() => expect(tenantApi.list).toHaveBeenCalledTimes(2));
+    expect(tenantApi.statusCounts.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it.each([
@@ -517,26 +639,19 @@ describe('TenantsPage', () => {
     },
   );
 
-  describe('T4: anuncio de resultados de búsqueda', () => {
-    const announcer = () =>
-      screen
-        .getAllByRole('status')
-        .find((node) => node.tagName === 'P' && node.classList.contains('sr-only'))!;
-
-    it('la carga inicial no anuncia; una búsqueda nueva anuncia el número de resultados', async () => {
+  describe('T4: anuncio de resultados', () => {
+    it('la carga inicial no anuncia; una búsqueda nueva anuncia el total del servidor', async () => {
       const view = render(<TenantsPage />);
       expect(await screen.findByText('Fibernet Colombia')).toBeInTheDocument();
       expect(announcer()).toHaveTextContent('');
 
-      tenantApi.list.mockResolvedValueOnce([mixedTenants[0]]);
+      tenantApi.statusCounts.mockResolvedValueOnce(makeCounts({ ACTIVE: 1500 }));
       useSearchParams.mockReturnValue(new URLSearchParams('search=Fiber'));
       view.rerender(<TenantsPage />);
-      await waitFor(() =>
-        expect(announcer()).toHaveTextContent(PLATFORM_UI_COPY.tenants.found(1, false)),
-      );
+      await waitFor(() => expect(announcer()).toHaveTextContent('1.500 empresas en Total'));
     });
 
-    it('anuncia el vacío cuando el filtro no encuentra empresas', async () => {
+    it('anuncia el grupo y el tramo elegidos', async () => {
       const view = render(<TenantsPage />);
       expect(await screen.findByText('Fibernet Colombia')).toBeInTheDocument();
 
@@ -544,7 +659,7 @@ describe('TenantsPage', () => {
       useSearchParams.mockReturnValue(new URLSearchParams('status=SUSPENDED'));
       view.rerender(<TenantsPage />);
       await waitFor(() =>
-        expect(announcer()).toHaveTextContent(PLATFORM_UI_COPY.tenants.found(0, false)),
+        expect(announcer()).toHaveTextContent('0 empresas en Requieren atención, Suspendidas'),
       );
     });
   });
@@ -573,20 +688,6 @@ describe('TenantsPage', () => {
       await waitFor(() =>
         expectFocusIn(screen.getByText(PLATFORM_UI_COPY.dashboard.directoryError)),
       );
-    });
-
-    it('el pulso conserva el foco en su región tras reintentar', async () => {
-      tenantApi.summary.mockRejectedValueOnce(new Error('boom'));
-      render(<TenantsPage />);
-      await screen.findByText(PLATFORM_UI_COPY.tenants.parkSummaryError);
-      const strip = screen.getByRole('region', { name: PLATFORM_UI_COPY.tenants.pulseLabel });
-
-      fireEvent.click(retryIn(strip));
-      await waitFor(() =>
-        expectFocusIn(screen.getByRole('region', { name: PLATFORM_UI_COPY.tenants.pulseLabel })),
-      );
-      expect(document.activeElement).toHaveAttribute('role', 'group');
-      expect(document.activeElement).toHaveAccessibleName(PLATFORM_UI_COPY.tenants.pulseLabel);
     });
   });
 });

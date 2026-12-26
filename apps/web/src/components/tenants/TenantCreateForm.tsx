@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Controller, type FieldErrors, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import '@/lib/zod-es';
 import { tenantTimeZoneOptions } from '@iwana/shared';
 import {
   Alert,
@@ -52,8 +53,8 @@ export const tenantCreateSchema = z.object({
     .min(1)
     .max(55)
     .regex(/^[a-z][a-z0-9-]{0,54}$/, 'Solo letras minúsculas, números y guiones'),
-  contactEmail: z.string().email('Email inválido').max(255),
-  adminEmail: z.string().email('Email inválido').max(255),
+  contactEmail: z.string().email('Correo inválido').max(255),
+  adminEmail: z.string().email('Correo inválido').max(255),
   maxSubscribers: optionalMaxSubscribersSchema,
   // Datos legales — opcionales
   legalName: z.string().max(300).optional().or(z.literal('')),
@@ -413,7 +414,7 @@ export function TenantCreateForm() {
                     <Input
                       id="tenant-contact-email"
                       type="email"
-                      label="Email de contacto"
+                      label="Correo de contacto"
                       requiredIndicator
                       placeholder="admin@empresa.co"
                       helperText="Contacto empresarial principal."
@@ -424,7 +425,7 @@ export function TenantCreateForm() {
                     <Input
                       id="tenant-admin-email"
                       type="email"
-                      label="Email del administrador"
+                      label="Correo del administrador"
                       requiredIndicator
                       placeholder="nombre@empresa.co"
                       helperText="Con este correo iniciará sesión el administrador de la empresa. Puede ser distinto del contacto comercial."

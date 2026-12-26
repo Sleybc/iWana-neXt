@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import '@/lib/zod-es';
 import { CheckCircle2, CircleAlert, Trash2, UploadCloud } from 'lucide-react';
 import { Alert, Button, Card, CardContent, Checkbox, Input, Panel } from '@iwana/ui';
 import {

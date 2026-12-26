@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import '@/lib/zod-es';
 import { useRouter } from 'next/navigation';
 import { authApi, ApiError, persistAccessToken } from '@/lib/api-client';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';

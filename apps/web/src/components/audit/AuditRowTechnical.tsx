@@ -38,6 +38,7 @@ export interface AuditTechnicalEntry {
   requestId: string | null;
   oldValue: Record<string, unknown> | null;
   newValue: Record<string, unknown> | null;
+  changedFields?: string[] | null | undefined;
   createdAt: string;
 }
 
@@ -161,22 +162,27 @@ export function AuditRowTechnical({
       {expanded ? (
         <TableRow key={`${entry.id}-expanded`}>
           <TableCell colSpan={8}>
-            <Card variant="soft">
-              <AuditExpandedDetails
-                id={entry.id}
-                action={entry.action}
-                entityId={entry.entityId}
-                userId={entry.userId}
-                ipAddress={entry.ipAddress}
-                userAgent={entry.userAgent}
-                requestId={entry.requestId}
-                createdAt={entry.createdAt}
-                oldValue={entry.oldValue}
-                newValue={entry.newValue}
-                showTechnicalMeta={showTechnicalMeta}
-                fieldMode="detail"
-              />
-            </Card>
+            {/* Ocupa el ancho visible, no el desplazable: en un celular quedaba fuera de la vista. */}
+            <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">
+              <Card variant="soft">
+                <AuditExpandedDetails
+                  id={entry.id}
+                  action={entry.action}
+                  entityType={entry.entityType}
+                  entityId={entry.entityId}
+                  userId={entry.userId}
+                  ipAddress={entry.ipAddress}
+                  userAgent={entry.userAgent}
+                  requestId={entry.requestId}
+                  createdAt={entry.createdAt}
+                  oldValue={entry.oldValue}
+                  newValue={entry.newValue}
+                  changedFields={entry.changedFields}
+                  showTechnicalMeta={showTechnicalMeta}
+                  fieldMode="detail"
+                />
+              </Card>
+            </div>
           </TableCell>
         </TableRow>
       ) : null}

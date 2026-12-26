@@ -47,6 +47,22 @@ const WEB_USER_STATUS_LABELS: Record<string, string> = {
   INACTIVE: 'Inactivo',
 };
 
+export const WEB_DOCUMENT_TYPE_OPTIONS = [
+  { value: 'CC', label: 'Cédula de Ciudadanía (CC)' },
+  { value: 'CE', label: 'Cédula de Extranjería (CE)' },
+  { value: 'PASAPORTE', label: 'Pasaporte' },
+  { value: 'NIT_PERSONA', label: 'NIT Persona Natural' },
+];
+
+/** Sin etiqueta propia devuelve `undefined`: quien llama decide qué mostrar. */
+export function findWebUserRoleLabel(role: string): string | undefined {
+  return WEB_USER_ROLE_LABELS[role];
+}
+
+export function findWebUserStatusLabel(status: string): string | undefined {
+  return WEB_USER_STATUS_LABELS[status];
+}
+
 function formatUnknownValue(value: string): string {
   const normalized = value.trim().toLowerCase().replace(/_/g, ' ');
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);

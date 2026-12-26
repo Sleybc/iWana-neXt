@@ -181,6 +181,10 @@ export function describeAuditFieldLabel(
     return byLookup;
   }
 
+  if (mode === 'reading') {
+    return PLATFORM_UI_COPY.audit.unnamedField;
+  }
+
   return field
     .replace(/([A-Z])/g, ' $1')
     .replace(/^./, (str) => str.toUpperCase())

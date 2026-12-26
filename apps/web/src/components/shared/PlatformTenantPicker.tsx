@@ -9,6 +9,8 @@ interface PlatformTenantPickerProps {
   value: string;
   onChange: (slug: string) => void;
   ariaLabel?: string;
+  /** Texto sin opciones: la lista puede estar cargando o haber fallado. */
+  emptyLabel?: string;
 }
 
 /** Selector de empresa por slug: `Select` del DS (combobox con lista), deshabilitado sin empresas. */
@@ -17,6 +19,7 @@ export function PlatformTenantPicker({
   value,
   onChange,
   ariaLabel = PLATFORM_UI_COPY.shared.selectTenant,
+  emptyLabel = PLATFORM_UI_COPY.shared.noTenantsAvailable,
 }: PlatformTenantPickerProps) {
   const isDisabled = tenants.length === 0;
 
@@ -28,11 +31,7 @@ export function PlatformTenantPicker({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         options={tenants.map((tenant) => ({ value: tenant.slug, label: tenant.name }))}
-        placeholder={
-          isDisabled
-            ? PLATFORM_UI_COPY.shared.noTenantsAvailable
-            : PLATFORM_UI_COPY.shared.chooseTenant
-        }
+        placeholder={isDisabled ? emptyLabel : PLATFORM_UI_COPY.shared.chooseTenant}
       />
     </div>
   );

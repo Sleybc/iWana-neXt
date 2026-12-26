@@ -6,12 +6,18 @@ import type {
   PlatformUserDirectory,
   PlatformUsersSummary,
   PublicHealth,
+  TenantStatusCounts,
   TenantStatusSummary,
+  AuditHistoryGroup,
+  AuditHistoryPart,
+  AuditHistorySummary,
+  AuditHistoryWindow,
   TenantStatusSummaryPeriodMonths,
   TenantUsage,
   TenantUsageVisibility,
   UpdateTenantUsageVisibility,
   UserStatus,
+  AuditChangedFields,
 } from '@iwana/shared';
 
 /**
@@ -786,7 +792,8 @@ export interface MediaAsset {
 interface TenantListParams {
   limit?: number;
   offset?: number;
-  status?: TenantListItem['status'];
+  /** Uno o varios estados (`status=A,B`). */
+  status?: TenantListItem['status'] | readonly TenantListItem['status'][];
   search?: string;
 }
 
@@ -805,8 +812,9 @@ export const tenantApi = {
     if (params?.offset !== undefined) {
       searchParams.set('offset', String(params.offset));
     }
-    if (params?.status) {
-      searchParams.set('status', params.status);
+    const status = [params?.status ?? []].flat().join(',');
+    if (status) {
+      searchParams.set('status', status);
     }
     if (params?.search?.trim()) {
       searchParams.set('search', params.search.trim());
@@ -814,6 +822,12 @@ export const tenantApi = {
 
     const query = searchParams.toString();
     return request<TenantListItem[]>(`/tenants${query ? `?${query}` : ''}`);
+  },
+
+  /** Conteo del directorio por estado, con la misma búsqueda del listado. */
+  statusCounts: (search?: string) => {
+    const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    return request<TenantStatusCounts>(`/tenants/status-counts${query}`);
   },
 
   /**
@@ -1189,7 +1203,7 @@ export interface AuditActorInfo {
   isDeleted?: boolean;
 }
 
-export interface AuditLogEntry {
+export interface AuditLogEntry extends Partial<AuditChangedFields> {
   id: string;
   tenantId: string;
   userId: string | null;
@@ -1221,12 +1235,20 @@ export interface AuditLogQueryParams {
   excludeSessionEvents?: boolean;
   /** Excluye en servidor las lecturas auditadas (LIST_ACCESS, RECORD_ACCESS). */
   excludeAccessEvents?: boolean;
+  /** Tarjeta elegida; `part` sin `group` es del reparto del total. */
+  group?: AuditHistoryGroup;
+  part?: AuditHistoryPart;
 }
+
+/** Filtros del resumen: los del listado sin grupo, parte, cursor ni límite. */
+export type AuditSummaryParams = Pick<AuditLogQueryParams, 'action' | 'fromDate' | 'toDate'> & {
+  window?: AuditHistoryWindow;
+};
 
 /** Filtros de export CSV (sin cursor/limit; máx. 5000 filas en servidor). */
 export type AuditCsvExportParams = Pick<
   AuditLogQueryParams,
-  'action' | 'entityType' | 'from' | 'fromDate' | 'to' | 'toDate'
+  'action' | 'entityType' | 'from' | 'fromDate' | 'to' | 'toDate' | 'group' | 'part'
 >;
 
 export interface AuditLogListResponse<TEntry> {
@@ -1235,11 +1257,24 @@ export interface AuditLogListResponse<TEntry> {
   total: number;
 }
 
+function auditSummaryQuery(params: AuditSummaryParams): string {
+  const searchParams = new URLSearchParams(
+    Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])),
+  ).toString();
+  return searchParams ? `?${searchParams}` : '';
+}
+
 function appendAuditFilterParams(
   searchParams: URLSearchParams,
   params?: AuditLogQueryParams | AuditCsvExportParams,
 ): void {
   if (!params) return;
+  if (params.group) {
+    searchParams.set('group', params.group);
+  }
+  if (params.part) {
+    searchParams.set('part', params.part);
+  }
   if ('limit' in params && params.limit !== undefined) {
     const limit = Math.min(Math.max(1, Math.trunc(params.limit)), 100);
     searchParams.set('limit', String(Number.isFinite(limit) ? limit : 50));
@@ -1280,6 +1315,10 @@ export const auditApi = {
     });
   },
 
+  summary: (params: AuditSummaryParams, tenantSlug?: string) =>
+    request<AuditHistorySummary>(`/audit-logs/summary${auditSummaryQuery(params)}`, {
+      ...(tenantSlug ? { headers: { 'X-Tenant-Slug': tenantSlug } } : {}),
+    }),
   exportCsv: (params?: AuditCsvExportParams, tenantSlug?: string) => {
     const searchParams = new URLSearchParams();
     appendAuditFilterParams(searchParams, params);
@@ -1291,7 +1330,7 @@ export const auditApi = {
 };
 
 // Platform audit log entry — sin tenantId (schema público)
-export interface PlatformAuditLogEntry {
+export interface PlatformAuditLogEntry extends Partial<AuditChangedFields> {
   id: string;
   userId: string | null;
   actor?: AuditActorInfo | null;
@@ -1307,6 +1346,8 @@ export interface PlatformAuditLogEntry {
 }
 
 export const platformAuditApi = {
+  summary: (params: AuditSummaryParams) =>
+    request<AuditHistorySummary>(`/platform-audit-logs/summary${auditSummaryQuery(params)}`),
   list: (params?: AuditLogQueryParams) => {
     const searchParams = new URLSearchParams();
     appendAuditFilterParams(searchParams, params);

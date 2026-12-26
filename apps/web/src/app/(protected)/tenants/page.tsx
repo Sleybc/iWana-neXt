@@ -2,28 +2,22 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  ConfirmDialog,
-  type PulseCellData,
-  PageHeader,
-} from '@iwana/ui';
+import { Alert, AlertDescription, Button, ConfirmDialog, PageHeader } from '@iwana/ui';
 import { X } from 'lucide-react';
-import { TenantDirectoryPulse } from '@/components/tenants/TenantDirectoryPulse';
 import {
-  TenantsTable,
-  type SortDir,
-  type SortField,
-  type StatusFilterValue,
-} from '@/components/tenants/TenantsTable';
-import { TENANT_ATTENTION_STATUSES, type TenantStatusSummary } from '@iwana/shared';
+  countOf,
+  FilterSummary,
+  type FiguresState,
+  type FilterSummaryCard,
+} from '@/components/shared/FilterSummary';
+import { TenantsTable, type SortDir, type SortField } from '@/components/tenants/TenantsTable';
+import { TENANT_ATTENTION_STATUSES, type TenantStatusCounts } from '@iwana/shared';
 import { ApiError, tenantApi, type TenantListItem } from '@/lib/api-client';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { useRetryFocus } from '@/lib/use-retry-focus';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
+import { isTenantStatus, labelForTenantStatus, type TenantStatus } from '@/lib/tenant-status-label';
 
 type TenantConfirmAction = {
   type: 'suspend' | 'activate';
@@ -34,24 +28,110 @@ type TenantConfirmAction = {
 const TENANTS_PAGE_SIZE = PICKER_SOFT_CAP;
 const SEARCH_DEBOUNCE_MS = 300;
 
-const VALID_STATUS_FILTERS = new Set<StatusFilterValue>([
-  'TODAS',
-  'ACTIVE',
-  'PROVISIONING',
-  'PROVISIONING_FAILED',
-  'SUSPENDED',
-  'INACTIVE',
-  'MARKED_FOR_DELETION',
-]);
-
 const VALID_SORT_FIELDS = new Set<SortField>(['name', 'status', 'updatedAt', 'createdAt']);
 const VALID_SORT_DIRS = new Set<SortDir>(['asc', 'desc']);
 
-function parseStatusFilter(value: string | null): StatusFilterValue {
-  if (!value) return 'TODAS';
-  return VALID_STATUS_FILTERS.has(value as StatusFilterValue)
-    ? (value as StatusFilterValue)
-    : 'TODAS';
+type CardKey = 'active' | 'provisioning' | 'attention' | 'all';
+
+/** «Total» no filtra por estado. */
+const CARD_STATUSES: Record<Exclude<CardKey, 'all'>, readonly TenantStatus[]> = {
+  active: ['ACTIVE'],
+  provisioning: ['PROVISIONING'],
+  attention: TENANT_ATTENTION_STATUSES,
+};
+
+const CARD_KEYS: readonly CardKey[] = ['active', 'provisioning', 'attention', 'all'];
+
+/**
+ * `status` es el de siempre (enlaces del inicio y de avisos): abre su tarjeta y, si no es una
+ * tarjeta, su tramo. `group` distingue la tarjeta sin tramo de atención y el chip único.
+ */
+function parseSelection(
+  status: string | null,
+  group: string | null,
+): { card: CardKey; part: TenantStatus | null } {
+  if (status && isTenantStatus(status)) {
+    if (status === 'ACTIVE') return { card: 'active', part: group === 'active' ? status : null };
+    if (status === 'PROVISIONING') {
+      return { card: 'provisioning', part: group === 'provisioning' ? status : null };
+    }
+    return { card: status === 'INACTIVE' ? 'all' : 'attention', part: status };
+  }
+  return { card: group === 'attention' ? 'attention' : 'all', part: null };
+}
+
+const companies = (count: number) => countOf(count, 'empresa', 'empresas');
+
+const sumStatuses = (statuses: readonly TenantStatus[], counts: TenantStatusCounts | null) =>
+  statuses.reduce((sum, status) => sum + (counts?.byStatus[status] ?? 0), 0);
+
+function summaryCards(
+  counts: TenantStatusCounts | null,
+  search: string,
+): FilterSummaryCard<CardKey>[] {
+  const { cards } = PLATFORM_UI_COPY.tenants;
+  const plural = (status: TenantStatus) => labelForTenantStatus(status, { form: 'plural' });
+  const value = (statuses: readonly TenantStatus[]) => sumStatuses(statuses, counts);
+  const statusPart = (status: TenantStatus, series: 'chart-1' | 'chart-3' | 'chart-1-alt') => ({
+    id: status,
+    label: plural(status),
+    series,
+    value: value([status]),
+  });
+  const suspended = value(['SUSPENDED']);
+
+  return [
+    {
+      key: 'active',
+      label: cards.active.label,
+      description: cards.active.line,
+      chartName: cards.active.chart,
+      value: value(CARD_STATUSES.active),
+      parts: [statusPart('ACTIVE', 'chart-1')],
+    },
+    {
+      key: 'provisioning',
+      label: cards.provisioning.label,
+      description: cards.provisioning.line,
+      chartName: cards.provisioning.chart,
+      value: value(CARD_STATUSES.provisioning),
+      parts: [statusPart('PROVISIONING', 'chart-1')],
+    },
+    {
+      key: 'attention',
+      label: cards.attention.label,
+      description: countOf(suspended, 'suspendida', 'suspendidas'),
+      chartName: cards.attention.chart,
+      value: value(CARD_STATUSES.attention),
+      parts: [
+        statusPart('PROVISIONING_FAILED', 'chart-1'),
+        statusPart('SUSPENDED', 'chart-3'),
+        statusPart('MARKED_FOR_DELETION', 'chart-1-alt'),
+      ],
+    },
+    {
+      key: 'all',
+      label: cards.all.label,
+      description: search ? cards.all.searchLine : cards.all.line,
+      chartName: cards.all.chart,
+      value: counts?.total ?? 0,
+      parts: [
+        ...(['active', 'provisioning', 'attention'] as const).map((card, index) => ({
+          id: card,
+          card,
+          label: cards[card].label,
+          series: (['chart-1', 'chart-3', 'chart-1-alt'] as const)[index]!,
+          value: value(CARD_STATUSES[card]),
+        })),
+        {
+          id: 'INACTIVE',
+          label: plural('INACTIVE'),
+          series: 'chart-4-strong',
+          value: value(['INACTIVE']),
+        },
+      ],
+    },
+  ];
 }
 
 function parseSortField(value: string | null): SortField {
@@ -62,10 +142,6 @@ function parseSortDir(value: string | null): SortDir {
   return VALID_SORT_DIRS.has(value as SortDir) ? (value as SortDir) : 'desc';
 }
 
-function tenantsStatusHref(status: 'ACTIVE' | 'PROVISIONING', current: URLSearchParams): string {
-  return withSearchParams('/tenants', mergeUrlSearchParams(current, { status }));
-}
-
 export default function TenantsPage() {
   const router = useRouter();
   const pathname = usePathname();
@@ -73,21 +149,27 @@ export default function TenantsPage() {
   const tenantsRef = useRef<TenantListItem[]>([]);
 
   const [tenants, setTenants] = useState<TenantListItem[]>([]);
-  const [parkSummary, setParkSummary] = useState<TenantStatusSummary | null>(null);
+  const [counts, setCounts] = useState<{
+    search: string;
+    data: TenantStatusCounts | null;
+    failed: boolean;
+  } | null>(null);
+  const [countsBusy, setCountsBusy] = useState(true);
+  const [countsToken, setCountsToken] = useState(0);
+  const [listToken, setListToken] = useState(0);
+  const listRead = useRef(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isParkLoading, setIsParkLoading] = useState(true);
-  const [parkError, setParkError] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tableFocus = useRetryFocus<HTMLHeadingElement, HTMLDivElement>(isLoading, Boolean(error));
-  const pulseFocus = useRetryFocus<HTMLDivElement, HTMLDivElement>(isParkLoading, parkError);
   const directoryTitleRef = tableFocus.resultsRef;
   const [announcement, setAnnouncement] = useState('');
-  const announceNext = useRef(false);
   // La URL es la única fuente de verdad de los filtros. Antes había un espejo
   // en estado sincronizado en las dos direcciones y entraba en ping-pong.
-  const statusFilter = parseStatusFilter(searchParams.get('status'));
+  const { card, part } = parseSelection(searchParams.get('status'), searchParams.get('group'));
+  const statusKey = (part ? [part] : card === 'all' ? [] : CARD_STATUSES[card]).join(',');
   const sortField = parseSortField(searchParams.get('sort'));
   const sortDir = parseSortDir(searchParams.get('dir'));
   const urlSearch = searchParams.get('search')?.trim() ?? '';
@@ -103,9 +185,12 @@ export default function TenantsPage() {
   const successDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   tenantsRef.current = tenants;
+  const fetchKey = `${urlSearch}|${statusKey}`;
+  const viewKey = `${urlSearch}|${card}|${part ?? ''}`;
+  const announcedKey = useRef(viewKey);
 
   const updateUrl = useCallback(
-    (patch: Partial<Record<'search' | 'status' | 'sort' | 'dir', string | null>>) => {
+    (patch: Partial<Record<'search' | 'status' | 'group' | 'sort' | 'dir', string | null>>) => {
       const query = mergeUrlSearchParams(new URLSearchParams(window.location.search), patch);
       if (query === new URLSearchParams(window.location.search).toString()) {
         return;
@@ -136,10 +221,27 @@ export default function TenantsPage() {
     return () => clearTimeout(timer);
   }, [searchInput, updateUrl]);
 
-  const handleStatusFilterChange = useCallback(
-    (value: StatusFilterValue) => updateUrl({ status: value === 'TODAS' ? null : value }),
+  /** Pulsar la tarjeta elegida no la quita: muestra su grupo completo. */
+  const selectCard = useCallback(
+    (next: CardKey) =>
+      updateUrl({
+        status: next === 'active' || next === 'provisioning' ? CARD_STATUSES[next][0]! : null,
+        group: next === 'attention' ? 'attention' : null,
+      }),
     [updateUrl],
   );
+
+  const selectPart = (id: string) => {
+    const pressed = id === part;
+    if (card === 'active' || card === 'provisioning') {
+      updateUrl({ status: id, group: pressed ? null : card });
+      return;
+    }
+    updateUrl({
+      status: pressed ? null : id,
+      group: pressed && card === 'attention' ? 'attention' : null,
+    });
+  };
 
   const handleSortChange = useCallback(
     (field: SortField, dir: SortDir) =>
@@ -183,105 +285,151 @@ export default function TenantsPage() {
     setTenants(merge);
   }, []);
 
-  const loadParkSummary = useCallback(async () => {
-    try {
-      setIsParkLoading(true);
-      setParkSummary(await tenantApi.summary());
-      setParkError(false);
-    } catch {
-      // F1-D1: sin resumen la franja dice que falló; nunca pinta 0 como dato.
-      setParkSummary(null);
-      setParkError(true);
-    } finally {
-      setIsParkLoading(false);
-    }
-  }, []);
+  // Una respuesta atrasada no pisa a la vigente; las cifras de otra búsqueda no se conservan.
+  useEffect(() => {
+    let active = true;
+    setCountsBusy(true);
+    setCounts((current) => (current?.search === urlSearch && current.data ? current : null));
+    void (async () => {
+      try {
+        const data = await tenantApi.statusCounts(urlSearch);
+        if (active) setCounts({ search: urlSearch, data, failed: false });
+      } catch {
+        if (active) {
+          setCounts((current) => ({
+            search: urlSearch,
+            data: current?.search === urlSearch ? current.data : null,
+            failed: true,
+          }));
+        }
+      } finally {
+        if (active) setCountsBusy(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [urlSearch, countsToken]);
 
   const loadTenants = useCallback(
     async (options?: { append?: boolean }) => {
       const append = options?.append === true;
+      const read = append ? listRead.current : ++listRead.current;
+      const statuses = statusKey ? (statusKey.split(',') as TenantStatus[]) : [];
       try {
         if (append) {
           setIsLoadingMore(true);
         } else {
           setIsLoading(true);
+          setIsLoadingMore(false);
         }
         setError(null);
-        const offset = append ? tenantsRef.current.length : 0;
-        const search = urlSearch;
         const response = await tenantApi.list({
           limit: TENANTS_PAGE_SIZE,
-          offset,
-          ...(statusFilter !== 'TODAS' ? { status: statusFilter } : {}),
-          ...(search ? { search } : {}),
+          offset: append ? tenantsRef.current.length : 0,
+          ...(statuses.length ? { status: statuses.length > 1 ? statuses : statuses[0]! } : {}),
+          ...(urlSearch ? { search: urlSearch } : {}),
         });
-        setTenants((current) => (append ? [...current, ...response] : response));
+        if (read !== listRead.current) return;
+        // Con paginación por desplazamiento, un cambio de estado entre páginas puede repetir filas.
+        setTenants((current) =>
+          append
+            ? [...current, ...response.filter((row) => current.every((item) => item.id !== row.id))]
+            : response,
+        );
         setHasMore(response.length === TENANTS_PAGE_SIZE);
-        if (!append && announceNext.current) {
-          announceNext.current = false;
-          setAnnouncement(
-            PLATFORM_UI_COPY.tenants.found(response.length, response.length === TENANTS_PAGE_SIZE),
-          );
-        }
       } catch {
-        announceNext.current = false;
+        if (read !== listRead.current) return;
         setError(PLATFORM_UI_COPY.dashboard.directoryError);
         if (!append) {
           setTenants([]);
           setHasMore(false);
         }
-      } finally {
-        setIsLoading(false);
+      }
+      if (append) {
         setIsLoadingMore(false);
+      } else {
+        setIsLoading(false);
+        setLoadedKey(`${urlSearch}|${statusKey}`);
       }
     },
-    [urlSearch, statusFilter],
+    [urlSearch, statusKey],
   );
-
-  // Cada búsqueda (ya con retardo) o filtro nuevo anuncia su resultado; la carga inicial no.
-  const lastFiltersRef = useRef(`${urlSearch}|${statusFilter}`);
-  useEffect(() => {
-    const filters = `${urlSearch}|${statusFilter}`;
-    if (filters === lastFiltersRef.current) return;
-    lastFiltersRef.current = filters;
-    announceNext.current = true;
-    setAnnouncement('');
-  }, [urlSearch, statusFilter]);
 
   useEffect(() => {
     void loadTenants();
-  }, [loadTenants]);
+  }, [loadTenants, listToken]);
 
+  const refresh = useCallback(() => {
+    setCountsToken((token) => token + 1);
+    setListToken((token) => token + 1);
+  }, []);
+
+  const currentCounts = counts?.search === urlSearch ? counts : null;
+  const figuresState: FiguresState = !currentCounts
+    ? 'loading'
+    : !currentCounts.data
+      ? 'missing'
+      : currentCounts.failed
+        ? 'stale'
+        : 'ready';
+  const cards = summaryCards(currentCounts?.data ?? null, urlSearch);
+  const activeCard = cards.find((item) => item.key === card)!;
+  const partLabel = part ? labelForTenantStatus(part, { form: 'plural' }) : null;
+  const groupName = partLabel ? `${activeCard.label}, ${partLabel}` : activeCard.label;
+  const total = !currentCounts?.data
+    ? null
+    : !part && card === 'all'
+      ? currentCounts.data.total
+      : sumStatuses(
+          part ? [part] : CARD_STATUSES[card as Exclude<CardKey, 'all'>],
+          currentCounts.data,
+        );
+
+  // Cada filtro nuevo anuncia su resultado cuando llegan lista y cifras; la carga inicial no.
   useEffect(() => {
-    void loadParkSummary();
-  }, [loadParkSummary]);
+    const { tenants: copy } = PLATFORM_UI_COPY;
+    if (announcedKey.current === viewKey) return;
+    if (loadedKey !== fetchKey || countsBusy || figuresState === 'loading') {
+      setAnnouncement(copy.updating);
+      return;
+    }
+    announcedKey.current = viewKey;
+    setAnnouncement(
+      error
+        ? ''
+        : total === null
+          ? copy.announceWithoutCount(groupName)
+          : `${companies(total)} en ${groupName}`,
+    );
+  }, [countsBusy, error, fetchKey, figuresState, groupName, loadedKey, total, viewKey]);
 
   const executeSuspend = useCallback(
     async (id: string) => {
       try {
         await tenantApi.suspend(id);
-        await Promise.all([loadTenants(), loadParkSummary()]);
+        refresh();
         showNotification('success', PLATFORM_UI_COPY.tenants.suspendSuccess);
       } catch (err) {
         console.error('Error suspending tenant:', err);
         showNotification('error', PLATFORM_UI_COPY.tenants.actionError);
       }
     },
-    [loadParkSummary, loadTenants, showNotification],
+    [refresh, showNotification],
   );
 
   const executeActivate = useCallback(
     async (id: string) => {
       try {
         await tenantApi.activate(id);
-        await Promise.all([loadTenants(), loadParkSummary()]);
+        refresh();
         showNotification('success', PLATFORM_UI_COPY.tenants.activateSuccess);
       } catch (err) {
         console.error('Error activating tenant:', err);
         showNotification('error', PLATFORM_UI_COPY.tenants.actionError);
       }
     },
-    [loadParkSummary, loadTenants, showNotification],
+    [refresh, showNotification],
   );
 
   const handleSuspend = useCallback((id: string) => {
@@ -327,6 +475,7 @@ export default function TenantsPage() {
 
         const retriedTenant = await tenantApi.retryProvisioning(id);
         upsertTenantInState(retriedTenant);
+        setCountsToken((token) => token + 1);
 
         const resolvedTenant = await tenantApi.waitForProvisioning(id, {
           maxAttempts: 10,
@@ -334,6 +483,7 @@ export default function TenantsPage() {
         });
 
         upsertTenantInState(resolvedTenant);
+        refresh();
 
         if (resolvedTenant.status === 'PROVISIONING_FAILED') {
           showNotification('error', PLATFORM_UI_COPY.tenants.actionError);
@@ -343,7 +493,7 @@ export default function TenantsPage() {
         showNotification('success', PLATFORM_UI_COPY.tenants.retrySuccess);
       } catch (err) {
         console.error('Error retrying provisioning.');
-        await Promise.all([loadTenants(), loadParkSummary()]);
+        refresh();
 
         const copy = PLATFORM_UI_COPY.tenants;
         let message: string = copy.actionError;
@@ -357,54 +507,8 @@ export default function TenantsPage() {
         showNotification('error', message);
       }
     },
-    [loadParkSummary, loadTenants, showNotification, upsertTenantInState],
+    [refresh, showNotification, upsertTenantInState],
   );
-
-  const focusDirectory = useCallback(() => {
-    directoryTitleRef.current?.focus();
-  }, [directoryTitleRef]);
-
-  const pulseCells = useMemo<PulseCellData[]>(() => {
-    const current = new URLSearchParams(searchParams.toString());
-    const byStatus = parkSummary?.byStatus;
-    const active = byStatus ? (byStatus.ACTIVE ?? 0) : null;
-    const provisioning = byStatus ? (byStatus.PROVISIONING ?? 0) : null;
-    const attention = byStatus
-      ? TENANT_ATTENTION_STATUSES.reduce((sum, status) => sum + (byStatus[status] ?? 0), 0)
-      : null;
-    const copy = PLATFORM_UI_COPY.dashboard;
-    const { filterDirectory, focusDirectory: focusLabel } = PLATFORM_UI_COPY.tenants;
-
-    return [
-      {
-        id: 'active',
-        label: copy.chipActive,
-        value: active,
-        state: 'idle',
-        href: active ? tenantsStatusHref('ACTIVE', current) : undefined,
-        actionLabel: copy.viewActiveCompanies,
-        hint: active ? filterDirectory : undefined,
-      },
-      {
-        id: 'provisioning',
-        label: copy.chipProvisioning,
-        value: provisioning,
-        state: 'idle',
-        href: provisioning ? tenantsStatusHref('PROVISIONING', current) : undefined,
-        actionLabel: copy.viewProvisioningCompanies,
-        hint: provisioning ? filterDirectory : undefined,
-      },
-      {
-        id: 'attention',
-        label: copy.chipAttention,
-        value: attention,
-        state: 'idle',
-        onClick: attention ? focusDirectory : undefined,
-        actionLabel: focusLabel,
-        hint: attention ? focusLabel : undefined,
-      },
-    ];
-  }, [focusDirectory, parkSummary, searchParams]);
 
   const tableRows = useMemo(
     () =>
@@ -501,27 +605,30 @@ export default function TenantsPage() {
         {announcement}
       </p>
 
-      <TenantDirectoryPulse
-        cells={pulseCells}
-        isLoading={isParkLoading}
-        hasError={parkError}
-        onRetry={pulseFocus.track(() => void loadParkSummary())}
-        focusRef={(node) => {
-          pulseFocus.resultsRef.current = node;
-          pulseFocus.errorRef.current = node;
-        }}
+      <FilterSummary
+        label={PLATFORM_UI_COPY.tenants.figuresLabel}
+        cards={cards}
+        activeKey={card}
+        pressedPart={part}
+        state={figuresState}
+        countText={companies}
+        onSelectCard={selectCard}
+        onSelectPart={selectPart}
+        refreshing={countsBusy}
+        onRetry={error ? undefined : () => setCountsToken((token) => token + 1)}
       />
 
       <TenantsTable
         tenants={tableRows}
         isLoading={isLoading}
         error={error}
-        onRetry={tableFocus.track(() => void loadTenants())}
+        // El reintento del listado relee también las cifras: deben cuadrar.
+        onRetry={tableFocus.track(refresh)}
         errorRef={tableFocus.errorRef}
         searchQuery={searchInput}
         onSearchChange={setSearchInput}
-        statusFilter={statusFilter}
-        onStatusFilterChange={handleStatusFilterChange}
+        listName={PLATFORM_UI_COPY.tenants.listName(groupName)}
+        hasGroup={card !== 'all' || part !== null}
         onSuspend={handleSuspend}
         onActivate={handleActivate}
         onRetryProvisioning={handleRetryProvisioning}

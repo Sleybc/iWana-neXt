@@ -3,18 +3,20 @@
 // Panel expandido — diffs de producto; metadata solo en modo Detalle (CA-AUD-10).
 import React from 'react';
 import {
-  computeDiff,
+  auditChanges,
   renderValue,
   formatFieldName,
   abbreviateUserAgent,
 } from './helpers/computeDiff';
 import { shouldOmitAuditFieldInReading } from '@/lib/platform-audit-vocabulary';
 import { toneTextVariants } from '@iwana/ui';
+import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { CopyValue } from './CopyValue';
 
 interface AuditExpandedDetailsProps {
   id: string;
   action: string;
+  entityType: string;
   entityId: string | null;
   userId: string | null;
   ipAddress: string | null;
@@ -23,6 +25,7 @@ interface AuditExpandedDetailsProps {
   createdAt: string;
   oldValue: Record<string, unknown> | null;
   newValue: Record<string, unknown> | null;
+  changedFields?: string[] | null | undefined;
   /** Solo en modo Detalle: IP, UUID, UTC, etc. */
   showTechnicalMeta?: boolean;
   fieldMode?: 'reading' | 'detail';
@@ -58,6 +61,7 @@ function MetaRow({
 export function AuditExpandedDetails({
   id,
   action,
+  entityType,
   entityId,
   userId,
   ipAddress,
@@ -66,14 +70,18 @@ export function AuditExpandedDetails({
   createdAt,
   oldValue,
   newValue,
+  changedFields,
   showTechnicalMeta = false,
   fieldMode = 'detail',
 }: AuditExpandedDetailsProps) {
-  const rawDiff = computeDiff(oldValue, newValue);
+  const rawDiff = auditChanges(oldValue, newValue, changedFields);
   const diff =
     fieldMode === 'reading'
       ? rawDiff.filter((d) => !shouldOmitAuditFieldInReading(d.field))
       : rawDiff;
+
+  const valueOf = (value: unknown, field: string) =>
+    renderValue(value, { field, entityType, mode: fieldMode });
 
   return (
     <div className="space-y-4 px-6 py-4">
@@ -91,36 +99,49 @@ export function AuditExpandedDetails({
                 return (
                   <div
                     key={field}
-                    className="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-xs dark:bg-dark-surface-2"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-white px-3 py-2 text-xs dark:bg-dark-surface-2"
                   >
                     <span className="min-w-[130px] font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {label}
                     </span>
-                    <span
-                      className={`max-w-[180px] truncate line-through ${toneTextVariants({ tone: 'error' })}`}
-                    >
-                      {renderValue(oldVal)}
-                    </span>
-                    <span className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                      →
-                    </span>
-                    <span
-                      className={`max-w-[180px] truncate ${toneTextVariants({ tone: 'success' })}`}
-                    >
-                      {renderValue(newVal)}
-                    </span>
+                    {changedFields && newVal === undefined ? (
+                      <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        {PLATFORM_UI_COPY.audit.valueNotRecorded}
+                      </span>
+                    ) : (
+                      <>
+                        {/* Con lista y sin valor anterior no se inventa un «antes». */}
+                        {changedFields && oldVal === undefined ? null : (
+                          <>
+                            <span
+                              className={`max-w-[180px] truncate line-through ${toneTextVariants({ tone: 'error' })}`}
+                            >
+                              {valueOf(oldVal, field)}
+                            </span>
+                            <span className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              →
+                            </span>
+                          </>
+                        )}
+                        <span
+                          className={`max-w-[180px] truncate ${toneTextVariants({ tone: 'success' })}`}
+                        >
+                          {valueOf(newVal, field)}
+                        </span>
+                      </>
+                    )}
                   </div>
                 );
               })}
             </div>
           ) : (
             <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 italic">
-              Sin cambios detectados
+              {PLATFORM_UI_COPY.audit.noChanges}
             </p>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {oldValue ? (
             <div>
               <p className="mb-2 text-xs font-semibold tracking-wide text-iwana-neutral-700 dark:text-iwana-neutral-400 uppercase">
@@ -136,12 +157,12 @@ export function AuditExpandedDetails({
                     const label = formatFieldName(k, { mode: fieldMode });
                     if (!label) return null;
                     return (
-                      <div key={k} className="flex gap-2">
+                      <div key={k} className="flex flex-wrap gap-x-2">
                         <span className="min-w-[100px] font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                           {label}:
                         </span>
-                        <span className="text-iwana-primary dark:text-white/90">
-                          {renderValue(v)}
+                        <span className="min-w-0 wrap-anywhere text-iwana-primary dark:text-white/90">
+                          {valueOf(v, k)}
                         </span>
                       </div>
                     );
@@ -164,12 +185,12 @@ export function AuditExpandedDetails({
                     const label = formatFieldName(k, { mode: fieldMode });
                     if (!label) return null;
                     return (
-                      <div key={k} className="flex gap-2">
+                      <div key={k} className="flex flex-wrap gap-x-2">
                         <span className="min-w-[100px] font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                           {label}:
                         </span>
-                        <span className="text-iwana-primary dark:text-white/90">
-                          {renderValue(v)}
+                        <span className="min-w-0 wrap-anywhere text-iwana-primary dark:text-white/90">
+                          {valueOf(v, k)}
                         </span>
                       </div>
                     );

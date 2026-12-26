@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { tenantApi } from '@/lib/api-client';
 import { TenantSettingsForm } from './TenantSettingsForm';
@@ -207,5 +207,41 @@ describe('TenantSettingsForm — solo envía lo que cambió', () => {
       await screen.findByRole('button', { name: 'Guardar configuración' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('TenantSettingsForm — todo campo validado muestra su error', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    api.getOne.mockResolvedValue(tenant);
+    api.getSettings.mockResolvedValue(settings('America/Bogota'));
+  });
+
+  it.each([
+    [/^Nombre comercial/, ' ', 'x'.repeat(256), 'Máximo 255 caracteres'],
+    [/^Correo de contacto/, '', 'no-es-correo', 'Correo inválido'],
+    [/^Razón social/, '', 'x'.repeat(301), 'Máximo 300 caracteres'],
+    [/^NIT$/, '', 'abc', 'NIT debe contener solo dígitos (máx. 10)'],
+    [/^Dirección completa/, '', 'x'.repeat(501), 'Máximo 500 caracteres'],
+    [/^Coordenadas GPS/, '', 'x'.repeat(51), 'Máximo 50 caracteres'],
+    [/^Ciudad/, '', 'x'.repeat(101), 'Máximo 100 caracteres'],
+    [/^Departamento/, '', 'x'.repeat(101), 'Máximo 100 caracteres'],
+    [/^ISO/, '', 'C1', 'Solo letras mayúsculas'],
+    [/^Postal/, '', 'x'.repeat(11), 'Máximo 10 caracteres'],
+    [/^Teléfono principal/, '', 'x'.repeat(51), 'Máximo 50 caracteres'],
+    [/^Sitio web/, '', 'no-es-url', 'URL inválida (incluye https://)'],
+    [/^Código CIIU/, '', 'abc', 'Código CIIU debe tener entre 4 y 6 dígitos'],
+  ])('%s: mensaje junto al campo y foco en él', async (label, _unused, value, message) => {
+    const user = userEvent.setup();
+    render(<TenantSettingsForm tenantId="tenant-1" />);
+    await user.click(await screen.findByRole('tab', { name: 'Datos de empresa' }));
+
+    const field = screen.getByRole('textbox', { name: label });
+    // `maxLength` del input no debe tapar la regla: el valor entra como lo pondría el autocompletado.
+    fireEvent.change(field, { target: { value } });
+    await user.click(screen.getByRole('button', { name: 'Guardar datos de empresa' }));
+
+    await waitFor(() => expect(field).toHaveAccessibleDescription(message));
+    expect(field).toHaveFocus();
   });
 });

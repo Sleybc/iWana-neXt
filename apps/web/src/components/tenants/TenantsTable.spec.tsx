@@ -52,6 +52,26 @@ describe('Tabla de empresas de plataforma', () => {
     expect(onSuspend).toHaveBeenCalledWith('tenant-1');
   });
 
+  it.each([
+    ['ACTIVE', 'Suspender'],
+    ['SUSPENDED', 'Reactivar'],
+  ] as const)('%s: «%s» del menú de la fila actúa sin abrir la ficha', (status, label) => {
+    const action = jest.fn();
+    render(
+      <TenantsTable
+        tenants={[{ ...tenants[0]!, status }]}
+        onSuspend={action}
+        onActivate={action}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir menú de acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+
+    expect(action).toHaveBeenCalledWith('tenant-1');
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
   it('usa el botón gobernado para reintentar en estado de error', () => {
     const onRetry = jest.fn();
 
@@ -96,7 +116,7 @@ describe('Tabla de empresas de plataforma', () => {
     );
   });
 
-  it('CA-EMP-01/02: badge singular y filtro plural sin copy legado', () => {
+  it('CA-EMP-01/02: badge singular sin copy legado ni filtro de estado en la barra', () => {
     render(
       <TenantsTable
         tenants={[
@@ -124,10 +144,7 @@ describe('Tabla de empresas de plataforma', () => {
     expect(screen.queryByText('Configuración fallida')).not.toBeInTheDocument();
     expect(screen.queryByText('Activo')).not.toBeInTheDocument();
 
-    const filter = within(screen.getByRole('group', { name: 'Filtrar por estado' }));
-    expect(filter.getByRole('button', { name: 'En configuración' })).toBeInTheDocument();
-    expect(filter.getByRole('button', { name: 'Activas' })).toBeInTheDocument();
-    expect(filter.getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: 'Filtrar por estado' })).not.toBeInTheDocument();
   });
 
   it('CA-EMP-05: placeholder canónico sin identificador/tenant/slug', () => {
@@ -211,7 +228,7 @@ describe('Tabla de empresas de plataforma', () => {
     expect(onSortChange).toHaveBeenLastCalledWith('createdAt', 'desc');
   });
 
-  it('CA-ORD-08 y directorio-ux §7: encabezados de orden, nombre, buscador y chips miden 44 px (lg)', () => {
+  it('CA-ORD-08 y directorio-ux §7: encabezados de orden, nombre, y buscador miden 44 px (lg)', () => {
     render(<TenantsTable tenants={tenants} />);
 
     const sortButtons = screen
@@ -225,21 +242,11 @@ describe('Tabla de empresas de plataforma', () => {
     });
     expect(screen.getByRole('link', { name: 'Acme ISP' })).toHaveClass('min-h-11');
     expect(screen.getByRole('searchbox', { name: 'Buscar empresa' })).toHaveClass('h-11');
-    const chips = within(screen.getByRole('group', { name: 'Filtrar por estado' })).getAllByRole(
-      'button',
-    );
-    expect(chips.length).toBeGreaterThanOrEqual(5);
-    chips.forEach((chip) => expect(chip).toHaveClass('h-11'));
   });
 
   it('directorio-ux §7: los chips «Filtros activos» miden 44 px (lg)', () => {
-    render(<TenantsTable tenants={tenants} />);
+    render(<TenantsTable tenants={tenants} searchQuery="Acme" />);
 
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Filtrar por estado' })).getByRole('button', {
-        name: 'Activas',
-      }),
-    );
     const remove = screen.getByRole('button', { name: /^Quitar filtro: / });
     expect(remove).toHaveClass('size-11');
     expect(remove.parentElement).toHaveClass('h-11');

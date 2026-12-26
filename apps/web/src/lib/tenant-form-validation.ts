@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import '@/lib/zod-es';
 
 export const optionalPhoneSchema = z
   .string()
@@ -35,7 +36,12 @@ export const optionalCompanyTypeSchema = z
   .optional()
   .or(z.literal(''));
 
-export const optionalMaxSubscribersSchema = z.number().int().min(0).nullable().optional();
+export const optionalMaxSubscribersSchema = z
+  .number()
+  .int('Escribe un número entero')
+  .min(0, 'El mínimo es 0')
+  .nullable()
+  .optional();
 
 export function numberOrNull(value: unknown): number | null {
   if (value === '' || value === null || value === undefined) {

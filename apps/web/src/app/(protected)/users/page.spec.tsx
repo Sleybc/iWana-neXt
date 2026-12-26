@@ -321,4 +321,63 @@ describe('UsersPage', () => {
       expect(await screen.findByRole('dialog', { name: 'Ficha user-2' })).toBeInTheDocument();
     });
   });
+
+  describe('empresa del enlace que no está en el selector', () => {
+    const first = { id: 'tenant-1', name: 'Empresa Demo', slug: 'empresa-demo', status: 'ACTIVE' };
+    const suspended = { id: 'tenant-9', name: 'Zeta', slug: 'zeta', status: 'SUSPENDED' };
+    const createButton = () => screen.queryByRole('button', { name: 'Crear usuario interno' });
+
+    beforeEach(() => {
+      usersApi.list.mockResolvedValue({ data: [], meta: { total: 0 } });
+      tenantApi.list.mockImplementation(async (params: { search?: string }) =>
+        params.search ? [suspended].filter((item) => item.slug === params.search) : [first],
+      );
+    });
+
+    it('si está suspendida se muestra esa, con su estado', async () => {
+      searchParamsMock = new URLSearchParams('tenant=zeta');
+      render(<UsersPage />);
+
+      await waitFor(() => expect(usersApi.list).toHaveBeenCalledWith('zeta', expect.anything()));
+      expect(screen.getByText('Suspendida')).toBeInTheDocument();
+      expect(usersApi.list).not.toHaveBeenCalledWith('empresa-demo', expect.anything());
+    });
+
+    it.each([
+      ['no existe', () => undefined],
+      [
+        'no se puede buscar',
+        () =>
+          tenantApi.list.mockImplementation(async (params: { search?: string }) => {
+            if (params.search) throw new Error('caído');
+            return [first];
+          }),
+      ],
+    ])('si %s: avisa, sin empresa, lista ni alta, y sin reescribir la URL', async (_, arrange) => {
+      arrange();
+      searchParamsMock = new URLSearchParams('tenant=no-existe');
+      render(<UsersPage />);
+
+      expect(await screen.findByText(/No encontramos la empresa «no-existe»/)).toBeInTheDocument();
+      expect(createButton()).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Total:/)).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox')).toHaveValue('');
+      expect(usersApi.list).not.toHaveBeenCalled();
+      expect(routerReplaceMock).not.toHaveBeenCalled();
+    });
+
+    it('«Atrás» hacia una que no existe suelta la anterior sin reescribir la URL', async () => {
+      searchParamsMock = new URLSearchParams('tenant=empresa-demo');
+      const { rerender } = render(<UsersPage />);
+      await waitFor(() => expect(usersApi.list).toHaveBeenCalledTimes(1));
+      routerReplaceMock.mockClear();
+
+      searchParamsMock = new URLSearchParams('tenant=no-existe');
+      rerender(<UsersPage />);
+
+      expect(await screen.findByText(/No encontramos la empresa «no-existe»/)).toBeInTheDocument();
+      expect(createButton()).not.toBeInTheDocument();
+      expect(routerReplaceMock).not.toHaveBeenCalled();
+    });
+  });
 });

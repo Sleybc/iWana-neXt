@@ -4,6 +4,7 @@ import {
   globalSearchApi,
   healthApi,
   persistAccessToken,
+  platformAuditApi,
   tenantApi,
 } from './api-client';
 
@@ -22,6 +23,23 @@ describe('api-client', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('directorio e historial piden estados, conteos, grupo y tramo con los nombres del API', async () => {
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockResolvedValue(buildJsonResponse({ total: 1, byStatus: {} }));
+    const urls = () => (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+
+    await tenantApi.list({ status: ['SUSPENDED', 'PROVISIONING_FAILED'] });
+    // Sin envoltura `data`: el cuerpo llega tal cual.
+    await expect(tenantApi.statusCounts(' red ')).resolves.toEqual({ total: 1, byStatus: {} });
+    await platformAuditApi.summary({ window: '7d', action: 'LOGIN' });
+    await platformAuditApi.list({ group: 'security', part: 'companies', limit: 10 });
+
+    expect(urls()[0]).toContain('status=SUSPENDED%2CPROVISIONING_FAILED');
+    expect(urls()[1]).toMatch(/\/tenants\/status-counts\?search=red$/);
+    expect(urls()[2]).toMatch(/\/platform-audit-logs\/summary\?window=7d&action=LOGIN$/);
+    expect(urls()[3]).toContain('group=security&part=companies');
   });
 
   it('el ApiError de la búsqueda global conserva el cuerpo del 429 (ventana y espera)', async () => {

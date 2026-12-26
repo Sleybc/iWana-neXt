@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { Ref } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import AuditLogsPage from './page';
+import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
 /** El foco está dentro de `element` y no se perdió en `body`. */
 const expectFocusIn = (element: HTMLElement) => {
@@ -63,205 +63,12 @@ jest.mock('@/components/shared/PlatformTenantPicker', () => ({
   ),
 }));
 
-const summaryPresetMock = jest.fn();
-
-jest.mock('@/components/audit/AuditSummary', () => ({
-  AuditSummary: ({
-    mode,
-    tenantName,
-    entries,
-    isLoading,
-    activePreset,
-    onPresetChange,
-    hasError,
-    onRetry,
-    errorRef,
-  }: {
-    mode: 'platform' | 'tenant';
-    tenantName?: string;
-    entries: Array<unknown>;
-    isLoading: boolean;
-    activePreset: string | null;
-    onPresetChange: (preset: string | null) => void;
-    hasError?: boolean;
-    onRetry?: () => void;
-    errorRef?: Ref<HTMLDivElement>;
-  }) => (
-    <section data-testid={`${mode}-summary`}>
-      <p>{mode === 'tenant' ? `Resumen de ${tenantName}` : 'Resumen de plataforma'}</p>
-      {hasError && !isLoading ? (
-        <div ref={errorRef} tabIndex={-1}>
-          <p>Resumen caído</p>
-          <button type="button" onClick={onRetry}>
-            Reintentar resumen
-          </button>
-        </div>
-      ) : null}
-      <p>{isLoading ? 'Cargando resumen' : `Entradas resumen: ${entries.length}`}</p>
-      <p>Preset activo: {activePreset ?? 'ninguno'}</p>
-      <button
-        type="button"
-        onClick={() => {
-          summaryPresetMock('critical');
-          onPresetChange(activePreset === 'critical' ? null : 'critical');
-        }}
-      >
-        Ver críticos {mode}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          summaryPresetMock('access');
-          onPresetChange('access');
-        }}
-      >
-        Ver accesos {mode}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          summaryPresetMock('tenants');
-          onPresetChange(activePreset === 'tenants' ? null : 'tenants');
-        }}
-      >
-        Ver empresas {mode}
-      </button>
-    </section>
-  ),
-}));
-
-jest.mock('@/components/audit/AuditLogsTable', () => ({
-  AuditLogsTable: ({
-    companyName,
-    entries,
-    isLoading,
-    actionFilter,
-    dateFrom,
-    dateTo,
-    pageSize,
-    emptySummaryPreset,
-    onActionFilterChange,
-    onPageSizeChange,
-    onDateFromChange,
-    onDateToChange,
-    onExportCsv,
-    titleRef,
-    titleId,
-  }: {
-    companyName?: string;
-    entries: Array<{ id: string; action?: string; entityType?: string }>;
-    isLoading: boolean;
-    actionFilter?: string;
-    dateFrom?: string;
-    dateTo?: string;
-    pageSize?: number;
-    emptySummaryPreset?: boolean;
-    onActionFilterChange?: (value: string) => void;
-    onDateFromChange?: (value: string) => void;
-    onDateToChange?: (value: string) => void;
-    onPageSizeChange?: (value: number) => void;
-    onExportCsv?: () => Promise<{ truncated: boolean } | void> | { truncated: boolean } | void;
-    titleRef?: { current: HTMLHeadingElement | null };
-    titleId?: string;
-  }) => (
-    <section data-testid={companyName ? 'tenant-table' : 'platform-table'}>
-      <h2 id={titleId} ref={titleRef} tabIndex={-1}>
-        Listado de cambios
-      </h2>
-      <p>{companyName ? `Tabla de ${companyName}` : 'Tabla de plataforma'}</p>
-      <p>{isLoading ? 'Cargando tabla' : `Entradas tabla: ${entries.length}`}</p>
-      <p>
-        Filtros barra: {actionFilter || 'ninguno'}|{dateFrom || ''}|{dateTo || ''}
-      </p>
-      <p>Tamaño de página: {pageSize ?? 'sin tamaño'}</p>
-      {emptySummaryPreset ? <p>Empty preset resumen</p> : null}
-      <ul>
-        {entries.map((e) => (
-          <li key={e.id}>
-            fila:{e.id}:{e.action ?? ''}:{e.entityType ?? ''}
-          </li>
-        ))}
-      </ul>
-      {onPageSizeChange ? (
-        <button type="button" onClick={() => onPageSizeChange(20)}>
-          Cambiar tamaño {companyName ? 'tenant' : 'platform'}
-        </button>
-      ) : null}
-      {onActionFilterChange ? (
-        <button type="button" onClick={() => onActionFilterChange('CREATE')}>
-          Filtrar acción {companyName ? 'tenant' : 'platform'}
-        </button>
-      ) : null}
-      {onDateFromChange ? (
-        <button type="button" onClick={() => onDateFromChange('2026-01-01')}>
-          Filtrar desde {companyName ? 'tenant' : 'platform'}
-        </button>
-      ) : null}
-      {onDateToChange ? (
-        <button type="button" onClick={() => onDateToChange('2026-01-31')}>
-          Filtrar hasta {companyName ? 'tenant' : 'platform'}
-        </button>
-      ) : null}
-      {onExportCsv ? (
-        <button type="button" onClick={() => void onExportCsv()}>
-          Descargar {companyName ? 'tenant' : 'platform'}
-        </button>
-      ) : null}
-    </section>
-  ),
-}));
-
-jest.mock('@/lib/platform-ui-copy', () => ({
-  PLATFORM_UI_COPY: {
-    audit: {
-      title: 'Historial de cambios',
-      subtitle: 'Qué cambió el equipo en empresas, accesos y la plataforma.',
-      platformSectionTitle: 'Cambios de plataforma',
-      platformSectionSubtitle: 'Cambios globales',
-      tenantSectionTitle: 'Cambios por empresa',
-      tenantSectionSubtitle: 'Cambios por empresa',
-      loadError: 'No pudimos cargar el historial. Reintenta en unos minutos.',
-      scopeLabel: 'Ámbito del historial',
-      download: 'Descargar',
-      downloadError: 'No pudimos descargar el archivo. Reintenta en unos minutos.',
-      summaryFilterChip: 'Mostrando: {label} · lote del resumen',
-      summaryFilterClear: 'Quitar filtro',
-      criticalChanges: 'Cambios críticos',
-      accesses: 'Accesos',
-      accessAndSecurity: 'Acceso y seguridad',
-      companiesWithChanges: 'Empresas con cambios',
-      whoChanged: 'Quién cambió',
-      emptySummaryPreset: 'Sin cambios en el lote del resumen con este filtro',
-      emptySummaryPresetHint: 'Quita el filtro del resumen para ver todos los cambios.',
-    },
-    shared: {
-      selectTenant: 'Seleccionar empresa',
-    },
-  },
-}));
-
-type AuditApiResponse = {
-  data: Array<{
-    id: string;
-    action: string;
-    entityType: string;
-    entityId: string | null;
-    userId: string | null;
-    actor: { displayName: string } | null;
-    ipAddress: string | null;
-    userAgent: string | null;
-    requestId: string | null;
-    oldValue: Record<string, unknown> | null;
-    newValue: Record<string, unknown> | null;
-    createdAt: string;
-  }>;
-  nextCursor?: string | null;
-};
-
 const tenantListMock = jest.fn();
-const platformAuditListMock = jest.fn();
+const platformSummaryMock = jest.fn();
+const platformListMock = jest.fn();
+const platformExportMock = jest.fn();
+const auditSummaryMock = jest.fn();
 const auditListMock = jest.fn();
-const platformAuditExportMock = jest.fn();
 const auditExportMock = jest.fn();
 
 jest.mock('@/lib/api-client', () => ({
@@ -270,26 +77,82 @@ jest.mock('@/lib/api-client', () => ({
     list: (...args: unknown[]) => tenantListMock(...args),
   },
   platformAuditApi: {
-    list: (...args: unknown[]) => platformAuditListMock(...args),
-    exportCsv: (...args: unknown[]) => platformAuditExportMock(...args),
+    summary: (...args: unknown[]) => platformSummaryMock(...args),
+    list: (...args: unknown[]) => platformListMock(...args),
+    exportCsv: (...args: unknown[]) => platformExportMock(...args),
   },
   auditApi: {
+    summary: (...args: unknown[]) => auditSummaryMock(...args),
     list: (...args: unknown[]) => auditListMock(...args),
     exportCsv: (...args: unknown[]) => auditExportMock(...args),
   },
 }));
 
-function mockHappyPath() {
-  tenantListMock.mockResolvedValue([
-    {
-      id: 'tenant-1',
-      name: 'Empresa Uno',
-      slug: 'empresa-uno',
-      status: 'ACTIVE',
+const FROM = '2026-12-23T12:00:00.000Z';
+const TO = '2026-12-24T12:00:00.000Z';
+
+function makeSummary(overrides: Record<string, unknown> = {}) {
+  return {
+    from: FROM,
+    to: TO,
+    previousFrom: '2026-12-22T12:00:00.000Z',
+    total: 1203,
+    groups: { critical: 9, access: 27, security: 7 },
+    parts: {
+      critical: { failedLogins: 4, deletions: 1, sensitiveChanges: 3, other: 1 },
+      access: { successful: 21, failed: 4, other: 2 },
+      security: { passwords: 3, twoStep: 2, companies: 2 },
+      total: { critical: 9, medium: 12, normal: 1182 },
     },
-  ]);
-  platformAuditListMock.mockResolvedValue({ data: [], nextCursor: null });
-  auditListMock.mockResolvedValue({ data: [], nextCursor: null });
+    previous: { total: 1195, critical: 6, access: 32, security: 7 },
+    ...overrides,
+  };
+}
+
+const row = (id: string, action = 'DELETE') => ({
+  id,
+  action,
+  entityType: 'User',
+  entityId: 'u1',
+  userId: 'u1',
+  actor: { id: 'u1', type: 'platform', displayName: `Persona ${id}` },
+  ipAddress: null,
+  userAgent: null,
+  requestId: null,
+  oldValue: null,
+  newValue: null,
+  createdAt: '2026-12-24T10:00:00.000Z',
+});
+
+const card = (label: string) =>
+  within(screen.getByRole('group', { name: 'Cifras del historial' }))
+    .getByText(label, { selector: 'span' })
+    .closest('button') as HTMLButtonElement;
+
+const parts = (label: string) => screen.getByRole('group', { name: `Reparto de ${label}` });
+
+const chip = (label: string, name: RegExp) => within(parts(label)).getByRole('button', { name });
+
+const period = (name: string) =>
+  within(screen.getByRole('group', { name: 'Periodo' })).getByRole('button', { name });
+
+const lastListParams = () => platformListMock.mock.calls.at(-1)?.[0];
+
+async function renderLoaded() {
+  render(<AuditLogsPage />);
+  await screen.findByText(/Persona row-1 eliminó/);
+}
+
+/** El `Select` del sistema es una lista propia, no un `<select>` nativo. */
+function choose(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
+function mockDownload() {
+  Object.defineProperty(URL, 'createObjectURL', { writable: true, value: jest.fn(() => 'blob:x') });
+  Object.defineProperty(URL, 'revokeObjectURL', { writable: true, value: jest.fn() });
+  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 }
 
 describe('AuditLogsPage', () => {
@@ -298,10 +161,20 @@ describe('AuditLogsPage', () => {
     historySpy = jest.spyOn(window.history, 'replaceState');
     return historySpy;
   };
+  const urls = () => historySpy!.mock.calls.map((call) => String(call[2] ?? ''));
 
   beforeEach(() => {
     jest.clearAllMocks();
     searchParamsMock = new URLSearchParams();
+    tenantListMock.mockResolvedValue([
+      { id: 't1', name: 'Empresa Uno', slug: 'empresa-uno', status: 'ACTIVE' },
+      { id: 't2', name: 'Empresa Dos', slug: 'empresa-dos', status: 'ACTIVE' },
+    ]);
+    platformSummaryMock.mockResolvedValue(makeSummary());
+    platformListMock.mockResolvedValue({ data: [row('row-1')], nextCursor: null });
+    platformExportMock.mockResolvedValue({ blob: new Blob(['csv']), truncated: false });
+    auditSummaryMock.mockResolvedValue(makeSummary({ total: 4 }));
+    auditListMock.mockResolvedValue({ data: [row('tenant-row')], nextCursor: null });
   });
 
   afterEach(() => {
@@ -311,40 +184,440 @@ describe('AuditLogsPage', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('ámbito plataforma: no fija empresa en la URL ni navega por RSC (head sin título en E2E)', async () => {
-    mockHappyPath();
-    const history = spyHistory();
+  it('entra en Total y 24 h; el listado y el CSV piden el corte que devolvió el resumen', async () => {
+    mockDownload();
+    await renderLoaded();
+
+    expect(platformSummaryMock).toHaveBeenCalledWith({ window: '24h' });
+    expect(lastListParams()).toEqual({ fromDate: FROM, toDate: TO, limit: 10 });
+    expect(card('Total')).toHaveAttribute('aria-pressed', 'true');
+    expect(card('Total')).toHaveTextContent('1.203');
+    expect(period('Últimas 24 h')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('table', { name: 'Cambios: Total' })).toBeInTheDocument();
+    expect(screen.getByText('Un cambio puede estar en varias tarjetas')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar CSV' }));
+    await waitFor(() =>
+      expect(platformExportMock).toHaveBeenCalledWith({ fromDate: FROM, toDate: TO }),
+    );
+  });
+
+  it('la línea compara con el periodo anterior y nunca inventa un 0', async () => {
+    platformSummaryMock.mockResolvedValue(makeSummary());
+    await renderLoaded();
+
+    expect(card('Cambios críticos')).toHaveTextContent('3 más que antes');
+    expect(card('Cambios críticos')).toHaveTextContent('3 más que en las 24 h anteriores');
+    expect(card('Accesos')).toHaveTextContent('5 menos que antes');
+    expect(card('Seguridad')).toHaveTextContent('Igual que antes');
+
+    platformSummaryMock.mockResolvedValue(makeSummary({ previous: null }));
+    fireEvent.click(period('Últimos 7 días'));
+    await waitFor(() => expect(card('Accesos')).toHaveTextContent('Sin comparación'));
+  });
+
+  it('tarjeta y chip filtran en el servidor, van a la URL, al CSV y al anuncio', async () => {
+    mockDownload();
+    spyHistory();
+    await renderLoaded();
+
+    fireEvent.click(card('Seguridad'));
+    await waitFor(() => expect(lastListParams()).toMatchObject({ group: 'security' }));
+    const twoStep = chip('Seguridad', /^Dos pasos de verificación, 2$/);
+    fireEvent.click(twoStep);
+    await waitFor(() =>
+      expect(lastListParams()).toMatchObject({ group: 'security', part: 'twoStep' }),
+    );
+    expect(twoStep).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      await screen.findByRole('table', { name: 'Cambios: Seguridad, Dos pasos' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('2 cambios en Seguridad, Dos pasos')).toBeInTheDocument();
+    expect(urls().at(-1)).toContain('group=security&part=twoStep');
+
+    await screen.findByText(/Persona row-1 eliminó/);
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar CSV' }));
+    await waitFor(() =>
+      expect(platformExportMock).toHaveBeenCalledWith({
+        fromDate: FROM,
+        toDate: TO,
+        group: 'security',
+        part: 'twoStep',
+      }),
+    );
+    // El resumen no depende de la tarjeta elegida.
+    expect(platformSummaryMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('en Total, «Críticos» elige su tarjeta y le da el foco; «Medios» filtra sin grupo', async () => {
+    await renderLoaded();
+
+    fireEvent.click(chip('Total', /^Medios/));
+    await waitFor(() => expect(lastListParams()).toMatchObject({ part: 'medium' }));
+    expect(lastListParams()).not.toHaveProperty('group');
+
+    fireEvent.click(chip('Total', /^Críticos/));
+    await waitFor(() => expect(lastListParams()).toMatchObject({ group: 'critical' }));
+    expect(card('Cambios críticos')).toHaveFocus();
+    expect(lastListParams()).not.toHaveProperty('part');
+  });
+
+  it('las direcciones guardadas conservan periodo, grupo y tramo', async () => {
+    searchParamsMock = new URLSearchParams(
+      'window=7d&group=access&part=failed&action=LOGIN_FAILED',
+    );
+    await renderLoaded();
+
+    expect(platformSummaryMock).toHaveBeenCalledWith({ window: '7d', action: 'LOGIN_FAILED' });
+    expect(lastListParams()).toMatchObject({
+      group: 'access',
+      part: 'failed',
+      action: 'LOGIN_FAILED',
+    });
+    expect(card('Accesos')).toHaveAttribute('aria-pressed', 'true');
+    expect(period('Últimos 7 días')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('las fechas guardadas sustituyen al periodo; pulsar un periodo las borra y vuelve a Total', async () => {
+    searchParamsMock = new URLSearchParams('from=2026-01-01&to=2026-01-31&group=critical');
+    platformSummaryMock.mockImplementation(async (params: { fromDate?: string; toDate?: string }) =>
+      makeSummary({ from: params.fromDate ?? FROM, to: params.toDate ?? TO }),
+    );
+    await renderLoaded();
+
+    expect(lastListParams()).toMatchObject({
+      fromDate: new Date(2026, 0, 1).toISOString(),
+      toDate: new Date(2026, 0, 31, 23, 59, 59, 999).toISOString(),
+    });
+    expect(card('Total')).toHaveTextContent('En las fechas elegidas');
+    expect(period('Últimas 24 h')).toHaveAttribute('aria-pressed', 'false');
+    expect(period('Últimos 7 días')).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(period('Últimas 24 h'));
+    await waitFor(() =>
+      expect(lastListParams()).toEqual({ fromDate: FROM, toDate: TO, limit: 10 }),
+    );
+    expect(card('Total')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Fecha desde' })).toBeInTheDocument();
+  });
+
+  it('carga: sin ninguna cifra, tampoco un 0', () => {
+    platformSummaryMock.mockReturnValue(createDeferred<unknown>().promise);
     render(<AuditLogsPage />);
 
-    await screen.findByText('Tabla de plataforma');
+    const cards = screen.getByRole('group', { name: 'Cifras del historial' });
+    expect(cards.textContent).not.toMatch(/\b0\b/);
+    expect(screen.queryByText(/cambios? · Página/)).not.toBeInTheDocument();
+  });
+
+  it('volver a pulsar la tarjeta elegida no la quita; volver a pulsar un chip sí', async () => {
+    await renderLoaded();
+    fireEvent.click(card('Accesos'));
+    fireEvent.click(card('Accesos'));
+    expect(card('Accesos')).toHaveAttribute('aria-pressed', 'true');
+
+    const failed = () => chip('Accesos', /^Fallidos/);
+    fireEvent.click(failed());
+    expect(failed()).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(failed());
+    expect(failed()).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(lastListParams()).not.toHaveProperty('part'));
+  });
+
+  it('la descarga llega a `createObjectURL` con el archivo recibido', async () => {
+    mockDownload();
+    const blob = new Blob(['csv']);
+    platformExportMock.mockResolvedValue({ blob, truncated: false });
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar CSV' }));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledWith(blob));
+  });
+
+  it('un reintento de cifras que vuelve a fallar deja el foco en el aviso', async () => {
+    platformSummaryMock.mockRejectedValue(new Error('fallo'));
+    await renderLoaded();
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudieron cargar las cifras');
+
+    const retry = screen.getByRole('button', { name: 'Volver a cargar' });
+    retry.focus();
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(platformSummaryMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('alert').parentElement).toHaveFocus());
+  });
+
+  it('quitar el filtro de acción vuelve a contar y listar todo', async () => {
+    await renderLoaded();
+    choose('Filtrar por acción', 'Inicio de sesión');
+    await waitFor(() => expect(lastListParams()).toMatchObject({ action: 'LOGIN' }));
+
+    choose('Filtrar por acción', 'Todas las acciones');
+    await waitFor(() => expect(lastListParams()).not.toHaveProperty('action'));
+    expect(platformSummaryMock).toHaveBeenLastCalledWith({ window: '24h' });
+  });
+
+  it('listado fallido: el pie no afirma ninguna cifra', async () => {
+    platformListMock.mockRejectedValue(new Error('fallo'));
+    render(<AuditLogsPage />);
+
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    expect(screen.queryByText(/cambios? · Página/)).not.toBeInTheDocument();
+  });
+
+  it('por empresa con la lista de empresas en camino o fallida: ni «Sin empresas» ni cifras', async () => {
+    const pending = createDeferred<unknown>();
+    tenantListMock.mockReturnValueOnce(pending.promise);
+    searchParamsMock = new URLSearchParams('scope=empresa');
+    render(<AuditLogsPage />);
+
+    const claims = /Sin empresas activas|cambios? · Página|Sin cambios en/;
+    expect(screen.queryByText(claims)).not.toBeInTheDocument();
+    await act(async () => pending.reject(new Error('fallo')));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo cargar la lista de empresas.');
+    expect(screen.queryByText(claims)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText(/Persona tenant-row eliminó/)).toBeInTheDocument();
+  });
+
+  it('escribe la URL al volver al estado de entrada, sin el estado interno de Next', async () => {
+    spyHistory();
+    await renderLoaded();
+
+    fireEvent.click(card('Accesos'));
+    await waitFor(() => expect(urls().at(-1)).toContain('group=access'));
+    fireEvent.click(card('Total'));
+    await waitFor(() => expect(urls().at(-1)).not.toContain('group='));
+    // Con `__NA` en el estado, Next no actualiza `useSearchParams`.
+    expect(historySpy!.mock.calls.every((call) => call[0] === null)).toBe(true);
+  });
+
+  it('una llegada con la pantalla abierta abre en plataforma y Total con su fecha', async () => {
+    searchParamsMock = new URLSearchParams('scope=empresa&group=access&action=LOGIN');
+    const view = render(<AuditLogsPage />);
+    await screen.findByText(/Persona tenant-row eliminó/);
+
+    searchParamsMock = new URLSearchParams('from=2026-01-05');
+    view.rerender(<AuditLogsPage />);
+
+    await waitFor(() =>
+      expect(platformSummaryMock).toHaveBeenLastCalledWith({
+        fromDate: new Date(2026, 0, 5).toISOString(),
+      }),
+    );
+    expect(screen.getByRole('tab', { name: 'Cambios de plataforma' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await waitFor(() =>
+      expect(lastListParams()).toEqual({ fromDate: FROM, toDate: TO, limit: 10 }),
+    );
+    expect(card('Total')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('fechas invertidas: lo dice y no pide nada', async () => {
+    searchParamsMock = new URLSearchParams('from=2026-02-01&to=2026-01-01');
+    render(<AuditLogsPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La fecha desde es posterior a la fecha hasta.',
+    );
+    expect(platformSummaryMock).not.toHaveBeenCalled();
+    expect(platformListMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('group', { name: 'Cifras del historial' })).not.toBeInTheDocument();
+  });
+
+  it('una fecha desde futura sin fecha hasta se explica sin pedir nada', async () => {
+    searchParamsMock = new URLSearchParams('from=2999-01-01');
+    render(<AuditLogsPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La fecha desde es posterior a hoy.',
+    );
+    expect(platformSummaryMock).not.toHaveBeenCalled();
+    expect(platformListMock).not.toHaveBeenCalled();
+  });
+
+  it('solo fecha final: el resumen trae `from` nulo y la lista no inventa el inicio', async () => {
+    searchParamsMock = new URLSearchParams('to=2026-01-31');
+    platformSummaryMock.mockResolvedValue(
+      makeSummary({ from: null, previousFrom: null, previous: null }),
+    );
+    await renderLoaded();
+
+    expect(lastListParams()).toEqual({ toDate: TO, limit: 10 });
+    expect(card('Total')).toHaveTextContent('En las fechas elegidas');
+  });
+
+  it('un grupo o tramo inválido de la URL no llega al servidor', async () => {
+    searchParamsMock = new URLSearchParams('group=access&part=twoStep');
+    await renderLoaded();
+
+    expect(lastListParams()).toMatchObject({ group: 'access' });
+    expect(lastListParams()).not.toHaveProperty('part');
+  });
+
+  it('el filtro de acción conserva la tarjeta y recuenta', async () => {
+    await renderLoaded();
+    fireEvent.click(card('Accesos'));
+    choose('Filtrar por acción', 'Inicio de sesión');
+
+    await waitFor(() =>
+      expect(lastListParams()).toMatchObject({ group: 'access', action: 'LOGIN' }),
+    );
+    expect(platformSummaryMock).toHaveBeenLastCalledWith({ window: '24h', action: 'LOGIN' });
+  });
+
+  it('pagina con el mismo corte y cambiar de tarjeta vuelve a la primera página', async () => {
+    platformListMock.mockResolvedValue({ data: [row('row-1')], nextCursor: 'c2' });
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    await waitFor(() => expect(lastListParams()).toMatchObject({ cursor: 'c2', toDate: TO }));
+    fireEvent.click(card('Accesos'));
+    await waitFor(() => expect(lastListParams()).toMatchObject({ group: 'access' }));
+    expect(lastListParams()).not.toHaveProperty('cursor');
+    await screen.findByText(/Persona row-1 eliminó/);
+    choose('Cambios por página', '20');
+    await waitFor(() => expect(lastListParams()).toMatchObject({ limit: 20 }));
+  });
+
+  it('sin cifras: «Sin dato», chips sin conteo, la lista sigue y el reintento devuelve el foco', async () => {
+    platformSummaryMock.mockRejectedValueOnce(new Error('caída'));
+    await renderLoaded();
+
+    expect(screen.getByText('No se pudieron cargar las cifras')).toBeInTheDocument();
+    expect(card('Total')).toHaveTextContent('Sin dato');
+    expect(chip('Total', /^Medios$/)).toBeInTheDocument();
+    // El listado usa su propio corte de 24 h.
+    expect(lastListParams()).toMatchObject({
+      fromDate: expect.any(String),
+      toDate: expect.any(String),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a cargar' }));
+    await waitFor(() => expect(card('Total')).toHaveTextContent('1.203'));
+    await waitFor(() => expect(card('Total')).toHaveFocus());
+  });
+
+  it('las cifras de otros filtros no se conservan si la lectura nueva falla', async () => {
+    await renderLoaded();
+    platformSummaryMock.mockRejectedValueOnce(new Error('caída'));
+    fireEvent.click(period('Últimos 7 días'));
+
+    expect(await screen.findByText('No se pudieron cargar las cifras')).toBeInTheDocument();
+    expect(card('Total')).not.toHaveTextContent('1.203');
+  });
+
+  it('relectura fallida tras reintentar el listado: conserva las cifras con aviso', async () => {
+    const { ApiError } = jest.requireMock('@/lib/api-client') as {
+      ApiError: new (message: string) => Error;
+    };
+    platformListMock.mockRejectedValueOnce(new ApiError('Listado caído'));
+    render(<AuditLogsPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Listado caído');
+    expect(screen.queryByText(/Sin cambios en/)).not.toBeInTheDocument();
+
+    platformSummaryMock.mockRejectedValueOnce(new Error('caída'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByText('No se pudieron actualizar las cifras')).toBeInTheDocument();
+    expect(card('Total')).toHaveTextContent('1.203');
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Listado de cambios' })).toHaveFocus(),
+    );
+  });
+
+  it('si el reintento del listado vuelve a fallar, el foco va al aviso', async () => {
+    platformListMock.mockRejectedValue(new Error('caída'));
+    render(<AuditLogsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+    await waitFor(() => expect(platformListMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expectFocusIn(screen.getByText(PLATFORM_UI_COPY.audit.loadError)));
+  });
+
+  it('una respuesta atrasada no pisa la tarjeta vigente', async () => {
+    await renderLoaded();
+    const late = createDeferred<unknown>();
+    platformListMock.mockReturnValueOnce(late.promise);
+    fireEvent.click(card('Accesos'));
+    platformListMock.mockResolvedValue({ data: [row('vigente')], nextCursor: null });
+    fireEvent.click(card('Seguridad'));
+    expect(await screen.findByText(/Persona vigente eliminó/)).toBeInTheDocument();
+
+    await act(async () => late.resolve({ data: [row('atrasada')], nextCursor: null }));
+    expect(screen.queryByText(/Persona atrasada eliminó/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['', 'Sin cambios en las últimas 24 h'],
+    ['window=7d', 'Sin cambios en los últimos 7 días'],
+    ['from=2026-01-01', 'Sin cambios en las fechas elegidas'],
+    ['group=access', 'No hay cambios en este grupo'],
+    ['action=LOGIN', 'Sin cambios con estos filtros'],
+  ])('vacío con «%s»: %s', async (query, title) => {
+    searchParamsMock = new URLSearchParams(query);
+    platformListMock.mockResolvedValue({ data: [], nextCursor: null });
+    render(<AuditLogsPage />);
+    expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
+  it('«Ver los últimos 7 días» amplía el periodo y lleva el foco al listado', async () => {
+    platformListMock.mockResolvedValue({ data: [], nextCursor: null });
+    render(<AuditLogsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver los últimos 7 días' }));
+
+    expect(platformSummaryMock).toHaveBeenLastCalledWith({ window: '7d' });
+    expect(screen.getByRole('heading', { name: 'Listado de cambios' })).toHaveFocus();
+  });
+
+  it('por empresa: cuenta y lista con su empresa, y cambiarla vuelve a Total sin cifras de la otra', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Cambios por empresa' }));
+    expect(await screen.findByText(/Persona tenant-row eliminó/)).toBeInTheDocument();
+    expect(auditSummaryMock).toHaveBeenLastCalledWith({ window: '24h' }, 'empresa-uno');
+    expect(card('Total')).toHaveTextContent('4');
+
+    fireEvent.click(card('Accesos'));
+    const next = createDeferred<unknown>();
+    auditSummaryMock.mockReturnValueOnce(next.promise);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Seleccionar empresa' }), {
+      target: { value: 'empresa-dos' },
+    });
+
+    expect(screen.queryByText(/Persona tenant-row eliminó/)).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Cifras del historial' }).textContent).not.toContain(
+      '27',
+    );
+    await act(async () => next.resolve(makeSummary({ total: 8 })));
+    await waitFor(() => expect(card('Total')).toHaveTextContent('8'));
+    expect(card('Total')).toHaveAttribute('aria-pressed', 'true');
+    expect(auditListMock).toHaveBeenLastCalledWith(expect.anything(), 'empresa-dos');
+  });
+
+  it('ámbito plataforma: no fija empresa en la URL ni navega por RSC (head sin título en E2E)', async () => {
+    spyHistory();
+    await renderLoaded();
     await waitFor(() => expect(tenantListMock).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(replaceMock).not.toHaveBeenCalled();
-    const urls = history.mock.calls.map((call) => String(call[2] ?? ''));
-    expect(urls.filter((url) => url.includes('tenant='))).toEqual([]);
+    expect(urls().filter((url) => url.includes('tenant='))).toEqual([]);
   });
 
   it('sincroniza la query con history.replaceState, sin router.replace', async () => {
-    mockHappyPath();
-    const history = spyHistory();
-    render(<AuditLogsPage />);
-    await screen.findByText('Tabla de plataforma');
+    spyHistory();
+    await renderLoaded();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Cambios por empresa' }));
 
-    await waitFor(() =>
-      expect(history.mock.calls.map((call) => String(call[2]))).toContainEqual(
-        expect.stringContaining('scope=empresa'),
-      ),
-    );
+    await waitFor(() => expect(urls()).toContainEqual(expect.stringContaining('scope=empresa')));
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
   it('audit-ux §7:277: las pestañas de ámbito miden 44 px por size="lg", sin min-h-11 literal', async () => {
-    mockHappyPath();
-    render(<AuditLogsPage />);
-    await screen.findByText('Tabla de plataforma');
+    await renderLoaded();
 
     const tabs = screen.getAllByRole('tab');
     expect(tabs).toHaveLength(2);
@@ -355,518 +628,64 @@ describe('AuditLogsPage', () => {
   });
 
   it('CA-AUD-06: un H1 y sin párrafos de subtítulo de sección bajo tabs', async () => {
-    mockHappyPath();
-    render(<AuditLogsPage />);
-
-    await screen.findByText('Tabla de plataforma');
+    await renderLoaded();
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Historial de cambios');
-    expect(screen.queryByText('Cambios globales')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Cambios por empresa' })).toBeInTheDocument(); // tab label (la pestaña subrayada duplica su texto oculto para reservar el semibold)
-  });
-
-  it('CA-AUD-03: list rechazado muestra loadError en Alert', async () => {
-    const { ApiError } = jest.requireMock('@/lib/api-client') as {
-      ApiError: new (message: string) => Error;
-    };
-    tenantListMock.mockResolvedValue([]);
-    platformAuditListMock.mockImplementation(({ limit }: { limit: number }) => {
-      if (limit === 100) {
-        return Promise.resolve({ data: [], nextCursor: null });
-      }
-      return Promise.reject(
-        new ApiError('No pudimos cargar el historial. Reintenta en unos minutos.'),
-      );
-    });
-
-    render(<AuditLogsPage />);
-
     expect(
-      await screen.findByText('No pudimos cargar el historial. Reintenta en unos minutos.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+      screen.queryByText(PLATFORM_UI_COPY.audit.platformSectionSubtitle),
+    ).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['carga', 'al encabezado de la sección'],
-    ['vuelve a fallar', 'al aviso'],
-  ])('T5: si el reintento del resumen %s, el foco va %s', async (outcome) => {
-    tenantListMock.mockResolvedValue([]);
-    let summaryCalls = 0;
-    platformAuditListMock.mockImplementation(({ limit }: { limit: number }) => {
-      if (limit !== 100) return Promise.resolve({ data: [], nextCursor: null });
-      summaryCalls += 1;
-      return summaryCalls === 1 || outcome === 'vuelve a fallar'
-        ? Promise.reject(new Error('caída'))
-        : Promise.resolve({ data: [], nextCursor: null });
-    });
-
-    render(<AuditLogsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Reintentar resumen' }));
-
-    await waitFor(() => expect(summaryCalls).toBe(2));
-    if (outcome === 'carga') {
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Cambios de plataforma' })).toHaveFocus(),
-      );
-    } else {
-      await waitFor(() => expectFocusIn(screen.getByText('Resumen caído')));
-    }
-  });
-
-  it('CA-AUD-05: exporta con Descargar y filename de producto', async () => {
-    mockHappyPath();
-    platformAuditExportMock.mockResolvedValue({
-      blob: new Blob(['csv']),
-      truncated: false,
-      filename: undefined,
-    });
-
-    const createObjectURL = jest.fn(() => 'blob:mock');
-    Object.defineProperty(URL, 'createObjectURL', { writable: true, value: createObjectURL });
-    Object.defineProperty(URL, 'revokeObjectURL', { writable: true, value: jest.fn() });
-    const clickSpy = jest
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => undefined);
-
-    render(<AuditLogsPage />);
-    await screen.findByText('Tabla de plataforma');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Descargar platform' }));
-
-    await waitFor(() => {
-      expect(platformAuditExportMock).toHaveBeenCalled();
-    });
-    expect(createObjectURL).toHaveBeenCalled();
-
-    // El download attribute se setea en el anchor antes del click
-    clickSpy.mockRestore();
-  });
-
-  it('CA-AUD-09 / CA-FR-01+02: preset filtra lote, muestra chip y Quitar filtro restaura', async () => {
-    tenantListMock.mockResolvedValue([
-      {
-        id: 'tenant-1',
-        name: 'Empresa Uno',
-        slug: 'empresa-uno',
-        status: 'ACTIVE',
-      },
-    ]);
-    const now = Date.now();
-    const tableRows = [
-      {
-        id: 'row-1',
-        action: 'DELETE',
-        entityType: 'User',
-        entityId: 'u1',
-        userId: 'u1',
-        actor: { displayName: 'Ana' },
-        ipAddress: null,
-        userAgent: null,
-        requestId: null,
-        oldValue: null,
-        newValue: null,
-        createdAt: new Date(now - 1_000).toISOString(),
-      },
-      {
-        id: 'row-2',
-        action: 'LOGIN',
-        entityType: 'User',
-        entityId: 'u2',
-        userId: 'u2',
-        actor: { displayName: 'Luis' },
-        ipAddress: null,
-        userAgent: null,
-        requestId: null,
-        oldValue: null,
-        newValue: null,
-        createdAt: new Date(now - 2_000).toISOString(),
-      },
-    ];
-    platformAuditListMock.mockImplementation(({ limit }: { limit: number }) => {
-      if (limit === 100) {
-        return Promise.resolve({ data: tableRows, nextCursor: null });
-      }
-      return Promise.resolve({ data: tableRows, nextCursor: null });
-    });
-    auditListMock.mockResolvedValue({ data: [], nextCursor: null });
-
-    const history = spyHistory();
-    render(<AuditLogsPage />);
-    await screen.findByText('Entradas tabla: 2');
-
-    const title = screen.getByRole('heading', { name: 'Listado de cambios' });
-    const focusSpy = jest.spyOn(title, 'focus');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ver críticos platform' }));
-
-    expect(summaryPresetMock).toHaveBeenCalledWith('critical');
-    expect(focusSpy).toHaveBeenCalled();
-    expect(
-      await screen.findByText(/Mostrando: Cambios críticos · lote del resumen/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quitar filtro' })).toBeInTheDocument();
-    expect(screen.getByText('Entradas tabla: 1')).toBeInTheDocument();
-    expect(screen.getByText('fila:row-1:DELETE:User')).toBeInTheDocument();
-    expect(screen.queryByText('fila:row-2:LOGIN:User')).not.toBeInTheDocument();
-
-    // URL action no se contamina (CA-FR-08)
-    expect(
-      history.mock.calls
-        .map((call) => String(call[2] ?? ''))
-        .filter((url) => url.includes('action=')),
-    ).toEqual([]);
-    expect(window.location.search).not.toContain('action=');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar filtro' }));
-
-    expect(await screen.findByText('Entradas tabla: 2')).toBeInTheDocument();
-    expect(screen.queryByText(/Mostrando: Cambios críticos/)).not.toBeInTheDocument();
-  });
-
-  it('CA-FR-11+12+13: preset tenants usa lote del resumen (no página pager)', async () => {
-    const recent = new Date().toISOString();
-    const tenantInSummary = {
-      id: 'summary-tenant-1',
-      action: 'UPDATE',
-      entityType: 'Tenant',
-      entityId: 't-1',
-      userId: 'u-1',
-      actor: { displayName: 'Ana' },
-      ipAddress: null,
-      userAgent: null,
-      requestId: null,
-      oldValue: { status: 'ACTIVE' },
-      newValue: { status: 'SUSPENDED' },
-      createdAt: recent,
-    };
-    const loginOnPage = {
-      id: 'page-login-1',
-      action: 'LOGIN',
-      entityType: 'User',
-      entityId: 'u-2',
-      userId: 'u-2',
-      actor: { displayName: 'Luis' },
-      ipAddress: null,
-      userAgent: null,
-      requestId: null,
-      oldValue: null,
-      newValue: null,
-      createdAt: recent,
-    };
-
-    tenantListMock.mockResolvedValue([
-      {
-        id: 'tenant-1',
-        name: 'Empresa Uno',
-        slug: 'empresa-uno',
-        status: 'ACTIVE',
-      },
-    ]);
-    platformAuditListMock.mockImplementation(({ limit }: { limit: number }) => {
-      if (limit === 100) {
-        return Promise.resolve({
-          data: [tenantInSummary, loginOnPage],
-          nextCursor: null,
-        });
-      }
-      // Página del pager: solo LOGIN (sin Tenant) — root cause v1.1
-      return Promise.resolve({ data: [loginOnPage], nextCursor: null });
-    });
-    auditListMock.mockResolvedValue({ data: [], nextCursor: null });
-
-    render(<AuditLogsPage />);
-    await screen.findByText('Entradas tabla: 1');
-    expect(screen.getByText('fila:page-login-1:LOGIN:User')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ver empresas platform' }));
-
-    expect(summaryPresetMock).toHaveBeenCalledWith('tenants');
-    expect(
-      await screen.findByText(/Mostrando: Empresas con cambios · lote del resumen/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/lote del resumen/)).toBeInTheDocument();
-    expect(screen.queryByText('Empty preset resumen')).not.toBeInTheDocument();
-    expect(screen.getByText('fila:summary-tenant-1:UPDATE:Tenant')).toBeInTheDocument();
-    expect(screen.queryByText('fila:page-login-1:LOGIN:User')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar filtro' }));
-
-    expect(await screen.findByText('Entradas tabla: 1')).toBeInTheDocument();
-    expect(screen.getByText('fila:page-login-1:LOGIN:User')).toBeInTheDocument();
-    expect(screen.queryByText('fila:summary-tenant-1:UPDATE:Tenant')).not.toBeInTheDocument();
-    expect(screen.queryByText(/lote del resumen/)).not.toBeInTheDocument();
-  });
-
-  it('CA-FR-06: cambiar action del chrome limpia el preset', async () => {
-    tenantListMock.mockResolvedValue([
-      {
-        id: 'tenant-1',
-        name: 'Empresa Uno',
-        slug: 'empresa-uno',
-        status: 'ACTIVE',
-      },
-    ]);
-    const tableRows = [
-      {
-        id: 'row-1',
-        action: 'DELETE',
-        entityType: 'User',
-        entityId: 'u1',
-        userId: 'u1',
-        actor: { displayName: 'Ana' },
-        ipAddress: null,
-        userAgent: null,
-        requestId: null,
-        oldValue: null,
-        newValue: null,
-        createdAt: '2026-08-11T10:00:00.000Z',
-      },
-    ];
-    platformAuditListMock.mockResolvedValue({ data: tableRows, nextCursor: null });
-    auditListMock.mockResolvedValue({ data: [], nextCursor: null });
-
-    render(<AuditLogsPage />);
-    await screen.findByText('Entradas tabla: 1');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ver críticos platform' }));
-    expect(await screen.findByText(/Mostrando: Cambios críticos/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar acción platform' }));
-
-    await waitFor(() => {
-      expect(screen.queryByText(/Mostrando: Cambios críticos/)).not.toBeInTheDocument();
-    });
-    expect(screen.getByText('Preset activo: ninguno')).toBeInTheDocument();
-  });
-
-  it('CA-FR-08: export no incluye el preset de resumen', async () => {
-    mockHappyPath();
-    platformAuditExportMock.mockResolvedValue({
-      blob: new Blob(['csv']),
-      truncated: false,
-      filename: undefined,
-    });
-
-    const createObjectURL = jest.fn(() => 'blob:mock');
-    Object.defineProperty(URL, 'createObjectURL', { writable: true, value: createObjectURL });
-    Object.defineProperty(URL, 'revokeObjectURL', { writable: true, value: jest.fn() });
-    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-
-    render(<AuditLogsPage />);
-    await screen.findByText('Tabla de plataforma');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ver críticos platform' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Descargar platform' }));
-
-    await waitFor(() => {
-      expect(platformAuditExportMock).toHaveBeenCalledWith({});
-    });
-  });
-
-  it('limpia resumen previo al cambiar de empresa', async () => {
-    const tenantTwoSummary = createDeferred<AuditApiResponse>();
-
-    tenantListMock.mockResolvedValue([
-      {
-        id: 'tenant-1',
-        name: 'Empresa Uno',
-        slug: 'empresa-uno',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'tenant-2',
-        name: 'Empresa Dos',
-        slug: 'empresa-dos',
-        status: 'ACTIVE',
-      },
-    ]);
-
-    platformAuditListMock.mockResolvedValue({
-      data: [],
-      nextCursor: null,
-    });
-
-    auditListMock.mockImplementation(
-      ({ limit }: { limit: number }, tenantSlug: string): Promise<AuditApiResponse> => {
-        if (tenantSlug === 'empresa-uno') {
-          return Promise.resolve({
-            data:
-              limit === 100
-                ? [
-                    {
-                      id: 'summary-1',
-                      action: 'LOGIN',
-                      entityType: 'User',
-                      entityId: 'user-1',
-                      userId: 'user-1',
-                      actor: { displayName: 'Ana' },
-                      ipAddress: null,
-                      userAgent: null,
-                      requestId: null,
-                      oldValue: null,
-                      newValue: null,
-                      createdAt: '2026-06-26T10:00:00.000Z',
-                    },
-                    {
-                      id: 'summary-2',
-                      action: 'UPDATE',
-                      entityType: 'Tenant',
-                      entityId: 'tenant-1',
-                      userId: 'user-2',
-                      actor: { displayName: 'Luis' },
-                      ipAddress: null,
-                      userAgent: null,
-                      requestId: null,
-                      oldValue: null,
-                      newValue: null,
-                      createdAt: '2026-06-26T11:00:00.000Z',
-                    },
-                  ]
-                : [],
-            nextCursor: null,
-          });
-        }
-
-        if (tenantSlug === 'empresa-dos' && limit === 100) {
-          return tenantTwoSummary.promise;
-        }
-
-        return Promise.resolve({
-          data: [],
-          nextCursor: null,
-        });
-      },
+  it('?tenant= de una empresa que no existe avisa y no muestra el historial de otra', async () => {
+    searchParamsMock = new URLSearchParams('scope=empresa&tenant=no-existe');
+    tenantListMock.mockImplementation((params: { search?: string }) =>
+      Promise.resolve(
+        params.search ? [] : [{ id: 't1', name: 'Empresa Uno', slug: 'empresa-uno' }],
+      ),
     );
-
     render(<AuditLogsPage />);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Cambios por empresa' }));
-
-    expect(await screen.findByText('Resumen de Empresa Uno')).toBeInTheDocument();
-    expect(await screen.findByText('Entradas resumen: 2')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Seleccionar empresa' }), {
-      target: { value: 'empresa-dos' },
-    });
-
-    expect(screen.getByText('Resumen de Empresa Dos')).toBeInTheDocument();
-    expect(screen.getByText('Cargando resumen')).toBeInTheDocument();
-
-    tenantTwoSummary.resolve({
-      data: [
-        {
-          id: 'summary-3',
-          action: 'DELETE',
-          entityType: 'Tenant',
-          entityId: 'tenant-2',
-          userId: 'user-3',
-          actor: { displayName: 'Sara' },
-          ipAddress: null,
-          userAgent: null,
-          requestId: null,
-          oldValue: null,
-          newValue: null,
-          createdAt: '2026-06-26T12:00:00.000Z',
-        },
-      ],
-      nextCursor: null,
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('Entradas resumen: 1')).toBeInTheDocument();
-    });
+    expect(await screen.findByText(/No encontramos la empresa «no-existe»/)).toBeInTheDocument();
+    expect(auditListMock).not.toHaveBeenCalledWith(expect.anything(), 'empresa-uno');
+    expect(auditSummaryMock).not.toHaveBeenCalledWith(expect.anything(), 'empresa-uno');
   });
 
-  it('envía action/fromDate/toDate al listar y exporta vía endpoint server-side', async () => {
-    mockHappyPath();
-    platformAuditExportMock.mockResolvedValue({
+  it('?tenant= de una empresa fuera de la lista se trae por su slug', async () => {
+    searchParamsMock = new URLSearchParams('scope=empresa&tenant=suspendida');
+    tenantListMock.mockImplementation((params: { search?: string }) =>
+      Promise.resolve(
+        params.search
+          ? [{ id: 't9', name: 'Empresa Suspendida', slug: 'suspendida' }]
+          : [{ id: 't1', name: 'Empresa Uno', slug: 'empresa-uno' }],
+      ),
+    );
+    render(<AuditLogsPage />);
+
+    expect(await screen.findByText(/Persona tenant-row eliminó/)).toBeInTheDocument();
+    expect(auditListMock).toHaveBeenLastCalledWith(expect.anything(), 'suspendida');
+    expect(auditListMock).not.toHaveBeenCalledWith(expect.anything(), 'empresa-uno');
+  });
+
+  it('el CSV se nombra con el día de la pantalla, no con el que puso el servidor', async () => {
+    mockDownload();
+    let downloaded = '';
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloaded = this.download;
+    });
+    platformExportMock.mockResolvedValue({
       blob: new Blob(['csv']),
-      truncated: true,
-      filename: 'historial-plataforma-2026-07-20.csv',
+      truncated: false,
+      filename: 'platform-audit-logs-2001-01-01.csv',
     });
+    await renderLoaded();
 
-    const createObjectURL = jest.fn(() => 'blob:mock');
-    Object.defineProperty(URL, 'createObjectURL', { writable: true, value: createObjectURL });
-    Object.defineProperty(URL, 'revokeObjectURL', { writable: true, value: jest.fn() });
-    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-
-    render(<AuditLogsPage />);
-
-    await screen.findByText('Tabla de plataforma');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar acción platform' }));
-
-    await waitFor(() => {
-      expect(platformAuditListMock).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'CREATE', limit: 10 }),
-      );
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar desde platform' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar hasta platform' }));
-
-    await waitFor(() => {
-      expect(platformAuditListMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: 'CREATE',
-          fromDate: expect.stringMatching(/^2026-01-01T/),
-          toDate: expect.stringMatching(/^2026-01-31T/),
-        }),
-      );
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Descargar platform' }));
-
-    await waitFor(() => {
-      expect(platformAuditExportMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: 'CREATE',
-          fromDate: expect.stringMatching(/^2026-01-01T/),
-          toDate: expect.stringMatching(/^2026-01-31T/),
-        }),
-      );
-    });
-    expect(createObjectURL).toHaveBeenCalled();
-  });
-
-  it('pide 10 cambios por defecto y recarga al elegir 20', async () => {
-    mockHappyPath();
-
-    render(<AuditLogsPage />);
-
-    await screen.findByText('Tabla de plataforma');
-
-    await waitFor(() => {
-      expect(platformAuditListMock).toHaveBeenCalledWith(expect.objectContaining({ limit: 10 }));
-    });
-    expect(screen.getAllByText('Tamaño de página: 10').length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cambiar tamaño platform' }));
-
-    await waitFor(() => {
-      expect(platformAuditListMock).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 }));
-    });
-    expect(screen.getAllByText('Tamaño de página: 20').length).toBeGreaterThan(0);
-  });
-
-  it('cambia entre plataforma y empresa sin mostrar las dos tablas a la vez', async () => {
-    mockHappyPath();
-
-    render(<AuditLogsPage />);
-
-    expect(await screen.findByTestId('platform-table')).toBeInTheDocument();
-    expect(screen.queryByTestId('tenant-table')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Cambios por empresa' }));
-
-    expect(await screen.findByTestId('tenant-table')).toBeInTheDocument();
-    expect(screen.queryByTestId('platform-table')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Cambios de plataforma' }));
-
-    expect(await screen.findByTestId('platform-table')).toBeInTheDocument();
-    expect(screen.queryByTestId('tenant-table')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar CSV' }));
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    await waitFor(() => expect(downloaded).toBe(`platform-audit-logs-${today}.csv`));
   });
 });

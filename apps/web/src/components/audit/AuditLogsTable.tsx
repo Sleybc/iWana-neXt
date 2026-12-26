@@ -23,6 +23,7 @@ import type { AuditBasicEntry } from './AuditRowBasic';
 import { AuditRowTechnical } from './AuditRowTechnical';
 import type { AuditTechnicalEntry } from './AuditRowTechnical';
 import { actionLabel } from './helpers/actionLabel';
+import { fromLocalDay, toLocalDay } from '@/lib/audit-date';
 import type { AuditLogEntry } from '@/lib/api-client';
 import { PLATFORM_PAGE_SIZE_OPTIONS } from '@/lib/platform-page-size';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
@@ -40,16 +41,14 @@ export type BaseAuditEntry = Pick<
   | 'requestId'
   | 'oldValue'
   | 'newValue'
+  | 'changedFields'
   | 'createdAt'
 >;
 
-/** @deprecated CA-AUD-09: el resumen ya no empuja severity/actionSet. */
-export interface TableFilters {
-  action?: string | undefined;
-  dateFrom?: string | undefined;
-  dateTo?: string | undefined;
-  actionSet?: string[] | undefined;
-  severity?: 'critical' | 'medium' | 'info' | undefined;
+export interface AuditEmptyState {
+  title: string;
+  hint: string;
+  action?: React.ReactNode;
 }
 
 interface AuditLogsTableProps {
@@ -61,8 +60,6 @@ interface AuditLogsTableProps {
   onPrev: () => void;
   viewMode: 'basic' | 'technical';
   onViewModeChange: (mode: 'basic' | 'technical') => void;
-  /** @deprecated Ignorado — CA-AUD-09. */
-  externalFilters?: TableFilters | undefined;
   companyName?: string | undefined;
   pageIndex: number;
   pageSize: number;
@@ -77,15 +74,14 @@ interface AuditLogsTableProps {
   /** Título de tabla para foco CA-AUD-09. */
   titleRef?: Ref<HTMLHeadingElement>;
   titleId?: string;
-  /**
-   * Empty C: lote del resumen evaluado pero preset sin coincidencias.
-   * Tiene prioridad sobre empty de filtros servidor / parque.
-   */
-  emptySummaryPreset?: boolean;
-  /**
-   * Con preset activo: ocultar controles de pager (DS-A-TABLE v1.2).
-   */
-  summaryPresetActive?: boolean;
+  /** Nombre del listado y de la tabla: «Cambios: {grupo}[, {tramo}]». */
+  listName?: string;
+  /** Vacío según el periodo y la tarjeta elegidos. */
+  emptyState?: AuditEmptyState;
+  /** La lectura falló: el aviso es de la pantalla y la tabla no afirma que no haya cambios. */
+  hasError?: boolean;
+  /** Con `hasError`, muestra igualmente el vacío: se sabe por qué no hay cambios. */
+  showEmpty?: boolean;
 }
 
 const ACTION_FILTER_OPTIONS = [
@@ -101,31 +97,6 @@ const ACTION_FILTER_OPTIONS = [
   { value: 'TENANT_SUSPENDED', label: actionLabel('TENANT_SUSPENDED') },
   { value: 'TENANT_ACTIVATED', label: actionLabel('TENANT_ACTIVATED') },
 ];
-
-function auditEmptyCopy(hasFilters: boolean, emptySummaryPreset: boolean) {
-  const copy = PLATFORM_UI_COPY.audit;
-  if (emptySummaryPreset) {
-    return { title: copy.emptySummaryPreset, hint: copy.emptySummaryPresetHint };
-  }
-  return hasFilters
-    ? { title: copy.emptyFiltered, hint: copy.emptyFilteredHint }
-    : { title: copy.emptyPark, hint: copy.emptyParkHint };
-}
-
-function toDateFromLocalDateValue(value: string): Date | undefined {
-  if (!value) return undefined;
-  const [year, month, day] = value.split('-').map(Number);
-  if (!year || !month || !day) return undefined;
-  return new Date(year, month - 1, day);
-}
-
-function toLocalDateValue(date: Date | undefined): string {
-  if (!date) return '';
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
 
 export function AuditLogsTable({
   entries = [],
@@ -149,8 +120,10 @@ export function AuditLogsTable({
   onExportCsv,
   titleRef,
   titleId = 'audit-table-title',
-  emptySummaryPreset = false,
-  summaryPresetActive = false,
+  listName = PLATFORM_UI_COPY.audit.tableTitle,
+  emptyState,
+  hasError = false,
+  showEmpty = false,
 }: AuditLogsTableProps) {
   const [internalAction, setInternalAction] = useState(controlledAction ?? '');
   const [internalDateFrom, setInternalDateFrom] = useState(controlledDateFrom ?? '');
@@ -168,7 +141,6 @@ export function AuditLogsTable({
   const setDateFrom = onDateFromChange ?? setInternalDateFrom;
   const setDateTo = onDateToChange ?? setInternalDateTo;
 
-  const hasServerFilters = Boolean(actionFilter || dateFrom || dateTo);
   const showTechnicalMeta = viewMode === 'technical';
 
   function handleRowToggle(id: string) {
@@ -194,15 +166,25 @@ export function AuditLogsTable({
 
   const rowCountLabel = useMemo(() => {
     if (isLoading) return 'Cargando…';
+    // Sin lectura no hay cifra.
+    if (hasError) return '';
     return `${entries.length} cambio${entries.length !== 1 ? 's' : ''} · Página ${pageIndex}`;
-  }, [entries.length, isLoading, pageIndex]);
+  }, [entries.length, hasError, isLoading, pageIndex]);
 
-  const empty = auditEmptyCopy(hasServerFilters, emptySummaryPreset);
+  const empty = emptyState ?? {
+    title: PLATFORM_UI_COPY.audit.emptyPark,
+    hint: PLATFORM_UI_COPY.audit.emptyParkHint,
+  };
   const columnCount = showTechnicalMeta ? 8 : 1;
   const emptyRow = (
     <TableRow>
       <TableCell colSpan={columnCount}>
-        <EmptyState variant="embedded" title={empty.title} message={empty.hint} />
+        <EmptyState
+          variant="embedded"
+          title={empty.title}
+          message={empty.hint}
+          action={empty.action}
+        />
       </TableCell>
     </TableRow>
   );
@@ -218,49 +200,47 @@ export function AuditLogsTable({
           <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {rowCountLabel}
           </p>
-          {summaryPresetActive ? null : (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  {PLATFORM_UI_COPY.audit.pageSizeLabel}
-                </span>
-                <div className="w-[5.5rem]">
-                  <Select
-                    id={companyName ? 'tenant-audit-page-size' : 'platform-audit-page-size'}
-                    options={PLATFORM_PAGE_SIZE_OPTIONS.map((size) => ({
-                      value: String(size),
-                      label: String(size),
-                    }))}
-                    value={String(pageSize)}
-                    onChange={(event) => {
-                      const next = Number.parseInt(event.target.value, 10);
-                      if (Number.isFinite(next)) onPageSizeChange(next);
-                    }}
-                    disabled={isLoading}
-                    aria-label={PLATFORM_UI_COPY.audit.pageSizeLabel}
-                  />
-                </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {PLATFORM_UI_COPY.audit.pageSizeLabel}
+              </span>
+              <div className="w-[5.5rem]">
+                <Select
+                  id={companyName ? 'tenant-audit-page-size' : 'platform-audit-page-size'}
+                  options={PLATFORM_PAGE_SIZE_OPTIONS.map((size) => ({
+                    value: String(size),
+                    label: String(size),
+                  }))}
+                  value={String(pageSize)}
+                  onChange={(event) => {
+                    const next = Number.parseInt(event.target.value, 10);
+                    if (Number.isFinite(next)) onPageSizeChange(next);
+                  }}
+                  disabled={isLoading}
+                  aria-label={PLATFORM_UI_COPY.audit.pageSizeLabel}
+                />
               </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                onClick={onPrev}
-                disabled={!hasPrevPage || isLoading}
-              >
-                ← Anterior
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                onClick={onNext}
-                disabled={!hasNextPage || isLoading}
-              >
-                Siguiente →
-              </Button>
             </div>
-          )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={onPrev}
+              disabled={!hasPrevPage || isLoading}
+            >
+              ← Anterior
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={onNext}
+              disabled={!hasNextPage || isLoading}
+            >
+              Siguiente →
+            </Button>
+          </div>
         </div>
       }
     >
@@ -300,8 +280,8 @@ export function AuditLogsTable({
           <DatePicker
             size="lg"
             id="audit-date-from"
-            value={toDateFromLocalDateValue(dateFrom)}
-            onChange={(date) => setDateFrom(toLocalDateValue(date))}
+            value={fromLocalDay(dateFrom)}
+            onChange={(date) => setDateFrom(toLocalDay(date))}
             placeholder="Fecha desde"
           />
         </div>
@@ -309,8 +289,8 @@ export function AuditLogsTable({
           <DatePicker
             size="lg"
             id="audit-date-to"
-            value={toDateFromLocalDateValue(dateTo)}
-            onChange={(date) => setDateTo(toLocalDateValue(date))}
+            value={fromLocalDay(dateTo)}
+            onChange={(date) => setDateTo(toLocalDay(date))}
             placeholder="Fecha hasta"
           />
         </div>
@@ -332,7 +312,6 @@ export function AuditLogsTable({
           className="w-full text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
         >
           {PLATFORM_UI_COPY.audit.downloadScope}
-          {summaryPresetActive ? ` ${PLATFORM_UI_COPY.audit.downloadScopeSummary}` : null}
         </p>
       </div>
 
@@ -352,8 +331,14 @@ export function AuditLogsTable({
         </div>
       ) : null}
 
+      <span id={`${titleId}-list-name`} className="sr-only">
+        {listName}
+      </span>
+
       <Table
-        caption={PLATFORM_UI_COPY.audit.tableTitle}
+        className="@container"
+        caption={listName}
+        regionLabelledBy={`${titleId}-list-name`}
         busy={isLoading}
         busyLabel="Cargando cambios…"
       >
@@ -377,7 +362,9 @@ export function AuditLogsTable({
           {isLoading ? (
             <TableSkeletonRows columns={columnCount} rows={5} />
           ) : entries.length === 0 ? (
-            emptyRow
+            hasError && !showEmpty ? null : (
+              emptyRow
+            )
           ) : viewMode === 'technical' ? (
             entries.map((entry) => (
               <AuditRowTechnical

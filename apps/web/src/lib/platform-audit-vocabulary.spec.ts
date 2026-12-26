@@ -128,6 +128,14 @@ describe('describeAuditFieldLabel (CA-AUD-02)', () => {
     expect(describeAuditFieldLabel('role')).toBe('Categoría base');
   });
 
+  it('un nombre sin etiqueta solo sale tal cual en Detalle', () => {
+    expect(describeAuditFieldLabel('internalFlagX', { mode: 'reading' })).toBe('Otro dato');
+    expect(describeAuditFieldLabel('internalFlagX', { mode: 'detail' })).toBe('Internal Flag X');
+    expect(describeAuditFieldLabel('mfaRequired', { mode: 'reading' })).toBe(
+      'Exige verificación en dos pasos',
+    );
+  });
+
   it('en Detalle muestra identificador interno para slug', () => {
     expect(describeAuditFieldLabel('slug', { mode: 'detail' })).toBe('Identificador interno');
   });

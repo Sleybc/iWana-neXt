@@ -118,7 +118,8 @@ export function TenantCreateSummary({
   ] as const;
 
   return (
-    <aside className="space-y-4 lg:sticky lg:top-6">
+    // Nombre y correo admiten valores largos sin espacios: parten dentro de la tarjeta.
+    <aside className="min-w-0 space-y-4 wrap-anywhere lg:sticky lg:top-6">
       <Panel title="Resumen de puesta en marcha">
         <div className="flex items-start gap-3">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-iwana-primary text-base font-bold text-white">
@@ -126,7 +127,7 @@ export function TenantCreateSummary({
           </div>
           <div className="min-w-0 flex-1">
             <p
-              className={`truncate font-semibold ${
+              className={`font-semibold ${
                 hasName
                   ? 'text-iwana-primary dark:text-white/90'
                   : 'italic text-iwana-neutral-700 dark:text-iwana-neutral-400'
@@ -135,7 +136,7 @@ export function TenantCreateSummary({
               {hasName ? name : 'Nombre de la empresa'}
             </p>
             <p
-              className={`mt-0.5 truncate font-mono text-xs ${
+              className={`mt-0.5 font-mono text-xs ${
                 slug
                   ? 'text-iwana-secondary-700 dark:text-iwana-secondary-400'
                   : 'text-iwana-neutral-700 dark:text-iwana-neutral-400'
@@ -143,15 +144,15 @@ export function TenantCreateSummary({
             >
               {slug || 'slug-empresa'}
             </p>
-            <p className="mt-0.5 truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {contactEmail || 'email@empresa.com'}
+            <p className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {contactEmail || 'correo@empresa.com'}
             </p>
           </div>
         </div>
 
         <Card variant="soft" density="compact" className="mt-4">
           <CardContent>
-            <DescriptionList columns={1}>
+            <DescriptionList columns={1} className="[&_dd]:wrap-anywhere">
               <DescriptionItem label="Empresa" empty={!hasName} emptyLabel="Pendiente por definir">
                 {name}
               </DescriptionItem>

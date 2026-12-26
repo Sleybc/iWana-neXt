@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Button, cn, EmptyState, ErrorState, Panel, SkeletonBlock } from '@iwana/ui';
+import { auditHistoryHref } from '@/lib/audit-date';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
 export interface RecentActivityItem {
@@ -29,7 +30,9 @@ export function RecentActivityPanel({
       footer={
         !isLoading && !error ? (
           <Button size="lg" asChild variant="link">
-            <Link href="/audit-logs">{PLATFORM_UI_COPY.dashboard.activityFooter}</Link>
+            <Link href={auditHistoryHref(items.map((item) => item.dateTime))}>
+              {PLATFORM_UI_COPY.dashboard.activityFooter}
+            </Link>
           </Button>
         ) : null
       }

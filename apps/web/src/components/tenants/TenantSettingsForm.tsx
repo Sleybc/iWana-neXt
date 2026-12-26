@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import '@/lib/zod-es';
 import { tenantTimeZoneOptions } from '@iwana/shared';
 import {
   Alert,
@@ -65,7 +66,7 @@ const settingsSchema = z.object({
 
 const businessSchema = z.object({
   name: z.string().min(1, 'Nombre requerido').max(255),
-  contactEmail: z.string().email('Email inválido').max(255),
+  contactEmail: z.string().email('Correo inválido').max(255),
   legalName: z.string().max(300).optional().or(z.literal('')),
   nit: optionalNitSchema,
   nitDv: optionalNitDvSchema,
@@ -353,7 +354,11 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
 
         {/* ── Tab: Configuración operativa ─────────────────────────────── */}
         <TabsContent value="config">
-          <form className="space-y-4" onSubmit={settingsForm.handleSubmit(onSaveSettings)}>
+          <form
+            className="space-y-4"
+            noValidate
+            onSubmit={settingsForm.handleSubmit(onSaveSettings)}
+          >
             <FormPanel>
               {/* Configuración regional */}
               <FormSectionTitle className="mb-3">Configuración regional</FormSectionTitle>
@@ -441,6 +446,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                       label="Máximo suscriptores"
                       helperText="Déjalo en blanco para no aplicar límite. Usa 0 para bloquear nuevos suscriptores."
                       {...settingsForm.register('maxSubscribers', { setValueAs: numberOrNull })}
+                      {...fieldError(settingsForm.formState.errors.maxSubscribers?.message)}
                     />
                   </FormFieldset>
                 </div>
@@ -476,7 +482,11 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
 
         {/* ── Tab: Datos de empresa ─────────────────────────────────────── */}
         <TabsContent value="empresa">
-          <form className="space-y-4" onSubmit={businessForm.handleSubmit(onSaveBusiness)}>
+          <form
+            className="space-y-4"
+            noValidate
+            onSubmit={businessForm.handleSubmit(onSaveBusiness)}
+          >
             {/* Datos básicos */}
             <FormPanel>
               <FormSectionTitle className="mb-3">Datos básicos</FormSectionTitle>
@@ -491,7 +501,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                 <Input
                   containerClassName="xl:col-span-6"
                   type="email"
-                  label="Email de contacto"
+                  label="Correo de contacto"
                   requiredIndicator
                   {...businessForm.register('contactEmail')}
                   {...fieldError(businessForm.formState.errors.contactEmail?.message)}
@@ -560,6 +570,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                   label="Dirección completa"
                   placeholder="Calle 100 # 50-20"
                   {...businessForm.register('address')}
+                  {...fieldError(businessForm.formState.errors.address?.message)}
                 />
                 <Input
                   containerClassName="xl:col-span-3"
@@ -573,6 +584,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                   }
                   placeholder="4.6097,-74.0817"
                   {...businessForm.register('coordinates')}
+                  {...fieldError(businessForm.formState.errors.coordinates?.message)}
                 />
                 <div className="xl:col-span-6">
                   <FormFieldset legend="Ubicación administrativa" title="Ubicación administrativa">
@@ -581,11 +593,13 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                         label="Ciudad"
                         placeholder="Bogotá"
                         {...businessForm.register('city')}
+                        {...fieldError(businessForm.formState.errors.city?.message)}
                       />
                       <Input
                         label="Departamento"
                         placeholder="Cundinamarca"
                         {...businessForm.register('department')}
+                        {...fieldError(businessForm.formState.errors.department?.message)}
                       />
                     </div>
                   </FormFieldset>
@@ -604,6 +618,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                         label="Postal"
                         placeholder="110111"
                         {...businessForm.register('postalCode')}
+                        {...fieldError(businessForm.formState.errors.postalCode?.message)}
                       />
                     </div>
                   </FormFieldset>
@@ -643,6 +658,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                   }
                   placeholder="6110"
                   {...businessForm.register('economicSector')}
+                  {...fieldError(businessForm.formState.errors.economicSector?.message)}
                 />
               </div>
             </FormPanel>

@@ -187,12 +187,15 @@ function EmptyStateRow({
   return (
     <TableRow>
       <TableCell colSpan={colSpan}>
-        <EmptyState
-          variant="block"
-          icon={<UserCog />}
-          message={description ?? title}
-          {...(description ? { title } : {})}
-        />
+        {/* Ocupa el ancho visible, no el desplazable: en un celular el texto quedaba cortado. */}
+        <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">
+          <EmptyState
+            variant="block"
+            icon={<UserCog />}
+            message={description ?? title}
+            {...(description ? { title } : {})}
+          />
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -242,6 +245,7 @@ export function UsersTable({
       </CardHeader>
 
       <Table
+        className="@container"
         caption="Listado de usuarios de empresa"
         busy={isLoading}
         busyLabel="Cargando usuarios de empresa…"

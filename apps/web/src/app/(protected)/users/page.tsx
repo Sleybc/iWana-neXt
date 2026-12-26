@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, PageHeader } from '@iwana/ui';
+import { Alert, AlertDescription, Badge, Button, PageHeader } from '@iwana/ui';
 import { PlatformTenantPicker } from '@/components/shared/PlatformTenantPicker';
 import { UserCreateModal } from '@/components/users/UserCreateModal';
 import { UserManagementModal } from '@/components/users/UserManagementModal';
@@ -11,12 +11,14 @@ import { tenantApi, type TenantListItem, type UserListItem, usersApi } from '@/l
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { PLATFORM_UI_COPY, getPlatformUsersSubtitle } from '@/lib/platform-ui-copy';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
+import { findTenantBySlug } from '@/lib/find-tenant-by-slug';
+import {
+  isTenantStatus,
+  labelForTenantStatus,
+  variantForTenantStatus,
+} from '@/lib/tenant-status-label';
 
 const PAGE_SIZE = 20;
-
-function pickTenant(tenants: TenantListItem[], slug: string): TenantListItem | null {
-  return tenants.find((item) => item.slug === slug) ?? tenants[0] ?? null;
-}
 
 export default function UsersPage() {
   const router = useRouter();
@@ -24,6 +26,9 @@ export default function UsersPage() {
   const searchParams = useSearchParams();
   const [tenants, setTenants] = useState<TenantListItem[]>([]);
   const [tenantSlug, setTenantSlug] = useState('');
+  const [tenantsLoaded, setTenantsLoaded] = useState(false);
+  /** Empresa del enlace que no existe o no se pudo buscar: no se elige otra en su lugar. */
+  const [missingSlug, setMissingSlug] = useState<string | null>(null);
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [totalUsers, setTotalUsers] = useState(0);
@@ -61,11 +66,16 @@ export default function UsersPage() {
           status: 'ACTIVE',
         });
         setTenants(active);
-        const initialTenant = pickTenant(active, requestedTenantSlugRef.current);
-
-        if (initialTenant) {
-          setTenantSlug(initialTenant.slug);
-        }
+        // Sin `?tenant=` se elige la primera; con él, solo la pedida.
+        const requested = requestedTenantSlugRef.current;
+        setTenantSlug(
+          !requested
+            ? (active[0]?.slug ?? '')
+            : active.some((item) => item.slug === requested)
+              ? requested
+              : '',
+        );
+        setTenantsLoaded(true);
       } catch {
         setTenants([]);
         setTenantSlug('');
@@ -75,14 +85,29 @@ export default function UsersPage() {
     void loadTenants();
   }, []);
 
-  // Una empresa distinta en la URL (p. ej. «Atrás») cambia la elegida sin pedir la lista otra vez.
+  // La empresa de la URL (al entrar o con «Atrás») manda. Si no viene en la lista (suspendida o
+  // posterior a las primeras), se busca por su slug; mientras tanto no queda ninguna elegida.
   useEffect(() => {
-    const requested = tenants.find((item) => item.slug === requestedTenantSlug);
-
-    if (requested) {
-      setTenantSlug((current) => (current === requested.slug ? current : requested.slug));
+    if (!tenantsLoaded || !requestedTenantSlug) return;
+    setMissingSlug(null);
+    if (tenants.some((item) => item.slug === requestedTenantSlug)) {
+      setTenantSlug(requestedTenantSlug);
+      return;
     }
-  }, [requestedTenantSlug, tenants]);
+
+    let active = true;
+    setTenantSlug('');
+    setSelectedUser(null);
+    setOpenCreateModal(false);
+    void findTenantBySlug(requestedTenantSlug).then((found) => {
+      if (!active) return;
+      if (found) setTenants((previous) => [...previous, found]);
+      else setMissingSlug(requestedTenantSlug);
+    });
+    return () => {
+      active = false;
+    };
+  }, [requestedTenantSlug, tenants, tenantsLoaded]);
 
   // Persistencia URL: tenant (+ conserva search/status/role/openUser)
   const lastRequestedTenantSlugRef = useRef(requestedTenantSlug);
@@ -94,13 +119,9 @@ export default function UsersPage() {
       return;
     }
 
-    // Una empresa nueva en la URL (p. ej. «Atrás») la adopta el efecto anterior. Escribir aquí la
-    // elegida, aún la vieja, la revertiría y los dos efectos se pelearían sin fin.
-    if (
-      urlChanged &&
-      requestedTenantSlug !== tenantSlug &&
-      tenants.some((item) => item.slug === requestedTenantSlug)
-    ) {
+    // Una empresa nueva en la URL (p. ej. «Atrás») la adopta el efecto anterior, exista o no.
+    // Escribir aquí la elegida, aún la vieja, la revertiría y los dos efectos se pelearían sin fin.
+    if (urlChanged && requestedTenantSlug && requestedTenantSlug !== tenantSlug) {
       return;
     }
 
@@ -125,7 +146,6 @@ export default function UsersPage() {
     requestedUserId,
     router,
     searchParams,
-    tenants,
     tenantSlug,
   ]);
 
@@ -252,6 +272,9 @@ export default function UsersPage() {
     tenants.length,
   ]);
 
+  const tenantMissing = !tenantSlug && missingSlug !== null && missingSlug === requestedTenantSlug;
+  const tenantStatus = tenants.find((tenant) => tenant.slug === tenantSlug)?.status;
+
   const totalPages = Math.max(1, Math.ceil(totalUsers / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
 
@@ -273,15 +296,29 @@ export default function UsersPage() {
           ariaLabel={PLATFORM_UI_COPY.shared.selectTenant}
         />
 
-        <Button
-          type="button"
-          variant="primary"
-          onClick={() => setOpenCreateModal(true)}
-          disabled={!tenantSlug}
-        >
-          {PLATFORM_UI_COPY.users.createAction}
-        </Button>
+        {tenantStatus && tenantStatus !== 'ACTIVE' && isTenantStatus(tenantStatus) ? (
+          <Badge variant={variantForTenantStatus(tenantStatus)}>
+            {labelForTenantStatus(tenantStatus, { form: 'singular' })}
+          </Badge>
+        ) : null}
+
+        {tenantMissing ? null : (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => setOpenCreateModal(true)}
+            disabled={!tenantSlug}
+          >
+            {PLATFORM_UI_COPY.users.createAction}
+          </Button>
+        )}
       </div>
+
+      {tenantMissing ? (
+        <Alert variant="warning">
+          <AlertDescription>{PLATFORM_UI_COPY.users.tenantMissing(missingSlug)}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {/* Error visible — facilita el diagnóstico de problemas de API */}
       {loadError && (
@@ -304,24 +341,26 @@ export default function UsersPage() {
         </Alert>
       )}
 
-      <UsersTable
-        users={users}
-        isLoading={isLoading}
-        total={totalUsers}
-        hasNextPage={currentPage < totalPages}
-        hasPrevPage={currentPage > 1}
-        sort={sort}
-        onSortChange={(nextSort) => {
-          setSort(nextSort);
-          setPage(1);
-        }}
-        {...(tenantSlug ? { tenantName: selectedTenantName } : {})}
-        emptyStateTitle={emptyState.title}
-        emptyStateDescription={emptyState.description}
-        onPrev={() => setPage(Math.max(1, currentPage - 1))}
-        onNext={() => setPage(currentPage + 1)}
-        onManage={(user) => setSelectedUser(user)}
-      />
+      {tenantMissing ? null : (
+        <UsersTable
+          users={users}
+          isLoading={isLoading}
+          total={totalUsers}
+          hasNextPage={currentPage < totalPages}
+          hasPrevPage={currentPage > 1}
+          sort={sort}
+          onSortChange={(nextSort) => {
+            setSort(nextSort);
+            setPage(1);
+          }}
+          {...(tenantSlug ? { tenantName: selectedTenantName } : {})}
+          emptyStateTitle={emptyState.title}
+          emptyStateDescription={emptyState.description}
+          onPrev={() => setPage(Math.max(1, currentPage - 1))}
+          onNext={() => setPage(currentPage + 1)}
+          onManage={(user) => setSelectedUser(user)}
+        />
+      )}
 
       <UserCreateModal
         open={openCreateModal}

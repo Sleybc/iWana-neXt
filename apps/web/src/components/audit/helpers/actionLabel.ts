@@ -1,3 +1,4 @@
+import { AUDIT_AUTH_ACTIONS, AUDIT_SECURITY_ACTIONS, AUDIT_TENANT_ACTIONS } from '@iwana/shared';
 import { describePlatformActionLabel } from '@/lib/platform-audit-vocabulary';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
@@ -17,31 +18,13 @@ export function actionLabel(action: string): string {
 }
 
 /** Conjunto de acciones relacionadas con autenticación */
-export const AUTH_ACTIONS = new Set([
-  'LOGIN',
-  'LOGOUT',
-  'LOGIN_FAILED',
-  'REFRESH',
-  'ACCOUNT_LOCKED',
-  'EMAIL_VERIFIED',
-]);
+export const AUTH_ACTIONS = new Set<string>(AUDIT_AUTH_ACTIONS);
 
 /** Conjunto de acciones relacionadas con permisos y seguridad */
-export const SECURITY_ACTIONS = new Set([
-  'PASSWORD_CHANGED',
-  'PASSWORD_RESET_REQUESTED',
-  'PASSWORD_RESET_COMPLETED',
-  'MFA_ENABLED',
-  'MFA_DISABLED',
-  'MFA_SETUP_INITIATED',
-]);
+export const SECURITY_ACTIONS = new Set<string>(AUDIT_SECURITY_ACTIONS);
 
 /** Conjunto de acciones relacionadas con cambios de empresa */
-export const TENANT_ACTIONS = new Set([
-  'TENANT_PROVISIONED',
-  'TENANT_SUSPENDED',
-  'TENANT_ACTIVATED',
-]);
+export const TENANT_ACTIONS = new Set<string>(AUDIT_TENANT_ACTIONS);
 
 /** Variante de `Badge` de una acción: una sola fuente para las filas de Lectura y de Detalle. */
 export function actionBadgeVariant(
