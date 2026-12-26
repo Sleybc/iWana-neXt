@@ -4051,3 +4051,313 @@ Rediseño aprobado por el dueño sobre la lámina `docs/prototipo/prototipo_ingr
 **Límites:** verificar correo excede el alto de la ventana en 41 px a 1600 × 900; la marca de empresa se revisó con datos simulados; sin lector de pantalla real.
 
 **Publicación y G6.5:** `32748462` y `afc75c4e` publicados el 2026-12-20. G6.5 GO sobre `afc75c4e`: CI `50649258891` en success (el primer intento cortó «Unit tests (portal)» a los 15 min; relanzado, 119 suites y 2023 pruebas) y E2E Web Admin Smoke `50649258817` en success. «Unit tests (portal)» tarda entre 9 y 14 min con límite de 15: subir el límite es decisión del dueño.
+
+## Después del cierre — Un solo diseño de indicadores (2026-12-24)
+
+Decisión del dueño: todos los indicadores tienen un solo diseño, salvo los del dashboard principal; si en una pantalla no se ve bien, se ajusta con él, sin variantes propias. Referencia aprobada: `docs/prototipo/prototipo_indicadores.html`; reglas en el contrato DS v2.61. Las tarjetas altas intermedias no se publicaron.
+
+**Qué cambió:**
+
+- `@iwana/ui`: `MetricCard size="kpi"` y `MetricGrid`; `StackedBar size="kpi"` con las series `chart-1-alt` y `chart-4-strong`; `DailyBars`; `series` en `FilterChip`; token `--text-kpi`.
+- Oportunidades: cuatro tarjetas que filtran y una fila de reparto con filtro por etapa; sin pestañas. Se corrige que una respuesta atrasada reemplazara el listado vigente. Si fallan las cifras, la etapa activa sigue visible, las ya cargadas se conservan con aviso, y el lector de pantalla lo anuncia.
+- Mesa de ayuda: las cuatro tarjetas enlazan a su cola; «Abiertos» cuenta todos los activos (antes omitía los que esperan) y su panel los reparte por estado y por prioridad.
+- API: `breachedBreakdown`, `dueSoonBreakdown` y `resolvedByDay`. «Resueltos hoy» usa la zona horaria de la empresa y excluye los casos importados (antes, medianoche del proceso, que en el estable es UTC).
+
+**Medidas de QA:** tarjetas de 122 px; primera fila de Oportunidades al 37,9 % del alto a 1090 × 978 (CA-1 pide menos del 45 %); axe con 0 violaciones.
+
+**Gates:**
+
+| Gate                                     | Resultado                                                                                      |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `@iwana/ui`                              | 115 suites, 1574 pruebas (base 112 / 1534)                                                     |
+| `@iwana/web`, suites relacionadas        | 3 suites, 114 pruebas                                                                          |
+| `@iwana/portal`, suite completa          | 565 de 567 suites; 7557 pasan, 2 fallan (ajenas) y 1 omitida, ya publicada                     |
+| `@iwana/api`, assurance y access-control | 73 suites, 1012 pruebas (base 73 / 1008)                                                       |
+| `@iwana/api`, integración con Postgres   | 14 suites, 152 pruebas, 0 omitidas                                                             |
+| E2E, build final, 1 worker               | 303 pruebas en 6 specs; tras el último arreglo se repitió solo el de Oportunidades, 144 de 144 |
+| Lint; `sync:skills`                      | 0 errores; en orden                                                                            |
+| Typecheck                                | ui, portal y web en orden; api con 1 error ajeno                                               |
+| Revisiones                               | `boundary-reviewer` sin hallazgos; `test-change-reviewer` sin regresiones confirmadas          |
+
+**Fallos ajenos que bloquean el push:**
+
+- `privacy-channel-capture.portal.spec.tsx:441` espera dos botones «Revocar» y hay uno, desde `b9613e85`.
+- `jest-context-mocks-stable.structure.spec.ts`: `ConsentsPanel.spec.tsx` (`b9613e85`), y `StockExistences.spec.tsx` y `StockWorkspace.spec.tsx` (MOD12, sin commit).
+- Typecheck de api: `cursor-codec.spec.ts:81` no sigue la nueva firma de `cursor-codec.ts` (sin commit, la usa inventario).
+
+**Pendiente:**
+
+- Olas de convergencia que faltan (Inventario y repartos de servidor) y retiro de las props que quedan sin uso (contrato §3.33).
+- Conteos de inventario: sus cifras cuentan solo la página cargada; no se convierte sin totales del servidor.
+- Importes desde mil millones: formato por decidir con el dueño en la ola de Inventario.
+- Conteo sin separador de miles en el `ariaLabel` de `StockExistences.tsx:336` (MOD12).
+- Panel «Abiertos»: espacio vacío en pantallas anchas, y «En progreso» cortado a 320 px con miles de casos.
+- Comparación con el periodo anterior.
+- Casos reabiertos: cuentan como resueltos en el día de su última resolución, como acepta HLD-MOD02 §8.4.
+
+**No verificado:** con datos reales, con lector de pantalla, en un dispositivo táctil físico ni en navegadores distintos de Chromium.
+
+### Ola 1: Programación, Agenda y Comercial
+
+El dueño aprobó `docs/prototipo/prototipo_programacion_comercial.html` con «Próximos 7 días»; reglas en el contrato DS v2.62.
+
+**Qué cambió:**
+
+- Programación: «Por agendar» y «Para hoy» enlazan a una lista con el mismo total; «Atrasadas» y «Próximos 7 días» informan. Salen «Activas hoy» y «En riesgo».
+- Lista de la Agenda: cuatro tarjetas que filtran, con fila de reparto, y «Visita» en lugar de «Evento».
+- Comercial: las cuatro tarjetas con reparto; «Planes activos» enlaza al listado filtrado.
+- `@iwana/ui`: `DailyBars highlight`. API: `todayBreakdown`, `overdueBreakdown`, `upcomingByDay`, `scope=open` y `pendingInbox: null`.
+
+**Defectos corregidos:**
+
+- «Activas hoy» contaba visitas de cualquier fecha.
+- «Atrasadas» y «Pendientes por agendar» abrían listas con otro total.
+- La bandeja de solicitudes caída tumbaba el resumen o se veía como cero.
+- Alertas de inicio próximo que no salían cuando las atrasadas llenaban el cupo.
+- «Próximos 7 días» daba dos cifras, en el Inicio y en el tablero.
+- Una relectura fallida dejaba cifras viejas sin aviso ni reintento.
+- Corregidos en la ronda de QA:
+  - El rótulo de la tarjeta `kpi` lleva `tracking-tight`, para que quepa.
+  - El aviso sobre el estado de los datos dura mientras dure ese estado, sin temporizador.
+  - La lista conservada tras una relectura fallida se rotula con el rango y el filtro leídos.
+  - Cambiar el filtro de estado o el rango reinicia la selección.
+
+**Medidas de QA:** tarjetas de 122 px en 204 combinaciones de pantalla, ancho, tema y estado, y en 54 táctiles; axe con 0 violaciones, medido antes de las últimas correcciones.
+
+**Gates:**
+
+| Gate                                     | Resultado                                                                                                                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@iwana/ui`                              | 115 suites, 1575 pruebas (base 115 / 1574)                                                                                                           |
+| `@iwana/portal`, suite completa          | 565 de 567 suites; 7591 pasan (base 7557), 2 fallan (ajenas) y 1 omitida                                                                             |
+| `@iwana/api`, wfm                        | 51 suites, 932 pruebas (base 50 / 924)                                                                                                               |
+| `@iwana/api`, wfm con Postgres           | 10 suites, 172 pruebas; 5 omitidas, que piden `E2E_TENANT_SLUG`                                                                                      |
+| `@iwana/api`, assurance y access-control | 73 suites, 1012 pruebas; con Postgres, 20 suites y 201 pruebas                                                                                       |
+| E2E, build final, 1 worker               | 566 de 566 en 15 specs                                                                                                                               |
+| Lint y typecheck                         | 0 errores en ui, portal y api; typecheck también en web                                                                                              |
+| Cobertura de ramas                       | `wfm-dashboard.service` 80 %; `visit-requests.service` 78,05 %, bajo el 80 % (sin medir la base)                                                     |
+| Revisiones                               | `boundary-reviewer` y `contract-drift-reviewer` sin hallazgos bloqueantes; `test-change-reviewer` sin regresiones, antes de las últimas correcciones |
+
+**Bloquean el push (ajenos):** `privacy-channel-capture.portal.spec.tsx` y `jest-context-mocks-stable`, los mismos de la ola anterior. El error de tipos de `cursor-codec.spec.ts` ya no aparece.
+
+**Pendiente:**
+
+- La Agenda lee como máximo 2.000 visitas; por encima, avisa «Cobertura parcial».
+- «Productos y servicios» se corta con contenedor de 640 px (ventanas de unos 672), y a 320 se cortan algunas líneas.
+- En el celular, «Para hoy» abre el día completo, con las cerradas, y su número no se repite allí.
+- Con cifras de más de diez mil se corta alguna línea descriptiva entre 375 y 1024 px.
+
+**No verificado:** con datos reales en el navegador, con lector de pantalla ni en navegadores distintos de Chromium.
+
+### Ola 2: consola de plataforma
+
+El dueño aprobó `docs/prototipo/prototipo_consola_plataforma.html` con «Total»; reglas en el contrato DS v2.63.
+
+**Qué cambió:**
+
+- Empresas e Historial de cambios con la tarjeta única.
+- API: `/summary` en los dos historiales, `group` y `part` en listado y CSV, `status` múltiple y `/tenants/status-counts`.
+- Clasificación única de los cambios en `packages/shared`. Sin migraciones.
+
+**Defectos corregidos:**
+
+- Las cifras del historial salían de los últimos 100 registros.
+- «Requieren atención» no filtraba.
+- «Suspender» desde la fila navegaba a la ficha sin confirmar (anterior a la ola).
+- El historial de plataforma no saneaba al leer.
+- Las fechas a mano se cortaban en UTC.
+- El CSV era distinto de la tabla.
+
+**Rendimiento** (200.000 filas en un año): 24 h y 7 días, por debajo de 0,1 s; un año, 0,9 s.
+
+**Gates** (2026-12-24, árbol sobre `3d2e645c`, sin commit):
+
+| Gate                                                                   | Resultado                                                                        |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `@iwana/web`                                                           | 51 suites, 509 pruebas                                                           |
+| `@iwana/ui`                                                            | 115 suites, 1576 pruebas                                                         |
+| `@iwana/shared`                                                        | 83 suites, 1115 pruebas                                                          |
+| API, unitarias de `audit`, `tenant`, `access-control` y `architecture` | 77 suites, 1208 pruebas                                                          |
+| API, integración con Postgres de auditoría y directorio                | 7 suites, 76 pruebas                                                             |
+| Portal, specs con filas activables                                     | 120 suites, 1717 pruebas                                                         |
+| E2E web, build nuevo                                                   | 194 pasan, 1 omitida (`web-tenant-create-happy-path`, requiere servidor real)    |
+| E2E portal, 23 specs, build nuevo                                      | 651 pasan                                                                        |
+| Lint y typecheck de los cinco paquetes                                 | 0 errores                                                                        |
+| Límites, tenancy y permisos (`boundary-reviewer`)                      | sin violaciones                                                                  |
+| Contratos (`contract-drift-reviewer`)                                  | sin bloqueantes; tres hallazgos menores corregidos y uno intencional             |
+| Pruebas cambiadas (`test-change-reviewer`)                             | sin fallos funcionales; se repusieron la alerta de cifras y las pruebas perdidas |
+
+`apps/web` empezó la ola con 54 suites y 513 pruebas. Baja porque se retiraron `AuditSummary`, `summary-presets` y `TenantDirectoryPulse` con sus specs; su regla se prueba ahora en `packages/shared` y en la API.
+
+Cobertura de servidor: las líneas pasan de 80 % en los cuatro archivos. Las ramas quedan por debajo en `platform-audit.service` (62 %; antes 64,6 %), `audit-query.service` (68,8 %; antes 66,7 %) y `tenant.service` (72,7 %; antes 72,5 %).
+
+**Pendiente:**
+
+- Textos de tarjeta cortados a 320 px y, con cifras de cinco dígitos, la comparación también a 1024 px.
+
+**No verificado:** servidor real en el navegador, lector de pantalla, navegadores distintos de Chromium y suites completas de API y portal en esta ola.
+
+### Facturación del cliente
+
+El dueño aprobó `docs/prototipo/prototipo_facturacion_cliente.html` con dos tarjetas por fila en celular; reglas en el contrato DS v2.64.
+
+**Qué cambió:**
+
+- Pestaña Facturación: siempre cuatro tarjetas (antes, de cuatro a seis). «Estado de cuenta» de la Vista general usa las dos primeras. Un solo componente, `StatementMetrics`, pinta ambas.
+- Retenciones y cortesías pasan a una línea bajo las tarjetas.
+- `MetricCard`: los importes bajan de talla cuando no caben, con la misma talla en toda la rejilla (`longestValueLength`).
+- `formatBillingMoney` muestra centavos solo si los hay. Alcanza a todas las pantallas de Facturación. Sin cambios en el servidor ni migraciones.
+
+**Defecto corregido:** el mismo importe salía `$ 65.000` en Node y `$ 65.000,00` en Chromium, y se salía de la tarjeta. Jest no lo veía; lo encontró el E2E.
+
+**Gates** (2026-12-25, árbol sobre `3d2e645c`, sin commit):
+
+| Gate                                       | Resultado                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `@iwana/ui`                                | 115 suites, 1582 pruebas                                                                                |
+| Portal, suite completa                     | 568 de 570 suites; 7637 pruebas pasan, 2 fallan (ajenas) y 1 omitida                                    |
+| API, unitarias de `billing/payments`       | 10 suites, 140 pruebas                                                                                  |
+| E2E portal, 21 specs, build nuevo          | 417 de 418; la restante pasa después de la 1:00                                                         |
+| Lint y typecheck de portal, ui, web y api  | 0 errores                                                                                               |
+| Pruebas cambiadas (`test-change-reviewer`) | sin regresiones; se añadieron las tres pruebas de dinero que faltaban                                   |
+| Cobertura de líneas                        | `SubscriberStatementSummary` y `billing-copy`, 100 %; `SubscriberBillingTab`, 62,9 %, por código previo |
+
+Fallos ajenos: `privacy-channel-capture.portal.spec.tsx` y `jest-context-mocks-stable` (`ConsentsPanel`, `StockExistences` y `StockWorkspace`).
+
+**Pendiente:**
+
+- Importes de diez cifras, y de nueve con centavos en «Estado de cuenta»: tocan el borde de la tarjeta o se salen unos píxeles.
+- Entre 340 y 343 px, `$ 125.000.000` se parte entre dígitos en «Facturas por cliente» (`DataList.tsx:165`).
+- Inventario a 320 px (MOD12): el nombre de la bodega no se ve (`StockLocationsPanel.tsx:355`) y el título del historial de bajas se parte casi letra por letra (`WriteOffsPanel.tsx:320`).
+- `portal-commercial-alerts-gate.spec.ts:1202` es intermitente: falló 1 de 10 repeticiones.
+- `portal-crm-ficha-oportunidad.spec.ts` (CA-03 y CA-08) falla entre las 0:00 y la 1:00.
+- La escalera de estados de pago está repetida en `billing-payments.service.ts` (`statementDocumentState` y `periodStates`); solo la primera tiene prueba del abono vencido.
+
+**No verificado:** los E2E que piden servidor real (`portal-billing-flow` y los `*-live`), la revisión visual de la agenda de corte, el primer cobro y la migración, lector de pantalla y navegadores distintos de Chromium.
+
+#### Acciones de facturas y pagos en celular
+
+Con cuatro o cinco iconos por tarjeta, el número de factura se cortaba o desaparecía; en pagos, el título también. Bajo `md` las acciones van en un menú «⋯» (contrato §3.12, §3.15 y §3.41.13); la tabla conserva los iconos si le caben (ver «Repaso de cierre»). `billing-row-actions.tsx` define las acciones una sola vez para las dos vistas. «Facturas por cliente» sigue la misma regla y muestra el nombre completo, en varias líneas si hace falta.
+
+Cambios en `@iwana/ui`: `TableRowActions` admite `busy`, y `DataListItem` parte los valores largos y usa una columna de campos cuando el contenido mide menos de 13rem.
+
+| Gate                                      | Resultado                                 |
+| ----------------------------------------- | ----------------------------------------- |
+| Jest `billing`                            | 29 suites, 330 pruebas (antes 28 y 309)   |
+| `@iwana/ui`                               | 115 suites, 1584 pruebas                  |
+| Portal, specs relacionados con `DataList` | 83 suites; 1208 pruebas pasan y 1 omitida |
+| E2E portal, 29 specs, build nuevo         | 591 pasan, 5 omitidas y 4 fallan (ajenas) |
+| Lint y typecheck de portal y ui           | 0 errores                                 |
+
+Tres fallos son capturas en tema oscuro de `portal-settings-access-ui.spec.ts:771`, por el cambio ajeno en `CheckboxCard.tsx:45`; el cuarto es el intermitente de Comercial. A 360, 375 y 430 px el paso a una columna no movió nada en las cinco pantallas medidas (facturas, pagos y calendario). A 320 px, 22 listados pasan a una columna y 9 siguen en dos, sin recortes nuevos.
+
+**No verificado:** un celular real ni la suite completa del portal tras estos cambios.
+
+### Repaso de cierre
+
+Pedido del dueño: buscar y superar lo que quede antes de pasar a otros módulos. Fuera: Inventario, Compras y Órdenes de trabajo.
+
+**Datos y reglas**
+
+- «Para hoy» cuenta la visita que empezó ayer y sigue hoy; el cupo de 12 alertas reserva sitio para saturación y borradores.
+- Fechas sin hora: una sola función (`formatCivilDay`); antes algunas vigencias salían un día antes.
+- Usuarios de empresa (consola): un enlace a una empresa inexistente, suspendida o fuera de las 100 primeras mostraba **otra** y permitía crear un usuario en ella. Ahora muestra la correcta o un aviso. El historial de cambios usa la misma búsqueda (`find-tenant-by-slug.ts`).
+- Facturación: mientras se releen los datos, las acciones que los cambian quedan bloqueadas, con prueba para «Emitir» por fila y en lote.
+
+**Pantallas**
+
+- Agenda: error con reintento si falla la lectura con otro rango o filtro, «visitas» en vez de «eventos», «Desde ayer» y «Hasta mañana».
+- Facturas y pagos: los iconos nunca se apilan; si no caben, «⋯».
+- Mesa de ayuda: el asunto y el plazo tienen línea propia en la lista de la ficha, con 5 casos visibles a 1440×900.
+- Páginas de «no encontrado» y de error en español, dentro del menú.
+- Tarjetas en celular (`DataList`): un importe nunca se parte entre cifras; dos iconos quedan junto a un título corto desde 390 px. En Oportunidades, el responsable ya no se sale de la tarjeta.
+- `Badge`: fija el tamaño del icono que no lo trae.
+- `Card` anidada: ya no hereda el espaciado de la exterior.
+- Mesa de ayuda: el número de la orden y la ayuda del comentario se leen completos en el detalle; la bandeja cabe a 1024 px con una orden vinculada.
+- Configuración de empresa (consola): «Guardar» no hacía nada ni avisaba si fallaban dirección, coordenadas, ciudad, departamento, postal, CIIU o máximo de suscriptores. Ahora cada campo muestra su error.
+- Formularios de la consola: mensajes de validación en español. «Email» pasa a «Correo» en portal y consola.
+- Una sola palabra para las visitas activas ya terminadas: «atrasadas». «Vencida» queda como estado.
+
+**Gates (2026-12-25, HEAD `3d2e645c` más el árbol sin commit)**
+
+| Gate                                                      | Resultado                                         | Conteo                                                        |
+| --------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
+| Jest `@iwana/shared`                                      | Pasa                                              | 83 suites, 1115 pruebas                                       |
+| Jest `@iwana/ui`                                          | Pasa                                              | 117 suites, 1605 pruebas                                      |
+| Jest `@iwana/web`                                         | Pasa                                              | 53 suites, 533 pruebas                                        |
+| Jest `@iwana/portal`                                      | 1 rojo ajeno (`jest-context-mocks-stable`, MOD12) | 574 de 575 suites; 7727 pasan, 1 falla, 1 omitida             |
+| Portal por zona horaria                                   | Pasa                                              | 120 suites y 2150 pruebas en cada zona (Los Ángeles y Madrid) |
+| API, seis módulos y arquitectura                          | Pasa                                              | 221 suites, 3356 pruebas                                      |
+| API, integración con Postgres                             | Pasa                                              | 59 de 62 suites; 687 pasan, 22 omitidas por entorno           |
+| Typecheck y lint (`shared`, `ui`, `web`, `portal`, `api`) | Pasa                                              | 0 errores; avisos: web 4, portal 29, api 6                    |
+| E2E web                                                   | Pasa                                              | 194 pasan, 1 omitida                                          |
+| E2E portal, completa                                      | 5 rojos, ver abajo                                | 1140 pasan, 5 fallan, 14 omitidas, 7 sin ejecutar             |
+| E2E portal, dirigida tras los últimos remates             | Solo los rojos conocidos                          | 1092 y luego 331 pasan                                        |
+
+Rojos de E2E: `portal-billing-flow:541` necesita la API real y arrastra las 7 sin ejecutar. Las tres capturas oscuras de `portal-settings-access-ui` cambiaron por `CheckboxCard`, ajeno a esta fase. La quinta era la captura clara en celular; se corrigió y se regeneraron las tres claras.
+
+**No verificado:** pruebas `*-live`, API real, navegadores distintos de Chromium, cobertura y CI (G6.5). La suite completa del portal no se repitió después de los últimos remates. Las 22 omitidas de integración piden `E2E_TENANT_SLUG` o Redis.
+
+**Pendiente:**
+
+- A 768 y 1024 px, facturas (listado central) y las dos tablas de pagos se desplazan de lado dentro de su tarjeta. Un borrador con motivo de bloqueo mide hasta 129 px.
+- Una visita que cruza la medianoche no se mueve sobre la agenda; se cambia con «Reagendar visita».
+- «Carga por técnico» cuenta por hora de inicio.
+- Pagos: la búsqueda de repetidos no tiene índice por suscriptor; `(tenant_id, subscriber_id, paid_at)` pide migración.
+- Algunos esquemas aceptan claves de más y sus nombres quedan en el historial (`update-tax-definition.dto.ts`, `organization-site.dto.ts`, `update-responsibility.dto.ts`). No esconden cambios.
+- Los cambios de estado guardados como `fromStatus`/`toStatus` (suscriptor, expediente) no cuentan como sensibles; ya era así.
+- Al editar un servicio del catálogo, los datos de detalle que envía el formulario (velocidad, tecnología) aparecen como cambiados aunque no cambien. No cuentan como sensibles.
+- `byType` y `byQueue` del resumen de Mesa de ayuda quedaron sin consumidor.
+- `/tenants/me/plans` sigue publicado sin pantalla que lo use, con otra lista de reglas de cobro de instalación que `/commercial/catalog`.
+- Al llegar a la Agenda con clics, `wfm/events` se pide tres veces; en carga directa, una. Ya ocurría.
+- La base `test` local no tiene los permisos de `iwana_app` sobre `public.tenants`: dos casos de `network-execution-event.wiring.postgres.integration.spec.ts` fallan por eso.
+- Inventario, Compras y Órdenes de trabajo, para su sesión: `PATCH /inventory/counts/:id` pasa de `OPEN` a `COUNTING` sin declararlo en la auditoría (`cycle-count.service.ts:361-364`) y ahora sale normal, garantía vencida el último día (`inventory-labels.ts:577-590`), solicitud atrasada antes de tiempo (`purchase-filters.ts:81`), día de invitación corrido (`RfqInvitationsPanel.tsx:686`), «1 productos», filtros cortados a 1440 px (`ExecutionOrdersToolbar.tsx`), pie del panel de la orden cortado en celular y mocks inestables en `StockExistences.spec.tsx` y `StockWorkspace.spec.tsx`, que dejan en rojo `jest-context-mocks-stable`.
+
+### Decisiones del repaso (2026-12-25)
+
+El dueño aprobó las cuatro recomendaciones.
+
+| Decisión                                      | Resultado                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| «Cambios sensibles» cuenta solo lo que cambió | Cada `UPDATE` guarda los nombres de los campos modificados (nunca los valores) y la API los entrega en `changedFields`. Tarjeta, filtro, exportación y fila usan esa lista. Sin migración: va dentro de `new_value`. Los registros anteriores conservan la regla de antes. Se añaden como sensibles la verificación en dos pasos obligatoria, los permisos y los perfiles de acceso |
+| Retirar «Resumen de la mesa de ayuda»         | Hecho. Los contadores de las colas y «Ver tablero» siguen                                                                                                                                                                                                                                                                                                                           |
+| Lista de visitas atrasadas                    | `/dashboard/scheduling/agenda?view=list&overdue=true`, desde Inicio y desde la tarjeta «Atrasadas». El servidor usa el mismo criterio que la cifra (`overdue-events.ts`)                                                                                                                                                                                                            |
+| Avisar de un pago repetido, sin bloquear      | 409 `BILLING_PAYMENT_POSSIBLE_DUPLICATE` y `confirmDuplicate`. Quién confirma queda en la auditoría. Si otro pago ya dejó la factura sin saldo, el formulario relee los saldos y lo explica                                                                                                                                                                                         |
+
+**Enlaces con filtro.** Agenda, Pendientes por agendar, Nueva visita y Privacidad conservaban la pantalla anterior al volver por un enlace, porque leían la dirección solo al montar. Ahora se montan de nuevo en cada llegada (`FreshOnNavigation.tsx`).
+
+**Seguridad (sec-eng): GO en los tres cambios de servidor**, tras corregir dos casos en que un cambio sensible dejaba de contar: desactivar el rol de un tercero y apagar la verificación en dos pasos obligatoria. **Boundaries: sin violaciones.**
+
+**Commits.** Inventario y paginación se guardaron antes por su lado (`893d4cc7`, `b5e3346b`, `a37a04b5`), así que esta fase quedó sin archivos mezclados. Antes de guardarla se comprobó en una copia limpia con solo esos commits y esta fase (tipos también en el paso intermedio, sin web ni portal):
+
+- `ui` 117 suites y 1605 pruebas; `shared` 83 y 1119; portal 577 de 577 suites, 7751 pasan y 1 omitida, y 120 suites con 2159 pruebas por zona horaria. El rojo de MOD12 ya no aparece. `web`: 54 suites y 549 pruebas, sin los commits de Inventario.
+- API, 14 módulos, `common` y arquitectura: 570 de 571 suites. Falla `log-error-safety.architecture.spec.ts` por `party-titular-access.service.ts:218`, que viene de `ab7c305b` y no de esta fase; **hay que corregirlo antes de publicar**.
+- Tipos y lint de los nueve paquetes, sin errores.
+- `e2e/r41-shards.json`: las cinco specs nuevas del portal no tenían parte asignada. Suman unos 300 s; las partes quedan en unos 1041 s y 1067 s, cerca del tope de 1275 s.
+
+**Gates de este tramo** (HEAD `3d2e645c`, sin commit; sustituyen a los del repaso)
+
+| Gate                                                      | Estado                                            | Conteo                                            |
+| --------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------- |
+| Jest `@iwana/shared`                                      | Pasa                                              | 83 suites, 1119 pruebas                           |
+| Jest `@iwana/ui`                                          | Pasa                                              | 117 suites, 1605 pruebas                          |
+| Jest `@iwana/web`                                         | Pasa                                              | 54 suites, 548 pruebas                            |
+| Jest `@iwana/portal`                                      | 1 rojo ajeno (`jest-context-mocks-stable`, MOD12) | 576 de 577 suites; 7746 pasan, 1 falla, 1 omitida |
+| Portal por zona horaria                                   | Pasa                                              | 120 suites y 2159 pruebas en cada zona            |
+| API unitarias, 14 módulos y arquitectura                  | Pasa                                              | 465 suites; 8063 pasan, 11 omitidas               |
+| API integración con Postgres, 9 módulos                   | Pasa, con omisiones de entorno                    | 102 de 108 suites; 1105 pasan, 71 omitidas        |
+| Typecheck y lint (`shared`, `ui`, `web`, `portal`, `api`) | Pasa                                              | 0 errores; avisos: web 4, portal 29, api 6        |
+| E2E portal, completa                                      | 4 rojos conocidos                                 | 1157 pasan, 4 fallan, 9 omitidas, 7 sin ejecutar  |
+| E2E web, completa                                         | Pasa                                              | 196 pasan, 1 omitida                              |
+| E2E portal, dirigida tras los últimos cinco ajustes       | 1 rojo conocido                                   | 509 pasan, 1 falla, 7 sin ejecutar                |
+| E2E web, historial tras los últimos ajustes               | Pasa                                              | 57 pasan                                          |
+
+En Mesa de ayuda bajan 10 pruebas: cubrían el bloque retirado. Omitidas de API: faltan `E2E_TENANT_SLUG` o Redis de integración.
+
+**Revisión de pruebas (`test-change-reviewer`): ninguna expectativa ajustada oculta una regresión.** Pidió cubrir los servicios que declaran sus cambios. Al hacerlo aparecieron seis errores, ya corregidos: reenviar el mismo dato contaba como cambio (tarifas, fecha de vigencia, correo y teléfono de contacto, administrador principal), una revisión anotaba un campo que no era suyo y el perfil tributario del suscriptor no anotaba nada. Después de esa corrección:
+
+- `commercial`, `organization`, `taxation`, `crm` y `users`: 209 suites y 3879 pruebas unitarias; 48 suites y 439 pruebas con Postgres, 49 omitidas.
+- `audit`, `tenant`, `parties`, `access-control`, `platform-users` y arquitectura: 92 suites, 1470 pruebas.
+- OpenAPI: el documento generado se comprueba para `changedFields`, `overdue` y `confirmDuplicate` con su 409.
+
+**No verificado en este tramo:** `*-live`, API real de punta a punta (el historial de la consola se probó en navegador con datos simulados), la suite E2E completa después de los últimos cinco ajustes, lector de pantalla, cobertura y CI (G6.5).

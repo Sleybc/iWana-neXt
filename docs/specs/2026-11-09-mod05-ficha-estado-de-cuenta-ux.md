@@ -62,6 +62,8 @@ Un `PortalPanel` titulado «Estado de cuenta», con «Ver facturación» como ac
 1. Avisos de protección, con los mismos textos que la pestaña: titular en custodia (`PROTECTED_LABEL`, `PROTECTED_NOTICE`) y cobro suspendido por suplantación (`SubscriberBillingTab.tsx:78-84`).
 2. Dos métricas: **Deuda pendiente** (`totalPending`) y **Saldo a favor** (`creditBalance`).
 3. Si algún documento está vencido, el acento de advertencia en «Deuda pendiente» **y** el texto «Tiene documentos vencidos».
+
+_Los puntos 2 y 3 quedan sustituidos el 2026-12-24 por el [contrato visual v2.64](2026-12-08-lenguaje-visual-unico-ds-contrato.md), §3.33 «Facturación del cliente»: dos tarjetas de indicador con su línea y franja, sin acento de advertencia._
 4. Una lista de hasta tres documentos pendientes. Por fila: número («Documento sin número» si es nulo), periodo, vencimiento, monto pendiente y, si está vencido, la etiqueta «Vencido».
 5. Si hay más de tres pendientes, el enlace «Ver los N documentos pendientes».
 

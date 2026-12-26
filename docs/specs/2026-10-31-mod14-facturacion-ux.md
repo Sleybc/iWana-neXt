@@ -184,6 +184,7 @@ Siguiendo `system-vocabulary-review` y el PRD §8, se prohíbe el uso de enums c
   8. **Manejo de reglas de privacidad (RS-6):**
      - Si el suscriptor está **anonimizado**: la API retorna 409 `PRIVACY_TITULAR_ANONYMIZED`. El diálogo muestra un `PortalAlert` rojo: _«No es posible registrar pagos para una cuenta anonimizada»_.
      - Si el suscriptor está **bloqueado (`DATOS_BLOQUEADOS`)**: la operación **procede normalmente** (el pago no modifica datos personales y permite el saneamiento de cartera). Si el formulario se abre desde la ficha, registra el pago con el suscriptor ya seleccionado, sin pedir ni revelar el adquirente.
+  9. **Posible pago repetido** _(decisión del dueño, 2026-12-25: avisar, no bloquear)_**:** si el cliente ya tiene un pago vigente con igual método, monto y fecha, la API responde 409 `BILLING_PAYMENT_POSSIBLE_DUPLICATE`. No aplica si los dos traen referencia y es distinta. El diálogo conserva lo escrito y avisa: «Ya hay un pago de {monto} por {método} con fecha {fecha}: recibo {número}, registrado el {fecha y hora}. ¿Quieres registrar otro igual?», con «Registrar de todos modos» (reenvía con `confirmDuplicate: true`) y «Revisar el pago». Cambiar cliente, método, monto, fecha o referencia descarta el aviso.
 
 ---
 
@@ -191,7 +192,7 @@ Siguiendo `system-vocabulary-review` y el PRD §8, se prohíbe el uso de enums c
 
 - **Ubicación:** Portal → Suscriptores → Detalle del suscriptor (`/dashboard/crm/subscribers/:id`) → Pestaña «Facturación».
 - **Estructura visual:**
-  1. **Tarjetas métricas superiores:**
+  1. **Tarjetas métricas superiores:** _(sustituidas el 2026-12-24 por el [contrato visual v2.64](2026-12-08-lenguaje-visual-unico-ds-contrato.md), §3.33 «Facturación del cliente»: nombres, orden y destacado rigen allí; la lista siguiente queda como historia)_
      - _Total facturado histórico_
      - _Total pagado histórico_
      - _Deuda pendiente actual_ (destacada en par tonal neutral/ámbar si hay vencimiento)

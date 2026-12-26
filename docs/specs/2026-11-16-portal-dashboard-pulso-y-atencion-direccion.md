@@ -84,7 +84,7 @@ Cinco cifras de pulso; las cards de B3 no son KPI (su titular es un estado). Tec
 | Fila | Fuente | Roles del endpoint |
 | --- | --- | --- |
 | Casos fuera de tiempo / en riesgo | `assurance/dashboard/summary` | Vigente |
-| Visitas vencidas · solicitudes por programar | `wfm/dashboard/summary` | Vigente |
+| Visitas atrasadas · solicitudes por programar | `wfm/dashboard/summary` | Vigente |
 | Servicios que entran a corte hoy | `crm/billing-cycles/cutoff-agenda` | Lectura de suscriptores |
 | Órdenes que esperan activación | `network/provisioning/inbox` | ADMIN, NOC |
 | Datos fiscales incompletos · sin servicios vivos | `crm/subscribers/queue-counts` | ADMIN, NOC, SALES, SUPPORT, ACCOUNTANT |

@@ -21,6 +21,8 @@ Devolver a todo el sistema el estilo suave de v0.1.1 (botón en píldora, borde 
 | D7  | Pestañas                                                                                         | «Dentro de la tarjeta»                   |
 | D8  | Riesgo aceptado: borde de campo 1,47:1 frente a 3:1 (WCAG 1.4.11), ahora en todo el sistema (§7) | Aceptado al aprobar el plan              |
 
+**Nota (2026-12-24):** el dueño supera D3 y D7 con un solo diseño de indicadores: las cifras son tarjetas compactas que filtran y se retiran las pestañas (contrato visual v2.61, §3.24 y §3.33). CA-1 sigue vigente.
+
 ## Preguntas resueltas con la recomendación
 
 Aprobadas en bloque el 2026-12-20; ninguna quedó abierta.

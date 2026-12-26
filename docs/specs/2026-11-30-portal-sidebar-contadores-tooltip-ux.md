@@ -28,7 +28,7 @@
 | Ítem              | Fila de la cola       | Cuenta                                    | Roles (según la composición del inicio) |
 | ----------------- | --------------------- | ----------------------------------------- | --------------------------------------- |
 | Mesa de ayuda     | `cases-breached`      | Casos que superaron su tiempo de atención | ADMIN, NOC, SUPPORT                     |
-| Programación      | `visits-overdue`      | Visitas vencidas sin cerrar               | ADMIN, NOC, SUPPORT                     |
+| Programación      | `visits-overdue`      | Visitas atrasadas sin cerrar              | ADMIN, NOC, SUPPORT                     |
 | Aprovisionamiento | `provisioning-failed` | Servicios que quedaron sin aprovisionar   | ADMIN, NOC                              |
 | Comercial         | `offers-at-risk`      | Ofertas en riesgo                         | ADMIN, SALES                            |
 

@@ -96,7 +96,7 @@ Un **indicador núcleo** es una cifra operativa que (a) responde a la tarea prin
 
 | Cifra | Campo | Se muestra sobre | Tono |
 | --- | --- | --- | --- |
-| Visitas vencidas | `wfm.overdueCount` | I-1 | Error si > 0 |
+| Visitas atrasadas | `wfm.overdueCount` | I-1 | Error si > 0 |
 | Casos que ya incumplieron | `assurance.breachedCount` | I-4 | Error si > 0 |
 | Solicitudes con atención vencida | `wfm.pendingInbox.overdueSlaCount` | I-2 | Advertencia si > 0 |
 

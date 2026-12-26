@@ -193,7 +193,7 @@ _Ola 4D (prod-ux). Sobre `DELETE /wfm/events/:id` (`wfmApi.events.remove`), sin 
 | Cuándo no se ofrece | Qué se dice (panel «Siguiente acción») |
 | --- | --- |
 | Sin el permiso | Nada |
-| En camino o en curso, u orden en curso o bloqueada | «La visita ya está en curso y no se puede cancelar.» |
+| En camino o en curso, u orden en curso o bloqueada | «La visita ya está en progreso y no se puede cancelar.» |
 | Completada, cancelada o sin asistencia, u orden cerrada o anulada | El texto vigente de visita cerrada o de orden cerrada |
 | Vencida | El texto y enlace vigentes a «Visitas sin realizar», donde se cierra el caso con su causa |
 
@@ -219,7 +219,7 @@ Al enviar: `busy`, «Volver», Escape y × deshabilitados, un solo envío. Foco 
 | 409 `TERMINAL_EXECUTION_ORDER` | «La orden de trabajo ya está cerrada. Actualiza la agenda para ver su estado.» |
 | 400 (visita ya cerrada) | «La visita ya está cerrada. Actualiza la agenda para ver su estado.» |
 | 409 `EXECUTION_ORDER_EVENT_MISMATCH` | «La orden de trabajo cambió mientras tanto. Actualiza la agenda y vuelve a intentarlo.» |
-| 409 `EXECUTION_ORDER_IN_EXECUTION` | «La visita ya está en curso y no se puede cancelar.» |
+| 409 `EXECUTION_ORDER_IN_EXECUTION` | «La visita ya está en progreso y no se puede cancelar.» |
 | 409 `SCHEDULE_EVENT_EXPIRED` | «La visita está vencida y no se puede cancelar aquí. Decide qué hacer con ella en «Visitas sin realizar».», con enlace a esa pantalla y sin reintento |
 | 404 | «La visita ya no está disponible.» |
 | 403 | «Tu perfil no permite cancelar visitas.» |

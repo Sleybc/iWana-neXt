@@ -75,7 +75,7 @@ Orden: cabecera → recorrido → avisos propios → [pestañas | «Datos del ca
 | Listo · no se puede coordinar                          | «Completa los datos antes de coordinar la visita.»                                                   | «Completar datos»                               |
 | Listo · solicitud sin fecha                            | «La solicitud de instalación está en pendientes.»                                                    | «Abrir en pendientes» · «Coordinar otra visita» |
 | Listo o Agendada · visita con fecha                    | «Visita agendada para el {día} de {mes} de {año} a las {hora}.» y, si se conoce, «Técnico: {nombre}» | «Ver visita» · «Coordinar otra visita»          |
-| Listo o Agendada · visita en curso                     | «Visita en curso, programada para el {fecha} a las {hora}.» y el técnico                             | «Ver visita»                                    |
+| Listo o Agendada · visita en curso                     | «Visita en progreso, programada para el {fecha} a las {hora}.» y el técnico                             | «Ver visita»                                    |
 | Listo o Agendada · visita sin fecha disponible         | «Hay una visita de instalación registrada, sin fecha para mostrar.»                                  | «Ver visita»                                    |
 | Agendada · solicitud sin fecha                         | «La visita aún no tiene fecha. La solicitud está en pendientes.»                                     | «Abrir en pendientes»                           |
 | Agendada · sin visita vigente (p. ej., vencida)        | «No encontramos una visita de instalación vigente. Revísala en Programación.»                        | «Ir a Programación»                             |

@@ -5,6 +5,7 @@
 **Fecha:** 2026-05-11  
 **Enmienda:** 2026-12-20 (D4, «Listo para instalación» pasa a «En instalación»; textos del tablero en §9). Origen: decisiones D3-D7 y P2 del dueño en `docs/plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md`, lámina `docs/prototipo/prototipo_oportunidades.html` y contrato visual v2.53 §3.24.  
 **Enmienda:** 2026-12-22 (decisión del dueño: el listado queda sin barra de búsqueda ni filtros; ver §4.2).  
+**Enmienda:** 2026-12-24 (decisión del dueño: un solo diseño de indicadores; se retiran las pestañas y se filtra por etapa. Manda el contrato visual `docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md` v2.61, §3.24 y §3.33, referencia `docs/prototipo/prototipo_indicadores.html`; ver §4.2 y §9).  
 **Modo activo:** Mixto  
 **Spec de entrada:** `docs/specs/SPEC-MOD05-CRM-POSTCONVERSION-FULLSTACK-v1.0.md`  
 **PRD rector:** `docs/prds/PRD-MOD05-CRM-SUBSCRIBERS-FASE-03-v1.0.md`  
@@ -54,7 +55,7 @@ Se descarta migrar la pantalla a una reescritura amplia basada en server compone
 Reglas:
 
 1. `open` es el default cuando `view` no se informa y retorna `NUEVO_POTENCIAL`, `PRECALIFICADO`, `VALIDANDO_COBERTURA` y `EN_COTIZACION`. _Enmienda 2026-12-20 (D4): `LISTO_PARA_INSTALACION` ya no está en `open`._
-2. `converted` retorna `LISTO_PARA_INSTALACION` e `INSTALACION_AGENDADA`. _Enmienda 2026-12-20 (D4): antes solo `INSTALACION_AGENDADA`; la API, las pestañas y las cifras usan una sola agrupación (`packages/shared`)._
+2. `converted` retorna `LISTO_PARA_INSTALACION` e `INSTALACION_AGENDADA`. _Enmienda 2026-12-20 (D4): antes solo `INSTALACION_AGENDADA`; la API y las cifras usan una sola agrupación (`packages/shared`)._
 3. `archive` retorna `CLIENTE_ACTIVO` y `DESCARTADO`.
 4. `all` no aplica partición por bandeja.
 5. si llegan `view` e `includeCompleted`, prevalece `view`.
@@ -99,8 +100,8 @@ Reglas:
 La pantalla `apps/portal/src/app/dashboard/crm/expedientes/page.tsx` mantiene su arquitectura actual como página cliente, pero incorpora una semántica operativa explícita:
 
 1. vista por defecto `Abiertas`;
-2. selector principal de vistas `Abiertas`, `Convertidas`, `Archivo`;
-3. badges de conteo apoyados en `getPipelineSummary()`;
+2. selector principal de vistas: las cuatro tarjetas de cifras (§9.1 y §9.2);
+3. conteos apoyados en `getPipelineSummary()`;
 4. sin búsqueda ni filtros propios (enmienda 2026-12-22, §4.2).
 
 La pantalla no filtra estados localmente. Cada cambio de vista dispara una nueva lectura remota usando `crmApi.listExpedientes({ view })`.
@@ -110,10 +111,10 @@ La pantalla no filtra estados localmente. Cada cambio de vista dispara una nueva
 El listado no tiene barra de búsqueda ni filtros; se retiran la búsqueda por nombre, «Etapa», «Más filtros» (documento y «Buscar en todas las pestañas») y los filtros activos.
 
 1. Buscar una oportunidad por nombre o documento se hace en el buscador universal (ADR-119), que muestra hasta 5 coincidencias por grupo y exige `portal.search.use`.
-2. Las pestañas y las cifras son los únicos selectores; «Total» muestra las tres pestañas y, en cada fila, su grupo.
-3. El único filtro de la dirección es `view`. `search`, `documentNumber`, `status` y `allViews` se ignoran: el portal no lleva datos personales en la dirección desde esta pantalla.
+2. Los únicos selectores son las tarjetas de cifras y su fila de reparto (contrato v2.61, §3.33, «Listado que filtra con tarjetas»); «Total» muestra los tres grupos y, en cada fila, el suyo.
+3. La dirección lleva `view` y, dentro de una vista, `status` (una etapa de esa vista; otra, o cualquiera en «Total», se ignora). `search`, `documentNumber` y `allViews` se ignoran: el portal no lleva datos personales en la dirección desde esta pantalla.
 4. Bajo `md` se conserva «Ordenar por», porque las tarjetas no tienen encabezados.
-5. No se puede ver una sola etapa: límite aceptado por el dueño.
+5. Se puede ver una sola etapa desde la fila de reparto (enmienda 2026-12-24; supera el límite aceptado el 2026-12-22).
 
 La API conserva sus parámetros.
 
@@ -167,7 +168,7 @@ Cobertura mínima:
 
 1. la pantalla abre en `Abiertas`;
 2. cambiar de vista vuelve a leer backend y actualiza conteo/copy;
-3. «Total» muestra las tres pestañas y el grupo de cada fila; los parámetros antiguos de filtro se ignoran (enmienda 2026-12-22);
+3. «Total» muestra los tres grupos y el de cada fila; `status` filtra una etapa de la vista y los parámetros antiguos se ignoran (enmienda 2026-12-24);
 4. el detalle muestra banner de conversión cuando aplica;
 5. el CTA al suscriptor navega correctamente cuando hay vínculo.
 
@@ -185,7 +186,7 @@ Flujo focal:
 ## 7. Riesgos controlados
 
 1. **Regla de vistas dispersa**: se evita con un único mapeo backend.
-2. **Inconsistencia entre tabs y conteos**: se evita haciendo que la segmentación salga del backend y reutilizando `getPipelineSummary()`.
+2. **Inconsistencia entre tarjetas, listado y conteos**: se evita haciendo que la segmentación salga del backend y reutilizando `getPipelineSummary()`.
 3. **Sobrerrefactor del portal**: se evita manteniendo la página actual y cambiando solo la semántica visible.
 4. **Acoplamiento cross-module**: se evita devolviendo solo `subscriberSummary` mínimo.
 
@@ -209,30 +210,33 @@ Fuente única para `fe-platform` y `sr-qa`. Los textos salen de la lámina `docs
 
 ### 9.1 Cabecera y cifras
 
+_Enmienda 2026-12-24: anatomía, estados y accesibilidad en el contrato v2.61 (§3.24 y §3.33); aquí solo los textos. Los conteos visibles y accesibles usan separador de miles._
+
 | Elemento | Texto | Cambia |
 | --- | --- | --- |
 | Título y descripción | «Oportunidades» · «Registra y da seguimiento a tus oportunidades comerciales.» | = |
 | Botón de alta (cabecera, solo con `crm.expedientes.manage`) | «Nueva oportunidad» | Nuevo: antes el formulario fijo con «Crear» |
 | Región de cifras (solo con `crm.expedientes.read`) | «Cifras de oportunidades» | «Resumen de oportunidades» |
-| Cifra 1 | «Abiertas» · «Sin instalar ni cerrar» · detalle de la barra: «Nuevo», «Precalificado», «Validando cobertura», «En cotización», cada una con su número, precedido para lector de pantalla de «Reparto por etapa: » | Nuevo |
-| Cifra 2 | «En instalación» · «Listas {n} · Agendadas {n}» | Nuevo |
-| Cifra 3 | «Cerradas» · «Activo {n} · Descartado {n}» | Nuevo |
-| Cifra 4 | «Total» · «En las tres pestañas» | Antes: «Total de oportunidades» · «En todas las vistas» |
+| Cifra 1 | «Abiertas» · «Sin instalar ni cerrar» · barra «Reparto por etapa» | Nuevo |
+| Cifra 2 | «En instalación» · «Listas o con fecha» · barra «Reparto por etapa» | Enmienda 2026-12-24 |
+| Cifra 3 | «Cerradas» · «Terminaron el proceso» · barra «Reparto por resultado» | Enmienda 2026-12-24 |
+| Cifra 4 | «Total» · «Todas las etapas» · barra «Reparto por grupo» | Enmienda 2026-12-24 |
 | Cifras retiradas | «Captación inicial», «Calificación», «Instalación y activación» y sus frases de apoyo | Retiradas (D3) |
-| Nombre accesible de cada cifra | «{rótulo}, {n} oportunidad» / «{rótulo}, {n} oportunidades» | Nuevo |
-| Cifra sin dato | «–» · «No disponible» · «Reintentar» · «Actualizando» | = |
+| Nombre accesible de cada cifra | El de su contenido: rótulo, cifra, línea y nombre de la barra con cada tramo y su número | Enmienda 2026-12-24 |
+| Cifras sin dato | Tarjeta «Sin dato» · «No se pudo cargar»; debajo, «No se pudieron cargar las cifras» · «Volver a cargar» (si el aviso del listado no reintenta ya). Si falla una relectura, se conservan las cifras y bajo los elementos: «No se pudieron actualizar las cifras» · «Volver a cargar» | Enmienda 2026-12-24 |
 
-### 9.2 Pestañas del listado
+### 9.2 Filtro del listado (sustituye las pestañas, enmienda 2026-12-24)
 
 | Elemento | Texto | Cambia |
 | --- | --- | --- |
-| Lista de pestañas | «Grupos de oportunidades» | «Vistas de oportunidades» |
-| Pestañas | «Abiertas» · «En instalación» · «Cerradas»; cada una con su número, y para lector de pantalla «, {n} oportunidades» | = |
-| Panel con la cifra «Total» activa | «Total de oportunidades» | «Resultados de todas las pestañas» |
-| Búsqueda y filtros | Ninguno | Retirados (enmienda 2026-12-22, §4.2) |
+| Fila de reparto | Grupo «Reparto de {rótulo}». Abiertas: «Nuevo», «Precalificado», «Validando cobertura», «En cotización»; En instalación: «Listas», «Agendadas»; Cerradas: «Activo», «Descartado»; Total: «Abiertas», «En instalación», «Cerradas» | Nuevo |
+| Nombre accesible de cada elemento | «{tramo}, {n} oportunidad» / «{tramo}, {n} oportunidades» | Nuevo |
+| Sin `crm.expedientes.read` | Grupo «Grupos de oportunidades»: «Abiertas», «En instalación», «Cerradas», «Total», sin conteos | Enmienda 2026-12-24 |
+| Nombre de la lista y de la tabla | «Oportunidades: {grupo}[, {etapa}]» | Nuevo |
+| Búsqueda | Ninguna | Retirada (enmienda 2026-12-22, §4.2) |
 | Orden bajo `md` | «Ordenar por» | = |
 | Aviso de página inexistente | «Página fuera de rango» · «Esa página ya no existe. Mostrando la última página disponible.» | = |
-| Anuncio del listado | «{n} oportunidad» / «{n} oportunidades» + « en «{Grupo}»» o « en todas las pestañas» | «{n} oportunidades mostradas» |
+| Anuncio del listado | «Cargando oportunidades…», «Actualizando…» y «{n} oportunidad» / «{n} oportunidades» + « en {grupo}[, {etapa}]» | Enmienda 2026-12-24 |
 
 ### 9.3 Tabla y tarjeta
 
@@ -269,7 +273,7 @@ Título «Nueva oportunidad» · descripción «Con estos cuatro datos empieza e
 | Tipo sin elegir | «Selecciona el tipo de cliente.» | = |
 | Origen sin elegir | «Selecciona el origen.» | Nuevo |
 | Falla al crear (aviso dentro del diálogo) | «No se pudo crear la oportunidad» · «No fue posible crear la oportunidad.» (o el mensaje seguro de la API) | = |
-| Creada | Aviso en la página: «Oportunidad creada» · ««{nombre}» quedó en «Nuevo», en la pestaña Abiertas.» · cerrar «Cerrar aviso». La lista pasa a «Abiertas», ordenada por «Creada» descendente | Nuevo |
+| Creada | Aviso en la página: «Oportunidad creada» · ««{nombre}» quedó en «Nuevo», en Abiertas.» · cerrar «Cerrar aviso». La lista pasa a «Abiertas», ordenada por «Creada» descendente | Nuevo |
 | Creada sin asesor | Aviso de advertencia, en lugar del anterior: «La oportunidad se creó, pero falta el asesor de origen» · «La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle.» · acción «Abrir detalle para corregirlo» (solo con `crm.expedientes.read`) | = |
 
 Los errores de campo se muestran bajo el campo, con icono y texto, enlazados al campo y con el foco en el primero que falla.
@@ -282,7 +286,8 @@ Los errores de campo se muestran bajo el campo, con icono y texto, enlazados al 
 | Primera vez, «En instalación» | «No hay oportunidades en instalación» | «Aquí aparecen las que están listas para instalar o con la instalación agendada.» | Ninguna | Antes «Sin oportunidades en instalación» · «Las que pasen a visita de instalación aparecerán aquí.» |
 | Primera vez, «Cerradas» | «Aún no hay oportunidades cerradas» | «Aquí aparecen las que ya son clientes activos y las descartadas.» | Ninguna | Antes «Sin oportunidades cerradas» · «Las convertidas a cliente o descartadas aparecerán aquí.» |
 | Primera vez, «Total» | «Aún no hay oportunidades» | «Registra la primera para iniciar el seguimiento comercial.» | «Nueva oportunidad» (con `crm.expedientes.manage`) | Nuevo (resuelto aquí: la lámina reutiliza el de «Abiertas») |
-| Cargando | Filas de carga con la forma de la fila (baldosa, dos líneas, etapa, origen, fecha), cifras y pestañas sin número; anuncio «Cargando oportunidades…»; al actualizar «Actualizando oportunidades…» | | | = el texto; forma nueva |
+| Sin oportunidades en la etapa elegida | «No hay oportunidades en «{etapa}»» | «Pulsa «{rótulo}» para ver todas sus oportunidades.» | Ninguna | Enmienda 2026-12-24 |
+| Cargando | Filas de carga con la forma de la fila (baldosa, dos líneas, etapa, origen, fecha), tarjetas y fila de reparto en esqueleto; anuncio «Cargando oportunidades…»; al actualizar «Actualizando oportunidades…» | | | = el texto; forma nueva |
 | Error | «No pudimos cargar las oportunidades» | «Revisa tu conexión e inténtalo de nuevo. Si el problema continúa, avisa a soporte.» | «Reintentar» (secundario) | Antes «No fue posible cargar las oportunidades» y la descripción salía de la API |
 
 Con filas ya cargadas, un error al actualizar muestra el mismo aviso sobre la tabla y conserva las filas.
