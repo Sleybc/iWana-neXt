@@ -2,7 +2,7 @@
 
 import { ChevronRight } from 'lucide-react';
 import type { BillingAccountStatement } from '@iwana/shared';
-import { Badge, Button, MetricCard, Panel } from '@iwana/ui';
+import { Badge, Button, cn, MetricCard, MetricGrid, Panel, StackedBar } from '@iwana/ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import { pendingDocuments } from './BillingPaymentDialog';
 import {
@@ -11,13 +11,13 @@ import {
   formatBillingMoney,
   IMPERSONATION_HOLD_NOTICE,
   IMPERSONATION_HOLD_TITLE,
+  moneyCents,
   PAYMENT_STATES,
   PROTECTED_LABEL,
   PROTECTED_NOTICE,
   formatOptionalBillingDate,
   statementCourtesyTotal,
   documentCourtesyAmount,
-  WITHHOLDING_INCLUDED_NOTE,
   withholdingAmountOrNull,
 } from './billing-copy';
 import { StatementCourtesyList } from './StatementCourtesyList';
@@ -78,9 +78,6 @@ function StatementBody({
 }) {
   const pending = pendingDocuments(statement.documents);
   const overdue = PAYMENT_STATES.VENCIDO;
-  const courtesyTotal = statementCourtesyTotal(statement);
-  const withholdingTotal = withholdingAmountOrNull(statement.totalWithholding);
-  const hasOverdue = statement.documents.some((document) => document.paymentState === 'VENCIDO');
   return (
     <>
       {statement.buyerProtected ? (
@@ -93,39 +90,8 @@ function StatementBody({
           description={IMPERSONATION_HOLD_NOTICE}
         />
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <MetricCard
-          eyebrow="Cartera"
-          label="Deuda pendiente"
-          value={formatBillingMoney(statement.totalPending)}
-          tone={hasOverdue ? 'warning' : 'neutral'}
-          description={
-            hasOverdue ? (
-              <Badge variant={overdue.variant}>Tiene facturas vencidas</Badge>
-            ) : undefined
-          }
-        />
-        <MetricCard
-          eyebrow="Crédito"
-          label="Saldo a favor"
-          value={formatBillingMoney(statement.creditBalance)}
-        />
-      </div>
-      {courtesyTotal ? (
-        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          Cortesías otorgadas:{' '}
-          <span className="font-semibold tabular-nums">{formatBillingMoney(courtesyTotal)}</span>,
-          ya descontadas de la deuda pendiente.
-        </p>
-      ) : null}
+      <StatementMetrics statement={statement} summary />
       <StatementCourtesyList statement={statement} limit={VISIBLE_DOCUMENTS} framed={false} />
-      {withholdingTotal ? (
-        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          Retenciones del cliente:{' '}
-          <span className="font-semibold tabular-nums">{formatBillingMoney(withholdingTotal)}</span>
-          . {WITHHOLDING_INCLUDED_NOTE}
-        </p>
-      ) : null}
       <StatementWithholdingList statement={statement} limit={VISIBLE_DOCUMENTS} framed={false} />
       {pending.length ? (
         <ul className="divide-y divide-line-subtle">
@@ -178,6 +144,158 @@ function StatementBody({
         />
       ) : null}
     </>
+  );
+}
+
+/** Series de las franjas, en el orden de los tramos. */
+const SEGMENT_SERIES = ['chart-1', 'chart-3', 'chart-1-alt'] as const;
+
+const counted = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** Franja de una tarjeta, en centavos. `null` si los tramos no suman la cifra: no se inventa. */
+function splitBar(label: string, total: number, parts: readonly (readonly [string, number])[]) {
+  const sum = parts.reduce((acc, [, value]) => acc + value, 0);
+  if (sum !== total || parts.some(([, value]) => value < 0)) return null;
+  return (
+    <StackedBar
+      size="kpi"
+      ariaLabel={label}
+      formatValue={(value) => formatBillingMoney(value / 100)}
+      segments={parts.map(([name, value], index) => ({
+        key: name,
+        label: name,
+        value,
+        series: SEGMENT_SERIES[index]!,
+      }))}
+    />
+  );
+}
+
+/**
+ * Tarjetas del estado de cuenta (contrato DS v2.64). Un solo lugar para la pestaña Facturación
+ * (las cuatro) y la Vista general (`summary`: las dos primeras), con las mismas cifras.
+ */
+export function StatementMetrics({
+  statement,
+  summary = false,
+}: {
+  statement: BillingAccountStatement;
+  summary?: boolean;
+}) {
+  const pending = pendingDocuments(statement.documents);
+  const overdue = pending.filter((document) => document.paymentState === 'VENCIDO');
+  const upcoming = pending.filter((document) => document.paymentState !== 'VENCIDO');
+  const sumPending = (documents: typeof pending) =>
+    documents.reduce((acc, document) => acc + moneyCents(document.pendingAmount ?? '0'), 0);
+  const issued = statement.documents.filter(
+    (document) => document.status === 'EMITIDO' || document.status === 'IMPORTADO',
+  ).length;
+  const invoiced = moneyCents(statement.totalInvoiced);
+  const paid = moneyCents(statement.totalPaid);
+  const due = moneyCents(statement.totalPending);
+  const credit = moneyCents(statement.creditBalance);
+  const withheld = moneyCents(statement.totalWithholding ?? '0');
+  const withholdingTotal = withholdingAmountOrNull(statement.totalWithholding);
+  const courtesyTotal = statementCourtesyTotal(statement);
+
+  let dueLine: string | undefined;
+  if (overdue.length) dueLine = counted(overdue.length, 'factura vencida', 'facturas vencidas');
+  else if (upcoming.length)
+    dueLine = counted(upcoming.length, 'factura por vencer', 'facturas por vencer');
+  // Con deuda y sin facturas que la expliquen no se afirma que no hay nada pendiente.
+  else if (due === 0) dueLine = 'Nada pendiente';
+
+  const cards = [
+    {
+      label: 'Deuda pendiente',
+      amount: statement.totalPending,
+      line: dueLine,
+      bar: splitBar('Deuda pendiente', due, [
+        ['Vencida', sumPending(overdue)],
+        ['Por vencer', sumPending(upcoming)],
+      ]),
+    },
+    {
+      label: 'Saldo a favor',
+      amount: statement.creditBalance,
+      line: credit > 0 ? 'Disponible' : 'Sin saldo disponible',
+      bar: splitBar('Saldo a favor', credit, [['Disponible', credit]]),
+    },
+    {
+      label: 'Total facturado',
+      amount: statement.totalInvoiced,
+      line: issued ? `En ${counted(issued, 'factura', 'facturas')}` : 'Sin facturas emitidas',
+      // La cortesía del tramo es la que queda por explicar, no `totalCourtesy`: esta suma además
+      // las líneas de cortesía, que ya bajaron lo facturado.
+      bar: splitBar('Total facturado', invoiced, [
+        ['Pagado', paid],
+        ['Pendiente', due],
+        ['Descontado por cortesías', invoiced - paid - due],
+      ]),
+    },
+    {
+      label: 'Total pagado',
+      amount: statement.totalPaid,
+      line: paid > 0 ? 'Aplicado a facturas' : 'Sin pagos aplicados',
+      bar: splitBar('Total pagado', paid, [
+        ['Pagos', paid - withheld],
+        ['Retenciones', withheld],
+      ]),
+    },
+  ];
+
+  const shown = cards
+    .slice(0, summary ? 2 : cards.length)
+    .map((card) => ({ ...card, value: formatBillingMoney(card.amount) }));
+  // Todas las cifras de la rejilla van en la talla de la más larga.
+  const longestValueLength = Math.max(...shown.map((card) => card.value.length));
+
+  return (
+    <div className="space-y-2">
+      <MetricGrid
+        aria-label={summary ? 'Indicadores del estado de cuenta' : 'Indicadores de facturación'}
+        // Una por fila bajo 18.25rem; cuatro solo desde 44rem, antes un importe largo toca el borde.
+        className={cn(
+          'grid-cols-1 @min-[18.25rem]:grid-cols-2 @min-[40rem]:grid-cols-2',
+          !summary && '@min-[44rem]:grid-cols-4',
+        )}
+      >
+        {shown.map((card) => (
+          <MetricCard
+            key={card.label}
+            size="kpi"
+            label={card.label}
+            value={card.value}
+            longestValueLength={longestValueLength}
+            description={card.line}
+            visual={card.bar}
+          />
+        ))}
+      </MetricGrid>
+      {withholdingTotal || courtesyTotal ? (
+        <p className="flex flex-wrap gap-x-5 gap-y-0.5 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {withholdingTotal ? (
+            <span>
+              Retenciones{' '}
+              <span className="font-semibold tabular-nums">
+                {formatBillingMoney(withholdingTotal)}
+              </span>
+              , ya incluidas en lo pagado
+            </span>
+          ) : null}
+          {courtesyTotal ? (
+            <span>
+              Cortesías{' '}
+              <span className="font-semibold tabular-nums">
+                {formatBillingMoney(courtesyTotal)}
+              </span>
+              , ya descontadas
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

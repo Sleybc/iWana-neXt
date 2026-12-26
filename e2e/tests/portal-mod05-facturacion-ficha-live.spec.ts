@@ -16,7 +16,7 @@
  *   emisión en el detalle, métricas y acciones arriba, facturación por servicio, enlace de la
  *   Vista general a `sub=facturas`.
  * - CA-2: libro con documento, cortesía, pago con retenciones (O-23) y saldo a favor → el saldo
- *   final = «Deuda pendiente actual» − «Saldo a favor»; PDF del libro.
+ *   final = «Deuda pendiente» − «Saldo a favor»; PDF del libro.
  * - CA-3: pago registrado en el diálogo → recibo numerado, descarga `recibo-<n>.pdf` y envío con
  *   registro (destinatario enmascarado).
  * - CA-4: «Enviar por correo» de una factura deja registro. Sustitución documentada: un fallo SMTP
@@ -770,7 +770,10 @@ function billingTab(page: Page): Locator {
 
 /** Valor de una tarjeta de métricas por su título. */
 function metric(page: Page, title: string): Locator {
-  return billingTab(page).getByText(title, { exact: true }).locator('xpath=..');
+  return billingTab(page)
+    .getByRole('group', { name: 'Indicadores de facturación' })
+    .locator('article')
+    .filter({ has: page.getByText(title, { exact: true }) });
 }
 
 async function expectPdfDownload(download: Download, filename: string): Promise<void> {
@@ -894,12 +897,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
 
     // R6: arriba siguen métricas y acciones; Facturas trae el cobro y la facturación por servicio.
     const facturas = await openBilling(page, seed.subscriberId, 'facturas');
-    for (const title of [
-      'Total facturado',
-      'Total pagado',
-      'Deuda pendiente actual',
-      'Saldo a favor disponible',
-    ]) {
+    for (const title of ['Total facturado', 'Total pagado', 'Deuda pendiente', 'Saldo a favor']) {
       await expect(metric(page, title)).toBeVisible();
     }
     await expect(
@@ -1008,10 +1006,8 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
 
     await loginInPortal(page);
     const estado = await openBilling(page, seed.subscriberId, 'estado');
-    await expect(metric(page, 'Deuda pendiente actual')).toContainText(
-      moneyPattern(account.totalPending),
-    );
-    await expect(metric(page, 'Saldo a favor disponible')).toContainText(moneyPattern('50000'));
+    await expect(metric(page, 'Deuda pendiente')).toContainText(moneyPattern(account.totalPending));
+    await expect(metric(page, 'Saldo a favor')).toContainText(moneyPattern('50000'));
     const ledgerTable = estado.getByRole('region', { name: 'Movimientos del estado de cuenta' });
     await expect(ledgerTable).toBeVisible({ timeout: 30_000 });
     for (const concept of ['Factura', 'Cortesía', 'Pago', 'Retención'])
@@ -1107,7 +1103,8 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     await facturas
       .getByRole('button', { name: `Enviar por correo la factura ${issued.number}` })
       .click();
-    await expect(facturas.getByText(/^(?:Envío en cola|Correo enviado)$/u)).toBeVisible({
+    // Pedido desde la fila: el resultado sale como toast, fuera del panel de facturas.
+    await expect(page.getByText(/^(?:Envío en cola|Correo enviado)$/u)).toBeVisible({
       timeout: 30_000,
     });
     const entries = (await emailLog(seed.subscriberId)).filter(
@@ -1211,9 +1208,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
       .filter({ hasText: issued.number! });
     await expect(coveredRow).toContainText('Desasociada', { timeout: 30_000 });
     await expect(coveredRow).toContainText('Se va a aplicar a otra factura');
-    await expect(metric(page, 'Saldo a favor disponible')).toContainText(
-      moneyPattern(issued.total),
-    );
+    await expect(metric(page, 'Saldo a favor')).toContainText(moneyPattern(issued.total));
 
     // R5: el valor se vuelve a aplicar con el endpoint de aplicaciones existente.
     await expectJson(`/billing/payments/${payment.id}/allocations`, 'POST', 200, {

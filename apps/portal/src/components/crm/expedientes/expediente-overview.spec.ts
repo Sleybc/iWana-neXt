@@ -269,10 +269,10 @@ describe('«Siguiente paso» desde «Listo para instalación»', () => {
     ).toHaveLength(1);
   });
 
-  it('visita en curso no ofrece otra', () => {
+  it('visita en progreso no ofrece otra', () => {
     const result = step({ ...scheduled, visit: visit({ kind: 'in_progress', ...withDate }) });
     expect(result?.lines[0]).toBe(
-      'Visita en curso, programada para el 10 de agosto de 2026 a las 9:30 a. m.',
+      'Visita en progreso, programada para el 10 de agosto de 2026 a las 9:30 a. m.',
     );
     expect(result?.secondary).toBeUndefined();
   });

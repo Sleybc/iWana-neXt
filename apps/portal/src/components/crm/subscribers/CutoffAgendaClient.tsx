@@ -24,6 +24,7 @@ import {
   TablePager,
   TableRow,
   PageHeader,
+  formatInt,
 } from '@iwana/ui';
 import type { Contract, CutoffAgendaItem, CutoffAgendaResponse } from '@/lib/api-client';
 import { billingCyclesApi, contractsApi } from '@/lib/api-client';
@@ -222,7 +223,7 @@ export function CutoffAgendaClient() {
               >
                 {agenda.withoutCycleCount === 1
                   ? '1 servicio activo sin ciclo de facturación'
-                  : `${agenda.withoutCycleCount} servicios activos sin ciclo de facturación`}
+                  : `${formatInt(agenda.withoutCycleCount)} servicios activos sin ciclo de facturación`}
               </p>
             ) : null}
           </div>

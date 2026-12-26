@@ -960,6 +960,67 @@ test('Soporte §3.41.12: el panel del ticket mide 768 px a 1023 px de ventana y 
   expect(await panelWidth(), 'a 1024 px').toBe(896);
 });
 
+test('Soporte: el número de orden se ve completo al vincular y el comentario conserva su ayuda', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setupAssuranceMocks(page);
+  await seedPortalSession(page);
+  await page.goto('/dashboard/assurance', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Nuevo ticket' }).first().click();
+  await page.getByRole('combobox', { name: 'Suscriptor' }).fill('Ada');
+  await page.getByRole('option', { name: 'Ada Sintética — Bogotá' }).click();
+  await page.getByLabel('Asunto', { exact: true }).fill('Vínculo de orden');
+  await page.getByRole('button', { name: 'Crear ticket' }).click();
+  await expect(page.getByText(/El ticket TK-20260509-00\d fue creado\./)).toBeVisible();
+  await page
+    .getByRole('group', { name: 'Colas de trabajo' })
+    .getByRole('button', { name: /^Todos/ })
+    .click();
+  await page.getByRole('button', { name: /^TK-20260509-00\d$/ }).click();
+  await page.getByRole('combobox', { name: 'Nuevo estado' }).click();
+  await page.getByRole('option', { name: 'En progreso', exact: true }).click();
+  await page.getByRole('button', { name: 'Guardar estado' }).click();
+  await expect(page.getByText('Estado actualizado.')).toBeVisible();
+
+  const expectReadable = async (root: Locator, where: string) => {
+    for (const width of [320, 375, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const input = root.getByRole('textbox', { name: 'Orden de trabajo', exact: true });
+      if (!(await input.isVisible())) {
+        await root.getByRole('button', { name: 'Vincular orden de trabajo' }).click();
+      }
+      await input.fill(EXECUTION_ORDER_NUMBER);
+      await expect
+        .poll(() => input.evaluate((el) => el.scrollWidth - el.clientWidth), {
+          message: `${where} ${width}: número de orden completo`,
+        })
+        .toBeLessThanOrEqual(0);
+
+      const spare = await page
+        .getByRole('textbox', { name: 'Nuevo comentario' })
+        .evaluate((el: HTMLTextAreaElement) => {
+          const style = getComputedStyle(el);
+          const context = document.createElement('canvas').getContext('2d')!;
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          return (
+            el.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight) -
+            context.measureText(el.placeholder).width
+          );
+        });
+      expect(spare, `${where} ${width}: ayuda del comentario`).toBeGreaterThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  };
+
+  await expectReadable(page.getByRole('dialog'), 'cajón');
+  await page.getByRole('link', { name: 'Abrir en página' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectReadable(page.getByRole('main'), 'detalle');
+});
+
 // El foco de retorno (`layer-stack.ts`, reintento en microtask) vale para cualquier forma de cerrar el
 // panel: Escape, la × y «Atrás» del historial (que cierra el panel por la URL, CA-11).
 const PEEK_CLOSE_MODES: ReadonlyArray<{
@@ -1097,5 +1158,470 @@ test('R3: a 390 px la tabla de casos conserva los roles table, row, columnheader
   tableNode?.childIds?.forEach(visit);
   for (const role of ['row', 'columnheader', 'cell']) {
     expect(roles.has(role), `la tabla de casos conserva el rol ${role} a 390 px`).toBe(true);
+  }
+});
+
+// ── Tablero de Mesa de ayuda (contrato DS §3.33 y §3.36, v2.61) ──────────────────────────────────
+// Cifras coherentes: «Todos» (47) = Abierto 14 + Asignado 11 + En progreso 13 + En espera 9;
+// Vencidos 6 = 4 sin resolver + 2 finalizados; Por vencer 9 = 3 de 1.ª respuesta + 6 de solución;
+// el último día de `resolvedByDay` es «Resueltos hoy».
+const DASHBOARD_QUEUE_TOTALS = {
+  mine: 2,
+  dueSoon: 9,
+  waitingCustomer: 4,
+  fieldService: 3,
+  unassigned: 5,
+  breached: 6,
+  all: 47,
+} as const;
+
+const DASHBOARD_SUMMARY = {
+  openCount: 14,
+  assignedCount: 11,
+  inProgressCount: 13,
+  atRiskCount: 9,
+  breachedCount: 6,
+  resolvedTodayCount: 17,
+  breachedBreakdown: { active: 4, finished: 2 },
+  dueSoonBreakdown: { firstResponse: 3, resolution: 6 },
+  resolvedByDay: [12, 15, 9, 14, 4, 11, 17].map((count, index) => ({
+    date: `2026-12-${18 + index}`,
+    count,
+  })),
+  fieldServicePendingCount: 3,
+  byPriority: { CRITICAL: 3, URGENT: 6, HIGH: 10, NORMAL: 23, LOW: 5 },
+  byType: {},
+  byQueue: {},
+  byWorkQueue: DASHBOARD_QUEUE_TOTALS,
+};
+
+/**
+ * Encima de `setupAssuranceMocks` (la ruta registrada después manda): el resumen del tablero y una
+ * bandeja que entrega, por `workQueue`, tantos casos sintéticos como dice su conteo.
+ */
+async function setupDashboardMocks(
+  page: Page,
+  summaryFails: { current: boolean },
+  summary: object = DASHBOARD_SUMMARY,
+) {
+  await setupAssuranceMocks(page);
+  await seedPortalSession(page);
+  const requestedQueues: (string | null)[] = [];
+
+  await page.route(/\/api\/v1\/assurance\/dashboard\/summary$/, async (route) => {
+    await assertTenantHeader(route);
+    await route.fulfill(
+      summaryFails.current
+        ? { status: 500, json: { code: 'INTERNAL_ERROR', message: 'Fallo sintético' } }
+        : { status: 200, json: summary },
+    );
+  });
+
+  await page.route(/\/api\/v1\/assurance\/tickets(\?.*)?$/, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const workQueue = params.get('workQueue') as keyof typeof DASHBOARD_QUEUE_TOTALS | null;
+    requestedQueues.push(workQueue);
+    const total = workQueue ? DASHBOARD_QUEUE_TOTALS[workQueue] : 0;
+    const limit = Number(params.get('limit') ?? 20);
+    const data: MockTicket[] = Array.from({ length: Math.min(total, limit) }, (_, index) => ({
+      id: `ticket-${workQueue}-${index + 1}`,
+      tenantId: 'tenant-assurance-001',
+      ticketNumber: `TK-20261224-${String(index + 1).padStart(3, '0')}`,
+      type: 'CUSTOMER_INCIDENT',
+      status: 'OPEN',
+      priority: 'NORMAL',
+      source: 'PORTAL',
+      subject: `Caso sintético ${index + 1}`,
+      description: null,
+      requesterType: 'SYSTEM',
+      requesterRefId: null,
+      subjectType: null,
+      subjectRefId: null,
+      assignedUserId: null,
+      queueName: null,
+      slaPolicyId: null,
+      slaFirstResponseAt: nowIso(60),
+      slaResolveByAt: nowIso(240),
+      firstRespondedAt: null,
+      resolvedAt: null,
+      closedAt: null,
+      slaBreachStatus: 'OK',
+      fieldDecision: 'NOT_REQUIRED',
+      workOrderId: null,
+      createdByUserId: SUPPORT_USER_ID,
+      createdAt: nowIso(-60),
+      updatedAt: nowIso(-30),
+    }));
+    await route.fulfill({ status: 200, json: { data, total, page: 1, limit } });
+  });
+
+  return { requestedQueues };
+}
+
+const dashboardCards = (page: Page) =>
+  page.getByRole('group', { name: 'Indicadores de Mesa de ayuda' });
+
+const LINKED_CARDS = [
+  { sr: 'Ver en la cola Todos:', queue: 'all', chip: 'Todos', total: 47 },
+  { sr: 'Ver en la cola Vencidos:', queue: 'breached', chip: 'Vencidos', total: 6 },
+  { sr: 'Ver en la cola Por vencer:', queue: 'dueSoon', chip: 'Por vencer', total: 9 },
+] as const;
+
+async function expectInboxQueue(page: Page, card: (typeof LINKED_CARDS)[number]) {
+  await expect(page).toHaveURL(new RegExp(`/dashboard/assurance\\?queue=${card.queue}$`));
+  // El total de la cabecera (la paginación lo repite debajo del listado).
+  const header = page
+    .locator('header')
+    .filter({ has: page.getByRole('heading', { name: 'Mesa de ayuda' }) });
+  await expect(header.getByText(`${card.total} tickets`, { exact: true })).toBeVisible();
+  const chip = page
+    .getByRole('group', { name: 'Colas de trabajo' })
+    .getByRole('button', { name: new RegExp(`^${card.chip}\\s*${card.total}$`) });
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+}
+
+test('Tablero: cada tarjeta que enlaza abre la bandeja en su cola con el mismo total', async ({
+  page,
+}) => {
+  const { requestedQueues } = await setupDashboardMocks(page, { current: false });
+
+  for (const card of LINKED_CARDS) {
+    await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+    const link = dashboardCards(page).getByRole('link', { name: new RegExp(`^${card.sr}`) });
+    await expect(link).toContainText(String(card.total));
+    await link.click();
+    await expectInboxQueue(page, card);
+    expect(requestedQueues.at(-1)).toBe(card.queue);
+  }
+});
+
+/** Panel «Abiertos»: la tarjeta (tercer `div` por encima de su título de nivel 2). */
+const openPanel = (page: Page) =>
+  page
+    .getByRole('heading', { level: 2, name: 'Abiertos', exact: true })
+    .locator('xpath=ancestor::div[3]');
+
+test('Tablero: cada tarjeta dice su línea y su reparto sin leyenda dentro; «Resueltos hoy» no enlaza', async ({
+  page,
+}) => {
+  await setupDashboardMocks(page, { current: false });
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const cards = dashboardCards(page);
+
+  await expect(cards.getByRole('link')).toHaveCount(3);
+  for (const line of [
+    '13 en progreso',
+    '4 sin resolver',
+    '3 de 1.ª respuesta',
+    'Desde las 00:00',
+  ]) {
+    await expect(cards.getByText(line, { exact: true })).toBeVisible();
+  }
+  for (const name of [
+    'Abiertos por estado: Abierto 14, Asignado 11, En progreso 13, En espera 9',
+    'Vencidos por situación: Sin resolver 4, Finalizados 2',
+    'Por vencer según el plazo: 1.ª respuesta 3, Solución 6',
+    'Resueltos en los últimos 7 días: vie 18 12, sáb 19 15, dom 20 9, lun 21 14, mar 22 4, mié 23 11, hoy 17',
+  ]) {
+    await expect(cards.getByRole('img', { name, exact: true })).toBeVisible();
+  }
+  // Sin leyenda ni lista de partes dentro de las tarjetas.
+  await expect(cards.locator('dl, dt, dd, table')).toHaveCount(0);
+  for (const part of ['Asignado', 'En espera', 'Finalizados', 'Solución', 'Hoy']) {
+    await expect(cards.getByText(part, { exact: true })).toHaveCount(0);
+  }
+
+  const resolved = cards.getByRole('article').filter({ hasText: 'Resueltos hoy' });
+  await expect(resolved).toContainText('17');
+  await expect(resolved.locator('a, button, [tabindex]')).toHaveCount(0);
+});
+
+test('Tablero: el panel «Abiertos» reparte por estado y por prioridad, con la misma suma que la tarjeta', async ({
+  page,
+}) => {
+  await setupDashboardMocks(page, { current: false });
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const panel = openPanel(page);
+
+  for (const [title, name, rows] of [
+    [
+      'Por estado',
+      'Casos abiertos por estado: Abierto 14, Asignado 11, En progreso 13, En espera 9',
+      ['Abierto14', 'Asignado11', 'En progreso13', 'En espera9'],
+    ],
+    [
+      'Por prioridad',
+      'Casos abiertos por prioridad: Crítica 3, Urgente 6, Alta 10, Normal 23, Baja 5',
+      ['Crítica3', 'Urgente6', 'Alta10', 'Normal23', 'Baja5'],
+    ],
+  ] as const) {
+    await expect(panel.getByRole('heading', { level: 3, name: title })).toBeVisible();
+    const bar = panel.getByRole('img', { name, exact: true });
+    await expect(bar).toBeVisible();
+    // La leyenda es la que va junto a su barra.
+    await expect(bar.locator('xpath=following-sibling::dl/div')).toHaveText([...rows]);
+  }
+});
+
+test('Tablero: en el panel, los estados y las prioridades en cero conservan su fila', async ({
+  page,
+}) => {
+  await setupDashboardMocks(
+    page,
+    { current: false },
+    {
+      ...DASHBOARD_SUMMARY,
+      openCount: 0,
+      assignedCount: 0,
+      inProgressCount: 47,
+      byPriority: { CRITICAL: 0, URGENT: 0, HIGH: 10, NORMAL: 37, LOW: 0 },
+    },
+  );
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const panel = openPanel(page);
+
+  await expect(panel.locator('dl > div')).toHaveText([
+    'Abierto0',
+    'Asignado0',
+    'En progreso47',
+    'En espera0',
+    'Crítica0',
+    'Urgente0',
+    'Alta10',
+    'Normal37',
+    'Baja0',
+  ]);
+});
+
+test('Tablero: sin casos abiertos el panel lo dice y las tarjetas muestran 0', async ({ page }) => {
+  await setupDashboardMocks(
+    page,
+    { current: false },
+    {
+      ...DASHBOARD_SUMMARY,
+      openCount: 0,
+      assignedCount: 0,
+      inProgressCount: 0,
+      byPriority: { CRITICAL: 0, URGENT: 0, HIGH: 0, NORMAL: 0, LOW: 0 },
+      byWorkQueue: { ...DASHBOARD_QUEUE_TOTALS, all: 0 },
+    },
+  );
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+
+  const panel = openPanel(page);
+  await expect(panel.getByText('No hay casos abiertos', { exact: true })).toBeVisible();
+  await expect(
+    panel.getByText('Cuando los haya, los verás aquí por estado y prioridad.', { exact: true }),
+  ).toBeVisible();
+  await expect(panel.getByRole('img')).toHaveCount(0);
+  await expect(
+    dashboardCards(page).getByRole('img', { name: /^Abiertos por estado:/ }),
+  ).toHaveAccessibleName('Abiertos por estado: Abierto 0, Asignado 0, En progreso 0, En espera 0');
+});
+
+test('Tablero: sin assurance.tickets.read ninguna tarjeta enlaza y las cifras se ven', async ({
+  page,
+}) => {
+  await setupDashboardMocks(page, { current: false });
+  await mockEffectivePermissions(page, {
+    userId: SUPPORT_USER_ID,
+    role: 'SUPPORT',
+    effectivePermissions: ['assurance.dashboard.read', 'assurance.tickets.read_assigned'],
+  });
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const cards = dashboardCards(page);
+
+  await expect(cards.getByRole('img')).toHaveCount(4);
+  await expect(cards.getByRole('article')).toHaveCount(4);
+  await expect(cards.locator('a, button, [tabindex]')).toHaveCount(0);
+});
+
+test('Tablero: con teclado las tres tarjetas muestran el foco y Enter abre la cola', async ({
+  page,
+}) => {
+  await setupDashboardMocks(page, { current: false });
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const links = LINKED_CARDS.map((card) =>
+    dashboardCards(page).getByRole('link', { name: new RegExp(`^${card.sr}`) }),
+  );
+  await expect(links[2]!).toBeVisible();
+  const ring = (link: Locator) => link.evaluate((el) => getComputedStyle(el).boxShadow);
+  const resting = await ring(links[0]!);
+
+  await page.getByRole('link', { name: 'Ver todos los casos' }).focus();
+  for (const link of links) {
+    await page.keyboard.press('Tab');
+    await expect(link).toBeFocused();
+    expect(await link.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    // El anillo (`ring-2`) es una sombra añadida a la de reposo, con la transición ya terminada.
+    await expect.poll(() => ring(link)).not.toBe(resting);
+    expect(await ring(link)).toContain('0px 0px 0px 4px');
+  }
+  // La cuarta tarjeta no es parada: el siguiente Tab sale de la rejilla.
+  await page.keyboard.press('Tab');
+  expect(
+    await dashboardCards(page).evaluate((group) => group.contains(document.activeElement)),
+  ).toBe(false);
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(links[2]!).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectInboxQueue(page, LINKED_CARDS[2]);
+});
+
+test('Tablero: con el resumen en error «Volver a cargar» recupera y devuelve el foco a la tarjeta', async ({
+  page,
+}) => {
+  const summaryFails = { current: true };
+  await setupDashboardMocks(page, summaryFails);
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const cards = dashboardCards(page);
+
+  await expect(cards.getByText('Sin dato', { exact: true })).toHaveCount(4);
+  await expect(cards.getByRole('link')).toHaveCount(0);
+  await expect(cards.getByRole('img')).toHaveCount(0);
+  const panel = openPanel(page);
+  await expect(panel.getByText('No se pudo cargar la lista', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Volver a cargar', exact: true })).toBeVisible();
+
+  summaryFails.current = false;
+  await cards.getByRole('button', { name: 'Volver a cargar Abiertos' }).focus();
+  await page.keyboard.press('Enter');
+  const open = cards.getByRole('link', { name: /^Ver en la cola Todos:/ });
+  await expect(open).toBeFocused();
+  await expect(open).toContainText('47');
+
+  // La que no enlaza recibe el foco sin entrar en la tabulación.
+  summaryFails.current = true;
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  await expect(cards.getByText('Sin dato', { exact: true })).toHaveCount(4);
+  summaryFails.current = false;
+  await cards.getByRole('button', { name: 'Volver a cargar Resueltos hoy' }).focus();
+  await page.keyboard.press('Enter');
+  const resolved = cards.getByRole('article').filter({ hasText: 'Resueltos hoy' });
+  await expect(resolved).toContainText('17');
+  await expect(resolved).toBeFocused();
+  expect(await resolved.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  await expect
+    .poll(() => resolved.evaluate((el) => getComputedStyle(el).boxShadow))
+    .toContain('0px 0px 0px 4px');
+});
+
+test('Tablero: el «Volver a cargar» del panel recupera tarjetas y panel', async ({ page }) => {
+  const summaryFails = { current: true };
+  await setupDashboardMocks(page, summaryFails);
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const panel = openPanel(page);
+  await expect(panel.getByText('No se pudo cargar la lista', { exact: true })).toBeVisible();
+
+  summaryFails.current = false;
+  await panel.getByRole('button', { name: 'Volver a cargar', exact: true }).click();
+  await expect(panel.getByRole('img', { name: /^Casos abiertos por estado:/ })).toBeVisible();
+  await expect(dashboardCards(page).getByRole('img')).toHaveCount(4);
+  await expect(page.getByText('No se pudo cargar la lista', { exact: true })).toHaveCount(0);
+});
+
+test('Tablero: con 1.000 o más, cifras, líneas, nombres y panel llevan separador de miles, como la lista', async ({
+  page,
+}) => {
+  await setupDashboardMocks(
+    page,
+    { current: false },
+    {
+      ...DASHBOARD_SUMMARY,
+      openCount: 3240,
+      assignedCount: 2130,
+      inProgressCount: 3350,
+      atRiskCount: 1530,
+      breachedCount: 2000,
+      resolvedTodayCount: 1700,
+      resolvedByDay: DASHBOARD_SUMMARY.resolvedByDay.map((day) => ({ ...day, count: 1700 })),
+      breachedBreakdown: { active: 1500, finished: 500 },
+      dueSoonBreakdown: { firstResponse: 1000, resolution: 530 },
+      byPriority: { CRITICAL: 1000, URGENT: 2000, HIGH: 3000, NORMAL: 3348, LOW: 1000 },
+      byWorkQueue: { ...DASHBOARD_QUEUE_TOTALS, all: 10348, breached: 2000, dueSoon: 1530 },
+    },
+  );
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  // La bandeja responde con el total de «Todos» de este resumen.
+  await page.route(/\/api\/v1\/assurance\/tickets(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, json: { data: [], total: 10348, page: 1, limit: 20 } }),
+  );
+  const cards = dashboardCards(page);
+  for (const text of [
+    '10.348',
+    '2.000',
+    '1.530',
+    '1.700',
+    '3.350 en progreso',
+    '1.500 sin resolver',
+    '1.000 de 1.ª respuesta',
+  ]) {
+    await expect(cards.getByText(text, { exact: true })).toBeVisible();
+  }
+  await expect(cards.getByRole('link', { name: /^Ver en la cola Todos:/ })).toHaveAccessibleName(
+    /10\.348.*3\.350 en progreso.*Abierto 3\.240, Asignado 2\.130, En progreso 3\.350, En espera 1\.628/,
+  );
+  await expect(openPanel(page).locator('dl > div')).toHaveText([
+    'Abierto3.240',
+    'Asignado2.130',
+    'En progreso3.350',
+    'En espera1.628',
+    'Crítica1.000',
+    'Urgente2.000',
+    'Alta3.000',
+    'Normal3.348',
+    'Baja1.000',
+  ]);
+  // El título de la fila lleva su severidad delante, solo para el lector: sin `exact`.
+  await expect(page.getByText('2.000 casos con el plazo vencido')).toBeVisible();
+  await expect(
+    cards.getByRole('img', { name: /^Resueltos en los últimos 7 días/ }),
+  ).toHaveAccessibleName(/vie 18 1\.700, .*hoy 1\.700$/);
+
+  // La cabecera de la bandeja dice el mismo total, con el mismo formato.
+  await cards.getByRole('link', { name: /^Ver en la cola Todos:/ }).click();
+  await expect(page.getByText('10.348 tickets', { exact: true }).first()).toBeVisible();
+});
+
+test.describe('Tablero en táctil', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('con el resumen en error las tarjetas siguen en 122 px y la zona de «Volver a cargar» mide 44 px', async ({
+    page,
+  }) => {
+    await setupDashboardMocks(page, { current: true });
+    await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    const cards = dashboardCards(page);
+    await expect(cards.getByText('Sin dato', { exact: true })).toHaveCount(4);
+    expect(
+      await cards
+        .getByRole('article')
+        .evaluateAll((list) => list.map((el) => el.getBoundingClientRect().height)),
+    ).toEqual([122, 122, 122, 122]);
+    for (const button of await cards.getByRole('button').all()) {
+      const hit = await button.evaluate((el) => {
+        el.scrollIntoView({ block: 'center' });
+        const box = el.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        // 9 px por encima y por debajo de la caja visible de 24 px.
+        return [box.top - 9, box.bottom + 9].map((y) => document.elementFromPoint(x, y) === el);
+      });
+      expect(hit, 'zona táctil arriba y abajo').toEqual([true, true]);
+    }
+  });
+});
+
+test('Tablero: a 320 px el panel conserva el nombre completo de cada estado en su título', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await setupDashboardMocks(page, { current: false });
+  await page.goto('/dashboard/assurance/tablero', { waitUntil: 'domcontentloaded' });
+  const names = openPanel(page).locator('dl dt');
+  await expect(names).toHaveCount(9);
+  for (const name of await names.all()) {
+    await expect(name).toHaveAttribute('title', (await name.textContent()) ?? '');
   }
 });

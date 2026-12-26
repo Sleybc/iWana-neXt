@@ -49,6 +49,7 @@ import type {
   RequestStatus,
   RequestSummary,
 } from '@iwana/shared';
+import { FreshOnNavigation } from '@/components/shared/FreshOnNavigation';
 import { PrivacyRequestDetail } from './PrivacyRequestDetail';
 import { RequestForm } from './RequestForm';
 import { LegalTextContent } from './LegalTextContent';
@@ -1235,7 +1236,9 @@ export function PrivacyWorkspace() {
         </TabsList>
         <TabsContent value={surface}>
           {surface === 'requests' ? (
-            <RequestsSurface canManage={canManage} canViewSensitive={canViewSensitive} />
+            <FreshOnNavigation>
+              <RequestsSurface canManage={canManage} canViewSensitive={canViewSensitive} />
+            </FreshOnNavigation>
           ) : null}
           {surface === 'legal' ? <LegalTextsSurface canManage={canManage} /> : null}
           {surface === 'incidents' && canManage ? <IncidentsSurface /> : null}

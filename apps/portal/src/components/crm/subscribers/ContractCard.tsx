@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
   SkeletonBlock,
 } from '@iwana/ui';
+import { formatBillingMoney } from '@/components/billing/billing-copy';
 import { useState } from 'react';
 import { CalendarDays, ChevronRight, MapPin, MoreVertical, PlayCircle, Trash2 } from 'lucide-react';
 import type { BillingCycleOption, Contract } from '@/lib/api-client';
@@ -134,10 +135,11 @@ export function ContractCard({
     >
       <CardContent className="flex flex-1 flex-col">
         {/* Cabecera */}
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start gap-3">
+          {/* Con menos de 10rem para el texto, el estado y el menú bajan de línea. */}
+          <div className="min-w-0 flex-1 basis-40">
             {/* Alias */}
-            <p className="truncate font-semibold text-iwana-primary dark:text-white/90">
+            <p className="break-words font-semibold text-iwana-primary dark:text-white/90">
               {privacyDisplayValue(
                 privacyRestricted || contract.titularAnonymizedAt
                   ? null
@@ -154,7 +156,7 @@ export function ContractCard({
               canReadPrivacy={canReadPrivacy}
             />
             {/* Plan */}
-            <p className="mt-0.5 truncate text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            <p className="mt-0.5 break-words text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {plan.name}
             </p>
             {/* Mientras se resuelve el plan, skeleton con la forma del dato (no texto de espera). */}
@@ -178,7 +180,7 @@ export function ContractCard({
             </div>
             <div className="mt-1 text-sm font-semibold tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {plan.price !== undefined ? (
-                `${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(plan.price)}/mes`
+                `${formatBillingMoney(plan.price)}/mes`
               ) : plan.loading ? (
                 <>
                   <SkeletonBlock className="h-5 w-24 rounded-md" />
@@ -195,48 +197,50 @@ export function ContractCard({
             ) : null}
           </div>
 
-          {/* Badge estado */}
-          <ContractStatusBadge status={contract.status} />
+          <div className="ml-auto flex items-start gap-3">
+            {/* Badge estado */}
+            <ContractStatusBadge status={contract.status} />
 
-          {/* Menú de acciones */}
-          {!privacyRestricted && !isArchived && (actions.length > 0 || canRemoveDraft) && (
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-lg"
-                  disabled={busy}
-                  aria-label={actionsLabel}
-                >
-                  <MoreVertical className="h-4 w-4" aria-hidden />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8} size="lg">
-                {actions.map((action) => (
-                  <DropdownMenuItem
-                    key={action.action}
-                    {...(action.tone ? { variant: action.tone } : {})}
-                    className="gap-2"
-                    onClick={() => void handleAction(action.action)}
+            {/* Menú de acciones */}
+            {!privacyRestricted && !isArchived && (actions.length > 0 || canRemoveDraft) && (
+              <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-lg"
+                    disabled={busy}
+                    aria-label={actionsLabel}
                   >
-                    {action.icon}
-                    {action.label}
-                  </DropdownMenuItem>
-                ))}
-                {canRemoveDraft && (
-                  <DropdownMenuItem
-                    variant="danger"
-                    className="gap-2"
-                    onClick={() => void handleRemove()}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                    Eliminar borrador
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+                    <MoreVertical className="h-4 w-4" aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={8} size="lg">
+                  {actions.map((action) => (
+                    <DropdownMenuItem
+                      key={action.action}
+                      {...(action.tone ? { variant: action.tone } : {})}
+                      className="gap-2"
+                      onClick={() => void handleAction(action.action)}
+                    >
+                      {action.icon}
+                      {action.label}
+                    </DropdownMenuItem>
+                  ))}
+                  {canRemoveDraft && (
+                    <DropdownMenuItem
+                      variant="danger"
+                      className="gap-2"
+                      onClick={() => void handleRemove()}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      Eliminar borrador
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
 
         {/* Detalles */}

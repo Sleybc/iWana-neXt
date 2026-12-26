@@ -66,6 +66,15 @@ export function SchedulingToolbar({
     onFiltersChange(buildSchedulingFiltersForViewSwitch(filters, view, timeZone));
   };
 
+  // Elegir una fecha sale de «solo atrasadas».
+  const goToDate = (dayKey: string) => {
+    onFiltersChange({
+      ...filters,
+      overdueOnly: undefined,
+      ...buildSchedulingRangeForView(filters.view, dayKey),
+    });
+  };
+
   const shiftRange = (direction: -1 | 1) => {
     const anchorDate = shiftSchedulingAnchorDate(
       filters.view,
@@ -73,18 +82,10 @@ export function SchedulingToolbar({
       direction,
     );
 
-    onFiltersChange({
-      ...filters,
-      ...buildSchedulingRangeForView(filters.view, anchorDate),
-    });
+    goToDate(anchorDate);
   };
 
-  const resetToToday = () => {
-    onFiltersChange({
-      ...filters,
-      ...buildSchedulingRangeForView(filters.view, todayKey(timeZone)),
-    });
-  };
+  const resetToToday = () => goToDate(todayKey(timeZone));
 
   const anchorDate = getSchedulingAnchorKey(filters, timeZone);
 
@@ -160,19 +161,14 @@ export function SchedulingToolbar({
               'xl:flex xl:w-auto xl:flex-wrap',
             )}
           >
-            <div className={cn(filterFieldLayout, 'xl:w-36')}>
+            <div className={cn(filterFieldLayout, 'xl:w-44')}>
               <DatePicker
                 id="scheduling-anchor-date"
                 label="Fecha base"
-                value={civilDayToPickerDate(anchorDate)}
+                // En «solo atrasadas» no hay fecha aplicada que mostrar.
+                value={filters.overdueOnly ? undefined : civilDayToPickerDate(anchorDate)}
                 onChange={(date) =>
-                  onFiltersChange({
-                    ...filters,
-                    ...buildSchedulingRangeForView(
-                      filters.view,
-                      date ? pickerDateToCivilDay(date) : todayKey(timeZone),
-                    ),
-                  })
+                  goToDate(date ? pickerDateToCivilDay(date) : todayKey(timeZone))
                 }
               />
             </div>

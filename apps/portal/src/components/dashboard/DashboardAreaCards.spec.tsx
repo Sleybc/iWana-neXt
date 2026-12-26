@@ -25,3 +25,71 @@ it('CA-PA-03: con cartera vencida el enlace de Facturación es neutro, no lima',
   const link = screen.getByRole('link', { name: 'Abrir Facturación' });
   expect(link.className).not.toMatch(/iwana-secondary/);
 });
+
+it('«Próximos 7 días» suma `upcomingByDay`, como el tablero de Programación', () => {
+  render(
+    <DashboardAreaCards
+      {...({
+        ...props,
+        areaIds: ['scheduling'],
+        health: {
+          scheduling: { label: 'Programación', status: 'ok', href: '/dashboard/scheduling' },
+        },
+        wfm: {
+          status: 'success',
+          data: {
+            todayCount: 0,
+            upcomingCount: 9,
+            upcomingByDay: [
+              { date: '2026-12-25', count: 3 },
+              { date: '2026-12-26', count: 2 },
+            ],
+            technicianLoad: [],
+          },
+        },
+      } as unknown as DashboardAreaCardsProps)}
+    />,
+  );
+  expect(
+    screen.getByText('Próximos 7 días').nextElementSibling?.nextElementSibling,
+  ).toHaveTextContent('5');
+});
+
+it('sin `upcomingByDay` no pinta un 0 en «Próximos 7 días»: omite la fila', () => {
+  render(
+    <DashboardAreaCards
+      {...({
+        ...props,
+        areaIds: ['scheduling'],
+        health: {
+          scheduling: { label: 'Programación', status: 'ok', href: '/dashboard/scheduling' },
+        },
+        wfm: { status: 'success', data: { todayCount: 2, technicianLoad: [] } },
+      } as unknown as DashboardAreaCardsProps)}
+    />,
+  );
+  expect(screen.getByText('En ruta')).toBeInTheDocument();
+  expect(screen.queryByText('Próximos 7 días')).not.toBeInTheDocument();
+});
+
+it('Inventario dice «1 producto · 1 ubicación» en singular', () => {
+  render(
+    <DashboardAreaCards
+      {...({
+        ...props,
+        areaIds: ['inventory'],
+        health: { inventory: { label: 'Inventario', status: 'ok', href: '/dashboard/inventory' } },
+        inventory: {
+          status: 'success',
+          data: {
+            estimatedTotalValue: 0,
+            balancesByCategory: [],
+            itemsCount: 1,
+            locationsCount: 1,
+          },
+        },
+      } as unknown as DashboardAreaCardsProps)}
+    />,
+  );
+  expect(screen.getByText('1 producto · 1 ubicación')).toBeInTheDocument();
+});

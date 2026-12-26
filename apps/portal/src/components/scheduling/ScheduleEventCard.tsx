@@ -40,7 +40,7 @@ export function ScheduleEventCard({
     : formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone);
 
   return (
-    <ListRow onClick={() => onSelect(event)} aria-label={`Evento ${event.title} ${rangeLabel}`}>
+    <ListRow onClick={() => onSelect(event)} aria-label={`Visita ${event.title} ${rangeLabel}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium text-iwana-primary dark:text-white">{event.title}</p>

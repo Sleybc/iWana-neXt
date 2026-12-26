@@ -52,7 +52,7 @@ export function MoveEventToPendingDialog({
         <DialogHeader closeLabel="Cerrar movimiento a pendientes">
           <DialogTitle>Mover a pendientes</DialogTitle>
           <DialogDescription>
-            Saca el evento de la agenda visible para que el equipo lo reagende desde pendientes.
+            Saca la visita de la agenda visible para que el equipo la reagende desde pendientes.
           </DialogDescription>
         </DialogHeader>
 
@@ -97,7 +97,7 @@ export function MoveEventToPendingDialog({
 
               {error ? (
                 <Alert variant="error" icon={<CircleAlert />} live="polite">
-                  <AlertTitle>No fue posible mover el evento</AlertTitle>
+                  <AlertTitle>No fue posible mover la visita</AlertTitle>
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               ) : null}

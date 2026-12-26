@@ -453,6 +453,32 @@ describe('PendingVisitRequestsView', () => {
     expect(panelTitle.parentElement?.parentElement?.querySelector('button')).toBeNull();
   });
 
+  it('status=OPEN pide scope=open sin estado, y el filtro se ve y se puede quitar', async () => {
+    searchParamsMock = new URLSearchParams({ status: 'OPEN' });
+
+    render(<PendingVisitRequestsView />);
+
+    expect(await screen.findByText('Solo solicitudes por agendar')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Estado/u })).toHaveTextContent('Por agendar');
+    await waitFor(() =>
+      expect(wfmApi.visitRequests.list).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'open' }),
+      ),
+    );
+    expect(wfmApi.visitRequests.list.mock.calls[0]![0]).not.toHaveProperty('status');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Quitar filtro: Solo solicitudes por agendar' }),
+    );
+    await waitFor(() =>
+      expect(wfmApi.visitRequests.list.mock.calls.at(-1)![0]).not.toHaveProperty('scope'),
+    );
+    expect(screen.queryByText('Solo solicitudes por agendar')).not.toBeInTheDocument();
+    // El chip desaparece: el foco no se pierde, va al filtro de estado.
+    expect(screen.getByRole('combobox', { name: /Estado/u })).toHaveFocus();
+    expect(replaceMock.mock.calls.at(-1)![0]).not.toContain('status=');
+  });
+
   it('el filtro de origen no ofrece MIGRATION: las visitas nunca tienen ese origen', async () => {
     render(<PendingVisitRequestsView />);
     fireEvent.click(await screen.findByRole('combobox', { name: /Origen/u }));

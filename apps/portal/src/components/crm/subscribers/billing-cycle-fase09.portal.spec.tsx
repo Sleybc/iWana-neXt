@@ -112,6 +112,18 @@ describe('MOD05 Fase 09 — experiencia de ciclo de facturación', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it('la vigencia del servicio no retrocede un día', async () => {
+    render(
+      <ContractDetailDrawer
+        contract={{ ...CONTRACT, startDate: '2026-12-01', endDate: '2027-01-01' }}
+        onClose={jest.fn()}
+        onReload={jest.fn(async () => undefined)}
+      />,
+    );
+    expect(await screen.findByText(/^01\D+dic\D+2026$/)).toBeInTheDocument();
+    expect(screen.getByText(/^01\D+ene\D+2027$/)).toBeInTheDocument();
+  });
+
   it('resuelve el plan elegido del contrato cuando la conversión no guardó su nombre', async () => {
     const getPlan = jest.spyOn(commercialApi, 'getPlanById').mockResolvedValue({
       id: 'plan-1',

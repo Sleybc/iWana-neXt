@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState, useEffect } from 'react';
 import type { BillingEmailLogEntry } from '@iwana/shared';
-import { Badge } from '@iwana/ui';
+import { Badge, useToast } from '@iwana/ui';
 import { billingApi } from '@/lib/api-client';
 import { EMAIL_REASONS, EMAIL_STATUSES, formatBillingInstant } from './billing-copy';
 import {
@@ -10,6 +10,7 @@ import {
   BillingLoadState,
   BillingTable,
   billingError,
+  revealNotice,
   useBillingLoad,
 } from './billing-ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
@@ -174,5 +175,51 @@ export function BillingEmailSendResult({ outcome }: { outcome: EmailSendOutcome 
       title={outcome.title}
       {...(outcome.description ? { description: outcome.description } : {})}
     />
+  );
+}
+
+const emailToasts = new Set<number>();
+let openBillingDialogs = 0;
+
+/**
+ * Para cada diálogo o panel de Facturación: al abrirse retira el aviso de correo, que en celular
+ * cae sobre los botones del pie. No mueve la región de avisos ni toca otros toasts.
+ */
+export function useClearEmailToast() {
+  const { dismiss } = useToast();
+  useEffect(() => {
+    openBillingDialogs += 1;
+    for (const id of emailToasts) dismiss(id);
+    emailToasts.clear();
+    return () => {
+      openBillingDialogs -= 1;
+    };
+  }, [dismiss]);
+}
+
+/**
+ * Envío pedido desde una fila de una lista (DS §3.4): el éxito se ve lejos del control, va como
+ * toast; el rechazo o el fallo siguen en línea y se llevan a la vista.
+ */
+export function BillingRowEmailResult({ outcome }: { outcome: EmailSendOutcome | null }) {
+  const { toast } = useToast();
+  // Si el envío termina con un diálogo ya abierto, el éxito va en línea: un toast taparía su pie.
+  const [inline, setInline] = useState(false);
+  useEffect(() => {
+    if (outcome?.variant !== 'success') return;
+    setInline(openBillingDialogs > 0);
+    if (openBillingDialogs === 0)
+      emailToasts.add(
+        toast({
+          title: outcome.title,
+          ...(outcome.description ? { description: outcome.description } : {}),
+        }),
+      );
+  }, [outcome, toast]);
+  if (!outcome || (outcome.variant === 'success' && !inline)) return null;
+  return (
+    <div ref={revealNotice}>
+      <BillingEmailSendResult outcome={outcome} />
+    </div>
   );
 }

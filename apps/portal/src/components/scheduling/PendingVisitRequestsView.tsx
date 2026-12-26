@@ -35,6 +35,7 @@ import {
   formatVisitRequestLocationLabel,
   hydrateMissingVisitRequestContext,
   hydratePendingVisitFiltersFromSearchParams,
+  OPEN_VISIT_REQUEST_FILTER,
   requiresAttemptDecision,
   type PendingVisitFilters,
   getVisitRequestTitle,
@@ -46,6 +47,7 @@ import {
   isScheduleEventTerminalStatus,
   parseOptionalCoordinate,
 } from './scheduling-ui';
+import { FreshOnNavigation } from '@/components/shared/FreshOnNavigation';
 import { CRM_VISIT_REQUEST_ORIGIN_LABEL } from './visit-request-origin-orchestration';
 import { PendingVisitRequestInbox } from './PendingVisitRequestInbox';
 import { PendingVisitRequestDetailPanel } from './PendingVisitRequestDetailPanel';
@@ -284,7 +286,9 @@ async function findExpedienteByOpportunityCode(opportunityCode: string) {
 export function PendingVisitRequestsView() {
   return (
     <AgendaZoneGate title="Visitas pendientes">
-      <PendingVisitRequestsContent />
+      <FreshOnNavigation>
+        <PendingVisitRequestsContent />
+      </FreshOnNavigation>
     </AgendaZoneGate>
   );
 }
@@ -568,7 +572,11 @@ function PendingVisitRequestsContent() {
 
     try {
       const nextResponse = await wfmApi.visitRequests.list({
-        ...(nextFilters.status ? { status: nextFilters.status } : {}),
+        ...(nextFilters.status === OPEN_VISIT_REQUEST_FILTER
+          ? { scope: 'open' as const }
+          : nextFilters.status
+            ? { status: nextFilters.status }
+            : {}),
         ...(nextFilters.originContext ? { originContext: nextFilters.originContext } : {}),
         ...(nextFilters.priority ? { priority: nextFilters.priority } : {}),
         ...(nextFilters.municipality ? { municipality: nextFilters.municipality } : {}),
@@ -699,7 +707,7 @@ function PendingVisitRequestsContent() {
 
       if (existingActiveEvent) {
         setInfoMessage(
-          'Esta oportunidad ya tiene un evento activo en Programación. Revisa el evento existente antes de crear una nueva solicitud.',
+          'Esta oportunidad ya tiene una visita activa en Programación. Revisa la visita existente antes de crear una nueva solicitud.',
         );
         return;
       }

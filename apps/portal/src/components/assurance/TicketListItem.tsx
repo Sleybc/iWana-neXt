@@ -54,8 +54,8 @@ export interface TicketListItemProps {
   now?: number | undefined;
   /**
    * Vista dividida (spec 2026-11-20 v1.2, bloque J): tres líneas como máximo — número y asunto;
-   * estado, prioridad, visita, responsable, adjuntos, comentarios y fecha; relato. El tipo va
-   * en el nombre accesible y en el título.
+   * estado, prioridad, visita, responsable, adjuntos, comentarios y fecha; plazo o, sin plazo,
+   * relato. El tipo va en el nombre accesible y en el título.
    */
   dense?: boolean | undefined;
   onOpen: (opener: HTMLButtonElement) => void;
@@ -104,6 +104,12 @@ export function TicketListItem({
     deadlineLabel = `Vence ${formatAssuranceDateTime(new Date(slaDeadline))}`;
   }
 
+  const deadlineTone = overdue
+    ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
+    : atRisk
+      ? toneTextVariants({ tone: 'warning' })
+      : 'text-iwana-neutral-800 dark:text-iwana-neutral-300';
+
   const accessibleName = [
     `Abrir ticket ${ticket.ticketNumber}: ${ticket.subject}`,
     ticket.pqrCun ? `CUN ${ticket.pqrCun}` : null,
@@ -122,6 +128,7 @@ export function TicketListItem({
     <InfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
       <div className="space-y-2">
         <p className="font-semibold">{ticket.subject}</p>
+        {ticket.pqrCun && <p className="break-all">CUN {ticket.pqrCun}</p>}
         {story && <p className="whitespace-pre-wrap">{story}</p>}
         {typeLabel && <p>Tipo: {typeLabel}</p>}
         <p>Responsable: {assigneeLabel}</p>
@@ -140,6 +147,7 @@ export function TicketListItem({
     // El nombre no cambia (pruebas y lectores ya lo conocen); lo que la fila compacta no escribe
     // completo va en la descripción accesible (H5).
     const denseDescription = [
+      ticket.pqrCun ? `CUN ${ticket.pqrCun}` : null,
       typeLabel ? `Tipo ${typeLabel.toLowerCase()}` : null,
       `Responsable ${assigneeLabel}`,
       fieldWork ? fieldWork.label : null,
@@ -166,30 +174,23 @@ export function TicketListItem({
               5 completas a 1440×900 (CA-17); más aire deja la quinta en el borde. */}
           {/* Un solo hijo: `ListRow` separa sus hijos con `gap-1`; el ritmo de las líneas es el de abajo. */}
           <span className="block">
+            {/* Número y asunto identifican la fila; con CUN el asunto conserva 8rem y cede el CUN
+                (entero en el «i» y en la descripción accesible). */}
             <span className="flex items-baseline gap-x-2 leading-5">
               <span className="shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-iwana-neutral-300">
                 {ticket.ticketNumber}
               </span>
-              {ticket.pqrCun ? (
-                <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-iwana-neutral-300">
-                  {`CUN ${ticket.pqrCun}`}
-                </span>
-              ) : null}
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-iwana-primary dark:text-white/90">
+              <span
+                className={cn(
+                  'flex-1 basis-0 truncate text-sm font-medium text-iwana-primary dark:text-white/90',
+                  ticket.pqrCun ? 'min-w-32' : 'min-w-0',
+                )}
+              >
                 {ticket.subject}
               </span>
-              {deadlineLabel ? (
-                <span
-                  className={cn(
-                    'max-w-[45%] shrink-0 truncate text-xs',
-                    overdue
-                      ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
-                      : atRisk
-                        ? toneTextVariants({ tone: 'warning' })
-                        : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
-                  )}
-                >
-                  {deadlineLabel}
+              {ticket.pqrCun ? (
+                <span className="min-w-0 truncate font-mono text-xs text-iwana-secondary-700 dark:text-iwana-neutral-300">
+                  {`CUN ${ticket.pqrCun}`}
                 </span>
               ) : null}
             </span>
@@ -227,7 +228,13 @@ export function TicketListItem({
               ) : null}
               <span className="shrink-0">{formatAssuranceDate(ticket.createdAt)}</span>
             </span>
-            {story ? (
+            {/* CA-17: la fila no crece. Tercera línea: el plazo entero; sin plazo, el relato
+                (con plazo, el relato se lee en el «i»). */}
+            {deadlineLabel ? (
+              <span className={cn('block whitespace-nowrap text-xs leading-4', deadlineTone)}>
+                {deadlineLabel}
+              </span>
+            ) : story ? (
               <span className="line-clamp-1 text-xs leading-4 text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 {story}
               </span>
@@ -268,16 +275,7 @@ export function TicketListItem({
               {ticket.subject}
             </span>
             {deadlineLabel ? (
-              <span
-                className={cn(
-                  'order-2 ml-auto shrink-0 text-xs @lg:order-3',
-                  overdue
-                    ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
-                    : atRisk
-                      ? toneTextVariants({ tone: 'warning' })
-                      : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
-                )}
-              >
+              <span className={cn('order-2 ml-auto shrink-0 text-xs @lg:order-3', deadlineTone)}>
                 {deadlineLabel}
               </span>
             ) : null}

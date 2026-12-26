@@ -28,14 +28,48 @@ describe('RequestForm', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('con un campo tocado el velo no cierra el panel, pero el botón Cancelar sí', async () => {
+  it('con un campo tocado el velo no cierra el panel y «Cancelar» pregunta antes de descartar', async () => {
     const { onClose } = renderForm();
     await screen.findByRole('dialog', { name: 'Radicar solicitud' });
     fireEvent.change(screen.getByLabelText('Nombre completo'), { target: { value: 'Ana Prueba' } });
     pressVeil();
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const question = await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(question).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Nombre completo')).toHaveValue('Ana Prueba');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
+    // La salida espera a que la guardia retire su entrada del historial.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('Nombre completo')).toHaveValue('');
+  });
+
+  const closers: [string, () => void][] = [
+    ['la ×', () => fireEvent.click(screen.getByRole('button', { name: /^Cerrar/ }))],
+    ['Escape', () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })],
+  ];
+
+  it.each(closers)('sin cambios, %s cierra el panel sin preguntar', async (_name, close) => {
+    const { onClose } = renderForm();
+    await screen.findByRole('dialog', { name: 'Radicar solicitud' });
+    close();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it.each(closers)('con datos, %s pregunta y «Seguir editando» conserva', async (_name, close) => {
+    const { onClose } = renderForm();
+    await screen.findByRole('dialog', { name: 'Radicar solicitud' });
+    fireEvent.change(screen.getByLabelText('Nombre completo'), { target: { value: 'Ana Prueba' } });
+    close();
+    const question = await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Seguir editando' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Nombre completo')).toHaveValue('Ana Prueba');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('radica la solicitud con los campos del DS y avisa al terminar', async () => {

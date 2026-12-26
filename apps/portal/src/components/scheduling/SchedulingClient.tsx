@@ -18,10 +18,12 @@ import {
   AlertTitle,
   Badge,
   Button,
+  formatInt,
   SkeletonBlock,
   PageHeader,
   useMediaQuery,
   useToast,
+  FilterChip,
 } from '@iwana/ui';
 import type {
   EligibleAssignee,
@@ -46,6 +48,7 @@ import {
 import { AgendaZoneGate, AgendaZoneLabel, useAgendaTimeZone } from './agenda-zone';
 import { mapSchedulingError } from './scheduling-errors';
 import { buildNewVisitHref } from './new-visit-link';
+import { FreshOnNavigation } from '@/components/shared/FreshOnNavigation';
 import { useArrivalFocus } from '@/components/shared/arrival-focus';
 import { loadSchedulableUsers } from './scheduling-users';
 import { ScheduleCalendar } from './ScheduleCalendar';
@@ -190,13 +193,31 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       title={surface === 'agenda' ? 'Agenda' : 'Programación'}
       actions={surface === 'agenda' ? <PendingShortcutLinks /> : undefined}
     >
-      <SchedulingClientContent surface={surface} />
+      {surface === 'agenda' ? (
+        // La Agenda lee vista y filtros de la dirección al montar.
+        <FreshOnNavigation>
+          <SchedulingClientContent surface={surface} />
+        </FreshOnNavigation>
+      ) : (
+        <SchedulingClientContent surface={surface} />
+      )}
     </AgendaZoneGate>
   );
 }
 
 const CLOSURES_FAILED_MESSAGE =
   'No pudimos cargar los festivos y cierres de la empresa: puede haber días cerrados sin marcar.';
+
+/** Rango y filtros que se piden al servidor: identifican lo que muestran las visitas leídas. */
+function buildEventParams(filters: SchedulingFilters, timeZone: string) {
+  return {
+    // «Solo atrasadas» no manda rango: salen todas, por antiguas que sean.
+    ...(filters.overdueOnly ? { overdue: true as const } : toApiDateRange(filters, timeZone)),
+    ...(filters.technicianId ? { assignedUserId: filters.technicianId } : {}),
+    ...(filters.type ? { type: filters.type } : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+  };
+}
 
 function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const timeZone = useAgendaTimeZone();
@@ -213,6 +234,20 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     ),
   );
   const [events, setEvents] = useState<WfmScheduleEvent[]>([]);
+  /** Visitas del rango según el servidor, solo si la carga quedó recortada. */
+  const [truncatedTotal, setTruncatedTotal] = useState<number | null>(null);
+  /** Falló una relectura: `events` si no entraron las visitas, `summary` si solo el resumen. */
+  const [staleRead, setStaleRead] = useState<'events' | 'summary' | null>(null);
+  /** `buildEventParams` de la última lectura buena de visitas. */
+  const [eventsReadKey, setEventsReadKey] = useState<string | null>(null);
+  /** Lecturas secundarias que no entraron en la última carga. */
+  const [missingReads, setMissingReads] = useState<string[]>([]);
+  /** Rango y estado con los que se leyeron las visitas en pantalla: no los de la barra. */
+  const [eventsReading, setEventsReading] = useState<{
+    rangeLabel: string;
+    status: SchedulingFilters['status'];
+    overdueOnly: boolean;
+  } | null>(null);
   const [summary, setSummary] = useState<WfmDashboardSummary | null>(null);
   const [technicians, setTechnicians] = useState<EligibleAssignee[]>([]);
   const [workOrders, setWorkOrders] = useState<WfmWorkOrder[]>([]);
@@ -312,6 +347,8 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const isAgendaSurface = surface === 'agenda';
   const isDashboardSurface = surface === 'dashboard';
   const agendaHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  /** Solo tras «Reintentar carga» con éxito. */
+  const [retryAnnouncement, setRetryAnnouncement] = useState('');
   const agendaPath = '/dashboard/scheduling/agenda';
   const currentQuery = searchParams.toString();
   const isOwnWorkOnly = !canDispatchRead;
@@ -377,7 +414,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   // Festivos y cierres: una sola lectura por rango para Día, Semana, Mes y la lista del celular
   // (la lista de escritorio no los pinta). Solo pide `wfm.schedule.read`, que ya abre la Agenda.
   const [closuresRefreshKey, setClosuresRefreshKey] = useState(0);
-  const showsClosures = filters.view !== 'list' || !isDesktop;
+  const showsClosures = !filters.overdueOnly && (filters.view !== 'list' || !isDesktop);
   const closuresRange = useMemo(
     () =>
       showsClosures
@@ -598,7 +635,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           setSelectedEvent(null);
           setSelectedExecutionOrder(null);
           setIsDrawerOpen(false);
-          setEventLinkNotice('El evento del enlace no está disponible. Se muestra la agenda.');
+          setEventLinkNotice('La visita del enlace no está disponible. Se muestra la agenda.');
           return null;
         }
         setSelectedEvent(null);
@@ -625,15 +662,9 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       setIsLoading(true);
       setError(null);
       setInfoMessage(null);
+      setRetryAnnouncement('');
 
-      const range = toApiDateRange(filters, timeZone);
-      const eventParams = {
-        from: range.from,
-        to: range.to,
-        ...(filters.technicianId ? { assignedUserId: filters.technicianId } : {}),
-        ...(filters.type ? { type: filters.type } : {}),
-        ...(filters.status ? { status: filters.status } : {}),
-      };
+      const eventParams = buildEventParams(filters, timeZone);
       const summaryPromise =
         canDispatchRead && isDashboardSurface
           ? wfmApi.dashboard.getSummary()
@@ -672,40 +703,48 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
         return;
       }
 
-      if (eventsResult.status === 'rejected') {
-        setError(mapSchedulingError(eventsResult.reason));
-        setIsLoading(false);
-        return;
-      }
-
-      const warnings: string[] = [];
-      const resolvedEvents = eventsResult.value.data;
+      // Que fallen las visitas no descarta lo demás que sí llegó (el resumen del tablero).
+      const eventsData = eventsResult.status === 'fulfilled' ? eventsResult.value : null;
+      const missing: string[] = [];
       const resolvedTechnicians =
         techniciansResult.status === 'fulfilled' ? techniciansResult.value : null;
       const resolvedPendingVisitResponse =
         pendingVisitResult.status === 'fulfilled' ? (pendingVisitResult.value ?? null) : null;
       const demoState =
+        eventsData &&
         resolvedTechnicians &&
         shouldUseSchedulingDemoState({
           surface,
           filters,
-          events: resolvedEvents,
+          events: eventsData.data,
           technicians: resolvedTechnicians,
           pendingVisitResponse: resolvedPendingVisitResponse,
         })
           ? buildSchedulingDemoState(filters, timeZone)
           : null;
 
-      setIsDemoMode(!!demoState);
-      setEvents(demoState?.events ?? resolvedEvents);
+      if (eventsData) {
+        setIsDemoMode(!!demoState);
+        setEvents(demoState?.events ?? eventsData.data);
+        setEventsReadKey(JSON.stringify(eventParams));
+        setEventsReading({
+          rangeLabel: formatSchedulingRangeLabel(filters, timeZone),
+          status: filters.status,
+          overdueOnly: Boolean(filters.overdueOnly),
+        });
+        const total = eventsData.meta?.total ?? 0;
+        const truncated = !demoState && total > eventsData.data.length;
+        setTruncatedTotal(truncated ? total : null);
+      } else if (eventsResult.status === 'rejected') {
+        setError(mapSchedulingError(eventsResult.reason));
+      }
 
       if (summaryResult.status === 'fulfilled') {
         setSummary(summaryResult.value ?? null);
-      } else {
-        warnings.push(
-          'No fue posible actualizar el resumen de operaciones de campo. Se mantiene la última versión disponible.',
-        );
       }
+      setStaleRead(
+        !eventsData ? 'events' : summaryResult.status === 'fulfilled' ? null : 'summary',
+      );
 
       if (techniciansResult.status === 'fulfilled') {
         setTechnicians(
@@ -716,7 +755,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
               : [],
         );
       } else {
-        warnings.push(
+        missing.push(
           'No fue posible actualizar el directorio de responsables. Se mantiene la última versión disponible.',
         );
       }
@@ -724,7 +763,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       if (workOrdersResult.status === 'fulfilled') {
         setWorkOrders(workOrdersResult.value.data);
       } else {
-        warnings.push(
+        missing.push(
           'No fue posible actualizar la lista de órdenes de trabajo. Se mantiene la última versión disponible.',
         );
       }
@@ -734,19 +773,20 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           demoState?.pendingVisitResponse ?? pendingVisitResult.value ?? null,
         );
       } else {
-        warnings.push(
+        missing.push(
           'No fue posible actualizar las decisiones pendientes. Se mantiene la última versión disponible.',
         );
       }
 
-      if (demoState) {
-        warnings.push(demoState.infoMessage);
-      }
-
-      setInfoMessage(warnings.length > 0 ? warnings.join(' ') : null);
+      setMissingReads(missing);
+      setInfoMessage(demoState?.infoMessage ?? null);
       setHasLoadedOnce(true);
-      setReadAt(new Date());
+      // «Última lectura» es la del resumen: si no entró, no se mueve.
+      if (summaryResult.status === 'fulfilled') {
+        setReadAt(new Date());
+      }
       setIsLoading(false);
+      return Boolean(eventsData);
     },
     [
       canDispatchRead,
@@ -783,6 +823,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
         setPendingRecommendationError(null);
         setFilters((current) => ({
           ...current,
+          overdueOnly: undefined,
           ...buildSchedulingRangeForView('day', focusDate ?? current.fromDate),
           view: 'day',
         }));
@@ -934,6 +975,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     (dayKey: string) => {
       applyAgendaFilters({
         ...filters,
+        overdueOnly: undefined,
         ...buildSchedulingRangeForView('day', dayKey),
         view: 'day',
       });
@@ -963,7 +1005,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     }
     handledEventLinkRef.current = linkedEventId;
     if (!isAgendaEventId(linkedEventId)) {
-      setEventLinkNotice('El evento del enlace no está disponible. Se muestra la agenda.');
+      setEventLinkNotice('La visita del enlace no está disponible. Se muestra la agenda.');
       clearEventLinkParam();
       return;
     }
@@ -1045,7 +1087,12 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       focusEventAfterLoadRef.current = updated.id;
       const newDay = dayKeyOf(new Date(updated.scheduledStartAt), timeZone);
       setRescheduleTarget(null);
-      if (newDay && (newDay < filters.fromDate || newDay > filters.toDate)) {
+      if (filters.overdueOnly) {
+        // La visita sale de las atrasadas: no hay rango que mover ni bloque al que volver.
+        focusEventAfterLoadRef.current = null;
+        await loadData({ keepPendingCounts: true });
+        window.requestAnimationFrame(() => agendaHeadingRef.current?.focus());
+      } else if (newDay && (newDay < filters.fromDate || newDay > filters.toDate)) {
         // El día nuevo queda fuera del rango: la agenda se mueve a él y la recarga el cambio de filtros.
         applyAgendaFilters({
           ...filters,
@@ -1348,15 +1395,40 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   }
 
   const agendaEventCount = events.length;
-  const isInitialLoad = isLoading && !hasLoadedOnce;
+  // La relectura falló y lo que hay en pantalla es de otro rango o filtro: no se enseña como actual.
+  const outdatedEvents =
+    staleRead === 'events' && eventsReadKey !== JSON.stringify(buildEventParams(filters, timeZone));
+  // Al entrar o salir de «solo atrasadas» lo que hay en pantalla es otra lista.
+  const modeChanged =
+    eventsReading !== null && eventsReading.overdueOnly !== Boolean(filters.overdueOnly);
+  const isInitialLoad = modeChanged || (isLoading && (!hasLoadedOnce || outdatedEvents));
+  const overdueCount = truncatedTotal ?? events.length;
+  // Sin ningún resumen que mostrar tras leer, las tarjetas ofrecen volver a cargar.
+  const missingSummary = canDispatchRead && summary === null;
+  const dashboardState =
+    isInitialLoad || (missingSummary && isLoading)
+      ? 'loading'
+      : missingSummary && hasLoadedOnce
+        ? 'error'
+        : 'ready';
+  // El botón desaparece al cargar: el foco va al encabezado del rango y se dice que ya está.
+  const retryLoad = async () => {
+    const loaded = await loadData();
+    if (!loaded || !isAgendaSurface) return;
+    setRetryAnnouncement(
+      `Agenda cargada. ${filters.overdueOnly ? 'Visitas atrasadas' : formatSchedulingRangeLabel(filters, timeZone)}.`,
+    );
+    window.requestAnimationFrame(() => agendaHeadingRef.current?.focus());
+  };
+
   const loadErrorAlert =
-    error && events.length === 0 && !isLoading ? (
+    error && (events.length === 0 || outdatedEvents) && !isLoading ? (
       <Alert
         variant="error"
         icon={<AlertTriangle />}
         live="polite"
         action={
-          <Button type="button" variant="secondary" onClick={() => void loadData()}>
+          <Button type="button" variant="secondary" onClick={() => void retryLoad()}>
             Reintentar carga
           </Button>
         }
@@ -1366,6 +1438,35 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       </Alert>
     ) : null;
 
+  // Cifras que se conservan de una lectura anterior: nunca sin aviso ni reintento.
+  const staleEvents = staleRead === 'events' && events.length > 0 && !outdatedEvents;
+  const staleFigures =
+    staleEvents || (staleRead === 'summary' && summary !== null) || missingReads.length > 0;
+  // El estado de los datos dura mientras ese estado dure; `infoMessage` es pasajero.
+  const coverageMessage = [
+    staleEvents
+      ? 'No fue posible actualizar las visitas. Se mantiene la última versión disponible.'
+      : null,
+    truncatedTotal !== null && !outdatedEvents
+      ? filters.overdueOnly
+        ? `Hay ${formatInt(truncatedTotal)} visitas atrasadas y se cargaron las ${formatInt(events.length)} más antiguas. Filtra para ver las demás.`
+        : `El rango tiene ${formatInt(truncatedTotal)} visitas y se cargaron ${formatInt(events.length)}. Las cifras cuentan solo las cargadas: acorta el rango o filtra.`
+      : null,
+    staleRead === 'summary'
+      ? 'No fue posible actualizar el resumen de operaciones de campo. Se mantiene la última versión disponible.'
+      : null,
+    ...missingReads,
+    infoMessage,
+    closuresFailed ? CLOSURES_FAILED_MESSAGE : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const listReading = eventsReading ?? {
+    rangeLabel: formatSchedulingRangeLabel(filters, timeZone),
+    status: filters.status,
+  };
+  const hasListFilters = Boolean(filters.technicianId || filters.type || filters.status);
+
   return (
     <div className={isAgendaSurface ? 'space-y-4' : 'space-y-6'}>
       {isAgendaSurface ? (
@@ -1374,8 +1475,13 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           title={pageTitle}
           description={
             <span className="tabular-nums">
-              {formatSchedulingRangeLabel(filters, timeZone)} · {agendaEventCount}{' '}
-              {agendaEventCount === 1 ? 'evento' : 'eventos'} ·{' '}
+              {filters.overdueOnly ? null : <>{formatSchedulingRangeLabel(filters, timeZone)} · </>}
+              {/* Sin una lectura de este rango y filtro no hay cifra que afirmar. */}
+              {loadErrorAlert || outdatedEvents || modeChanged
+                ? null
+                : filters.overdueOnly
+                  ? `${formatInt(overdueCount)} ${overdueCount === 1 ? 'visita atrasada' : 'visitas atrasadas'} · `
+                  : `${formatInt(agendaEventCount)} ${agendaEventCount === 1 ? 'visita' : 'visitas'} · `}
               <AgendaZoneLabel day={filters.fromDate} />
             </span>
           }
@@ -1393,12 +1499,18 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             </>
           }
         />
-      ) : loadErrorAlert ? (
+      ) : loadErrorAlert && summary === null ? (
         <PageHeader
           title={pageTitle}
           description={pageSubtitle}
           actions={<Badge variant="primary">{formatWfmDayLabel(new Date(), timeZone)}</Badge>}
         />
+      ) : null}
+
+      {isAgendaSurface ? (
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {retryAnnouncement}
+        </div>
       ) : null}
 
       {isDemoMode && (
@@ -1419,34 +1531,48 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
 
       {eventLinkNotice ? (
         <Alert variant="neutral" icon={<Info />} live="polite">
-          <AlertTitle>Evento no disponible</AlertTitle>
+          <AlertTitle>Visita no disponible</AlertTitle>
           <AlertDescription>{eventLinkNotice}</AlertDescription>
         </Alert>
       ) : null}
-      {(infoMessage || closuresFailed) && (
-        <Alert variant="neutral" icon={<Info />} live="polite">
+      {coverageMessage && (
+        <Alert
+          variant="neutral"
+          icon={<Info />}
+          live="polite"
+          {...(staleFigures
+            ? {
+                action: (
+                  <Button type="button" variant="secondary" onClick={() => void loadData()}>
+                    Volver a cargar
+                  </Button>
+                ),
+              }
+            : {})}
+        >
           <AlertTitle>Cobertura parcial</AlertTitle>
-          <AlertDescription>
-            {[infoMessage, closuresFailed ? CLOSURES_FAILED_MESSAGE : null]
-              .filter(Boolean)
-              .join(' ')}
-          </AlertDescription>
+          <AlertDescription>{coverageMessage}</AlertDescription>
         </Alert>
       )}
 
       {isDashboardSurface ? (
-        (loadErrorAlert ?? (
-          <SchedulingDashboard
-            title={pageTitle}
-            summary={summary}
-            events={events}
-            techniciansById={techniciansById}
-            selectedDayKey={calendarDays[0]?.key ?? filters.fromDate}
-            state={isInitialLoad ? 'loading' : 'ready'}
-            readAt={readAt}
-            onSelectEvent={(event) => void loadEventDetails(event.id)}
-          />
-        ))
+        <>
+          {loadErrorAlert}
+          {loadErrorAlert && summary === null ? null : (
+            <SchedulingDashboard
+              title={pageTitle}
+              summary={summary}
+              events={events}
+              eventsUnavailable={loadErrorAlert !== null || outdatedEvents}
+              techniciansById={techniciansById}
+              selectedDayKey={calendarDays[0]?.key ?? filters.fromDate}
+              state={dashboardState}
+              onRetry={() => void loadData()}
+              readAt={readAt}
+              onSelectEvent={(event) => void loadEventDetails(event.id)}
+            />
+          )}
+        </>
       ) : (
         <>
           {/* La barra no se desmonta al recargar (hallazgo W0): solo el contenido espera. */}
@@ -1461,6 +1587,18 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             }}
             isRefreshing={isLoading}
           />
+
+          {filters.overdueOnly ? (
+            <FilterChip
+              removable
+              onRemove={() => {
+                applyAgendaFilters({ ...filters, overdueOnly: undefined });
+                agendaHeadingRef.current?.focus();
+              }}
+            >
+              Solo visitas atrasadas
+            </FilterChip>
+          ) : null}
 
           {loadErrorAlert ??
             (isInitialLoad ? (
@@ -1485,11 +1623,28 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       </AlertDescription>
                     </Alert>
                   )}
-                  {filters.view === 'list' && isDesktop ? (
+                  {filters.view === 'list' && (isDesktop || filters.overdueOnly) ? (
                     <ScheduleList
+                      overdueOnly={filters.overdueOnly}
+                      compact={!isDesktop}
+                      onClearFilters={
+                        hasListFilters
+                          ? () => {
+                              applyAgendaFilters({
+                                ...filters,
+                                technicianId: '',
+                                type: '',
+                                status: '',
+                              });
+                              agendaHeadingRef.current?.focus();
+                            }
+                          : undefined
+                      }
                       events={events}
                       techniciansById={techniciansById}
-                      rangeLabel={formatSchedulingRangeLabel(filters, timeZone)}
+                      rangeLabel={listReading.rangeLabel}
+                      statusFilter={listReading.status}
+                      truncated={truncatedTotal !== null}
                       onSelectEvent={(event) => void loadEventDetails(event.id)}
                       canManage={canManage}
                       onReschedule={(event) => openReschedule(event)}
@@ -1789,7 +1944,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
               ...(reason ? { reason } : {}),
             });
             setFeedback(
-              'El evento volvió a pendientes para reprocesar su nueva ventana de atención.',
+              'La visita volvió a pendientes para reprocesar su nueva ventana de atención.',
             );
             setShouldRestoreDrawerAfterPendingMove(false);
             setIsMoveToPendingOpen(false);
@@ -1797,6 +1952,9 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             setSelectedEvent(null);
             setSelectedExecutionOrder(null);
             await loadData();
+            if (filters.overdueOnly) {
+              window.requestAnimationFrame(() => agendaHeadingRef.current?.focus());
+            }
           } catch (moveToPendingEventError) {
             const message = mapSchedulingError(moveToPendingEventError);
             setMoveToPendingError(message);

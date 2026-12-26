@@ -119,7 +119,7 @@ export function ScheduleVisitRequestConfirmDialog({
         <DialogHeader closeLabel="Cerrar revisión del agendamiento">
           <DialogTitle>Confirmar agendamiento</DialogTitle>
           <DialogDescription>
-            Revisa la solicitud, la franja y el técnico antes de convertirla en evento operativo.
+            Revisa la solicitud, la franja y el técnico antes de convertirla en visita programada.
           </DialogDescription>
         </DialogHeader>
 

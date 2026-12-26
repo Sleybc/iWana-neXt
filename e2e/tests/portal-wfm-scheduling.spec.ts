@@ -137,7 +137,7 @@ test('admin crea, reagenda y completa un evento con orden de trabajo desde Progr
   await expect(page.getByText('Siguiente acción')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mover a pendientes' })).toBeVisible();
   await expect(page.getByText('Orden vinculada — qué aporta')).toBeVisible();
-  await expect(page.getByText('Estado: Programado')).toBeVisible();
+  await expect(page.getByText('Estado: Programada')).toBeVisible();
 });
 
 test('admin agenda instalación desde CRM vía recomendaciones (recommendation-first)', async ({
@@ -414,11 +414,15 @@ test('admin visualiza resumen operativo y abre detalle desde la jornada', async 
   await page.goto('/dashboard/scheduling');
 
   await expect(page.getByRole('heading', { name: 'Programación' })).toBeVisible();
-  await expect(page.getByText('Pendientes por agendar')).toBeVisible();
-  await expect(page.getByText('Requiere atención', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('link', { name: /Activas hoy/ })).toHaveAttribute(
+  const cards = page.getByRole('group', { name: 'Indicadores de Programación' });
+  await expect(cards.getByRole('link', { name: /^Ver solicitudes por agendar/ })).toHaveAttribute(
     'href',
-    '/dashboard/scheduling/agenda',
+    '/dashboard/scheduling/pending-visits?status=OPEN',
+  );
+  await expect(page.getByText('Requiere atención', { exact: true }).first()).toBeVisible();
+  await expect(cards.getByRole('link', { name: /^Ver la agenda de hoy/ })).toHaveAttribute(
+    'href',
+    /^\/dashboard\/scheduling\/agenda\?view=list&fromDate=\d{4}-\d{2}-\d{2}$/,
   );
   await page.goto('/dashboard/scheduling/pending-visits');
   await expect(page.getByRole('heading', { name: 'Visitas pendientes' })).toBeVisible();
@@ -441,7 +445,7 @@ test('admin consulta agenda por rango diario, semanal y mensual', async ({ page 
   await page.getByRole('radio', { name: 'Lista', exact: true }).click();
   await page.getByRole('button', { name: 'Hoy' }).click();
   await page.getByRole('button', { name: 'Actualizar' }).click();
-  await expect(page.getByText('Sin eventos en el rango')).toBeVisible();
+  await expect(page.getByText('No hay visitas en el rango')).toBeVisible();
 
   await shiftAgendaToMockEventDay(page);
   await page.getByRole('radio', { name: 'Lista', exact: true }).click();
@@ -893,14 +897,12 @@ test('admin usa Lista para revisar una jornada de alto volumen sin recortes', as
 
   await getOperationalViewButton(page, 'Lista').click();
 
-  await expect(page.getByRole('heading', { name: 'Todo el volumen del rango' })).toBeVisible();
-  await expect(page.getByText('Todo el rango, sin recortes')).toBeVisible();
-  await expect(
-    page.getByText(
-      'Usa la tabla para revisar la jornada completa, ordenar prioridades y detectar excepciones sin perder detalle por tarea.',
-    ),
-  ).toBeVisible();
-  await expect(page.getByText('23 tareas')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Visitas del rango' })).toBeVisible();
+  const total = page
+    .getByRole('group', { name: 'Cifras de las visitas del rango' })
+    .locator('[data-group="total"]');
+  await expect(total).toHaveAttribute('aria-pressed', 'true');
+  await expect(total).toContainText('23');
   await expect(page.getByText('Instalación GPON ruta 22')).toBeVisible();
 
   await openDetailFromList(page, 'Instalación GPON ruta 22');
@@ -1433,10 +1435,15 @@ test('B6b · recorrido solo con teclado: menú, Agenda, Día, celda, página «N
   await tabTo(page, /^link\|Programación$/);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/dashboard\/scheduling$/);
-  // El menú solo ofrece «Programación»; la Agenda se abre desde la tarjeta «Activas hoy» de esa página.
-  await tabTo(page, /^link\|Activas hoy/);
+  // El menú solo ofrece «Programación»; la Agenda se abre desde la tarjeta «Para hoy».
+  await tabTo(page, /^link\|Ver la agenda de hoy/);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/dashboard\/scheduling\/agenda/);
+  // Abre en Lista; «Inicio» del conmutador lleva a Día.
+  await expect(page).toHaveURL(/\/dashboard\/scheduling\/agenda\?view=list/);
+  await expect(getOperationalViewButton(page, 'Lista')).toBeChecked();
+  await tabTo(page, /^radio\|Lista/);
+  await page.keyboard.press('Home');
+  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
   await expect(page.getByRole('grid')).toBeVisible();
 
   // Día: la rejilla es una sola parada de Tab; con flechas se llega a una celda libre y Enter la abre.
@@ -1852,9 +1859,9 @@ test.describe('ola 2 · festivos y cierres en la Agenda', () => {
     );
 
     const cell = (name: string) => page.getByRole('gridcell', { name, exact: true });
-    const short = cell('martes 8 de diciembre, sin eventos, festivo Inmaculada Concepción');
-    const long = cell(`viernes 25 de diciembre, sin eventos, festivo ${LONG_CLOSURE_NAME}`);
-    const otherMonth = cell('viernes 1 de enero, sin eventos, festivo Año Nuevo, fuera del mes');
+    const short = cell('martes 8 de diciembre, sin visitas, festivo Inmaculada Concepción');
+    const long = cell(`viernes 25 de diciembre, sin visitas, festivo ${LONG_CLOSURE_NAME}`);
+    const otherMonth = cell('viernes 1 de enero, sin visitas, festivo Año Nuevo, fuera del mes');
 
     // Nombre accesible de la celda y texto visible junto al número del día.
     await expect(short).toBeVisible();
@@ -2007,7 +2014,7 @@ test.describe('ola 2 · festivos y cierres en la Agenda', () => {
 
     await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
     await expectAgendaIsDayListBelowMd(page);
-    await expect(page.getByText('Sin eventos en el rango')).toBeVisible();
+    await expect(page.getByText('Sin visitas en el rango')).toBeVisible();
     await expect(page.getByText('Festivo o cierre: Festivo de prueba.')).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),

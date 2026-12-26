@@ -497,16 +497,19 @@ function auditCount(entityType: string, action: string): number {
 test.use({ trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'off' });
 
 /**
- * Monto COP tal como lo formatea el navegador (mismo Intl que `formatBillingMoney`).
- * Los decimales de COP dependen de la versión de ICU/CLDR del navegador (CLDR 48: sin
- * decimales), así que el valor esperado se calcula en la página y no se fija en el texto.
+ * Monto COP como lo pinta `formatBillingMoney`: con centavos solo si los hay. Los decimales se
+ * fijan a mano porque el valor por defecto de COP cambia según el ICU del entorno.
  */
 async function copInBrowser(page: Page, value: number): Promise<string> {
-  return page.evaluate(
-    (amount) =>
-      new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP' }).format(amount),
-    value,
-  );
+  return page.evaluate((amount) => {
+    const digits = Number.isInteger(amount) ? 0 : 2;
+    return new Intl.NumberFormat('es-CO', {
+      style: 'currency',
+      currency: 'COP',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(amount);
+  }, value);
 }
 
 test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
@@ -710,9 +713,10 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     await loginInPortal(page, ADMIN_EMAIL, tenantAdminPassword);
     await page.goto(`/dashboard/crm/subscribers/${subscriberId}?tab=facturacion`);
     await expect(page.getByText('Total facturado')).toBeVisible();
-    await expect(page.getByText('Saldo a favor disponible')).toBeVisible();
+    const metrics = page.getByRole('group', { name: 'Indicadores de facturación' });
     // Punto 1: el valor visible de la tarjeta coincide con el saldo a favor.
-    const creditCard = page.locator('article', { hasText: 'Saldo a favor disponible' });
+    const creditCard = metrics.locator('article', { hasText: 'Saldo a favor' });
+    await expect(creditCard).toBeVisible();
     await expect(creditCard.getByText(await copInBrowser(page, 31))).toBeVisible();
     // RS-12 + spec MOD14 2026-11-12 D3: los adicionales se cobran con su precio
     // congelado; el sembrado por SQL no lo tiene, así que sigue contándose y avisándose.
@@ -741,7 +745,7 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
       'aria-selected',
       'true',
     );
-    await expect(page.getByText('Saldo a favor disponible')).toBeVisible();
+    await expect(creditCard).toBeVisible();
     expect(statementRequests).toHaveLength(requestsBeforeTab);
 
     await page.goto(`/dashboard/crm/subscribers/agenda-corte?date=${agendaDate}`);

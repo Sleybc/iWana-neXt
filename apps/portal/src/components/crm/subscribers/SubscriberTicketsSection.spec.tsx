@@ -273,7 +273,7 @@ describe('SubscriberTicketsSection', () => {
           executionOrder: null,
         } as never),
       ],
-      meta: { total: 140 },
+      meta: { total: 10348 },
     });
     render(
       <SubscriberTicketsSection
@@ -288,8 +288,30 @@ describe('SubscriberTicketsSection', () => {
     expect(list).toHaveTextContent('Visita 18 nov, 8:00–12:00');
     expect(list).not.toHaveTextContent('Visita solicitada');
     expect(
-      screen.getByText('Se muestran 1 de 140 tickets, los más urgentes primero.'),
+      screen.getByText('Se muestran 1 de 10.348 tickets, los más urgentes primero.'),
     ).toBeInTheDocument();
+  });
+
+  it('a 320 px el rótulo «Visitas próximas» baja de línea en vez de recortarse', async () => {
+    (assuranceApi.tickets.list as jest.Mock).mockResolvedValue({
+      data: [
+        ticket({ id: 'a', ticketNumber: 'TK-A', status: TicketStatus.OPEN, slaResolveByAt: null }),
+      ],
+      meta: { total: 1 },
+    });
+    render(
+      <SubscriberTicketsSection
+        subscriber={subscriber}
+        canRead
+        refreshKey={0}
+        onOpenTicket={onOpenTicket}
+        upcomingVisits={2}
+        onShowVisits={jest.fn()}
+      />,
+    );
+    const figure = await screen.findByRole('button', { name: 'Ver 2 visitas próximas' });
+    expect(figure).toHaveClass('whitespace-normal', 'h-auto', 'pointer-coarse:h-auto');
+    expect(within(figure).getByText('Visitas próximas')).not.toHaveClass('truncate');
   });
 
   it('permite reintentar solo la consulta de tickets y presenta el vacío definitivo', async () => {

@@ -1,4 +1,5 @@
 import type { ContractStatus } from '@/lib/api-client';
+import { formatCivilDay, isCivilDayKey } from '@/lib/agenda-time';
 import {
   CustomerSegment,
   DocumentType,
@@ -332,5 +333,7 @@ export function formatVatTreatmentLabel(vatTreatment: VatTreatment | undefined):
 }
 
 export function formatSubscriberDate(value: string): string {
+  // Una fecha sin hora (fecha de un documento) no pasa por la zona: en UTC se vería un día antes.
+  if (isCivilDayKey(value)) return formatCivilDay(value, { dateStyle: 'medium' });
   return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium' }).format(new Date(value));
 }

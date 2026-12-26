@@ -144,7 +144,7 @@ describe('TicketListItem · relato y comentarios (spec 2026-11-20 §3 F, CA-9, C
     expect(row).not.toHaveTextContent(/comentario/);
   });
 
-  it('fila densa: el plazo se corta en pantalla, pero el valor completo está en la descripción accesible', () => {
+  it('fila densa: el plazo también está en la descripción accesible', () => {
     const { row } = renderItem({
       dense: true,
       slaDeadline: Date.parse('2026-11-18T14:00:00.000Z'),
@@ -171,5 +171,31 @@ describe('TicketListItem · relato y comentarios (spec 2026-11-20 §3 F, CA-9, C
       const { row } = renderItem({ ticket: item({ type: TicketType.PQR, pqrCun: null }) });
       expect(row).not.toHaveTextContent('CUN');
     });
+  });
+});
+
+describe('TicketListItem · vista dividida (CA-17)', () => {
+  const ticket = item({ description: 'Relato del cliente' });
+
+  it('con plazo, la tercera línea es el plazo y el relato queda en el «i»', () => {
+    const { row } = renderItem({ ticket, dense: true, slaDeadline: NOW + 3_600_000 });
+    expect(within(row).getByText('Sin conexión en la sede')).toBeInTheDocument();
+    expect(within(row).getByText(/^Vence /)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Relato del cliente');
+    fireEvent.click(screen.getByRole('button', { name: /^Consultar detalles/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Relato del cliente');
+  });
+
+  it('sin plazo, la tercera línea es el relato', () => {
+    const { row } = renderItem({ ticket, dense: true });
+    expect(within(row).getByText('Relato del cliente')).toBeInTheDocument();
+  });
+
+  it('el CUN entero se lee en el «i» y en la descripción accesible', () => {
+    const cun = '0042260000000007';
+    const { row } = renderItem({ ticket: item({ pqrCun: cun }), dense: true });
+    expect(row).toHaveAccessibleDescription(expect.stringContaining(`CUN ${cun}`));
+    fireEvent.click(screen.getByRole('button', { name: /^Consultar detalles/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(`CUN ${cun}`);
   });
 });

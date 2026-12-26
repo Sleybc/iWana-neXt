@@ -4,6 +4,7 @@ import {
   formatLocationLabel,
   formatSubscriberActivationPending,
   formatSubscriberLocation,
+  formatSubscriberDate,
 } from './subscriber-ui';
 
 describe('subscriber-ui location formatting', () => {
@@ -69,5 +70,11 @@ describe('formatSubscriberActivationPending', () => {
     [{ fiscalMissing: [], contactMissing: false }, 'Sin datos pendientes'],
   ])('dice qué falta con palabras del usuario para %j', (requirements, expected) => {
     expect(formatSubscriberActivationPending(row(requirements))).toBe(expected);
+  });
+});
+
+describe('formatSubscriberDate', () => {
+  it('una fecha sin hora conserva su día en cualquier zona', () => {
+    expect(formatSubscriberDate('2026-12-01')).toBe('1/12/2026');
   });
 });

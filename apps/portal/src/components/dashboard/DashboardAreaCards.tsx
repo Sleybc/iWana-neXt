@@ -25,6 +25,7 @@ import {
   getAssuranceTicketPriorityLabel,
 } from '@/components/assurance/assurance-labels';
 import { formatExpedienteStatus } from '@/components/crm/expedientes/expediente-ui';
+import { upcomingVisitsCount } from '@/components/scheduling/scheduling-ui';
 import type {
   DashboardAreaId,
   DashboardDataSourceId,
@@ -188,7 +189,7 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
           </>
         ),
         footer: data
-          ? `${formatDashboardNumber(data.resolvedTodayCount)} resueltos hoy · ${formatDashboardNumber(data.fieldServicePendingCount)} esperan visita`
+          ? `${formatDashboardNumber(data.resolvedTodayCount)} ${data.resolvedTodayCount === 1 ? 'resuelto' : 'resueltos'} hoy · ${formatDashboardNumber(data.fieldServicePendingCount)} ${data.fieldServicePendingCount === 1 ? 'espera' : 'esperan'} visita`
           : null,
       };
     }
@@ -197,6 +198,7 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
       const load = data?.technicianLoad ?? [];
       const busy = load.filter((entry) => entry.riskLevel === 'HIGH').length;
       const overdue = data?.overdueCount ?? 0;
+      const upcoming = upcomingVisitsCount(data);
       return {
         source: props.wfm,
         sourceId: 'wfm',
@@ -208,18 +210,21 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
                 { key: 'en-route', label: 'En ruta', value: data?.enRouteCount ?? 0 },
                 {
                   key: 'overdue',
-                  label: 'Vencidas',
+                  label: 'Atrasadas',
                   value: overdue,
                   ...(overdue > 0 ? { tone: 'error', emphasis: 'strong' } : {}),
                 },
-                { key: 'upcoming', label: 'Próximos 7 días', value: data?.upcomingCount ?? 0 },
+                // Sin la serie no se pinta un 0: no es lo mismo que no haber visitas.
+                ...(upcoming === undefined
+                  ? []
+                  : [{ key: 'upcoming', label: 'Próximos 7 días', value: upcoming }]),
               ]}
             />
           </>
         ),
         footer:
           load.length > 0
-            ? `${formatDashboardNumber(load.length)} técnicos con agenda hoy · ${formatDashboardNumber(busy)} con ocupación alta`
+            ? `${formatDashboardNumber(load.length)} ${load.length === 1 ? 'técnico' : 'técnicos'} con agenda hoy · ${formatDashboardNumber(busy)} con ocupación alta`
             : 'Sin técnicos con agenda hoy',
       };
     }
@@ -348,7 +353,7 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
           </>
         ),
         footer: data
-          ? `${formatDashboardNumber(data.itemsCount)} productos · ${formatDashboardNumber(data.locationsCount)} ubicaciones`
+          ? `${formatDashboardNumber(data.itemsCount)} ${data.itemsCount === 1 ? 'producto' : 'productos'} · ${formatDashboardNumber(data.locationsCount)} ${data.locationsCount === 1 ? 'ubicación' : 'ubicaciones'}`
           : null,
       };
     }

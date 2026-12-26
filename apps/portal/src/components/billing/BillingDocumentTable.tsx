@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, type RefObject } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import {
   AccessPermissionKey,
   VoidCourtesyCommandSchema,
@@ -17,7 +17,7 @@ import {
   InfoHint,
   OperationalSidePeek,
 } from '@iwana/ui';
-import { Ban, Download, Eye, Gift, Info, Mail } from 'lucide-react';
+import { Ban, Download, Eye, Gift, Info, Mail, Send } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { DOCUMENT_RESTRICTED_LABEL } from '@/components/crm/subscribers/subscriber-document-access';
 import {
@@ -27,7 +27,13 @@ import {
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingCourtesyDialog } from './BillingCourtesyDialog';
-import { BillingEmailLog, BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
+import {
+  BillingEmailLog,
+  BillingEmailSendResult,
+  BillingRowEmailResult,
+  useBillingEmailSend,
+  useClearEmailToast,
+} from './BillingEmailLog';
 import { BillingInstallationBreakdown } from './BillingInstallationBreakdown';
 import { downloadBillingDocumentPdf } from './billing-document-pdf';
 import {
@@ -44,7 +50,6 @@ import {
   DOCUMENT_STATES,
   DOCUMENT_VOID_REASONS,
   formatBillingMoney,
-  formatBillingMoneyExact,
   PAYMENT_STATES,
   PROTECTED_LABEL,
   PROTECTED_NOTICE,
@@ -55,14 +60,18 @@ import {
   documentShortNumber,
   documentStatusBadges,
 } from './billing-copy';
-import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
-import { PortalRowActions, PortalRowIconButton } from '@/components/shared/portal-row-actions';
+import { BillingRowCell, BillingRowMenu, type BillingRowAction } from './billing-row-actions';
 import {
   BillingNotice,
   BillingLoadState,
   BillingTable,
   billingError,
   useBillingLoad,
+  revealNotice,
+  BillingClientName,
+  rowTargets,
+  useFocusRescue,
+  useStaleLock,
 } from './billing-ui';
 
 const SELECT_COLUMN = 'Seleccionar';
@@ -74,6 +83,7 @@ export function BillingDocumentTable({
   onSelectionChange,
   subscriberId,
   returnFocusFallbackRef,
+  stale = false,
 }: {
   documents: BillingDocumentResponse[];
   onChanged: () => void;
@@ -86,6 +96,8 @@ export function BillingDocumentTable({
   subscriberId?: string;
   /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
+  /** La lista se está releyendo: no se cambia nada sobre filas que pueden ser viejas. */
+  stale?: boolean;
 }) {
   const { hasPermission } = usePermissions();
   const canManage = hasPermission(AccessPermissionKey.BILLING_INVOICES_MANAGE);
@@ -99,6 +111,21 @@ export function BillingDocumentTable({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const email = useBillingEmailSend();
+  const tableRef = useRef<HTMLDivElement | null>(null);
+  const armRescue = useFocusRescue(documents);
+  /** Al releer tras cambiar una factura, el foco perdido vuelve a su fila. */
+  function rescueRow(id: string) {
+    const row = documents.find((document) => document.id === id);
+    if (!row) return;
+    const reference = documentReference(row);
+    armRescue(() =>
+      rowTargets(
+        tableRef.current,
+        `Ver detalle de la factura ${reference}`,
+        `Más acciones de la factura ${reference}`,
+      ),
+    );
+  }
   // La columna de casillas solo aparece si en la página hay algún borrador que se pueda emitir:
   // en la ficha, con facturas ya emitidas, era una columna de casillas deshabilitadas.
   const showSelection =
@@ -122,135 +149,209 @@ export function BillingDocumentTable({
     }
   }
 
+  /** Acciones de la factura, en el orden del menú móvil, con sus condiciones y permisos. */
+  function documentActions(
+    document: BillingDocumentResponse,
+    blocking: string | null,
+  ): BillingRowAction[] {
+    const reference = documentReference(document);
+    const actions: BillingRowAction[] = [
+      {
+        text: 'Ver detalle',
+        label: `Ver detalle de la factura ${reference}`,
+        icon: Eye,
+        run: () => setDetail(document.id),
+      },
+    ];
+    if (canManage && document.status === 'BORRADOR')
+      actions.push({
+        text: 'Emitir',
+        label: 'Emitir',
+        icon: Send,
+        run: () => setAction({ kind: 'issue', document }),
+        locked: stale,
+        primary: {
+          blockedReason: blocking,
+          hintLabel: `Por qué no se puede emitir la factura ${reference}`,
+        },
+      });
+    if (document.status === 'EMITIDO' || document.status === 'IMPORTADO')
+      actions.push({
+        text: 'Descargar PDF',
+        label: `Descargar PDF de la factura ${reference}`,
+        icon: Download,
+        busy: downloading === document.id,
+        disabled: downloading !== null,
+        run: () => void download(document),
+      });
+    if (canSend && document.status === 'EMITIDO')
+      actions.push({
+        text: 'Enviar por correo',
+        label: `Enviar por correo la factura ${reference}`,
+        icon: Mail,
+        busy: email.busy === document.id,
+        disabled: email.busy !== null,
+        run: () => void email.send(document.id, () => billingApi.sendDocumentEmail(document.id)),
+      });
+    if (canCourtesy && canReceiveCourtesy(document))
+      actions.push({
+        text: 'Otorgar cortesía',
+        label: `Otorgar cortesía en la factura ${reference}`,
+        icon: Gift,
+        run: () => setCourtesyFor(document.id),
+        locked: stale,
+      });
+    if (canManage && document.status === 'EMITIDO')
+      actions.push({
+        text: 'Anular factura',
+        label: `Anular la factura ${reference}`,
+        icon: Ban,
+        danger: true,
+        run: () => setAction({ kind: 'void', document }),
+        locked: stale,
+      });
+    return actions;
+  }
+
   return (
     <>
-      {pdfError ? <BillingNotice variant="error" title={pdfError} /> : null}
-      <BillingEmailSendResult outcome={email.outcome} />
-      <BillingTable
-        label="Facturas"
-        columns={[
-          ...(showSelection ? [SELECT_COLUMN] : []),
-          'Número',
-          ...(subscriberId ? [] : ['Cliente']),
-          'Emisión',
-          'Vence',
-          'Total',
-          'Saldo',
-          'Estado',
-          'Acciones',
-        ]}
-        srOnlyColumns={[SELECT_COLUMN]}
-        alignEnd={['Total', 'Saldo']}
-        cards={{
-          label: 'Facturas',
-          title: 'Número',
-          ...(subscriberId ? {} : { subtitle: 'Cliente' }),
-          meta: ['Estado'],
-          actions: 'Acciones',
-          ...(showSelection ? { select: SELECT_COLUMN } : {}),
-        }}
-        rows={documents.map((document) => {
-          const shortNumber = documentShortNumber(document);
-          const officialNumber = documentReference(document);
-          const blocking = document.blockingReason
-            ? BLOCKING_REASONS[document.blockingReason]
-            : null;
-          const canIssue = document.status === 'BORRADOR' && !blocking;
-          return {
-            id: document.id,
-            cells: [
-              ...(showSelection && selection
-                ? [
-                    <Checkbox
-                      aria-label={`Seleccionar factura ${documentReference(document)}`}
-                      checked={selection.has(document.id)}
-                      disabled={!canIssue || (!selection.has(document.id) && selection.size >= 100)}
-                      onChange={(event) => onSelectionChange?.(document.id, event.target.checked)}
-                    />,
-                  ]
-                : []),
-              shortNumber && shortNumber === officialNumber ? (
-                <span className="font-mono">{shortNumber}</span>
-              ) : shortNumber ? (
-                <InfoHint
-                  label={`Consultar número oficial de factura ${officialNumber}`}
-                  trigger={
-                    <Button type="button" variant="ghost" size="lg">
-                      <span className="font-mono">{shortNumber}</span>
-                      <Info aria-hidden="true" />
-                    </Button>
-                  }
-                >
-                  <p className="font-semibold">Número oficial de factura</p>
-                  <p className="font-mono">{officialNumber}</p>
-                </InfoHint>
-              ) : (
-                <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  Sin número
-                </span>
+      {pdfError ? (
+        <div ref={revealNotice}>
+          <BillingNotice variant="error" title={pdfError} />
+        </div>
+      ) : null}
+      <BillingRowEmailResult outcome={email.outcome} />
+      <div
+        ref={tableRef}
+        tabIndex={-1}
+        role="group"
+        aria-label="Listado de facturas"
+        className="space-y-4 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:focus-visible:ring-iwana-primary-300"
+      >
+        <BillingTable
+          label="Facturas"
+          columns={[
+            ...(showSelection ? [SELECT_COLUMN] : []),
+            'Número',
+            ...(subscriberId ? [] : ['Cliente']),
+            'Emisión',
+            'Vence',
+            'Total',
+            'Saldo',
+            'Estado',
+            'Acciones',
+          ]}
+          srOnlyColumns={[SELECT_COLUMN]}
+          alignEnd={['Total', 'Saldo']}
+          cards={{
+            label: 'Facturas',
+            title: 'Número',
+            ...(subscriberId ? {} : { subtitle: 'Cliente' }),
+            meta: ['Estado'],
+            actions: 'Acciones',
+            ...(showSelection ? { select: SELECT_COLUMN } : {}),
+          }}
+          rows={documents.map((document) => {
+            const shortNumber = documentShortNumber(document);
+            const officialNumber = documentReference(document);
+            const blocking = document.blockingReason
+              ? BLOCKING_REASONS[document.blockingReason]
+              : null;
+            const canIssue = document.status === 'BORRADOR' && !blocking;
+            const actions = documentActions(document, blocking);
+            return {
+              id: document.id,
+              cells: [
+                ...(showSelection && selection
+                  ? [
+                      <Checkbox
+                        aria-label={`Seleccionar factura ${documentReference(document)}`}
+                        checked={selection.has(document.id)}
+                        disabled={
+                          !canIssue || (!selection.has(document.id) && selection.size >= 100)
+                        }
+                        onChange={(event) => onSelectionChange?.(document.id, event.target.checked)}
+                      />,
+                    ]
+                  : []),
+                shortNumber && shortNumber === officialNumber ? (
+                  <span className="font-mono max-md:break-all max-md:whitespace-normal">
+                    {shortNumber}
+                  </span>
+                ) : shortNumber ? (
+                  <InfoHint
+                    label={`Consultar número oficial de factura ${officialNumber}`}
+                    trigger={
+                      // En la tarjeta móvil el número no se recorta: baja de línea si no cabe.
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="lg"
+                        className="@max-[64rem]/billing-table:px-1 max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:flex-wrap max-md:justify-start max-md:gap-x-1 max-md:gap-y-0 max-md:px-1 max-md:whitespace-normal"
+                      >
+                        <span className="font-mono max-md:min-w-0 max-md:break-all max-md:text-left">
+                          {shortNumber}
+                        </span>
+                        <Info aria-hidden="true" />
+                      </Button>
+                    }
+                  >
+                    <p className="font-semibold">Número oficial de factura</p>
+                    <p className="font-mono">{officialNumber}</p>
+                  </InfoHint>
+                ) : (
+                  <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Sin número
+                  </span>
+                ),
+                ...(subscriberId
+                  ? []
+                  : [
+                      <BillingClientName
+                        name={
+                          document.buyerProtected
+                            ? PROTECTED_LABEL
+                            : (document.buyerSnapshot?.displayName ?? 'No disponible')
+                        }
+                      />,
+                    ]),
+                <span className="whitespace-nowrap">{documentIssueShortDate(document)}</span>,
+                <span className="whitespace-nowrap">
+                  {formatBillingShortDate(document.dueDate)}
+                </span>,
+                <DocumentTotalCell document={document} />,
+                document.pendingAmount == null ? '—' : formatBillingMoney(document.pendingAmount),
+                <div className="flex flex-wrap items-center gap-1">
+                  {documentStatusBadges(document).map((badge) => (
+                    <Badge key={badge.label} variant={badge.variant}>
+                      {badge.label}
+                    </Badge>
+                  ))}
+                  {blocking ? (
+                    <Badge
+                      variant="warning"
+                      className="h-auto max-w-40 whitespace-normal max-md:max-w-none"
+                    >
+                      {blocking}
+                    </Badge>
+                  ) : null}
+                </div>,
+                <BillingRowCell
+                  fit={subscriberId ? 'subscriberDocuments' : 'documents'}
+                  moreLabel={`Más acciones de la factura ${documentReference(document)}`}
+                  actions={actions}
+                />,
+              ],
+              cardActions: (
+                <BillingRowMenu
+                  moreLabel={`Más acciones de la factura ${officialNumber}`}
+                  actions={actions}
+                />
               ),
-              ...(subscriberId
-                ? []
-                : [
-                    document.buyerProtected
-                      ? PROTECTED_LABEL
-                      : (document.buyerSnapshot?.displayName ?? 'No disponible'),
-                  ]),
-              documentIssueShortDate(document),
-              formatBillingShortDate(document.dueDate),
-              <DocumentTotalCell document={document} />,
-              document.pendingAmount == null ? '—' : formatBillingMoney(document.pendingAmount),
-              <div className="flex flex-wrap items-center gap-1">
-                {documentStatusBadges(document).map((badge) => (
-                  <Badge key={badge.label} variant={badge.variant}>
-                    {badge.label}
-                  </Badge>
-                ))}
-                {blocking ? <Badge variant="warning">{blocking}</Badge> : null}
-              </div>,
-              <DocumentRowActions
-                reference={documentReference(document)}
-                onDetail={() => setDetail(document.id)}
-                {...(canManage && document.status === 'BORRADOR'
-                  ? {
-                      issue: {
-                        disabledReason: canIssue ? null : blocking,
-                        run: () => setAction({ kind: 'issue', document }),
-                      },
-                    }
-                  : {})}
-                {...(document.status === 'EMITIDO' || document.status === 'IMPORTADO'
-                  ? {
-                      download: {
-                        busy: downloading === document.id,
-                        disabled: downloading !== null,
-                        run: () => void download(document),
-                      },
-                    }
-                  : {})}
-                {...(canSend && document.status === 'EMITIDO'
-                  ? {
-                      sendEmail: {
-                        busy: email.busy === document.id,
-                        disabled: email.busy !== null,
-                        run: () =>
-                          void email.send(document.id, () =>
-                            billingApi.sendDocumentEmail(document.id),
-                          ),
-                      },
-                    }
-                  : {})}
-                {...(canCourtesy && canReceiveCourtesy(document)
-                  ? { courtesy: () => setCourtesyFor(document.id) }
-                  : {})}
-                {...(canManage && document.status === 'EMITIDO'
-                  ? { voidDocument: () => setAction({ kind: 'void', document }) }
-                  : {})}
-              />,
-            ],
-          };
-        })}
-      />
+            };
+          })}
+        />
+      </div>
       {detail ? (
         <BillingDocumentDetail
           id={detail}
@@ -269,6 +370,7 @@ export function BillingDocumentTable({
           onClose={() => setCourtesyFor(null)}
           onSaved={() => {
             setCourtesyFor(null);
+            rescueRow(courtesyFor);
             onChanged();
           }}
         />
@@ -298,6 +400,7 @@ export function BillingDocumentTable({
                 VoidDocumentCommandSchema.parse({ reasonCode, ...(note ? { note } : {}) }),
                 key,
               );
+            rescueRow(action.document.id);
             onChanged();
           }}
         />
@@ -328,17 +431,23 @@ function BillingDocumentDetail({
   onChanged: () => void;
   onClose: () => void;
 }) {
+  useClearEmailToast();
   // Sin `crm.subscribers.document.read` la API entrega el documento del adquirente enmascarado.
   const documentRestricted = !usePermissions().hasPermission(
     AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ,
   );
+  const { lock, staleHint } = useStaleLock();
   const load = useCallback(() => billingApi.document(id), [id]);
-  const { data, error, loading, reload } = useBillingLoad(load);
+  const { data, error, loading, reload, refreshing } = useBillingLoad(load);
   const [granting, setGranting] = useState(false);
   const [voiding, setVoiding] = useState<BillingCourtesyResponse>();
   const email = useBillingEmailSend();
+  // Otorgar o anular puede quitar el botón usado: el foco queda en el historial de cortesías.
+  const armRescue = useFocusRescue(data);
+  const courtesiesRef = useRef<HTMLHeadingElement | null>(null);
   const buyer = data?.buyerProtected ? null : data?.buyerSnapshot;
   function changed() {
+    armRescue(() => (courtesiesRef.current ? [courtesiesRef.current] : []));
     reload();
     onChanged();
   }
@@ -355,6 +464,7 @@ function BillingDocumentDetail({
         <BillingLoadState loading={loading} error={error} onRetry={reload} />
         {data ? (
           <div className="space-y-4">
+            {refreshing ? staleHint : null}
             {data.buyerProtected ? (
               <BillingNotice
                 variant="primary"
@@ -389,17 +499,22 @@ function BillingDocumentDetail({
               </DescriptionItem>
               {data.courtesyAmount && Number(data.courtesyAmount) > 0 ? (
                 <DescriptionItem label="Cortesías aplicadas" numeric>
-                  −{formatBillingMoneyExact(data.courtesyAmount)}
+                  −{formatBillingMoney(data.courtesyAmount)}
                 </DescriptionItem>
               ) : null}
               {data.pendingAmount != null ? (
                 <DescriptionItem label="Saldo pendiente" numeric>
-                  {formatBillingMoneyExact(data.pendingAmount)}
+                  {formatBillingMoney(data.pendingAmount)}
                 </DescriptionItem>
               ) : null}
             </DescriptionList>
             {canCourtesy && canReceiveCourtesy(data) ? (
-              <Button size="lg" type="button" variant="secondary" onClick={() => setGranting(true)}>
+              <Button
+                size="lg"
+                type="button"
+                variant="secondary"
+                {...lock(refreshing, () => setGranting(true))}
+              >
                 Otorgar cortesía
               </Button>
             ) : null}
@@ -431,7 +546,7 @@ function BillingDocumentDetail({
                     DOCUMENT_LINE_KINDS[line.kind],
                     line.description,
                     documentLineVat(line),
-                    formatBillingMoneyExact(line.total),
+                    formatBillingMoney(line.total),
                   ],
                 }))}
               />
@@ -441,7 +556,12 @@ function BillingDocumentDetail({
             ) : null}
             {data.courtesies?.length ? (
               <section aria-labelledby={`courtesies-${data.id}`} className="space-y-2">
-                <h3 id={`courtesies-${data.id}`} className="text-sm font-semibold">
+                <h3
+                  ref={courtesiesRef}
+                  id={`courtesies-${data.id}`}
+                  tabIndex={-1}
+                  className="text-sm font-semibold"
+                >
                   Cortesías
                 </h3>
                 <BillingTable
@@ -465,7 +585,7 @@ function BillingDocumentDetail({
                             </p>
                           ) : null}
                         </div>,
-                        `−${formatBillingMoneyExact(courtesy.amount)}`,
+                        `−${formatBillingMoney(courtesy.amount)}`,
                         <div className="space-y-0.5">
                           <Badge variant={status.variant}>{status.label}</Badge>
                           {courtesy.voidReasonCode ? (
@@ -479,7 +599,7 @@ function BillingDocumentDetail({
                             size="lg"
                             type="button"
                             variant="ghost"
-                            onClick={() => setVoiding(courtesy)}
+                            {...lock(refreshing, () => setVoiding(courtesy))}
                           >
                             Anular cortesía
                           </Button>
@@ -516,7 +636,7 @@ function BillingDocumentDetail({
         <BillingConfirmation
           key={voiding.id}
           title="Anular cortesía"
-          description={`El valor de ${formatBillingMoneyExact(voiding.amount)} vuelve al saldo de la factura.`}
+          description={`El valor de ${formatBillingMoney(voiding.amount)} vuelve al saldo de la factura.`}
           confirm="Confirmar anulación"
           reasons={COURTESY_VOID_REASONS}
           onClose={() => setVoiding(undefined)}
@@ -534,100 +654,6 @@ function BillingDocumentDetail({
         />
       ) : null}
     </>
-  );
-}
-
-type RowAction = { busy: boolean; disabled: boolean; run: () => void };
-
-/**
- * Acciones de la fila de una factura (`PortalRowActions`). «Emitir» conserva su texto porque es la
- * acción principal de un borrador; anular lleva el tono de peligro.
- */
-function DocumentRowActions({
-  reference,
-  onDetail,
-  issue,
-  download,
-  sendEmail,
-  courtesy,
-  voidDocument,
-}: {
-  reference: string;
-  onDetail: () => void;
-  issue?: { disabledReason: string | null; run: () => void };
-  download?: RowAction;
-  sendEmail?: RowAction;
-  courtesy?: () => void;
-  voidDocument?: () => void;
-}) {
-  return (
-    <PortalRowActions>
-      {issue ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="lg"
-          disabled={issue.disabledReason !== null}
-          onClick={issue.run}
-        >
-          Emitir
-        </Button>
-      ) : null}
-      {issue?.disabledReason && (
-        <PortalBlockedActionHint
-          label={`Por qué no se puede emitir la factura ${reference}`}
-          reason={issue.disabledReason}
-        />
-      )}
-      <PortalRowIconButton
-        label={`Ver detalle de la factura ${reference}`}
-        hint="Ver detalle"
-        onClick={onDetail}
-      >
-        <Eye className="h-4 w-4" aria-hidden />
-      </PortalRowIconButton>
-      {download ? (
-        <PortalRowIconButton
-          label={`Descargar PDF de la factura ${reference}`}
-          hint="Descargar PDF"
-          disabled={download.disabled}
-          busy={download.busy}
-          onClick={download.run}
-        >
-          <Download className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-      {sendEmail ? (
-        <PortalRowIconButton
-          label={`Enviar por correo la factura ${reference}`}
-          hint="Enviar por correo"
-          disabled={sendEmail.disabled}
-          busy={sendEmail.busy}
-          onClick={sendEmail.run}
-        >
-          <Mail className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-      {courtesy ? (
-        <PortalRowIconButton
-          label={`Otorgar cortesía en la factura ${reference}`}
-          hint="Otorgar cortesía"
-          onClick={courtesy}
-        >
-          <Gift className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-      {voidDocument ? (
-        <PortalRowIconButton
-          label={`Anular la factura ${reference}`}
-          hint="Anular factura"
-          tone="danger"
-          onClick={voidDocument}
-        >
-          <Ban className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-    </PortalRowActions>
   );
 }
 

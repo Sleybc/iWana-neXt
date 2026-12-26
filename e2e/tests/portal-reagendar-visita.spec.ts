@@ -575,14 +575,14 @@ const REJECTIONS: Rejection[] = [
   {
     name: 'SCHEDULE_EVENT_NOT_RESCHEDULABLE en ruta',
     outcome: reject(409, 'SCHEDULE_EVENT_NOT_RESCHEDULABLE', { status: 'EN_ROUTE' }),
-    text: 'La visita ya está en ruta o en curso y no se puede reagendar.',
+    text: 'La visita ya está en ruta o en progreso y no se puede reagendar.',
     focus: 'close',
     terminal: true,
   },
   {
     name: 'SCHEDULE_EVENT_NOT_RESCHEDULABLE en curso',
     outcome: reject(409, 'SCHEDULE_EVENT_NOT_RESCHEDULABLE', { status: 'IN_PROGRESS' }),
-    text: 'La visita ya está en ruta o en curso y no se puede reagendar.',
+    text: 'La visita ya está en ruta o en progreso y no se puede reagendar.',
     focus: 'close',
     terminal: true,
   },
@@ -1210,7 +1210,7 @@ const BLOCKED_STATUSES: Array<{
   },
   {
     status: 'IN_PROGRESS',
-    text: 'No se puede reagendar mientras la visita está en curso.',
+    text: 'No se puede reagendar mientras la visita está en progreso.',
     menu: ['Ver detalle', 'Mover a pendientes'],
   },
 ];

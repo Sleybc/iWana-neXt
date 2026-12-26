@@ -1,8 +1,9 @@
 'use client';
 
 import { Clock3 } from 'lucide-react';
-import { Badge, EmptyState, Panel } from '@iwana/ui';
+import { Badge, EmptyState, formatInt, Panel } from '@iwana/ui';
 import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
+import { formatCivilDayLong } from '@/lib/agenda-time';
 import { buildTimelineGroups } from './scheduling-ui';
 import { ScheduleEventCard } from './ScheduleEventCard';
 import { useAgendaTimeZone } from './agenda-zone';
@@ -33,7 +34,7 @@ export function SchedulingTimelineBoard({
         <EmptyState
           variant="embedded"
           icon={<Clock3 />}
-          title="Sin eventos para el día"
+          title="Sin visitas para el día"
           message="Ajusta el filtro desde o selecciona otro rango para revisar la jornada."
         />
       ) : (
@@ -50,10 +51,11 @@ export function SchedulingTimelineBoard({
                     {group.technicianName}
                   </p>
                   <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                    {group.events.length} eventos en la jornada
+                    {formatInt(group.events.length)}{' '}
+                    {group.events.length === 1 ? 'visita' : 'visitas'} en la jornada
                   </p>
                 </div>
-                <Badge variant="neutral">{selectedDayKey}</Badge>
+                <Badge variant="neutral">{formatCivilDayLong(selectedDayKey)}</Badge>
               </div>
               <div className="space-y-2">
                 {group.events.map((event) => (

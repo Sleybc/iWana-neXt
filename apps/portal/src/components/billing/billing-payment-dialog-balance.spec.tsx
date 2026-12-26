@@ -4,7 +4,7 @@ import type { BillingAccountStatement, BillingDocumentResponse } from '@iwana/sh
 import { billingApi } from '@/lib/api-client';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { BillingPaymentDialog } from './BillingPaymentDialog';
-import { formatBillingMoneyExact } from './billing-copy';
+import { formatBillingMoney } from './billing-copy';
 
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
@@ -29,7 +29,7 @@ jest.mock('@/lib/api-client', () => ({
 }));
 
 const SUBSCRIBER_ID = '55555555-5555-4555-8555-555555555555';
-const money = (value: string) => formatBillingMoneyExact(value).replace(/\s/gu, ' ');
+const money = (value: string) => formatBillingMoney(value).replace(/\s/gu, ' ');
 
 function document(id: string, pending: string): BillingDocumentResponse {
   return {

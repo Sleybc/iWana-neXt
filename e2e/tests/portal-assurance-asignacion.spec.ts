@@ -632,4 +632,27 @@ test.describe('Mesa de ayuda — asignación visible', () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(375);
     await expectNoHorizontalScroll(page);
   });
+
+  test('bandeja a 1024 px con una orden vinculada: cabe sin desplazamiento lateral', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    const state = await setupMocks(page);
+    Object.assign(state.tickets[0]!, {
+      executionOrder: {
+        id: '00000000-0000-4000-8000-000000000998',
+        number: 'OTE-20261116-001',
+        status: 'IN_PROGRESS',
+        result: null,
+        closedAt: null,
+      },
+    });
+    await openInbox(page);
+    await expect(inboxRow(page, 'TK-20261120-001')).toContainText('OTE-20261116-001');
+
+    const overflow = await page
+      .getByRole('table')
+      .evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth);
+    expect(overflow, 'desplazamiento lateral de la tabla').toBeLessThanOrEqual(0);
+  });
 });

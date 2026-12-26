@@ -21,3 +21,12 @@ describe('DashboardBars · tono con Tone + FillEmphasis (F1-D6, contrato DS §7t
     expect(warning).not.toContain('amber');
   });
 });
+
+describe('DashboardBars · rótulo completo', () => {
+  it('el rótulo parte de línea en vez de recortarse', () => {
+    const { container } = render(
+      <DashboardBars rows={[{ key: 'c', label: 'Cerradas sin aprovisionar', value: 1 }]} />,
+    );
+    expect(container.querySelector('dt')?.className).not.toContain('truncate');
+  });
+});

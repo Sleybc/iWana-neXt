@@ -54,14 +54,17 @@ export function needsAttention(ticket: Pick<AssuranceTicket, 'status'>): boolean
 
 type DeadlineFields = Pick<
   AssuranceTicket,
-  'slaFirstResponseAt' | 'slaResolveByAt' | 'firstRespondedAt' | 'resolvedAt' | 'closedAt'
+  'status' | 'slaFirstResponseAt' | 'slaResolveByAt' | 'firstRespondedAt'
 >;
 
-/** Plazo pendiente más próximo (ms) o `null` si no hay ninguno. */
+/**
+ * Plazo pendiente más próximo (ms) o `null` si no hay ninguno. El de solución se decide por estado:
+ * un caso reabierto conserva `resolvedAt` de la resolución anterior (HLD-MOD02 v3.0 §8.4).
+ */
 export function getTicketDeadline(ticket: DeadlineFields): number | null {
   const deadlines = [
     ticket.firstRespondedAt ? null : ticket.slaFirstResponseAt,
-    ticket.resolvedAt || ticket.closedAt ? null : ticket.slaResolveByAt,
+    needsAttention(ticket) ? ticket.slaResolveByAt : null,
   ]
     .filter((value): value is string => Boolean(value))
     .map((value) => Date.parse(value))

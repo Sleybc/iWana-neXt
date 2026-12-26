@@ -162,7 +162,7 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     expect(link).toHaveTextContent(String(expected['cases-breached']));
     expect(
       screen.getByRole('link', {
-        name: withCounter('Programación', '2 visitas vencidas sin cerrar'),
+        name: withCounter('Programación', '2 visitas atrasadas sin cerrar'),
       }),
     ).toHaveTextContent(String(expected['visits-overdue']));
     expect(

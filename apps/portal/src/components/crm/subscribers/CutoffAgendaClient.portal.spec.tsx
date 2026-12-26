@@ -81,6 +81,16 @@ describe('CutoffAgendaClient', () => {
     expect(screen.getAllByText('No disponible')).toHaveLength(2);
   });
 
+  it('separa los miles del conteo de servicios sin ciclo', async () => {
+    jest
+      .spyOn(billingCyclesApi, 'cutoffAgenda')
+      .mockResolvedValue({ ...EMPTY_AGENDA, withoutCycleCount: 1234 });
+    render(<CutoffAgendaClient />);
+    expect(
+      await screen.findByText('1.234 servicios activos sin ciclo de facturación'),
+    ).toBeInTheDocument();
+  });
+
   it('muestra un error recuperable si falla la carga de la agenda', async () => {
     const load = jest
       .spyOn(billingCyclesApi, 'cutoffAgenda')

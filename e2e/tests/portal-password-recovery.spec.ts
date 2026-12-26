@@ -329,8 +329,7 @@ test.describe('Portal — verificación de email (MOD02)', () => {
     await page.waitForLoadState('networkidle');
 
     // La página debe existir (no 404) — verificar que no hay error genérico de Next.js
-    const title = await page.title();
-    expect(title).not.toBe('404: This page could not be found');
+    await expect(page.getByRole('heading', { name: 'No encontramos esta página' })).toHaveCount(0);
 
     // Debe mostrar algún contenido relacionado con la verificación de email
     const bodyText = await page.textContent('body');

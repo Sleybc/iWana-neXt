@@ -232,28 +232,9 @@ beforeEach(() => {
   } as never);
 });
 
-describe('Inventario CA-1 · indicadores del resumen (H2)', () => {
-  // QA2 (test-change-reviewer): cada dato se busca en su región. Los campos del resumen viven en
-  // el bloque plegable «Resumen de la mesa de ayuda»; desde P2, atRiskCount y
-  // fieldServicePendingCount ya no se pintan: su cifra llega por las colas («Por vencer» y
-  // «Visita técnica», `byWorkQueue`), y así se nombran.
-  const summaryBlock = async () =>
-    (await screen.findByText('Resumen de la mesa de ayuda')).closest('details') as HTMLElement;
-
-  it.each([
-    ['casos abiertos (openCount)', '701'],
-    ['en progreso (inProgressCount)', '702'],
-    ['casos asignados (assignedCount)', '705'],
-    ['resueltos hoy (resolvedTodayCount)', '706'],
-    ['plazos vencidos (breachedCount)', '707'],
-    ['conteo por prioridad (byPriority)', '708'],
-    ['conteo por tipo (byType)', '709'],
-  ])('el resumen muestra el dato %s', async (_name, value) => {
-    render(<AssuranceClient />);
-    const block = await summaryBlock();
-    expect(await within(block).findByText(new RegExp(`\\b${value}\\b`))).toBeInTheDocument();
-  });
-
+describe('Inventario CA-1 · cifras de las colas (H2)', () => {
+  // Desde P2, atRiskCount, fieldServicePendingCount y breachedCount llegan por las colas
+  // (`byWorkQueue`). El resto de cifras del resumen vive en el tablero, no en la bandeja.
   it.each([
     ['Por vencer', 'byWorkQueue.dueSoon (= atRiskCount)', '703'],
     ['Visita técnica', 'byWorkQueue.fieldService (= fieldServicePendingCount)', '704'],
@@ -268,7 +249,7 @@ describe('Inventario CA-1 · indicadores del resumen (H2)', () => {
     );
   });
 
-  it('reserva el resumen a assurance.dashboard.read: un perfil solo lector de asignados no lo pide', async () => {
+  it('reserva la lectura del resumen a assurance.dashboard.read: un perfil solo lector de asignados no lo pide', async () => {
     mockAuth.user.role = UserRole.TECHNICIAN;
     mockHasPermission.mockImplementation(
       (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,

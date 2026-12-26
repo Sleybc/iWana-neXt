@@ -479,7 +479,7 @@ export function ScheduleEventForm({
     >
       {error && (
         <Alert variant="error" icon={<CircleAlert />} live="polite">
-          <AlertTitle>No fue posible crear el evento</AlertTitle>
+          <AlertTitle>No fue posible crear la visita</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -1051,7 +1051,7 @@ export function ScheduleEventForm({
                 Crear orden de trabajo asociada
               </span>
               <span className="mt-1 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Crea una orden de trabajo para dar continuidad operativa al evento.
+                Crea una orden de trabajo para dar continuidad operativa a la visita.
               </span>
             </>
           }
@@ -1083,7 +1083,7 @@ export function ScheduleEventForm({
                     id="schedule-work-order-type"
                     label="Tipo de orden"
                     value={field.value}
-                    placeholder="Heredar del evento"
+                    placeholder="Heredar de la visita"
                     options={WFM_WORK_TYPE_OPTIONS}
                     onChange={(event) => field.onChange(event.target.value as WfmWorkType | '')}
                     disabled={isSubmitting}

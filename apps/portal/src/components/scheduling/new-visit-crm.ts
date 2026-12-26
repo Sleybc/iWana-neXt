@@ -102,7 +102,7 @@ export async function verifyInstallationExpediente(
       return {
         ok: false,
         message:
-          'Este expediente ya tiene un evento activo en Programación. Revisa el evento existente antes de crear uno nuevo.',
+          'Este expediente ya tiene una visita activa en Programación. Revisa la visita existente antes de crear una nueva.',
         activeEventId: activeEvent.id,
       };
     }

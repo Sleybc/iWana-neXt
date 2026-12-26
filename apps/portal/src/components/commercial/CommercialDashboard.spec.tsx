@@ -1,11 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CommercialDashboard } from './CommercialDashboard';
+import { setTestCompanyTimeZone } from '@/components/shared/company-zone.test-double';
+import { formatInstantTime } from '@/lib/agenda-time';
 
 const mockGetSummary = jest.fn();
 let mockAccess = { loading: false, canReadOffers: true };
 let mockCanReadTax = true;
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 jest.mock('@/lib/api-client', () => ({
   commercialApi: { getDashboardSummary: (...args: unknown[]) => mockGetSummary(...args) },
 }));
@@ -51,11 +56,58 @@ describe('CommercialDashboard', () => {
     render(<CommercialDashboard />);
 
     expect(await screen.findByText('Planes activos')).toBeInTheDocument();
-    expect(screen.getByText('Productos y servicios activos')).toBeInTheDocument();
+    expect(screen.getByText('Productos y servicios')).toBeInTheDocument();
     expect(screen.getByText('Ofertas en riesgo')).toBeInTheDocument();
     expect(screen.getAllByText('Sin precio vigente').length).toBeGreaterThan(0);
     expect(await screen.findByText(/3 planes sin precio vigente/)).toBeInTheDocument();
     expect(screen.getByText('2 combos por vencer')).toBeInTheDocument();
+  });
+
+  it('cada tarjeta trae su línea y su reparto, en orden', async () => {
+    render(<CommercialDashboard />);
+    await screen.findByText('De 5 del catálogo');
+
+    expect(screen.getByText('5 productos activos')).toBeInTheDocument();
+    expect(screen.getByText('0 promociones')).toBeInTheDocument();
+    expect(screen.getByText('3 planes')).toBeInTheDocument();
+    expect(screen.getAllByRole('img').map((bar) => bar.getAttribute('aria-label'))).toEqual([
+      'Planes del catálogo: Activos 4, Inactivos 1',
+      'Activos por tipo: Productos 5, Servicios 2',
+      'Ofertas en riesgo por tipo: Combos 2, Promociones 0',
+      'Sin precio vigente por tipo: Planes 3, Productos 0, Servicios 0',
+    ]);
+  });
+
+  it('solo «Planes activos» enlaza, al listado filtrado por activos', async () => {
+    render(<CommercialDashboard />);
+    await screen.findByText('De 5 del catálogo');
+
+    const cards = screen.getByRole('group', { name: 'Indicadores del catálogo comercial' });
+    const links = within(cards).getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', '/dashboard/commercial?tab=plans&status=ACTIVE');
+    expect(links[0]).toHaveAccessibleName(/^Ver planes activos.*Planes activos.*4/);
+  });
+
+  it('las líneas respetan el singular y las cifras llevan separador de miles', async () => {
+    mockGetSummary.mockResolvedValue({
+      ...summary,
+      plansCount: 12000,
+      activePlansCount: 11000,
+      activeProductsCount: 1,
+      offersAtRiskCount: 3,
+      missingPricePlansCount: 1,
+    });
+    render(<CommercialDashboard />);
+
+    expect(await screen.findByText('De 12.000 del catálogo')).toBeInTheDocument();
+    expect(screen.getByText('11.000')).toBeInTheDocument();
+    expect(screen.getByText('1 producto activo')).toBeInTheDocument();
+    expect(screen.getByText('1 promoción')).toBeInTheDocument();
+    expect(screen.getByText('1 plan')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Planes del catálogo: Activos 11.000, Inactivos 1.000' }),
+    ).toBeInTheDocument();
   });
 
   it('sin offers.read la tercera tarjeta es «Inactivos» y la cola no nombra ofertas', async () => {
@@ -64,6 +116,10 @@ describe('CommercialDashboard', () => {
 
     expect(await screen.findByText('Inactivos')).toBeInTheDocument();
     expect(screen.queryByText('Ofertas en riesgo')).not.toBeInTheDocument();
+    expect(await screen.findByText('1 plan')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Inactivos por tipo: Planes 1, Productos 1, Servicios 1' }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/por vencer/)).not.toBeInTheDocument();
   });
 
@@ -94,10 +150,10 @@ describe('CommercialDashboard', () => {
 
     expect(await screen.findByText('Cargando el tablero…')).toBeInTheDocument();
     expect(screen.queryByText(/Tablero actualizado/)).not.toBeInTheDocument();
-    expect(screen.queryByText('De 5 planes del catálogo')).not.toBeInTheDocument();
+    expect(screen.queryByText('De 5 del catálogo')).not.toBeInTheDocument();
 
     resolve(summary);
-    expect(await screen.findByText('De 5 planes del catálogo')).toBeInTheDocument();
+    expect(await screen.findByText('De 5 del catálogo')).toBeInTheDocument();
     expect(screen.queryByText('Cargando el tablero…')).not.toBeInTheDocument();
   });
 
@@ -107,7 +163,7 @@ describe('CommercialDashboard', () => {
 
     await waitFor(() => expect(mockGetSummary).toHaveBeenCalledTimes(1));
     expect(screen.getByText('Cargando el tablero…')).toBeInTheDocument();
-    expect(screen.queryByText('De 5 planes del catálogo')).not.toBeInTheDocument();
+    expect(screen.queryByText('De 5 del catálogo')).not.toBeInTheDocument();
   });
 
   it('si falla anuncia el error y no deja cifras de una lectura anterior', async () => {
@@ -115,7 +171,28 @@ describe('CommercialDashboard', () => {
     render(<CommercialDashboard />);
 
     expect(await screen.findByText('No pudimos cargar el tablero.')).toBeInTheDocument();
-    expect(screen.queryByText('De 5 planes del catálogo')).not.toBeInTheDocument();
+    expect(screen.queryByText('De 5 del catálogo')).not.toBeInTheDocument();
     expect(screen.queryByText(/Tablero actualizado/)).not.toBeInTheDocument();
+  });
+});
+
+describe('hora de la última lectura', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    setTestCompanyTimeZone(null);
+  });
+
+  it('es la de la zona de la empresa, no la del equipo', async () => {
+    const now = new Date('2026-12-24T15:05:00Z');
+    jest.useFakeTimers({ advanceTimers: true });
+    jest.setSystemTime(now);
+    setTestCompanyTimeZone('Asia/Tokyo');
+    mockGetSummary.mockResolvedValue(summary);
+    render(<CommercialDashboard />);
+
+    const expected = `Última lectura a las ${formatInstantTime(now, 'Asia/Tokyo')}`;
+    expect((await screen.findAllByText((text) => text.includes(expected))).length).toBeGreaterThan(
+      0,
+    );
   });
 });

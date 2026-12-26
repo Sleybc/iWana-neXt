@@ -20,6 +20,7 @@ import {
   Card,
   CardContent,
   EmptyState,
+  FilterChip,
   Panel,
   Select,
   Table,
@@ -49,6 +50,7 @@ import {
   formatVisitRequestTerritory,
   type PendingVisitFilters,
   buildDefaultPendingVisitFilters,
+  OPEN_VISIT_REQUEST_FILTER,
   getVisitRequestOriginLabel,
   getVisitRequestPresentationStatus,
   getVisitRequestReferenceLabel,
@@ -144,10 +146,13 @@ function getDispatchActionLabel(isDispatchOpen: boolean, needsDecision: boolean)
   return isDispatchOpen ? 'Continuar despacho' : 'Abrir despacho';
 }
 
-const statusOptions = Object.values(VisitRequestStatus).map((value) => ({
-  value,
-  label: getVisitRequestStatusLabel(value),
-}));
+const statusOptions = [
+  { value: OPEN_VISIT_REQUEST_FILTER, label: 'Por agendar' },
+  ...Object.values(VisitRequestStatus).map((value) => ({
+    value,
+    label: getVisitRequestStatusLabel(value),
+  })),
+];
 
 // Las visitas nunca tienen origen `MIGRATION` (solo las OT importadas), así que no se filtra por él.
 const originOptions = Object.values(WorkOrderSourceContext)
@@ -255,8 +260,8 @@ function VisitRequestRow({
     >
       <CardContent>
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{displayName}</p>
+          <div className="min-w-0 flex-1 basis-48">
+            <p className="text-sm font-semibold wrap-anywhere">{displayName}</p>
             <p className={cn('mt-1', secondaryText)}>
               {getVisitRequestReferenceLabel(visitRequest)}
             </p>
@@ -564,6 +569,18 @@ export function PendingVisitRequestInbox({
             ) : null}
           </div>
         )}
+
+        {!compactMode && filters.status === OPEN_VISIT_REQUEST_FILTER ? (
+          <FilterChip
+            removable
+            onRemove={() => {
+              onFiltersChange({ ...filters, status: '', page: 1 });
+              document.getElementById('pending-visits-status-filter')?.focus();
+            }}
+          >
+            Solo solicitudes por agendar
+          </FilterChip>
+        ) : null}
 
         {!compactMode && items.length > 0 && meta ? (
           <TableResultsStrip

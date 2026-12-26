@@ -107,13 +107,14 @@ describe('SubscriberStatementSummary (spec 2026-11-09 §3)', () => {
     const { region } = renderSummary(
       loaded({ ...STATEMENT, documents: [buildDocument({ paymentState: 'VENCIDO' })] }),
     );
-    expect(within(region).getByText('Tiene facturas vencidas')).toBeInTheDocument();
+    expect(within(region).getByText('1 factura vencida')).toBeInTheDocument();
     expect(within(within(region).getByRole('listitem')).getByText('Vencida')).toBeInTheDocument();
   });
 
   it('CA-3: sin vencidos no muestra el aviso', () => {
     const { region } = renderSummary(loaded({ ...STATEMENT, documents: [buildDocument({})] }));
-    expect(within(region).queryByText('Tiene facturas vencidas')).not.toBeInTheDocument();
+    expect(within(region).getByText('1 factura por vencer')).toBeInTheDocument();
+    expect(within(region).queryByText(/facturas? vencidas?$/u)).not.toBeInTheDocument();
     expect(within(region).queryByText('Vencida')).not.toBeInTheDocument();
   });
 
@@ -218,7 +219,7 @@ describe('SubscriberStatementSummary: cortesías (spec MOD14 2026-11-12 R4)', ()
         courtesies: [COURTESY],
       }),
     );
-    expect(region).toHaveTextContent('Cortesías otorgadas:');
+    expect(region).toHaveTextContent(`Cortesías ${money('20.00')}, ya descontadas`);
     expect(within(region).getByText(`Cortesía −${money('20.00')}`)).toBeInTheDocument();
     const detail = within(region).getByRole('region', { name: 'Detalle de cortesías' });
     expect(detail).toHaveTextContent('Compensación por falla del servicio');

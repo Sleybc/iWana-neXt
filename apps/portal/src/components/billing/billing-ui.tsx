@@ -20,7 +20,9 @@ import {
   TablePager,
   TableRow,
   type AlertProps,
+  cn,
 } from '@iwana/ui';
+import Link from 'next/link';
 import { ApiError } from '@/lib/api-client';
 import { ensureIdempotencyKey } from '@/lib/idempotency-key';
 
@@ -178,6 +180,9 @@ export function billingError(error: unknown): string {
     if (error.code === 'PRIVACY_TITULAR_ANONYMIZED') return ANONYMIZED_CLIENT_ERROR;
     if (error.code === 'PRIVACY_AUDIT_UNAVAILABLE')
       return 'No fue posible auditar la consulta de datos protegidos. Por seguridad, la información permanece oculta.';
+    // Al registrar un pago se muestra como aviso con decisión (`BillingPaymentDialog`).
+    if (error.code === 'BILLING_PAYMENT_POSSIBLE_DUPLICATE')
+      return 'Ya hay un pago igual de este cliente. Revisa los pagos registrados antes de volver a intentarlo.';
     if (error.code === 'BILLING_SUBSCRIBER_NOT_FOUND')
       return 'No se encontró el estado de cuenta de este cliente.';
     if (error.code === 'BILLING_POLICY_CHANGED')
@@ -234,7 +239,98 @@ export function useBillingLoad<T>(load: () => Promise<T>, sourceRevision = 0) {
     snapshot.sourceRevision === sourceRevision
       ? snapshot
       : undefined;
-  return { data: result?.data ?? null, error: result?.error ?? null, loading: !result, reload };
+  // Releer lo mismo (mismo `load`) conserva lo ya leído; con otros parámetros nunca se muestra.
+  const kept = !result && snapshot?.load === load && !snapshot.error ? snapshot : undefined;
+  const shown = result ?? kept;
+  return {
+    data: shown?.data ?? null,
+    error: result?.error ?? null,
+    loading: !shown,
+    refreshing: Boolean(kept),
+    reload,
+  };
+}
+
+/** Enfoca el primer candidato que lo admita (el oculto por CSS entre tabla y tarjetas no). */
+export function focusFirst(candidates: Iterable<HTMLElement>) {
+  for (const candidate of candidates) {
+    candidate.focus();
+    if (document.activeElement === candidate) return;
+  }
+}
+
+/**
+ * Tras una acción que quita el control que se usó (anular), al llegar los datos releídos lleva el
+ * foco perdido al primer destino disponible. Devuelve la función que arma el rescate.
+ */
+export function useFocusRescue(data: unknown) {
+  const pending = useRef<(() => Iterable<HTMLElement>) | null>(null);
+  useEffect(() => {
+    const targets = pending.current;
+    pending.current = null;
+    if (!targets || (document.activeElement && document.activeElement !== document.body)) return;
+    focusFirst(targets());
+  }, [data]);
+  return useCallback((targets: () => Iterable<HTMLElement>) => {
+    pending.current = targets;
+  }, []);
+}
+
+/** Las acciones de la fila nombradas por `labels` y, si ya no están, la tabla que las contiene. */
+export function rowTargets(root: HTMLElement | null, ...labels: string[]): HTMLElement[] {
+  if (!root) return [];
+  const actions = Array.from(root.querySelectorAll<HTMLElement>('[aria-label]')).filter((element) =>
+    labels.includes(element.getAttribute('aria-label') ?? ''),
+  );
+  return [...actions, root];
+}
+
+/** Motivo de una acción que cambia datos mientras la lista se relee. */
+export const STALE_REASON = 'Actualizando los datos. Espera un momento.';
+
+/**
+ * Bloquea los botones que cambian datos mientras se relee la fila. Con `aria-disabled` y no con
+ * `disabled`, que soltaría el foco. El motivo (`staleHint`, que la pantalla pinta una vez) solo lo
+ * recibe el lector: la relectura dura un instante y un texto visible parpadearía.
+ */
+export function useStaleLock() {
+  const id = useId();
+  return {
+    staleHint: (
+      <span id={id} hidden>
+        {STALE_REASON}
+      </span>
+    ),
+    lock: (stale: boolean, onClick: () => void) =>
+      stale
+        ? {
+            'aria-disabled': true,
+            'aria-describedby': id,
+            className: 'cursor-progress opacity-50',
+            onClick: (event: { preventDefault: () => void }) => event.preventDefault(),
+          }
+        : { onClick },
+  };
+}
+
+/** Lleva a la vista un aviso cuya acción puede estar lejos, sin mover el foco (ref estable). */
+export function revealNotice(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' });
+}
+
+/** Nombre del cliente en tabla y tarjeta: completo en celular, con enlace a su ficha si se admite. */
+export function BillingClientName({ name, href }: { name: string; href?: string | null }) {
+  return href ? (
+    <Button
+      asChild
+      variant="link"
+      className="justify-start text-left wrap-anywhere whitespace-normal md:h-auto md:min-h-10 md:min-w-28 md:px-0 max-md:pointer-coarse:h-auto max-md:focus-visible:ring-inset max-md:focus-visible:ring-offset-0"
+    >
+      <Link href={href}>{name}</Link>
+    </Button>
+  ) : (
+    <span className="block wrap-anywhere whitespace-normal md:min-w-28">{name}</span>
+  );
 }
 
 export function useBillingMutation() {
@@ -248,6 +344,8 @@ export function useBillingMutation() {
     payload: object,
     send: (key: string) => Promise<T>,
     onSuccess: (data: T) => void,
+    /** `true` si la pantalla ya muestra ese rechazo: no se duplica como error. */
+    handled?: (cause: unknown) => boolean,
   ) {
     if (running.current) return;
     const body = JSON.stringify(payload);
@@ -264,7 +362,7 @@ export function useBillingMutation() {
       attemptKey.current = null;
       onSuccess(data);
     } catch (cause) {
-      setError(billingError(cause));
+      if (!handled?.(cause)) setError(billingError(cause));
     } finally {
       running.current = false;
       setBusy(false);
@@ -323,6 +421,20 @@ export interface BillingTableCards {
 /**
  * Tabla de facturación sobre `Table` del DS. Con `cards`, bajo `md` el listado pasa a `DataList`.
  */
+/** Fechas e importes: en una línea; los que parten son los textos. */
+const ONE_LINE = new Set([
+  'Fecha',
+  'Emisión',
+  'Vence',
+  'Vence desde',
+  'Total',
+  'Saldo',
+  'Recibido',
+  'Retenciones',
+  'Aplicado',
+  'Saldo a favor',
+]);
+
 export function BillingTable({
   label,
   columns,
@@ -334,7 +446,8 @@ export function BillingTable({
 }: {
   label: string;
   columns: readonly string[];
-  rows: readonly { id: string; cells: ReactNode[] }[];
+  /** `cardActions` sustituye en la tarjeta móvil a la celda `cards.actions`. */
+  rows: readonly { id: string; cells: ReactNode[]; cardActions?: ReactNode }[];
   /** Encabezados que solo lee el lector de pantalla (p. ej. la columna de casillas). */
   srOnlyColumns?: readonly string[];
   paginate?: boolean;
@@ -361,46 +474,53 @@ export function BillingTable({
       <span id={labelId} hidden>
         {label}
       </span>
-      <Table
-        caption={label}
-        density="compact"
-        regionLabelledBy={labelId}
-        {...(cards ? { className: 'max-md:hidden' } : {})}
-      >
-        <TableHeader>
-          <TableRow>
-            {columns.map((column) => (
-              <TableHead key={column} align={alignEnd.includes(column) ? 'right' : 'left'}>
-                {srOnlyColumns.includes(column) ? (
-                  <span className="sr-only">{column}</span>
-                ) : (
-                  column
-                )}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {visible.map(({ id, cells }) => (
-            <TableRow key={id}>
-              {cells.map((cell, index) => (
-                <TableCell key={columns[index]} numeric={alignEnd.includes(columns[index] ?? '')}>
-                  {cell}
-                </TableCell>
+      {/* Contenedor: las acciones de fila eligen iconos o «⋯» según el ancho de la tabla. */}
+      <div className={cn('@container/billing-table', cards && 'max-md:hidden')}>
+        {/* Tabla estrecha: menos relleno y encabezados que parten, antes que desplazar de lado. */}
+        <div className="@max-[64rem]/billing-table:**:[td]:px-1 @max-[64rem]/billing-table:**:[th]:px-1 @max-[64rem]/billing-table:**:[th]:whitespace-normal">
+          <Table caption={label} density="compact" regionLabelledBy={labelId}>
+            <TableHeader>
+              <TableRow>
+                {columns.map((column) => (
+                  <TableHead key={column} align={alignEnd.includes(column) ? 'right' : 'left'}>
+                    {srOnlyColumns.includes(column) ? (
+                      <span className="sr-only">{column}</span>
+                    ) : (
+                      column
+                    )}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map(({ id, cells }) => (
+                <TableRow key={id}>
+                  {cells.map((cell, index) => (
+                    <TableCell
+                      key={columns[index]}
+                      numeric={alignEnd.includes(columns[index] ?? '')}
+                      {...(ONE_LINE.has(columns[index] ?? '')
+                        ? { className: 'whitespace-nowrap' }
+                        : {})}
+                    >
+                      {cell}
+                    </TableCell>
+                  ))}
+                </TableRow>
               ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+            </TableBody>
+          </Table>
+        </div>
+      </div>
       {cards ? (
         <DataList label={cards.label}>
-          {visible.map(({ id, cells }) => (
+          {visible.map(({ id, cells, cardActions }) => (
             <DataListItem
               key={id}
               title={cellOf(cells, cards.title)}
               subtitle={cellOf(cells, cards.subtitle)}
               select={cellOf(cells, cards.select)}
-              actions={cellOf(cells, cards.actions)}
+              actions={cardActions ?? cellOf(cells, cards.actions)}
               meta={cards.meta?.map((column) => (
                 <span key={column}>{cellOf(cells, column)}</span>
               ))}

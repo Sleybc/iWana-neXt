@@ -1584,8 +1584,10 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByRole('heading', { name: 'Oportunidades', exact: true })).toBeVisible();
-    // §9.2: «Vistas de oportunidades» pasa a «Grupos de oportunidades».
-    await expect(page.getByRole('tablist', { name: 'Grupos de oportunidades' })).toBeVisible();
+    // Contrato DS §3.33 (v2.61): sin pestañas, los grupos se eligen en las tarjetas de cifras.
+    await expect(
+      page.getByRole('group', { name: 'Cifras de oportunidades' }).getByRole('button'),
+    ).toHaveCount(4);
     // §9.3: la tarjeta bajo md repite el texto (oculta con CSS); el enlace visible es único.
     await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Empresa Demo SAS', exact: true }).click();
@@ -1887,12 +1889,17 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await setAuthSession(page);
     await page.goto('/dashboard/crm/expedientes');
 
-    // Esperar a que carguen las pestañas de la lista operativa
-    await expect(page.getByRole('tab', { name: /abiertas/i })).toBeVisible();
+    // Esperar a que carguen las tarjetas de la lista operativa
+    const cards = page.getByRole('group', { name: 'Cifras de oportunidades' });
+    await expect(cards.getByRole('button', { name: /^Abiertas/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     // §9.3: la tarjeta bajo md repite el texto (oculta con CSS); se consulta el enlace visible.
     await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
 
-    await page.getByRole('tab', { name: /en instalación/i }).click();
+    await cards.getByRole('button', { name: /^En instalación/ }).click();
+    await expect(page).toHaveURL(/view=converted/);
     await expect(
       page.getByRole('link', { name: 'Empresa convertida SAS', exact: true }),
     ).toBeVisible();

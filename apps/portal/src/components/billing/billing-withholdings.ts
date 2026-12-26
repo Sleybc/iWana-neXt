@@ -5,7 +5,7 @@ import {
   type BillingWithholdingTaxCode,
   type PaymentWithholdingInput,
 } from '@iwana/shared';
-import { formatBillingMoneyExact, fromMoneyCents, moneyCents } from './billing-copy';
+import { formatBillingMoney, fromMoneyCents, moneyCents } from './billing-copy';
 
 /** Línea de retención en edición dentro del registro de pago (spec MOD14 2026-11-13 R6). */
 export type WithholdingDraft = {
@@ -91,7 +91,7 @@ export function withholdingLineErrors(line: WithholdingDraft): WithholdingErrors
   } else if (!errors.base && rate) {
     const expected = expectedWithholdingCents(fromMoneyCents(base), rate);
     if (amount !== expected) {
-      errors.amount = `El valor debe ser base × tarifa ajustado al peso: ${formatBillingMoneyExact(
+      errors.amount = `El valor debe ser base × tarifa ajustado al peso: ${formatBillingMoney(
         fromMoneyCents(expected),
       )}.`;
     }
@@ -229,7 +229,7 @@ export function withholdingDocumentErrors(
         lineErrors.documentId =
           'Esa factura ya tiene una retención de este tipo. Registra una sola por factura y tipo, o elige otra factura.';
       if (subtotal !== undefined && current.baseCents > subtotal)
-        lineErrors.base = `La base de este tipo de retención supera el subtotal antes de IVA de la factura (${formatBillingMoneyExact(
+        lineErrors.base = `La base de este tipo de retención supera el subtotal antes de IVA de la factura (${formatBillingMoney(
           fromMoneyCents(subtotal),
         )}).`;
       if (Object.keys(lineErrors).length) errors.set(lineKey, lineErrors);

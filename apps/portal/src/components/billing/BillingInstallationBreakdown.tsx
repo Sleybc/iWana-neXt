@@ -5,7 +5,7 @@ import {
   type BillingInstallationBreakdownItem,
 } from '@iwana/shared';
 import { Badge, Card, CardContent } from '@iwana/ui';
-import { formatBillingMoneyExact, INSTALLATION_VALUE_SOURCES } from './billing-copy';
+import { formatBillingMoney, INSTALLATION_VALUE_SOURCES } from './billing-copy';
 import { BillingTable } from './billing-ui';
 
 /** «UND» es la unidad de respaldo del cálculo; se muestra como unidad del catálogo. */
@@ -71,13 +71,13 @@ export function BillingInstallationBreakdown({
                 INSTALLATION_VALUE_SOURCES.SIN_VALOR
               ) : (
                 <div className="space-y-0.5">
-                  <p>{formatBillingMoneyExact(item.unitReferenceValue)}</p>
+                  <p>{formatBillingMoney(item.unitReferenceValue)}</p>
                   <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {INSTALLATION_VALUE_SOURCES[item.valueSource]}
                   </p>
                 </div>
               ),
-              item.referenceValue == null ? '—' : formatBillingMoneyExact(item.referenceValue),
+              item.referenceValue == null ? '—' : formatBillingMoney(item.referenceValue),
             ],
           }))}
         />
@@ -92,7 +92,7 @@ export function BillingInstallationBreakdown({
             <dl>
               <dt className="font-medium">Valor real</dt>
               <dd className="tabular-nums text-base font-semibold">
-                {formatBillingMoneyExact(breakdown.realValue)}
+                {formatBillingMoney(breakdown.realValue)}
               </dd>
             </dl>
           </CardContent>
@@ -102,7 +102,7 @@ export function BillingInstallationBreakdown({
             <dl>
               <dt className="font-medium">Valor cobrado</dt>
               <dd className="tabular-nums text-base font-semibold">
-                {formatBillingMoneyExact(breakdown.chargedValue)}
+                {formatBillingMoney(breakdown.chargedValue)}
               </dd>
             </dl>
           </CardContent>

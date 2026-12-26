@@ -56,6 +56,7 @@ import {
   PRIVACY_REQUEST_RIGHTS,
   PRIVACY_REQUEST_STATUSES,
   RESPONSE_CHANNEL_OPTIONS,
+  getTodayInBogota,
 } from './privacy-labels';
 
 type Action = 'require-info' | 'complete' | 'extend' | 'resolve' | 'reject' | 'transfer' | 'verify';
@@ -644,7 +645,7 @@ export function PrivacyRequestDetail({
                       </p>
                       {task.kind === 'COMUNICAR_PLAZO_DENUNCIA' &&
                       task.doneAt &&
-                      task.doneAt.slice(0, 10) > task.dueAt ? (
+                      getTodayInBogota(new Date(task.doneAt)) > task.dueAt ? (
                         <Badge variant="warning">Comunicación tardía</Badge>
                       ) : null}
                       {task.note ? <p className="text-sm">Nota: {task.note}</p> : null}

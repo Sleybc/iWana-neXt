@@ -143,12 +143,12 @@ export function ScheduleEventDrawer({
     <OperationalSidePeek
       open={open}
       onOpenChange={onOpenChange}
-      title={event?.title || 'Detalle del evento'}
+      title={event?.title || 'Detalle de la visita'}
       description="Supervisa la visita, resuelve excepciones y abre la orden de trabajo cuando necesites revisar la ejecución."
       eyebrow="Agenda · coordinación"
     >
       {isLoading ? (
-        <div className="space-y-4" aria-busy="true" aria-label="Cargando detalle del evento">
+        <div className="space-y-4" aria-busy="true" aria-label="Cargando detalle de la visita">
           <SkeletonBlock className="h-28" />
           <SkeletonBlock className="h-48" />
         </div>
@@ -172,8 +172,8 @@ export function ScheduleEventDrawer({
         <EmptyState
           variant="block"
           icon={<Info />}
-          title="Evento no disponible"
-          message="Selecciona otro evento de la agenda para consultar su trazabilidad."
+          title="Visita no disponible"
+          message="Selecciona otra visita de la agenda para consultar su trazabilidad."
         />
       ) : (
         <div className="space-y-5">
@@ -307,7 +307,7 @@ export function ScheduleEventDrawer({
             </p>
             {canReschedule && onOpenCancel && cancelInCourse ? (
               <p className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                La visita ya está en curso y no se puede cancelar.
+                La visita ya está en progreso y no se puede cancelar.
               </p>
             ) : null}
           </Panel>

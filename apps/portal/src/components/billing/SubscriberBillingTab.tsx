@@ -18,7 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
-  MetricCard,
   Panel,
   Select,
   Tabs,
@@ -36,6 +35,7 @@ import { BillingPaymentDialog, pendingDocuments } from './BillingPaymentDialog';
 import { BillingPaymentDetail } from './BillingPaymentDetail';
 import { BillingPaymentTable } from './BillingPaymentsClient';
 import { BillingStatementLedger } from './BillingStatementLedger';
+import { StatementMetrics } from './SubscriberStatementSummary';
 import {
   additionalNotice,
   formatBillingMoney,
@@ -45,16 +45,19 @@ import {
   PAYMENT_STATES,
   PROTECTED_LABEL,
   PROTECTED_NOTICE,
-  COURTESY_PENDING_NOTE,
   documentReference,
-  statementCourtesyTotal,
-  WITHHOLDING_INCLUDED_NOTE,
-  withholdingAmountOrNull,
 } from './billing-copy';
 import { StatementCourtesyList } from './StatementCourtesyList';
 import { StatementWithholdingList } from './StatementWithholdingList';
-import { BillingNotice, BillingLoadState, useBillingMutation, useBillingUrl } from './billing-ui';
+import {
+  BillingNotice,
+  BillingLoadState,
+  useBillingMutation,
+  useBillingUrl,
+  STALE_REASON,
+} from './billing-ui';
 import type { SubscriberStatementLoad } from './use-subscriber-statement';
+import { useClearEmailToast } from './BillingEmailLog';
 
 /** Subpestañas de Facturación (spec MOD05↔MOD14 2026-11-13 D2, R1), en el orden de UISP. */
 export const BILLING_SUBTABS = [
@@ -72,13 +75,6 @@ export function billingSubtab(value: string | null | undefined): BillingSubtabId
 
 const NOT_STARTED_BADGE = { label: 'Sin facturas emitidas', variant: 'warning' } as const;
 
-/** Columnas de las tarjetas según cuántas haya (cortesías y retenciones son opcionales). */
-const METRIC_GRID_COLUMNS: Record<number, string> = {
-  4: 'xl:grid-cols-4',
-  5: 'xl:grid-cols-5',
-  6: 'xl:grid-cols-3',
-};
-
 export function SubscriberBillingTab({
   subscriberId,
   contracts,
@@ -91,7 +87,7 @@ export function SubscriberBillingTab({
   const { hasPermission } = usePermissions();
   const canRegister = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
   const canManagePolicy = hasPermission(AccessPermissionKey.BILLING_POLICY_MANAGE);
-  const { data, loading, error, reload } = statement;
+  const { data, loading, error, reload, refreshing = false } = statement;
   const [revision, setRevision] = useState(0);
   const [pay, setPay] = useState(false);
   const [credit, setCredit] = useState(false);
@@ -118,7 +114,12 @@ export function SubscriberBillingTab({
 
   // Primer hijo en ambas ramas: el resultado del primer cobro sobrevive a la recarga.
   const notStarted = (
-    <BillingNotStartedNotice statement={data} contracts={contracts} onGenerated={changed} />
+    <BillingNotStartedNotice
+      statement={data}
+      contracts={contracts}
+      onGenerated={changed}
+      stale={refreshing}
+    />
   );
   if (!data)
     return (
@@ -128,9 +129,6 @@ export function SubscriberBillingTab({
       </div>
     );
 
-  const courtesyTotal = statementCourtesyTotal(data);
-  const withholdingTotal = withholdingAmountOrNull(data.totalWithholding);
-  const metricCount = 4 + (courtesyTotal ? 1 : 0) + (withholdingTotal ? 1 : 0);
   const selectedPayment = paymentId
     ? data.payments.find((payment) => payment.id === paymentId)
     : undefined;
@@ -149,55 +147,7 @@ export function SubscriberBillingTab({
           description={IMPERSONATION_HOLD_NOTICE}
         />
       ) : null}
-      <div className={`grid gap-3 sm:grid-cols-2 ${METRIC_GRID_COLUMNS[metricCount]}`}>
-        <MetricCard
-          eyebrow="Histórico"
-          label="Total facturado"
-          value={formatBillingMoney(data.totalInvoiced)}
-        />
-        <MetricCard
-          eyebrow="Histórico"
-          label="Total pagado"
-          value={formatBillingMoney(data.totalPaid)}
-        />
-        {withholdingTotal ? (
-          <MetricCard
-            eyebrow="Histórico"
-            label="Retenciones"
-            value={formatBillingMoney(withholdingTotal)}
-            description={WITHHOLDING_INCLUDED_NOTE}
-          />
-        ) : null}
-        {courtesyTotal ? (
-          <MetricCard
-            eyebrow="Histórico"
-            label="Cortesías otorgadas"
-            value={formatBillingMoney(courtesyTotal)}
-            description="No son pagos: bajan el saldo de las facturas."
-          />
-        ) : null}
-        <MetricCard
-          eyebrow="Cartera"
-          label="Deuda pendiente actual"
-          value={formatBillingMoney(data.totalPending)}
-          {...(courtesyTotal ? { description: COURTESY_PENDING_NOTE } : {})}
-          tone={
-            data.documents.some((document) => document.paymentState === 'VENCIDO')
-              ? 'warning'
-              : 'neutral'
-          }
-        />
-        <MetricCard
-          eyebrow="Crédito"
-          label="Saldo a favor disponible"
-          value={formatBillingMoney(data.creditBalance)}
-          description={
-            moneyCents(data.creditBalance) > 0 ? (
-              <Badge variant="lime">Disponible</Badge>
-            ) : undefined
-          }
-        />
-      </div>
+      <StatementMetrics statement={data} />
       {canRegister ? (
         <div className="flex flex-wrap gap-2">
           <Button size="lg" onClick={() => setPay(true)}>
@@ -293,6 +243,7 @@ export function SubscriberBillingTab({
                 onChanged={changed}
                 paginate
                 showReceipt
+                stale={refreshing}
                 onOpenDetail={(payment) => setPaymentId(payment.id)}
               />
             ) : (
@@ -317,7 +268,9 @@ export function SubscriberBillingTab({
         <BillingPaymentDialog
           subscriberId={subscriberId}
           statement={data}
+          stale={refreshing}
           onClose={() => setPay(false)}
+          onOutdated={changed}
           onSaved={() => {
             setPay(false);
             changed();
@@ -327,6 +280,7 @@ export function SubscriberBillingTab({
       {credit ? (
         <ApplyCreditDialog
           statement={data}
+          stale={refreshing}
           onClose={() => setCredit(false)}
           onSaved={() => {
             setCredit(false);
@@ -341,6 +295,7 @@ export function SubscriberBillingTab({
           subscriberId={subscriberId}
           returnFocusFallbackRef={paymentsTitleRef}
           onChanged={changed}
+          stale={refreshing}
           onClose={() => setPaymentId(null)}
         />
       ) : null}
@@ -359,18 +314,26 @@ export function SubscriberBillingTab({
 
 function ApplyCreditDialog({
   statement,
+  stale,
   onClose,
   onSaved,
 }: {
   statement: BillingAccountStatement;
+  /** El estado de cuenta se está releyendo: no se confirma con saldos viejos. */
+  stale: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useClearEmailToast();
   const credits = statement.payments.filter(
     (payment) =>
       payment.status === 'REGISTRADO' && moneyCents(payment.unallocatedAmount ?? '0') > 0,
   );
-  const [paymentId, setPaymentId] = useState(credits[0]?.id ?? '');
+  const [chosenId, setPaymentId] = useState('');
+  // Si el pago elegido ya no tiene saldo al releer, pasa al primero que sí.
+  const paymentId = credits.some((payment) => payment.id === chosenId)
+    ? chosenId
+    : (credits[0]?.id ?? '');
   const selected = credits.find((payment) => payment.id === paymentId);
   const suggested = selected
     ? suggestFifoAllocations(
@@ -386,6 +349,7 @@ function ApplyCreditDialog({
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (stale) return;
     const parsed = AllocateCreditCommandSchema.safeParse({
       subscriberId: statement.subscriberId,
       allocations: suggested.map((item) => ({ ...item, paymentId })),
@@ -437,6 +401,9 @@ function ApplyCreditDialog({
                 </li>
               ))}
             </ul>
+            <p role="status" className="text-sm">
+              {stale ? STALE_REASON : ''}
+            </p>
             {mutation.error ? <BillingNotice variant="error" title={mutation.error} /> : null}
           </form>
         </DialogBody>
@@ -456,6 +423,7 @@ function ApplyCreditDialog({
             form={formId}
             disabled={!suggested.length || mutation.busy}
             loading={mutation.busy}
+            {...(stale ? { 'aria-disabled': true, className: 'cursor-progress opacity-50' } : {})}
           >
             Aplicar saldo a favor
           </Button>

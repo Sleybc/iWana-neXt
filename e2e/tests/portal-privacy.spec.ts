@@ -262,6 +262,8 @@ async function setupMocks(
     legalTexts?: Array<Record<string, unknown>>;
     purposeSettings?: Array<Record<string, unknown>>;
     privacyMarks?: Subscriber360Response['privacyMarks'];
+    /** La ficha llega anonimizada: su cabecera enlaza a la solicitud. */
+    anonymized?: boolean;
   } = {},
 ) {
   let detail = makeDetail();
@@ -475,7 +477,14 @@ async function setupMocks(
       });
     }
     if (pathname.endsWith(`/crm/subscribers/${SUBSCRIBER_ID}/360`) && method === 'GET') {
-      return json(route, { data: subscriber360(options.privacyMarks) });
+      const ficha = subscriber360(options.privacyMarks);
+      if (options.anonymized) {
+        Object.assign(ficha.subscriber, {
+          anonymizedAt: '2026-10-20T14:00:00.000Z',
+          anonymizedRequestId: REQUEST_ID,
+        });
+      }
+      return json(route, { data: ficha });
     }
     if (pathname.endsWith(`/privacy/parties/${PARTY_ID}/authorizations`) && method === 'GET')
       return json(route, { data: [] });
@@ -799,3 +808,45 @@ for (const pointer of ['fine', 'coarse'] as const) {
     });
   });
 }
+
+test('el enlace a una solicitud la abre también al volver a Privacidad', async ({ page }) => {
+  await seedSession(page);
+  await setupMocks(page, { anonymized: true });
+  await page.goto(`/dashboard/crm/subscribers/${SUBSCRIBER_ID}`);
+  const link = page.getByRole('link', { name: /Ver solicitud de privacidad/ }).first();
+  const detail = page.getByRole('dialog');
+
+  await link.click();
+  await expect(detail).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
+  await expect(page).not.toHaveURL(/requestId/);
+  await page.goBack();
+
+  await link.click();
+  await expect(page).toHaveURL(/requestId=/);
+  await expect(detail).toBeVisible();
+});
+
+test('«Radicar solicitud» a medio llenar pregunta antes de salir', async ({ page }) => {
+  await seedSession(page);
+  await setupMocks(page, {});
+  await page.goto('/dashboard/privacy');
+  await page.getByRole('button', { name: 'Radicar solicitud' }).click();
+  const name = page.getByLabel('Nombre completo');
+  await name.fill('Persona Prueba');
+  const question = page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
+  const stay = question.getByRole('button', { name: 'Seguir editando' });
+
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await stay.click();
+  await expect(name).toHaveValue('Persona Prueba');
+
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: 'Salir sin guardar' }).click();
+  await expect(name).toHaveCount(0);
+  await page.getByRole('button', { name: 'Radicar solicitud' }).click();
+  await expect(name).toHaveValue('');
+});

@@ -201,7 +201,7 @@ describe('hora de la empresa con el navegador en otra zona', () => {
       const headers = [...container.querySelectorAll('[role="columnheader"]')].map((header) =>
         header.getAttribute('aria-label'),
       );
-      expect(headers.filter((label) => /1 evento/.test(label ?? ''))).toHaveLength(1);
+      expect(headers.filter((label) => /1 visita/.test(label ?? ''))).toHaveLength(1);
     });
 
     it('una visita de las 22:00 de Bogotá cuenta en el 16 y no en el 17 del navegador (Madrid)', () => {
@@ -212,8 +212,8 @@ describe('hora de la empresa con el navegador en otra zona', () => {
         [...container.querySelectorAll('[role="columnheader"]')]
           .map((header) => header.getAttribute('aria-label') ?? '')
           .find((label) => label.includes(day));
-      expect(total('miércoles 16 de diciembre')).toMatch(/1 evento/);
-      expect(total('jueves 17 de diciembre')).toMatch(/sin eventos/i);
+      expect(total('miércoles 16 de diciembre')).toMatch(/1 visita/);
+      expect(total('jueves 17 de diciembre')).toMatch(/sin visitas/i);
     });
 
     it('Mes: la visita nocturna cae en la celda del 16', () => {
@@ -223,8 +223,8 @@ describe('hora de la empresa con el navegador en otra zona', () => {
         cells
           .find((c) => c.getAttribute('aria-label')?.startsWith(day))
           ?.getAttribute('aria-label');
-      expect(labelOf('miércoles 16 de diciembre')).toMatch(/1 evento/);
-      expect(labelOf('jueves 17 de diciembre')).toMatch(/sin eventos/);
+      expect(labelOf('miércoles 16 de diciembre')).toMatch(/1 visita/);
+      expect(labelOf('jueves 17 de diciembre')).toMatch(/sin visitas/);
     });
   });
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
 import type {
@@ -21,6 +21,8 @@ import type { SubscriberStatementLoad } from './use-subscriber-statement';
 
 /** Spec 2026-11-11 «Contrato activo sin cobros» (R2, R3, CA-1, CA-4). */
 
+import { BillingNotStartedNotice } from './BillingNotStartedNotice';
+import { STALE_REASON } from './billing-ui';
 const mockStatement = jest.fn();
 const mockDocuments = jest.fn();
 const mockFirstCharge = jest.fn();
@@ -350,10 +352,11 @@ describe('Pestaña Facturación — contrato activo sin cobros', () => {
         statement={loaded(STATEMENT)}
       />,
     );
-    const services = await screen.findByText('Facturación por servicio');
-    const panel = services.closest('section') ?? document.body;
-    expect(within(panel as HTMLElement).getByText('Sin facturas emitidas')).toBeInTheDocument();
-    expect(within(panel as HTMLElement).queryByText('Sin factura')).not.toBeInTheDocument();
+    await screen.findByText('Facturación por servicio');
+    // La fila del servicio: la tarjeta «Total facturado» puede decir lo mismo (contrato v2.64).
+    const row = screen.getByText('Hogar Centro', { selector: 'li p' }).closest('li')!;
+    expect(within(row).getByText('Sin facturas emitidas')).toBeInTheDocument();
+    expect(within(row).queryByText('Sin factura')).not.toBeInTheDocument();
   });
 });
 
@@ -439,5 +442,27 @@ describe('firstChargeResultMessage', () => {
     );
     expect(message.variant).toBe('warning');
     expect(message.description).toContain('Faltan datos fiscales del cliente');
+  });
+});
+
+describe('primer cobro mientras se relee el estado de cuenta', () => {
+  it('queda bloqueado con su motivo, sin perder el foco ni abrir la confirmación', () => {
+    render(
+      <BillingNotStartedNotice
+        statement={STATEMENT}
+        contracts={CONTRACTS}
+        onGenerated={jest.fn()}
+        stale
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Generar primer cobro de Hogar Centro' });
+    button.focus();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription(STALE_REASON);
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(mockFirstCharge).not.toHaveBeenCalled();
   });
 });

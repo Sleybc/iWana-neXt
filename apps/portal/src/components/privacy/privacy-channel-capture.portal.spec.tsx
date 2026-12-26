@@ -438,7 +438,11 @@ describe('captura del medio de autorización', () => {
     expect(screen.getByText(/Medio: Presencial/)).toBeInTheDocument();
     expect(screen.getByText(/Medio: Correo electrónico/)).toBeInTheDocument();
     expect(screen.getByText(/Medio: Medio histórico/)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /^Revocar/u })).toHaveLength(2);
+    // Solo la aceptación vigente se revoca; pendiente y revocado no tienen qué retirar.
+    expect(screen.getAllByRole('button', { name: /^Revocar/u })).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: 'Revocar tratamiento de datos' }),
+    ).toBeInTheDocument();
   });
 
   it('muestra estados de autorizaciones y solicitudes, y permite consultar su comprobante', async () => {

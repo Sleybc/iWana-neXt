@@ -60,6 +60,18 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('ContractCard — datos del plan elegido', () => {
+  it('muestra los centavos del precio cuando existen', () => {
+    render(
+      <ContractCard
+        contract={{ ...CONTRACT, planSnapshotJson: { name: 'Plan', basePrice: 60000.5 } }}
+        onTransition={jest.fn()}
+        onRemove={jest.fn()}
+        onViewDetail={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('$ 60.000,50/mes')).toBeInTheDocument();
+  });
+
   it('muestra nombre, velocidades y precio del catálogo si faltan en el contrato', async () => {
     render(
       <ContractCard
@@ -449,5 +461,22 @@ describe('ContractCard — ciclo y próximo corte', () => {
     expect(within(menu).queryByText('Activar')).not.toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Eliminar borrador' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Activar' })).toBeInTheDocument();
+  });
+});
+
+describe('ContractCard — nombres largos', () => {
+  it('el nombre del servicio y el del plan no se recortan', () => {
+    render(
+      <ContractCard
+        contract={CONTRACT}
+        onTransition={jest.fn()}
+        onRemove={jest.fn()}
+        onViewDetail={jest.fn()}
+      />,
+    );
+    for (const text of ['Sede Principal', 'Plan Fibra 300']) {
+      const node = screen.getByText(text);
+      expect(node).not.toHaveClass('truncate');
+    }
   });
 });

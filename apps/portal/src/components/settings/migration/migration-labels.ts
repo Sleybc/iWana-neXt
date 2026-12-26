@@ -371,3 +371,8 @@ export function formatMigrationDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : dateTime.format(date);
 }
+
+/** La hora en es-CO ya termina en punto («a. m.»): no se le agrega otro. */
+export function endWithPeriod(sentence: string): string {
+  return sentence.endsWith('.') ? sentence : `${sentence}.`;
+}

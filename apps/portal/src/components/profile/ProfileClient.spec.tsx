@@ -205,7 +205,7 @@ describe('ProfileClient', () => {
     render(<ProfileClient />);
 
     await screen.findByRole('heading', { name: 'Datos personales' });
-    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+    fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
       target: { value: 'nueva@prueba.local' },
     });
     fireEvent.change(
@@ -214,11 +214,11 @@ describe('ProfileClient', () => {
         target: { value: 'clave-actual-1' },
       },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
 
     // El contenedor ya repintó con el perfil nuevo y el formulario no se remontó.
     await waitFor(() => {
-      expect(screen.getByLabelText('Email actual')).toHaveValue('nueva@prueba.local');
+      expect(screen.getByLabelText('Correo actual')).toHaveValue('nueva@prueba.local');
     });
     expect(screen.getByRole('link', { name: 'Perfil empresarial' })).toBeInTheDocument();
   });

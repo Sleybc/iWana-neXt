@@ -65,6 +65,12 @@ describe('filterActionablePendingVisitRequests', () => {
 });
 
 describe('hydratePendingVisitFiltersFromSearchParams (CA-V2-05 / I-2)', () => {
+  it('acepta «OPEN», los tres estados que cuenta «Por agendar»', () => {
+    expect(
+      hydratePendingVisitFiltersFromSearchParams(new URLSearchParams('status=OPEN')).status,
+    ).toBe('OPEN');
+  });
+
   it('inicializa status desde la dirección y descarta inválidos', () => {
     expect(
       hydratePendingVisitFiltersFromSearchParams(new URLSearchParams('status=READY_TO_SCHEDULE'))

@@ -5,8 +5,9 @@
  * UX: docs/specs/2026-09-04-portal-dashboard-centro-mando-ux-spec.md
  */
 import type { DashboardMetricSourceStatus } from './dashboard-composition';
+import { AGENDA_OVERDUE_HREF } from '../scheduling/agenda-event-link';
 import {
-  agendaDayHref,
+  OPEN_REQUESTS_HREF,
   resolveDashboardModuleHealth,
   type DashboardDataSourceId,
   type DashboardModuleHealthId,
@@ -19,8 +20,9 @@ export interface ModuleHealthSnapshot {
   todayLocalDate: string;
   wfm: {
     overdueCount: number;
-    readyToScheduleCount: number;
-    overdueSlaCount: number;
+    /** `null` en las dos cifras de la bandeja cuando no se pudo leer. */
+    readyToScheduleCount: number | null;
+    overdueSlaCount: number | null;
     alertsCount: number;
   } | null;
   assurance: {
@@ -79,14 +81,11 @@ function schedulingHealth(
     return { status: 'unknown', value: null, href: fallbackHref };
   }
   const overdue = data.overdueCount;
-  const overdueSla = data.overdueSlaCount;
-  const ready = data.readyToScheduleCount;
+  const overdueSla = data.overdueSlaCount ?? 0;
+  const ready = data.readyToScheduleCount ?? 0;
   if (overdue > 0 || overdueSla > 0) {
     const value = overdue > 0 ? overdue : overdueSla;
-    const href =
-      overdue > 0
-        ? agendaDayHref(snapshot.todayLocalDate)
-        : '/dashboard/scheduling/pending-visits?status=READY_TO_SCHEDULE';
+    const href = overdue > 0 ? AGENDA_OVERDUE_HREF : OPEN_REQUESTS_HREF;
     return { status: 'at-risk', value, href };
   }
   if (ready > 0 || data.alertsCount > 0) {
@@ -96,7 +95,9 @@ function schedulingHealth(
       href: '/dashboard/scheduling/pending-visits?status=READY_TO_SCHEDULE',
     };
   }
-  return { status: 'ok', value: null, href: fallbackHref };
+  // Sin bandeja no se puede afirmar «al día».
+  const status = data.overdueSlaCount === null ? 'unknown' : 'ok';
+  return { status, value: null, href: fallbackHref };
 }
 
 function helpDeskHealth(

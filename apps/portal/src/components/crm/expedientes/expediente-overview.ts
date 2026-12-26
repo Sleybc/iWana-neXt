@@ -520,7 +520,7 @@ function getInstallationStep(input: NextStepInput, completeData: NextStepAction)
     visit.state === 'ready' && visit.technician ? [`Técnico: ${visit.technician}`] : [];
   if (fieldWork.kind === 'in_progress') {
     return {
-      lines: [`Visita en curso, programada para el ${at}`, ...technician],
+      lines: [`Visita en progreso, programada para el ${at}`, ...technician],
       primary: view,
     };
   }

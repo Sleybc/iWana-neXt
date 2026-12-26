@@ -8,7 +8,6 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Dialog,
   DialogBody,
@@ -16,9 +15,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  Disclosure,
   EmptyState,
   FilterChip,
+  formatInt,
   SkeletonBlock,
   PageHeader,
 } from '@iwana/ui';
@@ -27,7 +26,6 @@ import {
   AssuranceWorkQueueSchema,
   TicketFieldDecision,
   TicketListSearchSchema,
-  TicketStatus,
 } from '@iwana/shared';
 import type { AssuranceWorkQueue, ListMeta } from '@iwana/shared';
 import type {
@@ -51,12 +49,7 @@ import { AssuranceTicketsTable, TICKETS_RESOURCE } from './AssuranceTicketsTable
 import type { ReassignPayload } from './AssigneeReassignControl';
 import {
   ASSURANCE_INBOX_QUEUES,
-  ASSURANCE_TICKET_PRIORITY_LABELS,
-  ASSURANCE_TICKET_TYPE_LABELS,
   getAssuranceDefaultInboxQueue,
-  getAssuranceQueueLabel,
-  getAssuranceTicketStatusLabel,
-  getAssuranceTicketTypeLabel,
   getAssuranceUserDisplayName,
 } from './assurance-labels';
 import type { AssuranceInboxQueue } from './assurance-labels';
@@ -187,7 +180,6 @@ function AssuranceClientInner() {
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [summaryMessage, setSummaryMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   /**
    * Aviso de PQR radicada (spec MOD10 2026-11-29 §3.1.7): el CUN, o la advertencia si quedó
@@ -298,9 +290,6 @@ function AssuranceClientInner() {
         setIsLoading(true);
       }
       setError(null);
-      if (withChrome) {
-        setSummaryMessage(null);
-      }
 
       try {
         if (withChrome) {
@@ -352,15 +341,8 @@ function AssuranceClientInner() {
             setAssignees(usersResult.value);
           }
 
-          if (summaryResult.status === 'fulfilled') {
-            setSummary(summaryResult.value);
-            if (!summaryResult.value) {
-              setSummaryMessage('Resumen no disponible con tus accesos actuales.');
-            }
-          } else {
-            setSummary(null);
-            setSummaryMessage(mapAssuranceError(summaryResult.reason));
-          }
+          // El resumen solo alimenta los contadores de las colas: si falla, salen sin número.
+          setSummary(summaryResult.status === 'fulfilled' ? summaryResult.value : null);
 
           if (slaResult.status === 'fulfilled') {
             setSlaPolicies(slaResult.value);
@@ -665,7 +647,7 @@ function AssuranceClientInner() {
       title="Mesa de ayuda"
       description={
         !isLoading && ticketsTotal > 0
-          ? `${ticketsTotal} ${ticketsTotal === 1 ? TICKETS_RESOURCE.singular : TICKETS_RESOURCE.plural}`
+          ? `${formatInt(ticketsTotal)} ${ticketsTotal === 1 ? TICKETS_RESOURCE.singular : TICKETS_RESOURCE.plural}`
           : undefined
       }
       actions={
@@ -822,91 +804,6 @@ function AssuranceClientInner() {
             onReassign={(ticket, payload) => void reassignTicket(ticket, payload)}
             assigningTicketId={assigningTicketId}
           />
-
-          {canViewSummary ? (
-            // F · Resumen plegado al pie, con el mismo alcance de rol que antes.
-            <Disclosure summary="Resumen de la mesa de ayuda">
-              <div className="space-y-4">
-                {summaryMessage ? (
-                  <Alert variant="primary" live="polite">
-                    <AlertTitle>Resumen parcial</AlertTitle>
-                    <AlertDescription>{summaryMessage}</AlertDescription>
-                  </Alert>
-                ) : null}
-                <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  {(
-                    [
-                      [getAssuranceTicketStatusLabel(TicketStatus.OPEN), summary?.openCount],
-                      [
-                        getAssuranceTicketStatusLabel(TicketStatus.ASSIGNED),
-                        summary?.assignedCount,
-                      ],
-                      [
-                        getAssuranceTicketStatusLabel(TicketStatus.IN_PROGRESS),
-                        summary?.inProgressCount,
-                      ],
-                      ['Resueltos hoy', summary?.resolvedTodayCount],
-                      ['Plazo de atención vencido', summary?.breachedCount],
-                    ] as const
-                  ).map(([label, value]) => (
-                    <div
-                      key={label}
-                      className="rounded-xl bg-iwana-surface-soft px-4 py-3 dark:bg-dark-surface-3"
-                    >
-                      <dt className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                        {label}
-                      </dt>
-                      <dd className="mt-1 text-xl font-semibold tabular-nums text-iwana-primary dark:text-white/90">
-                        {value ?? 'No disponible'}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="grid gap-4 md:grid-cols-3">
-                  {(
-                    [
-                      [
-                        'Por prioridad',
-                        summary?.byPriority,
-                        (key: string) =>
-                          ASSURANCE_TICKET_PRIORITY_LABELS[
-                            key as keyof typeof ASSURANCE_TICKET_PRIORITY_LABELS
-                          ] ?? key,
-                      ],
-                      [
-                        'Por tipo',
-                        summary?.byType,
-                        (key: string) =>
-                          ASSURANCE_TICKET_TYPE_LABELS[
-                            key as keyof typeof ASSURANCE_TICKET_TYPE_LABELS
-                          ] ?? getAssuranceTicketTypeLabel(key),
-                      ],
-                      ['Por área', summary?.byQueue, (key: string) => getAssuranceQueueLabel(key)],
-                    ] as const
-                  ).map(([title, counts, labelOf]) => (
-                    <div key={title}>
-                      <p className="text-xs font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                        {title}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {counts && Object.keys(counts).length > 0 ? (
-                          Object.entries(counts).map(([key, count]) => (
-                            <Badge key={key} variant="neutral">
-                              {labelOf(key)}: {count}
-                            </Badge>
-                          ))
-                        ) : (
-                          <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                            No disponible
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </Disclosure>
-          ) : null}
         </>
       )}
 

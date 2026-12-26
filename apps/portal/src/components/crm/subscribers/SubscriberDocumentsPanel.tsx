@@ -27,6 +27,7 @@ import {
   TableRow,
   TableSortableHead,
   type TableSort,
+  formatInt,
 } from '@iwana/ui';
 import { Download, ExternalLink, FileText, Upload } from 'lucide-react';
 import {
@@ -836,7 +837,7 @@ function DocumentsTable({
           {tabs.map((item) => (
             <FilterChip key={item.id} pressed={tab === item.id} onClick={() => setTab(item.id)}>
               {item.label}
-              {item.id === 'todos' ? '' : ` (${counts[item.id] ?? 0})`}
+              {item.id === 'todos' ? '' : ` (${formatInt(counts[item.id] ?? 0)})`}
             </FilterChip>
           ))}
         </div>

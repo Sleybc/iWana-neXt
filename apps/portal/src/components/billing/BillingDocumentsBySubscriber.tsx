@@ -1,19 +1,20 @@
 'use client';
 
 import { useCallback } from 'react';
-import Link from 'next/link';
 import { Eye, FileText } from 'lucide-react';
 import type { BillingSubscriberDocumentsSummary } from '@iwana/shared';
 import { Badge, Button, EmptyState, TablePageSizeSelect } from '@iwana/ui';
 import { formatBillingShortDate } from '@/components/crm/subscribers/billing-cycle-ui';
-import {
-  PortalRowActions,
-  PortalRowIconButton,
-  PortalRowIconLink,
-} from '@/components/shared/portal-row-actions';
 import { billingApi, type BillingDocumentsQuery } from '@/lib/api-client';
 import { formatBillingMoney, PROTECTED_LABEL } from './billing-copy';
-import { BillingLoadState, BillingPager, BillingTable, useBillingLoad } from './billing-ui';
+import { BillingRowCell, BillingRowMenu, type BillingRowAction } from './billing-row-actions';
+import {
+  BillingLoadState,
+  BillingPager,
+  BillingTable,
+  useBillingLoad,
+  BillingClientName,
+} from './billing-ui';
 
 const RESOURCE = { singular: 'cliente', plural: 'clientes' };
 
@@ -76,20 +77,31 @@ export function BillingDocumentsBySubscriber({
               const name = summary.buyerProtected
                 ? PROTECTED_LABEL
                 : (summary.displayName ?? 'No disponible');
+              const ficha = summary.buyerProtected
+                ? null
+                : `/dashboard/crm/subscribers/${encodeURIComponent(summary.subscriberId)}?tab=facturacion&sub=facturas`;
+              const actions: BillingRowAction[] = [
+                {
+                  text: 'Ver facturas',
+                  label: `Ver las facturas de ${name}`,
+                  icon: FileText,
+                  run: () => onShowDocuments(summary),
+                },
+              ];
+              if (ficha)
+                actions.push({
+                  text: 'Abrir ficha',
+                  label: `Abrir la ficha de ${name}`,
+                  icon: Eye,
+                  href: ficha,
+                });
               return {
                 id: summary.subscriberId,
                 cells: [
-                  summary.buyerProtected ? (
-                    name
-                  ) : (
-                    <Button asChild variant="link">
-                      <Link
-                        href={`/dashboard/crm/subscribers/${encodeURIComponent(summary.subscriberId)}?tab=facturacion&sub=facturas`}
-                      >
-                        {name}
-                      </Link>
-                    </Button>
-                  ),
+                  // En la tarjeta móvil el nombre se lee completo, en las líneas que necesite.
+                  <div className="md:min-w-40 @max-[64rem]/billing-table:[&_*]:text-xs @max-[64rem]/billing-table:[&_*]:leading-4">
+                    <BillingClientName name={name} href={ficha} />
+                  </div>,
                   summary.documentCount,
                   summary.overdueCount ? (
                     <Badge variant="warning">{summary.overdueCount}</Badge>
@@ -103,25 +115,15 @@ export function BillingDocumentsBySubscriber({
                   <span className="font-semibold">
                     {formatBillingMoney(summary.pendingAmount)}
                   </span>,
-                  <PortalRowActions>
-                    <PortalRowIconButton
-                      label={`Ver las facturas de ${name}`}
-                      hint="Ver facturas"
-                      onClick={() => onShowDocuments(summary)}
-                    >
-                      <FileText className="h-4 w-4" aria-hidden />
-                    </PortalRowIconButton>
-                    {summary.buyerProtected ? null : (
-                      <PortalRowIconLink
-                        label={`Abrir la ficha de ${name}`}
-                        hint="Abrir ficha"
-                        href={`/dashboard/crm/subscribers/${encodeURIComponent(summary.subscriberId)}?tab=facturacion&sub=facturas`}
-                      >
-                        <Eye className="h-4 w-4" aria-hidden />
-                      </PortalRowIconLink>
-                    )}
-                  </PortalRowActions>,
+                  <BillingRowCell
+                    fit="byClient"
+                    moreLabel={`Más acciones de ${name}`}
+                    actions={actions}
+                  />,
                 ],
+                cardActions: (
+                  <BillingRowMenu moreLabel={`Más acciones de ${name}`} actions={actions} />
+                ),
               };
             })}
           />

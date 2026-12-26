@@ -1451,7 +1451,7 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
       new RegExp(`^${received}(\\.00)?$`, 'u'),
     );
     await expect(dialog.getByRole('status').filter({ hasText: 'Valor recibido' })).toContainText(
-      /1\.190\.000,00/u,
+      /\$\s1\.190\.000(?![\d,.])/u,
     );
     await dialog.getByRole('button', { name: 'Registrar pago', exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });

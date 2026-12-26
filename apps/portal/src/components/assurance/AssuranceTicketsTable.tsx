@@ -55,6 +55,8 @@ import { TicketPriorityBadge, TicketStatusBadge } from './ticket-badges';
 export const TICKETS_RESOURCE = { singular: 'ticket', plural: 'tickets' } as const;
 const TABLE_COLUMNS = ['Ticket', 'Estado', 'Responsable y área', 'Vence', 'Actualizado'] as const;
 const MUTED_TEXT = 'text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400';
+/** Entre `md` y `xl` la tabla recorta el aire lateral para caber sin desplazamiento. */
+const TIGHT_CELL = 'md:max-xl:px-2';
 const BREACHED_STATUSES = new Set<string>([
   SlaBreachStatus.FIRST_RESPONSE_BREACHED,
   SlaBreachStatus.RESOLUTION_BREACHED,
@@ -360,7 +362,9 @@ export function AssuranceTicketsTable({
           <TableHeader className="max-md:sr-only">
             <tr>
               {TABLE_COLUMNS.map((label) => (
-                <TableHead key={label}>{label}</TableHead>
+                <TableHead key={label} className={TIGHT_CELL}>
+                  {label}
+                </TableHead>
               ))}
             </tr>
           </TableHeader>
@@ -391,8 +395,11 @@ export function AssuranceTicketsTable({
                   onActivate={() => onOpenTicket(ticket)}
                   className="max-md:block max-md:h-auto max-md:border-b max-md:border-line-subtle max-md:py-2"
                 >
-                  <TableCell className="max-md:block max-md:border-b-0 max-md:py-1">
-                    <div className="flex min-w-0 flex-col gap-0.5">
+                  <TableCell
+                    className={cn('max-md:block max-md:border-b-0 max-md:py-1', TIGHT_CELL)}
+                  >
+                    {/* Desde `md` el asunto conserva 14rem: cede el responsable. */}
+                    <div className="flex min-w-0 flex-col gap-0.5 md:min-w-56">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <Button
                           type="button"
@@ -448,20 +455,26 @@ export function AssuranceTicketsTable({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="max-md:inline-block max-md:border-b-0 max-md:py-1">
+                  <TableCell
+                    className={cn('max-md:inline-block max-md:border-b-0 max-md:py-1', TIGHT_CELL)}
+                  >
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <TicketStatusBadge status={ticket.status} />
                       {fieldWork ? (
-                        <span className={cn('inline-flex items-center gap-1', MUTED_TEXT)}>
-                          <FieldWorkIcon className="size-3.5" aria-hidden="true" />
+                        <span className={cn('inline-flex items-start gap-1', MUTED_TEXT)}>
+                          <FieldWorkIcon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                           {fieldWork.label}
                         </span>
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="max-md:block max-md:border-b-0 max-md:py-1">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <div className="flex min-w-0 items-center gap-2">
+                  <TableCell
+                    className={cn('max-md:block max-md:border-b-0 max-md:py-1', TIGHT_CELL)}
+                  >
+                    {/* Bajo `xl` el ancho es fijo y un nombre largo se trunca (completo en el «i» y en el
+                        nombre del control). */}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 md:max-xl:w-32">
+                      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 [&_button]:max-w-full [&_button]:min-w-0 md:max-xl:[&_button]:px-1">
                         {showReassign ? (
                           <AssigneeReassignControl
                             ticketNumber={ticket.ticketNumber}
@@ -493,7 +506,9 @@ export function AssuranceTicketsTable({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="max-md:inline-block max-md:border-b-0 max-md:py-1">
+                  <TableCell
+                    className={cn('max-md:inline-block max-md:border-b-0 max-md:py-1', TIGHT_CELL)}
+                  >
                     {due ? (
                       <Badge variant={due.variant}>
                         {due.text}
@@ -506,7 +521,11 @@ export function AssuranceTicketsTable({
                     )}
                   </TableCell>
                   <TableCell
-                    className={cn('max-md:block max-md:border-b-0 max-md:py-1', MUTED_TEXT)}
+                    className={cn(
+                      'max-md:block max-md:border-b-0 max-md:py-1',
+                      TIGHT_CELL,
+                      MUTED_TEXT,
+                    )}
                   >
                     <span className="md:sr-only">Actualizado </span>
                     {formatAssuranceDateTime(ticket.updatedAt)}

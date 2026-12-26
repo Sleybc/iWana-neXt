@@ -11,7 +11,9 @@ import { seedPortalSession } from './helpers/portal-session';
 
 /**
  * Tablero de Oportunidades, ola 2 de «Estilo suave» (plan 2026-12-20, CA-1 a CA-7).
- * Textos: spec CRM 2026-05-11 §9. API simulada con datos ficticios; sin PII.
+ * Textos: spec CRM 2026-05-11 §9. Tarjetas y etapas que filtran: contrato DS 2026-12-08 §3.24 y
+ * §3.33 (v2.61). Sin pestañas: la vista se elige en las tarjetas y la etapa en su fila de reparto.
+ * API simulada con datos ficticios; sin PII.
  * Matriz: 1090 × 978 y 390 × 844, en claro y oscuro. Capturas solo si E2E_TABLERO_CAPTURAS_DIR existe.
  */
 
@@ -115,8 +117,18 @@ interface MockOptions {
   /** Cuántas lecturas del listado fallan con 500 antes de responder bien. */
   listFailures?: number;
   summaryFails?: boolean;
+  /** Cuántas lecturas del resumen fallan con 500 antes de responder bien. */
+  summaryFailures?: number;
+  /** A partir de cuántas lecturas buenas el resumen empieza a fallar. */
+  summaryFailsAfter?: number;
   usersForbidden?: boolean;
   createFails?: boolean;
+  /** Milisegundos que tarda el listado según lo pedido (respuestas atrasadas). */
+  listDelayFor?: (params: URLSearchParams) => number;
+  /** El resumen responde 500 en la lectura número `call` (desde 1) si devuelve `true`. */
+  summaryFailsWhen?: (call: number) => boolean;
+  /** El listado responde 500 para esta petición. */
+  listFailsFor?: (params: URLSearchParams) => boolean;
   attributionFails?: boolean;
 }
 
@@ -151,7 +163,8 @@ function buildToken() {
 }
 
 async function setupBoard(page: Page, options: MockOptions = {}): Promise<Mocks> {
-  const data = options.data ?? DATASET;
+  // Copia: el alta añade a ella y las cifras siguientes la cuentan.
+  const data = [...(options.data ?? DATASET)];
   const mocks: Mocks = {
     listQueries: [],
     summaryCalls: () => summaryCalls,
@@ -169,7 +182,12 @@ async function setupBoard(page: Page, options: MockOptions = {}): Promise<Mocks>
 
     if (path.endsWith('/crm/pipeline/summary') && method === 'GET') {
       summaryCalls += 1;
-      if (options.summaryFails) return json(route, 500, { message: 'summary down' });
+      const failing =
+        options.summaryFails ||
+        options.summaryFailsWhen?.(summaryCalls) ||
+        summaryCalls <= (options.summaryFailures ?? 0) ||
+        summaryCalls > (options.summaryFailsAfter ?? Infinity);
+      if (failing) return json(route, 500, { message: 'summary down' });
       const counts: Record<string, number> = {};
       for (const item of data) counts[item.status] = (counts[item.status] ?? 0) + 1;
       return json(route, 200, { data: counts, total: data.length });
@@ -177,13 +195,21 @@ async function setupBoard(page: Page, options: MockOptions = {}): Promise<Mocks>
 
     if (path.endsWith('/crm/expedientes') && method === 'GET') {
       mocks.listQueries.push(url.searchParams);
-      if (options.listDelayMs) await new Promise((r) => setTimeout(r, options.listDelayMs));
+      const delay = options.listDelayFor?.(url.searchParams) ?? options.listDelayMs;
+      if (delay) await new Promise((r) => setTimeout(r, delay));
+      if (options.listFailsFor?.(url.searchParams)) {
+        return json(route, 500, { message: 'list down' });
+      }
       if (listFailures > 0) {
         listFailures -= 1;
         return json(route, 500, { message: 'list down' });
       }
       const view = url.searchParams.get('view') ?? 'open';
-      let rows = data.filter((item) => view === 'all' || GROUP_OF[item.status] === view);
+      const status = url.searchParams.get('status');
+      let rows = data.filter(
+        (item) =>
+          (view === 'all' || GROUP_OF[item.status] === view) && (!status || item.status === status),
+      );
       const sortBy = url.searchParams.get('sortBy') ?? 'createdAt';
       const dir = url.searchParams.get('sortOrder') === 'asc' ? 1 : -1;
       rows = [...rows].sort((a, b) =>
@@ -191,17 +217,20 @@ async function setupBoard(page: Page, options: MockOptions = {}): Promise<Mocks>
           ? a.fullName.localeCompare(b.fullName) * dir
           : a.createdAt.localeCompare(b.createdAt) * dir,
       );
+      const limit = Number(url.searchParams.get('limit') ?? 20);
+      const pageNumber = Number(url.searchParams.get('page') ?? 1);
+      const totalPages = Math.ceil(rows.length / limit);
       return json(route, 200, {
-        data: rows,
+        data: rows.slice((pageNumber - 1) * limit, pageNumber * limit),
         total: rows.length,
         meta: {
           nextCursor: null,
           total: rows.length,
           totalIsEstimate: false,
-          page: 1,
-          limit: 20,
-          totalPages: rows.length > 0 ? 1 : 0,
-          hasMore: false,
+          page: pageNumber,
+          limit,
+          totalPages,
+          hasMore: pageNumber < totalPages,
           mode: 'page',
           capabilities: { randomAccess: true, sortableFields: [] },
           sort: null,
@@ -212,9 +241,13 @@ async function setupBoard(page: Page, options: MockOptions = {}): Promise<Mocks>
     if (path.endsWith('/crm/expedientes') && method === 'POST') {
       mocks.created.push(request.postDataJSON() as Record<string, unknown>);
       if (options.createFails) return json(route, 500, { message: 'create down' });
-      return json(route, 201, {
-        data: { ...DATASET[0], id: '00000000-0000-4000-8000-0000000000aa' },
-      });
+      const body = request.postDataJSON() as { fullName: string };
+      const created = {
+        ...opp(0, body.fullName, 'NUEVO_POTENCIAL'),
+        id: '00000000-0000-4000-8000-0000000000aa',
+      };
+      data.push(created);
+      return json(route, 201, { data: created });
     }
 
     if (path.endsWith('/attribution') && method === 'POST') {
@@ -334,6 +367,132 @@ async function capture(page: Page, file: string) {
 // Con la tabla y las tarjetas en el DOM, el texto existe dos veces: se toma el visible.
 const stageBadgeIn = (scope: Locator, label: string) =>
   scope.getByText(label, { exact: true }).locator('visible=true').first();
+
+const cardsGroup = (page: Page) => page.getByRole('group', { name: 'Cifras de oportunidades' });
+const cardButton = (page: Page, label: string) =>
+  cardsGroup(page).getByRole('button', { name: new RegExp(`^${label}`) });
+/** Fila de reparto de la tarjeta elegida: un chip por etapa, resultado o grupo. */
+const chipRow = (page: Page, card: string) =>
+  page.getByRole('group', { name: `Reparto de ${card}` });
+const chip = (page: Page, card: string, label: string) =>
+  chipRow(page, card).getByRole('button', { name: new RegExp(`^${label}, `) });
+const listRegion = (page: Page, name: string) =>
+  page.getByRole('region', { name: `Oportunidades: ${name}`, exact: true });
+const plural = (count: number) => `${count} ${count === 1 ? 'oportunidad' : 'oportunidades'}`;
+
+const SUMMARY_MISSING = 'No se pudieron cargar las cifras';
+const SUMMARY_STALE = 'No se pudieron actualizar las cifras';
+
+/**
+ * La región, las filas (tabla o tarjetas) y el anuncio dicen el mismo grupo y la misma cuenta; con
+ * el resumen caído, el anuncio añade su aviso (WCAG 4.1.3).
+ */
+async function expectList(
+  page: Page,
+  name: string,
+  count: number,
+  mobile = false,
+  summaryFailure?: string,
+) {
+  const region = listRegion(page, name);
+  await expect(region).toBeVisible();
+  if (mobile) await expect(region.getByRole('listitem')).toHaveCount(count);
+  else await expect(region.getByRole('row')).toHaveCount(count + 1);
+  const announcement = [`${plural(count)} en ${name}`, summaryFailure].filter(Boolean).join('. ');
+  await expect(page.getByText(announcement, { exact: true })).toBeAttached();
+}
+
+const queryOf = (page: Page) => {
+  const params = new URL(page.url()).searchParams;
+  return { view: params.get('view'), status: params.get('status') };
+};
+
+const CARD_LABELS = ['Abiertas', 'En instalación', 'Cerradas', 'Total'] as const;
+
+/** Lo que dice cada tarjeta con `DATASET`, escrito a mano (§3.33): el total suma su reparto. */
+const CARDS = [
+  {
+    label: 'Abiertas',
+    figure: 4,
+    description: 'Sin instalar ni cerrar',
+    chart: 'Reparto por etapa',
+    parts: [
+      ['Nuevo', 1],
+      ['Precalificado', 1],
+      ['Validando cobertura', 1],
+      ['En cotización', 1],
+    ],
+  },
+  {
+    label: 'En instalación',
+    figure: 2,
+    description: 'Listas o con fecha',
+    chart: 'Reparto por etapa',
+    parts: [
+      ['Listas', 1],
+      ['Agendadas', 1],
+    ],
+  },
+  {
+    label: 'Cerradas',
+    figure: 2,
+    description: 'Terminaron el proceso',
+    chart: 'Reparto por resultado',
+    parts: [
+      ['Activo', 1],
+      ['Descartado', 1],
+    ],
+  },
+  {
+    label: 'Total',
+    figure: 8,
+    description: 'Todas las etapas',
+    chart: 'Reparto por grupo',
+    parts: [
+      ['Abiertas', 4],
+      ['En instalación', 2],
+      ['Cerradas', 2],
+    ],
+  },
+] as const;
+
+/** Cifras distintas por etapa y por grupo: un reparto cruzado o un total ajeno no coinciden. */
+const SPREAD_COUNTS: Record<Stage, number> = {
+  NUEVO_POTENCIAL: 4,
+  PRECALIFICADO: 3,
+  VALIDANDO_COBERTURA: 2,
+  EN_COTIZACION: 1,
+  LISTO_PARA_INSTALACION: 1,
+  INSTALACION_AGENDADA: 2,
+  CLIENTE_ACTIVO: 3,
+  DESCARTADO: 1,
+};
+const SPREAD: Opportunity[] = Object.entries(SPREAD_COUNTS)
+  .flatMap(([status, count]) => Array.from({ length: count }, () => status))
+  .map((status, index) => opp(index + 1, `Organización Prueba ${index + 1}`, status));
+
+/** Alto, ancho y fila de las cuatro tarjetas, y lo que se salga de ellas. */
+async function cardBoxes(page: Page) {
+  return cardsGroup(page).evaluate((group) =>
+    Array.from(group.children).map((card) => {
+      const box = card.getBoundingClientRect();
+      const outside = Array.from(card.querySelectorAll('*')).filter((element) => {
+        if (element.closest('.sr-only')) return false;
+        const r = element.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          (r.right > box.right + 0.5 || r.left < box.left - 0.5 || r.bottom > box.bottom + 0.5)
+        );
+      }).length;
+      return {
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        top: Math.round(box.top),
+        outside,
+      };
+    }),
+  );
+}
 
 const ENVIRONMENTS = [
   {
@@ -476,41 +635,33 @@ for (const env of ENVIRONMENTS) {
       await expect(link).toHaveAttribute('title', longName);
     });
 
-    test('ajuste: las tres pestañas caben enteras sin deslizar; el conteo solo se ve desde sm y siempre está en el nombre', async ({
+    test('ajuste: tarjetas y etapas caben sin deslizar, con objetivo de 24 px o más y el conteo en el nombre; no hay pestañas', async ({
       page,
     }) => {
       await setupBoard(page);
       await openBoard(page, env.scheme);
-      const tabs = page.getByRole('tablist', { name: 'Grupos de oportunidades' });
-      const tab = tabs.getByRole('tab');
-      await expect(tab).toHaveCount(3);
-      for (const width of env.mobile ? [env.width, 375] : [env.width]) {
+      await expect(page.getByRole('tablist')).toHaveCount(0);
+      await expect(page.getByRole('tab')).toHaveCount(0);
+      await expect(page.getByRole('tabpanel')).toHaveCount(0);
+      for (const width of env.mobile ? [env.width, 375, 320] : [env.width]) {
         await page.setViewportSize({ width, height: env.height });
-        const list = await tabs.evaluate((el) => ({
-          scrollWidth: el.scrollWidth,
-          clientWidth: el.clientWidth,
-        }));
-        expect(
-          list.scrollWidth,
-          `${width} px: sin desplazamiento en las pestañas`,
-        ).toBeLessThanOrEqual(list.clientWidth);
-        const listBox = (await tabs.boundingBox())!;
-        for (const i of [0, 1, 2]) {
-          const box = (await tab.nth(i).boundingBox())!;
-          expect(box.x, `${width} px: pestaña ${i + 1} dentro`).toBeGreaterThanOrEqual(
-            listBox.x - 1,
-          );
-          expect(box.x + box.width, `${width} px: pestaña ${i + 1} entera`).toBeLessThanOrEqual(
-            Math.min(width, listBox.x + listBox.width) + 1,
-          );
-          expect(box.height, 'objetivo táctil').toBeGreaterThanOrEqual(40);
-          await expect(tab.nth(i)).toHaveAccessibleName(/, \d+ /);
-          const badge = tab.nth(i).getByText(/^\d+$/).locator('visible=true');
-          await expect(badge).toHaveCount(env.mobile ? 0 : 1);
+        for (const { label, parts } of CARDS) {
+          await cardButton(page, label).click();
+          const chips = chipRow(page, label).getByRole('button');
+          await expect(chips).toHaveCount(parts.length);
+          for (const [index, [name, value]] of parts.entries()) {
+            await expect(chips.nth(index)).toHaveAccessibleName(`${name}, ${plural(value)}`);
+          }
+          for (const control of [cardButton(page, label), ...(await chips.all())]) {
+            const box = (await control.boundingBox())!;
+            expect(box.x, `${width} px: dentro`).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width, `${width} px: entero`).toBeLessThanOrEqual(width + 1);
+            expect(box.height, `${width} px: objetivo`).toBeGreaterThanOrEqual(24);
+          }
         }
-        await expect
-          .poll(() => tabs.evaluate((el) => el.hasAttribute('data-fade-end')))
-          .toBe(false);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
       }
     });
 
@@ -523,9 +674,15 @@ for (const env of ENVIRONMENTS) {
         page.getByRole('link', { name: 'Comercial Aurora SAS', exact: true }),
       ).toBeVisible();
       await expectNoSeriousAxe(page, `contraste ${env.label}`, { only: ['color-contrast'] });
-      await page.getByRole('button', { name: /^Total/ }).click();
-      await expect(page.getByRole('tabpanel', { name: 'Total de oportunidades' })).toBeVisible();
+      await cardButton(page, 'Total').click();
+      await expect(listRegion(page, 'Total')).toBeVisible();
       await expectNoSeriousAxe(page, `contraste con total ${env.label}`, {
+        only: ['color-contrast'],
+      });
+      await cardButton(page, 'Abiertas').click();
+      await chip(page, 'Abiertas', 'Precalificado').click();
+      await expect(listRegion(page, 'Abiertas, Precalificado')).toBeVisible();
+      await expectNoSeriousAxe(page, `contraste con etapa ${env.label}`, {
         only: ['color-contrast'],
       });
     });
@@ -541,105 +698,93 @@ for (const env of ENVIRONMENTS) {
       await expectNoSeriousAxe(page, `tablero ${env.label}`, { skip: ['color-contrast'] });
     });
 
-    test('a11y (WCAG 2.2 AA): con «Total» seleccionada las pestañas siguen alcanzables por teclado y pasan axe', async ({
+    test('a11y (WCAG 2.2 AA): con «Total» elegida, tarjetas y grupos se alcanzan por teclado y pasan axe', async ({
       page,
     }) => {
       await setupBoard(page);
       await openBoard(page, env.scheme, '?view=all');
-      await expect(page.getByRole('tabpanel', { name: 'Total de oportunidades' })).toBeVisible();
+      await expect(listRegion(page, 'Total')).toBeVisible();
       const reachable = await page
-        .getByRole('tablist', { name: 'Grupos de oportunidades' })
-        .getByRole('tab')
-        .evaluateAll((tabs) => tabs.filter((tab) => (tab as HTMLElement).tabIndex >= 0).length);
-      expect(reachable, 'pestañas con tabindex >= 0').toBeGreaterThan(0);
+        .locator('[aria-label="Cifras de oportunidades"], [aria-label="Reparto de Total"]')
+        .locator('button')
+        .evaluateAll((buttons) => buttons.filter((b) => (b as HTMLElement).tabIndex >= 0).length);
+      expect(reachable, 'cuatro tarjetas y tres grupos').toBe(7);
       await expectNoSeriousAxe(page, `tablero con total ${env.label}`, {
         skip: ['color-contrast'],
       });
     });
 
-    test('CA-3 y CA-4: cifras iguales a las pestañas, filtran con aria-pressed y «Listo para instalación» cuenta en «En instalación»', async ({
+    test('CA-3 y CA-4: cada tarjeta filtra con aria-pressed, sus etapas suman la cifra, la lista cuenta lo mismo y «Listo para instalación» cuenta en «En instalación»', async ({
       page,
     }) => {
       const mocks = await setupBoard(page);
       await openBoard(page, env.scheme);
 
-      const strip = page.getByRole('region', { name: 'Cifras de oportunidades' });
-      await expect(strip).toBeVisible();
-      const cell = (name: RegExp) => strip.getByRole('button', { name });
-      // Abiertas 4, En instalación 2 (Listo 1 + Agendada 1), Cerradas 2, Total 8.
-      const firstNumber = (text: string | null) => Number(/\d+/.exec(text ?? '')?.[0]);
-      const expected = { Abiertas: 4, 'En instalación': 2, Cerradas: 2, Total: 8 };
-      const tabsList = page.getByRole('tablist', { name: 'Grupos de oportunidades' });
-      for (const [label, total] of Object.entries(expected)) {
-        const button = cell(new RegExp(`^${label}`));
-        await expect(button).toBeVisible();
-        expect(firstNumber(await button.getAttribute('aria-label')), `cifra ${label}`).toBe(total);
-        if (label !== 'Total') {
-          const tab = tabsList.getByRole('tab', { name: new RegExp(`^${label}`) });
-          await expect(tab).toBeVisible();
-          expect(firstNumber(await tab.textContent()), `pestaña ${label}`).toBe(total);
-        }
+      await expect(cardsGroup(page).getByRole('button')).toHaveCount(4);
+      // Estado inicial: «Abiertas» elegida, por forma (icono) además de aria-pressed.
+      await expect(cardButton(page, 'Abiertas')).toHaveAttribute('aria-pressed', 'true');
+      await expect(cardButton(page, 'Abiertas').locator('svg[aria-hidden="true"]')).toHaveCount(1);
+      for (const label of CARD_LABELS.slice(1)) {
+        await expect(cardButton(page, label)).toHaveAttribute('aria-pressed', 'false');
+        await expect(cardButton(page, label).locator('svg')).toHaveCount(0);
       }
-      await expect(strip.getByText('Listas 1 · Agendadas 1')).toBeVisible();
-      await expect(strip.getByText('Activo 1 · Descartado 1')).toBeVisible();
-      await expect(strip.getByText('Sin instalar ni cerrar')).toBeVisible();
-      await expect(strip.getByText('En las tres pestañas')).toBeVisible();
 
-      const tabs = tabsList;
+      // Abiertas 4, En instalación 2 (Listo 1 + Agendada 1), Cerradas 2, Total 8.
+      for (const { label, figure, parts } of [...CARDS.slice(1), CARDS[0]]) {
+        await cardButton(page, label).click();
+        for (const other of CARD_LABELS) {
+          await expect(cardButton(page, other)).toHaveAttribute(
+            'aria-pressed',
+            String(other === label),
+          );
+        }
+        await expect(cardButton(page, label)).toHaveAccessibleName(
+          new RegExp(`^${label}\\s*${figure}\\s`),
+        );
+        await expect(chipRow(page, label).getByRole('button')).toHaveCount(parts.length);
+        expect(
+          parts.reduce((sum, [, value]) => sum + value, 0),
+          `reparto ${label}`,
+        ).toBe(figure);
+        await expectList(page, label, figure, env.mobile);
+      }
 
-      // Estado inicial: «Abiertas» seleccionada, por forma (icono) además de aria-pressed.
-      await expect(cell(/^Abiertas/)).toHaveAttribute('aria-pressed', 'true');
-      await expect(cell(/^En instalación/)).toHaveAttribute('aria-pressed', 'false');
-      expect(
-        await cell(/^Abiertas/)
-          .locator('svg')
-          .count(),
-        'seleccionada lleva icono',
-      ).toBeGreaterThan(0);
-      expect(
-        await cell(/^En instalación/)
-          .locator('svg')
-          .count(),
-        'no seleccionada sin icono',
-      ).toBe(0);
-
-      // CA-4: «En instalación» filtra y muestra «Listo para instalación» e «Instalación agendada».
-      await cell(/^En instalación/).click();
-      await expect(cell(/^En instalación/)).toHaveAttribute('aria-pressed', 'true');
-      await expect(cell(/^Abiertas/)).toHaveAttribute('aria-pressed', 'false');
-      await expect(tabs.getByRole('tab', { name: /^En instalación/ })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
+      // CA-4: «En instalación» muestra «Listo para instalación» e «Instalación agendada».
+      await cardButton(page, 'En instalación').click();
       await expect(page).toHaveURL(/view=converted/);
-      const panel = page.getByRole('tabpanel');
-      await expect(stageBadgeIn(panel, 'Listo para instalación')).toBeVisible();
-      await expect(stageBadgeIn(panel, 'Instalación agendada')).toBeVisible();
+      const region = listRegion(page, 'En instalación');
+      await expect(stageBadgeIn(region, 'Listo para instalación')).toBeVisible();
+      await expect(stageBadgeIn(region, 'Instalación agendada')).toBeVisible();
       expect(mocks.listQueries.at(-1)?.get('view')).toBe('converted');
 
-      // «Cerradas» y «Total» también filtran; «Total» no marca ninguna pestaña.
-      await cell(/^Cerradas/).click();
+      await cardButton(page, 'Cerradas').click();
       await expect(page).toHaveURL(/view=archive/);
-      await expect(stageBadgeIn(page.getByRole('tabpanel'), 'Activo')).toBeVisible();
-      await cell(/^Total/).click();
-      await expect(cell(/^Total/)).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByRole('tabpanel', { name: 'Total de oportunidades' })).toBeVisible();
-      expect(mocks.listQueries.at(-1)?.get('view')).toBe('all');
-      await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
+      await expect(stageBadgeIn(listRegion(page, 'Cerradas'), 'Activo')).toBeVisible();
+      await cardButton(page, 'Total').click();
+      await expect.poll(() => mocks.listQueries.at(-1)?.get('view')).toBe('all');
     });
 
-    test('§9.1: el nombre accesible de cada cifra es «{rótulo}, {n} oportunidades»', async ({
+    test('§3.33: el nombre de cada tarjeta dice rótulo, cifra, línea y reparto, sin aria-label ni leyenda dentro; la unidad la da el grupo', async ({
       page,
     }) => {
       await setupBoard(page);
       await openBoard(page, env.scheme);
-      const strip = page.getByRole('region', { name: 'Cifras de oportunidades' });
-      await expect(strip.getByRole('button', { name: 'Abiertas, 4 oportunidades' })).toBeVisible();
-      await expect(
-        strip.getByRole('button', { name: 'En instalación, 2 oportunidades' }),
-      ).toBeVisible();
-      await expect(strip.getByRole('button', { name: 'Cerradas, 2 oportunidades' })).toBeVisible();
-      await expect(strip.getByRole('button', { name: 'Total, 8 oportunidades' })).toBeVisible();
+      for (const { label, figure, description, chart, parts } of CARDS) {
+        const button = cardButton(page, label);
+        const split = `${chart}: ${parts.map(([name, value]) => `${name} ${value}`).join(', ')}`;
+        // Nombre completo y anclado: nada se lee dos veces.
+        await expect(button).toHaveAccessibleName(
+          new RegExp(`^${label}\\s*${figure}\\s*${description}\\s*${split}$`),
+        );
+        expect(await button.getAttribute('aria-label'), `${label} sin aria-label`).toBeNull();
+        await expect(button.getByRole('img')).toHaveAccessibleName(split);
+        // La cifra y la línea se ven; los nombres de las partes, fuera de la tarjeta.
+        await expect(button.getByText(String(figure), { exact: true })).toBeVisible();
+        await expect(button.getByText(description, { exact: true })).toBeVisible();
+        for (const [name] of parts) {
+          await expect(button.getByText(name, { exact: true })).toHaveCount(0);
+        }
+      }
     });
 
     test('CA-4: con el total, la fila «Listo para instalación» dice que está en «En instalación»', async ({
@@ -657,26 +802,36 @@ for (const env of ENVIRONMENTS) {
       await expect(ready.getByText('En instalación', { exact: true })).toBeVisible();
     });
 
-    test('CA-3: sin crm.expedientes.read no hay cifras ni lectura del resumen y las pestañas siguen filtrando', async ({
+    test('CA-3: sin crm.expedientes.read no hay cifras ni lectura del resumen; una fila de grupos sin conteos sigue filtrando', async ({
       page,
     }) => {
       const permissions = ALL_READ_PERMISSIONS.filter((key) => key !== 'crm.expedientes.read');
       const mocks = await setupBoard(page, { permissions });
       await openBoard(page, env.scheme);
-      await expect(page.getByRole('tab', { name: 'Abiertas', exact: true })).toBeVisible();
-      await expect(page.getByRole('region', { name: 'Cifras de oportunidades' })).toHaveCount(0);
-      expect(mocks.summaryCalls()).toBe(0);
-
-      await page.getByRole('tab', { name: 'En instalación', exact: true }).click();
-      await expect(page).toHaveURL(/view=converted/);
-      await expect(page.getByRole('tab', { name: 'En instalación', exact: true })).toHaveAttribute(
-        'aria-selected',
+      const groups = page.getByRole('group', { name: 'Grupos de oportunidades' });
+      // Nombre exacto: sin cifra.
+      await expect(groups.getByRole('button')).toHaveText([...CARD_LABELS]);
+      await expect(groups.getByRole('button', { name: 'Abiertas', exact: true })).toHaveAttribute(
+        'aria-pressed',
         'true',
       );
+      await expect(cardsGroup(page)).toHaveCount(0);
+      await expect(page.getByRole('group', { name: /^Reparto de/ })).toHaveCount(0);
+      expect(mocks.summaryCalls()).toBe(0);
+
+      await groups.getByRole('button', { name: 'En instalación', exact: true }).click();
+      await expect(page).toHaveURL(/view=converted/);
+      await expect(
+        groups.getByRole('button', { name: 'En instalación', exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(groups.locator('[aria-pressed="true"]')).toHaveCount(1);
       await expect(
         page.getByText('Colegio San Martin').locator('visible=true').first(),
       ).toBeVisible();
+      await expectList(page, 'En instalación', 2, env.mobile);
       expect(mocks.listQueries.at(-1)?.get('view')).toBe('converted');
+      // Con el listado ya pintado siguen sin aparecer.
+      await expect(cardsGroup(page)).toHaveCount(0);
 
       // CA-5: sin lectura, el nombre es texto sin enlace y la fila no abre la ficha.
       await expect(page.getByRole('link', { name: 'Colegio San Martin' })).toHaveCount(0);
@@ -842,7 +997,8 @@ for (const env of ENVIRONMENTS) {
       page,
     }) => {
       const mocks = await setupBoard(page);
-      await openBoard(page, env.scheme, '?view=archive');
+      await openBoard(page, env.scheme, '?view=archive&status=DESCARTADO');
+      await expect(chip(page, 'Cerradas', 'Descartado')).toHaveAttribute('aria-pressed', 'true');
       await page.getByRole('button', { name: 'Nueva oportunidad' }).click();
       const dialog = page.getByRole('dialog', { name: 'Nueva oportunidad' });
       await dialog.getByLabel('Nombre completo (obligatorio)').fill('  Empresa Demo SAS  ');
@@ -869,13 +1025,16 @@ for (const env of ENVIRONMENTS) {
       ]);
       await expect(page.getByText('Oportunidad creada', { exact: true })).toBeVisible();
       await expect(
-        page.getByText('«Empresa Demo SAS» quedó en «Nuevo», en la pestaña Abiertas.'),
+        page.getByText('«Empresa Demo SAS» quedó en «Nuevo», en Abiertas.'),
       ).toBeVisible();
-      await expect(page.getByRole('tab', { name: /^Abiertas/ })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-      await expect(page).not.toHaveURL(/view=archive/);
+      // Vuelve a «Abiertas», sin etapa, y la cifra ya cuenta la nueva.
+      await expect(cardButton(page, 'Abiertas')).toHaveAttribute('aria-pressed', 'true');
+      await expect(cardButton(page, 'Abiertas')).toHaveAccessibleName(/^Abiertas\s*5\s/);
+      await expect(
+        page.locator('[aria-label="Reparto de Abiertas"] [aria-pressed="true"]'),
+      ).toHaveCount(0);
+      expect(queryOf(page)).toEqual({ view: null, status: null });
+      await expectList(page, 'Abiertas', 5, env.mobile);
       await page.getByRole('button', { name: 'Cerrar aviso' }).click();
       await expect(page.getByText('Oportunidad creada', { exact: true })).toHaveCount(0);
     });
@@ -921,7 +1080,7 @@ for (const env of ENVIRONMENTS) {
       await failing.close();
     });
 
-    test('CA-7: estados vacío de primera vez por pestaña, sin resultados, carga y error con su acción', async ({
+    test('CA-7: estados vacíos de primera vez por tarjeta y por etapa, con su acción', async ({
       page,
     }) => {
       await setupBoard(page, { data: [] });
@@ -935,34 +1094,41 @@ for (const env of ENVIRONMENTS) {
         'No hay oportunidades abiertas',
         'Cuando registres una, aparece aquí hasta que pase a instalación o se cierre.',
       );
+      const card = (name: string) => listRegion(page, name);
       await expect(
-        page.getByRole('tabpanel').getByRole('button', { name: 'Nueva oportunidad' }),
+        card('Abiertas').getByRole('button', { name: 'Nueva oportunidad' }),
       ).toBeVisible();
 
-      await page.getByRole('tab', { name: /^En instalación/ }).click();
+      // Vacío con etapa: dice cuál y cómo volver; sin acción de alta.
+      await chip(page, 'Abiertas', 'Nuevo').click();
+      await empty(
+        'No hay oportunidades en «Nuevo»',
+        'Pulsa «Abiertas» para ver todas sus oportunidades.',
+      );
+      await expect(card('Abiertas, Nuevo').getByRole('button')).toHaveCount(0);
+
+      await cardButton(page, 'En instalación').click();
       await empty(
         'No hay oportunidades en instalación',
         'Aquí aparecen las que están listas para instalar o con la instalación agendada.',
       );
-      await expect(page.getByRole('tabpanel').getByRole('button')).toHaveCount(0);
+      await expect(card('En instalación').getByRole('button')).toHaveCount(0);
 
-      await page.getByRole('tab', { name: /^Cerradas/ }).click();
+      await cardButton(page, 'Cerradas').click();
       await empty(
         'Aún no hay oportunidades cerradas',
         'Aquí aparecen las que ya son clientes activos y las descartadas.',
       );
 
-      await page.getByRole('button', { name: /^Total/ }).click();
+      await cardButton(page, 'Total').click();
       await empty(
         'Aún no hay oportunidades',
         'Registra la primera para iniciar el seguimiento comercial.',
       );
-      await expect(
-        page.getByRole('tabpanel').getByRole('button', { name: 'Nueva oportunidad' }),
-      ).toBeVisible();
+      await expect(card('Total').getByRole('button', { name: 'Nueva oportunidad' })).toBeVisible();
     });
 
-    test('CA-7: la carga anuncia «Cargando oportunidades…» y las pestañas no traen número hasta tener datos', async ({
+    test('CA-7: la carga anuncia «Cargando oportunidades…» y no hay cifras ni etapas hasta tener datos', async ({
       page,
     }) => {
       await setupBoard(page, { listDelayMs: 1500 });
@@ -975,6 +1141,9 @@ for (const env of ENVIRONMENTS) {
       await expect(
         page.getByRole('link', { name: 'Comercial Aurora SAS', exact: true }),
       ).toHaveCount(0);
+      await expect(cardsGroup(page).locator('article[aria-busy="true"]')).toHaveCount(4);
+      await expect(cardsGroup(page).getByRole('button')).toHaveCount(0);
+      await expect(page.getByRole('group', { name: /^Reparto de/ })).toHaveCount(0);
       await capture(page, `carga-${env.id}.png`);
       await expect(
         page.getByRole('link', { name: 'Comercial Aurora SAS', exact: true }),
@@ -1001,7 +1170,7 @@ for (const env of ENVIRONMENTS) {
       await expect(alert).toHaveCount(0);
     });
 
-    test('CA-7: si falla el resumen, la cifra dice «No disponible» con «Reintentar» y el listado sigue', async ({
+    test('CA-7: si falla el resumen, las cuatro dicen «Sin dato» y siguen filtrando, con un solo «Volver a cargar» bajo ellas', async ({
       page,
     }) => {
       await setupBoard(page, { summaryFails: true });
@@ -1009,9 +1178,68 @@ for (const env of ENVIRONMENTS) {
       await expect(
         page.getByRole('link', { name: 'Comercial Aurora SAS', exact: true }),
       ).toBeVisible();
-      const strip = page.getByRole('region', { name: 'Cifras de oportunidades' });
-      await expect(strip.getByText('No disponible').first()).toBeVisible();
+      const group = cardsGroup(page);
+      await expect(group.getByText('Sin dato', { exact: true })).toHaveCount(4);
+      await expect(group.getByText('No se pudo cargar', { exact: true })).toHaveCount(4);
+      await expect(group.getByRole('img')).toHaveCount(0);
+      await expect(group.getByRole('button')).toHaveCount(4);
+      await expect(group.getByRole('button', { name: /Volver a cargar/ })).toHaveCount(0);
+      await expect(page.getByText(SUMMARY_MISSING, { exact: true })).toBeVisible();
+      await expect(page.getByRole('group', { name: /^Reparto de/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Reintentar|Volver a cargar/ })).toHaveCount(1);
+
+      await cardButton(page, 'En instalación').click();
+      await expect(page).toHaveURL(/view=converted/);
+      await expect(cardButton(page, 'En instalación')).toHaveAttribute('aria-pressed', 'true');
+      await expectList(page, 'En instalación', 2, env.mobile, SUMMARY_MISSING);
+      await expectNoSeriousAxe(page, `resumen caído ${env.label}`);
     });
+
+    for (const state of ['con datos', 'cargando', 'con error', 'en cero'] as const) {
+      test(`§3.33: tarjetas de 122 px, del mismo ancho y sin desborde ${state}`, async ({
+        page,
+      }) => {
+        await setupBoard(page, {
+          ...(state === 'cargando' ? { listDelayMs: 4000 } : {}),
+          ...(state === 'con error' ? { summaryFails: true } : {}),
+          ...(state === 'en cero' ? { data: [] } : {}),
+        });
+        await openBoard(page, env.scheme);
+        const group = cardsGroup(page);
+        if (state === 'cargando') {
+          await expect(group.locator('article[aria-busy="true"]')).toHaveCount(4);
+          await expect(group.getByRole('button')).toHaveCount(0);
+        } else if (state === 'con error') {
+          await expect(group.getByText('No se pudo cargar')).toHaveCount(4);
+        } else {
+          await expect(group.getByRole('img')).toHaveCount(4);
+        }
+
+        // 122 px en todos los estados; en fila de cuatro desde 640 px de contenedor.
+        const boxes = await cardBoxes(page);
+        expect(boxes.map((box) => box.height)).toEqual([122, 122, 122, 122]);
+        expect(new Set(boxes.map((box) => box.width)).size, 'mismo ancho').toBe(1);
+        expect(new Set(boxes.map((box) => box.top)).size, 'filas').toBe(env.mobile ? 2 : 1);
+        expect(boxes.map((box) => box.outside)).toEqual([0, 0, 0, 0]);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
+
+        if (state === 'en cero') {
+          for (const { label, parts } of CARDS) {
+            const button = cardButton(page, label);
+            await expect(button).toHaveAccessibleName(
+              new RegExp(`^${label}\\s*0\\s.*${parts.map(([name]) => `${name} 0`).join(', ')}$`),
+            );
+            await expect(button.locator('[data-series]')).toHaveCount(0);
+          }
+          await cardButton(page, 'Cerradas').click();
+          await expect(page).toHaveURL(/view=archive/);
+          await expect(cardButton(page, 'Cerradas')).toHaveAttribute('aria-pressed', 'true');
+          await expectNoSeriousAxe(page, `tablero en cero ${env.label}`);
+        }
+      });
+    }
 
     if (env.mobile) {
       test('P3: bajo md el orden se elige en «Ordenar por» y envía sortBy y sortOrder', async ({
@@ -1126,3 +1354,620 @@ test.describe('Tablero de oportunidades · permisos', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 });
+
+test.describe('Tablero de oportunidades · tarjetas y etapas que filtran (§3.24 y §3.33)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  /** Etapas de cada tarjeta, escritas a mano: chip, `status` y conteo con `SPREAD`. */
+  const STAGES = [
+    {
+      card: 'Abiertas',
+      view: null,
+      total: 10,
+      parts: [
+        ['Nuevo', 'NUEVO_POTENCIAL', 4],
+        ['Precalificado', 'PRECALIFICADO', 3],
+        ['Validando cobertura', 'VALIDANDO_COBERTURA', 2],
+        ['En cotización', 'EN_COTIZACION', 1],
+      ],
+    },
+    {
+      card: 'En instalación',
+      view: 'converted',
+      total: 3,
+      parts: [
+        ['Listas', 'LISTO_PARA_INSTALACION', 1],
+        ['Agendadas', 'INSTALACION_AGENDADA', 2],
+      ],
+    },
+    {
+      card: 'Cerradas',
+      view: 'archive',
+      total: 4,
+      parts: [
+        ['Activo', 'CLIENTE_ACTIVO', 3],
+        ['Descartado', 'DESCARTADO', 1],
+      ],
+    },
+  ] as const;
+  const pressedChips = (page: Page) =>
+    page.locator('[aria-label^="Reparto de"] [aria-pressed="true"]');
+
+  test('cada tarjeta y cada etapa filtran; la lista cuenta lo mismo que la cifra y que el chip', async ({
+    page,
+  }) => {
+    const mocks = await setupBoard(page, { data: SPREAD });
+    await openBoard(page, 'light');
+    await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+
+    for (const { card, view, total, parts } of [...STAGES.slice(1), STAGES[0]]) {
+      await cardButton(page, card).click();
+      await expect.poll(() => queryOf(page)).toEqual({ view, status: null });
+      await expect(cardButton(page, card)).toHaveAccessibleName(
+        new RegExp(`^${card}\\s*${total}\\s`),
+      );
+      await expectList(page, card, total);
+
+      for (const [label, status, count] of parts) {
+        await chip(page, card, label).click();
+        await expect.poll(() => queryOf(page)).toEqual({ view, status });
+        await expect(chip(page, card, label)).toHaveAccessibleName(`${label}, ${plural(count)}`);
+        await expect(chip(page, card, label)).toHaveAttribute('aria-pressed', 'true');
+        await expect(chip(page, card, label)).toBeFocused();
+        await expect(pressedChips(page)).toHaveCount(1);
+        await expectList(page, `${card}, ${label}`, count);
+        expect(mocks.listQueries.at(-1)?.get('view')).toBe(view ?? 'open');
+        expect(mocks.listQueries.at(-1)?.get('status')).toBe(status);
+        // La etapa no cambia la tarjeta elegida ni su cifra.
+        await expect(cardButton(page, card)).toHaveAttribute('aria-pressed', 'true');
+        await expect(cardButton(page, card)).toHaveAccessibleName(
+          new RegExp(`^${card}\\s*${total}\\s`),
+        );
+      }
+    }
+  });
+
+  test('la etapa se quita al volver a pulsarla, al pulsar su tarjeta o al cambiar de tarjeta', async ({
+    page,
+  }) => {
+    const mocks = await setupBoard(page, { data: SPREAD });
+    await openBoard(page, 'light');
+    const stage = chip(page, 'Abiertas', 'Precalificado');
+    const applied = async () => {
+      await stage.click();
+      await expectList(page, 'Abiertas, Precalificado', 3);
+    };
+    const removed = async () => {
+      await expect.poll(() => queryOf(page)).toEqual({ view: null, status: null });
+      await expectList(page, 'Abiertas', 10);
+      await expect(pressedChips(page)).toHaveCount(0);
+      expect(mocks.listQueries.at(-1)?.get('status')).toBeNull();
+    };
+
+    await applied();
+    await stage.click();
+    await removed();
+    await expect(stage).toBeFocused();
+
+    await applied();
+    await cardButton(page, 'Abiertas').click();
+    await removed();
+    // La tarjeta elegida no se desmarca.
+    await expect(cardButton(page, 'Abiertas')).toHaveAttribute('aria-pressed', 'true');
+
+    await applied();
+    await cardButton(page, 'Cerradas').click();
+    await expect.poll(() => queryOf(page)).toEqual({ view: 'archive', status: null });
+    await expectList(page, 'Cerradas', 4);
+    await expect(pressedChips(page)).toHaveCount(0);
+  });
+
+  test('en «Total» cada chip elige la tarjeta de su grupo y el foco pasa a ella', async ({
+    page,
+  }) => {
+    await setupBoard(page, { data: SPREAD });
+    await openBoard(page, 'light');
+    for (const { card, view, total } of STAGES) {
+      await cardButton(page, 'Total').click();
+      await expectList(page, 'Total', 17);
+      await expect(chip(page, 'Total', card)).toHaveAccessibleName(`${card}, ${plural(total)}`);
+      await chip(page, 'Total', card).click();
+      await expect.poll(() => queryOf(page)).toEqual({ view, status: null });
+      await expect(cardButton(page, card)).toHaveAttribute('aria-pressed', 'true');
+      await expect(cardButton(page, card)).toBeFocused();
+      await expectList(page, card, total);
+    }
+  });
+
+  for (const [search, card, stage, count] of [
+    ['?view=converted&status=INSTALACION_AGENDADA', 'En instalación', 'Agendadas', 2],
+    ['?view=archive&status=CLIENTE_ACTIVO', 'Cerradas', 'Activo', 3],
+    ['?status=EN_COTIZACION', 'Abiertas', 'En cotización', 1],
+  ] as const) {
+    test(`enlace directo ${search}: tarjeta, etapa y lista`, async ({ page }) => {
+      const mocks = await setupBoard(page, { data: SPREAD });
+      await openBoard(page, 'light', search);
+      await expect(cardButton(page, card)).toHaveAttribute('aria-pressed', 'true');
+      await expect(chip(page, card, stage)).toHaveAttribute('aria-pressed', 'true');
+      await expectList(page, `${card}, ${stage}`, count);
+      const expected = new URLSearchParams(search);
+      for (const query of mocks.listQueries) {
+        expect(query.get('status')).toBe(expected.get('status'));
+        expect(query.get('view')).toBe(expected.get('view') ?? 'open');
+      }
+    });
+  }
+
+  for (const [search, card, total] of [
+    ['?view=converted&status=NUEVO_POTENCIAL', 'En instalación', 3],
+    ['?view=archive&status=PRECALIFICADO', 'Cerradas', 4],
+    ['?view=all&status=DESCARTADO', 'Total', 17],
+    ['?status=CLIENTE_ACTIVO', 'Abiertas', 10],
+    ['?view=open&status=NO_EXISTE', 'Abiertas', 10],
+    ['?view=inventada', 'Abiertas', 10],
+  ] as const) {
+    test(`enlace directo ${search}: el valor ajeno se ignora y se ve «${card}» entera`, async ({
+      page,
+    }) => {
+      const mocks = await setupBoard(page, { data: SPREAD });
+      await openBoard(page, 'light', search);
+      await expect(cardButton(page, card)).toHaveAttribute('aria-pressed', 'true');
+      await expectList(page, card, total);
+      await expect(pressedChips(page)).toHaveCount(0);
+      for (const query of mocks.listQueries) expect(query.get('status')).toBeNull();
+    });
+  }
+
+  test('atrás y adelante del navegador recuperan tarjeta, etapa y página', async ({ page }) => {
+    const many = Array.from({ length: 25 }, (_, index) =>
+      opp(index + 1, `Organización Prueba ${index + 1}`, 'NUEVO_POTENCIAL'),
+    );
+    await setupBoard(page, { data: many });
+    await openBoard(page, 'light');
+    await chip(page, 'Abiertas', 'Nuevo').click();
+    await expect(page).toHaveURL(/status=NUEVO_POTENCIAL/);
+    const rows = listRegion(page, 'Abiertas, Nuevo').getByRole('row');
+    await expect(rows).toHaveCount(21);
+
+    const pageParam = () => new URL(page.url()).searchParams.get('page');
+    const expectPage = async (number: number, count: number) => {
+      await expect.poll(pageParam).toBe(number === 1 ? null : String(number));
+      await expect(chip(page, 'Abiertas', 'Nuevo')).toHaveAttribute('aria-pressed', 'true');
+      await expect(cardButton(page, 'Abiertas')).toHaveAttribute('aria-pressed', 'true');
+      await expect(rows).toHaveCount(count + 1);
+    };
+    await page.getByRole('button', { name: 'Página siguiente' }).click();
+    await expectPage(2, 5);
+    await rows.nth(1).getByRole('link').click();
+    await expect(page).toHaveURL(/\/dashboard\/crm\/expedientes\/00000000-/);
+
+    await page.goBack();
+    await expectPage(2, 5);
+    await page.goBack();
+    await expectPage(1, 20);
+    await page.goForward();
+    await expectPage(2, 5);
+    await page.goForward();
+    await expect(page).toHaveURL(/\/dashboard\/crm\/expedientes\/00000000-/);
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`teclado (${scheme}): tarjetas y etapas se recorren en orden, activan con Enter y Espacio y el foco se ve`, async ({
+      page,
+    }) => {
+      await setupBoard(page);
+      await openBoard(page, scheme);
+      await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+      const ring = (control: Locator) =>
+        control.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return `${style.outlineStyle} ${style.outlineWidth} | ${style.boxShadow}`;
+        });
+      const controls = [
+        ...CARD_LABELS.map((label) => cardButton(page, label)),
+        ...CARDS[0].parts.map(([name]) => chip(page, 'Abiertas', name)),
+      ];
+      const resting: string[] = [];
+      for (const control of controls) resting.push(await ring(control));
+
+      await page.getByRole('button', { name: 'Nueva oportunidad' }).focus();
+      for (const [index, control] of controls.entries()) {
+        await page.keyboard.press('Tab');
+        await expect(control).toBeFocused();
+        await expect.poll(() => ring(control), `foco visible en ${index}`).not.toBe(resting[index]);
+        expect(await control.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+      }
+
+      await page.keyboard.press(' ');
+      await expect(page).toHaveURL(/status=EN_COTIZACION/);
+      await expect(chip(page, 'Abiertas', 'En cotización')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page).not.toHaveURL(/status=/);
+      await expect(chip(page, 'Abiertas', 'En cotización')).toBeFocused();
+
+      await cardButton(page, 'Total').focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/view=all/);
+      await expect(cardButton(page, 'Total')).toBeFocused();
+      // Del total, el chip de grupo lleva a su tarjeta.
+      await chip(page, 'Total', 'Cerradas').focus();
+      await page.keyboard.press(' ');
+      await expect(page).toHaveURL(/view=archive/);
+      await expect(cardButton(page, 'Cerradas')).toBeFocused();
+    });
+  }
+
+  test('«Volver a cargar» por teclado recupera las cifras y lleva el foco a la tarjeta elegida', async ({
+    page,
+  }) => {
+    const mocks = await setupBoard(page, { summaryFailures: 1, listDelayMs: 400 });
+    await openBoard(page, 'light', '?view=archive');
+    const retry = page.getByRole('button', { name: 'Volver a cargar', exact: true });
+    await expect(retry).toBeVisible();
+    // Va justo después de las cuatro tarjetas.
+    await cardButton(page, 'Total').focus();
+    await page.keyboard.press('Tab');
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+    await expect(cardButton(page, 'Cerradas')).toBeFocused();
+    await expect(cardButton(page, 'Cerradas')).toHaveAccessibleName(/^Cerradas\s*2\s/);
+    await expect(chipRow(page, 'Cerradas').getByRole('button')).toHaveCount(2);
+    await expect(page.getByText(SUMMARY_MISSING, { exact: true })).toHaveCount(0);
+    expect(mocks.summaryCalls()).toBe(2);
+  });
+
+  test('si el reintento vuelve a fallar, el foco se queda en «Volver a cargar»', async ({
+    page,
+  }) => {
+    const mocks = await setupBoard(page, { summaryFails: true, listDelayMs: 400 });
+    await openBoard(page, 'light');
+    const retry = page.getByRole('button', { name: 'Volver a cargar', exact: true });
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => mocks.summaryCalls()).toBe(2);
+    await expect(retry).not.toHaveAttribute('aria-busy', 'true');
+    await expect(retry).toBeFocused();
+  });
+
+  test('si fallan el resumen y el listado, solo reintenta el aviso del listado y recupera los dos', async ({
+    page,
+  }) => {
+    await setupBoard(page, { summaryFailures: 1, listFailures: 1 });
+    await openBoard(page, 'light');
+    await expect(cardsGroup(page).getByText('No se pudo cargar')).toHaveCount(4);
+    await expect(page.getByText(SUMMARY_MISSING, { exact: true })).toBeVisible();
+    const retries = page.getByRole('button', { name: /Reintentar|Volver a cargar/ });
+    await expect(retries).toHaveCount(1);
+    await expect(retries).toHaveText('Reintentar');
+    await retries.click();
+    await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+    await expectList(page, 'Abiertas', 4);
+    await expect(page.getByText('No pudimos cargar las oportunidades')).toHaveCount(0);
+  });
+
+  test('si una relectura del resumen falla, las cifras y las etapas ya cargadas se conservan', async ({
+    page,
+  }) => {
+    const mocks = await setupBoard(page, { summaryFailsAfter: 1 });
+    await openBoard(page, 'light');
+    await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+    await cardButton(page, 'Cerradas').click();
+    await expect.poll(() => mocks.summaryCalls()).toBe(2);
+    await expectList(page, 'Cerradas', 2, false, SUMMARY_STALE);
+    await expect(cardButton(page, 'Total')).toHaveAccessibleName(/^Total\s*8\s/);
+    await expect(chipRow(page, 'Cerradas').getByRole('button')).toHaveCount(2);
+    await expect(page.getByText(SUMMARY_MISSING, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(SUMMARY_STALE, { exact: true })).toBeVisible();
+    await expect(cardsGroup(page).getByText('Sin dato')).toHaveCount(0);
+  });
+
+  test('con 1.000 o más, tarjetas, chips, nombres, anuncio y pie de la lista llevan separador de miles', async ({
+    page,
+  }) => {
+    const many = Array.from({ length: 10_348 }, (_, index) =>
+      opp(index + 1, `Organización Prueba ${index + 1}`, 'NUEVO_POTENCIAL'),
+    );
+    await setupBoard(page, { data: many });
+    await openBoard(page, 'light');
+    for (const label of ['Abiertas', 'Total']) {
+      const card = cardButton(page, label);
+      await expect(card.getByText('10.348', { exact: true })).toBeVisible();
+      await expect(card).toHaveAccessibleName(new RegExp(`^${label}\\s*10\\.348\\s`));
+    }
+    await expect(cardButton(page, 'Abiertas').getByRole('img')).toHaveAccessibleName(
+      'Reparto por etapa: Nuevo 10.348, Precalificado 0, Validando cobertura 0, En cotización 0',
+    );
+    const stage = chip(page, 'Abiertas', 'Nuevo');
+    await expect(stage).toHaveText('Nuevo10.348');
+    await expect(stage).toHaveAccessibleName('Nuevo, 10.348 oportunidades');
+    await expect(
+      page.getByText('10.348 oportunidades en Abiertas', { exact: true }),
+    ).toBeAttached();
+    await expect(
+      page.getByText('Mostrando 1–20 de 10.348 oportunidades', { exact: true }),
+    ).toBeVisible();
+    // Ningún conteo de cuatro cifras o más sin separar, ni visible ni en un nombre.
+    const raw = await page.locator('main').evaluate((main) =>
+      [
+        (main as HTMLElement).innerText,
+        ...[...main.querySelectorAll('[aria-label], [title]')].map(
+          (element) =>
+            `${element.getAttribute('aria-label') ?? ''} ${element.getAttribute('title') ?? ''}`,
+        ),
+      ]
+        .join('\n')
+        .split('\n')
+        .filter((line) => /(^|[^\d.])(10348|\d{5,})([^\d]|$)/.test(line)),
+    );
+    expect(raw).toEqual([]);
+  });
+
+  for (const [title, slow, fails] of [
+    ['una respuesta atrasada no pisa la tarjeta elegida después', 'converted', false],
+    ['un fallo atrasado no muestra error sobre la tarjeta elegida después', 'converted', true],
+  ] as const) {
+    test(`cambio rápido: ${title}`, async ({ page }) => {
+      const isSlow = (params: URLSearchParams) => params.get('view') === slow;
+      await setupBoard(page, {
+        data: SPREAD,
+        listDelayFor: (params) => (isSlow(params) ? 1200 : 0),
+        listFailsFor: fails ? isSlow : undefined,
+      });
+      await openBoard(page, 'light');
+      await expectList(page, 'Abiertas', 10);
+      const late = page.waitForResponse((response) => response.url().includes(`view=${slow}`));
+      await cardButton(page, 'En instalación').click();
+      await expect(page).toHaveURL(/view=converted/);
+      await cardButton(page, 'Cerradas').click();
+      await expectList(page, 'Cerradas', 4);
+      await late;
+      // Margen para que la respuesta atrasada llegue a la pantalla si no se descartara.
+      await page.waitForTimeout(300);
+      await expectList(page, 'Cerradas', 4);
+      await expect(cardButton(page, 'Cerradas')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByText('No pudimos cargar las oportunidades')).toHaveCount(0);
+      await expect(page.getByText('Actualizando…', { exact: true })).toHaveCount(0);
+    });
+  }
+
+  test('cambio rápido de etapa: queda la última pulsada', async ({ page }) => {
+    await setupBoard(page, {
+      data: SPREAD,
+      listDelayFor: (params) => (params.get('status') === 'PRECALIFICADO' ? 1200 : 0),
+    });
+    await openBoard(page, 'light');
+    await expectList(page, 'Abiertas', 10);
+    const late = page.waitForResponse((response) => response.url().includes('PRECALIFICADO'));
+    await chip(page, 'Abiertas', 'Precalificado').click();
+    await expect(page).toHaveURL(/status=PRECALIFICADO/);
+    await chip(page, 'Abiertas', 'Nuevo').click();
+    await expectList(page, 'Abiertas, Nuevo', 4);
+    await late;
+    await page.waitForTimeout(300);
+    await expectList(page, 'Abiertas, Nuevo', 4);
+    await expect(chip(page, 'Abiertas', 'Nuevo')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('crear desde una etapa vuelve a «Abiertas» sin etapa y suma la nueva en cifra, chip y lista', async ({
+    page,
+  }) => {
+    const mocks = await setupBoard(page, { data: SPREAD });
+    await openBoard(page, 'light', '?view=converted&status=INSTALACION_AGENDADA');
+    await expectList(page, 'En instalación, Agendadas', 2);
+    await page.getByRole('button', { name: 'Nueva oportunidad' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nueva oportunidad' });
+    await dialog.getByLabel('Nombre completo (obligatorio)').fill('Empresa Demo SAS');
+    await chooseSelectOption(page, dialog, 'Tipo de cliente (obligatorio)', 'PyME');
+    await chooseSelectOption(page, dialog, 'Origen (obligatorio)', 'WhatsApp');
+    await dialog.getByRole('button', { name: 'Crear oportunidad' }).click();
+
+    await expect(page.getByText('«Empresa Demo SAS» quedó en «Nuevo», en Abiertas.')).toBeVisible();
+    expect(mocks.created).toHaveLength(1);
+    expect(queryOf(page)).toEqual({ view: null, status: null });
+    await expect(cardButton(page, 'Abiertas')).toHaveAttribute('aria-pressed', 'true');
+    await expect(cardButton(page, 'Abiertas')).toHaveAccessibleName(/^Abiertas\s*11\s/);
+    await expect(cardButton(page, 'Total')).toHaveAccessibleName(/^Total\s*18\s/);
+    await expect(chip(page, 'Abiertas', 'Nuevo')).toHaveAccessibleName('Nuevo, 5 oportunidades');
+    await expect(pressedChips(page)).toHaveCount(0);
+    await expectList(page, 'Abiertas', 11);
+    await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
+  });
+
+  test('cuatro en fila desde 640 px de contenedor y dos por debajo, con 122 px en cada ancho', async ({
+    page,
+  }) => {
+    await setupBoard(page);
+    await openBoard(page, 'light');
+    await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+    for (const [width, rowsOfCards] of [
+      [1440, 1],
+      [1280, 1],
+      [1090, 1],
+      [1024, 1],
+      [768, 1],
+      [375, 2],
+      [320, 2],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(async () => (await cardBoxes(page)).map((box) => box.height), `alto a ${width} px`)
+        .toEqual([122, 122, 122, 122]);
+      const boxes = await cardBoxes(page);
+      expect(new Set(boxes.map((box) => box.width)).size, `ancho a ${width} px`).toBe(1);
+      expect(new Set(boxes.map((box) => box.top)).size, `filas a ${width} px`).toBe(rowsOfCards);
+      expect(
+        boxes.map((box) => box.outside),
+        `desborde a ${width} px`,
+      ).toEqual([0, 0, 0, 0]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    }
+  });
+});
+
+/** Contrato §3.33 (v2.61): etapa activa sin fila de reparto y relectura fallida. */
+const STATE_ENVIRONMENTS = [
+  { width: 1090, height: 978, scheme: 'light' },
+  { width: 1090, height: 978, scheme: 'dark' },
+  { width: 375, height: 812, scheme: 'light' },
+  { width: 375, height: 812, scheme: 'dark' },
+] as const;
+
+/** Sin desplazamiento lateral, tarjetas (si las hay) de 122 px y axe en toda la página. */
+async function expectStateLayout(page: Page, context: string, withCards: boolean) {
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    `${context}: sin desplazamiento lateral`,
+  ).toBe(true);
+  if (withCards) {
+    expect(
+      (await cardBoxes(page)).map((box) => [box.height, box.outside]),
+      `${context}: alto y desborde`,
+    ).toEqual(Array.from({ length: 4 }, () => [122, 0]));
+  }
+  await expectNoSeriousAxe(page, context);
+}
+
+for (const env of STATE_ENVIRONMENTS) {
+  const label = `${env.width} px ${env.scheme === 'light' ? 'claro' : 'oscuro'}`;
+  const mobile = env.width < 768;
+
+  test.describe(`Tablero de oportunidades · estados del filtro · ${label}`, () => {
+    test.use({ viewport: { width: env.width, height: env.height }, colorScheme: env.scheme });
+
+    const removeStage = (page: Page, stage: string) =>
+      page.getByRole('button', { name: `Quitar filtro: ${stage}`, exact: true });
+
+    test('sin permiso para el resumen, la etapa del enlace se ve en un chip que la quita y el foco va al chip del grupo', async ({
+      page,
+    }) => {
+      const permissions = ALL_READ_PERMISSIONS.filter((key) => key !== 'crm.expedientes.read');
+      const mocks = await setupBoard(page, { permissions, data: SPREAD });
+      await openBoard(page, env.scheme, '?view=converted&status=INSTALACION_AGENDADA');
+      const groups = page.getByRole('group', { name: 'Grupos de oportunidades' });
+      const card = groups.getByRole('button', { name: 'En instalación', exact: true });
+
+      await expect(card).toHaveAttribute('aria-pressed', 'true');
+      await expect(removeStage(page, 'Agendadas')).toBeVisible();
+      // La etapa no es un grupo más.
+      await expect(groups.getByRole('button')).toHaveText([...CARD_LABELS]);
+      await expect(cardsGroup(page)).toHaveCount(0);
+      await expectList(page, 'En instalación, Agendadas', 2, mobile);
+      await expectStateLayout(page, `sin permiso ${label}`, false);
+      await capture(
+        page,
+        `final-sin-permiso-${env.width}-${env.scheme === 'light' ? 'claro' : 'oscuro'}.png`,
+      );
+
+      await removeStage(page, 'Agendadas').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => queryOf(page)).toEqual({ view: 'converted', status: null });
+      await expect(removeStage(page, 'Agendadas')).toHaveCount(0);
+      await expect(card).toBeFocused();
+      await expectList(page, 'En instalación', 3, mobile);
+      expect(mocks.listQueries.at(-1)?.get('status')).toBeNull();
+      expect(mocks.summaryCalls()).toBe(0);
+    });
+
+    test('con el resumen fallido, la etapa del enlace se quita desde su chip y el foco va a la tarjeta del grupo', async ({
+      page,
+    }) => {
+      const mocks = await setupBoard(page, { summaryFails: true, data: SPREAD });
+      await openBoard(page, env.scheme, '?view=converted&status=INSTALACION_AGENDADA');
+
+      await expect(page.getByText(SUMMARY_MISSING, { exact: true })).toBeVisible();
+      await expect(removeStage(page, 'Agendadas')).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: 'Volver a cargar', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('group', { name: /^Reparto de/ })).toHaveCount(0);
+      await expectList(page, 'En instalación, Agendadas', 2, mobile, SUMMARY_MISSING);
+      await expectStateLayout(page, `resumen fallido ${label}`, true);
+      await capture(
+        page,
+        `final-resumen-fallido-${env.width}-${env.scheme === 'light' ? 'claro' : 'oscuro'}.png`,
+      );
+
+      await removeStage(page, 'Agendadas').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => queryOf(page)).toEqual({ view: 'converted', status: null });
+      await expect(removeStage(page, 'Agendadas')).toHaveCount(0);
+      await expect(cardButton(page, 'En instalación')).toBeFocused();
+      await expect(cardButton(page, 'En instalación')).toHaveAttribute('aria-pressed', 'true');
+      await expectList(page, 'En instalación', 3, mobile, SUMMARY_MISSING);
+      expect(mocks.listQueries.at(-1)?.get('status')).toBeNull();
+      // El aviso y su único reintento siguen: las cifras no han llegado.
+      await expect(page.getByText(SUMMARY_MISSING, { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Reintentar|Volver a cargar/ })).toHaveCount(1);
+    });
+
+    test('relectura fallida: conserva cifras y chips, avisa bajo ellos con un solo reintento y se recupera', async ({
+      page,
+    }) => {
+      // Lecturas 2 y 3 caídas: el cambio de tarjeta y el primer reintento.
+      const mocks = await setupBoard(page, {
+        summaryFailsWhen: (call) => call === 2 || call === 3,
+        data: SPREAD,
+        listDelayMs: 200,
+      });
+      await openBoard(page, env.scheme);
+      await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+      await cardButton(page, 'Cerradas').click();
+
+      const notice = page.getByText(SUMMARY_STALE, { exact: true });
+      const retry = page.getByRole('button', { name: 'Volver a cargar', exact: true });
+      await expect(notice).toBeVisible();
+      await expect(page.getByRole('button', { name: /Reintentar|Volver a cargar/ })).toHaveCount(1);
+      await expect(cardsGroup(page).getByText('Sin dato')).toHaveCount(0);
+      await expect(cardButton(page, 'Cerradas')).toHaveAccessibleName(/^Cerradas\s*4\s/);
+      await expect(cardButton(page, 'Total')).toHaveAccessibleName(/^Total\s*17\s/);
+      await expect(chip(page, 'Cerradas', 'Activo')).toHaveAccessibleName(
+        'Activo, 3 oportunidades',
+      );
+      await expectList(page, 'Cerradas', 4, mobile, SUMMARY_STALE);
+      const chipsBox = (await chipRow(page, 'Cerradas').boundingBox())!;
+      expect((await notice.boundingBox())!.y, 'aviso bajo los chips').toBeGreaterThanOrEqual(
+        chipsBox.y + chipsBox.height,
+      );
+      await expectStateLayout(page, `relectura fallida ${label}`, true);
+      await capture(
+        page,
+        `final-relectura-fallida-${env.width}-${env.scheme === 'light' ? 'claro' : 'oscuro'}.png`,
+      );
+
+      await retry.focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => mocks.summaryCalls()).toBe(3);
+      await expect(retry).not.toHaveAttribute('aria-busy', 'true');
+      await expect(retry).toBeFocused();
+      await expect(notice).toBeVisible();
+
+      await page.keyboard.press('Enter');
+      await expect(notice).toHaveCount(0);
+      await expect(retry).toHaveCount(0);
+      await expect(cardButton(page, 'Cerradas')).toBeFocused();
+      expect(mocks.summaryCalls()).toBe(4);
+      await expectList(page, 'Cerradas', 4, mobile);
+    });
+
+    test('relectura fallida junto a un listado caído: el aviso de cifras no ofrece un segundo reintento', async ({
+      page,
+    }) => {
+      await setupBoard(page, {
+        summaryFailsWhen: (call) => call === 2,
+        listFailsFor: (params) => params.get('view') === 'archive',
+      });
+      await openBoard(page, env.scheme);
+      await expect(cardsGroup(page).getByRole('img')).toHaveCount(4);
+      await cardButton(page, 'Cerradas').click();
+      await expect(page.getByText(SUMMARY_STALE, { exact: true })).toBeVisible();
+      await expect(page.getByText('No pudimos cargar las oportunidades')).toBeVisible();
+      const retries = page.getByRole('button', { name: /Reintentar|Volver a cargar/ });
+      await expect(retries).toHaveCount(1);
+      await expect(retries).toHaveText('Reintentar');
+    });
+  });
+}

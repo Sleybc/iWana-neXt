@@ -31,11 +31,12 @@ import {
   courtesyEligibleLines,
   courtesyNeedsLine,
   documentReference,
-  formatBillingMoneyExact,
+  formatBillingMoney,
   fromMoneyCents,
   moneyCents,
 } from './billing-copy';
 import { BillingNotice, BillingLoadState, useBillingLoad, useBillingMutation } from './billing-ui';
+import { useClearEmailToast } from './BillingEmailLog';
 
 /**
  * «Otorgar cortesía» (spec MOD14 2026-11-12 D4, R4, R5). Carga el detalle del documento para
@@ -50,6 +51,7 @@ export function BillingCourtesyDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useClearEmailToast();
   const load = useCallback(() => billingApi.document(documentId), [documentId]);
   const { data, error, loading, reload } = useBillingLoad(load);
   const mutation = useBillingMutation();
@@ -132,7 +134,7 @@ function CourtesyForm({
           <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Factura {documentReference(document)} · Saldo actual{' '}
             <span className="font-semibold tabular-nums">
-              {formatBillingMoneyExact(fromMoneyCents(baseCents))}
+              {formatBillingMoney(fromMoneyCents(baseCents))}
             </span>
           </p>
           <div className="space-y-2">
@@ -168,7 +170,7 @@ function CourtesyForm({
                 {lines.map((item) => (
                   <option key={item.id} value={item.id}>
                     {DOCUMENT_LINE_KINDS[item.kind]} · {item.description} ·{' '}
-                    {formatBillingMoneyExact(item.total)}
+                    {formatBillingMoney(item.total)}
                   </option>
                 ))}
               </Select>
@@ -225,15 +227,15 @@ function CourtesyForm({
                 className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums"
               >
                 <dt>Saldo actual</dt>
-                <dd className="text-right">{formatBillingMoneyExact(fromMoneyCents(baseCents))}</dd>
+                <dd className="text-right">{formatBillingMoney(fromMoneyCents(baseCents))}</dd>
                 <dt>Cortesía</dt>
                 <dd className="text-right">
-                  {valid ? `−${formatBillingMoneyExact(fromMoneyCents(courtesyCents))}` : '—'}
+                  {valid ? `−${formatBillingMoney(fromMoneyCents(courtesyCents))}` : '—'}
                 </dd>
                 <dt className="font-semibold">Saldo resultante</dt>
                 <dd className="text-right font-semibold">
                   {valid && !exceeds
-                    ? formatBillingMoneyExact(fromMoneyCents(baseCents - courtesyCents))
+                    ? formatBillingMoney(fromMoneyCents(baseCents - courtesyCents))
                     : '—'}
                 </dd>
               </dl>

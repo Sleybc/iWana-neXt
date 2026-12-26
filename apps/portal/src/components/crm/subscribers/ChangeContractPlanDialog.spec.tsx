@@ -427,3 +427,32 @@ describe('Cambio de plan del contrato', () => {
     },
   );
 });
+
+describe('ContractPlanSummary — precio', () => {
+  it('muestra los centavos solo si existen', () => {
+    const { rerender } = render(
+      <ContractPlanSummary
+        plan={{
+          name: 'Plan',
+          price: 75000.5,
+          technology: undefined,
+          downloadSpeedMbps: 1,
+          uploadSpeedMbps: 1,
+        }}
+      />,
+    );
+    expect(screen.getByText('$ 75.000,50/mes')).toBeInTheDocument();
+    rerender(
+      <ContractPlanSummary
+        plan={{
+          name: 'Plan',
+          price: 75000,
+          technology: undefined,
+          downloadSpeedMbps: 1,
+          uploadSpeedMbps: 1,
+        }}
+      />,
+    );
+    expect(screen.getByText('$ 75.000/mes')).toBeInTheDocument();
+  });
+});

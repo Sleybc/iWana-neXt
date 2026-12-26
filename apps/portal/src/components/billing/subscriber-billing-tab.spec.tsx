@@ -91,8 +91,8 @@ describe('SubscriberBillingTab (CA-UX-FAC-12, 13; RS-21, RS-22)', () => {
     renderTab(STATEMENT);
     await waitFor(() => expect(screen.getByText('Total facturado')).toBeInTheDocument());
     expect(screen.getByText('Total pagado')).toBeInTheDocument();
-    expect(screen.getByText('Deuda pendiente actual')).toBeInTheDocument();
-    expect(screen.getByText('Saldo a favor disponible')).toBeInTheDocument();
+    expect(screen.getByText('Deuda pendiente')).toBeInTheDocument();
+    expect(screen.getByText('Saldo a favor')).toBeInTheDocument();
   });
 
   it('alerta la suspensión por suplantación sin generar cobros', async () => {
@@ -204,7 +204,7 @@ describe('SubscriberBillingTab: cortesías (spec MOD14 2026-11-12 R4)', () => {
     updatedAt: '2026-11-05T12:00:00.000Z',
   };
 
-  it('muestra la tarjeta del total de cortesías, el detalle y la cortesía por documento', async () => {
+  it('dice el total de cortesías bajo las tarjetas, el detalle y la cortesía por documento', async () => {
     const statement: BillingAccountStatement = {
       ...STATEMENT,
       totalCourtesy: '20.00',
@@ -221,7 +221,7 @@ describe('SubscriberBillingTab: cortesías (spec MOD14 2026-11-12 R4)', () => {
       ],
     };
     renderTab(statement, [DOCUMENT]);
-    await waitFor(() => expect(screen.getByText('Cortesías otorgadas')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/ya descontadas/u)).toBeInTheDocument());
     const detail = screen.getByRole('region', { name: 'Detalle de cortesías' });
     expect(detail).toHaveTextContent('Compensación por falla del servicio');
     expect(detail).toHaveTextContent('Aplicada');
@@ -231,10 +231,10 @@ describe('SubscriberBillingTab: cortesías (spec MOD14 2026-11-12 R4)', () => {
     await waitFor(() => expect(screen.getAllByText(/^Cortesía −/u).length).toBeGreaterThan(0));
   });
 
-  it('sin cortesías no muestra la tarjeta ni el detalle', async () => {
+  it('sin cortesías no muestra la línea ni el detalle', async () => {
     renderTab(STATEMENT);
     await waitFor(() => expect(screen.getByText('Total facturado')).toBeInTheDocument());
-    expect(screen.queryByText('Cortesías otorgadas')).not.toBeInTheDocument();
+    expect(screen.queryByText(/ya descontadas/u)).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Detalle de cortesías' })).not.toBeInTheDocument();
   });
 });

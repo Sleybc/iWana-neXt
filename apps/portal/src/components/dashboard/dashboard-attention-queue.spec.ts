@@ -71,6 +71,20 @@ describe('resolveAttentionQueue', () => {
     expect(queue.failedSources).toEqual(['assurance']);
   });
 
+  it('una fuente que respondió incompleta queda señalada una vez y solo si la fila aplica', () => {
+    const partial = resolveAttentionQueue({
+      ...input({ allowedIds: ['requests-ready', 'requests-overdue'] }),
+      incompleteIds: ['requests-ready', 'requests-overdue'],
+    });
+    expect(partial.failedSources).toEqual(['wfm']);
+    expect(
+      resolveAttentionQueue({
+        ...input({ allowedIds: ['visits-overdue'] }),
+        incompleteIds: ['requests-ready'],
+      }).failedSources,
+    ).toEqual([]);
+  });
+
   it('ignora filas que la composición del rol no autoriza', () => {
     const queue = resolveAttentionQueue(
       input({ allowedIds: ['cases-at-risk'], counts: { 'cases-breached': 9, 'cases-at-risk': 1 } }),
@@ -135,7 +149,7 @@ describe('resolveAttentionQueue', () => {
     );
 
     expect(Object.fromEntries(queue.rows.map((row) => [row.id, row.href]))).toEqual({
-      'visits-overdue': '/dashboard/scheduling/agenda?view=day&fromDate=2026-11-16',
+      'visits-overdue': '/dashboard/scheduling/agenda?view=list&overdue=true',
       'provisioning-failed': '/dashboard/network/provisioning?queue=FAILED',
       'cutoff-today': '/dashboard/crm/subscribers/agenda-corte?date=2026-11-16',
       'provisioning-unfinished': '/dashboard/network/provisioning?queue=CLOSED_UNPROVISIONED',
@@ -186,5 +200,30 @@ describe('resolveAttentionQueue', () => {
         'cutoff-today'
       ],
     ).toBeNull();
+  });
+});
+
+describe('solicitudes con atención vencida', () => {
+  const row = (totals?: DashboardAttentionInput['totals']) =>
+    resolveAttentionQueue(
+      input({
+        allowedIds: ['requests-overdue'],
+        counts: { 'requests-overdue': 1 },
+        ...(totals ? { totals } : {}),
+      }),
+    ).rows[0]!;
+
+  it('abre todas las por agendar y dice de cuántas son las vencidas', () => {
+    expect(row({ 'requests-overdue': 12 })).toMatchObject({
+      href: '/dashboard/scheduling/pending-visits?status=OPEN',
+      title: '1 de 12 solicitudes por agendar con atención vencida',
+    });
+  });
+
+  it('si todas están vencidas o no hay total, no dice «de»', () => {
+    expect(row({ 'requests-overdue': 1 }).title).toBe(
+      '1 solicitud por agendar con atención vencida',
+    );
+    expect(row().title).toBe('1 solicitud por agendar con atención vencida');
   });
 });

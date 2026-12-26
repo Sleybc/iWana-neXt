@@ -467,10 +467,10 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
 
     fireEvent.click(await viewButton('Semana'));
     await expectActiveView('Semana');
-    expect(await screen.findByText(/· 1 evento ·/)).toBeInTheDocument();
+    expect(await screen.findByText(/· 1 visita ·/)).toBeInTheDocument();
     const withOne = screen
       .getAllByRole('columnheader')
-      .filter((header) => /, 1 evento$/.test(header.getAttribute('aria-label') ?? ''));
+      .filter((header) => /, 1 visita$/.test(header.getAttribute('aria-label') ?? ''));
     expect(withOne).toHaveLength(2);
   });
 
@@ -497,7 +497,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
     render(<SchedulingClient surface="agenda" />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
 
-    expect(await screen.findByText('Sin eventos en el rango')).toBeInTheDocument();
+    expect(await screen.findByText('No hay visitas en el rango')).toBeInTheDocument();
   });
 
   it('el fallo de carga muestra un error con reintento', async () => {

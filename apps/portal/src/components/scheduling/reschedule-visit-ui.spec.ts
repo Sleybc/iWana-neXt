@@ -182,10 +182,13 @@ describe('mapRescheduleError: una fila de §4 por `code`, nunca el mensaje del s
     );
   });
   it.each([
-    [ScheduleEventStatus.EN_ROUTE, 'La visita ya está en ruta o en curso y no se puede reagendar.'],
+    [
+      ScheduleEventStatus.EN_ROUTE,
+      'La visita ya está en ruta o en progreso y no se puede reagendar.',
+    ],
     [
       ScheduleEventStatus.IN_PROGRESS,
-      'La visita ya está en ruta o en curso y no se puede reagendar.',
+      'La visita ya está en ruta o en progreso y no se puede reagendar.',
     ],
     [
       ScheduleEventStatus.EXPIRED,

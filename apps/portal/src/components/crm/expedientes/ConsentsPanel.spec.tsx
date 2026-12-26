@@ -4,9 +4,11 @@ import { ApiError, crmApi, privacyApi, subscribersApi } from '@/lib/api-client';
 import { ConsentsPanel } from './ConsentsPanel';
 import { chooseSelectOption } from '@/test-utils/select-option';
 
-jest.mock('@/components/access-control/permissions-context', () => ({
-  usePermissions: () => ({ hasPermission: () => true }),
-}));
+// Referencia estable entre renders, como el hook real (guarda jest-context-mocks-stable).
+jest.mock('@/components/access-control/permissions-context', () => {
+  const permissions = { hasPermission: () => true };
+  return { usePermissions: () => permissions };
+});
 
 type SubscriberResponse = Awaited<ReturnType<typeof subscribersApi.get360>>;
 

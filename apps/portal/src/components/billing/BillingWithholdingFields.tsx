@@ -9,7 +9,7 @@ import {
 import { Button, Card, CardContent, Input, Select } from '@iwana/ui';
 import {
   documentReference,
-  formatBillingMoneyExact,
+  formatBillingMoney,
   formatWithholdingRate,
   WITHHOLDING_ELIGIBILITY,
   WITHHOLDING_TAX_CODES,
@@ -208,7 +208,7 @@ function WithholdingLine({
               errorOrigin="submit"
               helperText={
                 suggested
-                  ? `Base × tarifa ajustado al peso: ${formatBillingMoneyExact(suggested)}.`
+                  ? `Base × tarifa ajustado al peso: ${formatBillingMoney(suggested)}.`
                   : 'Se calcula con la base y la tarifa.'
               }
               onChange={(event) => onChange({ ...line, amount: event.target.value })}

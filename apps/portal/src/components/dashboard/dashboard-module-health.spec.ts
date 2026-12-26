@@ -52,11 +52,36 @@ describe('resolveModuleHealthChip', () => {
     );
     expect(atRisk.status).toBe('at-risk');
     expect(atRisk.value).toBe(2);
-    expect(atRisk.href).toContain('fromDate=2026-09-04');
+    // El tablero cuenta la misma cifra; la agenda de hoy no muestra las de días anteriores.
+    expect(atRisk.href).toBe('/dashboard/scheduling/agenda?view=list&overdue=true');
 
     const ok = resolveModuleHealthChip('scheduling', snapshot());
     expect(ok.status).toBe('ok');
     expect(ok.value).toBeNull();
+  });
+
+  it('con solo solicitudes vencidas abre todas las por agendar', () => {
+    const chip = resolveModuleHealthChip(
+      'scheduling',
+      snapshot({
+        wfm: { overdueCount: 0, readyToScheduleCount: 1, overdueSlaCount: 3, alertsCount: 0 },
+      }),
+    );
+    expect(chip.href).toBe('/dashboard/scheduling/pending-visits?status=OPEN');
+  });
+
+  it('sin bandeja conserva las atrasadas y las alertas, y no afirma «al día»', () => {
+    const health = (overdueCount: number, alertsCount: number) =>
+      resolveModuleHealthChip(
+        'scheduling',
+        snapshot({
+          wfm: { overdueCount, alertsCount, readyToScheduleCount: null, overdueSlaCount: null },
+        }),
+      );
+
+    expect(health(2, 0)).toMatchObject({ status: 'at-risk', value: 2 });
+    expect(health(0, 3)).toMatchObject({ status: 'attention', value: 3 });
+    expect(health(0, 0).status).toBe('unknown');
   });
 
   it('Mesa de ayuda usa incumplidos como En riesgo y no finge 0 si la fuente falló', () => {

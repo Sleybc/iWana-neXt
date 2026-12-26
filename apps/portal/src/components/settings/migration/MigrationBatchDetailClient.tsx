@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
   PageHeader,
+  formatInt,
 } from '@iwana/ui';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -44,6 +45,7 @@ import {
   MIGRATION_SETTINGS_HREF,
   MIGRATION_TICKET_ATTACHMENT_SKIP_LABELS,
   externalClientLabel,
+  endWithPeriod,
   formatMigrationDate,
   migrationBatchStatusPresentation,
   migrationErrorMessage,
@@ -119,11 +121,13 @@ function EntityReport({ report }: { report: MigrationBatchReport }) {
             return (
               <TableRow key={entity}>
                 <TableCell rowHeader>{MIGRATION_ENTITY_LABELS[entity]}</TableCell>
-                <TableCell numeric>{counts?.leidos ?? 0}</TableCell>
-                <TableCell numeric>{counts?.validos ?? 0}</TableCell>
-                <TableCell numeric>{counts?.rechazados ?? 0}</TableCell>
+                <TableCell numeric>{formatInt(counts?.leidos ?? 0)}</TableCell>
+                <TableCell numeric>{formatInt(counts?.validos ?? 0)}</TableCell>
+                <TableCell numeric>{formatInt(counts?.rechazados ?? 0)}</TableCell>
                 {report.promotion ? (
-                  <TableCell numeric>{report.promotion.promovidos[entity] ?? 0}</TableCell>
+                  <TableCell numeric>
+                    {formatInt(report.promotion.promovidos[entity] ?? 0)}
+                  </TableCell>
                 ) : null}
               </TableRow>
             );
@@ -162,15 +166,15 @@ function TicketAttachmentsReport({
         Adjuntos de tickets
       </h3>
       <p>
-        Adjuntos de tickets importados: {attachments.importados}
-        {attachments.existentes > 0 ? ` · ya existentes: ${attachments.existentes}` : ''}
+        Adjuntos de tickets importados: {formatInt(attachments.importados)}
+        {attachments.existentes > 0 ? ` · ya existentes: ${formatInt(attachments.existentes)}` : ''}
       </p>
-      <p>Adjuntos de tickets no importados: {skippedTotal}</p>
+      <p>Adjuntos de tickets no importados: {formatInt(skippedTotal)}</p>
       {skipped.length > 0 ? (
         <ul aria-label="Adjuntos de tickets no importados" className="ml-4 list-disc">
           {skipped.map(([reason, count]) => (
             <li key={reason}>
-              {MIGRATION_TICKET_ATTACHMENT_SKIP_LABELS[reason]}: {count}
+              {MIGRATION_TICKET_ATTACHMENT_SKIP_LABELS[reason]}: {formatInt(count)}
             </li>
           ))}
         </ul>
@@ -205,7 +209,7 @@ function RejectionList({
           <ul className="ml-4 list-disc text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {reasons.map(([reason, count]) => (
               <li key={reason}>
-                {MIGRATION_REJECTION_REASON_LABELS[reason]}: {count}
+                {MIGRATION_REJECTION_REASON_LABELS[reason]}: {formatInt(count)}
               </li>
             ))}
           </ul>
@@ -236,29 +240,29 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
   return (
     <div className="space-y-3 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
       <p>
-        Archivos recibidos: {report.counts.archivos.recibidos} · leídos:{' '}
-        {report.counts.archivos.leidos}
+        Archivos recibidos: {formatInt(report.counts.archivos.recibidos)} · leídos:{' '}
+        {formatInt(report.counts.archivos.leidos)}
       </p>
-      {complemented > 0 ? <p>Titulares complementados: {complemented}</p> : null}
+      {complemented > 0 ? <p>Titulares complementados: {formatInt(complemented)}</p> : null}
       {taskFigures.length > 0 ? (
         <ul aria-label="Tareas de UISP" className="ml-4 list-disc">
           {taskFigures.map(([label, count]) => (
             <li key={label}>
-              {label}: {count}
+              {label}: {formatInt(count)}
             </li>
           ))}
         </ul>
       ) : null}
       {importedActivity > 0 ? (
         <p>
-          {MIGRATION_TASK_FIGURE_LABELS.actividad}: {importedActivity}
+          {MIGRATION_TASK_FIGURE_LABELS.actividad}: {formatInt(importedActivity)}
         </p>
       ) : null}
       {fileRejections.length > 0 ? (
         <ul aria-label="Archivos rechazados" className="ml-4 list-disc">
           {fileRejections.map(([reason, count]) => (
             <li key={reason}>
-              {MIGRATION_FILE_REJECTION_LABELS[reason]}: {count}
+              {MIGRATION_FILE_REJECTION_LABELS[reason]}: {formatInt(count)}
             </li>
           ))}
         </ul>
@@ -271,7 +275,9 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
               <li key={observation}>
                 {MIGRATION_OBSERVATION_LABELS[observation]}:{' '}
                 {/* Las tareas se cuentan una a una, no por ticket que las referencia. */}
-                {observation === 'TAREAS_SIN_FUENTE' ? report.counts.tareasSinFuente : count}
+                {formatInt(
+                  observation === 'TAREAS_SIN_FUENTE' ? report.counts.tareasSinFuente : count,
+                )}
                 {observation === 'USUARIO_UISP_SIN_ENLAZAR' ? (
                   <>
                     {' · '}
@@ -303,7 +309,7 @@ function ReconciliationReport({
             : 'Hay diferencias con UISP'}
         </AlertTitle>
         <AlertDescription>
-          {`${reconciliation.conciliados} de ${reconciliation.titulares} suscriptores coinciden. Calculado el ${formatMigrationDate(reconciliation.calculadoEn)}.`}
+          {`${formatInt(reconciliation.conciliados)} de ${formatInt(reconciliation.titulares)} suscriptores coinciden. ${endWithPeriod(`Calculado el ${formatMigrationDate(reconciliation.calculadoEn)}`)}`}
         </AlertDescription>
       </Alert>
       {reconciliation.diferencias.length > 0 ? (
@@ -432,7 +438,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         const attachments = result.adjuntosTicketsRetirados ?? 0;
         setActionNotice(
           attachments > 0
-            ? `Lote revertido. Lo que trajo ya no está en iWana. Adjuntos de tickets retirados: ${attachments}.`
+            ? `Lote revertido. Lo que trajo ya no está en iWana. Adjuntos de tickets retirados: ${formatInt(attachments)}.`
             : 'Lote revertido. Lo que trajo ya no está en iWana.',
         );
       }
@@ -528,7 +534,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
       {backLink}
       <PageHeader
         title={`Lote del ${formatMigrationDate(report.createdAt)}`}
-        description={`${report.filesReceived === 1 ? '1 archivo' : `${report.filesReceived} archivos`} de UISP`}
+        description={`${report.filesReceived === 1 ? '1 archivo' : `${formatInt(report.filesReceived)} archivos`} de UISP`}
       />
 
       <Panel
@@ -606,7 +612,9 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
             </Alert>
           ) : (
             <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              Los archivos se eliminan el {formatMigrationDate(report.purgeAfter)}.
+              {endWithPeriod(
+                `Los archivos se eliminan el ${formatMigrationDate(report.purgeAfter)}`,
+              )}
             </p>
           )}
           {canPromote && pending.length > 0 ? (
@@ -642,7 +650,8 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
                   <ul aria-label="Qué bloquea la reversión" className="ml-4 list-disc">
                     {blockers.map((blocker) => (
                       <li key={blocker.motivo}>
-                        {MIGRATION_REVERT_BLOCK_LABELS[blocker.motivo]}: {blocker.cantidad}
+                        {MIGRATION_REVERT_BLOCK_LABELS[blocker.motivo]}:{' '}
+                        {formatInt(blocker.cantidad)}
                       </li>
                     ))}
                   </ul>

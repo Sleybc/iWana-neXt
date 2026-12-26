@@ -771,7 +771,7 @@ describe('AccessControlSettingsClient', () => {
     expect(previewActionClassName.split(/\s+/)).toEqual(
       expect.arrayContaining(['text-iwana-neutral-700', 'dark:text-iwana-neutral-400']),
     );
-    expect(within(adminRow).getByText(/accesos/).className).toContain('tabular-nums');
+    expect(within(adminRow).getByText(/acceso/).className).toContain('tabular-nums');
     const fromScratch = peek.getByRole('button', { name: 'Empezar desde cero' });
     expect(fromScratch.className).not.toContain('rounded-2xl');
     expect(fromScratch.parentElement?.className).toMatch(/rounded-2xl/);
@@ -917,7 +917,7 @@ describe('AccessControlSettingsClient', () => {
     expect(
       peek.queryByRole('heading', { name: 'Lo que permite este perfil' }),
     ).not.toBeInTheDocument();
-    expect(peek.getByText(/Técnico de campo · 1 accesos/)).toBeInTheDocument();
+    expect(peek.getByText(/Técnico de campo · 1 acceso(?!s)/)).toBeInTheDocument();
     const permissionItem = peek.getByText('Ejecutar órdenes de trabajo asignadas');
     expect(permissionItem.className).not.toContain('border-gray-100');
     expect(permissionItem.closest('ul')?.className).toMatch(/divide-y/);

@@ -8,6 +8,9 @@ import {
   type SettingsPriorityKey,
 } from '@iwana/shared';
 
+export const formatAccessCount = (count: number): string =>
+  `${count} ${count === 1 ? 'acceso' : 'accesos'}`;
+
 export const ORGANIZATION_SITE_TYPE_LABELS: Record<OrganizationSiteType, string> = {
   [OrganizationSiteType.OFFICE]: 'Oficina',
   [OrganizationSiteType.WAREHOUSE]: 'Bodega',
@@ -206,7 +209,7 @@ export const ACCESS_SETTINGS_COPY = {
     'Ya están en uso y no se editan aquí. Elegir no mueve a nadie: en Usuarios quitas el sugerido y dejas solo el nuevo.',
   templateFallbackDescription: 'Perfil sugerido',
   suggestedMeta: (roleLabel: string, accessCount: number) =>
-    `${roleLabel} · ${accessCount} accesos`,
+    `${roleLabel} · ${formatAccessCount(accessCount)}`,
   profilesTitle: 'Perfiles personalizados',
   profilesDescription:
     'Crea perfiles propios para tu empresa y define qué puede hacer cada uno. Las personas no los usan hasta que los asignas en Usuarios.',

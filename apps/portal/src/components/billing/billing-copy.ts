@@ -160,8 +160,6 @@ export function withholdingAmountOrNull(value: string | undefined): string | nul
   return value && moneyCents(value) > 0 ? value : null;
 }
 
-export const WITHHOLDING_INCLUDED_NOTE = 'Ya están incluidas en lo pagado.';
-
 /** Origen del valor de referencia de un ítem de la instalación (spec MOD14 2026-11-13 R2). */
 export const INSTALLATION_VALUE_SOURCES = {
   PRECIO_COMERCIAL: 'Precio comercial vigente',
@@ -193,20 +191,22 @@ export const PROTECTED_LABEL = BILLING_BLOCKED_BUYER_DISPLAY_NAME;
 export const PROTECTED_NOTICE =
   'Los datos personales del titular se encuentran bajo custodia restringida por solicitud de privacidad. Los movimientos contables y saldos permanecen auditables.';
 
-const cop = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP' });
-export const formatBillingMoney = (value: string | number) => cop.format(Number(value));
-const copCents = new Intl.NumberFormat('es-CO', {
-  style: 'currency',
-  currency: 'COP',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-/** Monto exacto: muestra los centavos solo si los hay, para que el saldo sea pagable tal cual. */
-export const formatBillingMoneyExact = (value: string | number) => {
-  const amount = Number(value);
-  return Number.isInteger(Math.round(amount * 100) / 100)
-    ? cop.format(amount)
-    : copCents.format(amount);
+// Decimales fijados a mano: el valor por defecto de COP cambia entre el ICU de Node y el del navegador.
+const cop = (digits: number) =>
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+const copWhole = cop(0);
+const copCents = cop(2);
+/** Pesos, con centavos solo si los hay (`$ 65.000`, `$ 100,60`): el saldo se puede pagar tal cual. */
+export const formatBillingMoney = (value: string | number) => {
+  // Por centavos enteros: absorbe la coma flotante y deja `-0` en `0`.
+  const cents = Math.round(Number(value) * 100);
+  const amount = cents === 0 ? 0 : cents / 100;
+  return (Number.isInteger(amount) ? copWhole : copCents).format(amount);
 };
 
 export function moneyCents(value: string): number {
@@ -229,8 +229,6 @@ export function documentCourtesyAmount(document: {
   const amount = document.courtesyAmount;
   return amount && moneyCents(amount) > 0 ? amount : null;
 }
-
-export const COURTESY_PENDING_NOTE = 'Ya descuenta las cortesías otorgadas.';
 
 export function fromMoneyCents(value: number): string {
   return `${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
@@ -312,10 +310,16 @@ const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const dateTime = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Fecha civil (`YYYY-MM-DD`) sin corrimiento horario, o fecha y hora de un instante ISO. */
-export function formatBillingInstant(value: string): string {
+export function formatBillingInstant(value: string, timeZone?: string): string {
   if (CIVIL_DATE.test(value)) return formatBillingDate(value);
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : dateTime.format(date);
+  if (Number.isNaN(date.getTime())) return value;
+  if (!timeZone) return dateTime.format(date);
+  return new Intl.DateTimeFormat('es-CO', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone,
+  }).format(date);
 }
 
 /** Fecha de emisión visible de un documento: la fiscal o, si no la tiene, la de creación. */

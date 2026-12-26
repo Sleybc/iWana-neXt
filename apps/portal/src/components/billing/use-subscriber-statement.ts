@@ -12,9 +12,15 @@ export function useSubscriberStatement(subscriberId: string, enabled: boolean) {
       enabled && subscriberId ? billingApi.statement(subscriberId) : Promise.resolve(null),
     [subscriberId, enabled],
   );
-  const { data, error, loading, reload } = useBillingLoad(load);
+  const { data, error, loading, reload, refreshing } = useBillingLoad(load);
   // Objeto estable entre renders: la ficha lo usa como dependencia de sus pestañas.
-  return useMemo(() => ({ data, error, loading, reload }), [data, error, loading, reload]);
+  return useMemo(
+    () => ({ data, error, loading, refreshing, reload }),
+    [data, error, loading, refreshing, reload],
+  );
 }
 
-export type SubscriberStatementLoad = ReturnType<typeof useSubscriberStatement>;
+type StatementState = ReturnType<typeof useSubscriberStatement>;
+export type SubscriberStatementLoad = Omit<StatementState, 'refreshing'> & {
+  refreshing?: boolean;
+};

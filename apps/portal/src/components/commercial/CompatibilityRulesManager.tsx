@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCivilDay } from '@/lib/agenda-time';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowRight, CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
@@ -73,7 +74,7 @@ const EMPTY_FORM: RuleFormState = {
 
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return '—';
-  return new Date(dateStr).toLocaleDateString('es-CO');
+  return formatCivilDay(dateStr.slice(0, 10), {});
 }
 
 function toDateFromLocalDateValue(value: string): Date | undefined {

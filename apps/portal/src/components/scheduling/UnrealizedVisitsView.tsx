@@ -123,7 +123,7 @@ function toUnrealizedEventItem(event: WfmScheduleEvent): UnrealizedItem {
     type: 'event',
     id: event.id,
     title: event.title,
-    reference: `Evento ${event.id.slice(0, 8)}`,
+    reference: `Visita ${event.id.slice(0, 8)}`,
     workType: event.type,
     status: event.status,
     date: event.scheduledStartAt ?? event.createdAt,
@@ -332,7 +332,7 @@ function UnrealizedVisitsContent() {
     const { item, action } = reviewDialog;
     const eventId = item.scheduleEventId;
     if (!eventId && action !== 'CLOSE_CASE') {
-      setReviewError('No hay evento vinculado para revisar la causa.');
+      setReviewError('No hay visita vinculada para revisar la causa.');
       return;
     }
 

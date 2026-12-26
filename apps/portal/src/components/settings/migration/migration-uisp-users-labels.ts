@@ -1,3 +1,4 @@
+import { formatInt } from '@iwana/ui';
 import {
   MIGRATION_IMPORTABLE_USER_ROLES,
   type MigrationAuthorsRefreshResult,
@@ -105,7 +106,7 @@ export function uispFetchFailureMessage(result: MigrationSourceCheckResult | nul
 }
 
 function plural(count: number, one: string, many: string): string {
-  return count === 1 ? one : many.replace('{n}', String(count));
+  return count === 1 ? one : many.replace('{n}', formatInt(count));
 }
 
 /**

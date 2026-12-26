@@ -169,8 +169,8 @@ beforeEach(() => {
 describe('Retenciones en el estado de cuenta (spec MOD14 2026-11-13 R8)', () => {
   it('el resumen de la ficha muestra el total, el detalle y la retención del documento', () => {
     render(<SubscriberStatementSummary statement={loaded(STATEMENT)} onOpenBilling={jest.fn()} />);
-    expect(screen.getByText(/Retenciones del cliente:/u)).toHaveTextContent(
-      `Retenciones del cliente: ${money('49660')}. Ya están incluidas en lo pagado.`,
+    expect(screen.getByText(/ya incluidas en lo pagado/u)).toHaveTextContent(
+      `Retenciones ${money('49660')}, ya incluidas en lo pagado`,
     );
     const detail = screen.getByRole('region', { name: 'Detalle de retenciones' });
     const items = within(detail).getAllByRole('listitem');
@@ -213,7 +213,7 @@ describe('Retenciones en el estado de cuenta (spec MOD14 2026-11-13 R8)', () => 
     expect(screen.queryByText(/Retenciones/u)).not.toBeInTheDocument();
   });
 
-  it('la pestaña de facturación muestra la tarjeta de retenciones y su detalle', async () => {
+  it('la pestaña de facturación dice las retenciones bajo las tarjetas y muestra su detalle', async () => {
     const user = userEvent.setup();
     render(
       <SubscriberBillingTab
@@ -222,10 +222,10 @@ describe('Retenciones en el estado de cuenta (spec MOD14 2026-11-13 R8)', () => 
         statement={loaded(STATEMENT)}
       />,
     );
-    // La tarjeta sigue arriba de las subpestañas, visible en la vista por defecto (Facturas).
-    const card = screen.getByText('Retenciones', { selector: 'p, h3, span, div' });
-    expect(card).toBeInTheDocument();
-    expect(screen.getAllByText('Ya están incluidas en lo pagado.').length).toBeGreaterThan(0);
+    // La línea va sobre las subpestañas, visible en la vista por defecto (Facturas).
+    expect(screen.getByText(/ya incluidas en lo pagado/u)).toHaveTextContent(
+      `Retenciones ${money('49660')}, ya incluidas en lo pagado`,
+    );
     // R1 (spec MOD05↔MOD14 2026-11-13): el detalle y la tabla de pagos viven en Pagos.
     await user.click(screen.getByRole('tab', { name: 'Pagos' }));
     expect(screen.getByRole('region', { name: 'Detalle de retenciones' })).toBeInTheDocument();

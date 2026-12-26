@@ -1013,6 +1013,17 @@ describe('DashboardClient', () => {
     consoleError.mockRestore();
   });
 
+  it('con uno solo, las frases van en singular', async () => {
+    mockPermissions('ready', [...(DASHBOARD_KEYS_BY_ROLE[UserRole.ADMIN] ?? [])]);
+    const base = await assuranceGetSummary();
+    assuranceGetSummary.mockResolvedValue({ ...(base as object), resolvedTodayCount: 1 });
+    render(<DashboardClient />);
+
+    const pulse = await screen.findByRole('region', { name: 'Indicadores núcleo' });
+    const cases = await within(pulse).findByRole('link', { name: /^Casos abiertos: / });
+    expect(await within(cases).findByText('1 resuelto hoy')).toBeInTheDocument();
+  });
+
   it('B0–B3 ADMIN: identidad, pulso en una superficie, cola de atención y áreas', async () => {
     mockPermissions('ready', [
       ...(DASHBOARD_KEYS_BY_ROLE[UserRole.ADMIN] ?? []),
@@ -1115,8 +1126,8 @@ describe('DashboardClient', () => {
     expect(rows).toHaveLength(4);
     expect(queueLabels()).toEqual([
       'En riesgo: 1 caso superó su tiempo de atención. Mesa de ayuda',
-      'En riesgo: 1 visita vencida sin cerrar. Programación',
-      'En riesgo: 1 solicitud de visita con atención vencida. Programación',
+      'En riesgo: 1 visita atrasada sin cerrar. Programación',
+      'En riesgo: 1 de 2 solicitudes por agendar con atención vencida. Programación',
       'En riesgo: 4 ofertas en riesgo. Comercial',
     ]);
     expect(rows[0]).toHaveAttribute('href', '/dashboard/assurance?queue=breached');
@@ -1129,6 +1140,28 @@ describe('DashboardClient', () => {
       'aria-expanded',
       'true',
     );
+  });
+
+  it('la señal de visitas suma `upcomingByDay`, no `upcomingCount`', async () => {
+    wfmGetSummary.mockResolvedValue({
+      todayCount: 3,
+      overdueCount: 0,
+      upcomingCount: 9,
+      upcomingByDay: [
+        { date: '2026-11-17', count: 3 },
+        { date: '2026-11-18', count: 2 },
+      ],
+      activeCount: 0,
+      enRouteCount: 1,
+      atRiskCount: 0,
+      pendingInbox: null,
+      alerts: [],
+      technicianLoad: [],
+    });
+    render(<DashboardClient />);
+
+    expect(await screen.findByText('1 en ruta · 5 en los próximos 7 días')).toBeInTheDocument();
+    expect(screen.queryByText(/9 en los próximos/)).not.toBeInTheDocument();
   });
 
   it('cola vacía con todas las fuentes al día: «Todo al día», sin cero ni fila', async () => {
@@ -1171,6 +1204,37 @@ describe('DashboardClient', () => {
 
     expect(await screen.findByText('Todo al día')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^Ver: / })).not.toBeInTheDocument();
+  });
+
+  it('con la bandeja de visitas sin leer no dice «Todo al día» y deja reintentar', async () => {
+    wfmGetSummary.mockResolvedValue({
+      todayCount: 0,
+      overdueCount: 0,
+      upcomingCount: 0,
+      activeCount: 0,
+      enRouteCount: 0,
+      atRiskCount: 0,
+      pendingInbox: null,
+      alerts: [],
+      technicianLoad: [],
+    });
+    assuranceGetSummary.mockResolvedValue({ atRiskCount: 0, breachedCount: 0 });
+    commercialGetSummary.mockResolvedValue({
+      offersAtRiskCount: 0,
+      missingCurrentPriceCount: 0,
+      catalogActiveCount: 1,
+      catalogSellableActiveCount: 1,
+      attentionItems: [],
+    });
+    render(<DashboardClient />);
+
+    const notice = await screen.findByText('No pudimos revisar todas las áreas.');
+    expect(screen.queryByText('Todo al día')).not.toBeInTheDocument();
+    const calls = wfmGetSummary.mock.calls.length;
+    fireEvent.click(
+      within(notice.parentElement!).getByRole('button', { name: /reintentar|volver a cargar/i }),
+    );
+    await waitFor(() => expect(wfmGetSummary.mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('sin filas que nombrar pero con ofertas en riesgo no dice «Tu catálogo está completo»', async () => {

@@ -137,6 +137,7 @@ import {
   readDashboardPeriod,
   type DashboardPeriod,
 } from './dashboard-trend';
+import { upcomingVisitsCount } from '@/components/scheduling/scheduling-ui';
 
 type LoadStatus = 'idle' | 'loading' | 'updating' | 'success' | 'error';
 
@@ -376,9 +377,9 @@ function metricDelta(
   }
   if (metricId === 'I-1') {
     const overdue = sources.wfm.data?.overdueCount ?? 0;
-    if (overdue > 0) return { label: `${overdue} vencidas`, tone: 'error' };
+    if (overdue > 0) return { label: pluralCount(overdue, 'atrasada', 'atrasadas'), tone: 'error' };
     const today = sources.wfm.data?.todayCount ?? 0;
-    if (today > 0) return { label: 'Sin vencidas', tone: 'progress' };
+    if (today > 0) return { label: 'Sin atrasadas', tone: 'progress' };
   }
   if (metricId === 'I-2') {
     const overdueSla = sources.wfm.data?.pendingInbox?.overdueSlaCount ?? 0;
@@ -392,7 +393,8 @@ function metricDelta(
   }
   if (metricId === 'I-4') {
     const breached = sources.assurance.data?.breachedCount ?? 0;
-    if (breached > 0) return { label: `${breached} incumplidos`, tone: 'error' };
+    if (breached > 0)
+      return { label: pluralCount(breached, 'incumplido', 'incumplidos'), tone: 'error' };
   }
   return undefined;
 }
@@ -414,7 +416,7 @@ function metricHint(
         )}`;
       }
       const data = sources.subscribers.data;
-      return data ? `${n(data.suspended)} suspendidos` : undefined;
+      return data ? pluralCount(data.suspended, 'suspendido', 'suspendidos') : undefined;
     }
     case 'P-2': {
       const billing = sources['billing-summary'].data;
@@ -435,17 +437,25 @@ function metricHint(
     }
     case 'I-1': {
       const data = sources.wfm.data;
+      const upcoming = upcomingVisitsCount(data);
       return data
-        ? `${n(data.enRouteCount)} en ruta · ${n(data.upcomingCount)} en los próximos 7 días`
+        ? [
+            `${n(data.enRouteCount)} en ruta`,
+            ...(upcoming === undefined ? [] : [`${n(upcoming)} en los próximos 7 días`]),
+          ].join(' · ')
         : undefined;
     }
     case 'I-2': {
       const inbox = sources.wfm.data?.pendingInbox;
-      return inbox ? `${n(inbox.totalOpen)} abiertas en la bandeja` : undefined;
+      return inbox
+        ? `${pluralCount(inbox.totalOpen, 'abierta', 'abiertas')} en la bandeja`
+        : undefined;
     }
     case 'I-3': {
       const data = sources.assurance.data;
-      return data ? `${n(data.resolvedTodayCount)} resueltos hoy` : undefined;
+      return data
+        ? `${pluralCount(data.resolvedTodayCount, 'resuelto', 'resueltos')} hoy`
+        : undefined;
     }
     case 'I-5': {
       const data = sources.commercial.data;
@@ -453,7 +463,7 @@ function metricHint(
     }
     case 'I-7': {
       const data = sources.crm.data;
-      return data ? `${n(data.total)} registradas en total` : undefined;
+      return data ? `${pluralCount(data.total, 'registrada', 'registradas')} en total` : undefined;
     }
     case 'I-4':
     case 'I-6':
@@ -540,11 +550,11 @@ function buildModuleHealthSnapshot(
     requestedSources: new Set(requestedSources),
     sourceStatus: (id) => sources[id].status,
     todayLocalDate,
-    wfm: sources.wfm.data?.pendingInbox
+    wfm: sources.wfm.data
       ? {
           overdueCount: sources.wfm.data.overdueCount,
-          readyToScheduleCount: sources.wfm.data.pendingInbox.readyToScheduleCount,
-          overdueSlaCount: sources.wfm.data.pendingInbox.overdueSlaCount,
+          readyToScheduleCount: sources.wfm.data.pendingInbox?.readyToScheduleCount ?? null,
+          overdueSlaCount: sources.wfm.data.pendingInbox?.overdueSlaCount ?? null,
           alertsCount: sources.wfm.data.alerts.length,
         }
       : null,
@@ -1668,6 +1678,9 @@ export function DashboardClient() {
     sourceStatus: (id) => sources[id].status,
     counts: attentionCounts(sources, today),
     todayLocalDate: today,
+    totals: { 'requests-overdue': sources.wfm.data?.pendingInbox?.totalOpen ?? null },
+    incompleteIds:
+      sources.wfm.data?.pendingInbox === null ? ['requests-overdue', 'requests-ready'] : [],
   });
 
   const healthSnapshot = buildModuleHealthSnapshot(sources, requestedSources, today);

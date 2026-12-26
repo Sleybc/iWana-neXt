@@ -35,3 +35,15 @@ export function formatDateOnlyLongEsCo(value: string): string {
     ? date.toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })
     : value;
 }
+
+/** Día de la semana y del mes («jue 18») de un `AAAA-MM-DD`; ante un valor no parseable, el crudo. */
+export function formatDateOnlyWeekdayEsCo(value: string): string {
+  const date = parseDateOnly(value);
+  if (!date) return value;
+  const parts = new Intl.DateTimeFormat('es-CO', {
+    weekday: 'short',
+    day: 'numeric',
+  }).formatToParts(date);
+  const part = (type: 'weekday' | 'day') => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('weekday')} ${part('day')}`;
+}

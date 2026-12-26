@@ -45,7 +45,7 @@ export function mapCancelVisitError(error: unknown): CancelVisitError {
   if (status === 409 && code === 'TERMINAL_EXECUTION_ORDER') {
     message = 'La orden de trabajo ya está cerrada. Actualiza la agenda para ver su estado.';
   } else if (status === 409 && code === 'EXECUTION_ORDER_IN_EXECUTION') {
-    message = 'La visita ya está en curso y no se puede cancelar.';
+    message = 'La visita ya está en progreso y no se puede cancelar.';
   } else if (status === 409 && code === 'EXECUTION_ORDER_EVENT_MISMATCH') {
     message =
       'La orden de trabajo cambió mientras tanto. Actualiza la agenda y vuelve a intentarlo.';

@@ -260,11 +260,16 @@ test.describe('Gate navegador — tablero comercial y navegación por secciones'
     );
 
     const metrics = page.getByRole('group', { name: 'Indicadores del catálogo comercial' });
-    await expect(metrics.getByRole('article')).toHaveCount(4);
-    const card = (label: string) => metrics.getByRole('article').filter({ hasText: label });
+    // «Planes activos» es un enlace; las otras tres, tarjetas que solo informan.
+    await expect(metrics.locator(':scope > *')).toHaveCount(4);
+    const card = (label: string) => metrics.locator(':scope > *').filter({ hasText: label });
     await expect(card('Planes activos')).toContainText('3');
-    await expect(card('Planes activos')).toContainText('De 4 planes del catálogo');
-    await expect(card('Productos y servicios activos')).toContainText('7');
+    await expect(card('Planes activos')).toContainText('De 4 del catálogo');
+    await expect(card('Planes activos')).toHaveAttribute(
+      'href',
+      '/dashboard/commercial?tab=plans&status=ACTIVE',
+    );
+    await expect(card('Productos y servicios')).toContainText('7');
     await expect(card('Ofertas en riesgo')).toContainText('6');
     await expect(card('Sin precio vigente')).toContainText('7');
 
@@ -388,8 +393,10 @@ test.describe('Gate navegador — tablero comercial y navegación por secciones'
 
     await page.goto('/dashboard/commercial');
     const metrics = page.getByRole('group', { name: 'Indicadores del catálogo comercial' });
-    await expect(metrics.getByRole('article')).toHaveCount(4);
-    await expect(metrics.getByRole('article').filter({ hasText: 'Inactivos' })).toContainText('2');
+    await expect(metrics.locator(':scope > *')).toHaveCount(4);
+    await expect(
+      metrics.locator(':scope > article').filter({ hasText: 'Inactivos' }),
+    ).toContainText('2');
     await expect(metrics.getByText('Ofertas en riesgo')).toHaveCount(0);
 
     // La cola conserva los motivos del catálogo y de las reglas; ninguno nombra combos ni promociones.
@@ -991,5 +998,242 @@ test.describe('Gate navegador — ofertas con vigencia derivada', () => {
     ).toHaveCount(1);
     await expect(page.getByRole('table', { name: 'Promociones del catálogo' })).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'promociones a 390 px');
+  });
+});
+
+/** Tarjetas de cifra del tablero (contrato DS §3.33 v2.62). */
+test.describe('Tablero comercial — las cuatro tarjetas y sus repartos', () => {
+  const big = {
+    ...summaryWithAttention,
+    plansCount: 1500,
+    activePlansCount: 1200,
+    activeProductsCount: 1,
+    activeServicesCount: 1000,
+    offersAtRiskCount: 3,
+    bundlesExpiringSoonCount: 2,
+    missingCurrentPriceCount: 1006,
+    missingPricePlansCount: 1,
+    missingPriceProductsCount: 1000,
+    missingPriceServicesCount: 5,
+  };
+
+  async function mockSummaryBody(page: Page, body: unknown) {
+    const control = { body, fail: false };
+    await page.route('**/api/v1/commercial/dashboard/summary', async (route) => {
+      await route.fulfill({
+        status: control.fail ? 500 : 200,
+        contentType: 'application/json',
+        body: JSON.stringify(control.fail ? { code: 'E2E_DOWN' } : control.body),
+      });
+    });
+    return control;
+  }
+
+  const cardsOf = (page: Page) =>
+    page.getByRole('group', { name: 'Indicadores del catálogo comercial' }).locator(':scope > *');
+
+  async function expectCard(
+    card: Locator,
+    label: string,
+    figure: string,
+    line: string,
+    strip: string,
+  ) {
+    await expect(card).toContainText(label);
+    await expect(card.locator('.text-kpi')).toHaveText(figure);
+    await expect(card.getByText(line, { exact: true })).toBeVisible();
+    await expect(card.getByRole('img')).toHaveAccessibleName(strip);
+    expect(Math.round((await card.boundingBox())!.height)).toBe(122);
+  }
+
+  test('cifras, líneas, repartos y el único enlace', async ({ page }) => {
+    await setupGateMocks(page);
+    await setAuthSession(page);
+    await mockSummaryBody(page, big);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/dashboard/commercial');
+
+    const cards = cardsOf(page);
+    await expect(cards).toHaveCount(4);
+    await expectCard(
+      cards.nth(0),
+      'Planes activos',
+      '1.200',
+      'De 1.500 del catálogo',
+      'Planes del catálogo: Activos 1.200, Inactivos 300',
+    );
+    await expectCard(
+      cards.nth(1),
+      'Productos y servicios',
+      '1.001',
+      '1 producto activo',
+      'Activos por tipo: Productos 1, Servicios 1.000',
+    );
+    await expectCard(
+      cards.nth(2),
+      'Ofertas en riesgo',
+      '3',
+      '1 promoción',
+      'Ofertas en riesgo por tipo: Combos 2, Promociones 1',
+    );
+    await expectCard(
+      cards.nth(3),
+      'Sin precio vigente',
+      '1.006',
+      '1 plan',
+      'Sin precio vigente por tipo: Planes 1, Productos 1.000, Servicios 5',
+    );
+    await expect(cards.nth(0)).toHaveAttribute(
+      'href',
+      '/dashboard/commercial?tab=plans&status=ACTIVE',
+    );
+    for (const index of [1, 2, 3]) {
+      await expect(cards.nth(index)).not.toHaveAttribute('href', /./);
+    }
+  });
+
+  for (const width of [375, 1024]) {
+    test(`a ${width} px ningún rótulo ni línea se corta`, async ({ page }) => {
+      await setupGateMocks(page);
+      await setAuthSession(page);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/dashboard/commercial');
+      await expect(cardsOf(page).nth(0).locator('.text-kpi')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+
+      // `scrollWidth` redondea: se compara el ancho real del texto con el de su caja.
+      const cut = await page
+        .getByRole('group', { name: 'Indicadores del catálogo comercial' })
+        .locator('.truncate')
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((node) => {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              return (
+                range.getBoundingClientRect().width > node.getBoundingClientRect().width + 0.05
+              );
+            })
+            .map((node) => node.textContent),
+        );
+      expect(cut).toEqual([]);
+    });
+  }
+
+  test('sin permiso de ofertas, «Inactivos» suma los tres tipos', async ({ page }) => {
+    await setupGateMocks(page);
+    await setAuthSession(page, PERMISSIONS_WITHOUT_OFFERS);
+    await mockSummaryBody(page, {
+      ...summaryWithAttention,
+      plansCount: 4,
+      activePlansCount: 3,
+      productsCount: 1205,
+      activeProductsCount: 5,
+      servicesCount: 4,
+      activeServicesCount: 2,
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/dashboard/commercial');
+
+    await expectCard(
+      cardsOf(page).nth(2),
+      'Inactivos',
+      '1.203',
+      '1 plan',
+      'Inactivos por tipo: Planes 1, Productos 1.200, Servicios 2',
+    );
+  });
+
+  test('«Planes activos» abre la lista de activos con el mismo total', async ({ page }) => {
+    await setupGateMocks(page);
+    await setAuthSession(page);
+    await mockSummaryBody(page, { ...summaryWithAttention, plansCount: 9, activePlansCount: 7 });
+    const queries: URLSearchParams[] = [];
+    await page.route(
+      (url) =>
+        url.pathname.endsWith('/commercial/catalog') && url.searchParams.get('type') === 'PLAN',
+      async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        queries.push(query);
+        const total = query.get('isActive') === 'true' ? 7 : 9;
+        const limit = Number(query.get('limit') ?? '20');
+        const data = Array.from({ length: total }, (_, index) => ({
+          id: `plan-${index}`,
+          type: 'PLAN',
+          name: `Plan de prueba ${index + 1}`,
+          description: null,
+          taxClassificationId: null,
+          retentionApplicable: false,
+          isActive: index < 7,
+          technology: 'GPON',
+          installationRule: 'ON_DEMAND',
+          downloadSpeedMbps: 300,
+          uploadSpeedMbps: 300,
+          currentPrice: '89900.00',
+          installationFee: '0.00',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        }));
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              data,
+              meta: {
+                nextCursor: null,
+                total,
+                totalIsEstimate: false,
+                page: 1,
+                limit,
+                totalPages: 1,
+                hasMore: false,
+                mode: 'page',
+                capabilities: { randomAccess: true, sortableFields: [] },
+                sort: null,
+              },
+            },
+          }),
+        });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/dashboard/commercial');
+    await cardsOf(page).nth(0).press('Enter');
+
+    await expect(page).toHaveURL(/tab=plans&status=ACTIVE/);
+    await expect(
+      page.getByRole('table', { name: 'Planes del catálogo' }).locator('tbody tr'),
+    ).toHaveCount(7);
+    await expect(page.getByText('7 planes', { exact: true })).toBeVisible();
+    expect(queries.at(-1)!.get('isActive')).toBe('true');
+  });
+
+  test('si el resumen falla, «Sin dato» con reintento y sin ceros; al volver, las cifras', async ({
+    page,
+  }) => {
+    await setupGateMocks(page);
+    await setAuthSession(page);
+    const summary = await mockSummaryBody(page, big);
+    summary.fail = true;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/dashboard/commercial');
+
+    const cards = cardsOf(page);
+    await expect(cards).toHaveCount(4);
+    for (let index = 0; index < 4; index += 1) {
+      await expect(cards.nth(index)).toContainText('Sin dato');
+      await expect(cards.nth(index)).not.toContainText(/\d/);
+      await expect(cards.nth(index)).not.toHaveAttribute('href', /./);
+      expect(Math.round((await cards.nth(index).boundingBox())!.height)).toBe(122);
+    }
+
+    summary.fail = false;
+    await cards
+      .nth(1)
+      .getByRole('button', { name: 'Volver a cargar Productos y servicios' })
+      .press('Enter');
+    await expect(cards.nth(1)).toContainText('1.001');
+    await expect(cards.nth(1)).toBeFocused();
   });
 });

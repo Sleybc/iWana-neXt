@@ -745,9 +745,9 @@ test.describe('Nueva visita', () => {
       `/dashboard/scheduling/agenda/new?type=INSTALLATION&expedienteId=${CRM_EXPEDIENTE_ID}`,
     );
     await expect(
-      page.getByText('Este expediente ya tiene un evento activo en Programación'),
+      page.getByText('Este expediente ya tiene una visita activa en Programación'),
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Ver evento' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Ver visita' })).toHaveAttribute(
       'href',
       /eventId=evt-crm-activo/u,
     );
@@ -1109,4 +1109,23 @@ test.describe('390 px con puntero grueso (CA-TR-18)', () => {
       });
     }
   }
+});
+
+test.describe('«Nueva visita» no conserva la visita anterior', () => {
+  test('otra franja libre abre el formulario con su hora, no con la de la franja anterior', async ({
+    page,
+  }) => {
+    await openAgenda(page);
+    const slot = (time: string) =>
+      page.getByRole('gridcell', { name: new RegExp(`Luisa Campos, ${time}`, 'u') }).first();
+    const arrival = page.getByRole('combobox', { name: 'Hora de llegada' });
+    await slot('14:00').click();
+    await expect(arrival).toContainText('14:00');
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(agendaHeading(page)).toBeVisible();
+
+    await slot('16:00').click();
+    await expect(page).toHaveURL(/start=16%3A00/u);
+    await expect(arrival).toContainText('16:00');
+  });
 });

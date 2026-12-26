@@ -91,9 +91,16 @@ describe('carga compartida del estado de cuenta (CA-2, CA-8)', () => {
   it('una sola petición alimenta el resumen y la pestaña', async () => {
     mockStatement.mockResolvedValue(STATEMENT);
     render(<Harness enabled />);
-    await waitFor(() => expect(screen.getByText('Saldo a favor disponible')).toBeInTheDocument());
+    const tab = await screen.findByRole('group', { name: 'Indicadores de facturación' });
     const summary = screen.getByRole('region', { name: 'Estado de cuenta' });
-    expect(within(summary).getByText('Saldo a favor')).toBeInTheDocument();
+    // Contrato v2.64: las dos primeras tarjetas son las mismas en las dos pantallas.
+    const cards = (scope: HTMLElement) =>
+      within(scope)
+        .getAllByRole('article')
+        .map((card) => card.textContent);
+    expect(cards(summary)).toHaveLength(2);
+    expect(cards(tab)).toHaveLength(4);
+    expect(cards(tab).slice(0, 2)).toEqual(cards(summary));
     expect(mockStatement).toHaveBeenCalledTimes(1);
   });
 
@@ -103,7 +110,8 @@ describe('carga compartida del estado de cuenta (CA-2, CA-8)', () => {
     render(<Harness enabled />);
     const summary = screen.getByRole('region', { name: 'Estado de cuenta' });
     await user.click(await within(summary).findByRole('button', { name: 'Reintentar' }));
-    await waitFor(() => expect(screen.getByText('Saldo a favor disponible')).toBeInTheDocument());
+    const tab = await screen.findByRole('group', { name: 'Indicadores de facturación' });
+    expect(within(tab).getByText('Saldo a favor')).toBeInTheDocument();
     expect(within(summary).getByText('Saldo a favor')).toBeInTheDocument();
     expect(mockStatement).toHaveBeenCalledTimes(2);
   });

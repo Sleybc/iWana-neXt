@@ -1,5 +1,6 @@
 'use client';
 
+import { formatCivilDay } from '@/lib/agenda-time';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Building2,
@@ -1158,7 +1159,7 @@ export function ContractDetailView({
       {contract.startDate && (
         <FieldC
           label="Fecha de inicio"
-          value={new Date(contract.startDate).toLocaleDateString('es-CO', {
+          value={formatCivilDay(contract.startDate.slice(0, 10), {
             day: '2-digit',
             month: 'short',
             year: 'numeric',
@@ -1168,7 +1169,7 @@ export function ContractDetailView({
       {contract.endDate && (
         <FieldC
           label="Fecha de fin"
-          value={new Date(contract.endDate).toLocaleDateString('es-CO', {
+          value={formatCivilDay(contract.endDate.slice(0, 10), {
             day: '2-digit',
             month: 'short',
             year: 'numeric',

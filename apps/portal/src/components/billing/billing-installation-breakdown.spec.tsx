@@ -5,7 +5,7 @@ import type { BillingDocumentInstallationBreakdown, BillingDocumentResponse } fr
 import { inTable } from '@/test-utils/table-scope';
 import { BillingInstallationBreakdown } from './BillingInstallationBreakdown';
 import { BillingDocumentTable } from './BillingDocumentTable';
-import { formatBillingMoneyExact } from './billing-copy';
+import { formatBillingMoney } from './billing-copy';
 
 const mockDocument = jest.fn();
 
@@ -29,7 +29,7 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   })(),
 }));
 
-const money = (value: string) => formatBillingMoneyExact(value).replace(/\s/gu, ' ');
+const money = (value: string) => formatBillingMoney(value).replace(/\s/gu, ' ');
 
 const BREAKDOWN: BillingDocumentInstallationBreakdown = {
   executionOrders: [{ executionOrderNumber: 'OT-2026-0042', closedAt: '2026-11-10T15:00:00.000Z' }],

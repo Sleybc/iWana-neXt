@@ -3747,6 +3747,12 @@ export interface AssuranceDashboardSummary {
   atRiskCount: number;
   breachedCount: number;
   resolvedTodayCount: number;
+  /** Reparto de `breachedCount` entre casos activos y terminales. */
+  breachedBreakdown: { active: number; finished: number };
+  /** Reparto de `atRiskCount` según el plazo en riesgo. */
+  dueSoonBreakdown: { firstResponse: number; resolution: number };
+  /** Últimos 7 días (YYYY-MM-DD), del más antiguo a hoy. */
+  resolvedByDay: Array<{ date: string; count: number }>;
   fieldServicePendingCount: number;
   byPriority: Record<string, number>;
   byType: Record<string, number>;
@@ -4236,6 +4242,8 @@ export interface ListWfmScheduleEventsParams {
   subscriberId?: string | undefined;
   type?: WfmWorkType | undefined;
   status?: ScheduleEventStatus | undefined;
+  /** Solo visitas atrasadas (mismo criterio que la cifra del tablero). */
+  overdue?: true | undefined;
   municipality?: string | undefined;
   sector?: string | undefined;
   /** ADR-065 Ola 7 — offset 1-based. */
@@ -4397,9 +4405,10 @@ export interface ListWfmVisitRequestsParams {
   limit?: number | undefined;
   /**
    * Scope del listado (contrato congelado): `actionable` devuelve solo estados
-   * programables y excluye VRs con trabajo ya agendado activo. Default `all`.
+   * programables y excluye VRs con trabajo ya agendado activo. `open`: las abiertas que
+   * cuenta `pendingInbox.totalOpen`. Default `all`.
    */
-  scope?: 'all' | 'actionable' | undefined;
+  scope?: 'all' | 'actionable' | 'open' | undefined;
 }
 
 export interface ListWfmVisitRequestsResponse {
@@ -4718,10 +4727,17 @@ export interface WfmDashboardSummary {
   todayCount: number;
   overdueCount: number;
   upcomingCount: number;
+  /** Reparto de `todayCount` por avance. */
+  todayBreakdown: { notStarted: number; enRoute: number; inProgress: number };
+  /** Reparto de `overdueCount` según cuándo terminó la franja. */
+  overdueBreakdown: { today: number; previousDays: number };
+  /** Visitas activas por día, de mañana a hoy+7. */
+  upcomingByDay: { date: string; count: number }[];
   activeCount: number;
   enRouteCount: number;
   atRiskCount: number;
-  pendingInbox: WfmPendingInboxSummary;
+  /** `null` cuando la bandeja no se pudo leer. */
+  pendingInbox: WfmPendingInboxSummary | null;
   alerts: WfmDashboardAlert[];
   technicianLoad: WfmDashboardTechnicianLoad[];
 }
@@ -5029,6 +5045,7 @@ export const wfmApi = {
       if (params?.subscriberId) searchParams.set('subscriberId', params.subscriberId);
       if (params?.type) searchParams.set('type', params.type);
       if (params?.status) searchParams.set('status', params.status);
+      if (params?.overdue) searchParams.set('overdue', 'true');
       if (params?.municipality) searchParams.set('municipality', params.municipality);
       if (params?.sector) searchParams.set('sector', params.sector);
       if (params?.page != null) searchParams.set('page', String(params.page));

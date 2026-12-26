@@ -518,7 +518,7 @@ test.describe('MOD05 · pestaña Soporte', () => {
       page.getByRole('button', { name: 'Ver detalle de visita: Soporte, Pendiente' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Ver detalle de visita: Visita técnica, Programado' }),
+      page.getByRole('button', { name: 'Ver detalle de visita: Visita técnica, Programada' }),
     ).toBeVisible();
 
     expect(calls.tickets).toEqual([`?subscriberId=${SUBSCRIBER_ID}&limit=100&order=urgency`]);
@@ -692,12 +692,15 @@ test.describe('MOD05 · pestaña Soporte', () => {
           description: '',
           commentCount: 2,
           firstCommentExcerpt: 'Relato sintético del primer comentario visible',
+          // Sin plazo: en la vista dividida el relato solo ocupa la tercera línea así.
+          slaResolveByAt: null,
         }),
         buildTicket({
           id: '00000000-0000-4000-8000-000000000707',
           ticketNumber: 'TK-2026-0707',
           subject: 'Con descripción propia',
           description: 'Descripción sintética propia',
+          slaResolveByAt: null,
           commentCount: 0,
           firstCommentExcerpt: null,
         }),

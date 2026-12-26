@@ -246,10 +246,10 @@ function validateRow(
   let roleIsValid = false;
 
   if (!row.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
-    errors.push('Email inválido');
+    errors.push('Correo inválido.');
   }
   if (row.email.length > 255) {
-    errors.push('Email demasiado largo (max 255)');
+    errors.push('Correo demasiado largo (máximo 255 caracteres)');
   }
 
   if (!row.role) {

@@ -2,20 +2,22 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Avatar,
-  Badge,
   Button,
   Card,
   DataList,
   DataListItem,
   EmptyState,
+  FilterChip,
+  formatInt,
+  MetricCard,
+  MetricGrid,
   PageHeader,
-  PulseStrip,
   Select,
   SkeletonBlock,
   StackedBar,
@@ -30,12 +32,8 @@ import {
   TableRow,
   TableSkeletonRows,
   TableSortableHead,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   getStageDisplay,
-  type PulseCellData,
+  type StackedBarSeries,
 } from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
 import {
@@ -75,11 +73,9 @@ import {
   normalizeStatus,
 } from '@/components/crm/expedientes/expediente-ui';
 import {
-  EXPEDIENTE_TAB_VIEWS,
   getDefaultExpedienteView,
   getExpedienteEmptyActionKind,
   getExpedienteEmptyCopy,
-  getExpedienteViewIcon,
   getExpedienteViewLabel,
   parseExpedienteViewFromSearchParams,
   type ExpedienteListView,
@@ -87,13 +83,10 @@ import {
 import { getSafeCrmErrorMessage } from './crm-error-message';
 import { ExpedienteCreateDialog, type ExpedienteCreatedResult } from './ExpedienteCreateDialog';
 
-type TabView = (typeof EXPEDIENTE_TAB_VIEWS)[number];
-
-const FILTER_KEYS = ['view'] as const;
+const FILTER_KEYS = ['view', 'status'] as const;
 const OPPORTUNITIES_RESOURCE = { singular: 'oportunidad', plural: 'oportunidades' } as const;
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
 const ALL_STATUSES: readonly ExpedienteStatus[] = Object.values(ExpedienteStatus);
-const STAGE_RAMP = [1, 2, 3, 4] as const;
 const SORT_OPTIONS = [
   { value: 'createdAt:desc', label: 'Más recientes primero' },
   { value: 'createdAt:asc', label: 'Más antiguas primero' },
@@ -118,22 +111,111 @@ function parseViewFilter(raw: string | undefined): ExpedienteListView {
   return parseExpedienteViewFromSearchParams(new URLSearchParams({ view: raw }));
 }
 
+/** Tramo del reparto: filtra por su etapa o, en «Total», elige la tarjeta de su grupo. */
+interface CardPart {
+  label: string;
+  series: StackedBarSeries;
+  statuses: readonly ExpedienteStatus[];
+  status?: ExpedienteStatus;
+  view?: ExpedienteListView;
+}
+
+interface SummaryCard {
+  view: ExpedienteListView;
+  label: string;
+  description: string;
+  chartName: string;
+  parts: readonly CardPart[];
+}
+
+/** Orden de color de un reparto (contrato §3.33). */
+const PART_SERIES: readonly StackedBarSeries[] = [
+  'chart-1',
+  'chart-3',
+  'chart-1-alt',
+  'chart-4-strong',
+];
+
+function stagePart(
+  status: ExpedienteStatus,
+  series: StackedBarSeries,
+  label: string = getStageDisplay(status).label,
+): CardPart {
+  return { label, series, status, statuses: [status] };
+}
+
+function groupPart(
+  view: ExpedienteListView,
+  series: StackedBarSeries,
+  label: string = getExpedienteViewLabel(view),
+): CardPart {
+  return { label, series, view, statuses: statusesOf(view) };
+}
+
+const SUMMARY_CARDS: readonly [SummaryCard, ...SummaryCard[]] = [
+  {
+    view: 'open',
+    label: 'Abiertas',
+    description: 'Sin instalar ni cerrar',
+    chartName: 'Reparto por etapa',
+    parts: statusesOf('open').map((status, index) =>
+      stagePart(status, PART_SERIES[index] ?? 'chart-4-strong'),
+    ),
+  },
+  {
+    view: 'converted',
+    label: 'En instalación',
+    description: 'Listas o con fecha',
+    chartName: 'Reparto por etapa',
+    parts: [
+      stagePart(ExpedienteStatus.LISTO_PARA_INSTALACION, 'chart-1', 'Listas'),
+      stagePart(ExpedienteStatus.INSTALACION_AGENDADA, 'chart-3', 'Agendadas'),
+    ],
+  },
+  {
+    view: 'archive',
+    label: 'Cerradas',
+    description: 'Terminaron el proceso',
+    chartName: 'Reparto por resultado',
+    parts: [
+      stagePart(ExpedienteStatus.CLIENTE_ACTIVO, 'chart-1', 'Activo'),
+      stagePart(ExpedienteStatus.DESCARTADO, 'chart-3', 'Descartado'),
+    ],
+  },
+  {
+    view: 'all',
+    label: 'Total',
+    description: 'Todas las etapas',
+    chartName: 'Reparto por grupo',
+    parts: [
+      groupPart('open', 'chart-1'),
+      groupPart('converted', 'chart-3'),
+      groupPart('archive', 'chart-4-strong'),
+    ],
+  },
+];
+
 function employeeName(employee: InternalUser): string {
   return [employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.email;
 }
 
 function plural(count: number): string {
-  return `${count} ${count === 1 ? 'oportunidad' : 'oportunidades'}`;
+  return `${formatInt(count)} ${count === 1 ? 'oportunidad' : 'oportunidades'}`;
 }
 
 const CREATE_HASH = '#nueva-oportunidad';
+const SUMMARY_MISSING_TEXT = 'No se pudieron cargar las cifras';
+const SUMMARY_STALE_TEXT = 'No se pudieron actualizar las cifras';
 
 function ExpedientesLandingClientInner() {
   const router = useRouter();
   const tableShellRef = useRef<HTMLDivElement | null>(null);
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
+  const latestReadRef = useRef(0);
   const createButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cardsRef = useRef<HTMLDivElement | null>(null);
+  const retryFocusRef = useRef(false);
 
   const { page, pageSize, filters, sort, setPage, setPageSize, setFilters, setSort, setQuery } =
     useTableQueryState({
@@ -142,6 +224,18 @@ function ExpedientesLandingClientInner() {
     });
 
   const activeView = parseViewFilter(filters.view);
+  // Solo vale una etapa de la vista: otra (o cualquiera en «Total») dejaría una lista vacía que
+  // ningún control permite deshacer.
+  const activeStatus =
+    activeView === 'all'
+      ? undefined
+      : statusesOf(activeView).find((status) => status === filters.status);
+  const activeCard = SUMMARY_CARDS.find((card) => card.view === activeView) ?? SUMMARY_CARDS[0];
+  const activeStage = activeStatus
+    ? activeCard.parts.find((part) => part.status === activeStatus)?.label
+    : undefined;
+  const groupName = activeStage ? `${activeCard.label}, ${activeStage}` : activeCard.label;
+  const listName = `Oportunidades: ${groupName}`;
   // Las cifras exigen `crm.expedientes.read` (el listado, solo `list`) y el alta, `manage`.
   const { hasPermission } = usePermissions();
   const companyZone = useOptionalCompanyZone();
@@ -196,6 +290,7 @@ function ExpedientesLandingClientInner() {
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
+      const read = ++latestReadRef.current;
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
       if (soft) {
         setRefreshing(true);
@@ -203,12 +298,12 @@ function ExpedientesLandingClientInner() {
         setInitialLoading(true);
       }
       setListError(false);
-      setSummaryError(false);
 
       const listFilters: Parameters<typeof crmApi.listExpedientes>[0] = {
         view: activeView,
         page,
         limit: pageSize,
+        ...(activeStatus ? { status: activeStatus } : {}),
       };
       if (sortField && sort) {
         listFilters.sortBy = sortField;
@@ -220,9 +315,12 @@ function ExpedientesLandingClientInner() {
           canRead ? crmApi.getPipelineSummary() : Promise.resolve(null),
           crmApi.listExpedientes(listFilters),
         ]);
-        setSummary(
-          summaryResult.status === 'fulfilled' ? (summaryResult.value?.data ?? null) : null,
-        );
+        // Con una lectura más nueva en curso, esta respuesta atrasada no puede pisarla.
+        if (read !== latestReadRef.current) return;
+        // Si una relectura falla, las cifras ya cargadas se conservan (contrato §3.33).
+        if (summaryResult.status === 'fulfilled') {
+          setSummary(summaryResult.value?.data ?? null);
+        }
         setSummaryError(summaryResult.status === 'rejected');
         if (listResult.status === 'rejected') throw listResult.reason;
         const listRes = listResult.value;
@@ -269,11 +367,13 @@ function ExpedientesLandingClientInner() {
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setInitialLoading(false);
-        setRefreshing(false);
+        if (read === latestReadRef.current) {
+          setInitialLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [activeView, canRead, page, pageSize, setQuery, sort, sortField],
+    [activeStatus, activeView, canRead, page, pageSize, setQuery, sort, sortField],
   );
 
   useEffect(() => {
@@ -323,12 +423,67 @@ function ExpedientesLandingClientInner() {
   });
   const showPager = !initialLoading && meta.total > 0;
   const showPageSize = showPager && meta.total > Math.min(...[10, 20, 50]);
-  const groupCount = (view: ExpedienteListView) => sumCounts(statusesOf(view), counts);
-  const stageCount = (status: ExpedienteStatus) => counts[status] ?? 0;
 
-  function changeView(view: ExpedienteListView) {
-    setFilters({ view: view === 'open' ? null : view });
+  /** Elegir una tarjeta quita la etapa: se ve el grupo completo. */
+  function selectView(view: ExpedienteListView) {
+    setFilters({ view: view === 'open' ? null : view, status: null });
   }
+
+  const focusCard = useCallback((view: ExpedienteListView) => {
+    cardsRef.current?.querySelector<HTMLElement>(`[data-view="${view}"]`)?.focus();
+  }, []);
+
+  function selectPart(part: CardPart) {
+    if (part.view) {
+      selectView(part.view);
+      focusCard(part.view);
+      return;
+    }
+    setFilters({ status: part.status === activeStatus ? null : part.status });
+  }
+
+  /** Sin la fila de reparto, la etapa del enlace se ve y se quita desde su propio chip. */
+  const stageChip = activeStage ? (
+    <FilterChip
+      removable
+      onRemove={() => {
+        setFilters({ status: null });
+        focusCard(activeView);
+      }}
+    >
+      {activeStage}
+    </FilterChip>
+  ) : null;
+
+  /** Aviso del resumen: sin cifras, o con las de una lectura anterior. */
+  const summaryRetryRow = (message: string, extra?: ReactNode) => (
+    <div className="flex min-h-8 flex-wrap items-center gap-2">
+      <p className="text-sm font-medium text-error-700 dark:text-error-400">{message}</p>
+      {/* Un solo reintento: con el listado caído lo ofrece su aviso. */}
+      {listError ? null : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          loading={refreshing}
+          onClick={() => {
+            retryFocusRef.current = true;
+            void loadPage({ soft: true });
+          }}
+        >
+          Volver a cargar
+        </Button>
+      )}
+      {extra}
+    </div>
+  );
+
+  // El reintento desaparece al llegar las cifras: el foco pasa a la tarjeta elegida.
+  useEffect(() => {
+    if (!retryFocusRef.current || summary === null || summaryError) return;
+    retryFocusRef.current = false;
+    if (document.activeElement === document.body) focusCard(activeView);
+  }, [activeView, focusCard, summary, summaryError]);
 
   function handleCreated(result: ExpedienteCreatedResult) {
     closeCreate();
@@ -338,71 +493,13 @@ function ExpedientesLandingClientInner() {
         : { kind: 'created', fullName: result.fullName },
     );
     // La lista vuelve a «Abiertas» y por «Creada» descendente (spec §9.4).
-    const alreadyDefault = !filters.view && !sort && page === 1;
+    const alreadyDefault = !filters.view && !filters.status && !sort && page === 1;
     if (alreadyDefault) {
       void loadPage({ soft: true });
       return;
     }
-    setQuery({ page: 1, sortBy: null, sortDir: null, filters: { view: null } });
+    setQuery({ page: 1, sortBy: null, sortDir: null, filters: { view: null, status: null } });
   }
-
-  const loadingCell = summary === null;
-  const cell = (
-    view: ExpedienteListView,
-    label: string,
-    hint: string | undefined,
-    visual?: React.ReactNode,
-  ): PulseCellData => ({
-    id: view,
-    label,
-    hint,
-    value: loadingCell ? null : groupCount(view),
-    // §9.1: «{rótulo}, {n} oportunidades»; sin dato la primitive dice «No disponible».
-    ...(loadingCell ? {} : { accessibleName: `${label}, ${plural(groupCount(view))}` }),
-    state: loadingCell ? 'error' : 'idle',
-    onClick: () => changeView(view),
-    pressed: activeView === view,
-    ...(visual ? { visual } : {}),
-    ...(view === 'open' && summaryError && !listError
-      ? { onRetry: () => void loadPage({ soft: true }) }
-      : {}),
-  });
-
-  const openStages = statusesOf('open');
-  const summaryCells: PulseCellData[] = [
-    cell(
-      'open',
-      'Abiertas',
-      'Sin instalar ni cerrar',
-      loadingCell ? undefined : (
-        <StackedBar
-          ariaLabel="Reparto por etapa"
-          size="sm"
-          showValue
-          segments={openStages.map((status, index) => ({
-            key: status,
-            label: getStageDisplay(status).label,
-            value: stageCount(status),
-            ramp: STAGE_RAMP[index] ?? 4,
-          }))}
-        />
-      ),
-    ),
-    cell(
-      'converted',
-      'En instalación',
-      `Listas ${stageCount(ExpedienteStatus.LISTO_PARA_INSTALACION)} · Agendadas ${stageCount(ExpedienteStatus.INSTALACION_AGENDADA)}`,
-    ),
-    cell(
-      'archive',
-      'Cerradas',
-      `Activo ${stageCount(ExpedienteStatus.CLIENTE_ACTIVO)} · Descartado ${stageCount(ExpedienteStatus.DESCARTADO)}`,
-    ),
-    {
-      ...cell('all', 'Total', 'En las tres pestañas'),
-      value: loadingCell ? null : sumCounts(ALL_STATUSES, counts),
-    },
-  ];
 
   const activeSortValue = `${activeSort?.by ?? 'createdAt'}:${activeSort?.dir ?? 'desc'}`;
   const responsibleName = (expediente: ExpedienteRecord): string => {
@@ -439,14 +536,14 @@ function ExpedientesLandingClientInner() {
     canRead ? (
       <Button asChild variant="bare" className="min-w-0 max-w-full">
         <Link href={detailHref(expediente)} title={expedienteName(expediente)}>
-          <span className="min-w-0 truncate text-sm font-semibold text-iwana-primary underline-offset-4 group-hover/row:underline dark:text-white/90">
+          <span className="min-w-0 text-sm font-semibold whitespace-normal wrap-break-word lg:line-clamp-2 text-iwana-primary underline-offset-4 group-hover/row:underline dark:text-white/90">
             {expedienteName(expediente)}
           </span>
         </Link>
       </Button>
     ) : (
       <span
-        className="block min-w-0 truncate text-sm font-semibold"
+        className="block min-w-0 text-sm font-semibold wrap-break-word lg:line-clamp-2"
         title={expedienteName(expediente)}
       >
         {expedienteName(expediente)}
@@ -454,18 +551,17 @@ function ExpedientesLandingClientInner() {
     );
   const stageStatus = (expediente: ExpedienteRecord) => normalizeStatus(expediente.status);
 
+  // El aviso visible no es región viva: el fallo del resumen se anuncia con el resultado (4.1.3).
+  const summaryFailure =
+    canRead && summaryError ? (summary === null ? SUMMARY_MISSING_TEXT : SUMMARY_STALE_TEXT) : null;
   const announcement =
     initialLoading && expedientes.length === 0
       ? 'Cargando oportunidades…'
       : refreshing
-        ? 'Actualizando oportunidades…'
+        ? 'Actualizando…'
         : listError
           ? ''
-          : `${plural(meta.total)}${
-              activeView === 'all'
-                ? ' en todas las pestañas'
-                : ` en «${getExpedienteViewLabel(activeView)}»`
-            }`;
+          : [`${plural(meta.total)} en ${groupName}`, summaryFailure].filter(Boolean).join('. ');
 
   const loadingRows = initialLoading && expedientes.length === 0;
 
@@ -506,26 +602,98 @@ function ExpedientesLandingClientInner() {
           </AlertTitle>
           <AlertDescription>
             {notice.kind === 'created'
-              ? `«${notice.fullName}» quedó en «Nuevo», en la pestaña Abiertas.`
+              ? `«${notice.fullName}» quedó en «Nuevo», en Abiertas.`
               : 'La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle.'}
           </AlertDescription>
         </Alert>
       ) : null}
 
       {canRead ? (
-        <PulseStrip
-          cells={summaryCells}
-          loading={summaryLoading}
-          density="compact"
-          ariaLabel="Cifras de oportunidades"
-          labels={{
-            unavailable: 'No disponible',
-            noData: 'Sin dato disponible',
-            retry: 'Reintentar',
-            updating: 'Actualizando',
-          }}
-        />
-      ) : null}
+        <div className="space-y-2">
+          <MetricGrid ref={cardsRef} aria-label="Cifras de oportunidades">
+            {SUMMARY_CARDS.map(({ view, label, description, chartName, parts }) => (
+              <MetricCard
+                key={view}
+                data-view={view}
+                size="kpi"
+                state={summaryLoading ? 'loading' : 'idle'}
+                label={label}
+                value={summary === null ? null : sumCounts(statusesOf(view), counts)}
+                description={summary === null ? 'No se pudo cargar' : description}
+                visual={
+                  summary === null ? null : (
+                    <StackedBar
+                      size="kpi"
+                      ariaLabel={chartName}
+                      segments={parts.map((part) => ({
+                        key: part.label,
+                        label: part.label,
+                        value: sumCounts(part.statuses, counts),
+                        series: part.series,
+                      }))}
+                    />
+                  )
+                }
+                // Sin resumen la tarjeta sigue filtrando.
+                isActive={activeView === view}
+                onActivate={() => selectView(view)}
+              />
+            ))}
+          </MetricGrid>
+
+          {summaryLoading ? (
+            <SkeletonBlock className="h-8 w-72 max-w-full rounded-full" />
+          ) : summary === null ? (
+            summaryRetryRow(SUMMARY_MISSING_TEXT, stageChip)
+          ) : (
+            <>
+              <div
+                role="group"
+                aria-label={`Reparto de ${activeCard.label}`}
+                className="flex min-h-8 flex-wrap gap-1.5"
+              >
+                {activeCard.parts.map((part) => {
+                  const value = sumCounts(part.statuses, counts);
+                  return (
+                    <FilterChip
+                      key={part.label}
+                      series={part.series}
+                      count={value}
+                      pressed={part.status !== undefined && part.status === activeStatus}
+                      aria-label={`${part.label}, ${plural(value)}`}
+                      onClick={() => selectPart(part)}
+                    >
+                      {part.label}
+                    </FilterChip>
+                  );
+                })}
+              </div>
+              {summaryError ? summaryRetryRow(SUMMARY_STALE_TEXT) : null}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          <div
+            ref={cardsRef}
+            role="group"
+            aria-label="Grupos de oportunidades"
+            className="flex flex-wrap gap-1.5"
+          >
+            {SUMMARY_CARDS.map(({ view, label }) => (
+              <FilterChip
+                key={view}
+                data-view={view}
+                pressed={activeView === view}
+                onClick={() => selectView(view)}
+              >
+                {label}
+              </FilterChip>
+            ))}
+          </div>
+          {stageChip}
+        </div>
+      )}
 
       {listError ? (
         <Alert
@@ -551,252 +719,208 @@ function ExpedientesLandingClientInner() {
       ) : null}
 
       <Card ref={tableShellRef} padding="none" busy={refreshing} className="overflow-hidden">
-        <Tabs
-          variant="underline"
-          value={activeView}
-          onValueChange={(view) => changeView(view as TabView)}
-        >
-          <TabsList
-            aria-label="Grupos de oportunidades"
-            className="border-b border-line-subtle px-2 sm:px-4 md:px-5"
-          >
-            {EXPEDIENTE_TAB_VIEWS.map((view) => {
-              const ViewIcon = getExpedienteViewIcon(view);
-              return (
-                // El nombre va en `aria-label`: un sufijo `sr-only` dentro del rótulo suma un espacio antes de la coma
-                // en los navegadores (el texto con `position: absolute` se trata como bloque). El nombre empieza por el rótulo visible (2.5.3).
-                <TabsTrigger
-                  key={view}
-                  value={view}
-                  className="max-sm:gap-1.5 max-sm:px-2"
-                  {...(summary !== null
-                    ? {
-                        'aria-label': `${getExpedienteViewLabel(view)}, ${plural(groupCount(view))}`,
-                      }
-                    : {})}
-                >
-                  <ViewIcon aria-hidden="true" className="max-sm:hidden" />
-                  <span>{getExpedienteViewLabel(view)}</span>
-                  {/* El conteo se muestra también en 0: sin él, «En instalación» parecía sin cargar. Bajo `sm` se oculta (como el icono, que a 375 px desborda 9 px) para que las tres pestañas quepan; sigue en el `aria-label`. */}
-                  {summary !== null ? (
-                    <Badge
-                      variant="primary"
-                      className="tabular-nums max-sm:hidden"
-                      aria-hidden="true"
-                    >
-                      {groupCount(view)}
-                    </Badge>
-                  ) : null}
-                </TabsTrigger>
+        {/* Bajo `md` no hay encabezados: es el único modo de ordenar. */}
+        <div className="px-4 py-3 md:hidden">
+          <Select
+            aria-label="Ordenar por"
+            value={activeSortValue}
+            onChange={(event) => {
+              const [by, dir] = event.target.value.split(':');
+              setSort(
+                event.target.value === 'createdAt:desc'
+                  ? null
+                  : { by: by as string, dir: dir === 'asc' ? 'asc' : 'desc' },
               );
-            })}
-          </TabsList>
+            }}
+            options={SORT_OPTIONS}
+          />
+        </div>
 
-          {/* Bajo `md` no hay encabezados: es el único modo de ordenar. */}
-          <div className="px-4 py-3 md:hidden">
-            <Select
-              aria-label="Ordenar por"
-              value={activeSortValue}
-              onChange={(event) => {
-                const [by, dir] = event.target.value.split(':');
-                setSort(
-                  event.target.value === 'createdAt:desc'
-                    ? null
-                    : { by: by as string, dir: dir === 'asc' ? 'asc' : 'desc' },
-                );
-              }}
-              options={SORT_OPTIONS}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </div>
+
+        <div role="region" aria-label={listName}>
+          {!initialLoading && !listError && expedientes.length === 0 ? (
+            <EmptyState
+              variant="embedded"
+              className="md:border-t-0"
+              icon={<CircleDashed />}
+              title={activeStage ? `No hay oportunidades en «${activeStage}»` : emptyCopy.title}
+              message={
+                activeStage
+                  ? `Pulsa «${activeCard.label}» para ver todas sus oportunidades.`
+                  : emptyCopy.description
+              }
+              action={
+                emptyActionKind === 'create' && canCreate && !activeStage ? (
+                  <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                    Nueva oportunidad
+                  </Button>
+                ) : undefined
+              }
             />
-          </div>
+          ) : (
+            <>
+              <div className="hidden md:block">
+                <Table
+                  caption={listName}
+                  busy={initialLoading || refreshing}
+                  busyLabel={
+                    initialLoading ? 'Cargando oportunidades…' : 'Actualizando oportunidades…'
+                  }
+                >
+                  <TableHeader>
+                    <tr>
+                      <TableSortableHead
+                        field="fullName"
+                        activeSort={activeSort}
+                        onSortChange={setSort}
+                      >
+                        Oportunidad
+                      </TableSortableHead>
+                      <TableHead>Etapa</TableHead>
+                      <TableHead>Origen</TableHead>
+                      <TableSortableHead
+                        field="createdAt"
+                        activeSort={activeSort}
+                        onSortChange={setSort}
+                      >
+                        Creada
+                      </TableSortableHead>
+                      <TableHead>
+                        <span className="sr-only">Abrir la ficha</span>
+                      </TableHead>
+                    </tr>
+                  </TableHeader>
+                  <TableBody>
+                    {loadingRows ? <TableSkeletonRows columns={5} rows={5} identity /> : null}
 
-          <div className="sr-only" aria-live="polite" aria-atomic="true">
-            {announcement}
-          </div>
-
-          <TabsContent
-            value={activeView}
-            tabIndex={-1}
-            className="mt-0"
-            {...(activeView === 'all'
-              ? { 'aria-labelledby': undefined, 'aria-label': 'Total de oportunidades' }
-              : {})}
-          >
-            {!initialLoading && !listError && expedientes.length === 0 ? (
-              <EmptyState
-                variant="embedded"
-                icon={<CircleDashed />}
-                title={emptyCopy.title}
-                message={emptyCopy.description}
-                action={
-                  emptyActionKind === 'create' && canCreate ? (
-                    <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                      Nueva oportunidad
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <>
-                <div className="hidden md:block">
-                  <Table
-                    caption="Oportunidades"
-                    busy={initialLoading || refreshing}
-                    busyLabel={
-                      initialLoading ? 'Cargando oportunidades…' : 'Actualizando oportunidades…'
-                    }
-                  >
-                    <TableHeader>
-                      <tr>
-                        <TableSortableHead
-                          field="fullName"
-                          activeSort={activeSort}
-                          onSortChange={setSort}
-                        >
-                          Oportunidad
-                        </TableSortableHead>
-                        <TableHead>Etapa</TableHead>
-                        <TableHead>Origen</TableHead>
-                        <TableSortableHead
-                          field="createdAt"
-                          activeSort={activeSort}
-                          onSortChange={setSort}
-                        >
-                          Creada
-                        </TableSortableHead>
-                        <TableHead>
-                          <span className="sr-only">Abrir la ficha</span>
-                        </TableHead>
-                      </tr>
-                    </TableHeader>
-                    <TableBody>
-                      {loadingRows ? <TableSkeletonRows columns={5} rows={5} identity /> : null}
-
-                      {expedientes.map((expediente) => (
-                        <TableRow
-                          key={expediente.id}
-                          {...(canRead
-                            ? { onActivate: () => router.push(detailHref(expediente)) }
-                            : {})}
-                        >
-                          <TableCell className="w-full max-w-0">
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span aria-hidden="true">
-                                <Avatar name={expedienteName(expediente)} shape="tile" size="md" />
-                              </span>
-                              <div className="min-w-0">
-                                <div className="flex min-w-0 items-center gap-2">
-                                  {rowLink(expediente)}
-                                  <PrivacyMarks marks={expediente.privacyMarks ?? []} />
-                                </div>
-                                <p className="truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                                  {segmentLabel(expediente)}
-                                </p>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-col items-start gap-1">
-                              <StageBadge status={stageStatus(expediente)} />
-                              {activeView === 'all' ? (
-                                <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                                  {groupLabel(expediente)}
-                                </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell className="min-w-44">
-                            <p className="whitespace-nowrap text-sm">
-                              {formatAcquisitionChannel(expediente.acquisitionChannel)}
-                            </p>
-                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                              {municipality(expediente)}
-                            </p>
-                          </TableCell>
-                          <TableCell>
-                            <span className="whitespace-nowrap tabular-nums">
-                              {createdAtLabel(expediente.createdAt)}
-                            </span>
-                          </TableCell>
-                          <TableCell className="w-10 text-right">
-                            {canRead ? (
-                              <ChevronRight
-                                aria-hidden="true"
-                                className="ml-auto size-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                              />
-                            ) : null}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                <div className="md:hidden">
-                  <DataList
-                    label="Oportunidades"
-                    loading={loadingRows}
-                    loadingLabel="Cargando oportunidades…"
-                  >
                     {expedientes.map((expediente) => (
-                      <DataListItem
+                      <TableRow
                         key={expediente.id}
-                        avatar={<Avatar name={expedienteName(expediente)} shape="tile" size="md" />}
-                        title={rowLink(expediente)}
-                        subtitle={segmentLabel(expediente)}
                         {...(canRead
                           ? { onActivate: () => router.push(detailHref(expediente)) }
                           : {})}
-                        meta={
-                          <>
+                      >
+                        <TableCell className="w-full max-w-0">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span aria-hidden="true">
+                              <Avatar name={expedienteName(expediente)} shape="tile" size="md" />
+                            </span>
+                            <div className="min-w-40">
+                              <div className="flex min-w-0 items-center gap-2">
+                                {rowLink(expediente)}
+                                <PrivacyMarks marks={expediente.privacyMarks ?? []} />
+                              </div>
+                              <p className="truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {segmentLabel(expediente)}
+                              </p>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col items-start gap-1">
                             <StageBadge status={stageStatus(expediente)} />
                             {activeView === 'all' ? (
                               <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                                 {groupLabel(expediente)}
                               </span>
                             ) : null}
-                            <dl className="mt-1 grid w-full gap-1.5 border-t border-line-subtle pt-3 text-sm">
-                              {[
-                                {
-                                  label: 'Origen',
-                                  icon: Megaphone,
-                                  value: formatAcquisitionChannel(expediente.acquisitionChannel),
-                                },
-                                {
-                                  label: 'Responsable',
-                                  icon: UserRound,
-                                  value: responsibleName(expediente),
-                                },
-                                {
-                                  label: 'Municipio',
-                                  icon: MapPin,
-                                  value: municipality(expediente),
-                                },
-                                {
-                                  label: 'Creada',
-                                  icon: CalendarDays,
-                                  value: createdAtLabel(expediente.createdAt),
-                                },
-                              ].map(({ label, icon: Icon, value }) => (
-                                <div key={label} className="flex items-center gap-2">
-                                  <dt className="sr-only">{label}</dt>
-                                  <Icon
-                                    aria-hidden="true"
-                                    className="size-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                                  />
-                                  <dd className="min-w-0 truncate">{value}</dd>
-                                </div>
-                              ))}
-                            </dl>
-                          </>
-                        }
-                      />
+                          </div>
+                        </TableCell>
+                        <TableCell className="xl:min-w-44">
+                          <p className="text-sm lg:whitespace-nowrap">
+                            {formatAcquisitionChannel(expediente.acquisitionChannel)}
+                          </p>
+                          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {municipality(expediente)}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          <span className="tabular-nums xl:whitespace-nowrap">
+                            {createdAtLabel(expediente.createdAt)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="w-10 text-right">
+                          {canRead ? (
+                            <ChevronRight
+                              aria-hidden="true"
+                              className="ml-auto size-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                            />
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </DataList>
-                </div>
-              </>
-            )}
-          </TabsContent>
-        </Tabs>
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div className="md:hidden">
+                <DataList
+                  label={listName}
+                  loading={loadingRows}
+                  loadingLabel="Cargando oportunidades…"
+                >
+                  {expedientes.map((expediente) => (
+                    <DataListItem
+                      key={expediente.id}
+                      avatar={<Avatar name={expedienteName(expediente)} shape="tile" size="md" />}
+                      title={rowLink(expediente)}
+                      subtitle={segmentLabel(expediente)}
+                      {...(canRead
+                        ? { onActivate: () => router.push(detailHref(expediente)) }
+                        : {})}
+                      meta={
+                        <>
+                          <StageBadge status={stageStatus(expediente)} />
+                          {activeView === 'all' ? (
+                            <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {groupLabel(expediente)}
+                            </span>
+                          ) : null}
+                          <dl className="mt-1 grid w-full min-w-0 grid-cols-1 gap-1.5 border-t border-line-subtle pt-3 text-sm">
+                            {[
+                              {
+                                label: 'Origen',
+                                icon: Megaphone,
+                                value: formatAcquisitionChannel(expediente.acquisitionChannel),
+                              },
+                              {
+                                label: 'Responsable',
+                                icon: UserRound,
+                                value: responsibleName(expediente),
+                              },
+                              {
+                                label: 'Municipio',
+                                icon: MapPin,
+                                value: municipality(expediente),
+                              },
+                              {
+                                label: 'Creada',
+                                icon: CalendarDays,
+                                value: createdAtLabel(expediente.createdAt),
+                              },
+                            ].map(({ label, icon: Icon, value }) => (
+                              <div key={label} className="flex items-center gap-2">
+                                <dt className="sr-only">{label}</dt>
+                                <Icon
+                                  aria-hidden="true"
+                                  className="size-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                                />
+                                <dd className="min-w-0 truncate">{value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </>
+                      }
+                    />
+                  ))}
+                </DataList>
+              </div>
+            </>
+          )}
+        </div>
 
         {showPager ? (
           <TablePager

@@ -34,6 +34,7 @@ import { leaveAfterSave } from '@/components/shared/leave-after-save';
 import { TaskCoreFields } from '@/components/operations/TaskCoreFields';
 import { collectErrorItems, taskErrorFields } from '@/components/operations/task-intake-fields';
 import { INTERNAL_AREA_OPTIONS } from '@/components/operations/task-intake-schema';
+import { FreshOnNavigation } from '@/components/shared/FreshOnNavigation';
 import { AgendaZoneGate, useAgendaTimeZone } from './agenda-zone';
 import { buildAgendaEventHref } from './agenda-event-link';
 import {
@@ -80,7 +81,9 @@ const WORK_ORDER_ERROR_FIELDS = [
 export function NewVisitClient() {
   return (
     <AgendaZoneGate title="Nueva visita">
-      <NewVisitPage />
+      <FreshOnNavigation>
+        <NewVisitPage />
+      </FreshOnNavigation>
     </AgendaZoneGate>
   );
 }
@@ -176,7 +179,7 @@ function NewVisitPage() {
             </Button>
             {blocked.activeEventId ? (
               <Button asChild variant="primary">
-                <Link href={buildAgendaEventHref(blocked.activeEventId)}>Ver evento</Link>
+                <Link href={buildAgendaEventHref(blocked.activeEventId)}>Ver visita</Link>
               </Button>
             ) : null}
           </div>

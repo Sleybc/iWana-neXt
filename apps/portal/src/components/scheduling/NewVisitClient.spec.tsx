@@ -651,9 +651,9 @@ describe('NewVisitClient', () => {
       setup(CRM_LINK);
 
       expect(
-        await screen.findByText(/Este expediente ya tiene un evento activo en Programación/),
+        await screen.findByText(/Este expediente ya tiene una visita activa en Programación/),
       ).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Ver evento' })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'Ver visita' })).toHaveAttribute(
         'href',
         expect.stringContaining('eventId=evt-activo'),
       );

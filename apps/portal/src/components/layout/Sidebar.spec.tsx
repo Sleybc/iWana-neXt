@@ -800,7 +800,7 @@ describe('Sidebar', () => {
     it('§3.6 «Contador»: es `error` (filas «En riesgo» del inicio), tonal expandido y sólido contraído, con «99+» desde 100', () => {
       useNavCountersMock.mockReturnValue({
         '/dashboard/assurance': { count: 3, description: '3 casos' },
-        '/dashboard/scheduling': { count: 120, description: '120 visitas vencidas sin cerrar' },
+        '/dashboard/scheduling': { count: 120, description: '120 visitas atrasadas sin cerrar' },
       });
 
       renderSidebar();

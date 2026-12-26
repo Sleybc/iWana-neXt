@@ -69,3 +69,10 @@ describe('ProfileHeader', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('ProfileHeader · nombre largo', () => {
+  it('el nombre no se recorta', () => {
+    render(<ProfileHeader profile={buildProfile()} roleLabel="Administrador" />);
+    expect(screen.getByText('Ada Lovelace').className).not.toContain('truncate');
+  });
+});

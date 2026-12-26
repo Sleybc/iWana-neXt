@@ -59,7 +59,7 @@ describe('LoginForm (portal)', () => {
     expect(
       document.querySelectorAll('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])'),
     ).toHaveLength(0);
-    expect(submit).toHaveClass('h-14', 'bg-iwana-secondary', 'text-iwana-primary', 'font-bold');
+    expect(submit).toHaveClass('min-h-14', 'bg-iwana-secondary', 'text-iwana-primary', 'font-bold');
     expect(submit).not.toHaveClass('bg-iwana-primary');
   });
 

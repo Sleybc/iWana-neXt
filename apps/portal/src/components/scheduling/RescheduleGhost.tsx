@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { DraftEventBlock, formatClock, type CalendarEvent, type TimeGridDraft } from '@iwana/ui';
 import type { WfmScheduleEvent } from '@/lib/api-client';
-import { dayKeyOf, minutesOfDay } from '@/lib/agenda-time';
+import { dayKeyOf, formatCivilDayLong, minutesOfDay } from '@/lib/agenda-time';
 import { buildScheduleWindow, deriveDurationMinutes } from './schedule-event-time';
 import { conflictMessage, findKnownConflict, getRescheduleBlock } from './reschedule-visit-ui';
 import type { RescheduleProposal } from './RescheduleVisitDialog';
@@ -67,6 +67,15 @@ export function resizeGhost(ghost: Ghost, delta: number, range: Range): Result {
     return { limit: keyLimit.extendAfter(range.endMin) };
   return { ghost: { ...ghost, durationMin: duration } };
 }
+
+/** El fantasma vive dentro de un solo día: una visita que pasa de las 00:00 no cabe en él. */
+const crossesMidnight = (event: WfmScheduleEvent, timeZone: string) =>
+  minutesOfDay(event.scheduledStartAt, timeZone) +
+    deriveDurationMinutes(event.scheduledStartAt, event.scheduledEndAt) >
+  24 * 60;
+
+export const CROSS_DAY_MESSAGE =
+  'Esta visita pasa de un día a otro y no se puede mover sobre la agenda. Ábrela y usa «Reagendar visita».';
 
 const DRAG_THRESHOLD_PX = 5;
 
@@ -247,17 +256,23 @@ export function useRescheduleGhost({
           })
         : null;
       const owner = nameOf(current.assignedUserId);
+      // En Semana se cambia de día: la fecha se dice cuando deja de ser la original.
+      const source = eventsById.get(current.eventId);
+      const day =
+        source && dayKeyOf(source.scheduledStartAt, timeZone) !== current.dayKey
+          ? `${formatCivilDayLong(current.dayKey)}, `
+          : '';
       return {
         window,
         clash,
-        text: `Moviendo ${title}: ${formatClock(current.startMin)} a ${end} con ${owner}. ${
+        text: `Moviendo ${title}: ${day}${formatClock(current.startMin)} a ${end} con ${owner}. ${
           clash
             ? `${conflictMessage(owner, { start: clash.scheduledStartAt, end: clash.scheduledEndAt }, timeZone)} `
             : ''
         }Enter para reagendar, Escape para cancelar.`,
       };
     },
-    [events, nameOf, timeZone],
+    [events, eventsById, nameOf, timeZone],
   );
 
   const ctxFor = useCallback(
@@ -317,6 +332,10 @@ export function useRescheduleGhost({
       const block = getRescheduleBlock(source);
       if (block) {
         announce(block.keyboardMessage);
+        return;
+      }
+      if (crossesMidnight(source, timeZone)) {
+        announce(CROSS_DAY_MESSAGE);
         return;
       }
       const start = new Date(source.scheduledStartAt);
@@ -404,6 +423,7 @@ export function useRescheduleGhost({
       const source = eventsById.get(calendarEvent.id);
       const grid = pointer.currentTarget.closest('[role="grid"]');
       if (!source || !grid || getRescheduleBlock(source) || ghostRef.current?.submitted) return;
+      if (crossesMidnight(source, timeZone)) return;
       dragCleanup.current?.();
       if (mode === 'resize') {
         // El asa no es el bloque: no abre el detalle ni enfoca nada.
@@ -539,17 +559,24 @@ export function useRescheduleGhost({
   const eventDraggable = useCallback(
     (calendarEvent: CalendarEvent) => {
       const source = eventsById.get(calendarEvent.id);
-      return enabled && Boolean(source) && !getRescheduleBlock(source as WfmScheduleEvent);
+      return (
+        enabled &&
+        Boolean(source) &&
+        !getRescheduleBlock(source as WfmScheduleEvent) &&
+        !crossesMidnight(source as WfmScheduleEvent, timeZone)
+      );
     },
-    [enabled, eventsById],
+    [enabled, eventsById, timeZone],
   );
 
   const shortcutsFor = useCallback(
     (calendarEvent: CalendarEvent) => {
       const source = eventsById.get(calendarEvent.id);
-      return enabled && source && !getRescheduleBlock(source) ? GHOST_SHORTCUTS : undefined;
+      return enabled && source && !getRescheduleBlock(source) && !crossesMidnight(source, timeZone)
+        ? GHOST_SHORTCUTS
+        : undefined;
     },
-    [enabled, eventsById],
+    [enabled, eventsById, timeZone],
   );
 
   const draft = ((): TimeGridDraft | undefined => {

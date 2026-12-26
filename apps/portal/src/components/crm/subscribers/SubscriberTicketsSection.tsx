@@ -20,6 +20,7 @@ import {
   PopoverTrigger,
   Select,
   SkeletonBlock,
+  formatInt,
 } from '@iwana/ui';
 import type { AssuranceTicket, InternalUser, SubscriberRecord } from '@/lib/api-client';
 import { assuranceApi } from '@/lib/api-client';
@@ -158,6 +159,8 @@ function SummaryFigure({
       size="sm"
       aria-label={accessibleName}
       onClick={onClick}
+      // En 320 px el rótulo baja de línea en vez de recortarse.
+      className="h-auto min-h-8 py-1 whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-11"
     >
       <span
         className={cn(
@@ -167,9 +170,9 @@ function SummaryFigure({
             : 'text-iwana-primary dark:text-white/90',
         )}
       >
-        {value}
+        {formatInt(value)}
       </span>
-      <span className="truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+      <span className="min-w-0 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
         {label}
       </span>
     </Button>
@@ -359,7 +362,7 @@ export function SubscriberTicketsSection({
     const timeoutId = window.setTimeout(
       () =>
         setResultsAnnouncement(
-          visibleCount === 1 ? '1 ticket coincide' : `${visibleCount} tickets coinciden`,
+          visibleCount === 1 ? '1 ticket coincide' : `${formatInt(visibleCount)} tickets coinciden`,
         ),
       500,
     );
@@ -427,7 +430,7 @@ export function SubscriberTicketsSection({
           key="abiertos"
           label="Abiertos"
           value={openCount}
-          accessibleName={`Ver ${openCount} tickets abiertos`}
+          accessibleName={`Ver ${formatInt(openCount)} tickets abiertos`}
           onClick={() => showFromSummary('abiertos')}
         />,
         slaPoliciesConfigured ? (
@@ -436,7 +439,7 @@ export function SubscriberTicketsSection({
             label="Vencidos"
             value={overdueCount}
             tone={overdueCount > 0 ? 'error' : 'neutral'}
-            accessibleName={`Ver ${overdueCount} tickets vencidos`}
+            accessibleName={`Ver ${formatInt(overdueCount)} tickets vencidos`}
             onClick={() => showFromSummary('vencidos')}
           />
         ) : null,
@@ -445,7 +448,7 @@ export function SubscriberTicketsSection({
             key="visitas"
             label="Visitas próximas"
             value={upcomingVisits}
-            accessibleName={`Ver ${upcomingVisits} visitas próximas`}
+            accessibleName={`Ver ${formatInt(upcomingVisits)} visitas próximas`}
             onClick={onShowVisits}
           />
         ) : null,
@@ -474,10 +477,10 @@ export function SubscriberTicketsSection({
             >
               <span aria-hidden="true" className="truncate">
                 {item.id === 'cerrados' ? 'Cerrados' : item.label}{' '}
-                <span className="tabular-nums">{item.count}</span>
+                <span className="tabular-nums">{formatInt(item.count)}</span>
               </span>
               <span className="sr-only">
-                {item.label} ({item.count})
+                {item.label} ({formatInt(item.count)})
               </span>
             </FilterChip>
           ))}
@@ -490,7 +493,7 @@ export function SubscriberTicketsSection({
                 aria-label={
                   overdueCount === 1
                     ? 'Ver 1 ticket vencido'
-                    : `Ver ${overdueCount} tickets vencidos`
+                    : `Ver ${formatInt(overdueCount)} tickets vencidos`
                 }
                 onClick={() =>
                   activeFilter === 'vencidos'
@@ -498,7 +501,7 @@ export function SubscriberTicketsSection({
                     : showFromSummary('vencidos')
                 }
               >
-                {overdueCount === 1 ? '1 vencido' : `${overdueCount} vencidos`}
+                {overdueCount === 1 ? '1 vencido' : `${formatInt(overdueCount)} vencidos`}
               </FilterChip>
             ) : null}
             {refinements.map((item) => (
@@ -536,7 +539,7 @@ export function SubscriberTicketsSection({
                   onClick={() => applyFilters({ filter: item.id })}
                   className="shrink-0"
                 >
-                  {item.label} ({item.count})
+                  {item.label} ({formatInt(item.count)})
                 </FilterChip>
               ))}
             </div>
@@ -649,7 +652,8 @@ export function SubscriberTicketsSection({
         {total !== null && total > tickets.length ? (
           // D4: el enlace a Mesa de ayuda espera a que acepte el filtro por suscriptor en la URL.
           <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-            Se muestran {tickets.length} de {total} tickets, los más urgentes primero.
+            Se muestran {formatInt(tickets.length)} de {formatInt(total)} tickets, los más urgentes
+            primero.
           </p>
         ) : null}
 
@@ -709,8 +713,10 @@ export function SubscriberTicketsSection({
                 </h2>
                 {showSummary ? (
                   <span className="text-xs tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                    <span aria-hidden="true">{total ?? tickets.length}</span>
-                    <span className="sr-only">{total ?? tickets.length} tickets en total</span>
+                    <span aria-hidden="true">{formatInt(total ?? tickets.length)}</span>
+                    <span className="sr-only">
+                      {formatInt(total ?? tickets.length)} tickets en total
+                    </span>
                   </span>
                 ) : null}
                 {showNoDeadlineNote ? (

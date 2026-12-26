@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   AccessPermissionKey,
+  BILLING_ERROR_CODES,
   BILLING_PAYMENT_METHODS,
   RegisterPaymentCommandSchema,
   suggestFifoAllocations,
@@ -10,6 +11,7 @@ import {
   type BillingDocumentResponse,
   type BillingPaymentResponse,
   type BillingWithholdingOptionsResponse,
+  type RegisterPaymentCommand,
 } from '@iwana/shared';
 import {
   Button,
@@ -29,19 +31,27 @@ import {
   useMarkTouched,
 } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { billingApi, tenantSelfApi } from '@/lib/api-client';
+import { ApiError, billingApi, tenantSelfApi } from '@/lib/api-client';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import { BillingSubscriberPicker } from './BillingSubscriberPicker';
 import { BillingWithholdingFields } from './BillingWithholdingFields';
 import {
   documentReference,
+  formatBillingInstant,
   formatBillingMoney,
-  formatBillingMoneyExact,
   fromMoneyCents,
   moneyCents,
   PAYMENT_METHODS,
 } from './billing-copy';
-import { BillingNotice, BillingLoadState, useBillingLoad, useBillingMutation } from './billing-ui';
+import {
+  BillingNotice,
+  BillingLoadState,
+  useBillingLoad,
+  useBillingMutation,
+  useStaleLock,
+  revealNotice,
+  STALE_REASON,
+} from './billing-ui';
 import {
   attributeWithholdingDrafts,
   existingWithholdings,
@@ -53,6 +63,7 @@ import {
   type WithholdingDraft,
   type WithholdingErrors,
 } from './billing-withholdings';
+import { useClearEmailToast } from './BillingEmailLog';
 
 type WithholdingOptionsLoad = {
   data: BillingWithholdingOptionsResponse | null;
@@ -74,29 +85,82 @@ export function pendingDocuments(documents: BillingDocumentResponse[]) {
     );
 }
 
+/** Texto del aviso; `details` puede faltar o venir incompleto y la frase sigue leyéndose bien. */
+function duplicateText(
+  command: RegisterPaymentCommand,
+  details: unknown,
+  timeZone: string,
+): string {
+  const { receiptNumber, registeredAt } = (details ?? {}) as Record<string, unknown>;
+  const known = [
+    typeof receiptNumber === 'number' ? `recibo N.º ${receiptNumber}` : null,
+    typeof registeredAt === 'string'
+      ? `registrado el ${formatBillingInstant(registeredAt, timeZone)}`
+      : null,
+  ].filter(Boolean);
+  const previous = known.length ? `: ${known.join(', ')}` : '';
+  const sentence = `Ya hay un pago de ${formatBillingMoney(command.amount)} por ${PAYMENT_METHODS[command.method].toLocaleLowerCase('es-CO')} con fecha ${formatBillingDate(command.paidAt)}${previous}`;
+  // La hora en español termina en «a. m.»: ese punto ya cierra la frase.
+  return `${sentence}${sentence.endsWith('.') ? '' : '.'} ¿Quieres registrar otro igual?`;
+}
+
+/**
+ * Pone el foco en un aviso del formulario y lo trae a la vista. El desplazamiento va aparte porque
+ * el navegador no mueve lo que ya asoma y en pantallas bajas quedaba una franja sobre el pie.
+ */
+function showNotice(node: HTMLDivElement | null) {
+  node?.focus({ preventScroll: true });
+  revealNotice(node);
+}
+
 export function BillingPaymentDialog({
   statement,
   subscriberId,
   onClose,
   onSaved,
+  onOutdated,
+  stale = false,
 }: {
   statement?: BillingAccountStatement;
   subscriberId?: string;
   onClose: () => void;
   onSaved: () => void;
+  /** El estado de cuenta se está releyendo: no se confirma con saldos viejos. */
+  stale?: boolean;
+  /** Se cerró sin guardar habiendo visto saldos más nuevos que los de la pantalla. */
+  onOutdated?: () => void;
 }) {
+  useClearEmailToast();
   const [subscriber, setSubscriber] = useState<{ id: string; label: string } | null>(null);
   const selectedId = subscriberId ?? subscriber?.id;
   const { hasPermission } = usePermissions();
   const canReadDocuments = hasPermission(AccessPermissionKey.BILLING_INVOICES_READ);
   const canRegister = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
   const canExceedRate = hasPermission(AccessPermissionKey.BILLING_COURTESIES_MANAGE);
+  // El estado de cuenta que ya trae la ficha se usa tal cual: al releerse actualiza los saldos sin
+  // desmontar el formulario ni perder lo escrito.
+  const provided = statement && statement.subscriberId === selectedId ? statement : null;
+  const hasProvided = provided !== null;
   const load = useCallback(async () => {
-    if (!selectedId) return null;
-    if (statement?.subscriberId === selectedId) return statement;
+    if (!selectedId || hasProvided) return null;
     return canReadDocuments ? billingApi.statement(selectedId) : null;
-  }, [selectedId, statement, canReadDocuments]);
-  const account = useBillingLoad(load);
+  }, [selectedId, hasProvided, canReadDocuments]);
+  const fetched = useBillingLoad(load);
+  const loaded = provided
+    ? { data: provided, error: null, loading: false, reload: fetched.reload }
+    : fetched;
+  // Lo releído tras un rechazo por saldo lo guarda el diálogo, venga de donde venga el primer
+  // estado de cuenta: el formulario sigue montado aunque la relectura falle.
+  const [reread, setReread] = useState<BillingAccountStatement | null>(null);
+  const fresh = reread && reread.subscriberId === selectedId ? reread : null;
+  const account = fresh ? { ...loaded, data: fresh, error: null, loading: false } : loaded;
+  const rereadStatement = useCallback(async () => {
+    if (selectedId) setReread(await billingApi.statement(selectedId));
+  }, [selectedId]);
+  const close = () => {
+    if (fresh) onOutdated?.();
+    onClose();
+  };
   // Retenciones (spec MOD14 2026-11-13 R7): solo si el titular puede practicarlas.
   const loadWithholding = useCallback(
     async () => (selectedId && canRegister ? billingApi.withholdingOptions(selectedId) : null),
@@ -115,6 +179,10 @@ export function BillingPaymentDialog({
       }).format()
     : '';
 
+  // Saldos sin releer tras un rechazo: el botón del pie dice por qué no guarda.
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const blockedId = useId();
+
   const formId = useId();
   const formReady = Boolean(selectedId && localDate && !account.loading && !account.error);
 
@@ -122,7 +190,7 @@ export function BillingPaymentDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !mutation.busy) onClose();
+        if (!open && !mutation.busy) close();
       }}
     >
       <DialogContent size="lg" busy={mutation.busy}>
@@ -169,7 +237,11 @@ export function BillingPaymentDialog({
                   payments={account.data?.payments ?? []}
                   canExceedRate={canExceedRate}
                   date={localDate}
+                  timeZone={settings.data!.timezone}
                   withholding={withholding}
+                  stale={stale}
+                  onReread={rereadStatement}
+                  onBlockedChange={setBlocked}
                   mutation={mutation}
                   onSaved={onSaved}
                 />
@@ -184,7 +256,7 @@ export function BillingPaymentDialog({
               type="button"
               variant="secondary"
               disabled={mutation.busy}
-              onClick={onClose}
+              onClick={close}
             >
               Cancelar
             </Button>
@@ -194,9 +266,23 @@ export function BillingPaymentDialog({
               form={formId}
               disabled={mutation.busy}
               loading={mutation.busy}
+              {...(blocked
+                ? {
+                    'aria-disabled': true,
+                    'aria-describedby': blockedId,
+                    className: 'cursor-not-allowed opacity-50',
+                  }
+                : stale
+                  ? { 'aria-disabled': true, className: 'cursor-progress opacity-50' }
+                  : {})}
             >
               Registrar pago
             </Button>
+            {blocked ? (
+              <span id={blockedId} hidden>
+                {blocked}
+              </span>
+            ) : null}
           </DialogFooter>
         ) : null}
       </DialogContent>
@@ -211,10 +297,18 @@ function PaymentForm({
   payments,
   canExceedRate,
   date,
+  timeZone,
   withholding,
+  stale: rereading,
+  onReread,
+  onBlockedChange,
   mutation,
   onSaved,
 }: {
+  onReread: () => Promise<void>;
+  onBlockedChange: (reason: string | null) => void;
+  timeZone: string;
+  stale: boolean;
   formId: string;
   subscriberId: string;
   documents: BillingDocumentResponse[];
@@ -239,6 +333,44 @@ function PaymentForm({
   const [withholdings, setWithholdings] = useState<WithholdingDraft[]>([]);
   const [showWithholdingErrors, setShowWithholdingErrors] = useState(false);
   const nextWithholdingKey = useRef(0);
+  // Posible pago repetido (409): se avisa y decide la persona. Lo descarta cualquier cambio en lo
+  // que se compara (método, monto, fecha, referencia; el cliente remonta el formulario).
+  const [duplicate, setDuplicate] = useState<{ text: string } | null>(null);
+  const duplicateRef = useRef<HTMLDivElement>(null);
+  const duplicateTextId = useId();
+  const { lock, staleHint } = useStaleLock();
+  // El saldo cambió desde que se abrió el formulario (422): se relee antes de volver a guardar.
+  const [balance, setBalance] = useState<'loading' | 'updated' | 'failed' | null>(null);
+  const balanceRef = useRef<HTMLDivElement>(null);
+  const stale = rereading || balance === 'loading';
+  async function refreshBalances() {
+    setBalance('loading');
+    try {
+      await onReread();
+      setBalance('updated');
+    } catch {
+      setBalance('failed');
+    }
+  }
+  useEffect(() => showNotice(balanceRef.current), [balance]);
+  // Sin una relectura buena no se guarda: el saldo en pantalla ya se sabe viejo.
+  const unverified = balance === 'loading' || balance === 'failed';
+  useEffect(() => {
+    onBlockedChange(
+      balance === 'failed'
+        ? 'Reintenta la actualización de saldos antes de guardar.'
+        : balance === 'loading'
+          ? STALE_REASON
+          : null,
+    );
+    return () => onBlockedChange(null);
+  }, [balance, onBlockedChange]);
+  // El error queda al final del formulario y el botón usado puede haber soltado el foco: cada
+  // intento que falla lo enfoca, aunque repita el mismo texto.
+  const errorRef = useRef<HTMLDivElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => showNotice(errorRef.current), [mutation.error, attempt]);
+  useEffect(() => showNotice(duplicateRef.current), [duplicate]);
   const pending = pendingDocuments(documents);
   const cents = moneyCents(amount);
   const eligibleOptions = withholding.data?.eligible ? withholding.data : null;
@@ -326,10 +458,25 @@ function PaymentForm({
   function updateAmount(nextAmount: string) {
     setAmount(nextAmount);
     setAmountError(null);
+    setDuplicate(null);
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    // Con el aviso abierto solo se guarda desde «Registrar de todos modos».
+    if (duplicate) {
+      showNotice(duplicateRef.current);
+      return;
+    }
+    register(false);
+  }
+
+  function register(confirmDuplicate: boolean) {
+    if (stale || unverified) {
+      if (balance === 'failed') showNotice(balanceRef.current);
+      return;
+    }
+    setAttempt((value) => value + 1);
     if (!(cents > 0)) {
       mutation.setError(null);
       setAmountError(
@@ -386,7 +533,30 @@ function PaymentForm({
       return;
     }
 
-    void mutation.run(parsed.data, (key) => billingApi.registerPayment(parsed.data, key), onSaved);
+    const command = parsed.data;
+    setBalance(null);
+    // La identidad del intento no incluye la confirmación (tampoco en el servidor): tras un fallo
+    // de red, reenviar reutiliza la misma clave y no puede guardar dos veces.
+    void mutation.run(
+      command,
+      (key) =>
+        billingApi.registerPayment(
+          confirmDuplicate ? { ...command, confirmDuplicate: true } : command,
+          key,
+        ),
+      onSaved,
+      (cause) => {
+        if (!(cause instanceof ApiError)) return false;
+        if (cause.code === BILLING_ERROR_CODES.BILLING_ALLOCATION_EXCEEDS_BALANCE) {
+          setDuplicate(null);
+          void refreshBalances();
+          return true;
+        }
+        if (cause.code !== BILLING_ERROR_CODES.BILLING_PAYMENT_POSSIBLE_DUPLICATE) return false;
+        setDuplicate({ text: duplicateText(command, cause.details, timeZone) });
+        return true;
+      },
+    );
   }
 
   return (
@@ -397,7 +567,10 @@ function PaymentForm({
             label="Método de pago"
             value={method}
             required
-            onChange={(event) => setMethod(event.target.value)}
+            onChange={(event) => {
+              setMethod(event.target.value);
+              setDuplicate(null);
+            }}
           >
             <option value="">Selecciona un método</option>
             {BILLING_PAYMENT_METHODS.map((value) => (
@@ -421,20 +594,26 @@ function PaymentForm({
             type="date"
             required
             value={paidAt}
-            onChange={(event) => setPaidAt(event.target.value)}
+            onChange={(event) => {
+              setPaidAt(event.target.value);
+              setDuplicate(null);
+            }}
           />
           <Input
             label="Referencia"
             maxLength={80}
             value={reference}
-            onChange={(event) => setReference(event.target.value)}
+            onChange={(event) => {
+              setReference(event.target.value);
+              setDuplicate(null);
+            }}
           />
         </div>
         {pendingTotalCents > 0 ? (
           <Card variant="soft" density="compact">
             <CardContent className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
-                Saldo pendiente: {formatBillingMoneyExact(fromMoneyCents(pendingTotalCents))}
+                Saldo pendiente: {formatBillingMoney(fromMoneyCents(pendingTotalCents))}
               </p>
               <Button
                 size="lg"
@@ -457,7 +636,7 @@ function PaymentForm({
         pendingTotalCents > capacityCents &&
         pendingTotalCents - capacityCents < 100 ? (
           <p role="status" className="text-sm text-warning-700 dark:text-warning-400">
-            Quedan {formatBillingMoneyExact(fromMoneyCents(pendingTotalCents - capacityCents))} sin
+            Quedan {formatBillingMoney(fromMoneyCents(pendingTotalCents - capacityCents))} sin
             pagar: una factura quedará con pago parcial.
           </p>
         ) : null}
@@ -537,10 +716,10 @@ function PaymentForm({
       <p className="text-sm" role="status">
         {activeWithholdings.length ? (
           <>
-            Valor recibido: {formatBillingMoneyExact(fromMoneyCents(cents || 0))} + Retenciones:{' '}
-            {formatBillingMoneyExact(fromMoneyCents(withholdingCents))} = Total del pago:{' '}
-            {formatBillingMoneyExact(fromMoneyCents(capacityCents))} · Total aplicado:{' '}
-            {formatBillingMoneyExact(fromMoneyCents(totalApplied))}
+            Valor recibido: {formatBillingMoney(fromMoneyCents(cents || 0))} + Retenciones:{' '}
+            {formatBillingMoney(fromMoneyCents(withholdingCents))} = Total del pago:{' '}
+            {formatBillingMoney(fromMoneyCents(capacityCents))} · Total aplicado:{' '}
+            {formatBillingMoney(fromMoneyCents(totalApplied))}
           </>
         ) : (
           <>
@@ -552,7 +731,92 @@ function PaymentForm({
         {formatBillingMoney(fromMoneyCents(Math.max(0, capacityCents - totalApplied)))}. Este monto
         quedará como saldo a favor en la cuenta del cliente y podrá aplicarse a futuras facturas.
       </p>
-      {mutation.error ? <BillingNotice variant="error" title={mutation.error} /> : null}
+      <p className="text-sm" role="status" aria-label="Estado de los saldos">
+        {stale ? STALE_REASON : ''}
+      </p>
+      {duplicate ? (
+        <div
+          ref={duplicateRef}
+          tabIndex={-1}
+          role="group"
+          aria-label="Posible pago repetido"
+          aria-describedby={duplicateTextId}
+          className="rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {staleHint}
+          <BillingNotice
+            variant="warning"
+            live="off"
+            title="Posible pago repetido"
+            description={<span id={duplicateTextId}>{duplicate.text}</span>}
+            action={
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="lg"
+                  type="button"
+                  variant="secondary"
+                  // Con `aria-disabled` y no `disabled`, que soltaría el foco mientras envía; el
+                  // doble envío lo corta `useBillingMutation`.
+                  {...(mutation.busy
+                    ? { 'aria-disabled': true, 'aria-busy': true, className: 'cursor-progress' }
+                    : lock(stale, () => register(true)))}
+                >
+                  Registrar de todos modos
+                </Button>
+                <Button
+                  size="lg"
+                  type="button"
+                  variant="ghost"
+                  disabled={mutation.busy}
+                  onClick={() => {
+                    setDuplicate(null);
+                    amountRef.current?.focus();
+                  }}
+                >
+                  Revisar el pago
+                </Button>
+              </div>
+            }
+          />
+        </div>
+      ) : null}
+      {balance === 'updated' || balance === 'failed' ? (
+        <div
+          ref={balanceRef}
+          tabIndex={-1}
+          className="rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          <BillingNotice
+            variant="warning"
+            title={`El saldo de la factura cambió: puede que ya se haya registrado otro pago. ${
+              balance === 'updated'
+                ? 'Actualizamos los saldos; revisa la distribución antes de guardar.'
+                : 'No pudimos actualizar los saldos; reintenta antes de guardar.'
+            }`}
+            action={
+              balance === 'failed' ? (
+                <Button
+                  size="lg"
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void refreshBalances()}
+                >
+                  Reintentar
+                </Button>
+              ) : undefined
+            }
+          />
+        </div>
+      ) : null}
+      {mutation.error ? (
+        <div
+          ref={errorRef}
+          tabIndex={-1}
+          className="rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          <BillingNotice variant="error" title={mutation.error} />
+        </div>
+      ) : null}
     </form>
   );
 }

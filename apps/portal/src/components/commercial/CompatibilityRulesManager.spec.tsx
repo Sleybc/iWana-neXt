@@ -73,6 +73,15 @@ describe('CompatibilityRulesManager', () => {
     expect(getCompatibilityRulesMock).toHaveBeenCalledWith({ limit: 20 });
   });
 
+  it('muestra «Desde» con el día guardado, sin retroceder por la zona', async () => {
+    getCompatibilityRulesMock.mockResolvedValue({
+      data: [{ ...buildRule('compatibility-1'), effectiveFrom: '2026-12-01' }],
+      meta: buildMeta(1, null),
+    });
+    render(<CompatibilityRulesManager canEdit={false} />);
+    expect(await (await ruleTable()).findByText('1/12/2026')).toBeInTheDocument();
+  });
+
   it('ejecuta Cargar más y omite el pie cuando ya no hay más resultados', async () => {
     const secondPage = { data: [buildRule('compatibility-2')], meta: buildMeta(2, null) };
     getCompatibilityRulesMock

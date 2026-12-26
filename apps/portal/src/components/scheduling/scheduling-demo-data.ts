@@ -576,6 +576,6 @@ export function buildSchedulingDemoState(
       },
     },
     infoMessage:
-      'Mostrando un dataset demo local porque esta agenda todavía no tiene recursos operativos, eventos ni decisiones pendientes.',
+      'Mostrando un dataset demo local porque esta agenda todavía no tiene recursos operativos, visitas ni decisiones pendientes.',
   };
 }

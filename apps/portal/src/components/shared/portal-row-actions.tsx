@@ -9,8 +9,17 @@ import { Button, cn, Tooltip } from '@iwana/ui';
  * y tooltip, en la fila de acciones del contrato (§3.12 «RowActions»: sin superficie propia), para
  * que las filas no necesiten desplazamiento horizontal ni dependan de enlaces de texto sueltos.
  */
-export function PortalRowActions({ children }: { children: ReactNode }) {
-  return <div className="inline-flex items-center justify-end gap-1">{children}</div>;
+/** `flex-wrap` en `className` cuando la tabla no tiene ancho para la fila completa de acciones. */
+export function PortalRowActions({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn('inline-flex items-center justify-end gap-1', className)}>{children}</div>
+  );
 }
 
 const DANGER_CLASS =

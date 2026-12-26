@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   GenerateDocumentsCommandSchema,
   type BillingDocumentResponse,
@@ -53,7 +53,9 @@ import {
   useBillingLoad,
   useBillingMutation,
   useBillingUrl,
+  useStaleLock,
 } from './billing-ui';
+import { useClearEmailToast } from './BillingEmailLog';
 
 const EMPTY_QUERY = {
   status: '',
@@ -98,6 +100,9 @@ export function BillingDocumentList({
   const canManage = hasPermission(AccessPermissionKey.BILLING_INVOICES_MANAGE);
   // Ficha: título del panel que contiene la tabla, destino del foco al cerrar el detalle de una factura.
   const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const { lock, staleHint } = useStaleLock();
+  const viewToggleRef = useRef<HTMLDivElement | null>(null);
+  const focusViewToggle = useRef(false);
   const { params, update } = useBillingUrl();
   const pageKey = subscriberId ? 'documentPage' : 'page';
   const sizeKey = subscriberId ? 'documentPageSize' : 'pageSize';
@@ -147,7 +152,7 @@ export function BillingDocumentList({
     };
     return byClient ? Promise.resolve(null) : billingApi.documents(query);
   }, [page, limit, status, paymentState, cycleDay, from, to, filterSubscriberId, byClient]);
-  const { data, loading, error, reload } = useBillingLoad(load, revision);
+  const { data, loading, error, reload, refreshing } = useBillingLoad(load, revision);
   const [selection, setSelection] = useState<{
     key: string;
     documents: Map<string, BillingDocumentResponse>;
@@ -190,8 +195,20 @@ export function BillingDocumentList({
   };
   const groupedFiltered = Boolean(status || paymentState || cycleDay || from || to);
 
+  // «Ver facturas» desmonta la fila usada: al cambiar de vista el foco pasa a «Por factura».
+  useEffect(() => {
+    if (byClient || !focusViewToggle.current) return;
+    focusViewToggle.current = false;
+    viewToggleRef.current?.querySelector('button')?.focus();
+  }, [byClient]);
+
   const viewToggle = !subscriberId ? (
-    <div role="group" aria-label="Ver facturas" className="flex flex-wrap gap-2">
+    <div
+      ref={viewToggleRef}
+      role="group"
+      aria-label="Ver facturas"
+      className="flex flex-wrap gap-2"
+    >
       <FilterChip pressed={!byClient} onClick={() => update({ vista: '', [pageKey]: '' })}>
         Por factura
       </FilterChip>
@@ -217,6 +234,7 @@ export function BillingDocumentList({
             ? null
             : { id: summary.subscriberId, label: summary.displayName ?? 'Cliente seleccionado' },
         );
+        focusViewToggle.current = true;
         update({ vista: '', subscriberId: summary.subscriberId, [pageKey]: '' });
       }}
       onClearFilters={() => update({ ...EMPTY_QUERY, vista: 'clientes' })}
@@ -259,9 +277,10 @@ export function BillingDocumentList({
       {byClient ? null : <BillingLoadState loading={loading} error={error} onRetry={reload} />}
       {!byClient && data?.data.length ? (
         <>
+          {refreshing ? staleHint : null}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {selected.size ? (
-              <Button size="lg" onClick={() => setConfirm(true)}>
+              <Button size="lg" {...lock(refreshing, () => setConfirm(true))}>
                 Emitir {countLabel(selected.size, 'factura seleccionada', 'facturas seleccionadas')}
               </Button>
             ) : (
@@ -274,6 +293,7 @@ export function BillingDocumentList({
             />
           </div>
           <BillingDocumentTable
+            stale={refreshing}
             documents={data.data}
             onChanged={onChanged}
             {...(subscriberId ? { subscriberId, returnFocusFallbackRef: panelTitleRef } : {})}
@@ -343,7 +363,7 @@ export function BillingDocumentList({
 
   if (subscriberId) {
     return (
-      <Panel titleRef={panelTitleRef} title="Facturas" busy={loading}>
+      <Panel titleRef={panelTitleRef} title="Facturas" busy={loading || refreshing}>
         <div className="space-y-4">{table}</div>
       </Panel>
     );
@@ -357,7 +377,7 @@ export function BillingDocumentList({
         actions={generateAction}
       />
       {/* Sin título propio: el encabezado de la página ya dice «Facturas» y el pie da el total. */}
-      <Card padding="none" busy={loading}>
+      <Card padding="none" busy={loading || refreshing}>
         <ListToolbar
           statusFilter={{
             label: 'Filtrar por estado de pago',
@@ -482,6 +502,7 @@ function GenerateDocumentsDialog({
   onClose: () => void;
   onGenerated: (summary: BillingGenerationSummary) => void;
 }) {
+  useClearEmailToast();
   const formId = useId();
   const [date, setDate] = useState('');
   const [contractId, setContractId] = useState('');

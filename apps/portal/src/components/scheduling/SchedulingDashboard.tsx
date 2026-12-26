@@ -6,23 +6,33 @@ import { Users } from 'lucide-react';
 import {
   AttentionQueue,
   Badge,
+  DailyBars,
   EmptyState,
+  formatInt,
   ListRow,
   ModuleDashboard,
   Panel,
+  StackedBar,
   type AttentionRow,
   type MetricCardProps,
+  type StackedBarSeries,
 } from '@iwana/ui';
 import type { EligibleAssignee, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
-import { dayKeyOf } from '@/lib/agenda-time';
-import { getTechnicianLoadRiskLabel, getTechnicianLoadRiskVariant } from './scheduling-ui';
-import { formatWfmDateTime, formatWfmTime } from './scheduling-ui';
-import { AGENDA_PATH, buildAgendaEventHref } from './agenda-event-link';
+import { dayKeyOf, todayKey } from '@/lib/agenda-time';
+import { formatDateOnlyWeekdayEsCo } from '@/lib/format-date';
+import {
+  formatWfmDateTime,
+  formatWfmTime,
+  getTechnicianLoadRiskLabel,
+  getTechnicianLoadRiskVariant,
+  upcomingVisitsCount,
+} from './scheduling-ui';
+import { AGENDA_OVERDUE_HREF, AGENDA_PATH, buildAgendaEventHref } from './agenda-event-link';
 import { SchedulingTimelineBoard } from './SchedulingTimelineBoard';
 import { useAgendaTimeZone } from './agenda-zone';
 
-const PENDING_VISITS_PATH = '/dashboard/scheduling/pending-visits';
-const UNREALIZED_VISITS_PATH = '/dashboard/scheduling/unrealized-visits';
+/** `status=OPEN`: la bandeja filtrada por los mismos estados que cuenta `totalOpen`. */
+const OPEN_VISIT_REQUESTS_PATH = '/dashboard/scheduling/pending-visits?status=OPEN';
 
 const QUEUE_LABELS = {
   severity: { 'at-risk': 'Crítica', attention: 'Requiere atención' },
@@ -35,18 +45,50 @@ const QUEUE_LABELS = {
   countNoun: 'alertas',
 } as const;
 
-type SchedulingDashboardState = 'loading' | 'ready';
+type SchedulingDashboardState = 'loading' | 'ready' | 'error';
 
 interface SchedulingDashboardProps {
   title: string;
   summary: WfmDashboardSummary | null;
   events: WfmScheduleEvent[];
+  /** Las visitas no se pudieron leer: la jornada no se pinta como vacía. */
+  eventsUnavailable?: boolean;
   techniciansById: Map<string, EligibleAssignee>;
   selectedDayKey: string;
   state: SchedulingDashboardState;
+  /** «Volver a cargar» de las tarjetas y de la cola. */
+  onRetry?: () => void;
   /** Hora de la última carga correcta del resumen. */
   readAt: Date | null;
   onSelectEvent: (event: WfmScheduleEvent) => void;
+}
+
+function breakdown(ariaLabel: string, parts: readonly [string, number][]) {
+  const series: readonly StackedBarSeries[] = ['chart-1', 'chart-3', 'chart-1-alt'];
+  return (
+    <StackedBar
+      size="kpi"
+      ariaLabel={ariaLabel}
+      segments={parts.map(([label, value], index) => ({
+        key: label,
+        label,
+        value,
+        series: series[index]!,
+      }))}
+    />
+  );
+}
+
+/** La tarjeta abre su lista; el destino se dice solo al lector de pantalla (§3.33). */
+function cardLink(href: string, destination: string) {
+  return {
+    asChild: true,
+    children: (
+      <Link href={href}>
+        <span className="sr-only">{destination}</span>
+      </Link>
+    ),
+  } satisfies Partial<MetricCardProps>;
 }
 
 /** Alertas del resumen como asuntos de «Requiere atención»: cada una lleva a la agenda. */
@@ -73,9 +115,11 @@ function buildAttentionRows(
 
 function SchedulingCapacityPanel({
   summary,
+  failed,
   techniciansById,
 }: {
   summary: WfmDashboardSummary | null;
+  failed: boolean;
   techniciansById: Map<string, EligibleAssignee>;
 }) {
   const loadRows = useMemo(
@@ -91,7 +135,15 @@ function SchedulingCapacityPanel({
       title="Capacidad operativa"
       description="Lectura compacta para detectar sobrecarga, reparto desigual o margen disponible sin abrir todavía la agenda completa."
     >
-      {loadRows.length === 0 ? (
+      {failed ? (
+        // Sin botón propio: el reintento es el de las tarjetas y la cola.
+        <EmptyState
+          variant="embedded"
+          icon={<Users />}
+          title="No se pudo cargar la capacidad"
+          message="Usa «Volver a cargar» para ver la distribución del equipo."
+        />
+      ) : loadRows.length === 0 ? (
         <EmptyState
           variant="embedded"
           icon={<Users />}
@@ -135,62 +187,108 @@ function SchedulingCapacityPanel({
 }
 
 /**
- * Tablero de Programación (contrato DS §3.33): una foto del momento. El resumen no trae periodo ni
- * serie por día, así que no hay selector de periodo ni gráfica; la cola ocupa las 12 columnas.
+ * Tablero de Programación (contrato DS §3.33): una foto del momento. El resumen no trae periodo,
+ * así que no hay selector ni gráfica de tablero; la cola ocupa las 12 columnas.
  */
 export function SchedulingDashboard({
   title,
   summary,
   events,
+  eventsUnavailable = false,
   techniciansById,
   selectedDayKey,
   state,
+  onRetry,
   readAt,
   onSelectEvent,
 }: SchedulingDashboardProps) {
   const timeZone = useAgendaTimeZone();
   const ready = state === 'ready' && summary !== null;
-  const cardState = state === 'loading' ? 'loading' : 'idle';
-  const pendingInbox = summary?.pendingInbox;
-  const metricBase = { state: cardState } as const;
+  const cardState = state === 'ready' ? 'idle' : state;
+  const metricBase = { size: 'kpi', state: cardState, ...(onRetry ? { onRetry } : {}) } as const;
+  const inbox = ready ? summary.pendingInbox : null;
+  const today = ready ? summary.todayBreakdown : undefined;
+  const overdue = ready ? summary.overdueBreakdown : undefined;
+  const upcoming = ready ? summary.upcomingByDay : undefined;
+  const tomorrow = upcoming?.[0];
+
   const metrics: [MetricCardProps, MetricCardProps, MetricCardProps, MetricCardProps] = [
     {
       ...metricBase,
-      label: 'Pendientes por agendar',
-      value: ready && pendingInbox ? pendingInbox.totalOpen : null,
-      description: pendingInbox
-        ? `Listas para agendar: ${pendingInbox.readyToScheduleCount} · Falta contexto: ${pendingInbox.needsContextCount} · Alta prioridad: ${pendingInbox.highPriorityOpenCount}`
-        : 'Solicitudes abiertas',
-      visual: null,
-      asChild: true,
-      children: <Link href={PENDING_VISITS_PATH} />,
+      // Una bandeja que no se pudo leer es «Sin dato», nunca 0.
+      state: ready && !inbox ? 'error' : cardState,
+      label: 'Por agendar',
+      value: inbox?.totalOpen ?? null,
+      description: inbox
+        ? `${formatInt(inbox.highPriorityOpenCount)} de alta prioridad`
+        : undefined,
+      visual: inbox
+        ? breakdown('Solicitudes por estado', [
+            ['Lista para agendar', inbox.readyToScheduleCount],
+            ['Falta contexto', inbox.needsContextCount],
+            ['Pendiente', inbox.totalOpen - inbox.readyToScheduleCount - inbox.needsContextCount],
+          ])
+        : null,
+      ...cardLink(OPEN_VISIT_REQUESTS_PATH, 'Ver solicitudes por agendar'),
     },
     {
       ...metricBase,
-      label: 'Activas hoy',
-      value: ready ? summary.activeCount : null,
+      label: 'Para hoy',
+      value: ready ? summary.todayCount : null,
       description: ready
-        ? `Programadas hoy: ${summary.todayCount} · En ruta: ${summary.enRouteCount} · Próximos 7 días: ${summary.upcomingCount}`
-        : 'Tareas en curso',
-      visual: null,
-      asChild: true,
-      children: <Link href={AGENDA_PATH} />,
+        ? today
+          ? `${formatInt(today.enRoute)} en ruta`
+          : 'Abiertas de hoy'
+        : undefined,
+      visual: today
+        ? breakdown('Para hoy por avance', [
+            ['Por iniciar', today.notStarted],
+            ['En ruta', today.enRoute],
+            ['En progreso', today.inProgress],
+          ])
+        : null,
+      // Vista de lista: allí «Por atender» muestra este mismo número.
+      ...cardLink(
+        `${AGENDA_PATH}?view=list&fromDate=${todayKey(timeZone)}`,
+        'Ver la agenda de hoy',
+      ),
     },
     {
       ...metricBase,
       label: 'Atrasadas',
       value: ready ? summary.overdueCount : null,
-      description: 'Fuera de su franja prevista',
-      visual: null,
-      asChild: true,
-      children: <Link href={UNREALIZED_VISITS_PATH} />,
+      description: ready
+        ? overdue
+          ? `${formatInt(overdue.previousDays)} de días anteriores`
+          : 'Fuera de su franja'
+        : undefined,
+      visual: overdue
+        ? breakdown('Atrasadas por antigüedad', [
+            ['De hoy', overdue.today],
+            ['De días anteriores', overdue.previousDays],
+          ])
+        : null,
+      // En 0, cargando o con error no hay lista que abrir.
+      ...(ready && summary.overdueCount > 0
+        ? cardLink(AGENDA_OVERDUE_HREF, 'Ver las visitas atrasadas')
+        : {}),
     },
     {
       ...metricBase,
-      label: 'En riesgo',
-      value: ready ? (summary.atRiskCount ?? summary.alerts.length) : null,
-      description: ready ? `Alertas activas: ${summary.alerts.length}` : 'Piden seguimiento',
-      visual: null,
+      label: 'Próximos 7 días',
+      value: (ready ? upcomingVisitsCount(summary) : undefined) ?? null,
+      description: tomorrow ? `${formatInt(tomorrow.count)} mañana` : undefined,
+      visual: upcoming ? (
+        <DailyBars
+          highlight="first"
+          ariaLabel="Visitas de los próximos 7 días"
+          days={upcoming.map((day, index) => ({
+            key: day.date,
+            label: index === 0 ? 'mañana' : formatDateOnlyWeekdayEsCo(day.date),
+            value: day.count,
+          }))}
+        />
+      ) : null,
     },
   ];
   const readText = readAt ? ` · Última lectura a las ${formatWfmTime(readAt, timeZone)}` : '';
@@ -205,6 +303,7 @@ export function SchedulingDashboard({
         <AttentionQueue
           state={state}
           rows={ready ? buildAttentionRows(summary.alerts, timeZone) : []}
+          {...(onRetry ? { onRetry } : {})}
           title="Requiere atención"
           description="Alertas priorizadas para intervenir antes de que la jornada pierda continuidad."
           labels={QUEUE_LABELS}
@@ -212,8 +311,14 @@ export function SchedulingDashboard({
         />
       }
       secondary={{
-        start: <SchedulingCapacityPanel summary={summary} techniciansById={techniciansById} />,
-        end: (
+        start: (
+          <SchedulingCapacityPanel
+            summary={summary}
+            failed={state === 'error'}
+            techniciansById={techniciansById}
+          />
+        ),
+        end: eventsUnavailable ? null : (
           <SchedulingTimelineBoard
             events={events}
             techniciansById={techniciansById}
@@ -224,7 +329,13 @@ export function SchedulingDashboard({
           />
         ),
       }}
-      liveMessage={state === 'ready' ? `Tablero actualizado${readText}` : 'Cargando el tablero…'}
+      liveMessage={
+        state === 'error'
+          ? 'No pudimos cargar el tablero.'
+          : ready
+            ? `Tablero actualizado${readText}`
+            : 'Cargando el tablero…'
+      }
     />
   );
 }

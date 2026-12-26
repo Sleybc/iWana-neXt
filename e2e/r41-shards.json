@@ -2,10 +2,10 @@
   "version": 1,
   "shards": 2,
   "balance": {
-    "method": "Referencia: duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s (desvío 18,1 %). Tiempos estimados de los specs sumados desde entonces: busqueda-global ≈45 s (17,5 s simulados en «E2E portal» 46621257169 más ≈28 s con API real a ≈3,1 s por prueba; rango 28-60 s), importacion-uisp-zona-carga ≈3,5 s (ola 6b1), company-time-zone ≈4 s (ola 1 de adopción de flujos), network-pages ≈38 s (ola 4), tarea-visita-paginas ≈50 s (ola 5), reagendar-visita ≈269 s con 128 pruebas (83 pruebas ≈187 s en el paquete 6D1, más ≈127 s del arrastre del 6D2; equipo compartido y bajo el cerrojo) y reagendar-visita-live ≈22 s (6 pruebas, API real, sin evidencias: no entra en el reparto de MOD13). Antes del reequilibrio: parte 1 ≈ 718 s y parte 2 ≈ 508 s (desvío ≈ 29,2 %). Se movieron a la parte 2 network-pages y busqueda-global (≈83 s; la parte de API real de busqueda-global usa el tenant operativo pero no sube evidencias y queda con más de 9 specs de MOD13): parte 1 ≈ 635 s, parte 2 ≈ 591 s (desvío ≈ 6,9 %). Oportunidades-tablero (ola 2 de estilo suave, 91 pruebas en 4 entornos) ≈163 s medidos en local, a la parte 2: la parte 1 corrió 25,0 min de 30 y la 2, 18,5 min (run 50649258891); parte 1 ≈ 635 s, parte 2 ≈ 754 s (desvío ≈ 15,8 %). Ficha-oportunidad (red simulada, 4 pruebas en 1 entorno) ≈12 s estimados (≈3 s por prueba, sin medir), a la parte 2 porque la parte 1 agotó el tope de Playwright en la corrida 51189713844 (366f4943: 1275 s, 1 prueba sin ejecutar): parte 1 ≈ 635 s, parte 2 ≈ 766 s (desvío ≈ 17,1 %). Última corrida verde completa (50855295628, d19eb154), Playwright medido: parte 1 = 943 s y parte 2 = 920 s. Base vigente desde el movimiento de inventory-scm a la parte 2, porque la parte 1 agotó el tope en 51189713844: estimatedSeconds suma los segundos por archivo (E2E_PLAYWRIGHT_FILE_MS) de esa corrida, medidos, salvo importacion-uisp-usuarios-live ≈20 s (no corrió allí; medido en 50855295628) y ficha-oportunidad ≈12 s (estimado, sin medir): parte 1 ≈ 923 s, parte 2 ≈ 840 s (desvío ≈ 9,0 %); no incluye arranque ni preparación. Con los tiempos de la verde 50855295628 (mismos dos complementos) la parte 2 quedaría más cargada: parte 1 ≈ 681 s, parte 2 ≈ 906 s (desvío ≈ 24,8 %). Seguimiento-live (API real, 9 pruebas, tenant desechable propio) ≈45 s medidos en local, sin arranque, a la parte 2: parte 1 ≈ 923 s, parte 2 ≈ 885 s (desvío ≈ 4,1 %). Los totales anteriores de este campo son historial. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
+    "method": "Referencia: duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s (desvío 18,1 %). Tiempos estimados de los specs sumados desde entonces: busqueda-global ≈45 s (17,5 s simulados en «E2E portal» 46621257169 más ≈28 s con API real a ≈3,1 s por prueba; rango 28-60 s), importacion-uisp-zona-carga ≈3,5 s (ola 6b1), company-time-zone ≈4 s (ola 1 de adopción de flujos), network-pages ≈38 s (ola 4), tarea-visita-paginas ≈50 s (ola 5), reagendar-visita ≈269 s con 128 pruebas (83 pruebas ≈187 s en el paquete 6D1, más ≈127 s del arrastre del 6D2; equipo compartido y bajo el cerrojo) y reagendar-visita-live ≈22 s (6 pruebas, API real, sin evidencias: no entra en el reparto de MOD13). Antes del reequilibrio: parte 1 ≈ 718 s y parte 2 ≈ 508 s (desvío ≈ 29,2 %). Se movieron a la parte 2 network-pages y busqueda-global (≈83 s; la parte de API real de busqueda-global usa el tenant operativo pero no sube evidencias y queda con más de 9 specs de MOD13): parte 1 ≈ 635 s, parte 2 ≈ 591 s (desvío ≈ 6,9 %). Oportunidades-tablero (ola 2 de estilo suave, 91 pruebas en 4 entornos) ≈163 s medidos en local, a la parte 2: la parte 1 corrió 25,0 min de 30 y la 2, 18,5 min (run 50649258891); parte 1 ≈ 635 s, parte 2 ≈ 754 s (desvío ≈ 15,8 %). Ficha-oportunidad (red simulada, 4 pruebas en 1 entorno) ≈12 s estimados (≈3 s por prueba, sin medir), a la parte 2 porque la parte 1 agotó el tope de Playwright en la corrida 51189713844 (366f4943: 1275 s, 1 prueba sin ejecutar): parte 1 ≈ 635 s, parte 2 ≈ 766 s (desvío ≈ 17,1 %). Última corrida verde completa (50855295628, d19eb154), Playwright medido: parte 1 = 943 s y parte 2 = 920 s. Base vigente desde el movimiento de inventory-scm a la parte 2, porque la parte 1 agotó el tope en 51189713844: estimatedSeconds suma los segundos por archivo (E2E_PLAYWRIGHT_FILE_MS) de esa corrida, medidos, salvo importacion-uisp-usuarios-live ≈20 s (no corrió allí; medido en 50855295628) y ficha-oportunidad ≈12 s (estimado, sin medir): parte 1 ≈ 923 s, parte 2 ≈ 840 s (desvío ≈ 9,0 %); no incluye arranque ni preparación. Con los tiempos de la verde 50855295628 (mismos dos complementos) la parte 2 quedaría más cargada: parte 1 ≈ 681 s, parte 2 ≈ 906 s (desvío ≈ 24,8 %). Seguimiento-live (API real, 9 pruebas, tenant desechable propio) ≈45 s medidos en local, sin arranque, a la parte 2: parte 1 ≈ 923 s, parte 2 ≈ 885 s (desvío ≈ 4,1 %). Indicadores y fechas (cinco specs con red simulada, 122 pruebas) ≈300 s medidos en local, sin medir en CI: billing-ficha-tarjetas ≈116 s, fechas-civiles ≈1 s y paginas-de-sistema ≈1 s a la parte 1; billing-menu-movil ≈110 s y wfm-scheduling-indicadores ≈72 s a la parte 2: parte 1 ≈ 1041 s, parte 2 ≈ 1067 s (desvío ≈ 2,4 %). Quedan cerca del tope de 1275 s: revisar la duración por archivo en la primera corrida. Los totales anteriores de este campo son historial. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
     "estimatedSeconds": {
-      "1": 923,
-      "2": 885
+      "1": 1041,
+      "2": 1067
     }
   },
   "baseline": {
@@ -76,12 +76,20 @@
       "shard": 2
     },
     {
+      "file": "portal-billing-ficha-tarjetas.spec.ts",
+      "shard": 1
+    },
+    {
       "file": "portal-billing-flow.spec.ts",
       "shard": 1
     },
     {
       "file": "portal-billing-iva-cortesias-live.spec.ts",
       "shard": 1
+    },
+    {
+      "file": "portal-billing-menu-movil.spec.ts",
+      "shard": 2
     },
     {
       "file": "portal-billing-primer-cobro-completo-live.spec.ts",
@@ -169,6 +177,10 @@
     },
     {
       "file": "portal-datalist-r3-ola5.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-fechas-civiles.spec.ts",
       "shard": 1
     },
     {
@@ -284,6 +296,10 @@
       "shard": 2
     },
     {
+      "file": "portal-paginas-de-sistema.spec.ts",
+      "shard": 1
+    },
+    {
       "file": "portal-password-recovery.spec.ts",
       "shard": 2
     },
@@ -370,6 +386,10 @@
     {
       "file": "portal-users.spec.ts",
       "shard": 1
+    },
+    {
+      "file": "portal-wfm-scheduling-indicadores.spec.ts",
+      "shard": 2
     },
     {
       "file": "portal-wfm-scheduling.spec.ts",

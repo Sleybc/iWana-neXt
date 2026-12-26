@@ -10,12 +10,13 @@ import type {
   WfmDashboardSummary,
 } from '@/lib/api-client';
 import {
-  agendaDayHref,
   DASHBOARD_ATTENTION_SOURCES,
+  OPEN_REQUESTS_HREF,
   type DashboardAttentionId,
   type DashboardDataSourceId,
   type DashboardMetricSourceStatus,
 } from './dashboard-composition';
+import { AGENDA_OVERDUE_HREF } from '../scheduling/agenda-event-link';
 
 export type DashboardAttentionSeverity = 'at-risk' | 'attention';
 
@@ -34,7 +35,7 @@ export interface DashboardAttentionQueueState {
   /** `loading` solo mientras ninguna fuente pedida ha respondido. */
   state: 'loading' | 'ready';
   rows: readonly DashboardAttentionRow[];
-  /** Fuentes pedidas que fallaron: la cola no puede afirmar «todo al día». */
+  /** Fuentes pedidas que fallaron o respondieron incompletas: no se puede afirmar «todo al día». */
   failedSources: readonly DashboardDataSourceId[];
 }
 
@@ -43,7 +44,7 @@ interface AttentionDefinition {
   severity: DashboardAttentionSeverity;
   area: string;
   one: string;
-  many: (formatted: string) => string;
+  many: (formatted: string, total?: string) => string;
   href: (todayLocalDate: string) => string;
 }
 
@@ -66,17 +67,21 @@ const ATTENTION_DEFINITIONS: readonly AttentionDefinition[] = [
     id: 'visits-overdue',
     severity: 'at-risk',
     area: 'Programación',
-    one: '1 visita vencida sin cerrar',
-    many: (n) => `${n} visitas vencidas sin cerrar`,
-    href: agendaDayHref,
+    one: '1 visita atrasada sin cerrar',
+    many: (n) => `${n} visitas atrasadas sin cerrar`,
+    href: () => AGENDA_OVERDUE_HREF,
   },
   {
     id: 'requests-overdue',
     severity: 'at-risk',
     area: 'Programación',
-    one: '1 solicitud de visita con atención vencida',
-    many: (n) => `${n} solicitudes de visita con atención vencida`,
-    href: () => READY_TO_SCHEDULE_HREF,
+    one: '1 solicitud por agendar con atención vencida',
+    // La lista abre todas las por agendar: «de M» es lo que coincide con ella.
+    many: (n, total) =>
+      total
+        ? `${n} de ${total} solicitudes por agendar con atención vencida`
+        : `${n} solicitudes por agendar con atención vencida`,
+    href: () => OPEN_REQUESTS_HREF,
   },
   {
     id: 'provisioning-failed',
@@ -167,10 +172,16 @@ const formatCount = (value: number) =>
   new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(value);
 
 /** Título de una fila con su cifra, singular o plural. El menú lo reutiliza en el nombre accesible. */
-export function describeAttention(id: DashboardAttentionId, count: number): string {
+export function describeAttention(
+  id: DashboardAttentionId,
+  count: number,
+  total?: number | null,
+): string {
   const definition = ATTENTION_DEFINITIONS.find((candidate) => candidate.id === id);
   if (!definition) return '';
-  return count === 1 ? definition.one : definition.many(formatCount(count));
+  const of = total != null && total > count ? formatCount(total) : undefined;
+  // «1 de 12» se redacta con la forma plural: la lista trae 12.
+  return count === 1 && !of ? definition.one : definition.many(formatCount(count), of);
 }
 
 interface CountSource<T> {
@@ -225,6 +236,10 @@ export interface DashboardAttentionInput {
   /** Cifra por fila; `null` o ausente = la fuente no entregó el dato. */
   counts: Partial<Record<DashboardAttentionId, number | null>>;
   todayLocalDate: string;
+  /** Tamaño del conjunto que abre la fila, cuando es mayor que la cifra. */
+  totals?: Partial<Record<DashboardAttentionId, number | null>>;
+  /** Filas cuya fuente respondió sin su dato (bandeja de visitas sin leer). */
+  incompleteIds?: readonly DashboardAttentionId[];
 }
 
 export function resolveAttentionQueue(
@@ -241,6 +256,10 @@ export function resolveAttentionQueue(
     if (status === 'error') failedSources.push(source);
     if (status !== 'idle' && status !== 'loading') answered += 1;
   }
+  for (const id of input.incompleteIds ?? []) {
+    const source = DASHBOARD_ATTENTION_SOURCES[id];
+    if (allowed.has(id) && !failedSources.includes(source)) failedSources.push(source);
+  }
 
   const rows: DashboardAttentionRow[] = [];
   for (const definition of ATTENTION_DEFINITIONS) {
@@ -253,7 +272,7 @@ export function resolveAttentionQueue(
       id: definition.id,
       severity: definition.severity,
       area: definition.area,
-      title: describeAttention(definition.id, count),
+      title: describeAttention(definition.id, count, input.totals?.[definition.id]),
       href: definition.href(input.todayLocalDate),
       count,
     });

@@ -169,10 +169,12 @@ interface MockOptions {
   /** Fuerza error en el resumen WFM (bloque dominante ADMIN/NOC). */
   failWfm?: boolean;
   failAgenda?: boolean;
-  /** todayCount null → dato no disponible. */
-  nullVisits?: boolean;
   /** alerts vacíos + sin actividad. */
   emptyOperational?: boolean;
+  /** `pendingInbox: null`: la bandeja de visitas no se pudo leer. */
+  inboxUnavailable?: boolean;
+  /** Resumen sin `upcomingByDay` (servidor anterior al portal). */
+  noUpcomingSeries?: boolean;
 }
 
 function buildAccessToken(role: TenantRole): string {
@@ -451,19 +453,30 @@ async function setupDashboardMocks(page: Page, options: MockOptions = {}) {
       }
       // returnFullResponse: true — el cliente espera el cuerpo plano tipado, no envelope.
       await json(route, {
-        todayCount: options.nullVisits ? null : 3,
+        todayCount: 3,
         overdueCount: 1,
-        upcomingCount: 0,
+        todayBreakdown: { notStarted: 3, enRoute: 0, inProgress: 0 },
+        overdueBreakdown: { today: 0, previousDays: 1 },
+        // A propósito distinto de la suma de `upcomingByDay`: «Próximos 7 días» es esa suma.
+        upcomingCount: 9,
+        upcomingByDay: options.noUpcomingSeries
+          ? undefined
+          : [3, 2, 0, 0, 0, 0, 0].map((count, index) => ({
+              date: `2026-11-${18 + index}`,
+              count,
+            })),
         activeCount: 0,
         enRouteCount: 0,
         atRiskCount: 0,
-        pendingInbox: {
-          totalOpen: options.emptyOperational ? 0 : 2,
-          readyToScheduleCount: options.nullVisits ? null : 2,
-          needsContextCount: 0,
-          overdueSlaCount: options.emptyOperational ? 0 : 1,
-          highPriorityOpenCount: 0,
-        },
+        pendingInbox: options.inboxUnavailable
+          ? null
+          : {
+              totalOpen: options.emptyOperational ? 0 : 2,
+              readyToScheduleCount: 2,
+              needsContextCount: 0,
+              overdueSlaCount: options.emptyOperational ? 0 : 1,
+              highPriorityOpenCount: 0,
+            },
         alerts: options.emptyOperational
           ? []
           : [
@@ -1100,17 +1113,16 @@ test.describe('D-1 / D-2 · Axe en temas y estados', () => {
       await runAxe(page, `loaded-${theme}`);
     });
 
-    test(`dato no disponible (null) · tema ${theme}`, async ({ page }) => {
+    test(`bandeja de visitas sin leer (pendingInbox null) · tema ${theme}`, async ({ page }) => {
       await applyTheme(page, theme);
-      await setupDashboardMocks(page, { nullVisits: true });
+      await setupDashboardMocks(page, { inboxUnavailable: true });
       await setAuthSession(page);
       await gotoDashboard(page);
       await expectLoadedDashboard(page);
       await expectThemeApplied(page, theme);
 
-      const visits = page.getByRole('link', { name: /Visitas de hoy/i });
-      await expect(visits.getByText('Sin dato disponible')).toBeVisible();
-      await expect(visits.getByText('0', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('No pudimos revisar todas las áreas.')).toBeVisible();
+      await expect(page.getByText('Todo al día')).toHaveCount(0);
       await runAxe(page, `unavailable-${theme}`);
     });
 
@@ -1122,7 +1134,7 @@ test.describe('D-1 / D-2 · Axe en temas y estados', () => {
       await expectLoadedDashboard(page);
       await expectThemeApplied(page, theme);
       await expect(
-        page.getByRole('region', { name: 'Hoy en agenda' }).getByText('Sin eventos para hoy'),
+        page.getByRole('region', { name: 'Hoy en agenda' }).getByText('Sin visitas para hoy'),
       ).toBeVisible();
       await runAxe(page, `empty-${theme}`);
     });
@@ -1380,7 +1392,11 @@ test.describe('Dashboard empresarial — CA-V2-05 hidratación destino', () => {
     // I-7 — oportunidades view=open. Dirección §5.1 / CA-PA-02: pulso de máximo 5 cifras; «Oportunidades en seguimiento» sale del pulso de la Administradora y el conjunto se abre desde su área.
     await page.getByRole('link', { name: 'Abrir Oportunidades' }).click();
     await expect(page).toHaveURL(/\/dashboard\/crm\/expedientes\?.*view=open/);
-    await expect(page.getByRole('tab', { name: /Abiertas/i })).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page
+        .getByRole('group', { name: 'Cifras de oportunidades' })
+        .getByRole('button', { name: /^Abiertas/ }),
+    ).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
     await page.reload();
     await expect(page).toHaveURL(/view=open/);
     await page.locator('#sidebar').getByRole('link', { name: 'Inicio' }).click();
@@ -2099,5 +2115,81 @@ test.describe('Fase 2 · Primer viewport (CA-PA-01, CA-PA-02)', () => {
       path: path.join(EVIDENCE_DIR, 'fase2-primer-viewport-1440.png'),
       fullPage: false,
     });
+  });
+});
+
+test.describe('Inicio · Programación: «Próximos 7 días» y bandeja sin leer (v2.62)', () => {
+  async function open(page: Page, options: MockOptions = {}) {
+    await setupDashboardMocks(page, options);
+    await setAuthSession(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoDashboard(page);
+  }
+
+  test('«próximos 7 días» suma `upcomingByDay`, como el tablero de Programación', async ({
+    page,
+  }) => {
+    await open(page);
+    const main = page.locator('main');
+    await expect(main.getByText('0 en ruta · 5 en los próximos 7 días')).toBeVisible();
+    await expect(main.getByText('9 en los próximos 7 días')).toHaveCount(0);
+    await expect(
+      main.getByText('Próximos 7 días', { exact: true }).locator('xpath=..'),
+    ).toContainText('5');
+  });
+
+  test('sin `upcomingByDay` no pinta «Próximos 7 días» ni un 0 en su lugar', async ({ page }) => {
+    await open(page, { noUpcomingSeries: true });
+    const main = page.locator('main');
+    await expect(main.getByText('0 en ruta', { exact: true })).toBeVisible();
+    await expect(main.getByText('Atrasadas', { exact: true })).toBeVisible();
+    await expect(main.getByText(/próximos 7 días/i)).toHaveCount(0);
+  });
+
+  test('con `pendingInbox: null` no dice «Todo al día», conserva las atrasadas y reintenta', async ({
+    page,
+  }) => {
+    await open(page, { inboxUnavailable: true });
+    const main = page.locator('main');
+    await expect(main.getByText('No pudimos revisar todas las áreas.')).toBeVisible();
+    await expect(main.getByText('Todo al día')).toHaveCount(0);
+    await expect(main.getByText('1 visita atrasada sin cerrar').first()).toBeVisible();
+    await expect(main.getByText(/solicitud(es)? (por agendar|listas?)/)).toHaveCount(0);
+  });
+
+  test('«visitas atrasadas sin cerrar» abre la lista con solo esas visitas', async ({ page }) => {
+    await open(page);
+
+    await expect(
+      page
+        .locator('main')
+        .getByRole('link', { name: /1 visita atrasada sin cerrar/ })
+        .first(),
+    ).toHaveAttribute('href', '/dashboard/scheduling/agenda?view=list&overdue=true');
+  });
+});
+
+test.describe('La dirección manda al volver a la Agenda', () => {
+  test('«Ver agenda completa», menú «Inicio» y «visitas atrasadas» muestran las atrasadas', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await setupDashboardMocks(page);
+    await setAuthSession(page);
+    await gotoDashboard(page);
+
+    await page.getByRole('link', { name: 'Ver agenda completa' }).click();
+    await expect(page).toHaveURL(/view=day/);
+    await expect(page.getByRole('radiogroup', { name: 'Vista de agenda' })).toBeVisible();
+    await page.locator('#sidebar').getByRole('link', { name: 'Inicio' }).click();
+    await expectLoadedDashboard(page);
+
+    await page
+      .getByRole('link', { name: /1 visita atrasada sin cerrar/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/view=list&overdue=true/);
+    await expect(page.getByRole('button', { name: /Solo visitas atrasadas/ })).toBeVisible();
+    await expect(page.getByText('No hay visitas atrasadas.')).toBeVisible();
   });
 });

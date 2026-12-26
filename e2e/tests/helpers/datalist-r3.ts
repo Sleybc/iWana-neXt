@@ -15,6 +15,8 @@ export interface DataListR3Target {
   sample: string;
   /** Nombre exacto de un botón de esa fila que existe en las dos copias; solo una debe exponerse. */
   rowButton?: string;
+  /** Si la tarjeta móvil expone otro botón (su «⋯», §3.12), su nombre exacto. */
+  cardButton?: string;
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -58,10 +60,11 @@ export async function expectDataListSingleCopy(
       main.getByRole('listitem').filter({ hasText: target.sample }),
       `${width}px: tarjetas con «${target.sample}»`,
     ).toHaveCount(desktop ? 0 : 1);
-    if (target.rowButton) {
+    const button = desktop ? target.rowButton : (target.cardButton ?? target.rowButton);
+    if (button) {
       await expect(
-        main.getByRole('button', { name: target.rowButton, exact: true }),
-        `${width}px: «${target.rowButton}» expuesto una sola vez`,
+        main.getByRole('button', { name: button, exact: true }),
+        `${width}px: «${button}» expuesto una sola vez`,
       ).toHaveCount(1);
     }
 

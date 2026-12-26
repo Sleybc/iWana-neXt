@@ -220,8 +220,8 @@ const GONE_ERROR: RescheduleErrorView = {
 const BLOCK_ALERT: Record<string, string> = {
   closed: 'Esta visita ya se cerró y no se puede reagendar.',
   overdue: 'Esta visita venció sin cierre. Decide qué hacer en Visitas sin realizar.',
-  enRoute: 'La visita ya está en ruta o en curso y no se puede reagendar.',
-  inProgress: 'La visita ya está en ruta o en curso y no se puede reagendar.',
+  enRoute: 'La visita ya está en ruta o en progreso y no se puede reagendar.',
+  inProgress: 'La visita ya está en ruta o en progreso y no se puede reagendar.',
   orderInExecution:
     'La orden vinculada ya está en curso. Coordina con el responsable antes de cambiar el horario.',
   orderClosed:

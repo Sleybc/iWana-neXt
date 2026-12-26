@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,
@@ -228,6 +228,20 @@ describe('AssuranceClient', () => {
         '/dashboard/scheduling/pending-visits?selectedVisitRequestId=vr-001',
       );
     });
+  });
+
+  it('el encabezado cuenta los casos con separador de miles', async () => {
+    listTicketsMock.mockResolvedValueOnce({
+      data: [],
+      total: 10348,
+      page: 1,
+      limit: 20,
+      meta: { mode: 'page', page: 1, limit: 20, total: 10348, totalPages: 518 },
+    } as never);
+
+    render(<AssuranceClient />);
+
+    expect(await screen.findByText(/^10\.348 \S+$/, { selector: 'p' })).toBeInTheDocument();
   });
 
   it('recarga la bandeja tras crear un ticket sin visita', async () => {
@@ -689,23 +703,17 @@ describe('Bandeja paso 1 (spec 2026-11-18 §3 A, B, F, G, H, I)', () => {
     expect(screen.getByRole('button', { name: /^Vencidos.*24/ })).toBeInTheDocument();
   });
 
-  it('F: el resumen queda plegado al pie y conserva sus datos', async () => {
+  it('si falla el resumen, la bandeja sigue y las colas salen sin número', async () => {
+    summaryMock.mockRejectedValue(new Error('sin resumen'));
     render(<AssuranceClient />);
-    const summaryToggle = await screen.findByText('Resumen de la mesa de ayuda');
-    const details = summaryToggle.closest('details') as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    expect(details).toHaveTextContent('Resueltos hoy');
-    expect(details).toHaveTextContent('Plazo de atención vencido');
-  });
-
-  it('F: el resumen sigue reservado a quien tiene assurance.dashboard.read', async () => {
-    mockAuth.user.role = UserRole.TECHNICIAN;
-    mockHasPermission.mockImplementation(
-      (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
-    );
-    render(<AssuranceClient />);
+    await waitFor(() => expect(summaryMock).toHaveBeenCalled());
+    const queues = await screen.findByRole('group', { name: 'Colas de trabajo' });
     await waitFor(() => expect(listTicketsMock).toHaveBeenCalled());
-    expect(screen.queryByText('Resumen de la mesa de ayuda')).not.toBeInTheDocument();
+    for (const button of within(queues).getAllByRole('button')) {
+      expect(button.textContent).not.toMatch(/\d/);
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
   });
 
   it('A/CA-7: cabecera con el título y sin textos de desarrollo', async () => {
@@ -926,15 +934,6 @@ describe('Bandeja P1 · correcciones tras QA1 (bandeja)', () => {
       expect(String(mockRouterReplace.mock.calls.at(-1)?.[0])).toContain('search=ref-beta'),
     );
     expect(screen.getByText('TK-031')).toBeInTheDocument();
-  });
-
-  it('Corr. 5 (F): el resumen plegado muestra el conteo por área', async () => {
-    render(<AssuranceClient />);
-    const details = (await screen.findByText('Resumen de la mesa de ayuda')).closest(
-      'details',
-    ) as HTMLElement;
-    expect(details).toHaveTextContent('Por área');
-    expect(details).toHaveTextContent(/41/);
   });
 });
 

@@ -148,6 +148,29 @@ describe('PrivacyRequestDetail · tareas de suplantación', () => {
     expect(screen.getByText('Comunicación tardía')).toBeInTheDocument();
   });
 
+  it('no marca como tardía una comunicación hecha en la noche del día límite', async () => {
+    getRequestMock.mockResolvedValueOnce({
+      ...requestDetail,
+      request: { ...requestDetail.request, right: 'CONOCER', status: 'EN_TRAMITE' },
+      tasks: [
+        {
+          id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+          kind: 'COMUNICAR_PLAZO_DENUNCIA',
+          dueAt: '2026-10-15',
+          // 15 de octubre a las 9 p. m. en Colombia.
+          doneAt: '2026-10-16T02:00:00.000Z',
+          doneBy: candidateId,
+          note: null,
+        },
+      ],
+    });
+    renderDetail();
+    expect(
+      await screen.findByText('Comunicar al titular el plazo para denunciar'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Comunicación tardía')).not.toBeInTheDocument();
+  });
+
   it.each([
     ['FORMULAR_DENUNCIA_OPERADOR', 'Número de radicado o noticia criminal'],
     ['COMUNICAR_PLAZO_DENUNCIA', 'Canal y fecha de la comunicación'],

@@ -63,7 +63,11 @@ export function SubscriberMobileCard({
         <CardContent className="space-y-3">
           <header className="flex min-w-0 items-start justify-between gap-3">
             <h2 className="min-w-0 break-words text-base font-semibold">
-              <Button asChild variant="link">
+              <Button
+                asChild
+                variant="link"
+                className="max-w-full justify-start text-left whitespace-normal wrap-anywhere"
+              >
                 <Link href={`/dashboard/crm/subscribers/${encodeURIComponent(subscriber.id)}`}>
                   {name}
                 </Link>
@@ -78,6 +82,8 @@ export function SubscriberMobileCard({
             }}
             aria-label={`Abrir resumen de ${name}`}
             onClick={openSummary}
+            // El margen negativo compensa el sangrado propio de ListRow: el texto queda bajo el nombre.
+            className="-mx-3.5 w-[calc(100%+1.75rem)]"
           >
             <span className="flex w-full min-w-0 flex-col items-start gap-2">
               <Badge variant={SUBSCRIBER_STATUS_META[subscriber.status].variant}>

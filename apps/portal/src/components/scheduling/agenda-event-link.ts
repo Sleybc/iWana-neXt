@@ -6,6 +6,8 @@
 
 export const AGENDA_PATH = '/dashboard/scheduling/agenda';
 export const AGENDA_EVENT_PARAM = 'eventId';
+/** Lista con todas las visitas atrasadas, sin rango de fechas. */
+export const AGENDA_OVERDUE_HREF = `${AGENDA_PATH}?view=list&overdue=true`;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 

@@ -299,3 +299,43 @@ describe('SubscriberBillingTab — subpestañas', () => {
     ).toBe('facturas');
   });
 });
+
+describe('Aplicar saldo a favor mientras se relee', () => {
+  it('no confirma con saldos viejos y sí cuando llegan los nuevos', async () => {
+    const document = {
+      id: '11111111-1111-4111-8111-111111111111',
+      status: 'EMITIDO',
+      number: 'DC-000101',
+      dueDate: '2026-11-19',
+      total: '24.00',
+      pendingAmount: '24.00',
+      unbilledAdditionalCount: 0,
+      lines: [],
+    };
+    const statement = {
+      ...STATEMENT,
+      creditBalance: '10.00',
+      documents: [document] as unknown as BillingAccountStatement['documents'],
+      payments: [{ ...STATEMENT.payments[0]!, unallocatedAmount: '10.00' }],
+    };
+    mockSearch.current = '';
+    const tab = (refreshing: boolean) => (
+      <SubscriberBillingTab
+        subscriberId={SUBSCRIBER_ID}
+        contracts={[]}
+        statement={{ ...loaded(statement), refreshing }}
+      />
+    );
+    const { rerender } = render(tab(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Aplicar saldo a favor' }));
+    const dialog = screen.getByRole('dialog', { name: 'Aplicar saldo a favor' });
+    rerender(tab(true));
+    const submit = within(dialog).getByRole('button', { name: 'Aplicar saldo a favor' });
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
+    // El mock de la API no tiene `allocateCredit`: enviar dejaría el error visible.
+    await userEvent.click(submit);
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    rerender(tab(false));
+    expect(submit).not.toHaveAttribute('aria-disabled');
+  });
+});

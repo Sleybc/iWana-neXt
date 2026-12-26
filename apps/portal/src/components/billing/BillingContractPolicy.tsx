@@ -11,6 +11,7 @@ import {
 import { Button, Input, OperationalSidePeek, Select } from '@iwana/ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingNotice, BillingLoadState, useBillingLoad, useBillingMutation } from './billing-ui';
+import { useClearEmailToast } from './BillingEmailLog';
 
 type Policy = BillingContractPolicyResponse['data'];
 
@@ -42,6 +43,7 @@ export function BillingContractPolicy({
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
 }) {
+  useClearEmailToast();
   const load = useCallback(() => billingApi.contractPolicy(contractId), [contractId]);
   const { data, loading, error, reload } = useBillingLoad(load);
   const loadCompany = useCallback(() => billingApi.getPolicy(), []);

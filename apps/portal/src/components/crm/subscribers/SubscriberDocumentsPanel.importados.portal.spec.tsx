@@ -82,6 +82,16 @@ describe('SubscriberDocumentsPanel — importados', () => {
     expect(document.body.textContent).not.toMatch(/IMPORTADO|INTERNA/);
   });
 
+  it('escribe con separador de miles los conteos de los filtros', async () => {
+    jest.spyOn(subscriberDocumentsApi, 'list').mockResolvedValue({
+      items: Array.from({ length: 1000 }, (_, index) => ({ ...SUPPORT, id: `soporte-${index}` })),
+    });
+    renderPanel({ contracts: [STRATUM_CONTRACT] });
+    expect(
+      await screen.findByRole('button', { name: /\(1\.000\)/u }, { timeout: 20_000 }),
+    ).toBeInTheDocument();
+  }, 40_000);
+
   it('sin crm.subscribers.document.read no ofrece la descarga y lo explica', async () => {
     renderPanel();
     const [support] = await rows();

@@ -45,7 +45,7 @@ const schema = z.object({
 });
 
 const emailSchema = z.object({
-  email: z.string().email('Email inválido').max(255),
+  email: z.string().email('Correo inválido').max(255),
   // Solo campo requerido: la contraseña actual se verifica contra el hash y
   // una credencial legada corta debe poder confirmar el cambio (P-14, Ola 2).
   currentPassword: z.string().min(1, 'Debes confirmar con tu contraseña actual').max(128),
@@ -183,7 +183,9 @@ export function PersonalInfoForm({
       setEmailSuccess(true);
       setContactSyncFailed(companyContactSync === 'FAILED');
     } catch {
-      setEmailError('No fue posible actualizar el email de acceso. Verifica la contraseña actual.');
+      setEmailError(
+        'No fue posible actualizar el correo de acceso. Verifica la contraseña actual.',
+      );
     }
   };
 
@@ -284,7 +286,7 @@ export function PersonalInfoForm({
         <div className="mt-8 border-t border-line-subtle pt-6">
           <SectionHeader
             icon={Mail}
-            title="Email de acceso"
+            title="Correo de acceso"
             headingLevel={3}
             size="sm"
             tone="secondary"
@@ -293,10 +295,10 @@ export function PersonalInfoForm({
           />
 
           <form onSubmit={handleSubmitEmail(onSubmitEmail)} noValidate className="space-y-4">
-            <Input id="current-email" label="Email actual" value={profile.email} readOnly />
+            <Input id="current-email" label="Correo actual" value={profile.email} readOnly />
             <Input
               id="login-email"
-              label="Nuevo email de acceso"
+              label="Nuevo correo de acceso"
               type="email"
               autoComplete="email"
               error={emailErrors.email?.message}
@@ -315,7 +317,7 @@ export function PersonalInfoForm({
               status={emailError ? 'error' : emailSuccess ? 'success' : 'idle'}
               message={
                 emailError ??
-                (emailSuccess ? 'Email de acceso actualizado correctamente.' : undefined)
+                (emailSuccess ? 'Correo de acceso actualizado correctamente.' : undefined)
               }
               autoDismissMs={emailSuccess ? 3000 : false}
               onDismiss={() => setEmailSuccess(false)}
@@ -352,7 +354,7 @@ export function PersonalInfoForm({
                 loading={isSubmittingEmail}
                 disabled={isSubmittingEmail || !isEmailDirty}
               >
-                Actualizar email de acceso
+                Actualizar correo de acceso
               </Button>
             </div>
           </form>

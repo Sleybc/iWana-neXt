@@ -152,7 +152,7 @@ describe('SubscriberVisitsSection', () => {
     const rows = within(list).getAllByRole('button');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveAccessibleName('Ver detalle de visita: Soporte, Pendiente');
-    expect(rows[1]).toHaveAccessibleName('Ver detalle de visita: Visita técnica, Programado');
+    expect(rows[1]).toHaveAccessibleName('Ver detalle de visita: Visita técnica, Programada');
     expect(wfmApi.visitRequests.list).toHaveBeenCalledWith({
       subscriberId: subscriber.id,
       page: 1,

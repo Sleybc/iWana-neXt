@@ -1,4 +1,5 @@
 import { ScheduleEventStatus, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
+import { EVENT_STATE_LABELS } from '@iwana/ui';
 import {
   buildDefaultSchedulingFilters,
   buildSchedulingFiltersForViewSwitch,
@@ -19,7 +20,12 @@ import {
   parseOptionalCoordinate,
   parseSchedulingView,
   WORK_ORDER_SOURCE_CONTEXT_OPTIONS,
+  getScheduleEventStatusLabel,
+  SCHEDULE_EVENT_STATE,
+  buildCalendarDays,
+  getEventsForLocalDay,
 } from './scheduling-ui';
+import type { WfmScheduleEvent } from '@/lib/api-client';
 import { formatScheduleEventLocation } from './visit-request-field-access';
 
 const TIME_ZONE = 'America/Bogota';
@@ -270,5 +276,45 @@ describe('ADR-120 D2: responsable sin correo y ubicación restringida', () => {
     expect(formatScheduleEventLocation({ ...event, address: 'Cra 1' }, false)).toBe(
       'Cra 1 · Chapinero · Bogotá',
     );
+  });
+});
+
+describe('nombre del estado de la visita', () => {
+  it('usa el del contrato del calendario', () => {
+    expect(
+      Object.values(ScheduleEventStatus).map((status) => getScheduleEventStatusLabel(status)),
+    ).toEqual(
+      Object.values(ScheduleEventStatus).map(
+        (status) => EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE[status]],
+      ),
+    );
+    expect(getScheduleEventStatusLabel(ScheduleEventStatus.NO_SHOW)).toBe('No asistió');
+    expect(getScheduleEventStatusLabel(ScheduleEventStatus.EXPIRED)).toBe('Vencida');
+  });
+});
+
+describe('visita que viene del día anterior', () => {
+  const event = (id: string, start: string, end: string) =>
+    ({ id, scheduledStartAt: start, scheduledEndAt: end }) as WfmScheduleEvent;
+  // Bogotá: de ayer 23:00 a hoy 01:00, y otra que termina justo a las 00:00.
+  const events = [
+    event('night', '2026-06-05T04:00:00Z', '2026-06-05T06:00:00Z'),
+    event('closing', '2026-06-05T03:00:00Z', '2026-06-05T05:00:00Z'),
+  ];
+
+  it('entra una sola vez por el primer día del rango', () => {
+    const days = buildCalendarDays(
+      events,
+      { fromDate: '2026-06-05', toDate: '2026-06-06' },
+      TIME_ZONE,
+    );
+    expect(days.map((day) => day.events.map((item) => item.id))).toEqual([['night'], []]);
+  });
+
+  it('cuenta en la jornada de cada día que toca', () => {
+    const idsOf = (key: string) =>
+      getEventsForLocalDay(events, key, TIME_ZONE).map((item) => item.id);
+    expect(idsOf('2026-06-05')).toEqual(['night']);
+    expect(idsOf('2026-06-04')).toEqual(['closing', 'night']);
   });
 });

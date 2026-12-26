@@ -28,7 +28,7 @@ export function ProfileHeader({ profile, roleLabel }: ProfileHeaderProps) {
         <div className="min-w-0 flex-1">
           <p
             id={nameId}
-            className="truncate text-xl font-semibold text-iwana-primary dark:text-white/90"
+            className="text-xl font-semibold wrap-anywhere text-iwana-primary dark:text-white/90"
           >
             {fullName}
           </p>

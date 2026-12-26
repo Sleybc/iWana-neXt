@@ -115,7 +115,7 @@ export default function ForgotPasswordPage() {
         </Button>
       </form>
 
-      <div className="mt-6 flex items-center justify-between gap-3 border-t border-line pt-6">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6">
         <Button asChild variant="link">
           <Link href="/auth/login">Volver al inicio de sesión</Link>
         </Button>

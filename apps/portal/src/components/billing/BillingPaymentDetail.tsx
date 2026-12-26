@@ -13,19 +13,23 @@ import { usePermissions } from '@/components/access-control/permissions-context'
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
-import { BillingEmailLog, BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
+import {
+  BillingEmailLog,
+  BillingEmailSendResult,
+  useBillingEmailSend,
+  useClearEmailToast,
+} from './BillingEmailLog';
 import { billingPdfFilename, saveBillingPdf } from './billing-document-pdf';
 import {
   ALLOCATION_UNLINK_REASONS,
   documentReference,
   formatBillingMoney,
-  formatBillingMoneyExact,
   PAYMENT_METHODS,
   paymentReceiptLabel,
   WITHHOLDING_TAX_CODES,
   withholdingAmountOrNull,
 } from './billing-copy';
-import { BillingNotice, BillingTable, billingError } from './billing-ui';
+import { BillingNotice, BillingTable, billingError, useStaleLock } from './billing-ui';
 
 type DocumentRef = Pick<
   BillingDocumentResponse,
@@ -87,6 +91,7 @@ export function BillingPaymentDetail({
   subscriberId,
   returnFocusFallbackRef,
   onChanged,
+  stale = false,
   onClose,
 }: {
   payment: BillingPaymentResponse;
@@ -96,8 +101,11 @@ export function BillingPaymentDetail({
   /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onChanged: () => void;
+  /** El estado de cuenta se está releyendo: no se desasocia sobre datos viejos. */
+  stale?: boolean;
   onClose: () => void;
 }) {
+  useClearEmailToast();
   const { hasPermission } = usePermissions();
   const canRegister = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
   const canReadPayments = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_READ);
@@ -108,6 +116,7 @@ export function BillingPaymentDetail({
   const [downloading, setDownloading] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const email = useBillingEmailSend();
+  const { lock, staleHint } = useStaleLock();
   const native = !payment.imported;
   const receipt = paymentReceiptLabel(payment);
   const withholdingTotal = withholdingAmountOrNull(payment.withholdingAmount);
@@ -168,22 +177,20 @@ export function BillingPaymentDetail({
             <DescriptionItem label="Método">{PAYMENT_METHODS[payment.method]}</DescriptionItem>
             <DescriptionItem label="Referencia">{payment.reference ?? '—'}</DescriptionItem>
             <DescriptionItem label="Monto recibido" numeric>
-              {formatBillingMoneyExact(payment.amount)}
+              {formatBillingMoney(payment.amount)}
             </DescriptionItem>
             {withholdingTotal ? (
               <DescriptionItem label="Retenciones" numeric>
-                {formatBillingMoneyExact(withholdingTotal)}
+                {formatBillingMoney(withholdingTotal)}
               </DescriptionItem>
             ) : null}
             <DescriptionItem label="Aplicado a facturas" numeric>
-              {payment.allocatedAmount == null
-                ? '—'
-                : formatBillingMoneyExact(payment.allocatedAmount)}
+              {payment.allocatedAmount == null ? '—' : formatBillingMoney(payment.allocatedAmount)}
             </DescriptionItem>
             <DescriptionItem label="Saldo a favor" numeric>
               {payment.unallocatedAmount == null
                 ? '—'
-                : formatBillingMoneyExact(payment.unallocatedAmount)}
+                : formatBillingMoney(payment.unallocatedAmount)}
             </DescriptionItem>
           </DescriptionList>
           {native && (canReadPayments || canRegister) ? (
@@ -224,6 +231,7 @@ export function BillingPaymentDetail({
             <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
               Facturas cubiertas
             </h3>
+            {stale ? staleHint : null}
             {allocations.length ? (
               <BillingTable
                 paginate
@@ -242,7 +250,7 @@ export function BillingPaymentDetail({
                     id: allocation.id,
                     cells: [
                       documentLabel(allocation.documentId),
-                      formatBillingMoneyExact(allocation.amount),
+                      formatBillingMoney(allocation.amount),
                       <div className="space-y-0.5">
                         <Badge variant={state.variant}>{state.label}</Badge>
                         {state.note ? (
@@ -260,7 +268,7 @@ export function BillingPaymentDetail({
                             disabled={blocked !== null}
                             aria-label={`Desasociar de la factura ${documentLabel(allocation.documentId)}`}
                             {...(blocked ? { 'aria-describedby': noteId } : {})}
-                            onClick={() => setUnlinking(allocation)}
+                            {...lock(stale, () => setUnlinking(allocation))}
                           >
                             Desasociar
                           </Button>
@@ -300,7 +308,7 @@ export function BillingPaymentDetail({
                   cells: [
                     WITHHOLDING_TAX_CODES[line.taxCode],
                     documentLabel(line.documentId),
-                    formatBillingMoneyExact(line.amount),
+                    formatBillingMoney(line.amount),
                     <Badge variant={line.voidedAt ? 'neutral' : 'success'}>
                       {line.voidedAt ? 'Anulada' : 'Vigente'}
                     </Badge>,

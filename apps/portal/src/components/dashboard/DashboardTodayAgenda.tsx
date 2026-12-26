@@ -105,7 +105,7 @@ export function DashboardTodayAgenda({
         <EmptyState
           variant="block"
           icon={<CalendarX />}
-          title="Sin eventos para hoy"
+          title="Sin visitas para hoy"
           message="Consulta la agenda completa para ver otras fechas."
         />
       ) : null}

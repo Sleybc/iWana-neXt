@@ -838,7 +838,8 @@ export function AssuranceTicketDetail({
             composerExpanded && !canMarkInternal ? `${idPrefix}-comment-audience` : undefined
           }
           placeholder="Escribe un comentario"
-          containerClassName={composerExpanded ? 'basis-full' : 'min-w-0 flex-1 basis-0'}
+          // 12rem mínimos: el texto de ayuda se lee entero; si no, los botones bajan de línea.
+          containerClassName={composerExpanded ? 'basis-full' : 'min-w-48 flex-1 basis-0'}
           className={composerExpanded ? undefined : 'min-h-11 resize-none py-2.5'}
         />
         {composerExpanded ? (
@@ -1317,7 +1318,8 @@ export function AssuranceTicketDetail({
                           id={`${idPrefix}-work-order-number`}
                           label="Orden de trabajo"
                           value={orderNumber}
-                          containerClassName="min-w-0 flex-1"
+                          // El número completo siempre visible: si no cabe, «Buscar orden» baja de línea.
+                          containerClassName="min-w-44 flex-1"
                           autoComplete="off"
                           spellCheck={false}
                           placeholder={ORDER_NUMBER_EXAMPLE}

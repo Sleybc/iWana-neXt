@@ -19,7 +19,7 @@ import { BillingEmailLog, BillingEmailSendResult, useBillingEmailSend } from './
 import { saveBillingPdf } from './billing-document-pdf';
 import {
   documentShortNumber,
-  formatBillingMoneyExact,
+  formatBillingMoney,
   formatLedgerBalance,
   LEDGER_ROW_KINDS,
   moneyCents,
@@ -175,7 +175,7 @@ export function BillingStatementLedger({
     if (!queryKey) return null;
     return billingApi.statementLedger(subscriberId, JSON.parse(queryKey));
   }, [subscriberId, queryKey]);
-  const { data, loading, error, reload } = useBillingLoad(load, revision);
+  const { data, loading, error, reload, refreshing } = useBillingLoad(load, revision);
   const email = useBillingEmailSend();
   const [downloading, setDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -236,7 +236,7 @@ export function BillingStatementLedger({
       title="Estado de cuenta"
       description="Facturas, pagos, retenciones y cortesías en orden, con el saldo después de cada movimiento."
       actions={actions}
-      busy={loading && !!queryKey}
+      busy={(loading || refreshing) && !!queryKey}
     >
       <div className="space-y-4">
         <div className="space-y-3">
@@ -330,8 +330,8 @@ export function BillingStatementLedger({
                   cells: [
                     formatBillingShortDate(row.date),
                     <ConceptCell row={row} documents={documents} />,
-                    moneyCents(row.debit) > 0 ? formatBillingMoneyExact(row.debit) : '—',
-                    moneyCents(row.credit) > 0 ? formatBillingMoneyExact(row.credit) : '—',
+                    moneyCents(row.debit) > 0 ? formatBillingMoney(row.debit) : '—',
+                    moneyCents(row.credit) > 0 ? formatBillingMoney(row.credit) : '—',
                     formatLedgerBalance(row.balance),
                   ],
                 }))}

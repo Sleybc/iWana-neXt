@@ -1,7 +1,15 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Alert, AlertDescription, AlertTitle, Button, FilterChip, SkeletonBlock } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  FilterChip,
+  formatInt,
+  SkeletonBlock,
+} from '@iwana/ui';
 import type { SubscriberQueueCounts } from '@iwana/shared';
 
 export const SUBSCRIBER_QUEUE_OPTIONS = [
@@ -74,7 +82,7 @@ export function SubscriberQueueChips({
               ? { 'aria-label': queue.label }
               : {
                   count,
-                  'aria-label': `${queue.label}, ${count} ${count === 1 ? 'suscriptor' : 'suscriptores'}`,
+                  'aria-label': `${queue.label}, ${formatInt(count)} ${count === 1 ? 'suscriptor' : 'suscriptores'}`,
                 })}
             onClick={() => onSelect(queue.value)}
             className="shrink-0"

@@ -14,6 +14,7 @@ import {
   Textarea,
 } from '@iwana/ui';
 import { BillingNotice, useBillingMutation } from './billing-ui';
+import { useClearEmailToast } from './BillingEmailLog';
 
 export function BillingConfirmation({
   title,
@@ -36,6 +37,7 @@ export function BillingConfirmation({
   /** Sin nota libre cuando el contrato solo admite un código cerrado (desasociar, P2). */
   withNote?: boolean;
 }) {
+  useClearEmailToast();
   const mutation = useBillingMutation();
   const id = useId();
   const [reason, setReason] = useState('');

@@ -30,6 +30,23 @@ describe('SubscriberQueueChips', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('desde 1.000, el conteo visible y el nombre accesible coinciden', () => {
+    render(
+      <SubscriberQueueChips
+        counts={{ ...counts, active: 10348 }}
+        loading={false}
+        error={false}
+        selected={null}
+        onSelect={jest.fn()}
+        onRetry={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Activos, 10.348 suscriptores' })).toHaveTextContent(
+      '10.348',
+    );
+  });
+
   it('muestra conteos globales, conserva el cero y permite una sola selección accesible', () => {
     const onSelect = jest.fn();
     render(

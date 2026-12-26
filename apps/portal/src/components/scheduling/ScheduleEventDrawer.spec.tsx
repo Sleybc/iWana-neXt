@@ -52,7 +52,7 @@ describe('ScheduleEventDrawer — coordinación', () => {
   // ─── Positive: estados de carga ───
   it('muestra skeleton de carga cuando isLoading es true', () => {
     render(<ScheduleEventDrawer {...baseProps} isLoading />);
-    expect(screen.getByLabelText('Cargando detalle del evento')).toBeInTheDocument();
+    expect(screen.getByLabelText('Cargando detalle de la visita')).toBeInTheDocument();
   });
 
   it('muestra error con botón de reintento cuando hay error', () => {
@@ -81,15 +81,15 @@ describe('ScheduleEventDrawer — coordinación', () => {
 
   it('muestra estado vacío cuando no hay evento', () => {
     render(<ScheduleEventDrawer {...baseProps} event={null} />);
-    expect(screen.getByText('Evento no disponible')).toBeInTheDocument();
-    expect(screen.getByText(/Selecciona otro evento/)).toBeInTheDocument();
+    expect(screen.getByText('Visita no disponible')).toBeInTheDocument();
+    expect(screen.getByText(/Selecciona otra visita/)).toBeInTheDocument();
   });
 
   // ─── Positive: contexto operativo ───
   it('muestra badges de tipo y estado del evento', () => {
     render(<ScheduleEventDrawer {...baseProps} />);
     expect(screen.getByText('Instalación')).toBeInTheDocument();
-    expect(screen.getByText('Programado')).toBeInTheDocument();
+    expect(screen.getByText('Programada')).toBeInTheDocument();
   });
 
   it('muestra coordenadas cuando el evento las tiene', () => {
@@ -312,7 +312,7 @@ describe('ScheduleEventDrawer — Reagendar visita', () => {
 
   it.each([
     [ScheduleEventStatus.EN_ROUTE, 'No se puede reagendar mientras la visita está en ruta.'],
-    [ScheduleEventStatus.IN_PROGRESS, 'No se puede reagendar mientras la visita está en curso.'],
+    [ScheduleEventStatus.IN_PROGRESS, 'No se puede reagendar mientras la visita está en progreso.'],
   ])('CA-RG-02: %s no ofrece «Reagendar» y dice por qué', (status, text) => {
     render(<ScheduleEventDrawer {...withReschedule} event={{ ...baseEvent, status }} />);
     expect(screen.queryByRole('button', { name: 'Reagendar' })).not.toBeInTheDocument();

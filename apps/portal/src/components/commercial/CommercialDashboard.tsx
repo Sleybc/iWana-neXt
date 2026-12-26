@@ -5,14 +5,18 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AttentionQueue,
   Button,
+  formatInt,
   ModuleDashboard,
   StackedBar,
   type MetricCardProps,
+  type StackedBarSeries,
 } from '@iwana/ui';
 import { commercialApi, type CommercialDashboardSummary } from '@/lib/api-client';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useCommercialAccess, useRulesAccess } from '@/components/commercial/commercial-access';
 import { buildCommercialAttentionRows } from '@/components/commercial/commercial-attention';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import { formatInstantTime } from '@/lib/agenda-time';
 
 const QUEUE_LABELS = {
   severity: { 'at-risk': 'Bloquea la venta', attention: 'Requiere atención' },
@@ -25,10 +29,29 @@ const QUEUE_LABELS = {
   countNoun: 'asuntos',
 } as const;
 
-const timeFormatter = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit' });
+const ACTIVE_PLANS_PATH = '/dashboard/commercial?tab=plans&status=ACTIVE';
 
 function countText(count: number, one: string, many: string): string {
-  return count === 1 ? `1 ${one}` : `${count} ${many}`;
+  return count === 1 ? `1 ${one}` : `${formatInt(count)} ${many}`;
+}
+
+function breakdown(ariaLabel: string, parts: readonly [string, number, StackedBarSeries][]) {
+  return (
+    <StackedBar
+      size="kpi"
+      ariaLabel={ariaLabel}
+      segments={parts.map(([label, value, series]) => ({ key: label, label, value, series }))}
+    />
+  );
+}
+
+/** Reparto por tipo de ítem del catálogo, siempre con los mismos colores. */
+function byCatalogType(ariaLabel: string, plans: number, products: number, services: number) {
+  return breakdown(ariaLabel, [
+    ['Planes', plans, 'chart-1'],
+    ['Productos', products, 'chart-3'],
+    ['Servicios', services, 'chart-1-alt'],
+  ]);
 }
 
 /**
@@ -42,6 +65,7 @@ export function CommercialDashboard() {
   const [summary, setSummary] = useState<CommercialDashboardSummary | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [readAt, setReadAt] = useState<Date | null>(null);
+  const timeZone = useOptionalCompanyTimeZone();
 
   const load = useCallback(async () => {
     setState('loading');
@@ -63,77 +87,94 @@ export function CommercialDashboard() {
   const cardState =
     state === 'ready' && !accessLoading ? 'idle' : state === 'error' ? 'error' : 'loading';
   const ready = cardState === 'idle' && summary !== null;
-  const metricBase = { state: cardState, onRetry: () => void load() } as const;
+  const metricBase = {
+    size: 'kpi',
+    state: cardState,
+    onRetry: () => void load(),
+  } as const;
 
-  const inactiveCount = summary
-    ? summary.plansCount -
-      summary.activePlansCount +
-      (summary.productsCount - summary.activeProductsCount) +
-      (summary.servicesCount - summary.activeServicesCount)
-    : null;
-  const sellable = summary ? summary.activeProductsCount + summary.activeServicesCount : null;
+  const inactivePlans = summary ? summary.plansCount - summary.activePlansCount : 0;
+  const inactiveProducts = summary ? summary.productsCount - summary.activeProductsCount : 0;
+  const inactiveServices = summary ? summary.servicesCount - summary.activeServicesCount : 0;
+  const promotionsAtRisk = summary
+    ? Math.max(0, summary.offersAtRiskCount - summary.bundlesExpiringSoonCount)
+    : 0;
 
   const metrics: [MetricCardProps, MetricCardProps, MetricCardProps, MetricCardProps] = [
     {
       ...metricBase,
       label: 'Planes activos',
       value: ready ? summary.activePlansCount : null,
-      description: ready
-        ? `De ${countText(summary.plansCount, 'plan', 'planes')} del catálogo`
-        : undefined,
-      visual: null,
+      description: ready ? `De ${formatInt(summary.plansCount)} del catálogo` : undefined,
+      // La barra suma todo el catálogo de planes; la cifra es su primer tramo.
+      visual: ready
+        ? breakdown('Planes del catálogo', [
+            ['Activos', summary.activePlansCount, 'chart-1'],
+            ['Inactivos', inactivePlans, 'chart-4-strong'],
+          ])
+        : null,
+      asChild: true,
+      children: (
+        <Link href={ACTIVE_PLANS_PATH}>
+          <span className="sr-only">Ver planes activos</span>
+        </Link>
+      ),
     },
     {
       ...metricBase,
-      label: 'Productos y servicios activos',
-      value: ready ? sellable : null,
-      description: 'Productos y servicios a la venta',
-      visual: ready ? (
-        <StackedBar
-          size="sm"
-          ariaLabel="Activos por tipo"
-          segments={[
-            {
-              key: 'products',
-              label: 'Productos',
-              value: summary.activeProductsCount,
-              series: 'chart-1',
-            },
-            {
-              key: 'services',
-              label: 'Servicios',
-              value: summary.activeServicesCount,
-              series: 'chart-3',
-            },
-          ]}
-        />
-      ) : null,
+      label: 'Productos y servicios',
+      value: ready ? summary.activeProductsCount + summary.activeServicesCount : null,
+      description: ready
+        ? countText(summary.activeProductsCount, 'producto activo', 'productos activos')
+        : undefined,
+      visual: ready
+        ? breakdown('Activos por tipo', [
+            ['Productos', summary.activeProductsCount, 'chart-1'],
+            ['Servicios', summary.activeServicesCount, 'chart-3'],
+          ])
+        : null,
     },
     canReadOffers
       ? {
           ...metricBase,
           label: 'Ofertas en riesgo',
           value: ready ? summary.offersAtRiskCount : null,
-          description: 'Por vencer o cerca del límite',
-          visual: null,
+          description: ready ? countText(promotionsAtRisk, 'promoción', 'promociones') : undefined,
+          visual: ready
+            ? breakdown('Ofertas en riesgo por tipo', [
+                ['Combos', summary.bundlesExpiringSoonCount, 'chart-1'],
+                ['Promociones', promotionsAtRisk, 'chart-3'],
+              ])
+            : null,
         }
       : {
           ...metricBase,
           label: 'Inactivos',
-          value: ready ? inactiveCount : null,
-          description: 'Se pueden volver a activar',
-          visual: null,
+          value: ready ? inactivePlans + inactiveProducts + inactiveServices : null,
+          description: ready ? countText(inactivePlans, 'plan', 'planes') : undefined,
+          visual: ready
+            ? byCatalogType('Inactivos por tipo', inactivePlans, inactiveProducts, inactiveServices)
+            : null,
         },
     {
       ...metricBase,
       label: 'Sin precio vigente',
       value: ready ? summary.missingCurrentPriceCount : null,
-      description: 'Activos sin precio para vender',
-      visual: null,
+      description: ready ? countText(summary.missingPricePlansCount, 'plan', 'planes') : undefined,
+      visual: ready
+        ? byCatalogType(
+            'Sin precio vigente por tipo',
+            summary.missingPricePlansCount,
+            summary.missingPriceProductsCount,
+            summary.missingPriceServicesCount,
+          )
+        : null,
     },
   ];
 
-  const readText = readAt ? ` · Última lectura a las ${timeFormatter.format(readAt)}` : '';
+  // Sin la zona de la empresa no se escribe la hora (nunca la del equipo).
+  const readText =
+    readAt && timeZone ? ` · Última lectura a las ${formatInstantTime(readAt, timeZone)}` : '';
 
   return (
     <ModuleDashboard

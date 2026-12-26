@@ -26,7 +26,6 @@ import {
   useMediaQuery,
   visibleRange,
   type CalendarEvent,
-  type CalendarEventState,
   type CalendarGridPosition,
   type TimeGridSlotTarget,
 } from '@iwana/ui';
@@ -48,7 +47,11 @@ import {
 import { useAgendaTimeZone } from './agenda-zone';
 import { filterActionablePendingVisitRequests } from './pending-visits-ui';
 import type { SchedulingCalendarDay, SchedulingView } from './scheduling-ui';
-import { getTechnicianDisplayName, getWfmWorkTypeLabel } from './scheduling-ui';
+import {
+  getTechnicianDisplayName,
+  getWfmWorkTypeLabel,
+  SCHEDULE_EVENT_STATE,
+} from './scheduling-ui';
 import { PendingVisitRailCard } from './PendingVisitRailCard';
 import {
   DAILY_DRAFT_MIN_DURATION_MINUTES,
@@ -159,18 +162,6 @@ const NO_CLOSURES: Readonly<Record<string, string>> = {};
 const DEFAULT_SLOT_DURATION_MINUTES = 60;
 const MINUTES_PER_DAY = 24 * 60;
 
-const EVENT_STATE: Record<ScheduleEventStatus, CalendarEventState> = {
-  [ScheduleEventStatus.DRAFT]: 'draft',
-  [ScheduleEventStatus.SCHEDULED]: 'scheduled',
-  [ScheduleEventStatus.EN_ROUTE]: 'enRoute',
-  [ScheduleEventStatus.IN_PROGRESS]: 'inProgress',
-  [ScheduleEventStatus.COMPLETED]: 'completed',
-  [ScheduleEventStatus.CANCELLED]: 'cancelled',
-  [ScheduleEventStatus.RESCHEDULED]: 'rescheduled',
-  [ScheduleEventStatus.NO_SHOW]: 'noShow',
-  [ScheduleEventStatus.EXPIRED]: 'overdue',
-};
-
 const UNAVAILABLE_ASSIGNEE = 'Responsable no disponible';
 
 const nameInitials = (name: string) =>
@@ -235,7 +226,7 @@ function toCalendarEvent(
     title: event.title,
     start: event.scheduledStartAt,
     end: event.scheduledEndAt,
-    state: EVENT_STATE[event.status],
+    state: SCHEDULE_EVENT_STATE[event.status],
     resourceId: event.assignedUserId,
     technician: name ? { initials, name } : undefined,
     typeLabel: getWfmWorkTypeLabel(event.type),
@@ -562,7 +553,7 @@ function DailyDraft({
 }
 
 const KEYBOARD_HELP =
-  'Flechas para moverte entre celdas; Enter abre el evento o el día; Re Pág y Av Pág cambian el rango.';
+  'Flechas para moverte entre celdas; Enter abre la visita o el día; Re Pág y Av Pág cambian el rango.';
 
 export function ScheduleCalendar({
   days,
@@ -776,8 +767,8 @@ export function ScheduleCalendar({
         variant="block"
         size="compact"
         icon={<CalendarX2 />}
-        title="Sin eventos en el rango"
-        message={`${note}Cambia la fecha base o los filtros para ver otros eventos.`}
+        title="Sin visitas en el rango"
+        message={`${note}Cambia la fecha base o los filtros para ver otras visitas.`}
         action={
           onCreateRequest ? (
             <Button type="button" variant="secondary" onClick={onCreateRequest}>
@@ -875,11 +866,13 @@ export function ScheduleCalendar({
   const listDates = useMemo(
     () =>
       dayDates.length > 1
-        ? days
-            .filter((day) => day.events.length > 0 || ![0, 6].includes(civilWeekday(day.key)))
-            .map((day) => day.key)
+        ? dayDates.filter(
+            (date) =>
+              slicesOfDay(events, date, timeZone).length > 0 ||
+              ![0, 6].includes(civilWeekday(date)),
+          )
         : dayDates,
-    [days, dayDates],
+    [dayDates, events, timeZone],
   );
 
   // Sin los textos de la rejilla, la ayuda de teclado va solo al lector (la de arrastre es visible).

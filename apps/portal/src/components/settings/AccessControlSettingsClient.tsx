@@ -77,7 +77,11 @@ import {
 import { getAccessProfileDisplayName, getSystemBaseRoleLabel } from '@/lib/system-vocabulary';
 import { getPortalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { PORTAL_TENANT_ASSIGNABLE_ROLES } from '@/lib/user-labels';
-import { ACCESS_SETTINGS_COPY, getAccessModuleLabel } from './mod00-settings-labels';
+import {
+  ACCESS_SETTINGS_COPY,
+  getAccessModuleLabel,
+  formatAccessCount,
+} from './mod00-settings-labels';
 
 const profileFormSchema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres.').max(120, 'Máximo 120 caracteres.'),
@@ -1246,7 +1250,7 @@ export function AccessControlSettingsClient() {
       ) : null}
 
       {/* 1,1/0,9: la tabla de perfiles necesita la media columna un poco más ancha a 1280 px; el editor sigue en una fila. */}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="space-y-4">
           <Panel
             density={customRoles.length === 0 && !creationDraft ? 'compact' : 'default'}
@@ -1353,7 +1357,7 @@ export function AccessControlSettingsClient() {
                             },
                             {
                               label: 'Accesos',
-                              value: `${profile.permissions.length} accesos`,
+                              value: formatAccessCount(profile.permissions.length),
                               numeric: true,
                             },
                           ]}
@@ -1403,7 +1407,9 @@ export function AccessControlSettingsClient() {
                               </Badge>
                             </TableCell>
                             <TableCell>
-                              <Badge variant="primary">{profile.permissions.length} accesos</Badge>
+                              <Badge variant="primary">
+                                {formatAccessCount(profile.permissions.length)}
+                              </Badge>
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap items-center gap-2">
@@ -1594,7 +1600,10 @@ export function AccessControlSettingsClient() {
                             </p>
                             <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                               {filteredActivePermissions.length} de{' '}
-                              {activePermissionModuleConfig.permissions.length} accesos visibles
+                              {activePermissionModuleConfig.permissions.length}{' '}
+                              {activePermissionModuleConfig.permissions.length === 1
+                                ? 'acceso visible'
+                                : 'accesos visibles'}
                             </p>
                           </div>
 

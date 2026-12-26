@@ -542,14 +542,14 @@ describe('SchedulingClient', () => {
 
     fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
 
-    expect(await screen.findByText('Sin eventos en el rango')).toBeInTheDocument();
+    expect(await screen.findByText('No hay visitas en el rango')).toBeInTheDocument();
   });
 
   it('el botón del estado vacío de la agenda lleva a «Nueva visita» solo con permiso', async () => {
     searchParamsMock = new URLSearchParams('view=week');
     const { unmount } = render(<SchedulingClient surface="agenda" />);
 
-    expect(await screen.findByText('Sin eventos en el rango')).toBeInTheDocument();
+    expect(await screen.findByText('Sin visitas en el rango')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Nueva visita' }));
     expect(pushMock).toHaveBeenCalledTimes(1);
     expect(new URL(pushMock.mock.calls[0]![0] as string, 'https://portal.test').pathname).toBe(
@@ -566,7 +566,7 @@ describe('SchedulingClient', () => {
     ]);
     render(<SchedulingClient surface="agenda" />);
 
-    expect(await screen.findByText('Sin eventos en el rango')).toBeInTheDocument();
+    expect(await screen.findByText('Sin visitas en el rango')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nueva visita' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Nueva visita' })).not.toBeInTheDocument();
   });
@@ -668,7 +668,7 @@ describe('SchedulingClient', () => {
     });
   });
 
-  it('con 22 eventos en el día, Día no muestra «Jornada de alto volumen» ni Lista «Superficie recomendada activa» (v2.45)', async () => {
+  it('con 22 visitas en el día, Día no muestra «Jornada de alto volumen» ni Lista «Superficie recomendada activa» (v2.45)', async () => {
     wfmApiMock.events.list.mockResolvedValue({
       data: buildHighDensityVisibleDayEvents(22),
       meta: {
@@ -687,10 +687,10 @@ describe('SchedulingClient', () => {
 
     render(<SchedulingClient surface="agenda" />);
 
-    // Día ya cargó los 22 eventos del día (el subtítulo los cuenta) y no hay aviso de alto volumen.
+    // Día ya cargó los 22 visitas del día (el subtítulo los cuenta) y no hay aviso de alto volumen.
     expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getAllByText(/22 eventos/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/22 visitas/).length).toBeGreaterThan(0);
     });
     expect(screen.queryByText('Jornada de alto volumen')).not.toBeInTheDocument();
     expect(screen.queryByText(/Lista queda recomendada/)).not.toBeInTheDocument();
@@ -699,7 +699,7 @@ describe('SchedulingClient', () => {
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: 'Lista' })).toHaveAttribute('aria-checked', 'true');
     });
-    expect(screen.getAllByText(/22 eventos/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/22 visitas/).length).toBeGreaterThan(0);
     expect(screen.queryByText('Superficie recomendada activa')).not.toBeInTheDocument();
     expect(screen.queryByText(/superficie recomendada para jornadas/)).not.toBeInTheDocument();
   });
@@ -868,7 +868,7 @@ describe('SchedulingClient', () => {
 
     expect(await screen.findByText('Instalación GPON barrio norte')).toBeInTheDocument();
     expect((await screen.findAllByText('Instalación')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Programado').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Programada').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Luisa Campos').length).toBeGreaterThan(0);
     expect(wfmApiMock.eligibleAssignees.list.mock.calls.length).toBeGreaterThan(0);
   });
@@ -933,7 +933,7 @@ describe('SchedulingClient', () => {
 
     expect(
       await screen.findByText(
-        'El evento volvió a pendientes para reprocesar su nueva ventana de atención.',
+        'La visita volvió a pendientes para reprocesar su nueva ventana de atención.',
       ),
     ).toBeInTheDocument();
   });
@@ -1110,7 +1110,7 @@ describe('SchedulingClient', () => {
         await openDetail({ status });
         expect(action()).not.toBeInTheDocument();
         expect(
-          screen.getByText('La visita ya está en curso y no se puede cancelar.'),
+          screen.getByText('La visita ya está en progreso y no se puede cancelar.'),
         ).toBeInTheDocument();
         expect(screen.getByText(/No se puede reagendar mientras/)).toBeInTheDocument();
       },
@@ -1126,8 +1126,8 @@ describe('SchedulingClient', () => {
     });
 
     it.each([
-      ['IN_PROGRESS', 'La visita ya está en curso y no se puede cancelar.'],
-      ['BLOCKED', 'La visita ya está en curso y no se puede cancelar.'],
+      ['IN_PROGRESS', 'La visita ya está en progreso y no se puede cancelar.'],
+      ['BLOCKED', 'La visita ya está en progreso y no se puede cancelar.'],
       ['COMPLETED', 'No se puede reagendar: la orden vinculada ya se cerró o se anuló.'],
     ])('CA2: desde el menú, una orden en %s no abre el diálogo', async (status, text) => {
       tasksApiMock.executionOrders.get.mockResolvedValue({ id: 'eo-1', status });
@@ -1221,7 +1221,7 @@ describe('SchedulingClient', () => {
       [
         409,
         'EXECUTION_ORDER_IN_EXECUTION',
-        'La visita ya está en curso y no se puede cancelar.',
+        'La visita ya está en progreso y no se puede cancelar.',
         true,
       ],
       [404, 'NOT_FOUND', 'La visita ya no está disponible.', true],
@@ -1673,6 +1673,167 @@ describe('SchedulingClient', () => {
     });
   });
 
+  it('con más visitas de las cargadas lo avisa y la Lista cuenta solo las cargadas', async () => {
+    wfmApiMock.events.list.mockResolvedValue({
+      data: [buildEventForVisibleDay(1)],
+      meta: { total: 2500, page: 1, limit: 100, totalPages: 1, hasMore: false },
+    });
+    jest.useFakeTimers();
+    render(<SchedulingClient surface="agenda" />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
+
+    expect(await screen.findByText(/Las cifras cuentan solo las cargadas/)).toHaveTextContent(
+      'El rango tiene 2.500 visitas y se cargaron 1.',
+    );
+    // Describe el estado de los datos: no caduca como una confirmación.
+    await act(() => jest.advanceTimersByTimeAsync(9000));
+    expect(screen.getByText(/Las cifras cuentan solo las cargadas/)).toBeInTheDocument();
+    const cards = await screen.findByRole('group', { name: 'Cifras de las visitas del rango' });
+    expect(within(cards).getByRole('button', { name: /^Total/ })).toHaveTextContent(
+      'Total1Solo las cargadas',
+    );
+    jest.useRealTimers();
+  });
+
+  // «Nunca cifras viejas sin aviso y reintento» (§3.33).
+  it.each([
+    ['el resumen', 'No fue posible actualizar el resumen de operaciones de campo.'],
+    ['las visitas', 'No fue posible actualizar las visitas.'],
+  ])('si falla releer %s, conserva las cifras y ofrece «Volver a cargar»', async (what, text) => {
+    pathnameMock = '/dashboard/scheduling';
+    wfmApiMock.events.list.mockResolvedValue({
+      data: [buildEvent()],
+      meta: { total: 1, page: 1, limit: 100, totalPages: 1, hasMore: false },
+    });
+    wfmApiMock.visitRequests.list.mockResolvedValue({
+      items: [],
+      meta: { total: 0, page: 1, limit: 12, totalPages: 1 },
+    });
+    const { rerender } = render(<SchedulingClient surface="dashboard" />);
+    const cards = await screen.findByRole('group', { name: 'Indicadores de Programación' });
+    await waitFor(() => expect(cards).toHaveTextContent('Para hoy1'));
+    expect(screen.queryByText('Cobertura parcial')).not.toBeInTheDocument();
+
+    const source = what === 'el resumen' ? wfmApiMock.dashboard.getSummary : wfmApiMock.events.list;
+    source.mockRejectedValueOnce(new Error('caído'));
+    jest.useFakeTimers();
+    // El resumen no tiene «Actualizar»: se relee al renovarse la sesión.
+    useAuthMock.mockReturnValue({ user: buildAuthUser(), isLoading: false });
+    rerender(<SchedulingClient surface="dashboard" />);
+    expect(await screen.findByText(new RegExp(text))).toBeInTheDocument();
+    await act(() => jest.advanceTimersByTimeAsync(9000));
+    expect(screen.getByText(new RegExp(text))).toBeInTheDocument();
+    expect(cards).toHaveTextContent('Para hoy1');
+
+    const calls = source.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a cargar' }));
+    await waitFor(() => expect(source.mock.calls.length).toBeGreaterThan(calls));
+    await waitFor(() => expect(screen.queryByText('Cobertura parcial')).not.toBeInTheDocument());
+    jest.useRealTimers();
+  });
+
+  it('si la relectura falla al cambiar filtro o rango, la Lista no enseña lo leído como actual', async () => {
+    wfmApiMock.events.list.mockResolvedValue({
+      data: [{ ...buildEventForVisibleDay(1), status: 'COMPLETED' }],
+      meta: { total: 1, page: 1, limit: 100, totalPages: 1, hasMore: false },
+    });
+    render(<SchedulingClient surface="agenda" />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
+    await screen.findByRole('table', { name: /^Visitas de / });
+
+    // Misma clave: se conserva lo leído, con su aviso y su cifra.
+    wfmApiMock.events.list.mockRejectedValue(new Error('caído'));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(await screen.findByText(/No fue posible actualizar las visitas/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: /^Visitas de / })).toBeInTheDocument();
+    expect(screen.getByText(/· 1 visita ·/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ir al rango siguiente' }));
+    expect(await screen.findByRole('button', { name: 'Reintentar carga' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: /^Visitas de / })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No fue posible actualizar las visitas/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/· 1 visita ·/)).not.toBeInTheDocument();
+  });
+
+  it('si falla la lectura al cambiar solo un filtro (mismo rango), no enseña la anterior', async () => {
+    wfmApiMock.events.list.mockResolvedValue({
+      data: [buildEventForVisibleDay(1)],
+      meta: { total: 1, page: 1, limit: 100, totalPages: 1, hasMore: false },
+    });
+    render(<SchedulingClient surface="agenda" />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
+    await screen.findByRole('table', { name: /^Visitas de / });
+
+    wfmApiMock.events.list.mockRejectedValue(new Error('caído'));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Completada' }));
+
+    expect(await screen.findByRole('button', { name: 'Reintentar carga' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: /^Visitas de / })).not.toBeInTheDocument();
+    expect(screen.queryByText(/· 1 visita ·/)).not.toBeInTheDocument();
+  });
+
+  it('tras «Reintentar carga» con éxito, el foco va al título de la agenda y se anuncia', async () => {
+    wfmApiMock.events.list.mockRejectedValueOnce(new Error('caído'));
+    render(<SchedulingClient surface="agenda" />);
+    const retry = await screen.findByRole('button', { name: 'Reintentar carga' });
+    expect(screen.queryByText(/Agenda cargada/)).not.toBeInTheDocument();
+
+    fireEvent.click(retry);
+
+    expect(await screen.findByText(/^Agenda cargada\. .+\.$/)).toHaveAttribute(
+      'aria-live',
+      'polite',
+    );
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
+  it.each([
+    ['Semana en escritorio', 'view=week', true],
+    ['Mes en escritorio', 'view=month', true],
+    ['celular', 'view=week', false],
+  ])(
+    '%s: la relectura fallida de otro rango no pinta un calendario vacío',
+    async (_label, query, desktop) => {
+      searchParamsMock = new URLSearchParams(query);
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (media: string) => ({
+          matches: desktop,
+          media,
+          addEventListener: jest.fn(),
+          removeEventListener: jest.fn(),
+          addListener: jest.fn(),
+          removeListener: jest.fn(),
+        }),
+      });
+      render(<SchedulingClient surface="agenda" />);
+      await screen.findByText(/· 0 visitas ·/);
+
+      wfmApiMock.events.list.mockRejectedValue(new Error('caído'));
+      fireEvent.click(screen.getByRole('button', { name: 'Ir al rango siguiente' }));
+
+      expect(await screen.findByRole('button', { name: 'Reintentar carga' })).toBeInTheDocument();
+      expect(screen.queryByText('Sin visitas en el rango')).not.toBeInTheDocument();
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+      expect(screen.queryByText(/· 0 visitas ·/)).not.toBeInTheDocument();
+      Reflect.deleteProperty(window, 'matchMedia');
+    },
+  );
+
+  it('el tablero conserva el resumen que sí llegó aunque fallen las visitas', async () => {
+    pathnameMock = '/dashboard/scheduling';
+    wfmApiMock.events.list.mockRejectedValue(new Error('caído'));
+
+    render(<SchedulingClient surface="dashboard" />);
+
+    expect(await screen.findByRole('button', { name: 'Reintentar carga' })).toBeInTheDocument();
+    expect(wfmApiMock.dashboard.getSummary).toHaveBeenCalled();
+    expect(screen.getByText('Requiere atención')).toBeInTheDocument();
+    expect(screen.queryByText('Jornada asignada hoy')).not.toBeInTheDocument();
+  });
+
   it('renderiza el resumen operativo y no muestra calendario completo en dashboard', async () => {
     pathnameMock = '/dashboard/scheduling';
     wfmApiMock.events.list.mockResolvedValue({
@@ -1808,7 +1969,7 @@ describe('SchedulingClient', () => {
       render(<SchedulingClient surface="agenda" />);
 
       expect(
-        await screen.findByText('El evento del enlace no está disponible. Se muestra la agenda.'),
+        await screen.findByText('La visita del enlace no está disponible. Se muestra la agenda.'),
       ).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.queryByText('Evento no encontrado')).not.toBeInTheDocument();
@@ -2083,7 +2244,7 @@ describe('SchedulingClient', () => {
       ).toBeGreaterThan(0);
       expect(screen.getByText('Cobertura parcial')).toBeInTheDocument();
       expect(screen.getByText(/directorio de responsables/)).toBeInTheDocument();
-      expect(screen.queryByText('Sin eventos en el rango')).not.toBeInTheDocument();
+      expect(screen.queryByText('Sin visitas en el rango')).not.toBeInTheDocument();
     });
 
     it('con un filtro a un responsable fuera del directorio, mientras llega la respuesta siguen los eventos anteriores', async () => {
@@ -2097,7 +2258,7 @@ describe('SchedulingClient', () => {
       expect(await screen.findAllByRole('gridcell', { name: /^Operaciones, / })).not.toHaveLength(
         0,
       );
-      expect(screen.queryByText('Sin eventos en el rango')).not.toBeInTheDocument();
+      expect(screen.queryByText('Sin visitas en el rango')).not.toBeInTheDocument();
     });
 
     it('con la lectura real, Mes marca un festivo de otro mes y pide desde el lunes', async () => {
@@ -2437,5 +2598,145 @@ describe('SchedulingClient', () => {
     expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(crmApiMock.getExpediente).not.toHaveBeenCalled();
+  });
+
+  describe('«solo atrasadas» (?view=list&overdue=true)', () => {
+    const page = (data: unknown[], total = data.length) => ({
+      data,
+      meta: { total, page: 1, limit: 100, totalPages: 1, hasMore: false },
+    });
+    const overdueParams = () => new URLSearchParams({ view: 'list', overdue: 'true' });
+    const oldVisit = () => ({
+      ...buildEventForVisibleDay(1, '2026-03-04'),
+      title: 'Visita de hace meses',
+    });
+    const lastListParams = () => wfmApiMock.events.list.mock.calls.at(-1)![0];
+    const narrow = () =>
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (query: string) => ({
+          matches: false,
+          media: query,
+          addEventListener: jest.fn(),
+          removeEventListener: jest.fn(),
+        }),
+      });
+
+    beforeEach(() => {
+      searchParamsMock = overdueParams();
+      wfmApiMock.events.list.mockResolvedValue(page([oldVisit()]));
+    });
+
+    it('pide las atrasadas sin rango y pinta solo la lista, con la fecha de cada una', async () => {
+      render(<SchedulingClient surface="agenda" />);
+
+      const table = await screen.findByRole('table', { name: 'Visitas atrasadas' });
+      expect(within(table).getByText(/4\/03\/2026/)).toBeInTheDocument();
+      expect(lastListParams()).toEqual({ overdue: true, page: 1, limit: 100 });
+      expect(screen.getByText(/1 visita atrasada ·/)).toBeInTheDocument();
+      expect(screen.queryByText('Por atender')).not.toBeInTheDocument();
+      expect(screen.queryByText('Visitas del rango')).not.toBeInTheDocument();
+      expect(screen.getByText('Solo visitas atrasadas')).toBeInTheDocument();
+    });
+
+    it('al quitar el chip vuelve la lista del rango, con el foco en el título', async () => {
+      render(<SchedulingClient surface="agenda" />);
+      await screen.findByRole('table', { name: 'Visitas atrasadas' });
+
+      fireEvent.click(screen.getByRole('button', { name: /Solo visitas atrasadas/ }));
+
+      expect(await screen.findByText('Visitas del rango')).toBeInTheDocument();
+      expect(lastListParams()).toEqual(expect.objectContaining({ from: expect.any(String) }));
+      expect(lastListParams()).not.toHaveProperty('overdue');
+      expect(screen.queryByText('Solo visitas atrasadas')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+      expect(replaceMock).toHaveBeenLastCalledWith(expect.not.stringContaining('overdue'), {
+        scroll: false,
+      });
+    });
+
+    it('cambiar de vista o pulsar «Hoy» sale del modo', async () => {
+      render(<SchedulingClient surface="agenda" />);
+      await screen.findByRole('table', { name: 'Visitas atrasadas' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hoy' }));
+
+      await waitFor(() => expect(lastListParams()).not.toHaveProperty('overdue'));
+      expect(screen.queryByText('Solo visitas atrasadas')).not.toBeInTheDocument();
+    });
+
+    it('conserva el modo al filtrar y ofrece «Quitar filtros» en el vacío', async () => {
+      searchParamsMock = new URLSearchParams({
+        view: 'list',
+        overdue: 'true',
+        technicianId: TECHNICIAN_ID,
+      });
+      wfmApiMock.events.list.mockResolvedValue(page([]));
+      render(<SchedulingClient surface="agenda" />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Quitar filtros' }));
+
+      expect(await screen.findByText('No hay visitas atrasadas.')).toBeInTheDocument();
+      expect(lastListParams()).toEqual({ overdue: true, page: 1, limit: 100 });
+      expect(replaceMock).toHaveBeenLastCalledWith(
+        '/dashboard/scheduling/agenda?view=list&overdue=true',
+        { scroll: false },
+      );
+    });
+
+    it('si no carga, ofrece reintentar', async () => {
+      wfmApiMock.events.list.mockRejectedValueOnce(new Error('caída'));
+      render(<SchedulingClient surface="agenda" />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Reintentar carga' }));
+
+      expect(await screen.findByRole('table', { name: 'Visitas atrasadas' })).toBeInTheDocument();
+    });
+
+    it('avisa cuando hay más atrasadas de las cargadas y cuenta el total', async () => {
+      wfmApiMock.events.list.mockImplementation((params: { page: number }) =>
+        Promise.resolve(page(params.page === 1 ? [oldVisit()] : [], 3)),
+      );
+      render(<SchedulingClient surface="agenda" />);
+
+      expect(
+        await screen.findByText(/Hay 3 visitas atrasadas y se cargaron las 1 más antiguas/),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/3 visitas atrasadas ·/)).toBeInTheDocument();
+    });
+
+    it('al cancelar una, sale de la lista y el conteo baja', async () => {
+      const event = oldVisit();
+      wfmApiMock.events.get.mockResolvedValue(event);
+      wfmApiMock.events.remove.mockResolvedValue(undefined);
+      wfmApiMock.events.list.mockResolvedValueOnce(page([event]));
+      wfmApiMock.events.list.mockResolvedValue(page([]));
+      render(<SchedulingClient surface="agenda" />);
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: `Más acciones de ${event.title}` }),
+      );
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Cancelar visita' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Cancelar visita' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar visita' }));
+
+      expect(await screen.findByText('No hay visitas atrasadas.')).toBeInTheDocument();
+      expect(screen.getByText(/0 visitas atrasadas ·/)).toBeInTheDocument();
+    });
+
+    it('en celular también se ve la lista, en tarjetas con su fecha', async () => {
+      narrow();
+      try {
+        render(<SchedulingClient surface="agenda" />);
+
+        const list = await screen.findByRole('list', { name: 'Visitas atrasadas' });
+        expect(within(list).getByText(/4\/03\/2026/)).toBeInTheDocument();
+        expect(screen.queryByRole('list', { name: 'Agenda por día' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      } finally {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
+    });
   });
 });

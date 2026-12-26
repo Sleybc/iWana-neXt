@@ -65,8 +65,42 @@ describe('plazo', () => {
     expect(getTicketDeadline({ ...t, firstRespondedAt: '2026-11-01T11:00:00.000Z' })).toBe(
       Date.parse('2026-11-03T10:00:00.000Z'),
     );
-    expect(getTicketDeadline({ ...t, firstRespondedAt: 'x', resolvedAt: 'y' })).toBeNull();
+    expect(
+      getTicketDeadline(
+        ticket({ ...t, status: TicketStatus.RESOLVED, firstRespondedAt: 'x', resolvedAt: 'y' }),
+      ),
+    ).toBeNull();
   });
+
+  // HLD-MOD02 v3.0 §8.4: un caso reabierto conserva `resolvedAt` de la resolución anterior.
+  const reopened = {
+    status: TicketStatus.IN_PROGRESS,
+    firstRespondedAt: '2026-11-01T11:00:00.000Z',
+    resolvedAt: '2026-11-02T00:00:00.000Z',
+  };
+
+  it('un caso reabierto conserva su plazo de solución aunque tenga resolvedAt', () => {
+    const t = ticket({ ...reopened, slaResolveByAt: '2026-11-03T10:00:00.000Z' });
+    expect(getTicketDeadline(t)).toBe(Date.parse('2026-11-03T10:00:00.000Z'));
+  });
+
+  it('un caso reabierto se ordena por su plazo de solución', () => {
+    expect(
+      ids([
+        ticket({ id: 'lejano', slaResolveByAt: '2026-11-09T00:00:00.000Z' }),
+        ticket({ ...reopened, id: 'reabierto', slaResolveByAt: '2026-11-03T00:00:00.000Z' }),
+      ]),
+    ).toEqual(['reabierto', 'lejano']);
+  });
+
+  it.each([TicketStatus.RESOLVED, TicketStatus.CLOSED, TicketStatus.CANCELLED])(
+    '%s: descarta el plazo de solución aunque no tenga fechas de resolución ni cierre',
+    (status) => {
+      expect(
+        getTicketDeadline(ticket({ status, slaResolveByAt: '2026-11-03T10:00:00.000Z' })),
+      ).toBeNull();
+    },
+  );
 
   it('deriva vencido y en riesgo de slaBreachStatus, solo en tickets que requieren atención', () => {
     expect(

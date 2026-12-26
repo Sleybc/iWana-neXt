@@ -13,7 +13,7 @@ import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { formatBillingMoney, moneyCents } from './billing-copy';
-import { BillingNotice } from './billing-ui';
+import { BillingNotice, useStaleLock } from './billing-ui';
 
 export const BILLING_NOT_STARTED_TITLE = 'Contrato activo sin facturas emitidas';
 export const BILLING_NOT_STARTED_NOTICE = 'El saldo en cero no significa que esté al día.';
@@ -94,9 +94,11 @@ export function BillingNotStartedNotice({
   statement,
   contracts = [],
   onGenerated,
+  stale = false,
 }: {
   statement: BillingAccountStatement | null;
   contracts?: readonly ContractLabel[];
+  stale?: boolean;
   onGenerated: () => void;
 }) {
   const { hasPermission } = usePermissions();
@@ -105,6 +107,7 @@ export function BillingNotStartedNotice({
   const [target, setTarget] = useState<{ contractId: string; alias: string | null } | null>(null);
   const [result, setResult] = useState<ResultMessage | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  const { lock, staleHint } = useStaleLock();
 
   useEffect(() => {
     if (!result || target) return;
@@ -121,6 +124,7 @@ export function BillingNotStartedNotice({
 
   return (
     <div className="space-y-2">
+      {stale ? staleHint : null}
       {result ? (
         <div
           ref={resultRef}
@@ -165,10 +169,10 @@ export function BillingNotStartedNotice({
                 <Button
                   size="sm"
                   aria-label={alias ? `${FIRST_CHARGE_ACTION} de ${alias}` : undefined}
-                  onClick={() => {
+                  {...lock(stale, () => {
                     setResult(null);
                     setTarget({ contractId: summary.contractId, alias: alias ?? null });
-                  }}
+                  })}
                 >
                   {FIRST_CHARGE_ACTION}
                 </Button>

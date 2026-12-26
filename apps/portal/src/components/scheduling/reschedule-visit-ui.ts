@@ -123,8 +123,8 @@ const BLOCKS: Record<
   },
   inProgress: {
     kind: 'inProgress',
-    message: 'No se puede reagendar mientras la visita está en curso.',
-    keyboardMessage: 'No se puede mover: la visita está en curso.',
+    message: 'No se puede reagendar mientras la visita está en progreso.',
+    keyboardMessage: 'No se puede mover: la visita está en progreso.',
   },
 };
 
@@ -357,7 +357,7 @@ export function mapRescheduleError(
         terminal: true,
         focus: 'close',
         message: inField
-          ? 'La visita ya está en ruta o en curso y no se puede reagendar.'
+          ? 'La visita ya está en ruta o en progreso y no se puede reagendar.'
           : status === ScheduleEventStatus.EXPIRED
             ? 'Esta visita venció sin cierre. Decide qué hacer en Visitas sin realizar.'
             : 'Esta visita ya se cerró y no se puede reagendar.',

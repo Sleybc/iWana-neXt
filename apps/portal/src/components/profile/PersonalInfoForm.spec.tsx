@@ -169,13 +169,13 @@ describe('PersonalInfoForm', () => {
   it('PIF-04 (P-02/C-2) — el cambio de email no impone sincronización con la empresa', async () => {
     renderForm();
 
-    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+    fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
       target: { value: 'nueva@prueba.local' },
     });
     fireEvent.change(screen.getByLabelText('Contraseña actual'), {
       target: { value: 'clave-actual-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
 
     await waitFor(() => {
       expect(changeLoginEmailMock).toHaveBeenCalled();
@@ -230,9 +230,9 @@ describe('PersonalInfoForm', () => {
     expect(screen.getByLabelText('Apellido')).toHaveValue('Lovelace');
     expect(screen.getByLabelText(/Teléfono/i)).toHaveValue('+573001234567');
     expect(screen.getByLabelText('Cargo')).toHaveValue('Administración');
-    expect(screen.getByLabelText('Email actual')).toHaveValue('ada@prueba.local');
+    expect(screen.getByLabelText('Correo actual')).toHaveValue('ada@prueba.local');
     expect(screen.getByRole('heading', { name: 'Datos personales' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Email de acceso' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Correo de acceso' })).toBeInTheDocument();
   });
 
   it('usa el prefijo del país del tenant como ayuda de formato', () => {
@@ -259,7 +259,7 @@ describe('PersonalInfoForm', () => {
   it('el cambio de email exige confirmar con la contraseña actual', async () => {
     renderForm();
 
-    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+    fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
       target: { value: 'nueva@prueba.local' },
     });
     // Vacío, no corto: la confirmación de email solo exige campo no vacío
@@ -267,7 +267,7 @@ describe('PersonalInfoForm', () => {
     fireEvent.change(screen.getByLabelText('Contraseña actual'), {
       target: { value: '' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
 
     expect(await screen.findByText('Debes confirmar con tu contraseña actual')).toBeInTheDocument();
     expect(changeLoginEmailMock).not.toHaveBeenCalled();
@@ -277,17 +277,17 @@ describe('PersonalInfoForm', () => {
     changeLoginEmailMock.mockRejectedValueOnce(new Error('red caída'));
     renderForm();
 
-    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+    fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
       target: { value: 'nueva@prueba.local' },
     });
     fireEvent.change(screen.getByLabelText('Contraseña actual'), {
       target: { value: 'clave-actual-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
 
     expect(
       await screen.findByText(
-        'No fue posible actualizar el email de acceso. Verifica la contraseña actual.',
+        'No fue posible actualizar el correo de acceso. Verifica la contraseña actual.',
       ),
     ).toBeInTheDocument();
   });
@@ -309,13 +309,13 @@ describe('PersonalInfoForm', () => {
   it('el cambio de email exitoso notifica y re-basa el formulario', async () => {
     const { onUpdated } = renderForm();
 
-    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+    fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
       target: { value: 'nueva@prueba.local' },
     });
     fireEvent.change(screen.getByLabelText('Contraseña actual'), {
       target: { value: 'clave-actual-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
 
     await waitFor(() => {
       expect(changeLoginEmailMock).toHaveBeenCalledWith(
@@ -328,7 +328,7 @@ describe('PersonalInfoForm', () => {
     });
     expect(onUpdated).toHaveBeenCalled();
     expect(
-      await screen.findByText('Email de acceso actualizado correctamente.'),
+      await screen.findByText('Correo de acceso actualizado correctamente.'),
     ).toBeInTheDocument();
   });
 
@@ -350,19 +350,19 @@ describe('PersonalInfoForm', () => {
   it('el aviso de email actualizado se oculta solo tras unos segundos', async () => {
     renderForm();
 
-    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+    fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
       target: { value: 'nueva@prueba.local' },
     });
     fireEvent.change(screen.getByLabelText('Contraseña actual'), {
       target: { value: 'clave-actual-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
-    await screen.findByText('Email de acceso actualizado correctamente.');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
+    await screen.findByText('Correo de acceso actualizado correctamente.');
 
     await waitFor(
       () => {
         expect(
-          screen.queryByText('Email de acceso actualizado correctamente.'),
+          screen.queryByText('Correo de acceso actualizado correctamente.'),
         ).not.toBeInTheDocument();
       },
       { timeout: 5000 },
@@ -381,7 +381,7 @@ describe('PersonalInfoForm', () => {
   });
 
   describe('sincronización del correo de contacto de la empresa', () => {
-    const successText = 'Email de acceso actualizado correctamente.';
+    const successText = 'Correo de acceso actualizado correctamente.';
     const warningText = /no pudimos confirmar el cambio en el correo de contacto/;
 
     const response = (companyContactSync: string) => ({
@@ -390,13 +390,13 @@ describe('PersonalInfoForm', () => {
     });
 
     function submitEmail(email: string) {
-      fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+      fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
         target: { value: email },
       });
       fireEvent.change(screen.getByLabelText('Contraseña actual'), {
         target: { value: 'clave-actual-1' },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Actualizar correo de acceso' }));
     }
 
     it('FAILED confirma el cambio y advierte con enlace a Perfil empresarial', async () => {
@@ -447,11 +447,11 @@ describe('PersonalInfoForm', () => {
       await screen.findByText(warningText);
 
       // El botón se rehabilita cuando react-hook-form termina el primer envío.
-      fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+      fireEvent.change(screen.getByLabelText('Nuevo correo de acceso'), {
         target: { value: 'otra@prueba.local' },
       });
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Actualizar email de acceso' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Actualizar correo de acceso' })).toBeEnabled();
       });
       submitEmail('otra@prueba.local');
 

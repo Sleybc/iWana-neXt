@@ -15,6 +15,7 @@ import {
   DialogTitle,
   SkeletonBlock,
 } from '@iwana/ui';
+import { formatBillingMoney } from '@/components/billing/billing-copy';
 import { ApiError, commercialApi, contractsApi, mapPickerSearchResponse } from '@/lib/api-client';
 import type { Contract, PlanCatalogItem } from '@/lib/api-client';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
@@ -55,7 +56,7 @@ export function ContractPlanSummary({ plan }: { plan: PlanSummary }) {
       </p>
       <p className="tabular-nums">
         {plan.price !== undefined
-          ? `${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(plan.price)}/mes`
+          ? `${formatBillingMoney(plan.price)}/mes`
           : 'Precio no disponible'}
       </p>
     </div>

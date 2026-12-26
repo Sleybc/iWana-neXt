@@ -1,4 +1,4 @@
-import type { BadgeProps } from '@iwana/ui';
+import { EVENT_STATE_LABELS, type BadgeProps, type CalendarEventState } from '@iwana/ui';
 import {
   addCivilDays,
   formatFullName,
@@ -55,6 +55,8 @@ export interface SchedulingFilters {
   type: '' | WfmWorkType;
   status: '' | ScheduleEventStatus;
   view: SchedulingView;
+  /** Solo en la vista de lista: todas las visitas atrasadas, sin rango de fechas. */
+  overdueOnly?: boolean | undefined;
 }
 
 export interface SchedulingCalendarDay {
@@ -151,53 +153,66 @@ const workTypeMeta: Record<
   },
 };
 
+/** Estado de la pieza del calendario para cada estado de la visita: de él sale su nombre. */
+export const SCHEDULE_EVENT_STATE = {
+  [ScheduleEventStatus.DRAFT]: 'draft',
+  [ScheduleEventStatus.SCHEDULED]: 'scheduled',
+  [ScheduleEventStatus.EN_ROUTE]: 'enRoute',
+  [ScheduleEventStatus.IN_PROGRESS]: 'inProgress',
+  [ScheduleEventStatus.COMPLETED]: 'completed',
+  [ScheduleEventStatus.CANCELLED]: 'cancelled',
+  [ScheduleEventStatus.RESCHEDULED]: 'rescheduled',
+  [ScheduleEventStatus.NO_SHOW]: 'noShow',
+  [ScheduleEventStatus.EXPIRED]: 'overdue',
+} as const satisfies Record<ScheduleEventStatus, CalendarEventState>;
+
 const eventStatusMeta: Record<
   ScheduleEventStatus,
   { label: string; description: string; badgeVariant: BadgeVariant }
 > = {
   [ScheduleEventStatus.DRAFT]: {
-    label: 'Borrador',
-    description: 'Evento creado pendiente de confirmación operativa.',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.DRAFT],
+    description: 'Visita creada pendiente de confirmación operativa.',
     badgeVariant: 'neutral',
   },
   [ScheduleEventStatus.SCHEDULED]: {
-    label: 'Programado',
-    description: 'Evento confirmado y reservado en agenda.',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.SCHEDULED],
+    description: 'Visita confirmada y reservada en agenda.',
     badgeVariant: 'primary',
   },
   [ScheduleEventStatus.EN_ROUTE]: {
-    label: 'En ruta',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.EN_ROUTE],
     description: 'Técnico desplazándose al punto de servicio.',
     badgeVariant: 'info',
   },
   [ScheduleEventStatus.IN_PROGRESS]: {
-    label: 'En progreso',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.IN_PROGRESS],
     description: 'Atención técnica en ejecución.',
     badgeVariant: 'warning',
   },
   [ScheduleEventStatus.COMPLETED]: {
-    label: 'Completado',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.COMPLETED],
     description: 'Trabajo finalizado correctamente.',
     badgeVariant: 'success',
   },
   [ScheduleEventStatus.CANCELLED]: {
-    label: 'Cancelado',
-    description: 'Evento retirado de la agenda operativa.',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.CANCELLED],
+    description: 'Visita retirada de la agenda operativa.',
     badgeVariant: 'error',
   },
   [ScheduleEventStatus.RESCHEDULED]: {
-    label: 'Reagendado',
-    description: 'Evento movido a una nueva franja horaria.',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.RESCHEDULED],
+    description: 'Visita movida a una nueva franja horaria.',
     badgeVariant: 'success',
   },
   [ScheduleEventStatus.NO_SHOW]: {
-    label: 'Sin atención',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.NO_SHOW],
     description: 'No se logró ejecutar la visita programada.',
     badgeVariant: 'error',
   },
   [ScheduleEventStatus.EXPIRED]: {
-    label: 'Vencido',
-    description: 'Evento que venció sin ser cerrado a tiempo.',
+    label: EVENT_STATE_LABELS[SCHEDULE_EVENT_STATE.EXPIRED],
+    description: 'Visita que venció sin ser cerrada a tiempo.',
     badgeVariant: 'neutral',
   },
 };
@@ -561,6 +576,9 @@ export function hydrateSchedulingFiltersFromSearchParams(
       ...buildSchedulingRangeForView(next.view, fromDate),
     };
   }
+  if (view === 'list' && params.get('overdue') === 'true') {
+    next = { ...next, overdueOnly: true };
+  }
   return next;
 }
 
@@ -581,7 +599,13 @@ export function buildSchedulingSearchParams(
 ): URLSearchParams {
   const next = new URLSearchParams(current);
   next.set('view', filters.view);
-  next.set('fromDate', filters.fromDate);
+  if (filters.overdueOnly) {
+    next.set('overdue', 'true');
+    next.delete('fromDate');
+  } else {
+    next.set('fromDate', filters.fromDate);
+    next.delete('overdue');
+  }
   SCHEDULING_URL_OPTIONAL_KEYS.forEach(([field, param]) => {
     if (filters[field]) {
       next.set(param, filters[field]);
@@ -595,9 +619,12 @@ export function buildSchedulingSearchParams(
 /** Clave de la dirección sin el estado de la agenda: escribirlo no re-dispara enlaces entrantes. */
 export function getSchedulingQueryKeyWithoutViewState(params: URLSearchParams): string {
   const next = new URLSearchParams(params);
-  ['view', 'fromDate', ...SCHEDULING_URL_OPTIONAL_KEYS.map(([, param]) => param)].forEach((key) =>
-    next.delete(key),
-  );
+  [
+    'view',
+    'fromDate',
+    'overdue',
+    ...SCHEDULING_URL_OPTIONAL_KEYS.map(([, param]) => param),
+  ].forEach((key) => next.delete(key));
   return next.toString();
 }
 
@@ -610,23 +637,26 @@ export function buildSchedulingFiltersForViewSwitch(
     return filters;
   }
 
+  // Cambiar de vista sale de «solo atrasadas».
+  const base = { ...filters, overdueOnly: undefined };
+
   if (nextView === 'list') {
     if (filters.fromDate !== filters.toDate) {
       return {
-        ...filters,
+        ...base,
         ...buildSchedulingRangeForView(nextView, getSchedulingAnchorKey(filters, timeZone)),
         view: nextView,
       };
     }
 
     return {
-      ...filters,
+      ...base,
       view: nextView,
     };
   }
 
   return {
-    ...filters,
+    ...base,
     ...buildSchedulingRangeForView(nextView, getSchedulingAnchorKey(filters, timeZone)),
     view: nextView,
   };
@@ -681,6 +711,13 @@ export function toApiDateRange(
   return { from: range.from.toISOString(), to: range.to.toISOString() };
 }
 
+/** Días de la empresa que toca la visita; terminar a las 00:00 no alcanza el día siguiente. */
+function eventDayKeys(event: WfmScheduleEvent, timeZone: string): { first: string; last: string } {
+  const first = dayKeyOf(event.scheduledStartAt, timeZone);
+  const last = dayKeyOf(new Date(new Date(event.scheduledEndAt).getTime() - 1), timeZone);
+  return { first, last: last < first ? first : last };
+}
+
 export function buildCalendarDays(
   events: WfmScheduleEvent[],
   filters: Pick<SchedulingFilters, 'fromDate' | 'toDate'>,
@@ -698,7 +735,10 @@ export function buildCalendarDays(
         new Date(left.scheduledStartAt).getTime() - new Date(right.scheduledStartAt).getTime(),
     )
     .forEach((event) => {
-      const key = dayKeyOf(event.scheduledStartAt, timeZone);
+      // Una sola vez: la que viene de antes del rango entra por su primer día. El calendario la
+      // pinta además en cada día que toca.
+      const { first, last } = eventDayKeys(event, timeZone);
+      const key = first < fromKey && last >= fromKey ? fromKey : first;
       const bucket = grouped.get(key) ?? [];
       bucket.push(event);
       grouped.set(key, bucket);
@@ -718,7 +758,10 @@ export function getEventsForLocalDay(
   timeZone: string,
 ): WfmScheduleEvent[] {
   return events
-    .filter((event) => dayKeyOf(event.scheduledStartAt, timeZone) === dayKey)
+    .filter((event) => {
+      const { first, last } = eventDayKeys(event, timeZone);
+      return first <= dayKey && dayKey <= last;
+    })
     .sort(
       (left, right) =>
         new Date(left.scheduledStartAt).getTime() - new Date(right.scheduledStartAt).getTime(),
@@ -820,4 +863,11 @@ export function getEventReferenceLabel(event: WfmScheduleEvent): string {
   if (event.expedienteId) return formatExpedienteDisplayRef(event.expedienteId);
 
   return 'Sin referencia externa';
+}
+
+/** «Próximos 7 días», la misma cifra en el tablero y en el Inicio: la suma de `upcomingByDay`. */
+export function upcomingVisitsCount(
+  summary: Pick<WfmDashboardSummary, 'upcomingByDay'> | null | undefined,
+): number | undefined {
+  return summary?.upcomingByDay?.reduce((sum, day) => sum + day.count, 0);
 }

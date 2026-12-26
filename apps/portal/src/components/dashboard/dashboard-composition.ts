@@ -438,6 +438,9 @@ export function resolveDashboardBlock(id: DashboardBlockId): DashboardBlockDefin
  * Enlace a la Agenda del día. `today` es el día de la empresa; vacío (la zona aún no llega) abre
  * la Agenda sin fecha: ella resuelve su «hoy» con la zona de la empresa, nunca la del navegador.
  */
+/** «Por agendar»: el alcance sobre el que se cuentan las solicitudes con atención vencida. */
+export const OPEN_REQUESTS_HREF = '/dashboard/scheduling/pending-visits?status=OPEN';
+
 export function agendaDayHref(today: string): string {
   return today
     ? `/dashboard/scheduling/agenda?view=day&fromDate=${encodeURIComponent(today)}`

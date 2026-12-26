@@ -47,7 +47,7 @@ export function DashboardBars({ rows }: { rows: readonly DashboardBarRow[] }) {
           key={row.key}
           className="grid grid-cols-[minmax(0,8rem)_1fr_2.5rem] items-center gap-3"
         >
-          <dt className="truncate text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          <dt className="wrap-break-word text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {row.label}
           </dt>
           <span

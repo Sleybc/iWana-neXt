@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   AccessPermissionKey,
   VoidPaymentCommandSchema,
@@ -25,9 +25,9 @@ import {
 } from '@/components/crm/subscribers/billing-cycle-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
-import { BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
+import { BillingRowEmailResult, useBillingEmailSend } from './BillingEmailLog';
 import { downloadPaymentReceipt } from './BillingPaymentDetail';
-import { PortalRowActions, PortalRowIconButton } from '@/components/shared/portal-row-actions';
+import { BillingRowCell, BillingRowMenu, type BillingRowAction } from './billing-row-actions';
 import { FilterSelect } from './BillingDocumentsClient';
 import { BillingPaymentDialog } from './BillingPaymentDialog';
 import { BillingSubscriberPicker } from './BillingSubscriberPicker';
@@ -50,6 +50,10 @@ import {
   billingPage,
   useBillingLoad,
   useBillingUrl,
+  revealNotice,
+  BillingClientName,
+  rowTargets,
+  useFocusRescue,
 } from './billing-ui';
 
 const RESOURCE = { singular: 'pago', plural: 'pagos' };
@@ -96,7 +100,7 @@ export function BillingPaymentsClient() {
     [page, limit, subscriberId, method, status, from, to],
   );
   const filter = (key: string, value: string) => update({ [key]: value, page: '' });
-  const { data, loading, error, reload } = useBillingLoad(load);
+  const { data, loading, error, reload, refreshing } = useBillingLoad(load);
   const registerAction = canRegister ? (
     <Button size="lg" onClick={() => setRegister(true)}>
       Registrar pago
@@ -111,7 +115,7 @@ export function BillingPaymentsClient() {
         actions={registerAction}
       />
       {/* Sin título propio: el encabezado de la página ya dice «Pagos». */}
-      <Card padding="none" busy={loading}>
+      <Card padding="none" busy={loading || refreshing}>
         <ListToolbar
           statusFilter={{
             label: 'Filtrar por estado del pago',
@@ -181,7 +185,12 @@ export function BillingPaymentsClient() {
                   onChange={(size) => update({ pageSize: String(size), page: '' })}
                 />
               </div>
-              <BillingPaymentTable payments={data.data} onChanged={reload} showSubscriber />
+              <BillingPaymentTable
+                payments={data.data}
+                onChanged={reload}
+                showSubscriber
+                stale={refreshing}
+              />
               <BillingPager
                 meta={data.meta}
                 resource={RESOURCE}
@@ -232,6 +241,7 @@ export function BillingPaymentTable({
   showReceipt = false,
   paginate = false,
   onOpenDetail,
+  stale = false,
 }: {
   payments: BillingPaymentResponse[];
   onChanged: () => void;
@@ -241,6 +251,8 @@ export function BillingPaymentTable({
   paginate?: boolean;
   /** Abre el detalle del pago (facturas cubiertas, retenciones, recibo y desasociar). */
   onOpenDetail?: (payment: BillingPaymentResponse) => void;
+  /** La lista se está releyendo: no se anula sobre filas que pueden ser viejas. */
+  stale?: boolean;
 }) {
   const { hasPermission } = usePermissions();
   const canRegister = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
@@ -249,6 +261,8 @@ export function BillingPaymentTable({
   const [downloading, setDownloading] = useState<string | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const email = useBillingEmailSend();
+  const tableRef = useRef<HTMLDivElement | null>(null);
+  const armRescue = useFocusRescue(payments);
 
   async function downloadReceipt(payment: BillingPaymentResponse) {
     if (downloading) return;
@@ -266,97 +280,152 @@ export function BillingPaymentTable({
   const showWithholdings = payments.some((payment) => payment.withholdings?.length);
   // La referencia solo ocupa columna si algún pago la tiene (en efectivo casi nunca hay).
   const showReference = payments.some((payment) => payment.reference?.trim());
+  /**
+   * Acciones del pago: detalle, recibo (descargar y enviar, solo en la ficha y para pagos
+   * nativos) y anular, con sus condiciones y permisos.
+   */
+  function paymentActions(payment: BillingPaymentResponse): BillingRowAction[] {
+    const name = paymentRowName(payment);
+    const actions: BillingRowAction[] = [];
+    if (onOpenDetail)
+      actions.push({
+        text: 'Ver detalle',
+        label: `Ver detalle del pago del ${name}`,
+        icon: Eye,
+        run: () => onOpenDetail(payment),
+      });
+    if (showReceipt && !payment.imported && canReadPayments)
+      actions.push({
+        text: 'Descargar recibo',
+        label: `Descargar recibo del pago del ${name}`,
+        icon: Download,
+        busy: downloading === payment.id,
+        disabled: downloading !== null,
+        run: () => void downloadReceipt(payment),
+      });
+    if (showReceipt && !payment.imported && canRegister && payment.status === 'REGISTRADO')
+      actions.push({
+        text: 'Enviar recibo',
+        label: `Enviar por correo el recibo del pago del ${name}`,
+        icon: Mail,
+        busy: email.busy === payment.id,
+        disabled: email.busy !== null,
+        run: () => void email.send(payment.id, () => billingApi.sendReceiptEmail(payment.id)),
+      });
+    if (canRegister && payment.status === 'REGISTRADO')
+      actions.push({
+        text: 'Anular pago',
+        label: `Anular el pago del ${name}`,
+        icon: Ban,
+        danger: true,
+        run: () => setVoiding(payment),
+        locked: stale,
+      });
+    return actions;
+  }
+
   return (
     <>
       {showSubscriber && payments.some((payment) => payment.subscriberProtected) ? (
         <BillingNotice variant="primary" title="Datos protegidos" description={PROTECTED_NOTICE} />
       ) : null}
-      {receiptError ? <BillingNotice variant="error" title={receiptError} /> : null}
-      <BillingEmailSendResult outcome={email.outcome} />
-      <BillingTable
-        paginate={paginate}
-        label="Pagos registrados"
-        columns={[
-          ...(showSubscriber ? ['Cliente'] : []),
-          ...(showReceipt ? ['Recibo'] : []),
-          'Fecha',
-          'Método',
-          ...(showReference ? ['Referencia'] : []),
-          'Recibido',
-          ...(showWithholdings ? ['Retenciones'] : []),
-          'Aplicado',
-          'Saldo a favor',
-          'Estado',
-          'Acciones',
-        ]}
-        alignEnd={['Recibido', 'Retenciones', 'Aplicado', 'Saldo a favor']}
-        cards={{
-          label: 'Pagos registrados',
-          title: showSubscriber ? 'Cliente' : 'Fecha',
-          meta: ['Estado'],
-          actions: 'Acciones',
-        }}
-        rows={payments.map((payment) => ({
-          id: payment.id,
-          cells: [
-            ...(showSubscriber
-              ? [
-                  payment.subscriberProtected ? (
-                    PROTECTED_LABEL
-                  ) : (
-                    // El detalle, el recibo y su envío viven en la ficha del cliente (pestaña Pagos).
-                    <Button asChild variant="link">
-                      <Link
-                        href={`/dashboard/crm/subscribers/${encodeURIComponent(payment.subscriberId)}?tab=facturacion&sub=pagos`}
-                      >
-                        {payment.subscriberDisplayName ?? 'No disponible'}
-                      </Link>
-                    </Button>
-                  ),
-                ]
-              : []),
-            ...(showReceipt ? [paymentReceiptLabel(payment)] : []),
-            formatBillingShortDate(payment.paidAt),
-            PAYMENT_METHODS[payment.method],
-            ...(showReference ? [payment.reference?.trim() || '—'] : []),
-            formatBillingMoney(payment.amount),
-            ...(showWithholdings ? [<PaymentWithholdingsCell payment={payment} />] : []),
-            payment.allocatedAmount == null ? '—' : formatBillingMoney(payment.allocatedAmount),
-            payment.unallocatedAmount == null ? '—' : formatBillingMoney(payment.unallocatedAmount),
-            <Badge variant={payment.status === 'ANULADO' ? 'error' : 'success'}>
-              {payment.status === 'ANULADO' ? 'Anulado' : 'Registrado'}
-            </Badge>,
-            <PaymentActions
-              payment={payment}
-              canVoid={canRegister && payment.status === 'REGISTRADO'}
-              onVoid={() => setVoiding(payment)}
-              {...(onOpenDetail ? { onOpenDetail: () => onOpenDetail(payment) } : {})}
-              {...(showReceipt && !payment.imported && canReadPayments
+      {receiptError ? (
+        <div ref={revealNotice}>
+          <BillingNotice variant="error" title={receiptError} />
+        </div>
+      ) : null}
+      <BillingRowEmailResult outcome={email.outcome} />
+      <div
+        ref={tableRef}
+        tabIndex={-1}
+        role="group"
+        aria-label="Listado de pagos"
+        className="space-y-4 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:focus-visible:ring-iwana-primary-300"
+      >
+        <BillingTable
+          paginate={paginate}
+          label="Pagos registrados"
+          columns={[
+            ...(showSubscriber ? ['Cliente'] : []),
+            ...(showReceipt ? ['Recibo'] : []),
+            'Fecha',
+            'Método',
+            ...(showReference ? ['Referencia'] : []),
+            'Recibido',
+            ...(showWithholdings ? ['Retenciones'] : []),
+            'Aplicado',
+            'Saldo a favor',
+            'Estado',
+            'Acciones',
+          ]}
+          alignEnd={['Recibido', 'Retenciones', 'Aplicado', 'Saldo a favor']}
+          cards={{
+            label: 'Pagos registrados',
+            title: showSubscriber ? 'Cliente' : 'Fecha',
+            meta: ['Estado'],
+            actions: 'Acciones',
+          }}
+          rows={payments.map((payment) => {
+            const actions = paymentActions(payment);
+            return {
+              id: payment.id,
+              cells: [
+                ...(showSubscriber
+                  ? [
+                      // El detalle, el recibo y su envío viven en la ficha del cliente (pestaña Pagos).
+                      <BillingClientName
+                        name={
+                          payment.subscriberProtected
+                            ? PROTECTED_LABEL
+                            : (payment.subscriberDisplayName ?? 'No disponible')
+                        }
+                        href={
+                          payment.subscriberProtected
+                            ? null
+                            : `/dashboard/crm/subscribers/${encodeURIComponent(payment.subscriberId)}?tab=facturacion&sub=pagos`
+                        }
+                      />,
+                    ]
+                  : []),
+                ...(showReceipt
+                  ? [<span className="block md:min-w-24">{paymentReceiptLabel(payment)}</span>]
+                  : []),
+                formatBillingShortDate(payment.paidAt),
+                PAYMENT_METHODS[payment.method],
+                ...(showReference ? [payment.reference?.trim() || '—'] : []),
+                formatBillingMoney(payment.amount),
+                ...(showWithholdings ? [<PaymentWithholdingsCell payment={payment} />] : []),
+                payment.allocatedAmount == null ? '—' : formatBillingMoney(payment.allocatedAmount),
+                payment.unallocatedAmount == null
+                  ? '—'
+                  : formatBillingMoney(payment.unallocatedAmount),
+                <Badge variant={payment.status === 'ANULADO' ? 'error' : 'success'}>
+                  {payment.status === 'ANULADO' ? 'Anulado' : 'Registrado'}
+                </Badge>,
+                actions.length ? (
+                  <BillingRowCell
+                    fit="payments"
+                    moreLabel={`Más acciones del pago del ${paymentRowName(payment)}`}
+                    actions={actions}
+                  />
+                ) : (
+                  '—'
+                ),
+              ],
+              ...(actions.length
                 ? {
-                    download: {
-                      busy: downloading === payment.id,
-                      disabled: downloading !== null,
-                      run: () => void downloadReceipt(payment),
-                    },
+                    cardActions: (
+                      <BillingRowMenu
+                        moreLabel={`Más acciones del pago del ${paymentRowName(payment)}`}
+                        actions={actions}
+                      />
+                    ),
                   }
-                : {})}
-              {...(showReceipt &&
-              !payment.imported &&
-              canRegister &&
-              payment.status === 'REGISTRADO'
-                ? {
-                    sendEmail: {
-                      busy: email.busy === payment.id,
-                      disabled: email.busy !== null,
-                      run: () =>
-                        void email.send(payment.id, () => billingApi.sendReceiptEmail(payment.id)),
-                    },
-                  }
-                : {})}
-            />,
-          ],
-        }))}
-      />
+                : {}),
+            };
+          })}
+        />
+      </div>
       {voiding ? (
         <BillingConfirmation
           title="Anular pago"
@@ -374,6 +443,14 @@ export function BillingPaymentTable({
               VoidPaymentCommandSchema.parse({ reasonCode, ...(note ? { note } : {}) }),
               key,
             );
+            const name = paymentRowName(voiding);
+            armRescue(() =>
+              rowTargets(
+                tableRef.current,
+                `Ver detalle del pago del ${name}`,
+                `Más acciones del pago del ${name}`,
+              ),
+            );
             onChanged();
           }}
         />
@@ -382,74 +459,9 @@ export function BillingPaymentTable({
   );
 }
 
-type RowAction = { busy: boolean; disabled: boolean; run: () => void };
-
-/**
- * Acciones de la fila de un pago (`PortalRowActions`): detalle, recibo (descargar y enviar, solo
- * en la ficha y para pagos nativos) y anular, con el tono de peligro.
- */
-function PaymentActions({
-  payment,
-  canVoid,
-  onVoid,
-  onOpenDetail,
-  download,
-  sendEmail,
-}: {
-  payment: BillingPaymentResponse;
-  canVoid: boolean;
-  onVoid: () => void;
-  onOpenDetail?: () => void;
-  download?: RowAction;
-  sendEmail?: RowAction;
-}) {
-  if (!canVoid && !onOpenDetail && !download && !sendEmail) return <>—</>;
-  const label = `${formatBillingDate(payment.paidAt)} por ${formatBillingMoney(payment.amount)}`;
-  return (
-    <PortalRowActions>
-      {onOpenDetail ? (
-        <PortalRowIconButton
-          label={`Ver detalle del pago del ${label}`}
-          hint="Ver detalle"
-          onClick={onOpenDetail}
-        >
-          <Eye className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-      {download ? (
-        <PortalRowIconButton
-          label={`Descargar recibo del pago del ${label}`}
-          hint="Descargar recibo"
-          disabled={download.disabled}
-          busy={download.busy}
-          onClick={download.run}
-        >
-          <Download className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-      {sendEmail ? (
-        <PortalRowIconButton
-          label={`Enviar por correo el recibo del pago del ${label}`}
-          hint="Enviar recibo"
-          disabled={sendEmail.disabled}
-          busy={sendEmail.busy}
-          onClick={sendEmail.run}
-        >
-          <Mail className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-      {canVoid ? (
-        <PortalRowIconButton
-          label={`Anular el pago del ${label}`}
-          hint="Anular pago"
-          tone="danger"
-          onClick={onVoid}
-        >
-          <Ban className="h-4 w-4" aria-hidden />
-        </PortalRowIconButton>
-      ) : null}
-    </PortalRowActions>
-  );
+/** «6 de noviembre de 2026 por $ 45.000»: nombra la fila de un pago en sus acciones. */
+function paymentRowName(payment: BillingPaymentResponse): string {
+  return `${formatBillingDate(payment.paidAt)} por ${formatBillingMoney(payment.amount)}`;
 }
 
 /** Retenciones del pago: valor vigente y tipos; las de un pago anulado se ven como anuladas. */

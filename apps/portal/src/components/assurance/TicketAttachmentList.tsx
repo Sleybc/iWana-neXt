@@ -225,9 +225,7 @@ function TicketAttachmentItem({
       {/* Resumen del caso (`compact`): el nombre puede ocupar varias líneas. */}
       <div
         className={
-          compact
-            ? 'flex items-center gap-2 [@media(hover:none)]:flex-wrap'
-            : 'flex flex-wrap items-start gap-3'
+          compact ? 'flex flex-wrap items-center gap-2' : 'flex flex-wrap items-start gap-3'
         }
       >
         <Icon
@@ -237,11 +235,17 @@ function TicketAttachmentItem({
           )}
           aria-hidden
         />
-        <div className={compact ? 'flex min-w-0 flex-1 items-baseline gap-2' : 'min-w-0 flex-1'}>
+        {/* El nombre conserva 8rem: si no caben, las acciones bajan de línea. */}
+        <div
+          className={cn(
+            'min-w-0 flex-1 basis-32',
+            compact ? 'flex flex-wrap items-baseline gap-x-2' : 'sm:basis-48',
+          )}
+        >
           <p
             className={cn(
               'text-sm font-medium text-iwana-primary dark:text-white/90',
-              compact ? 'min-w-0 [overflow-wrap:anywhere]' : 'break-all',
+              'min-w-0 [overflow-wrap:anywhere]',
             )}
           >
             {attachment.filename}
@@ -260,7 +264,7 @@ function TicketAttachmentItem({
           <div
             className={
               compact
-                ? 'flex shrink-0 flex-wrap gap-1 [@media(hover:none)]:basis-full'
+                ? 'ml-auto flex shrink-0 flex-wrap gap-1 [@media(hover:none)]:basis-full'
                 : 'flex flex-wrap gap-2'
             }
           >

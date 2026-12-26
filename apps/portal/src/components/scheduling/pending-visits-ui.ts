@@ -64,8 +64,11 @@ export function requiresAttemptDecision(visitRequest: WfmVisitRequest): boolean 
   );
 }
 
+/** «Por agendar»: lo que cuenta `pendingInbox.totalOpen`; se pide como `scope=open`. */
+export const OPEN_VISIT_REQUEST_FILTER = 'OPEN';
+
 export interface PendingVisitFilters {
-  status: '' | VisitRequestStatus;
+  status: '' | typeof OPEN_VISIT_REQUEST_FILTER | VisitRequestStatus;
   originContext: '' | WorkOrderSourceContext;
   priority: '' | WorkOrderPriority;
   municipality: string;
@@ -128,7 +131,7 @@ const visitRequestStatusMeta: Record<
   [VisitRequestStatus.SCHEDULED]: {
     label: 'Agendada',
     variant: 'primary',
-    description: 'La solicitud ya generó evento y orden de trabajo.',
+    description: 'La solicitud ya generó visita y orden de trabajo.',
   },
   [VisitRequestStatus.IN_EXECUTION]: {
     label: 'En ejecución',
@@ -233,6 +236,9 @@ export function parseVisitRequestStatusFromSearchParams(
   params: URLSearchParams,
 ): PendingVisitFilters['status'] {
   const raw = params.get('status');
+  if (raw === OPEN_VISIT_REQUEST_FILTER) {
+    return raw;
+  }
   if (!raw || !VISIT_REQUEST_STATUSES.has(raw)) {
     return '';
   }

@@ -3,7 +3,7 @@
  * CA-5, CA-7): facturas cubiertas, desasociar con motivo, recibo numerado y su registro de envíos.
  */
 import { randomUUID } from 'node:crypto';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import {
@@ -18,6 +18,7 @@ import { BillingPaymentDetail, unlinkBlockReason } from './BillingPaymentDetail'
 import { BillingPaymentTable } from './BillingPaymentsClient';
 import { billingError } from './billing-ui';
 
+import { STALE_REASON } from './billing-ui';
 const mockGranted = { current: new Set<AccessPermissionKey>() };
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
@@ -462,5 +463,28 @@ describe('BillingPaymentTable — columna Recibo', () => {
     expect(screen.queryByRole('columnheader', { name: 'Recibo' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Ver detalle/u })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /recibo/u })).not.toBeInTheDocument();
+  });
+});
+
+describe('Desasociar mientras se relee el estado de cuenta', () => {
+  it('queda bloqueado con su motivo, sin perder el foco ni abrir la confirmación', async () => {
+    render(
+      <BillingPaymentDetail
+        payment={payment()}
+        documents={DOCUMENTS}
+        subscriberId={SUBSCRIBER_ID}
+        onChanged={onChanged}
+        onClose={jest.fn()}
+        stale
+      />,
+    );
+    const button = await screen.findByRole('button', { name: 'Desasociar de la factura DC-1' });
+    button.focus();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription(STALE_REASON);
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Desasociar' })).not.toBeInTheDocument();
+    expect(mockUnlink).not.toHaveBeenCalled();
   });
 });

@@ -180,6 +180,85 @@ describe('BillingDocumentList — vista por cliente', () => {
     expect(href).toContain(`subscriberId=${SUMMARY.subscriberId}`);
     expect(href).not.toContain('vista=clientes');
   });
+
+  it('tras «Ver facturas» el foco pasa a «Por factura»', async () => {
+    searchParams = new URLSearchParams('vista=clientes');
+    window.history.pushState({}, '', '/dashboard/billing/documents?vista=clientes');
+    mockedBySubscriber.mockResolvedValue({
+      ...EMPTY_PAGE,
+      data: [SUMMARY],
+      meta: { ...EMPTY_PAGE.meta, total: 1 },
+    });
+    mockedDocuments.mockResolvedValue(EMPTY_PAGE);
+    const { rerender } = render(<BillingDocumentList />);
+    fireEvent.click(
+      await (
+        await findInTable()
+      ).findByRole('button', { name: 'Ver las facturas de Cliente Sintético' }),
+    );
+    searchParams = new URLSearchParams(`subscriberId=${SUMMARY.subscriberId}`);
+    rerender(<BillingDocumentList />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Por factura' })).toHaveFocus());
+  });
+
+  const FICHA = `/dashboard/crm/subscribers/${SUMMARY.subscriberId}?tab=facturacion&sub=facturas`;
+
+  async function renderByClient(patch: Partial<typeof SUMMARY> = {}) {
+    searchParams = new URLSearchParams('vista=clientes');
+    window.history.pushState({}, '', '/dashboard/billing/documents?vista=clientes');
+    mockedBySubscriber.mockResolvedValue({
+      ...EMPTY_PAGE,
+      data: [{ ...SUMMARY, ...patch }],
+      meta: { ...EMPTY_PAGE.meta, total: 1 },
+    });
+    render(<BillingDocumentList />);
+    const card = within(await screen.findByRole('list', { name: 'Facturas por cliente' }));
+    return { card, table: within(screen.getByRole('table')) };
+  }
+
+  it('la tabla y la tarjeta ofrecen las mismas acciones y la ficha es un enlace real', async () => {
+    const { card, table } = await renderByClient();
+    expect(
+      table.getByRole('button', { name: 'Ver las facturas de Cliente Sintético' }),
+    ).toBeInTheDocument();
+    expect(
+      table.getByRole('link', { name: 'Abrir la ficha de Cliente Sintético' }),
+    ).toHaveAttribute('href', FICHA);
+
+    const name = card.getByRole('link', { name: 'Cliente Sintético' });
+    expect(name).toHaveAttribute('href', FICHA);
+    expect(name).toHaveClass('whitespace-normal', 'wrap-anywhere', 'max-md:pointer-coarse:h-auto');
+    expect(card.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(card.getByRole('button', { name: 'Más acciones de Cliente Sintético' }));
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Ver facturas', 'Abrir ficha']);
+    expect(items[1]).toHaveAttribute('href', FICHA);
+    expect(items[1]).toHaveAttribute('target', '_blank');
+  });
+
+  it('en la tarjeta «Ver facturas» filtra por el cliente y el foco vuelve al «⋯»', async () => {
+    const { card } = await renderByClient();
+    const more = card.getByRole('button', { name: 'Más acciones de Cliente Sintético' });
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver facturas' }));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+    expect(String(mockReplace.mock.calls.at(-1)?.[0])).toContain(
+      `subscriberId=${SUMMARY.subscriberId}`,
+    );
+    await waitFor(() => expect(more).toHaveFocus());
+  });
+
+  it('con el cliente protegido no hay enlace a la ficha y el «⋯» queda con una acción', async () => {
+    const { card, table } = await renderByClient({ buyerProtected: true });
+    expect(screen.queryByRole('link', { name: /Cliente Sintético|Abrir la ficha/u })).toBeNull();
+    expect(table.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(card.getByRole('button', { name: /^Más acciones de/u }));
+    expect(
+      within(screen.getByRole('menu'))
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Ver facturas']);
+  });
 });
 
 describe('BillingDocumentList — diálogo de emisión en lote (spec UX §3)', () => {
@@ -246,5 +325,25 @@ describe('BillingDocumentTable — tope de selección en lote (CA-UX-FAC-06)', (
     expect(
       within(screen.getByRole('table')).getAllByRole('checkbox', { checked: true }),
     ).toHaveLength(100);
+  });
+});
+
+describe('BillingDocumentTable — ancho de la ficha a 1024 px', () => {
+  it('las fechas no se parten y los iconos nunca se apilan', () => {
+    render(
+      <BillingDocumentTable
+        documents={[buildDocument('00000000-0000-4000-8000-000000000001', 'DC-000001')]}
+        onChanged={() => undefined}
+        subscriberId="55555555-5555-4555-8555-555555555555"
+      />,
+    );
+    expect(inTable().getByText('19 nov 2026')).toHaveClass('whitespace-nowrap');
+    expect(inTable().getByText('5 nov 2026')).toHaveClass('whitespace-nowrap');
+    const icons = inTable().getByRole('button', { name: /^Ver detalle de la factura/u });
+    const menu = inTable().getByRole('button', { name: /^Más acciones de la factura/u });
+    expect(icons.closest('.inline-flex.justify-end')).not.toHaveClass('flex-wrap');
+    // Uno u otro según el ancho de la tabla: el oculto queda en `display: none`.
+    expect(icons.closest('.hidden')).toHaveClass('@min-[52rem]/billing-table:block');
+    expect(menu.closest('.\\@min-\\[52rem\\]\\/billing-table\\:hidden')).not.toBeNull();
   });
 });

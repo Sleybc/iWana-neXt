@@ -174,7 +174,7 @@ describe('ScheduleCalendar', () => {
       expect(screen.getAllByRole('grid')).toHaveLength(1);
       // v2.44 (ds-owner): «N eventos» va en el nombre accesible de la fila, además de la carga.
       expect(
-        screen.getByRole('rowheader', { name: 'Luisa Campos, 1 evento, 2,0 h de 8,0 h' }),
+        screen.getByRole('rowheader', { name: 'Luisa Campos, 1 visita, 2,0 h de 8,0 h' }),
       ).toBeVisible();
       expect(screen.getByTitle('Luisa Campos')).toBeInTheDocument();
     });
@@ -264,11 +264,11 @@ describe('ScheduleCalendar', () => {
       );
     });
 
-    it('sin técnicos visibles ni eventos dice «Sin eventos en el rango» en lugar de pintar la rejilla', () => {
+    it('sin técnicos visibles ni eventos dice «Sin visitas en el rango» en lugar de pintar la rejilla', () => {
       render(
         <ScheduleCalendar {...dayProps} days={[calendarDay([])]} technicians={[]} view="day" />,
       );
-      expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
+      expect(screen.getByText('Sin visitas en el rango')).toBeInTheDocument();
       expect(screen.queryByText('No hay responsables visibles')).not.toBeInTheDocument();
       expect(screen.queryByRole('grid')).not.toBeInTheDocument();
     });
@@ -329,7 +329,7 @@ describe('ScheduleCalendar', () => {
         />,
       );
       expect(cell(/^Luisa Campos, 08:00/)).toBeInTheDocument();
-      expect(screen.queryByText('Sin eventos en el rango')).not.toBeInTheDocument();
+      expect(screen.queryByText('Sin visitas en el rango')).not.toBeInTheDocument();
     });
 
     it('la fila de un responsable no disponible no permite crear ni soltar visitas', () => {
@@ -423,7 +423,7 @@ describe('ScheduleCalendar', () => {
         );
         expect(
           screen.getByText(
-            'Festivo o cierre: Día de prueba. Cambia la fecha base o los filtros para ver otros eventos.',
+            'Festivo o cierre: Día de prueba. Cambia la fecha base o los filtros para ver otras visitas.',
           ),
         ).toBeInTheDocument();
       });
@@ -900,7 +900,7 @@ describe('ScheduleCalendar', () => {
       // 7 días y la esquina «Hora».
       expect(screen.getAllByRole('columnheader')).toHaveLength(8);
       expect(screen.getByRole('columnheader', { name: /5 de junio/i })).toHaveTextContent(
-        /2 eventos/,
+        /2 visitas/,
       );
     });
 
@@ -931,7 +931,7 @@ describe('ScheduleCalendar', () => {
 
       const total = screen
         .getAllByRole('columnheader')
-        .map((header) => /(\d+) eventos?/.exec(header.getAttribute('aria-label') ?? '')?.[1])
+        .map((header) => /(\d+) visitas?/.exec(header.getAttribute('aria-label') ?? '')?.[1])
         .reduce((sum, value) => sum + Number(value ?? 0), 0);
       expect(total).toBe(7);
     });
@@ -1018,7 +1018,7 @@ describe('ScheduleCalendar', () => {
   });
 
   describe('estado vacío', () => {
-    it('sin eventos en el rango dice «Sin eventos en el rango» y ofrece «Nueva visita»', () => {
+    it('sin eventos en el rango dice «Sin visitas en el rango» y ofrece «Nueva visita»', () => {
       const onCreateRequest = jest.fn();
       render(
         <ScheduleCalendar
@@ -1028,7 +1028,7 @@ describe('ScheduleCalendar', () => {
           onCreateRequest={onCreateRequest}
         />,
       );
-      expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
+      expect(screen.getByText('Sin visitas en el rango')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Nueva visita' }));
       expect(onCreateRequest).toHaveBeenCalledTimes(1);
     });
@@ -1274,7 +1274,7 @@ describe('ScheduleCalendar', () => {
       );
       fireEvent.keyDown(block(), { key: 'ArrowRight', altKey: true });
       expect(ghost()).toBeNull();
-      expect(live()).toContain('No se puede mover: la visita está en curso.');
+      expect(live()).toContain('No se puede mover: la visita está en progreso.');
     });
 
     it('un choque conocido se anuncia en el fantasma', () => {
@@ -1616,5 +1616,86 @@ describe('ScheduleCalendar', () => {
       expect(proposal.assignedUserId).toBe('tech-1');
       expect(proposal.scheduledStartAt).toBe('2026-06-06T14:00:00.000Z');
     });
+  });
+
+  describe('visita que viene del día anterior', () => {
+    // De ayer 23:00 a hoy 01:00 (Bogotá).
+    const night = () =>
+      buildEvent({
+        id: 'evt-night',
+        scheduledStartAt: '2026-06-05T04:00:00.000Z',
+        scheduledEndAt: '2026-06-05T06:00:00.000Z',
+      });
+    const days = () => [calendarDay([night()])];
+    const name = /^23:00 a 01:00, Instalación agenda/;
+
+    it.each(['day', 'week'] as const)('%s: se pinta hoy con su horario real', (view) => {
+      render(<ScheduleCalendar {...dayProps} days={days()} view={view} />);
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    });
+
+    it('el tramo recortado no se puede estirar; una visita de un solo día sí', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={[calendarDay([night(), buildEvent()])]}
+          view="day"
+          canReschedule
+          onRescheduleEvent={jest.fn()}
+        />,
+      );
+      expect(document.querySelector('[data-event-resize="evt-1"]')).not.toBeNull();
+      expect(document.querySelector('[data-event-resize="evt-night"]')).toBeNull();
+    });
+  });
+
+  describe('mover por teclado una visita que pasa de un día a otro', () => {
+    const night = () =>
+      buildEvent({
+        id: 'evt-night',
+        scheduledStartAt: '2026-06-06T04:00:00.000Z',
+        scheduledEndAt: '2026-06-06T06:00:00.000Z',
+      });
+
+    it.each(['day', 'week'] as const)('%s: dice el motivo cierto y no crea fantasma', (view) => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={[calendarDay([night()])]}
+          view={view}
+          canReschedule
+          onRescheduleEvent={jest.fn()}
+        />,
+      );
+      const block = screen.getByRole('button', { name: /^23:00 a 01:00, Instalación agenda/ });
+      expect(block).not.toHaveAttribute('aria-keyshortcuts');
+
+      fireEvent.keyDown(block, { key: 'ArrowLeft', altKey: true });
+
+      expect(
+        screen.getByText(/pasa de un día a otro y no se puede mover sobre la agenda/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/No se puede mover después de las/)).not.toBeInTheDocument();
+      expect(document.querySelector('[data-est="ghost"]')).toBeNull();
+    });
+  });
+
+  it('en Semana, al cambiar de día el anuncio dice la fecha', () => {
+    render(
+      <ScheduleCalendar
+        {...dayProps}
+        days={[day as any, calendarDay([], '2026-06-06')]}
+        view="week"
+        canReschedule
+        onRescheduleEvent={jest.fn()}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: /^08:00 a 10:00/ }), {
+      key: 'ArrowRight',
+      altKey: true,
+    });
+    expect(
+      screen.getAllByText(/Moviendo .*sábado.*6 de junio.*, 08:00 a 10:00/i).length,
+    ).toBeGreaterThan(0);
   });
 });

@@ -170,3 +170,21 @@ describe('SubscriberMobileCard', () => {
     expect(screen.queryByText(/Faltan datos fiscales|Falta teléfono|Sin pendientes/)).toBeNull();
   });
 });
+
+describe('SubscriberMobileCard — nombre largo', () => {
+  it('el enlace del nombre parte de línea en vez de salirse de la tarjeta', () => {
+    render(
+      <ul>
+        <SubscriberMobileCard
+          subscriber={subscriberFixture({ firstName: 'Nombre sintético muy extenso de prueba' })}
+          index={0}
+          countryPrefix="+57"
+          onOpen={jest.fn()}
+        />
+      </ul>,
+    );
+    const link = screen.getByRole('link', { name: /^Nombre sintético muy extenso/ });
+    expect(link).toHaveClass('whitespace-normal', 'wrap-anywhere', 'max-w-full');
+    expect(link).not.toHaveClass('whitespace-nowrap');
+  });
+});

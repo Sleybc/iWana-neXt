@@ -2,7 +2,6 @@ import {
   getDefaultExpedienteView,
   getExpedienteEmptyActionKind,
   getExpedienteEmptyCopy,
-  getExpedienteViewIcon,
   getExpedienteViewLabel,
   parseExpedienteViewFromSearchParams,
 } from './expediente-list-view';
@@ -26,14 +25,6 @@ describe('expediente list view', () => {
     expect(getExpedienteViewLabel('open')).toBe('Abiertas');
     expect(getExpedienteViewLabel('converted')).toBe('En instalación');
     expect(getExpedienteViewLabel('all')).toBe('Todas las vistas');
-  });
-
-  it('asigna un icono temático a cada pestaña', () => {
-    expect(getExpedienteViewIcon('open')).toBeDefined();
-    expect(getExpedienteViewIcon('converted')).toBeDefined();
-    expect(getExpedienteViewIcon('archive')).toBeDefined();
-    expect(getExpedienteViewIcon('open')).not.toBe(getExpedienteViewIcon('converted'));
-    expect(getExpedienteViewIcon('converted')).not.toBe(getExpedienteViewIcon('archive'));
   });
 
   it('describe vacíos accionables por vista', () => {

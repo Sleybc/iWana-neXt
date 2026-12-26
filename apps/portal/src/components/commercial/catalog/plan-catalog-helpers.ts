@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { InstallationRule, NetworkType, VatConcept } from '@iwana/shared';
+import { formatMoney } from '@iwana/ui';
 import { ApiError, type PlanCatalogItem } from '@/lib/api-client';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
 import type { PlanCatalogFilters } from '@/components/commercial/catalog/catalog-filter-params';
@@ -110,10 +111,6 @@ export function persistTechnologies(options: string[]): void {
   } catch {
     // localStorage no disponible (incógnito bloqueado, cuota llena, etc.).
   }
-}
-
-export function formatMoney(value: number): string {
-  return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP' }).format(value);
 }
 
 export function parseMoneyFromApi(value: number | null | undefined): number {

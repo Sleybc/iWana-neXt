@@ -336,6 +336,7 @@ test.describe('Portal Facturación - DataList R3 (ola 5)', () => {
       list: 'Facturas',
       sample: 'Titular Sintético R3',
       rowButton: 'Ver detalle de la factura DC-000101',
+      cardButton: 'Más acciones de la factura DC-000101',
     });
   });
 
@@ -352,6 +353,7 @@ test.describe('Portal Facturación - DataList R3 (ola 5)', () => {
       list: 'Facturas por cliente',
       sample: 'Cliente Agrupado R3',
       rowButton: 'Ver las facturas de Cliente Agrupado R3',
+      cardButton: 'Más acciones de Cliente Agrupado R3',
     });
   });
 

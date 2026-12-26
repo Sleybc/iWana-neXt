@@ -10,7 +10,7 @@ import { ApiError } from '@/lib/api-client';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { chooseSelectOption } from '@/test-utils/select-option';
 import { BillingPaymentDialog } from './BillingPaymentDialog';
-import { formatBillingMoneyExact } from './billing-copy';
+import { formatBillingMoney } from './billing-copy';
 
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
@@ -37,7 +37,7 @@ jest.mock('@/lib/api-client', () => {
 
 const SUBSCRIBER_ID = '55555555-5555-4555-8555-555555555555';
 const DOCUMENT_ID = '11111111-1111-4111-8111-111111111111';
-const money = (value: string) => formatBillingMoneyExact(value).replace(/\s/gu, ' ');
+const money = (value: string) => formatBillingMoney(value).replace(/\s/gu, ' ');
 
 const DOCUMENT: BillingDocumentResponse = {
   id: DOCUMENT_ID,

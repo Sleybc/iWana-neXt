@@ -680,7 +680,7 @@ test.describe('Reagendar visitas con servidor real (live)', () => {
     const drawer = page.getByRole('dialog', { name: title });
     // La visita pasa a «en curso» después que la orden (lo hace el worker): valen los dos motivos.
     await expect(drawer).toContainText(
-      /No se puede reagendar(: la orden vinculada ya está en curso| mientras la visita está en curso)\./u,
+      /No se puede reagendar(: la orden vinculada ya está en curso| mientras la visita está en progreso)\./u,
     );
     await expect(drawer.getByRole('button', { name: 'Reagendar', exact: true })).toHaveCount(0);
 

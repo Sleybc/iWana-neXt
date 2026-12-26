@@ -473,6 +473,8 @@ export async function setupSchedulingMocks(
       query: { from: string; to: string; organizationSiteId: string | null },
       status: number,
     ) => void;
+    /** Solicitudes de visita además de la inicial. */
+    extraVisitRequests?: readonly MockVisitRequest[];
     /** Eventos extra ya construidos (B6b: estados, duraciones y horas a elegir). */
     extraEvents?: readonly MockScheduleEvent[];
     /** Técnicos adicionales además de Luisa Campos (B6b: Agenda con varios carriles). */
@@ -529,7 +531,10 @@ export async function setupSchedulingMocks(
     pendingVisit.requestedWindowStartAt = null;
     pendingVisit.requestedWindowEndAt = null;
   }
-  const visitRequests: MockVisitRequest[] = [pendingVisit];
+  const visitRequests: MockVisitRequest[] = [pendingVisit, ...(options?.extraVisitRequests ?? [])];
+  /** Mismo predicado que `pendingInbox.totalOpen` y `scope=open` en la API. */
+  const isOpenRequest = (item: MockVisitRequest) =>
+    ['PENDING', 'NEEDS_CONTEXT', 'READY_TO_SCHEDULE'].includes(item.status);
   const crmExpediente = buildCrmInstallationExpediente();
   const availability = [
     {
@@ -552,21 +557,29 @@ export async function setupSchedulingMocks(
     ).length,
     overdueCount: 0,
     upcomingCount: events.length,
+    todayBreakdown: {
+      notStarted: events.filter((event) => ['DRAFT', 'SCHEDULED'].includes(event.status)).length,
+      enRoute: events.filter((event) => event.status === 'EN_ROUTE').length,
+      inProgress: events.filter((event) => event.status === 'IN_PROGRESS').length,
+    },
+    overdueBreakdown: { today: 0, previousDays: 0 },
+    upcomingByDay: Array.from({ length: 7 }, (_, index) => ({
+      date: buildIsoAt(index + 1, 12).slice(0, 10),
+      count: index === 0 ? events.length : 0,
+    })),
     activeCount: events.filter((event) =>
       ['DRAFT', 'SCHEDULED', 'EN_ROUTE', 'IN_PROGRESS'].includes(event.status),
     ).length,
     enRouteCount: events.filter((event) => event.status === 'EN_ROUTE').length,
     atRiskCount: 0,
     pendingInbox: {
-      totalOpen: visitRequests.filter((item) =>
-        ['PENDING', 'NEEDS_CONTEXT', 'READY_TO_SCHEDULE'].includes(item.status),
-      ).length,
+      totalOpen: visitRequests.filter(isOpenRequest).length,
       readyToScheduleCount: visitRequests.filter((item) => item.status === 'READY_TO_SCHEDULE')
         .length,
       needsContextCount: visitRequests.filter((item) => item.status === 'NEEDS_CONTEXT').length,
       overdueSlaCount: 0,
-      highPriorityOpenCount: visitRequests.filter((item) =>
-        ['HIGH', 'URGENT'].includes(item.priority),
+      highPriorityOpenCount: visitRequests.filter(
+        (item) => isOpenRequest(item) && ['HIGH', 'URGENT'].includes(item.priority),
       ).length,
     },
     alerts: [],
@@ -971,15 +984,21 @@ export async function setupSchedulingMocks(
     }
 
     if (pathname.endsWith('/wfm/visit-requests') && method === 'GET') {
+      const status = url.searchParams.get('status');
+      const openOnly = url.searchParams.get('scope') === 'open';
+      // Como la API: `scope=open` y `status` se suman (queda la intersección).
+      const items = visitRequests.filter(
+        (item) => (!status || item.status === status) && (!openOnly || isOpenRequest(item)),
+      );
       await route.fulfill({
         status: role === 'ADMIN' ? 200 : 403,
         contentType: 'application/json',
         body:
           role === 'ADMIN'
             ? JSON.stringify({
-                items: visitRequests,
+                items,
                 meta: {
-                  total: visitRequests.length,
+                  total: items.length,
                   page: 1,
                   limit: 20,
                   totalPages: 1,
@@ -1566,8 +1585,20 @@ export async function setupSchedulingMocks(
       const to = url.searchParams.get('to');
       const page = Number(url.searchParams.get('page') ?? 1);
       const limit = Number(url.searchParams.get('limit') ?? 100);
+      // Como la API: activas con la franja terminada, de la más antigua a la más reciente.
+      const overdue = url.searchParams.get('overdue') === 'true';
 
       const visibleEvents = events.filter((event) => {
+        if (
+          overdue &&
+          !(
+            ['DRAFT', 'SCHEDULED', 'RESCHEDULED', 'EN_ROUTE', 'IN_PROGRESS'].includes(
+              event.status,
+            ) && new Date(event.scheduledEndAt) < new Date()
+          )
+        ) {
+          return false;
+        }
         if (role === 'TECHNICIAN' && event.assignedUserId !== TECHNICIAN_ID) {
           return false;
         }
@@ -1591,6 +1622,9 @@ export async function setupSchedulingMocks(
         }
         return true;
       });
+      if (overdue) {
+        visibleEvents.sort((a, b) => a.scheduledStartAt.localeCompare(b.scheduledStartAt));
+      }
 
       await route.fulfill({
         status: 200,

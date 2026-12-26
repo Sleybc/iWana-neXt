@@ -12,6 +12,7 @@ import {
 import { ApiError, billingCyclesApi, commercialApi, migrationApi } from '@/lib/api-client';
 import { chooseSelectOption } from '@/test-utils/select-option';
 import { MigrationBatchDetailClient } from './MigrationBatchDetailClient';
+import { endWithPeriod } from './migration-labels';
 
 const mockGranted = {
   current: new Set<AccessPermissionKey>([
@@ -643,5 +644,12 @@ describe('MigrationBatchDetailClient', () => {
     expect(
       within(observations).getByRole('link', { name: 'Revisar usuarios de UISP' }),
     ).toHaveAttribute('href', '/dashboard/settings/imports#usuarios-uisp');
+  });
+});
+
+describe('endWithPeriod', () => {
+  it('no duplica el punto de «a. m.» y lo agrega cuando falta', () => {
+    expect(endWithPeriod('a las 5:00 a. m.')).toBe('a las 5:00 a. m.');
+    expect(endWithPeriod('el 12 de diciembre')).toBe('el 12 de diciembre.');
   });
 });
