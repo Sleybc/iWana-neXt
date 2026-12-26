@@ -161,10 +161,19 @@ interface R3Mocks {
   inventoryCalls: string[];
   /** Cuántas veces responderá 500 la custodia antes de recuperarse. */
   failCustody: { remaining: number };
+  /** Cuántas veces responderá 500 el catálogo de categorías antes de recuperarse. */
+  failCatalog: { remaining: number };
 }
 
-async function mockR3(page: Page, options: { emptyCustody?: boolean } = {}): Promise<R3Mocks> {
-  const mocks: R3Mocks = { inventoryCalls: [], failCustody: { remaining: 0 } };
+async function mockR3(
+  page: Page,
+  options: { emptyCustody?: boolean; noCategory?: boolean } = {},
+): Promise<R3Mocks> {
+  const mocks: R3Mocks = {
+    inventoryCalls: [],
+    failCustody: { remaining: 0 },
+    failCatalog: { remaining: 0 },
+  };
   await page.route('**/api/v1/**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -209,9 +218,16 @@ async function mockR3(page: Page, options: { emptyCustody?: boolean } = {}): Pro
         });
       }
       if (path.endsWith('/inventory/categories')) {
+        if (mocks.failCatalog.remaining > 0) {
+          mocks.failCatalog.remaining -= 1;
+          return json({ message: 'Servicio de inventario no disponible' }, 500);
+        }
+        const data = options.noCategory
+          ? []
+          : [{ id: 'cat-cpe', code: 'CPE', name: 'Equipos de cliente' }];
         return json({
-          data: [{ id: 'cat-cpe', code: 'CPE', name: 'Equipos de cliente' }],
-          meta: listMeta({ mode: 'cursor', page: null, totalPages: null, total: 1 }),
+          data,
+          meta: listMeta({ mode: 'cursor', page: null, totalPages: null, total: data.length }),
         });
       }
       if (path.endsWith('/inventory/items')) {
@@ -379,5 +395,91 @@ test.describe('R3 consumo y custodia bajo demanda (HTTP simulado)', () => {
     await expect(act.getByRole('radio')).toHaveCount(0);
     await expect(act.getByRole('button', { name: 'Registrar equipo' })).toBeDisabled();
     await evidence(page, 'r3-navegador-material-vacio-movil');
+  });
+
+  test('sin la categoría en el catálogo: dice qué falta y a quién pedirlo', async ({ page }) => {
+    await setupMocks(page);
+    await mockR3(page, { noCategory: true });
+    await seedSession(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-r3-progress');
+
+    const drawer = page.getByRole('dialog');
+    await drawer
+      .getByRole('button', {
+        name: /^Registrar equipos instalados en el sitio del cliente para /,
+      })
+      .click();
+    const act = drawer.getByRole('region', {
+      name: 'Registrar equipos instalados en el sitio del cliente',
+    });
+    await expect(
+      act.getByText('No hay productos activos en la categoría que pide esta orden.'),
+    ).toBeVisible();
+    await expect(
+      act.getByText(
+        'Pide a inventario o a supervisión que los registre para poder anotar lo que usaste.',
+      ),
+    ).toBeVisible();
+    await expect(act.getByRole('button', { name: /^Registrar/ })).toHaveCount(0);
+    await expect(act.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  });
+
+  test('catálogo con error: avisa una vez y «Reintentar» con teclado recupera', async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    const mocks = await mockR3(page);
+    mocks.failCatalog.remaining = 1;
+    await seedSession(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-r3-progress');
+
+    const drawer = page.getByRole('dialog');
+    await drawer
+      .getByRole('button', {
+        name: /^Registrar equipos instalados en el sitio del cliente para /,
+      })
+      .click();
+    const act = drawer.getByRole('region', {
+      name: 'Registrar equipos instalados en el sitio del cliente',
+    });
+    await expect(
+      act.getByText('No pudimos cargar los equipos y materiales de tu custodia.'),
+    ).toBeVisible();
+    await expect(act.getByText(/^No hay /)).toHaveCount(0);
+
+    await act.getByRole('button', { name: 'Reintentar' }).press('Enter');
+    await expect(act.getByText('ONT-E2E-0001')).toBeVisible();
+    await expect(act.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
+  });
+
+  test('a 390 px el disparador cabe en su tarjeta y el cajón no se desplaza de lado', async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await mockR3(page);
+    await seedSession(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-r3-progress');
+
+    const trigger = page.getByRole('dialog').getByRole('button', {
+      name: /^Registrar equipos instalados en el sitio del cliente para /,
+    });
+    await trigger.click();
+    await expect(page.getByRole('dialog').getByText('ONT-E2E-0001')).toBeVisible();
+
+    const overflow = await trigger.evaluate((button) => {
+      const card = button.closest('.rounded-2xl')!.getBoundingClientRect();
+      // El contenedor que se desplaza es el cajón, no la página.
+      let scroller = button.parentElement!;
+      while (getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement!;
+      return {
+        beyondCard: button.getBoundingClientRect().right - card.right,
+        sideways: scroller.scrollWidth - scroller.clientWidth,
+      };
+    });
+    expect(overflow.beyondCard).toBeLessThanOrEqual(0);
+    expect(overflow.sideways).toBe(0);
   });
 });

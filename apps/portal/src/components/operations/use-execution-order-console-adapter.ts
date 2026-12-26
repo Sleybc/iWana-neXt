@@ -103,6 +103,7 @@ export function useExecutionOrderConsoleAdapter() {
     'loading' | 'available' | 'unavailable'
   >('loading');
   const [executorCustodyName, setExecutorCustodyName] = useState<string | null>(null);
+  const [itemCategoryName, setItemCategoryName] = useState<string | null>(null);
   const [executorCustodyAssets, setExecutorCustodyAssets] = useState<SerializedAssetRecord[]>([]);
   const [executorCustodyAssetsMeta, setExecutorCustodyAssetsMeta] =
     useState<ListMeta>(EMPTY_LIST_META);
@@ -167,6 +168,7 @@ export function useExecutionOrderConsoleAdapter() {
     setInventoryState: setExecutionOrderInventoryState,
     setCustodyState: setExecutorCustodyState,
     setCustodyName: setExecutorCustodyName,
+    setItemCategoryName,
     setAssets: setExecutorCustodyAssets,
     setAssetsMeta: setExecutorCustodyAssetsMeta,
     setBalances: setExecutorCustodyBalances,
@@ -812,6 +814,7 @@ export function useExecutionOrderConsoleAdapter() {
     executionOrderInventoryState,
     executorCustodyState,
     executorCustodyName,
+    itemCategoryName,
     executorCustodyAssets,
     executorCustodyAssetsMeta,
     executorCustodyBalances,

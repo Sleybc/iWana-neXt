@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import { InventoryCategoryStatus } from '@iwana/shared';
+import { INSTALLATION_EQUIPMENT_CATEGORY_CODE, InventoryCategoryStatus } from '@iwana/shared';
 import type { InventoryCategoryRecord } from '@/lib/api-client';
 import { inventoryApi } from '@/lib/api-client';
 import { InventoryCategoryDrawer } from './InventoryCategoryDrawer';
@@ -58,6 +58,34 @@ function renderDrawer(overrides: Partial<ComponentProps<typeof InventoryCategory
 }
 
 describe('InventoryCategoryDrawer', () => {
+  it('no deja cambiar el código de la categoría que usan las instalaciones', async () => {
+    const { onUpdate } = renderDrawer({
+      category: buildCategory({
+        code: INSTALLATION_EQUIPMENT_CATEGORY_CODE,
+        name: 'Equipos de cliente',
+      }),
+    });
+
+    expect(screen.getByLabelText('Código')).toBeDisabled();
+    const explanation = screen.getByText(
+      'Las órdenes de instalación usan esta categoría, por eso su código no se puede cambiar.',
+    );
+    expect(explanation).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    expect(onUpdate).toHaveBeenCalledWith(
+      'cat-001',
+      expect.objectContaining({ code: INSTALLATION_EQUIPMENT_CATEGORY_CODE }),
+    );
+  });
+
+  it('las demás categorías sin productos conservan el código editable', () => {
+    renderDrawer({ category: buildCategory() });
+
+    expect(screen.getByLabelText('Código')).toBeEnabled();
+    expect(screen.queryByText(/órdenes de instalación/)).toBeNull();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     inventoryApiMock.suggestCategoryPrefix.mockResolvedValue({

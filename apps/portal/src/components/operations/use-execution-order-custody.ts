@@ -52,6 +52,8 @@ export interface ExecutionOrderCustodyAdapter {
   setInventoryState: (value: LoadState) => void;
   setCustodyState: (value: LoadState) => void;
   setCustodyName: (value: string | null) => void;
+  /** Nombre que la empresa le da hoy a la categoría del requisito; `null` si no existe. */
+  setItemCategoryName: (value: string | null) => void;
   setAssets: (
     value:
       | SerializedAssetRecord[]
@@ -126,6 +128,11 @@ interface CompatibleInventoryItem {
   trackingMode: InventoryTrackingMode;
 }
 
+interface CompatibleCatalog {
+  categoryName: string | null;
+  compatible: Map<string, CompatibleInventoryItem>;
+}
+
 interface CustodySession {
   assigneeId: string;
   compatible: ReadonlyMap<string, CompatibleInventoryItem>;
@@ -136,8 +143,8 @@ interface CustodySession {
 
 const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
-/** Código de categoría del snapshot -> id de categoría del catálogo (recorre sus páginas). */
-async function resolveCategoryId(code: string, isCurrent: () => boolean): Promise<string | Stale> {
+/** Código de categoría del snapshot -> categoría del catálogo (recorre sus páginas). */
+async function findCategory(code: string, isCurrent: () => boolean) {
   let cursor: string | undefined;
   for (let page = 0; page < MAX_CATALOG_PAGES; page += 1) {
     const response = await inventoryApi.listCategories({
@@ -146,30 +153,31 @@ async function resolveCategoryId(code: string, isCurrent: () => boolean): Promis
     });
     if (!isCurrent()) return STALE;
     const match = response.data.find((category) => category.code === code);
-    if (match) return match.id;
+    if (match) return match;
     const meta = normalizeListMeta(response.meta, { dataLength: response.data.length });
-    if (!meta.hasMore || !meta.nextCursor) return '';
+    if (!meta.hasMore || !meta.nextCursor) return null;
     cursor = meta.nextCursor;
   }
   throw new Error('El catálogo de categorías supera la cota de recorrido.');
 }
 
-/** Ítems ACTIVE de la categoría del requisito, con su modo de seguimiento. */
+/** Ítems ACTIVE de la categoría del requisito, con su modo de seguimiento, y su nombre. */
 async function loadCompatibleItems(
   category: string,
   isCurrent: () => boolean,
-): Promise<Map<string, CompatibleInventoryItem> | Stale> {
+): Promise<CompatibleCatalog | Stale> {
   const compatible = new Map<string, CompatibleInventoryItem>();
-  const categoryId = await resolveCategoryId(category, isCurrent);
-  if (categoryId === STALE) return STALE;
+  const found = await findCategory(category, isCurrent);
+  if (found === STALE) return STALE;
   // Categoría inexistente en el catálogo: no hay ítems compatibles que ofrecer.
-  if (categoryId === '') return new Map<string, CompatibleInventoryItem>();
+  if (!found) return { categoryName: null, compatible };
+  const categoryName = found.name?.trim() || null;
 
   let cursor: string | undefined;
   for (let page = 0; page < MAX_CATALOG_PAGES; page += 1) {
     const response = await inventoryApi.listItems({
       status: InventoryItemStatus.ACTIVE,
-      categoryId,
+      categoryId: found.id,
       limit: PAGE_SIZE,
       ...(cursor ? { cursor } : {}),
     });
@@ -188,7 +196,7 @@ async function loadCompatibleItems(
       }
     }
     const meta = normalizeListMeta(response.meta, { dataLength: response.data.length });
-    if (!meta.hasMore || !meta.nextCursor) return compatible;
+    if (!meta.hasMore || !meta.nextCursor) return { categoryName, compatible };
     cursor = meta.nextCursor;
   }
   throw new Error('El catálogo de ítems supera la cota de recorrido.');
@@ -263,6 +271,7 @@ export function useExecutionOrderCustody(
       const ctx = latest.current;
       ctx.setLoadingMore(false);
       ctx.setCustodyName(null);
+      ctx.setItemCategoryName(null);
       ctx.setAssets([]);
       ctx.setAssetsMeta(EMPTY_LIST_META);
       ctx.setBalances([]);
@@ -307,12 +316,14 @@ export function useExecutionOrderCustody(
       }
 
       const assignee = order.assignee ?? null;
-      const itemsPromise = loadCompatibleItems(action.itemCategory, isCurrent).then((items) => {
-        if (items !== STALE && isCurrent()) {
-          latest.current.setItemOptions(custodyItemOptions(items));
+      const itemsPromise = loadCompatibleItems(action.itemCategory, isCurrent).then((catalog) => {
+        if (catalog === STALE) return STALE;
+        if (isCurrent()) {
+          latest.current.setItemCategoryName(catalog.categoryName);
+          latest.current.setItemOptions(custodyItemOptions(catalog.compatible));
           latest.current.setInventoryState('available');
         }
-        return items;
+        return catalog.compatible;
       });
       const [itemsResult, custodyResult] = await Promise.allSettled([
         itemsPromise,

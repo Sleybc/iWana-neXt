@@ -839,7 +839,7 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
     const locationId = randomUUID();
     await dataSource.query(
       `INSERT INTO "${schemaName}".inventory_categories (id, tenant_id, code, name, code_prefix)
-       VALUES ($1, $2, 'CPE-SINT', 'Categoría sintética', 'CPE')`,
+       VALUES ($1, $2, 'CPE-SINT', 'Categoría sintética', 'SNT')`,
       [categoryId, tenantId],
     );
     await dataSource.query(

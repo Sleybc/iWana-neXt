@@ -156,6 +156,7 @@ export function ExecutionOrderMaterialAction({
     itemsState = 'available',
     executorCustodyState = 'available',
     executorCustodyName,
+    itemCategoryName,
     executorCustodyAssets = [],
     executorCustodyAssetsMeta,
     executorCustodyBalances = [],
@@ -414,6 +415,14 @@ export function ExecutionOrderMaterialAction({
   const idSuffix = `${requirement.key}-capture`;
   const loadUnavailable = itemsState === 'unavailable' || executorCustodyState === 'unavailable';
   const loadPending = itemsState === 'loading' || executorCustodyState === 'loading';
+  const loadReady = !loadPending && !loadUnavailable;
+  // Carga y error se anuncian una sola vez, haya o no productos que pintar.
+  const custodyNoun =
+    showSerialFlow === showConsumableFlow
+      ? 'equipos y materiales'
+      : showSerialFlow
+        ? 'equipos'
+        : 'materiales';
 
   return (
     <form
@@ -436,7 +445,56 @@ export function ExecutionOrderMaterialAction({
         />
       ) : null}
 
-      {showSerialFlow ? (
+      {loadPending ? (
+        <div
+          aria-busy="true"
+          aria-label={`Cargando ${custodyNoun} de tu custodia…`}
+          className="space-y-2"
+        >
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            Cargando {custodyNoun} de tu custodia…
+          </p>
+          <SkeletonBlock className="h-16" />
+          <SkeletonBlock className="h-16" />
+        </div>
+      ) : loadUnavailable ? (
+        <Alert
+          variant="warning"
+          icon={<AlertTriangle />}
+          live="polite"
+          action={
+            retryLoad ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  // El aviso desaparece al recargar: el foco vuelve al título del acto.
+                  document
+                    .getElementById(`requirement-action-title-${action.requirementKey}`)
+                    ?.focus();
+                  retryLoad();
+                }}
+              >
+                Reintentar
+              </Button>
+            ) : undefined
+          }
+        >
+          <AlertTitle>No pudimos cargar los {custodyNoun} de tu custodia.</AlertTitle>
+        </Alert>
+      ) : itemOptions.length === 0 ? (
+        <EmptyState
+          variant="block"
+          icon={<Info />}
+          title={
+            itemCategoryName
+              ? `No hay productos activos en la categoría «${itemCategoryName}».`
+              : 'No hay productos activos en la categoría que pide esta orden.'
+          }
+          message="Pide a inventario o a supervisión que los registre para poder anotar lo que usaste."
+        />
+      ) : null}
+
+      {loadReady && showSerialFlow ? (
         <section aria-labelledby={`eo-material-serial-heading-${idSuffix}`} className="space-y-3">
           <h3
             id={`eo-material-serial-heading-${idSuffix}`}
@@ -444,34 +502,7 @@ export function ExecutionOrderMaterialAction({
           >
             Selecciona el equipo que instalaste
           </h3>
-          {loadPending ? (
-            <div
-              aria-busy="true"
-              aria-label="Cargando equipos de tu custodia…"
-              className="space-y-2"
-            >
-              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                Cargando equipos de tu custodia…
-              </p>
-              <SkeletonBlock className="h-16" />
-              <SkeletonBlock className="h-16" />
-            </div>
-          ) : loadUnavailable ? (
-            <Alert
-              variant="warning"
-              icon={<AlertTriangle />}
-              live="polite"
-              action={
-                retryLoad ? (
-                  <Button type="button" onClick={retryLoad}>
-                    Reintentar
-                  </Button>
-                ) : undefined
-              }
-            >
-              <AlertTitle>No pudimos cargar los equipos de tu custodia.</AlertTitle>
-            </Alert>
-          ) : serializedAssets.length === 0 ? (
+          {serializedAssets.length === 0 ? (
             <EmptyState
               variant="block"
               icon={<Info />}
@@ -580,7 +611,7 @@ export function ExecutionOrderMaterialAction({
         </section>
       ) : null}
 
-      {showConsumableFlow ? (
+      {loadReady && showConsumableFlow ? (
         <section
           aria-labelledby={`eo-material-consumables-heading-${idSuffix}`}
           className="space-y-3"
@@ -591,34 +622,7 @@ export function ExecutionOrderMaterialAction({
           >
             Indica cuánto usaste de cada material.
           </h3>
-          {loadPending ? (
-            <div
-              aria-busy="true"
-              aria-label="Cargando materiales de tu custodia…"
-              className="space-y-2"
-            >
-              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                Cargando materiales de tu custodia…
-              </p>
-              <SkeletonBlock className="h-16" />
-              <SkeletonBlock className="h-16" />
-            </div>
-          ) : loadUnavailable ? (
-            <Alert
-              variant="warning"
-              icon={<AlertTriangle />}
-              live="polite"
-              action={
-                retryLoad ? (
-                  <Button type="button" onClick={retryLoad}>
-                    Reintentar
-                  </Button>
-                ) : undefined
-              }
-            >
-              <AlertTitle>No pudimos cargar los materiales de tu custodia.</AlertTitle>
-            </Alert>
-          ) : consumableRows.length === 0 ? (
+          {consumableRows.length === 0 ? (
             <EmptyState
               variant="block"
               icon={<Info />}

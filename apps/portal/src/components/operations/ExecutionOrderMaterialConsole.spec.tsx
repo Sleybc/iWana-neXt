@@ -241,7 +241,7 @@ describe('Consola de OT — consumo y custodia bajo demanda', () => {
       .mocked(tasksApi.executionOrders.listEvidence)
       .mockResolvedValue({ data: [], meta: pageMeta({ total: 0 }) } as never);
     jest.mocked(inventoryApi.listCategories).mockResolvedValue({
-      data: [{ id: 'cat-CPE', code: 'CPE' }],
+      data: [{ id: 'cat-CPE', code: 'CPE', name: 'Equipos de cliente' }],
       meta: cursorMeta(),
     } as never);
     jest
@@ -565,6 +565,88 @@ describe('Consola de OT — consumo y custodia bajo demanda', () => {
         window.dispatchEvent(new Event('online'));
       });
       expect(within(sheet()).getByRole('radio', { name: /ONT-2026-001/ })).toBeEnabled();
+    });
+  });
+
+  describe('el panel nunca queda vacío ni mudo', () => {
+    const noProductsIn = (category: string) =>
+      `No hay productos activos en la categoría ${category}.`;
+
+    async function openSheet() {
+      openOrder('eo-sin-catalogo', 'OT-SIN-CATALOGO');
+      await userEvent.setup().click(await materialButton());
+    }
+
+    it.each([
+      ['la categoría no existe', 'listCategories', 'que pide esta orden'],
+      ['la categoría no tiene productos', 'listItems', '«Equipos de cliente»'],
+    ] as const)(
+      '%s: dice qué falta y a quién pedirlo, sin códigos internos',
+      async (_, call, category) => {
+        jest
+          .mocked(inventoryApi[call])
+          .mockResolvedValue({ data: [], meta: cursorMeta() } as never);
+        await openSheet();
+
+        expect(await within(sheet()).findByText(noProductsIn(category))).toBeInTheDocument();
+        expect(
+          within(sheet()).getByText(
+            'Pide a inventario o a supervisión que los registre para poder anotar lo que usaste.',
+          ),
+        ).toBeInTheDocument();
+        expect(within(sheet()).queryByText(/CPE/)).toBeNull();
+        expect(within(sheet()).queryByRole('button', { name: /^Registrar/ })).toBeNull();
+        expect(within(sheet()).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+      },
+    );
+
+    it('categoría renombrada por la empresa: la llama por su nombre actual', async () => {
+      jest.mocked(inventoryApi.listCategories).mockResolvedValue({
+        data: [{ id: 'cat-CPE', code: 'CPE', name: 'Módems del suscriptor' }],
+        meta: cursorMeta(),
+      } as never);
+      jest
+        .mocked(inventoryApi.listItems)
+        .mockResolvedValue({ data: [], meta: cursorMeta() } as never);
+      await openSheet();
+
+      expect(
+        await within(sheet()).findByText(noProductsIn('«Módems del suscriptor»')),
+      ).toBeInTheDocument();
+      expect(within(sheet()).queryByText(/Equipos de cliente/)).toBeNull();
+    });
+
+    it('fallo del catálogo: avisa una vez, sin afirmar que no hay, y «Reintentar» recupera', async () => {
+      jest.mocked(inventoryApi.listCategories).mockRejectedValueOnce(new Error('catálogo caído'));
+      await openSheet();
+
+      expect(
+        await within(sheet()).findByText(
+          'No pudimos cargar los equipos y materiales de tu custodia.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(sheet()).queryByText(/No hay/)).toBeNull();
+
+      await userEvent.setup().click(within(sheet()).getByRole('button', { name: 'Reintentar' }));
+
+      expect(await within(sheet()).findByText('Serial ONT-2026-001')).toBeInTheDocument();
+      expect(within(sheet()).queryByRole('button', { name: 'Reintentar' })).toBeNull();
+      // El foco no se pierde con el aviso: queda en el título del acto.
+      expect(
+        within(sheet()).getByRole('heading', {
+          name: 'Registrar equipos instalados en el sitio del cliente',
+        }),
+      ).toHaveFocus();
+    });
+
+    it('carga en curso: lo anuncia una sola vez', async () => {
+      jest.mocked(inventoryApi.listCategories).mockReturnValue(new Promise(() => undefined));
+      await openSheet();
+
+      expect(
+        await within(sheet()).findByText('Cargando equipos y materiales de tu custodia…'),
+      ).toBeInTheDocument();
+      expect(within(sheet()).queryByText(/No hay/)).toBeNull();
     });
   });
 

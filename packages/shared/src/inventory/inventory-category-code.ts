@@ -22,6 +22,9 @@ const CATEGORY_NAME_STOPWORDS = new Set([
   'Y',
 ]);
 
+/** La plantilla de instalación exige material de esta categoría: cambiar su código la rompe. */
+export const INSTALLATION_EQUIPMENT_CATEGORY_CODE = 'CPE';
+
 export function sanitizeAlnumUpper(value: string): string {
   return value
     .normalize('NFD')

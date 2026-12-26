@@ -249,4 +249,74 @@ describe('InventoryCategoryService', () => {
       expect.objectContaining({ categoryId: 'cat-001' }),
     );
   });
+
+  describe('código de la categoría de equipos de cliente', () => {
+    function withCategory(code: string) {
+      const existing = Object.assign(new InventoryCategory(), {
+        id: 'cat-001',
+        tenantId: 'tenant-001',
+        code,
+        codePrefix: 'CPE',
+        name: 'Equipos de cliente',
+        status: InventoryCategoryStatus.ACTIVE,
+        sortOrder: 0,
+      });
+      const save = jest.fn().mockImplementation(async (_entity, payload) => payload);
+      runInTenantSchemaMock.mockImplementation(async (_ds, _schema, work) => {
+        const manager = {
+          findOne: jest.fn().mockResolvedValueOnce(existing).mockResolvedValue(null),
+          save,
+          count: jest.fn().mockResolvedValue(0),
+        };
+        return work({ manager } as never);
+      });
+      return save;
+    }
+
+    it('rechaza con 409 cambiarlo y no guarda nada', async () => {
+      const save = withCategory('CPE');
+
+      const attempt = service.update('cat-001', { code: 'EQUIPOS', name: 'Otro' }, actor);
+
+      await expect(attempt).rejects.toThrow(ConflictException);
+      await expect(attempt).rejects.toThrow(
+        'El código de esta categoría no se puede cambiar: la instalación lo usa para registrar ' +
+          'el equipo en el sitio del cliente.',
+      );
+      expect(save).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('deja editar lo demás reenviando el mismo código', async () => {
+      withCategory('CPE');
+
+      const result = await service.update(
+        'cat-001',
+        {
+          code: 'CPE',
+          name: 'Equipos en comodato',
+          description: 'Nueva descripción',
+          sortOrder: 3,
+          status: InventoryCategoryStatus.INACTIVE,
+        },
+        actor,
+      );
+
+      expect(result).toMatchObject({
+        code: 'CPE',
+        name: 'Equipos en comodato',
+        description: 'Nueva descripción',
+        sortOrder: 3,
+        status: InventoryCategoryStatus.INACTIVE,
+      });
+    });
+
+    it('el de las demás categorías sigue siendo editable', async () => {
+      withCategory('OTRA');
+
+      const result = await service.update('cat-001', { code: 'NUEVA' }, actor);
+
+      expect(result.code).toBe('NUEVA');
+    });
+  });
 });

@@ -10,6 +10,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { InventoryCategory, InventoryItem, TenantContext, runInTenantSchema } from '@iwana/db';
 import {
+  INSTALLATION_EQUIPMENT_CATEGORY_CODE,
   InventoryCategoryStatus,
   buildTakenCodePrefixSet,
   deriveCategoryCode,
@@ -300,6 +301,17 @@ export class InventoryCategoryService {
 
       if (!existing) {
         throw new NotFoundException('La categoria solicitada no existe.');
+      }
+
+      if (
+        existing.code === INSTALLATION_EQUIPMENT_CATEGORY_CODE &&
+        validated.code !== undefined &&
+        validated.code !== existing.code
+      ) {
+        throw new ConflictException(
+          'El código de esta categoría no se puede cambiar: la instalación lo usa para ' +
+            'registrar el equipo en el sitio del cliente.',
+        );
       }
 
       if (validated.code && validated.code !== existing.code) {

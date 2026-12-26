@@ -593,6 +593,7 @@ function ExecutionOrdersInbox() {
         itemsState={orderConsole.executionOrderInventoryState}
         executorCustodyState={orderConsole.executorCustodyState}
         executorCustodyName={orderConsole.executorCustodyName}
+        itemCategoryName={orderConsole.itemCategoryName}
         executorCustodyAssets={orderConsole.executorCustodyAssets}
         executorCustodyAssetsMeta={orderConsole.executorCustodyAssetsMeta}
         executorCustodyBalances={orderConsole.executorCustodyBalances}

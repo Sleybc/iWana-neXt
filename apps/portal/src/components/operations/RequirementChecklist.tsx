@@ -126,7 +126,8 @@ export function RequirementChecklist({
         type="button"
         id={`requirement-trigger-${item.key}`}
         variant="secondary"
-        className="min-h-11"
+        // El rótulo incluye el requisito: en pantallas estrechas parte en líneas.
+        className="h-auto min-h-11 max-w-full py-2 whitespace-normal pointer-coarse:h-auto"
         disabled={offline}
         aria-label={`${requirementActionLabel(item.action)} para ${item.label}`}
         aria-controls={

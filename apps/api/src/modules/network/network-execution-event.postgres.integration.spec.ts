@@ -255,7 +255,7 @@ describeWithServices(
           const categoryCode = `IT-${randomUUID().slice(0, 8)}`;
           const categories = (await qr.query(
             `INSERT INTO inventory_categories (tenant_id, code, name, code_prefix)
-           VALUES ($1, $2, 'CPE de integración', 'CPE') RETURNING id`,
+           VALUES ($1, $2, 'CPE de integración', 'ITG') RETURNING id`,
             [tenantId, categoryCode],
           )) as Array<{ id: string }>;
           const items = (await qr.query(

@@ -791,8 +791,7 @@ describe('ExecutionOrderMaterialAction — acto de consumo', () => {
         },
         { open: true },
       );
-      expect(screen.getByText('Cargando equipos de tu custodia…')).toBeInTheDocument();
-      expect(screen.getByText('Cargando materiales de tu custodia…')).toBeInTheDocument();
+      expect(screen.getByText('Cargando equipos y materiales de tu custodia…')).toBeInTheDocument();
       loading.unmount();
 
       const empty = renderDrawer(
@@ -813,11 +812,10 @@ describe('ExecutionOrderMaterialAction — acto de consumo', () => {
         },
         { open: true },
       );
-      expect(screen.getByText('No pudimos cargar los equipos de tu custodia.')).toBeInTheDocument();
       expect(
-        screen.getByText('No pudimos cargar los materiales de tu custodia.'),
+        screen.getByText('No pudimos cargar los equipos y materiales de tu custodia.'),
       ).toBeInTheDocument();
-      expect(screen.getAllByRole('button', { name: 'Reintentar' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Reintentar' })).toHaveLength(1);
       failedLoad.unmount();
     });
   });

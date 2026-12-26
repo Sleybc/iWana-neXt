@@ -19,7 +19,7 @@ import {
   Textarea,
   useLeaveGuard,
 } from '@iwana/ui';
-import { InventoryCategoryStatus } from '@iwana/shared';
+import { INSTALLATION_EQUIPMENT_CATEGORY_CODE, InventoryCategoryStatus } from '@iwana/shared';
 import type {
   CreateInventoryCategoryDto,
   InventoryCategoryRecord,
@@ -106,6 +106,8 @@ export function InventoryCategoryDrawer({
   const [validationError, setValidationError] = useState<string | null>(null);
   const isEditing = category !== null;
   const hasProducts = (category?.productCount ?? 0) > 0;
+  // El servidor rechaza cambiarlo: la plantilla de instalación pide material de esta categoría.
+  const usedByInstallations = category?.code === INSTALLATION_EQUIPMENT_CATEGORY_CODE;
   const takenCodePrefixes = useMemo(
     () => buildTakenCodePrefixSet(existingCategories, category?.id),
     [category?.id, existingCategories],
@@ -370,7 +372,13 @@ export function InventoryCategoryDrawer({
                   label="Código"
                   value={form.code}
                   onChange={(event) => updateForm('code', event.target.value)}
-                  disabled={hasProducts}
+                  disabled={hasProducts || usedByInstallations}
+                  {...(usedByInstallations
+                    ? {
+                        helperText:
+                          'Las órdenes de instalación usan esta categoría, por eso su código no se puede cambiar.',
+                      }
+                    : {})}
                 />
                 <Input
                   label="Prefijo de código"

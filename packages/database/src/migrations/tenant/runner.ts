@@ -201,6 +201,7 @@ import { AddAssigneesToScheduleRescheduleLogs2410000000241 } from './241_add_ass
 import { SeedExpedienteCloseExceptionPermission2420000000242 } from './242_seed_expediente_close_exception_permission';
 import { AddExpedienteNextContactAt2430000000243 } from './243_add_expediente_next_contact_at';
 import { AddStockIssueIdempotency2440000000244 } from './244_add_stock_issue_idempotency';
+import { SeedInstallationEquipmentCategory2450000000245 } from './245_seed_installation_equipment_category';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -483,6 +484,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   SeedExpedienteCloseExceptionPermission2420000000242,
   AddExpedienteNextContactAt2430000000243,
   AddStockIssueIdempotency2440000000244,
+  SeedInstallationEquipmentCategory2450000000245,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

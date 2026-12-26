@@ -53,6 +53,8 @@ export interface ExecutionOrderDrawerProps {
   executorCustodyState?: 'loading' | 'available' | 'unavailable';
   /** Nombre de la ubicación móvil en custodia; null si no hay custodia activa. */
   executorCustodyName?: string | null;
+  /** Nombre actual de la categoría que pide el requisito; null si el catálogo no la tiene. */
+  itemCategoryName?: string | null;
   /** Equipos serializados en custodia (páginas acumuladas). */
   executorCustodyAssets?: SerializedAssetRecord[];
   executorCustodyAssetsMeta?: ListMeta;

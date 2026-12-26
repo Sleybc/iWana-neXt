@@ -571,8 +571,8 @@ async function seedInventory(): Promise<void> {
   ).partyRefId;
   expect(stock.supplierPartyRefId).toMatch(/^[0-9a-f-]{36}$/iu);
 
-  // El tenant desechable nace sin categorías de inventario: el artículo exige una existente y
-  // activa (`categoryId`, o `category` resuelto por código), así que se crean aquí.
+  // El artículo exige una categoría existente y activa (`categoryId`, o `category` resuelto por
+  // código). El tenant desechable nace solo con «CPE» (migración 245): la de materiales se crea aquí.
   const category = async (code: string, codePrefix: string, name: string) =>
     (
       await expectJson<{ id: string }>('/inventory/categories', 'POST', 201, {
@@ -581,7 +581,17 @@ async function seedInventory(): Promise<void> {
       })
     ).id;
   const materialsCategoryId = await category('MATERIALS', 'MAT', 'Materiales de instalación');
-  const cpeCategoryId = await category('CPE', 'CPE', 'Equipos del cliente');
+  const seeded = await expectJson<Array<{ id: string; code: string; status: string }>>(
+    '/inventory/categories?search=CPE&limit=100',
+    'GET',
+    200,
+    { headers },
+  );
+  const installationCategories = seeded.filter((entry) => entry.code === 'CPE');
+  expect(installationCategories, 'categoría «CPE» sembrada en la empresa nueva').toMatchObject([
+    { status: 'ACTIVE' },
+  ]);
+  const cpeCategoryId = installationCategories[0]!.id;
 
   const item = async (data: Dict) =>
     (await expectJson<{ id: string }>('/inventory/items', 'POST', 201, { headers, data })).id;

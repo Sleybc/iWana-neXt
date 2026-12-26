@@ -126,6 +126,7 @@ function useHarness(selected: ExecutionOrderDetailResponse | null) {
   const [inventoryState, setInventoryState] = useState<LoadState>('loading');
   const [custodyState, setCustodyState] = useState<LoadState>('loading');
   const [custodyName, setCustodyName] = useState<string | null>(null);
+  const [itemCategoryName, setItemCategoryName] = useState<string | null>(null);
   const [assets, setAssets] = useState<SerializedAssetRecord[]>([]);
   const [assetsMeta, setAssetsMeta] = useState<ListMeta>(meta());
   const [balances, setBalances] = useState<StockBalanceRecord[]>([]);
@@ -149,6 +150,7 @@ function useHarness(selected: ExecutionOrderDetailResponse | null) {
     setInventoryState,
     setCustodyState,
     setCustodyName,
+    setItemCategoryName,
     setAssets,
     setAssetsMeta,
     setBalances,
@@ -166,6 +168,7 @@ function useHarness(selected: ExecutionOrderDetailResponse | null) {
     inventoryState,
     custodyState,
     custodyName,
+    itemCategoryName,
     assets,
     assetsMeta,
     balances,
@@ -480,6 +483,40 @@ describe('useExecutionOrderCustody — política bajo demanda', () => {
     act(() => result.current.slot.openAction(consumption));
     await waitFor(() => expect(result.current.inventoryState).toBe('unavailable'));
     expect(result.current.custodyState).toBe('unavailable');
+  });
+
+  it('tras un fallo del catálogo, el reintento vuelve a ofrecer los productos', async () => {
+    mockCatalog();
+    jest.mocked(inventoryApi.listCategories).mockRejectedValueOnce(new Error('catálogo caído'));
+    jest.mocked(inventoryApi.getExecutorCustody).mockResolvedValue(custodyPage(1, 1));
+    const { result } = mount();
+
+    act(() => result.current.slot.openAction(consumption));
+    await waitFor(() => expect(result.current.inventoryState).toBe('unavailable'));
+    expect(result.current.itemOptions).toEqual([]);
+
+    act(() => result.current.slot.openAction(consumption));
+    await waitFor(() => expect(result.current.inventoryState).toBe('available'));
+    expect(result.current.itemOptions.map((option) => option.value)).toEqual(['ont-1']);
+  });
+
+  it('una categoría sin productos queda disponible y vacía, con su nombre actual', async () => {
+    mockCatalog([]);
+    jest.mocked(inventoryApi.listCategories).mockResolvedValue({
+      data: [{ id: 'cat-CPE', code: 'CPE', name: 'Módems del suscriptor' }],
+      meta: meta(),
+    } as never);
+    jest.mocked(inventoryApi.getExecutorCustody).mockResolvedValue(custodyPage(1, 1));
+    const { result } = mount();
+
+    act(() => result.current.slot.openAction(consumption));
+    await waitFor(() => expect(result.current.custodyState).toBe('available'));
+    expect(result.current.inventoryState).toBe('available');
+    expect(result.current.itemOptions).toEqual([]);
+    expect(result.current.itemCategoryName).toBe('Módems del suscriptor');
+
+    act(() => result.current.slot.reset());
+    expect(result.current.itemCategoryName).toBeNull();
   });
 
   it('sin conexión no lanza consultas y deja la custodia no disponible', async () => {
