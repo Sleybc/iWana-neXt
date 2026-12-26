@@ -349,7 +349,7 @@ export function TimeGrid({
         );
         return {
           key: date,
-          label: `${dayLabel}, ${isToday ? 'hoy, ' : ''}${total === 0 ? 'sin eventos' : eventCountLabel(total)}${holiday ? `, festivo ${holiday}` : ''}`,
+          label: `${dayLabel}, ${isToday ? 'hoy, ' : ''}${total === 0 ? 'sin visitas' : eventCountLabel(total)}${holiday ? `, festivo ${holiday}` : ''}`,
           className: cn(
             'min-h-16 border-b border-l border-line-subtle',
             // Fila fija: el tinte oscuro va como imagen sobre la base opaca `dark-surface-2` (sin translucidez).
@@ -597,20 +597,26 @@ export function TimeGrid({
               typeIcon={slice.event.typeIcon}
               durationMinutes={slice.endMin - slice.startMin}
               selected={selected(slice.event)}
-              className={cn('h-full', eventDraggable?.(slice.event) && 'pointer-fine:cursor-grab')}
+              className={cn(
+                'h-full',
+                !slice.span?.continued &&
+                  eventDraggable?.(slice.event) &&
+                  'pointer-fine:cursor-grab',
+              )}
               data-event-id={slice.event.id}
               aria-keyshortcuts={eventKeyShortcuts?.(slice.event)}
               onKeyDown={
                 onEventKeyDown ? (keyEvent) => onEventKeyDown(slice.event, keyEvent) : undefined
               }
+              // Se arrastra desde el tramo de inicio: el de otro día está recortado.
               onPointerDown={
-                eventDraggable?.(slice.event) && onEventPointerDown
+                !slice.span?.continued && eventDraggable?.(slice.event) && onEventPointerDown
                   ? (pointerEvent) => onEventPointerDown(slice.event, pointerEvent)
                   : undefined
               }
               onClick={() => onEventOpen?.(slice.event)}
             />
-            {eventDraggable?.(slice.event) ? (
+            {!slice.span && eventDraggable?.(slice.event) ? (
               <DragHandle
                 edge="end"
                 orientation="horizontal"
@@ -665,20 +671,26 @@ export function TimeGrid({
               durationMinutes={slice.endMin - slice.startMin}
               selected={selected(slice.event)}
               touchZone={zone(slice.startMin, slice.endMin)}
-              className={cn('h-full', eventDraggable?.(slice.event) && 'pointer-fine:cursor-grab')}
+              className={cn(
+                'h-full',
+                !slice.span?.continued &&
+                  eventDraggable?.(slice.event) &&
+                  'pointer-fine:cursor-grab',
+              )}
               data-event-id={slice.event.id}
               aria-keyshortcuts={eventKeyShortcuts?.(slice.event)}
               onKeyDown={
                 onEventKeyDown ? (keyEvent) => onEventKeyDown(slice.event, keyEvent) : undefined
               }
+              // Se arrastra desde el tramo de inicio: el de otro día está recortado.
               onPointerDown={
-                eventDraggable?.(slice.event) && onEventPointerDown
+                !slice.span?.continued && eventDraggable?.(slice.event) && onEventPointerDown
                   ? (pointerEvent) => onEventPointerDown(slice.event, pointerEvent)
                   : undefined
               }
               onClick={() => onEventOpen?.(slice.event)}
             />
-            {eventDraggable?.(slice.event) ? (
+            {!slice.span && eventDraggable?.(slice.event) ? (
               <DragHandle
                 edge="end"
                 orientation="vertical"

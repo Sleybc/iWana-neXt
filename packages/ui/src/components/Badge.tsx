@@ -8,7 +8,8 @@ import { cn } from '../lib/utils';
  * (4,02:1, falla). Los pares de color no cambian con el tamaño.
  */
 const badgeVariants = cva(
-  'inline-flex items-center gap-1 rounded-full text-xs font-medium whitespace-nowrap',
+  // Icono de 12 px por defecto, con especificidad cero (`:where`): cualquier clase del icono gana.
+  'inline-flex items-center gap-1 rounded-full text-xs font-medium whitespace-nowrap [:where(&_svg)]:size-3 [:where(&_svg)]:shrink-0',
   {
     variants: {
       variant: {

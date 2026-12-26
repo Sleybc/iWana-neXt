@@ -71,6 +71,11 @@ export function DatePicker({
   const labelId = `${triggerId}-label`;
   const helperId = `${triggerId}-helper`;
   const errorId = `${triggerId}-error`;
+  const valueId = `${triggerId}-value`;
+  // El nombre es el campo; la fecha elegida va en la descripción, para que no lo reemplace.
+  const describedBy = [value ? valueId : null, error ? errorId : helperText ? helperId : null]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className={cn(fieldContainerClassName, className)}>
@@ -96,18 +101,17 @@ export function DatePicker({
             )}
             onBlur={onBlur}
             aria-labelledby={label ? labelId : undefined}
-            aria-describedby={error ? errorId : helperText ? helperId : undefined}
+            aria-label={!label && value ? placeholder : undefined}
+            aria-describedby={describedBy || undefined}
             {...(error ? { 'aria-invalid': 'true' } : {})}
           >
             <CalendarIcon className="size-4 shrink-0" aria-hidden="true" />
             {value ? (
-              formatLabel ? (
-                formatLabel(value)
-              ) : (
-                format(value, 'dd/MM/yyyy', { locale: es })
-              )
+              <span id={valueId} className="min-w-0 truncate">
+                {formatLabel ? formatLabel(value) : format(value, 'dd/MM/yyyy', { locale: es })}
+              </span>
             ) : (
-              <span>{placeholder}</span>
+              <span className="min-w-0 truncate">{placeholder}</span>
             )}
           </button>
         </PopoverTrigger>

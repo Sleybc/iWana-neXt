@@ -52,9 +52,9 @@ describe('AgendaDayList: lista por día del celular (§3.19, §3.41.14)', () => 
     renderList();
     expect(container.querySelector('ul')?.getAttribute('aria-label')).toBe('Agenda por día');
     expect(days().map((day) => day.querySelector('h3')?.textContent)).toEqual([
-      'martes 15 de diciembreSin eventos',
-      'miércoles 16 de diciembreHoySin eventos',
-      'jueves 17 de diciembreSin eventos',
+      'martes 15 de diciembreSin visitas',
+      'miércoles 16 de diciembreHoySin visitas',
+      'jueves 17 de diciembreSin visitas',
     ]);
     renderList({ 'aria-label': 'Visitas de la semana' });
     expect(container.querySelector('ul')?.getAttribute('aria-label')).toBe('Visitas de la semana');
@@ -63,7 +63,7 @@ describe('AgendaDayList: lista por día del celular (§3.19, §3.41.14)', () => 
   it('un día sin visitas dice «Sin eventos.» y no pinta tarjetas', () => {
     renderList();
     for (const day of days()) {
-      expect(day.querySelector('p')?.textContent).toBe('Sin eventos.');
+      expect(day.querySelector('p')?.textContent).toBe('Sin visitas.');
       expect(day.querySelector('[data-est]')).toBeNull();
     }
   });
@@ -110,7 +110,7 @@ describe('AgendaDayList: lista por día del celular (§3.19, §3.41.14)', () => 
     expect(days()[2]?.querySelector('h3')?.textContent).toContain('Día de prueba');
     renderList({ holidays: { '2026-12-15': 'Festivo sin visitas' } });
     expect(days()[0]?.querySelector('h3')?.textContent).toContain('Festivo sin visitas');
-    expect(days()[0]?.querySelector('p')?.textContent).toBe('Sin eventos.');
+    expect(days()[0]?.querySelector('p')?.textContent).toBe('Sin visitas.');
     // Un festivo de otra fecha no se pinta en la lista.
     expect(container.textContent).not.toContain('Navidad');
     expect(days()[1]?.querySelector('h3')?.textContent).not.toContain('Festivo');
@@ -125,7 +125,7 @@ describe('AgendaDayList: lista por día del celular (§3.19, §3.41.14)', () => 
       ],
     });
     const totals = days().map((day) => day.querySelector('h3 > span:last-child')?.textContent);
-    expect(totals).toEqual(['Sin eventos', '2 eventos', '1 evento']);
+    expect(totals).toEqual(['Sin visitas', '2 visitas', '1 visita']);
   });
 
   it('cada visita es una tarjeta con su nombre completo y la hora de inicio y fin aparte, sin leerla dos veces', () => {
@@ -151,15 +151,29 @@ describe('AgendaDayList: lista por día del celular (§3.19, §3.41.14)', () => 
     );
   });
 
-  it('una visita que cruza la medianoche aparece en cada día con la hora de su tramo', () => {
+  it('una visita que cruza la medianoche aparece en cada día con su horario real', () => {
     // 22:00 del 15 a 02:00 del 16 en Bogotá.
     renderList({ events: [ev('N', '2026-12-16T03:00:00Z', '2026-12-16T07:00:00Z')] });
     const first = days()[0]!.querySelector('li [aria-hidden="true"]')!;
     const second = days()[1]!.querySelector('li [aria-hidden="true"]')!;
-    expect(first.textContent).toBe('22:0000:00');
-    expect(second.textContent).toBe('00:0002:00');
-    expect(days()[0]?.querySelector('h3')?.textContent).toContain('1 evento');
-    expect(days()[1]?.querySelector('h3')?.textContent).toContain('1 evento');
+    expect(first.textContent).toBe('22:0002:00');
+    expect(second.textContent).toBe('22:0002:00');
+    expect(days()[0]?.querySelector('h3')?.textContent).toContain('1 visita');
+    expect(days()[1]?.querySelector('h3')?.textContent).toContain('1 visita');
+  });
+
+  it('la que cruza la medianoche dice de dónde viene y hasta cuándo va, también al lector', () => {
+    // 22:00 del 15 a 02:00 del 16 en Bogotá; hoy es el 16.
+    renderList({
+      events: [ev('N', '2026-12-16T03:00:00Z', '2026-12-16T07:00:00Z')],
+      now: new Date('2026-12-16T15:00:00Z'),
+    });
+    const [first, second] = [days()[0]!, days()[1]!];
+    expect(first.textContent).toContain('Hasta el miércoles 16 de diciembre');
+    expect(second.textContent).toContain('Desde ayer');
+    expect(second.querySelector('button')!.getAttribute('aria-label')).toMatch(
+      /^22:00 a 02:00, .*, desde ayer$/,
+    );
   });
 
   it('una tarjeta abre su visita al pulsarla', () => {

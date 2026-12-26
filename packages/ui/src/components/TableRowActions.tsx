@@ -2,7 +2,7 @@
 'use client';
 
 import * as React from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { Loader2, MoreHorizontal } from 'lucide-react';
 import { Button } from './Button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './DropdownMenu';
 
@@ -19,6 +19,11 @@ export interface TableRowActionsProps {
   children: React.ReactNode;
   /** Sin permiso para ninguna acción en el menú: el «⋯» queda `disabled`. */
   disabled?: boolean;
+  /**
+   * Una acción de la fila está en curso: el «⋯» gira y lleva `aria-busy`. No se deshabilita:
+   * conserva el foco y el menú se puede abrir.
+   */
+  busy?: boolean;
 }
 
 /**
@@ -27,7 +32,7 @@ export interface TableRowActionsProps {
  * la vista, la pantalla mueve el foco al cuerpo del listado); `Esc` lo devuelve el menú, y un
  * clic fuera cierra sin mover el foco.
  */
-function TableRowActions({ action, moreLabel, children, disabled }: TableRowActionsProps) {
+function TableRowActions({ action, moreLabel, children, disabled, busy }: TableRowActionsProps) {
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
@@ -63,9 +68,14 @@ function TableRowActions({ action, moreLabel, children, disabled }: TableRowActi
             variant="ghost"
             size="icon-sm"
             aria-label={moreLabel}
+            aria-busy={busy || undefined}
             disabled={disabled}
           >
-            <MoreHorizontal aria-hidden="true" />
+            {busy ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <MoreHorizontal aria-hidden="true" />
+            )}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

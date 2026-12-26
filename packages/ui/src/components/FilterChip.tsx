@@ -4,7 +4,9 @@
 import * as React from 'react';
 import { X } from 'lucide-react';
 import { interactiveFocusClassName } from '../focus';
+import { formatInt } from '../lib/format-int';
 import { cn } from '../lib/utils';
+import { stackedBarSeriesClassName, type StackedBarSeries } from './StackedBar';
 
 /**
  * Chip de filtro del sistema iWana neXt (contrato DS 2026-12-08 §3.15 «FilterChip»).
@@ -28,6 +30,11 @@ export interface FilterChipToggleProps
   pressed?: boolean;
   /** Conteo del estado, con cifras tabulares. */
   count?: React.ReactNode;
+  /**
+   * Punto del color de un tramo de `StackedBar`, para la fila de reparto de unas tarjetas
+   * (contrato §3.33, v2.61). Decorativo: el texto del chip nombra el tramo.
+   */
+  series?: StackedBarSeries | undefined;
 }
 
 export interface FilterChipRemovableProps
@@ -98,6 +105,7 @@ function FilterChip(props: FilterChipProps) {
     children,
     pressed = false,
     count,
+    series,
     className,
     ...rest
   } = props;
@@ -117,8 +125,17 @@ function FilterChip(props: FilterChipProps) {
       )}
       {...rest}
     >
+      {series ? (
+        <span
+          aria-hidden="true"
+          data-series={series}
+          className={cn('size-2 shrink-0 rounded-full', stackedBarSeriesClassName[series])}
+        />
+      ) : null}
       {children}
-      {count !== undefined ? <span className="tabular-nums">{count}</span> : null}
+      {count !== undefined ? (
+        <span className="tabular-nums">{typeof count === 'number' ? formatInt(count) : count}</span>
+      ) : null}
     </button>
   );
 }

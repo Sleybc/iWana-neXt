@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
   Table,
@@ -407,6 +408,29 @@ describe('TableRow (§3.12 «Estados de fila»)', () => {
     act(() => link.click());
     act(() => q<HTMLElement>('tbody button').click());
     expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('un clic en contenido de la fila montado en un portal no abre el detalle', () => {
+    const onActivate = jest.fn();
+    const onClick = jest.fn();
+    act(() =>
+      root.render(
+        <Table caption="Listado">
+          <TableBody>
+            <TableRow onActivate={onActivate} onClick={onClick}>
+              <TableCell>
+                {createPortal(<div data-testid="menu">Suspender</div>, document.body)}
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>,
+      ),
+    );
+    act(() => document.querySelector<HTMLElement>('[data-testid="menu"]')!.click());
+
+    // El evento sube por React hasta la fila, pero no activa.
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onActivate).not.toHaveBeenCalled();
   });
 
   it('una fila sin detalle no es clicable', () => {

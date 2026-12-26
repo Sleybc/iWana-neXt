@@ -10,6 +10,7 @@ import {
   monthMatrix,
   sliceForDay,
   slicesOfDay,
+  sliceTime,
   todayKey,
   visibleLane,
   type CalendarEvent,
@@ -120,9 +121,10 @@ describe('calendar-time', () => {
 
   it('textos de fecha y totales', () => {
     expect(civilDayLabel('2026-12-15')).toBe('martes 15 de diciembre');
-    expect(eventCountLabel(0)).toBe('Sin eventos');
-    expect(eventCountLabel(1)).toBe('1 evento');
-    expect(eventCountLabel(23)).toBe('23 eventos');
+    expect(eventCountLabel(0)).toBe('Sin visitas');
+    expect(eventCountLabel(1)).toBe('1 visita');
+    expect(eventCountLabel(23)).toBe('23 visitas');
+    expect(eventCountLabel(12345)).toBe('12.345 visitas');
     expect(formatHours(6.5)).toBe('6,5');
     const matrix = monthMatrix('2027-03-14');
     expect(matrix).toHaveLength(6);
@@ -151,7 +153,32 @@ describe('calendar-time', () => {
       ),
     );
     expect(hiddenEventsLabel(lane[0]!, '2027-03-14')).toBe(
-      '+1: 1 evento oculto el domingo 14 de marzo, entre 08:30 y 10:00. Abre el día',
+      '+1: 1 visita oculta el domingo 14 de marzo, entre 08:30 y 10:00. Abre el día',
     );
+  });
+});
+
+describe('visita que toca dos días', () => {
+  const night = event('night', '2027-03-14T04:00:00Z', '2027-03-14T06:00:00Z');
+  const zone = 'America/Bogota'; // 13-mar 23:00 a 14-mar 01:00
+
+  it('recorta por día y conserva el horario real', () => {
+    const [first, second] = ['2027-03-13', '2027-03-14'].map(
+      (date) => slicesOfDay([night], date, zone)[0]!,
+    );
+    expect([first!.startMin, first!.endMin, second!.startMin, second!.endMin]).toEqual([
+      1380, 1440, 0, 60,
+    ]);
+    expect([sliceTime(first!), sliceTime(second!)]).toEqual([
+      { start: '23:00', end: '01:00' },
+      { start: '23:00', end: '01:00' },
+    ]);
+    expect([first!.span?.continued, second!.span?.continued]).toEqual([false, true]);
+  });
+
+  it('si termina a las 00:00 no llega al día siguiente ni se trata como de dos días', () => {
+    const closing = event('closing', '2027-03-14T03:00:00Z', '2027-03-14T05:00:00Z');
+    expect(slicesOfDay([closing], '2027-03-14', zone)).toEqual([]);
+    expect(slicesOfDay([closing], '2027-03-13', zone)[0]!.span).toBeUndefined();
   });
 });

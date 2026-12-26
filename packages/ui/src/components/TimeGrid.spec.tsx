@@ -87,10 +87,10 @@ describe('TimeGrid Semana (§3.19, §3.41.14)', () => {
     const heads = [...container.querySelectorAll('[role="columnheader"]')].map((h) =>
       h.getAttribute('aria-label'),
     );
-    expect(heads).toContain('domingo 14 de marzo, hoy, 3 eventos');
-    expect(heads).toContain('lunes 8 de marzo, sin eventos');
-    expect(container.textContent).toContain('Sin eventos');
-    expect(container.textContent).toContain('3 eventos');
+    expect(heads).toContain('domingo 14 de marzo, hoy, 3 visitas');
+    expect(heads).toContain('lunes 8 de marzo, sin visitas');
+    expect(container.textContent).toContain('Sin visitas');
+    expect(container.textContent).toContain('3 visitas');
   });
 
   it('con dos o más simultáneas muestra una y «+N»; la oculta no es alcanzable', () => {
@@ -104,7 +104,7 @@ describe('TimeGrid Semana (§3.19, §3.41.14)', () => {
     ]);
     const more = container.querySelector('[aria-label^="+1:"]')!;
     expect(more.getAttribute('aria-label')).toBe(
-      '+1: 1 evento oculto el domingo 14 de marzo, entre 08:30 y 10:00. Abre el día',
+      '+1: 1 visita oculta el domingo 14 de marzo, entre 08:30 y 10:00. Abre el día',
     );
     expect(more.getAttribute('title')).toBe(more.getAttribute('aria-label'));
   });
@@ -280,7 +280,7 @@ describe('MonthGrid y lista por día', () => {
     expect(day.textContent).toContain('+2 más');
     const moreChip = day.querySelector('button[aria-label$="Abre el día"]')!;
     expect(moreChip.getAttribute('title')).toBe(moreChip.getAttribute('aria-label'));
-    expect(day.getAttribute('aria-label')).toContain('5 eventos');
+    expect(day.getAttribute('aria-label')).toContain('5 visitas');
     // §3.19: la celda mide `min-h-28` y ninguna otra altura (ni fija ni máxima): crece solo con 3 chips y «+n».
     const heights = (cell: Element) =>
       cell.className.split(/\s+/).filter((token) => /^(min-|max-)?h-/.test(token));
@@ -354,7 +354,7 @@ describe('TimeGrid Semana: teclado por bloques (§3.41.14, regla 6)', () => {
     act(() => first.focus());
     expect(focused()).toContain('08:00 a 09:00, Cliente A');
     press('ArrowDown');
-    expect(focused()).toMatch(/^\+1: 1 evento oculto/);
+    expect(focused()).toMatch(/^\+1: 1 visita oculta/);
     press('ArrowDown');
     expect(focused()).toContain('09:30 a 11:00, Cliente C');
     press('ArrowDown'); // el último se queda
@@ -400,7 +400,7 @@ describe('TimeGrid: ningún evento desaparece (horas visibles ampliadas)', () =>
     const heads = [...container.querySelectorAll('[role="columnheader"]')].map((h) =>
       h.getAttribute('aria-label'),
     );
-    expect(heads).toContain('miércoles 10 de marzo, 3 eventos');
+    expect(heads).toContain('miércoles 10 de marzo, 3 visitas');
     const shown = container.querySelectorAll('[data-est]').length;
     const hidden = Number(
       container.querySelector('[aria-label^="+1:"]')?.textContent?.replace('+', ''),
@@ -798,10 +798,10 @@ describe('TimeGrid Día: «N eventos» por técnico (v2.44)', () => {
       ),
     );
     const row = container.querySelector<HTMLElement>('[role="rowheader"]')!;
-    expect(row.getAttribute('aria-label')).toMatch(/^Luis Gómez, 3 eventos, /);
+    expect(row.getAttribute('aria-label')).toMatch(/^Luis Gómez, 3 visitas, /);
     expect(row.getAttribute('title')).toBe(row.getAttribute('aria-label'));
     const visible = [...row.querySelectorAll('span:not(.sr-only)')].map((n) => n.textContent ?? '');
-    expect(visible.some((text) => /evento/.test(text))).toBe(false);
+    expect(visible.some((text) => /visita/.test(text))).toBe(false);
   });
 });
 

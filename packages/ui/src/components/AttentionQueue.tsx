@@ -83,7 +83,13 @@ export function AttentionQueue({
       {withCount && rows.length > 0 ? (
         <Badge variant="neutral" className="tabular-nums">
           {rows.length}
-          <span className="sr-only"> {labels.countNoun ?? 'asuntos'}</span>
+          <span className="sr-only">
+            {' '}
+            {/* «1 asunto», «1 alerta»: los sustantivos del contador hacen el plural con «s». */}
+            {rows.length === 1
+              ? (labels.countNoun ?? 'asuntos').replace(/s$/, '')
+              : (labels.countNoun ?? 'asuntos')}
+          </span>
         </Badge>
       ) : null}
     </CardHeader>
@@ -172,7 +178,7 @@ export function AttentionQueue({
             const tone = severityTone[row.severity];
             const action = row.actionLabel ?? labels.action ?? 'Ver';
             return (
-              <li key={row.id} className="flex items-center gap-3 px-5 py-3">
+              <li key={row.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <span
                   className={cn(
                     'flex size-8 shrink-0 items-center justify-center rounded-xl border',
@@ -182,7 +188,7 @@ export function AttentionQueue({
                 >
                   <Icon className="size-4" aria-hidden={true} />
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 basis-40">
                   <span className="block text-sm font-semibold text-iwana-primary dark:text-white/90">
                     <span className="sr-only">{labels.severity[row.severity]}: </span>
                     {row.title}

@@ -14,6 +14,7 @@
 
 // Utilidades
 export * from './lib/utils';
+export * from './lib/format-int';
 export { interactiveFocusClassName } from './focus';
 export {
   useHasOpenLayer,
@@ -70,6 +71,7 @@ export * from './components/MetricCard';
 export * from './components/ErrorState';
 export * from './components/EmptyState';
 export * from './components/StackedBar';
+export * from './components/DailyBars';
 export * from './components/PulseStrip';
 export * from './components/AttentionQueue';
 export * from './components/Badge';

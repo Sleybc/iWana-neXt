@@ -113,10 +113,10 @@ describe('MonthGrid: rejilla 6 × 7 (§3.19 «Mes»)', () => {
     ).toEqual(['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']);
     // Primer lunes visible: 30-nov; última celda: 10-ene del año siguiente.
     expect(cellOf(0, 0).getAttribute('aria-label')).toBe(
-      'lunes 30 de noviembre, sin eventos, fuera del mes',
+      'lunes 30 de noviembre, sin visitas, fuera del mes',
     );
     expect(cellOf(5, 6).getAttribute('aria-label')).toBe(
-      'domingo 10 de enero, sin eventos, fuera del mes',
+      'domingo 10 de enero, sin visitas, fuera del mes',
     );
   });
 
@@ -130,7 +130,7 @@ describe('MonthGrid: rejilla 6 × 7 (§3.19 «Mes»)', () => {
   it('«hoy» es el de la zona de la empresa y solo los días del mes carecen de «fuera del mes»', () => {
     renderMonth();
     expect(cellOf(2, 2).getAttribute('aria-label')).toBe(
-      'miércoles 16 de diciembre, hoy, sin eventos',
+      'miércoles 16 de diciembre, hoy, sin visitas',
     );
     expect(container.querySelectorAll('[aria-label*=", hoy"]')).toHaveLength(1);
     expect(
@@ -166,7 +166,7 @@ describe('MonthGrid: festivos', () => {
     renderMonth();
     const day = cellByLabel('martes 8 de diciembre');
     expect(day.getAttribute('aria-label')).toBe(
-      'martes 8 de diciembre, sin eventos, festivo Inmaculada Concepción',
+      'martes 8 de diciembre, sin visitas, festivo Inmaculada Concepción',
     );
     const number = day.querySelector('button[aria-label="Abrir día martes 8 de diciembre"]')!;
     // Visible, pegado al número, y sin repetirlo al lector (ya está en el nombre de la celda).
@@ -188,7 +188,7 @@ describe('MonthGrid: festivos', () => {
     renderMonth();
     const newYear = cellByLabel('viernes 1 de enero');
     expect(newYear.getAttribute('aria-label')).toBe(
-      'viernes 1 de enero, sin eventos, festivo Año Nuevo, fuera del mes',
+      'viernes 1 de enero, sin visitas, festivo Año Nuevo, fuera del mes',
     );
     expect(newYear.textContent).toContain('Año Nuevo');
   });
@@ -205,7 +205,7 @@ describe('MonthGrid: festivos', () => {
       events: [ev('H', '2026-12-08T15:00:00Z', '2026-12-08T16:00:00Z')],
     });
     expect(cellByLabel('martes 8 de diciembre').getAttribute('aria-label')).toBe(
-      'martes 8 de diciembre, 1 evento, festivo Inmaculada Concepción',
+      'martes 8 de diciembre, 1 visita, festivo Inmaculada Concepción',
     );
   });
 
@@ -242,11 +242,11 @@ describe('MonthGrid: chips, «+n más» y abrir el día', () => {
   it(`muestra como máximo ${MONTH_MAX_CHIPS} chips y «+n más» con el resto; el conteo del día es el total`, () => {
     renderMonth({ events: onThe10th(5) });
     const day = cellByLabel('jueves 10 de diciembre');
-    expect(day.getAttribute('aria-label')).toBe('jueves 10 de diciembre, 5 eventos');
+    expect(day.getAttribute('aria-label')).toBe('jueves 10 de diciembre, 5 visitas');
     expect(day.querySelectorAll('[data-est]')).toHaveLength(MONTH_MAX_CHIPS);
     const more = day.querySelector<HTMLButtonElement>('button[aria-label$="Abre el día"]')!;
     expect(more.getAttribute('aria-label')).toBe(
-      '2 eventos más el jueves 10 de diciembre. Abre el día',
+      '2 visitas más el jueves 10 de diciembre. Abre el día',
     );
     expect(more.getAttribute('title')).toBe(more.getAttribute('aria-label'));
     expect(more.textContent).toBe('+2 más');
@@ -258,7 +258,7 @@ describe('MonthGrid: chips, «+n más» y abrir el día', () => {
       cellByLabel('jueves 10 de diciembre')
         .querySelector('button[aria-label$="Abre el día"]')
         ?.getAttribute('aria-label'),
-    ).toBe('1 evento más el jueves 10 de diciembre. Abre el día');
+    ).toBe('1 visita más el jueves 10 de diciembre. Abre el día');
     renderMonth({ events: onThe10th(3) });
     const day = cellByLabel('jueves 10 de diciembre');
     expect(day.querySelectorAll('[data-est]')).toHaveLength(3);
@@ -308,9 +308,9 @@ describe('MonthGrid: chips, «+n más» y abrir el día', () => {
   it('las visitas se ubican por el día de la zona de la empresa, no por el del instante UTC', () => {
     // 02:00 UTC del 11 es el 10 a las 21:00 en Bogotá.
     renderMonth({ events: [ev('Z', '2026-12-11T02:00:00Z', '2026-12-11T03:00:00Z')] });
-    expect(cellByLabel('jueves 10 de diciembre').getAttribute('aria-label')).toContain('1 evento');
+    expect(cellByLabel('jueves 10 de diciembre').getAttribute('aria-label')).toContain('1 visita');
     expect(cellByLabel('viernes 11 de diciembre').getAttribute('aria-label')).toContain(
-      'sin eventos',
+      'sin visitas',
     );
   });
 
@@ -351,28 +351,28 @@ describe('MonthGrid: teclado', () => {
     act(() => root.render(<Harness />));
     act(() => cellOf(2, 2).focus());
     press('ArrowDown');
-    expect(focused()).toBe('miércoles 23 de diciembre, sin eventos');
+    expect(focused()).toBe('miércoles 23 de diciembre, sin visitas');
     press('ArrowUp');
     press('ArrowUp');
-    expect(focused()).toBe('miércoles 9 de diciembre, sin eventos');
+    expect(focused()).toBe('miércoles 9 de diciembre, sin visitas');
     act(() => cellOf(2, 6).focus());
     press('ArrowRight');
-    expect(focused()).toBe('lunes 21 de diciembre, sin eventos');
+    expect(focused()).toBe('lunes 21 de diciembre, sin visitas');
     press('ArrowLeft');
-    expect(focused()).toBe('domingo 20 de diciembre, sin eventos');
+    expect(focused()).toBe('domingo 20 de diciembre, sin visitas');
   });
 
   it('Inicio y Fin van al lunes y al domingo de la semana; con Ctrl, a la primera y última celda', () => {
     act(() => root.render(<Harness />));
     act(() => cellOf(2, 2).focus());
     press('End');
-    expect(focused()).toBe('domingo 20 de diciembre, sin eventos');
+    expect(focused()).toBe('domingo 20 de diciembre, sin visitas');
     press('Home');
-    expect(focused()).toBe('lunes 14 de diciembre, sin eventos');
+    expect(focused()).toBe('lunes 14 de diciembre, sin visitas');
     press('End', { ctrlKey: true });
-    expect(focused()).toBe('domingo 10 de enero, sin eventos, fuera del mes');
+    expect(focused()).toBe('domingo 10 de enero, sin visitas, fuera del mes');
     press('Home', { ctrlKey: true });
-    expect(focused()).toBe('lunes 30 de noviembre, sin eventos, fuera del mes');
+    expect(focused()).toBe('lunes 30 de noviembre, sin visitas, fuera del mes');
   });
 
   it('Re Pág y Av Pág piden el mes anterior y siguiente sin mover el foco', () => {

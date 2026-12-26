@@ -31,12 +31,13 @@ const menu = () => document.body.querySelector<HTMLElement>('[role="menu"]');
 const items = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 const settle = () => act(() => void jest.advanceTimersByTime(20));
 
-function render(disabled = false) {
+function render(disabled = false, busy = false) {
   act(() =>
     root.render(
       <TableRowActions
         moreLabel="Más acciones de Ana Pérez"
         disabled={disabled}
+        busy={busy}
         action={
           <Button variant="secondary" size="sm" aria-label="Cambiar plan de Ana Pérez">
             Cambiar plan
@@ -118,6 +119,21 @@ describe('TableRowActions (§3.12 «RowActions»)', () => {
 
     expect(menu()).toBeNull();
     expect(document.activeElement).not.toBe(more());
+  });
+
+  it('ocupado: el ⋯ gira con aria-busy y su nombre, conserva el foco y abre', () => {
+    render();
+    act(() => more().focus());
+    expect(more().hasAttribute('aria-busy')).toBe(false);
+    render(false, true);
+
+    expect(more().getAttribute('aria-busy')).toBe('true');
+    expect(more().getAttribute('aria-label')).toBe('Más acciones de Ana Pérez');
+    expect(more().querySelector('svg')?.getAttribute('class')).toContain('animate-spin');
+    expect(more().disabled).toBe(false);
+    expect(document.activeElement).toBe(more());
+    act(() => more().click());
+    expect(menu()).not.toBeNull();
   });
 
   it('sin permiso el ⋯ queda disabled y no abre', () => {

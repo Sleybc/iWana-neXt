@@ -148,7 +148,7 @@ export function EntityHeader({
           </div>
         </div>
         {actions != null ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">
             {actions}
           </div>
         ) : null}

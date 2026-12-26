@@ -2,6 +2,7 @@
 'use client';
 
 import * as React from 'react';
+import { formatInt } from '../lib/format-int';
 import { cn } from '../lib/utils';
 import { Button } from './Button';
 import { FilterChip } from './FilterChip';
@@ -40,8 +41,6 @@ export interface TableResultsStripProps {
   focusAfterLastRemove?: React.RefObject<HTMLElement | null>;
   className?: string;
 }
-
-const formatInt = (n: number) => n.toLocaleString('es-CO');
 
 function loadMoreText({ shown, total, resource }: TableLoadMoreCount) {
   const noun = total === 1 ? resource.singular : resource.plural;

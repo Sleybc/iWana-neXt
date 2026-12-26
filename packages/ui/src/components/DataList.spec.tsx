@@ -80,6 +80,44 @@ describe('DataList (§3.15 «DataList»)', () => {
     const terms = Array.from(card.querySelectorAll('dt')).map((dt) => dt.textContent);
     expect(terms).toEqual(['Saldo', 'Próximo corte']);
     expect(card.querySelector('dd')?.className).toContain('font-mono');
+    // La cifra no se parte; el texto sí parte dentro de su columna.
+    expect(card.querySelector('dd')?.className).toContain('whitespace-nowrap');
+    expect(card.querySelectorAll('dd')[1]?.className).toContain('wrap-anywhere');
+  });
+
+  it('las acciones solo bajan de línea si dejan al título menos de 9rem', () => {
+    act(() => root.render(<DataList label="Suscriptores">{item()}</DataList>));
+    const identity = q<HTMLElement>('article > div > div');
+    expect(identity.className.split(' ')).toContain('basis-36');
+  });
+
+  it('los campos van en una columna y en dos cuando su contenedor llega a 13rem', () => {
+    act(() => root.render(<DataList label="Suscriptores">{item()}</DataList>));
+    const cell = q<HTMLElement>('dl > div');
+    expect(cell.className.split(' ')).toEqual(
+      expect.arrayContaining(['grow', 'basis-full', '@min-[13rem]:basis-[calc(50%-0.375rem)]']),
+    );
+    expect(q('dl').parentElement?.className).toContain('@container');
+  });
+
+  it('una cifra nunca se parte y un texto largo sí', () => {
+    act(() =>
+      root.render(
+        <DataList label="Facturas">
+          <DataListItem
+            title="FE-1"
+            fields={[
+              { label: 'Saldo', value: '$ 1.254.803.500,50', numeric: true },
+              { label: 'Plan', value: 'Fibra' },
+            ]}
+          />
+        </DataList>,
+      ),
+    );
+    const [amount, text] = [...container.querySelectorAll('dd')];
+    expect(amount!.className).toContain('whitespace-nowrap');
+    expect(amount!.className).not.toContain('wrap-anywhere');
+    expect(text!.className).toContain('wrap-anywhere');
   });
 
   it('seleccionada marca la tarjeta con borde y fondo de selección', () => {

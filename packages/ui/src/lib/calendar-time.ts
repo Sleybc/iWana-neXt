@@ -1,3 +1,4 @@
+import { formatInt } from './format-int';
 import type { ReactNode } from 'react';
 import { addCivilDays, zonedParts } from '@iwana/shared';
 
@@ -40,6 +41,11 @@ export interface DaySlice {
   date: string;
   startMin: number;
   endMin: number;
+  /**
+   * Solo en una visita que toca más de un día: `startMin` y `endMin` van recortados a `date`, pero
+   * la hora que se lee es la real. `continued` marca los días posteriores al de inicio.
+   */
+  span?: { continued: boolean; start: string; end: string; from: string; to: string };
 }
 
 export const MINUTES_PER_DAY = 1440;
@@ -57,7 +63,17 @@ export function sliceForDay(event: CalendarEvent, date: string, timeZone: string
   const startMin = date === start.date ? start.minutes : 0;
   const endMin = date === end.date ? end.minutes : MINUTES_PER_DAY;
   if (endMin <= startMin) return null;
-  return { event, date, startMin, endMin };
+  // Terminar a las 00:00 no alcanza el día siguiente.
+  const lastDate = end.minutes === 0 ? addCivilDays(end.date, -1) : end.date;
+  if (lastDate <= start.date) return { event, date, startMin, endMin };
+  const span = {
+    continued: date !== start.date,
+    start: formatClock(start.minutes),
+    end: formatClock(end.minutes),
+    from: start.date,
+    to: lastDate,
+  };
+  return { event, date, startMin, endMin, span };
 }
 
 /** Tramos del día ordenados por inicio; a igual inicio, la más larga y luego el `id` menor. */
@@ -150,7 +166,11 @@ export function formatClock(minutes: number): string {
 
 /** Hora de inicio y fin de un tramo, como las muestran los bloques. */
 export function sliceTime(slice: DaySlice): { start: string; end: string } {
-  return { start: formatClock(slice.startMin), end: formatClock(slice.endMin) };
+  const { start, end } = slice.span ?? {
+    start: formatClock(slice.startMin),
+    end: formatClock(slice.endMin),
+  };
+  return { start, end };
 }
 
 /**
@@ -183,7 +203,7 @@ export function loadHours(slices: readonly DaySlice[]): number {
 /** Nombre accesible de «+N» (§3.41.14, v2.43). */
 export function hiddenEventsLabel(entry: ShownSlice, date: string): string {
   const count = entry.hidden.length;
-  return `+${count}: ${count} ${count === 1 ? 'evento oculto' : 'eventos ocultos'} el ${civilDayLabel(date)}, entre ${formatClock(entry.hiddenFromMin)} y ${formatClock(entry.hiddenToMin)}. Abre el día`;
+  return `+${count}: ${count} ${count === 1 ? 'visita oculta' : 'visitas ocultas'} el ${civilDayLabel(date)}, entre ${formatClock(entry.hiddenFromMin)} y ${formatClock(entry.hiddenToMin)}. Abre el día`;
 }
 
 /** Fecha civil de «hoy» en la zona de la empresa. */
@@ -244,10 +264,10 @@ export function monthMatrix(anchor: string): string[][] {
   return Array.from({ length: 6 }, (_, week) => civilRange(addCivilDays(gridStart, week * 7), 7));
 }
 
-/** «23 eventos», «1 evento» o «Sin eventos» (total de la cabecera de Semana, §3.41.14). */
+/** «23 visitas», «1 visita» o «Sin visitas» (total de la cabecera de Semana, §3.41.14). */
 export function eventCountLabel(total: number): string {
-  if (total === 0) return 'Sin eventos';
-  return total === 1 ? '1 evento' : `${total} eventos`;
+  if (total === 0) return 'Sin visitas';
+  return total === 1 ? '1 visita' : `${formatInt(total)} visitas`;
 }
 
 /** Horas de carga con coma decimal: «6,5». */

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { formatInt } from '../lib/format-int';
 import { cn } from '../lib/utils';
 import { toneFillVariants, type FillEmphasis, type Tone } from './Tone';
 
@@ -15,9 +16,14 @@ import { toneFillVariants, type FillEmphasis, type Tone } from './Tone';
  * etapas ordenadas de `iwana-primary` con su texto de contraste fijo; con `showValue` el tramo muestra
  * su cifra si mide al menos 18 px (consulta de contenedor del propio tramo, sin medir en JS). Es
  * excluyente con `tone` y `series`.
+ *
+ * `size="kpi"` (v2.61, §3.33 «Tarjeta de indicador») es la franja de 6 px de `MetricCard size="kpi"`:
+ * sin leyenda, el nombre accesible dice todos los tramos (también en 0), pista solo si todo es 0 y
+ * elementos de frase, para caber en el enlace o el botón de la tarjeta.
  */
 export type StackedBarRamp = 1 | 2 | 3 | 4;
-export type StackedBarSeries = 'chart-1' | 'chart-3' | 'chart-4';
+/** `chart-1-alt` (v2.58) y `chart-4-strong` (v2.59): solo relleno de barra; no son tokens nuevos. */
+export type StackedBarSeries = 'chart-1' | 'chart-1-alt' | 'chart-3' | 'chart-4' | 'chart-4-strong';
 
 interface StackedBarSegmentBase {
   key: string;
@@ -52,10 +58,12 @@ export type StackedBarSegment =
       series?: never;
     });
 
-const seriesFillClassName: Record<StackedBarSeries, string> = {
+export const stackedBarSeriesClassName: Record<StackedBarSeries, string> = {
   'chart-1': 'bg-(--chart-1)',
+  'chart-1-alt': 'bg-iwana-primary-600 dark:bg-iwana-primary-200',
   'chart-3': 'bg-(--chart-3)',
   'chart-4': 'bg-(--chart-4)',
+  'chart-4-strong': 'bg-iwana-neutral-700 dark:bg-iwana-neutral-600',
 };
 
 // Relleno y texto por etapa, claro / oscuro (§3.5bis): el par de cada una pasa 4,5:1 (6,97 a 17,32).
@@ -67,7 +75,7 @@ const rampClassName: Record<StackedBarRamp, string> = {
 };
 
 const fillClassName = (segment: StackedBarSegment): string => {
-  if (segment.series !== undefined) return seriesFillClassName[segment.series];
+  if (segment.series !== undefined) return stackedBarSeriesClassName[segment.series];
   if (segment.ramp !== undefined) return rampClassName[segment.ramp];
   return toneFillVariants({ tone: segment.tone, emphasis: segment.emphasis });
 };
@@ -76,11 +84,11 @@ export interface StackedBarProps {
   segments: readonly StackedBarSegment[];
   ariaLabel: string;
   formatValue?: ((value: number) => string) | undefined;
-  size?: 'sm' | 'md' | undefined;
+  size?: 'sm' | 'md' | 'kpi' | undefined;
   /**
    * Leyenda bajo la franja (v2.35, E6): una muestra por tramo con su nombre y su valor
    * (`formatValue`) en `font-mono tabular-nums`. El nombre accesible de la franja sigue resumiendo
-   * los tramos; la leyenda repite lo que ya dice (no lo sustituye).
+   * los tramos; la leyenda repite lo que ya dice (no lo sustituye). No se admite con `size="kpi"`.
    */
   legend?: boolean | undefined;
   /** La cifra del tramo dentro de él, solo si mide al menos 18 px (v2.53). La barra crece a `h-4`. */
@@ -97,25 +105,32 @@ export function StackedBar({
   showValue = false,
   className,
 }: StackedBarProps) {
+  const isKpi = size === 'kpi';
   const visible = segments.filter((segment) => segment.value > 0);
   const painted = segments.filter((segment) => segment.value > 0 || segment.spacer);
   const total = visible.reduce((sum, segment) => sum + segment.value, 0);
-  if (total <= 0) return null;
+  if (total <= 0 && !isKpi) return null;
 
-  const format = formatValue ?? ((value: number) => String(value));
-  const name = `${ariaLabel}: ${visible.map((s) => `${s.label} ${format(s.value)}`).join(', ')}`;
+  const format = formatValue ?? formatInt;
+  const named = isKpi ? segments : visible;
+  const name = `${ariaLabel}: ${named.map((s) => `${s.label} ${format(s.value)}`).join(', ')}`;
+  const Track = isKpi ? 'span' : 'div';
 
   const bar = (
-    <div
+    <Track
       role="img"
       aria-label={name}
       className={cn(
-        'flex w-full gap-0.5 overflow-hidden rounded-full bg-iwana-neutral-100 dark:bg-dark-surface-3',
-        showValue ? 'h-4' : size === 'sm' ? 'h-2' : 'h-2.5',
+        'flex w-full gap-0.5 overflow-hidden rounded-full',
+        // En `kpi` la pista se ve solo con todo en 0; `neutral-100` / `surface-3` no se distinguiría.
+        !isKpi
+          ? 'bg-iwana-neutral-100 dark:bg-dark-surface-3'
+          : total <= 0 && 'bg-iwana-neutral-300 dark:bg-dark-border-2',
+        isKpi ? 'h-1.5' : showValue ? 'h-4' : size === 'sm' ? 'h-2' : 'h-2.5',
         legend ? undefined : className,
       )}
     >
-      {painted.map((segment) =>
+      {(isKpi ? visible : painted).map((segment) =>
         segment.value > 0 ? (
           <span
             key={segment.key}
@@ -142,21 +157,24 @@ export function StackedBar({
           />
         ),
       )}
-    </div>
+    </Track>
   );
   if (!legend) return bar;
 
   return (
     <div className={cn('flex w-full flex-col gap-3', className)}>
       {bar}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-4 gap-y-1 text-xs">
         {painted.map((segment) => (
           <div key={segment.key} className="flex items-center gap-2">
             <span
               aria-hidden="true"
               className={cn('size-2 shrink-0 rounded-sm', fillClassName(segment))}
             />
-            <dt className="min-w-0 flex-1 truncate text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            <dt
+              title={segment.label}
+              className="min-w-0 flex-1 wrap-break-word text-iwana-neutral-800 dark:text-iwana-neutral-300"
+            >
               {segment.label}
             </dt>
             <dd className="font-mono tabular-nums text-iwana-primary dark:text-white/90">

@@ -199,7 +199,9 @@ const TableRow = React.forwardRef<HTMLTableRowElement, TableRowProps>(
       tabIndex={tabIndex}
       onClick={(event) => {
         onClick?.(event);
-        if (!onActivate || event.defaultPrevented) return;
+        // Lo que se pulsa en un portal (menú de la fila) sube por React hasta aquí sin estar en la fila.
+        const inside = event.currentTarget.contains(event.target as Node);
+        if (!onActivate || event.defaultPrevented || !inside) return;
         const interactive = (event.target as Element).closest('a, button, input, label, select');
         if (interactive && event.currentTarget.contains(interactive)) return;
         onActivate();

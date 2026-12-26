@@ -44,7 +44,7 @@ export const AUTH_FORM_FORGOT_LINK_CLASS =
 const AUTH_FORM_BUTTON_SHAPE = 'rounded-xl font-medium shadow-none';
 
 /** Botón principal: lima con texto azul noche, igual en claro y oscuro. */
-export const AUTH_FORM_PRIMARY_BUTTON_CLASS = `${AUTH_FORM_BUTTON_SHAPE} mt-1 h-14 w-full gap-2.5 bg-iwana-secondary text-lg font-bold text-iwana-primary hover:bg-iwana-secondary-400 active:scale-[0.99] active:bg-iwana-secondary-600 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-600 [&_svg]:size-5`;
+export const AUTH_FORM_PRIMARY_BUTTON_CLASS = `${AUTH_FORM_BUTTON_SHAPE} mt-1 h-auto min-h-14 w-full gap-2.5 py-2 text-center whitespace-normal bg-iwana-secondary text-lg font-bold text-iwana-primary hover:bg-iwana-secondary-400 active:scale-[0.99] active:bg-iwana-secondary-600 pointer-coarse:h-auto lg:[@media(max-height:900px)]:min-h-13 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-600 [&_svg]:size-5`;
 
 /**
  * `secondary` bajo el acceso: forma y borde de antes de v2.53 (la primitive pasó el borde a

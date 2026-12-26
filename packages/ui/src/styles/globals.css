@@ -25,6 +25,9 @@
    ================================================================ */
 @theme {
   /* Tipografia — Exo 2 Bold/Thin segun Manual Identidad Corporativa iWana */
+  /* Cifra del indicador compacto (contrato DS 2026-12-08 §3.33, v2.61): utilidad `text-kpi`. */
+  --text-kpi: 1.75rem;
+  --text-kpi--line-height: 2.125rem;
   /* Color primario — Azul Noche iWana (escala oficial Manual de Identidad) */
   --color-iwana-primary: #17163a;
   --color-iwana-primary-50: #f8f8fb;

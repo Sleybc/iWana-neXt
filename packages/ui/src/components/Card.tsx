@@ -6,10 +6,17 @@ import { cn } from '../lib/utils';
 /**
  * Card / Panel del sistema de diseño iWana neXt (contrato DS 2026-12-08 §3.3): una sola pieza.
  * Contenedor en reposo = borde 1 px `line` + sombra suave `soft` (v2.53, §2.3; nula en oscuro); la
- * sombra marcada es solo de `active`. Sin `'use client'`: la densidad y el relleno viajan por `data-*` y las partes
- * (`CardHeader`, `CardContent`…) los leen con variantes `group-data-*`, así que sigue siendo
- * renderizable desde Server Components.
+ * sombra marcada es solo de `active`. Sin `'use client'`: cada `Card` declara su densidad y relleno en
+ * variables CSS propias, que las partes (`CardHeader`, `CardContent`…) heredan de la tarjeta más
+ * cercana (una anidada no toma las de fuera), así que sigue siendo renderizable desde Server Components.
  */
+const cardSpacingClassName = {
+  default:
+    '[--card-px:calc(var(--spacing)*5)] [--card-py:calc(var(--spacing)*4)] [--card-pad:calc(var(--spacing)*5)]',
+  compact:
+    '[--card-px:calc(var(--spacing)*4)] [--card-py:calc(var(--spacing)*3)] [--card-pad:calc(var(--spacing)*4)]',
+};
+
 type CardVariant = 'default' | 'soft' | 'interactive' | 'active' | 'danger' | 'glass' | 'outline';
 
 const cardVariantClassName: Record<CardVariant, string> = {
@@ -54,6 +61,8 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
       aria-busy={busy || undefined}
       className={cn(
         'group/card rounded-2xl border border-line bg-white shadow-iwana-soft dark:bg-dark-surface-2',
+        cardSpacingClassName[density],
+        padding === 'none' && '[--card-pad:0px]',
         cardVariantClassName[variant],
         className,
       )}
@@ -68,7 +77,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
     <div
       ref={ref}
       className={cn(
-        'flex items-start justify-between gap-4 border-b border-line-subtle px-5 py-4 group-data-[density=compact]/card:px-4 group-data-[density=compact]/card:py-3',
+        'flex items-start justify-between gap-4 border-b border-line-subtle px-(--card-px,1.25rem) py-(--card-py,1rem)',
         className,
       )}
       {...props}
@@ -110,14 +119,7 @@ CardDescription.displayName = 'CardDescription';
 
 const CardContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn(
-        'p-5 group-data-[density=compact]/card:p-4 group-data-[padding=none]/card:p-0',
-        className,
-      )}
-      {...props}
-    />
+    <div ref={ref} className={cn('p-(--card-pad,1.25rem)', className)} {...props} />
   ),
 );
 CardContent.displayName = 'CardContent';
@@ -127,7 +129,7 @@ const CardFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
     <div
       ref={ref}
       className={cn(
-        'flex items-center justify-end gap-2 border-t border-line-subtle px-5 py-3 group-data-[density=compact]/card:px-4',
+        'flex items-center justify-end gap-2 border-t border-line-subtle px-(--card-px,1.25rem) py-3',
         className,
       )}
       {...props}

@@ -224,7 +224,7 @@ describe('DatePicker', () => {
     expect(label?.textContent).toContain('Fecha de inicio');
     expect(label?.textContent).toContain('*');
     expect(trigger?.getAttribute('aria-labelledby')).toBe(label?.id);
-    expect(trigger?.getAttribute('aria-describedby')).toBe(helper?.id);
+    expect(trigger?.getAttribute('aria-describedby')).toBe(`${trigger?.id}-value ${helper?.id}`);
     expect(trigger?.textContent).toContain('Mañana');
     expect(helper?.textContent).toBe('Debe ser posterior a hoy.');
   });
@@ -284,5 +284,22 @@ describe('DatePicker', () => {
     const day = document.body.querySelector('[role="gridcell"]');
     expect(day?.className).toContain('max-[24rem]:w-[calc((100vw-2.5rem)/7)]!');
     expect(day?.className).toContain('pointer-coarse:size-11');
+  });
+
+  // El nombre es el del campo y la fecha elegida va en la descripción.
+  it.each([
+    ['con etiqueta', { label: 'Fecha de corte' }, 'Fecha de corte'],
+    ['sin etiqueta', { placeholder: 'Fecha desde' }, 'Fecha desde'],
+  ])('%s conserva su nombre y anuncia la fecha elegida', (_case, props, name) => {
+    act(() => root.render(<DatePicker {...props} value={new Date(2026, 4, 9)} />));
+
+    const trigger = container.querySelector('button')!;
+    const labelledBy = trigger.getAttribute('aria-labelledby');
+    const accessibleName = labelledBy
+      ? document.getElementById(labelledBy)?.textContent
+      : trigger.getAttribute('aria-label');
+    expect(accessibleName).toBe(name);
+    const description = document.getElementById(trigger.getAttribute('aria-describedby')!);
+    expect(description?.textContent).toBe('09/05/2026');
   });
 });

@@ -99,7 +99,7 @@ export interface DataListItemProps {
   actions?: React.ReactNode;
   /** Fila 2: `Badge` de estado y texto del plan. */
   meta?: React.ReactNode;
-  /** Pares etiqueta-valor en dos columnas (saldo, próximo corte). */
+  /** Pares etiqueta-valor en dos columnas (saldo, próximo corte); una si el contenido es angosto. */
   fields?: readonly DataListField[];
   selected?: boolean;
   /** Mismo patrón de fila clicable que `TableRow`: el clic fuera de controles abre el detalle. */
@@ -138,20 +138,25 @@ function DataListItem({
           className,
         )}
       >
-        <div className="flex items-start gap-2">
-          {select}
-          {avatar ? <span aria-hidden="true">{avatar}</span> : null}
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold text-iwana-primary dark:text-white/90">
-              {title}
-            </div>
-            {subtitle ? (
-              <div className="truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                {subtitle}
+        {/* Si las acciones dejan menos de 9rem al título, bajan a su propia línea: un par de iconos
+            cabe al lado en la tarjeta de un celular. */}
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="flex min-w-0 flex-1 basis-36 items-start gap-2">
+            {select}
+            {avatar ? <span aria-hidden="true">{avatar}</span> : null}
+            <div className="min-w-0 flex-1">
+              {/* El título se lee completo, también si es un enlace o un botón (`nowrap` de base). */}
+              <div className="text-sm font-semibold wrap-anywhere text-iwana-primary dark:text-white/90 [&_a]:text-left [&_a]:whitespace-normal [&_button]:text-left [&_button]:whitespace-normal">
+                {title}
               </div>
-            ) : null}
+              {subtitle ? (
+                <div className="text-xs wrap-anywhere text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {subtitle}
+                </div>
+              ) : null}
+            </div>
           </div>
-          {actions}
+          {actions ? <div className="ml-auto">{actions}</div> : null}
         </div>
         {meta ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
@@ -159,23 +164,32 @@ function DataListItem({
           </div>
         ) : null}
         {fields?.length ? (
-          <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line-subtle pt-3">
-            {fields.map((field) => (
-              <div key={field.label}>
-                <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  {field.label}
-                </dt>
-                <dd
-                  className={cn(
-                    'text-sm text-iwana-primary dark:text-white/90',
-                    field.numeric && 'font-mono tabular-nums',
-                  )}
+          // Dos columnas, salvo en un contenido muy angosto (menos de 13rem). Contenedor y no
+          // ventana: depende de cuánto anida la pantalla la tarjeta. Flex y no rejilla: una cifra
+          // que no cabe en media tarjeta ocupa más ancho o baja a su propia línea.
+          <div className="@container">
+            <dl className="mt-3 flex flex-wrap gap-3 border-t border-line-subtle pt-3">
+              {fields.map((field) => (
+                <div
+                  key={field.label}
+                  className="grow basis-full @min-[13rem]:basis-[calc(50%-0.375rem)]"
                 >
-                  {field.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
+                  <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {field.label}
+                  </dt>
+                  <dd
+                    className={cn(
+                      'text-sm text-iwana-primary dark:text-white/90',
+                      // Una cifra nunca se parte; un texto más largo que su columna, sí.
+                      field.numeric ? 'font-mono whitespace-nowrap tabular-nums' : 'wrap-anywhere',
+                    )}
+                  >
+                    {field.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         ) : null}
       </article>
     </li>

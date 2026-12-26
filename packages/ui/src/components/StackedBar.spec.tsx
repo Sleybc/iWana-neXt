@@ -189,3 +189,66 @@ describe('StackedBar ramp y showValue (§3.5bis, v2.53)', () => {
     expect(invalid).toHaveLength(2);
   });
 });
+
+describe('StackedBar size="kpi" y sus series (§3.33, v2.61)', () => {
+  const four: StackedBarSegment[] = [
+    { key: 'o', label: 'Abierto', value: 6, series: 'chart-1' },
+    { key: 'a', label: 'Asignado', value: 0, series: 'chart-3' },
+    { key: 'p', label: 'En progreso', value: 3, series: 'chart-1-alt' },
+    { key: 'w', label: 'En espera', value: 1, series: 'chart-4-strong' },
+  ];
+  const render = (segments: StackedBarSegment[]) =>
+    renderToStaticMarkup(<StackedBar size="kpi" ariaLabel="Abiertos" segments={segments} />);
+
+  it('chart-1-alt usa los pasos de iwana-primary y chart-4-strong los de neutro', () => {
+    const html = render(four);
+    expect(html).toContain('bg-iwana-primary-600 dark:bg-iwana-primary-200');
+    expect(html).toContain('bg-iwana-neutral-700 dark:bg-iwana-neutral-600');
+  });
+
+  it('6 px, separados 2 px, el nombre dice todos los tramos y la barra omite los ceros', () => {
+    const html = render(four);
+    expect(html).toContain(
+      'aria-label="Abiertos: Abierto 6, Asignado 0, En progreso 3, En espera 1"',
+    );
+    expect(html).toContain('flex w-full gap-0.5 overflow-hidden rounded-full h-1.5');
+    expect(html.match(/data-series=/g)).toHaveLength(3);
+    expect(html).not.toContain('data-series="chart-3"');
+    // Con datos no hay pista.
+    expect(html).not.toMatch(/bg-iwana-neutral-(100|300)|bg-dark-/);
+    expect(html).not.toContain('<dl');
+  });
+
+  it('con todo en 0 deja la pista, visible también en oscuro, sin tramos', () => {
+    const html = render(four.map((segment) => ({ ...segment, value: 0 })));
+    expect(html).toContain('role="img"');
+    expect(html).toContain('bg-iwana-neutral-300 dark:bg-dark-border-2');
+    expect(html).not.toContain('data-series=');
+    expect(html).not.toContain('NaN');
+  });
+
+  it('solo usa elementos de frase; las otras tallas no cambian', () => {
+    expect([...new Set(render(four).match(/<[a-z]+/g))]).toEqual(['<span']);
+    const full = renderToStaticMarkup(<StackedBar legend ariaLabel="Abiertos" segments={four} />);
+    expect(full).toMatch(/^<div class="flex w-full flex-col gap-3">/);
+    expect(full).toContain('bg-iwana-neutral-100 dark:bg-dark-surface-3 h-2.5');
+    expect(
+      renderToStaticMarkup(<StackedBar ariaLabel="x" segments={[{ ...four[1]!, value: 0 }]} />),
+    ).toBe('');
+  });
+});
+
+describe('StackedBar conteos y leyenda truncable', () => {
+  it('el nombre y la leyenda llevan separador de miles, y el rótulo de la leyenda, `title`', () => {
+    const markup = renderToStaticMarkup(
+      <StackedBar
+        legend
+        ariaLabel="Abiertos"
+        segments={[{ key: 'p', label: 'En progreso', value: 10348, series: 'chart-1' }]}
+      />,
+    );
+    expect(markup).toContain('aria-label="Abiertos: En progreso 10.348"');
+    expect(markup).toContain('>10.348</dd>');
+    expect(markup).toMatch(/<dt title="En progreso"[^>]*>En progreso<\/dt>/);
+  });
+});

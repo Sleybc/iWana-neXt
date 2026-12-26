@@ -38,6 +38,33 @@ describe('FilterChip', () => {
     expect(chip.className).toContain('border-iwana-primary');
   });
 
+  it('el conteo numérico lleva separador de miles; un texto se pinta tal cual', () => {
+    act(() => root.render(<FilterChip count={10348}>Nuevo</FilterChip>));
+    expect(container.querySelector('.tabular-nums')?.textContent).toBe('10.348');
+    act(() => root.render(<FilterChip count="2026">Nuevo</FilterChip>));
+    expect(container.querySelector('.tabular-nums')?.textContent).toBe('2026');
+  });
+
+  it('con series pinta un punto decorativo del color del tramo, sin cambiar el texto (v2.61)', () => {
+    act(() =>
+      root.render(
+        <FilterChip series="chart-3" count={2}>
+          Precalificado
+        </FilterChip>,
+      ),
+    );
+    const chip = container.querySelector('button')!;
+    const dot = chip.firstElementChild as HTMLElement;
+    expect(dot.getAttribute('aria-hidden')).toBe('true');
+    for (const name of ['size-2', 'rounded-full', 'bg-(--chart-3)']) {
+      expect(dot.classList).toContain(name);
+    }
+    expect(chip.textContent).toBe('Precalificado2');
+
+    act(() => root.render(<FilterChip>Todos</FilterChip>));
+    expect(container.querySelector('[data-series]')).toBeNull();
+  });
+
   it('en reposo declara aria-pressed false con borde de control y foco compartido', () => {
     act(() => root.render(<FilterChip>Todos</FilterChip>));
     const chip = container.querySelector('button')!;

@@ -136,7 +136,9 @@ function Alert({
 
   return (
     <div
-      className={cn(alertVariants({ variant, density, placement }), className)}
+      // Sobre un fondo de color, `Button variant="link"` sube a secondary-800 (AA).
+      data-tinted={tone === 'neutral' ? undefined : true}
+      className={cn('group/alert', alertVariants({ variant, density, placement }), className)}
       {...(resolvedRole ? { role: resolvedRole } : {})}
       {...props}
     >

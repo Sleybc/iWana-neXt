@@ -116,6 +116,21 @@ describe('ModuleDashboard (contrato DS §3.33 y §3.37)', () => {
     expect(group.textContent?.match(/Sin dato/g)).toHaveLength(2);
   });
 
+  it('con indicadores `kpi`, dos en fila y cuatro desde 640 px de contenedor (v2.61)', () => {
+    mount({
+      metrics: metrics.map((metric) => ({
+        ...metric,
+        size: 'kpi' as const,
+      })) as unknown as ModuleDashboardProps['metrics'],
+    });
+    const group = container.querySelector('[role="group"]') as HTMLElement;
+    for (const name of ['grid-cols-2', 'gap-2', '@min-[40rem]:grid-cols-4', '@min-[40rem]:gap-3']) {
+      expect(group.classList).toContain(name);
+    }
+    expect(group.classList).not.toContain('gap-4');
+    expect(group.parentElement?.className).toBe('@container');
+  });
+
   it('con gráfica: 8 + 4 y la cola va después', () => {
     mount({ chart: <section data-testid="chart">Gráfica</section> });
     expect(cell('chart')?.className).toContain('xl:col-span-8');

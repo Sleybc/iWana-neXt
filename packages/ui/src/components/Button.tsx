@@ -52,7 +52,7 @@ const buttonVariants = cva(
           'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-[color-mix(in_oklab,var(--color-error-500)_10%,var(--color-dark-surface-2))] dark:active:bg-[color-mix(in_oklab,var(--color-error-500)_20%,var(--color-dark-surface-2))]',
         // Dentro de una fila seleccionada (v2.38, d.1): secondary-800 en claro (6,29:1 sobre primary-50);
         // el par oscuro es obligatorio, o la clase clara pisaría el color oscuro.
-        link: 'rounded-sm font-medium text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400',
+        link: 'rounded-sm font-medium text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400 group-data-[tinted=true]/alert:text-iwana-secondary-800 dark:group-data-[tinted=true]/alert:text-iwana-secondary-400',
         // v2.35 (E4a): sin fondo, borde, relleno, alto ni hover; el contenido pone la presentación.
         // Es la base de `ListRow`; `size` no se aplica salvo `lg` (v2.39, A: `min-h-11 min-w-11`).
         bare: 'h-auto justify-start rounded-xl p-0 text-left font-normal whitespace-normal text-inherit pointer-coarse:min-h-11',

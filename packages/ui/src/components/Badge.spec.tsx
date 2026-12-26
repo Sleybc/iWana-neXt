@@ -111,3 +111,17 @@ describe('Badge mono (§3.11, v2.38 d.3)', () => {
     expect(html).toContain('font-mono');
   });
 });
+
+describe('Badge icono', () => {
+  it('da tamaño por defecto al icono sin clase, con una regla que cualquier clase suya gana', () => {
+    const html = renderToStaticMarkup(
+      <Badge>
+        <svg aria-hidden="true" />
+        En espera
+      </Badge>,
+    );
+
+    expect(html).toContain('[:where(&amp;_svg)]:size-3');
+    expect(html).toContain('[:where(&amp;_svg)]:shrink-0');
+  });
+});

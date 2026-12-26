@@ -267,6 +267,12 @@ describe('AttentionQueue (contrato DS v1.3 §7bis.3)', () => {
     expect(container.querySelector('a')?.getAttribute('href')).toBe('/r/2');
   });
 
+  it('el contador lee en singular con una sola fila', () => {
+    queue({ rows: [row(1)], labels: { ...QUEUE_LABELS, countNoun: 'alertas' } });
+    expect(text()).toContain('1 alerta');
+    expect(text()).not.toContain('1 alertas');
+  });
+
   it('vacío: «Todo al día» con su frase y sin contador', () => {
     queue();
     expect(text()).toContain('Todo al día');

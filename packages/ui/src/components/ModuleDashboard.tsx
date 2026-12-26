@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { cn } from '../lib/utils';
-import { MetricCard, type MetricCardProps } from './MetricCard';
+import { MetricCard, MetricGrid, type MetricCardProps } from './MetricCard';
 import { PageHeader } from './PageHeader';
 import { SegmentedControl, type SegmentedControlOption } from './SegmentedControl';
 
@@ -64,6 +64,10 @@ export function ModuleDashboard({
   liveMessage,
   className,
 }: ModuleDashboardProps) {
+  // Los indicadores `kpi` (v2.61) van en su rejilla por contenedor, la excepción al `gap-4` único.
+  const kpi = metrics.every((metric) => metric.size === 'kpi');
+  const cards = metrics.map((metric, index) => <MetricCard key={index} {...metric} />);
+
   return (
     <div className={cn('flex flex-col gap-4', className)}>
       <PageHeader
@@ -88,15 +92,17 @@ export function ModuleDashboard({
         }
       />
 
-      <div
-        role="group"
-        aria-label={metricsLabel}
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {metrics.map((metric, index) => (
-          <MetricCard key={index} {...metric} />
-        ))}
-      </div>
+      {kpi ? (
+        <MetricGrid aria-label={metricsLabel}>{cards}</MetricGrid>
+      ) : (
+        <div
+          role="group"
+          aria-label={metricsLabel}
+          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          {cards}
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-12">
         {chart ? <div className={cn(cellClassName, 'xl:col-span-8')}>{chart}</div> : null}

@@ -120,7 +120,7 @@ export function MonthGrid({
       label: [
         dayLabel,
         isToday ? 'hoy' : null,
-        slices.length === 0 ? 'sin eventos' : eventCountLabel(slices.length),
+        slices.length === 0 ? 'sin visitas' : eventCountLabel(slices.length),
         holiday ? `festivo ${holiday}` : null,
         inMonth ? null : 'fuera del mes',
       ]
@@ -166,8 +166,8 @@ export function MonthGrid({
               <button
                 type="button"
                 tabIndex={-1}
-                aria-label={`${extra} ${extra === 1 ? 'evento más' : 'eventos más'} el ${dayLabel}. Abre el día`}
-                title={`${extra} ${extra === 1 ? 'evento más' : 'eventos más'} el ${dayLabel}. Abre el día`}
+                aria-label={`${extra} ${extra === 1 ? 'visita más' : 'visitas más'} el ${dayLabel}. Abre el día`}
+                title={`${extra} ${extra === 1 ? 'visita más' : 'visitas más'} el ${dayLabel}. Abre el día`}
                 onClick={() => onDayOpen?.(date)}
                 className="ml-auto h-6 shrink-0 rounded-lg px-1.5 text-left text-xs font-semibold text-iwana-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-iwana-primary-200"
               >

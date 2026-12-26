@@ -3,6 +3,7 @@
 
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatInt } from '../lib/format-int';
 import { cn } from '../lib/utils';
 import { Button } from './Button';
 import { Select } from './Select';
@@ -46,8 +47,6 @@ export interface TablePagerProps {
   labels?: Partial<TablePagerLabels>;
   className?: string;
 }
-
-const formatInt = (n: number) => n.toLocaleString('es-CO');
 
 function countText({
   from,
