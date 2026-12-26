@@ -6,7 +6,6 @@ import {
   PurchaseOrder,
   PurchaseOrderLine,
   PurchaseRequestLine,
-  StockBalance,
   StockMovement,
   StockMovementLine,
 } from '@iwana/db';
@@ -23,6 +22,7 @@ import {
   StockLowEvent,
   StockLowLevel,
 } from '../events/inventory.events';
+import { loadPlanningAvailability } from './planning-availability';
 
 export interface ItemStockThresholdSnapshot {
   itemId: string;
@@ -98,9 +98,7 @@ export class InventoryDomainEventPublisher {
     const items = await manager.find(InventoryItem, {
       where: { tenantId, id: In(uniqueIds) },
     });
-    const balances = await manager.find(StockBalance, {
-      where: { tenantId, itemId: In(uniqueIds) },
-    });
+    const availableByItem = await loadPlanningAvailability(manager, tenantId, uniqueIds);
     const poLines = await manager
       .createQueryBuilder(PurchaseOrderLine, 'line')
       .innerJoin(
@@ -126,12 +124,6 @@ export class InventoryDomainEventPublisher {
         ]),
       },
     });
-
-    const availableByItem = new Map<string, number>();
-    for (const balance of balances) {
-      const available = toNumeric(balance.quantityOnHand) - toNumeric(balance.quantityReserved);
-      availableByItem.set(balance.itemId, (availableByItem.get(balance.itemId) ?? 0) + available);
-    }
 
     const pendingByItem = new Map<string, number>();
     for (const line of poLines) {

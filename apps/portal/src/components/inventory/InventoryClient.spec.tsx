@@ -76,10 +76,24 @@ function buildAuthUser(overrides: { id?: string; role?: UserRole } = {}) {
   };
 }
 
+// La URL simulada es reactiva: vista, filtros y sección se leen de ella.
+const urlListeners = new Set<() => void>();
+function navigateMock(href: string) {
+  searchParamsMock = new URLSearchParams(href.split('?')[1] ?? '');
+  urlListeners.forEach((listener) => listener());
+}
+
 jest.mock('next/navigation', () => ({
   usePathname: () => pathnameMock,
   useRouter: () => routerMock,
-  useSearchParams: () => searchParamsMock,
+  useSearchParams: () =>
+    jest.requireActual<typeof import('react')>('react').useSyncExternalStore(
+      (listener) => {
+        urlListeners.add(listener);
+        return () => urlListeners.delete(listener);
+      },
+      () => searchParamsMock,
+    ),
 }));
 
 jest.mock('@/components/shared/company-zone', () =>
@@ -125,6 +139,9 @@ jest.mock('@/lib/api-client', () => ({
   },
   inventoryApi: {
     dashboard: jest.fn(),
+    stockOverview: jest.fn(),
+    stockBreakdown: jest.fn(),
+    custodySummary: jest.fn(),
     listItems: jest.fn(),
     getItem: jest.fn(),
     createItem: jest.fn(),
@@ -159,6 +176,7 @@ jest.mock('@/lib/api-client', () => ({
     createAdjustment: jest.fn(),
     createCounterPurchase: jest.fn(),
     listIssues: jest.fn(),
+    getIssueSummary: jest.fn(),
     createIssue: jest.fn(),
     getIssue: jest.fn(),
     dispatchIssue: jest.fn(),
@@ -174,6 +192,7 @@ jest.mock('@/lib/api-client', () => ({
   },
   purchasingApi: {
     listRequests: jest.fn(),
+    getRequestSummary: jest.fn(),
     getRequestDetail: jest.fn(),
     createRequest: jest.fn(),
     addQuote: jest.fn(),
@@ -440,12 +459,8 @@ describe('InventoryClient', () => {
     mockMatchMedia(true);
     replaceMock.mockReset();
     pushMock.mockReset();
-    replaceMock.mockImplementation((href: string) => {
-      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
-    });
-    pushMock.mockImplementation((href: string) => {
-      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
-    });
+    replaceMock.mockImplementation((href: string) => navigateMock(String(href)));
+    pushMock.mockImplementation((href: string) => navigateMock(String(href)));
     pathnameMock = '/dashboard/inventory';
     searchParamsMock = new URLSearchParams();
     useAuthMock.mockReturnValue({
@@ -466,6 +481,14 @@ describe('InventoryClient', () => {
       balancesCount: 5,
       totalOnHand: 17,
       estimatedTotalValue: 2500000,
+      stockIndicators: {
+        products: 3,
+        productsWithStock: 2,
+        belowMinimum: 0,
+        outOfStock: 0,
+        serializedInWarehouses: 2,
+        serializedWithTechnicians: 1,
+      },
       balancesByLocation: [
         {
           locationId: 'loc-1',
@@ -509,6 +532,15 @@ describe('InventoryClient', () => {
       limit: 20,
     });
     inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([]);
+    inventoryApiMock.stockOverview.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+      levelCounts: { all: 0, belowMinimum: 0, belowReorder: 0, ok: 0 },
+    });
+    inventoryApiMock.custodySummary.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+    });
     inventoryApiMock.getItem.mockImplementation(async (id) =>
       buildCatalogItem({ id, name: 'ONT WiFi 6 detalle' }),
     );
@@ -704,6 +736,15 @@ describe('InventoryClient', () => {
     });
     inventoryApiMock.listLoans.mockResolvedValue({ data: [], total: 0, page: 1, limit: 50 });
     inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([]);
+    inventoryApiMock.stockOverview.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+      levelCounts: { all: 0, belowMinimum: 0, belowReorder: 0, ok: 0 },
+    });
+    inventoryApiMock.custodySummary.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+    });
     inventoryApiMock.listIssues.mockResolvedValue({
       data: [],
       meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
@@ -753,6 +794,20 @@ describe('InventoryClient', () => {
         },
       ],
       meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+    purchasingApiMock.getRequestSummary.mockResolvedValue({
+      pendingQuotes: 1,
+      pendingApproval: 0,
+      readyForPo: 0,
+      pendingReceipt: 0,
+      urgent: 0,
+      overdue: 0,
+    });
+    inventoryApiMock.getIssueSummary.mockResolvedValue({
+      REQUESTED: 0,
+      APPROVED: 0,
+      PICKING: 0,
+      READY_TO_DISPATCH: 0,
     });
     purchasingApiMock.createRequest.mockResolvedValue({
       id: 'pr-2',
@@ -1009,9 +1064,7 @@ describe('InventoryClient', () => {
         if (params?.status === WriteOffStatus.PENDING_APPROVAL) {
           return {
             data: [buildWriteOffRecord()],
-            total: 1,
-            page: 1,
-            limit: 50,
+            meta: { total: 1, page: 1, limit: 50 },
           };
         }
 
@@ -1026,9 +1079,7 @@ describe('InventoryClient', () => {
               approvedAt: '2026-06-26T12:00:00.000Z',
             }),
           ],
-          total: 1,
-          page: 1,
-          limit: 50,
+          meta: { total: 1, page: 1, limit: 50 },
         };
       },
     );
@@ -1067,7 +1118,7 @@ describe('InventoryClient', () => {
     expect(screen.queryByRole('button', { name: 'Actualizar' })).not.toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     expect(screen.getByText('Productos bajo mínimo')).toBeInTheDocument();
@@ -1110,7 +1161,7 @@ describe('InventoryClient', () => {
       ).toBeInTheDocument();
       expect(screen.getByText('Por cotizar')).toBeInTheDocument();
     });
-    expect(screen.queryByText('Productos catalogados')).not.toBeInTheDocument();
+    expect(screen.queryByText('Productos con existencia')).not.toBeInTheDocument();
   });
 
   it('lee una solicitud ya recibida como cerrada y no la cuenta en «Por recibir»', async () => {
@@ -1144,7 +1195,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1167,11 +1218,90 @@ describe('InventoryClient', () => {
     expect(within(pendingReceiptCard).getByText('0')).toBeInTheDocument();
   });
 
+  it('«Activos a vigilar» pide los tres estados al servidor y usa su total', async () => {
+    inventoryApiMock.listAssets.mockImplementation(async (params?: { status?: string }) =>
+      params?.status
+        ? {
+            data: [
+              {
+                id: 'asset-9',
+                serialNumber: 'SN-REPARACION',
+                currentStatus: SerializedAssetStatus.IN_REPAIR,
+              } as never,
+            ],
+            meta: { ...EMPTY_LIST_META, nextCursor: null, total: 43 },
+          }
+        : { data: [], meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 } },
+    );
+
+    render(<InventoryClient />);
+
+    expect(await screen.findByText('SN-REPARACION')).toBeInTheDocument();
+    expect(screen.getByText('Mostrando 1 de 43.')).toBeInTheDocument();
+    expect(inventoryApiMock.listAssets).toHaveBeenCalledWith({
+      status: 'IN_REPAIR,IN_TESTING,LOST',
+      page: 1,
+      limit: 6,
+    });
+  });
+
+  it('si falla la consulta de activos a vigilar no afirma que no haya ninguno', async () => {
+    inventoryApiMock.listAssets.mockImplementation(async (params?: { status?: string }) => {
+      if (params?.status) throw new Error('fallo');
+      return { data: [], meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 } };
+    });
+
+    render(<InventoryClient />);
+
+    expect(await screen.findByText('Activos no disponibles')).toBeInTheDocument();
+    expect(screen.queryByText('Sin activos críticos')).not.toBeInTheDocument();
+    expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+  });
+
+  it('marca los productos bajo mínimo con texto y tono de alerta, sin lima', async () => {
+    const row = (id: string, level: 'out' | 'below-minimum', available: string) => ({
+      id,
+      sku: id,
+      name: `Producto ${id}`,
+      category: { id: 'cat-cpe', name: 'CPE' },
+      controlMode: 'QUANTITY' as const,
+      unitOfMeasure: 'UNIT',
+      onHand: available,
+      reserved: '0.00',
+      available,
+      unavailable: '0.00',
+      locationOnHand: null,
+      minimumStock: '5.00',
+      reorderPoint: '8.00',
+      level,
+    });
+    inventoryApiMock.stockOverview.mockResolvedValue({
+      data: [row('A', 'out', '0.00'), row('B', 'below-minimum', '2.00')],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 9 },
+      levelCounts: { all: 9, belowMinimum: 9, belowReorder: 0, ok: 0 },
+    });
+
+    render(<InventoryClient />);
+
+    const section = (await screen.findByRole('heading', { name: 'Productos bajo mínimo' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(section).findByText('Sin disponible')).toBeInTheDocument();
+    expect(within(section).getByText('Bajo mínimo')).toBeInTheDocument();
+    expect(within(section).getByText('Mostrando 2 de 9.')).toBeInTheDocument();
+    expect(section.querySelector('[class*="text-iwana-secondary"]')).toBeNull();
+    expect(inventoryApiMock.stockOverview).toHaveBeenCalledWith({
+      level: 'below-minimum',
+      page: 1,
+      limit: 6,
+    });
+  });
+
   it('renderiza la pestaña Salidas', async () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: 'Salidas' })).toBeInTheDocument();
@@ -1317,7 +1447,7 @@ describe('InventoryClient', () => {
     });
   });
 
-  it('redirige custody=mobile de Bodegas a Existencias y conserva el filtro', async () => {
+  it('redirige custody=mobile de Bodegas a Existencias filtrada por «Con técnicos»', async () => {
     searchParamsMock = new URLSearchParams('tab=locations&custody=mobile');
 
     render(<InventoryClient initialTab="locations" />);
@@ -1327,57 +1457,24 @@ describe('InventoryClient', () => {
         'aria-current',
         'page',
       );
-      expect(screen.getByRole('tab', { name: 'Por bodega', selected: true })).toBeInTheDocument();
-      expect(replaceMock).toHaveBeenCalledWith(
-        expect.stringContaining('tab=stock'),
-        expect.objectContaining({ scroll: false }),
+      expect(inventoryApiMock.stockOverview).toHaveBeenCalledWith(
+        expect.objectContaining({ custody: true }),
       );
     });
-
-    // `DataList` duplica el texto en jsdom: se consulta la tabla.
-    await waitFor(() => {
-      const matrix = screen.getByRole('table', { name: 'Bodegas y existencias' });
-      expect(within(matrix).getByText('Técnico zona norte')).toBeInTheDocument();
-      expect(within(matrix).getByText('MOV-02')).toBeInTheDocument();
-      expect(screen.queryByText('BOD-01')).not.toBeInTheDocument();
-    });
-  });
-
-  it('permite ver existencias por ubicación en la subvista Por bodega', async () => {
-    const user = userEvent.setup();
-    render(<InventoryClient initialTab="stock" />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Existencias' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-      expect(screen.queryByText('Productos catalogados')).not.toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('tab', { name: 'Por bodega' }));
-
-    // `DataList` duplica el botón y el texto en jsdom: se consulta la tabla.
-    const matrix = await screen.findByRole('table', { name: 'Bodegas y existencias' });
-    await waitFor(() => {
-      expect(
-        within(matrix).getByRole('button', { name: 'Ver existencias de Bodega principal' }),
-      ).toBeInTheDocument();
-    });
-
-    await user.click(
-      within(matrix).getByRole('button', { name: 'Ver existencias de Bodega principal' }),
+    expect(replaceMock).toHaveBeenCalledWith(
+      '/dashboard/inventory?tab=stock&stock.location=custody',
+      expect.objectContaining({ scroll: false }),
     );
-
-    expect(await within(matrix).findByText(/ONT-001 · ONT WiFi 6/i)).toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
   });
 
-  it('bloquea destino sitio del cliente y remite la carga a cierre de OT', async () => {
+  it('«Ver existencias» de una bodega abre Existencias filtrada por ella', async () => {
     const user = userEvent.setup();
+    const warehouseId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     inventoryApiMock.listLocations.mockResolvedValue({
       data: [
         {
-          id: 'loc-1',
+          id: warehouseId,
           tenantId: 'tenant-1',
           code: 'BOD-01',
           name: 'Bodega principal',
@@ -1388,58 +1485,27 @@ describe('InventoryClient', () => {
           createdAt: '2026-06-25T12:00:00.000Z',
           updatedAt: '2026-06-25T12:00:00.000Z',
         },
-        {
-          id: 'loc-2',
-          tenantId: 'tenant-1',
-          code: 'MOV-02',
-          name: 'Técnico zona norte',
-          type: StockLocationType.MOBILE_TECHNICIAN,
-          status: StockLocationStatus.ACTIVE,
-          responsibleRefId: MOBILE_RESPONSIBLE_ID,
-          maxCapacity: '1.00',
-          createdAt: '2026-06-25T12:00:00.000Z',
-          updatedAt: '2026-06-25T12:00:00.000Z',
-        },
-        {
-          id: 'loc-3',
-          tenantId: 'tenant-1',
-          code: 'CLI-01',
-          name: 'Sitio cliente norte',
-          type: StockLocationType.CUSTOMER_SITE,
-          status: StockLocationStatus.ACTIVE,
-          responsibleRefId: null,
-          maxCapacity: null,
-          createdAt: '2026-06-25T12:00:00.000Z',
-          updatedAt: '2026-06-25T12:00:00.000Z',
-        },
       ],
-      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 3 },
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
     });
-
     render(<InventoryClient initialTab="locations" />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Bodegas' })).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Salidas' }));
-    expect(screen.getByRole('heading', { name: 'Salidas' })).toBeInTheDocument();
-  });
-
-  it('usa el flujo nuevo de Salidas en vez del modal legacy', async () => {
-    const user = userEvent.setup();
-    render(<InventoryClient initialTab="locations" />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Bodegas' })).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Salidas' }));
-    expect(await screen.findByRole('button', { name: 'Salidas' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    const locationsTable = await screen.findByRole('table', { name: 'Bodegas' });
+    await user.click(
+      within(locationsTable).getByRole('button', {
+        name: 'Ver existencias de Bodega principal',
+      }),
     );
-    expect(screen.getByRole('heading', { name: 'Salidas' })).toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(inventoryApiMock.stockOverview).toHaveBeenCalledWith(
+        expect.objectContaining({ stockLocationId: warehouseId }),
+      ),
+    );
+    expect(pushMock).toHaveBeenCalledWith(
+      `/dashboard/inventory?tab=stock&stock.location=${warehouseId}`,
+      expect.objectContaining({ scroll: false }),
+    );
   });
 
   it('limita los retornos a estados operativos permitidos', async () => {
@@ -1447,10 +1513,11 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Movimientos' }));
+    await user.type((await screen.findAllByLabelText('Serial (opcional)'))[1]!, 'SN-001');
 
     const statusSelect = await screen.findByRole('combobox', {
       name: 'Estado del activo al llegar',
@@ -1467,7 +1534,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1519,7 +1586,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1540,7 +1607,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1565,7 +1632,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1604,7 +1671,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Sección: Vista general' }));
@@ -1620,7 +1687,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1662,7 +1729,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     await act(async () => {
@@ -1780,7 +1847,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1929,7 +1996,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1958,7 +2025,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
       });
 
       openCatalogProductsTab();
@@ -2003,7 +2070,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
       });
 
       openCatalogProductsTab();
@@ -2044,7 +2111,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2408,88 +2475,28 @@ describe('InventoryClient', () => {
       });
     });
 
-    describe('loadStockLists', () => {
-      async function openStock(nextCursor: string | null = null) {
-        inventoryApiMock.listLocations.mockResolvedValue(list(locations('bodega'), nextCursor));
+    describe('ubicaciones de Existencias', () => {
+      it('pide todas las páginas: el filtro y el traslado las necesitan completas', async () => {
         await start();
-        const calls = hold(inventoryApi.listItems, (params) => params?.limit !== 6);
-        await openTab('Existencias');
-        const count = await drain(calls, list(items('base'), nextCursor));
-        return { calls, count };
-      }
-      const filter = (search: string) =>
-        settle(
-          () =>
-            mockProps.stock.onProductFiltersChange!({
-              search,
-              onlyBelowMinimum: false,
-              stockLocationId: '',
-            }),
-          300,
-        );
-      const searchOf = (call: { args: unknown[] }) => (call.args[0] as { search?: string }).search;
-
-      it('ignora la respuesta de un filtro anterior', async () => {
-        const { calls, count } = await openStock();
-        await filter('a');
-        await filter('ab');
-        const sent = calls.slice(count);
-        const old = sent.filter((call) => searchOf(call) === 'a');
-        const current = sent.filter((call) => searchOf(call) === 'ab');
-        expect(old.length).toBeGreaterThan(0);
-        await settle(() => current.forEach((call) => call.resolve(list(items('nuevo')))));
-        await settle(() => old.forEach((call) => call.resolve(list(items('viejo')))));
-        expect(ids(mockProps.stock.items)).toEqual(['nuevo']);
-      });
-
-      it('un fallo anterior no muestra error', async () => {
-        const { calls, count } = await openStock();
-        await filter('a');
-        await filter('ab');
-        const sent = calls.slice(count);
-        await settle(() =>
-          sent.forEach((call) =>
-            searchOf(call) === 'ab'
-              ? call.resolve(list(items('nuevo')))
-              : call.reject(new Error('x')),
-          ),
-        );
-        expect(screen.queryByText('No fue posible cargar Inventario')).not.toBeInTheDocument();
-      });
-
-      it('«Cargar más» productos agrega sin relanzar la lista', async () => {
-        const { calls, count } = await openStock('c2');
-        await settle(() => mockProps.stock.onLoadMoreItems!());
-        expect(calls[count]!.args[0]).toEqual(expect.objectContaining({ cursor: 'c2' }));
-        await settle(() => calls[count]!.resolve(list(items('dos'), 'c3')));
-        expect(ids(mockProps.stock.items)).toEqual(['base', 'dos']);
-        expect(mockProps.stock.isLoadingMoreItems).toBe(false);
-        expect(calls).toHaveLength(count + 1);
-      });
-
-      it('«Cargar más» bodegas agrega sin relanzar la lista', async () => {
-        await openStock('c2');
         const calls = hold(inventoryApi.listLocations);
-        await settle(() => mockProps.stock.onLoadMoreLocations!());
-        expect(calls[0]!.args[0]).toEqual(expect.objectContaining({ cursor: 'c2' }));
-        await settle(() => calls[0]!.resolve(list(locations('otra'), 'c3')));
+        await openTab('Existencias');
+        await settle(() => calls[0]!.resolve(list(locations('bodega'), 'c2')));
+        expect(calls[1]!.args[0]).toEqual(expect.objectContaining({ cursor: 'c2' }));
+        await settle(() => calls[1]!.resolve(list(locations('otra'))));
         expect(ids(mockProps.stock.locations)).toEqual(['bodega', 'otra']);
-        expect(calls).toHaveLength(1);
       });
 
-      it('descarta un «Cargar más» en vuelo si cambia el filtro y no desplaza la carga nueva', async () => {
-        const { calls, count } = await openStock('c2');
-        await settle(() => mockProps.stock.onLoadMoreItems!());
-        await filter('a');
-        const beforeClick = calls.length;
-        await settle(() => mockProps.stock.onLoadMoreItems!());
-        expect(calls).toHaveLength(beforeClick);
+      it('un fallo de una carga anterior no muestra error', async () => {
+        await start();
+        const calls = hold(inventoryApi.listLocations);
+        await openTab('Existencias');
+        const old = [...calls];
+        await openTab('Bodegas');
         await settle(() =>
-          calls.slice(count + 1).forEach((call) => call.resolve(list(items('filtrado')))),
+          calls.slice(old.length).forEach((c) => c.resolve(list(locations('nueva')))),
         );
-        await settle(() => calls[count]!.resolve(list(items('dos'), 'c3')));
-        expect(ids(mockProps.stock.items)).toEqual(['filtrado']);
-        expect(mockProps.stock.isLoadingMoreItems).toBe(false);
+        await settle(() => old.forEach((c) => c.reject(new Error('x'))));
+        expect(screen.queryByText('No fue posible cargar Inventario')).not.toBeInTheDocument();
       });
     });
 
@@ -2528,30 +2535,20 @@ describe('InventoryClient', () => {
     });
 
     describe('cargas que comparten estado', () => {
-      it('Existencias no pisa bodegas ni saldos de Bodegas, y conserva sus productos', async () => {
+      it('Existencias no pisa bodegas ni saldos de Bodegas', async () => {
         await start();
-        const stockItems = hold(inventoryApi.listItems, (params) => params?.limit !== 6);
         const held = hold(inventoryApi.listLocations);
         const heldBalances = hold(inventoryApi.listBalances);
         await openTab('Existencias');
         const oldLocations = [...held];
-        const oldBalances = [...heldBalances];
         await openTab('Bodegas');
         await settle(() =>
           held.slice(oldLocations.length).forEach((c) => c.resolve(list(locations('nueva')))),
         );
-        await settle(() =>
-          heldBalances.slice(oldBalances.length).forEach((c) => c.resolve(list(balances('nuevo')))),
-        );
-        await settle(() => {
-          stockItems.forEach((c) => c.resolve(list(items('stock'))));
-          oldLocations.forEach((c) => c.resolve(list(locations('vieja'))));
-          oldBalances.forEach((c) => c.resolve(list(balances('viejo'))));
-        });
+        await settle(() => heldBalances.forEach((c) => c.resolve(list(balances('nuevo')))));
+        await settle(() => oldLocations.forEach((c) => c.resolve(list(locations('vieja')))));
         expect(ids(mockProps.locations.locations)).toEqual(['nueva']);
         expect(ids(mockProps.locations.balances)).toEqual(['nuevo']);
-        await openTab('Compras');
-        expect(ids(mockProps.purchasing.items)).toEqual(['stock']);
       });
 
       it('Bodegas no pisa bodegas ni saldos de Existencias', async () => {
@@ -2567,51 +2564,30 @@ describe('InventoryClient', () => {
         expect(ids(mockProps.stock.locations)).toEqual(['nueva']);
       });
 
-      it('la vista previa inicial no pisa los productos de Existencias', async () => {
-        const preview = hold(inventoryApi.listItems, (params) => params?.limit === 6);
-        await start();
-        await openTab('Existencias');
-        await settle(() => preview.forEach((c) => c.resolve(list(items('previa')))));
-        expect(ids(mockProps.stock.items)).toEqual(['item-1']);
-      });
-
-      it('una operación que termina en otra pestaña recarga la lista vigente', async () => {
-        inventoryApiMock.listItems.mockImplementation(async (params) =>
-          params?.limit === 6 ? list(items('previa'), 'c-previa') : list(items('stock'), 'c2'),
-        );
+      it('una operación que termina en otra pestaña vuelve a leer las existencias', async () => {
         await start();
         await openTab('Compras');
         const creates = hold(purchasingApi.createRequest);
         await settle(() => void mockProps.purchasing.onCreateRequest({} as never));
         await openTab('Existencias');
-        expect(ids(mockProps.stock.items)).toEqual(['stock']);
+        const reads = inventoryApiMock.stockOverview.mock.calls.length;
         await settle(() => creates[0]!.resolve({ id: 'sol-1' } as never));
         await settle();
-        expect(ids(mockProps.stock.items)).toEqual(['stock']);
+        expect(inventoryApiMock.stockOverview.mock.calls.length).toBeGreaterThan(reads);
       });
 
-      it('una carga de Existencias anterior no pisa la recarga posterior', async () => {
+      it('tras un movimiento recarga existencias, custodia y resumen y lo avisa', async () => {
         await start();
         await openTab('Existencias');
-        const calls = hold(inventoryApi.listItems);
-        await settle(() =>
-          mockProps.stock.onLocationListFiltersChange!({
-            ...mockProps.stock.locationListFilters!,
-            search: 'x',
-          }),
-        );
-        const old = [...calls];
-        expect(old.length).toBeGreaterThan(0);
-        await settle(() => mockProps.stock.onAdjustmentRegistered('MOV-1'));
-        await drainAfter(calls, old.length);
-        await settle(() => old.forEach((c) => c.resolve(list(items('viejo')))));
-        expect(ids(mockProps.stock.items)).toEqual(['nuevo']);
-
-        async function drainAfter(held: typeof calls, from: number) {
-          for (let next = from; next < held.length; next += 1) {
-            await settle(() => held[next]!.resolve(list(items('nuevo'))));
-          }
-        }
+        const reads = inventoryApiMock.stockOverview.mock.calls.length;
+        const custody = inventoryApiMock.custodySummary.mock.calls.length;
+        const dashboard = inventoryApiMock.dashboard.mock.calls.length;
+        await settle(() => mockProps.stock.onStockChanged('Traslado registrado: MOV-1'));
+        await settle();
+        expect(screen.getByText('Traslado registrado: MOV-1')).toBeInTheDocument();
+        expect(inventoryApiMock.stockOverview.mock.calls.length).toBeGreaterThan(reads);
+        expect(inventoryApiMock.custodySummary.mock.calls.length).toBeGreaterThan(custody);
+        expect(inventoryApiMock.dashboard.mock.calls.length).toBeGreaterThan(dashboard);
       });
     });
 
@@ -2892,7 +2868,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2947,7 +2923,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2972,7 +2948,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2999,7 +2975,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -3095,7 +3071,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3129,7 +3105,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3167,7 +3143,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3209,7 +3185,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
       });
 
       fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3289,7 +3265,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
       });
 
       fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3337,7 +3313,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3379,7 +3355,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Activos' }));
@@ -3449,12 +3425,8 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
     mockMatchMedia(true);
     replaceMock.mockReset();
     pushMock.mockReset();
-    replaceMock.mockImplementation((href: string) => {
-      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
-    });
-    pushMock.mockImplementation((href: string) => {
-      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
-    });
+    replaceMock.mockImplementation((href: string) => navigateMock(String(href)));
+    pushMock.mockImplementation((href: string) => navigateMock(String(href)));
     pathnameMock = '/dashboard/inventory';
     searchParamsMock = new URLSearchParams();
     mockUserWithRole();
@@ -3467,6 +3439,14 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
       balancesCount: 0,
       totalOnHand: 0,
       estimatedTotalValue: 0,
+      stockIndicators: {
+        products: 0,
+        productsWithStock: 0,
+        belowMinimum: 0,
+        outOfStock: 0,
+        serializedInWarehouses: 0,
+        serializedWithTechnicians: 0,
+      },
       balancesByLocation: [],
       balancesByCategory: [],
       serializedAssetsByStatus: [],
@@ -3475,6 +3455,15 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
     inventoryApiMock.listItems.mockResolvedValue(EMPTY_PAGE);
     inventoryApiMock.listAssets.mockResolvedValue(EMPTY_PAGE);
     inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([]);
+    inventoryApiMock.stockOverview.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+      levelCounts: { all: 0, belowMinimum: 0, belowReorder: 0, ok: 0 },
+    });
+    inventoryApiMock.custodySummary.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+    });
     purchasingApiMock.listSuppliers.mockResolvedValue({
       data: [],
       total: 0,
@@ -3554,7 +3543,7 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
 
     await user.click(screen.getByRole('button', { name: 'Volver a Vista general' }));
 
-    const lastCall = replaceMock.mock.calls.at(-1)?.[0] as string;
+    const lastCall = pushMock.mock.calls.at(-1)?.[0] as string;
     expect(lastCall).not.toContain('tab=');
     expect(lastCall).toContain('commercialRefId=ref-123');
     expect(await screen.findByRole('heading', { name: 'Inventario' })).toBeInTheDocument();
@@ -3683,12 +3672,8 @@ describe('InventoryClient — nombres accesibles de tabpanels exteriores (a11y)'
     mockMatchMedia(true);
     replaceMock.mockReset();
     pushMock.mockReset();
-    replaceMock.mockImplementation((href: string) => {
-      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
-    });
-    pushMock.mockImplementation((href: string) => {
-      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
-    });
+    replaceMock.mockImplementation((href: string) => navigateMock(String(href)));
+    pushMock.mockImplementation((href: string) => navigateMock(String(href)));
     pathnameMock = '/dashboard/inventory';
     searchParamsMock = new URLSearchParams();
     useAuthMock.mockReturnValue({
@@ -3727,6 +3712,7 @@ describe('InventoryClient — nombres accesibles de tabpanels exteriores (a11y)'
 
     render(<InventoryClient initialTab={tabId} />);
 
-    expect(await screen.findByRole('tabpanel', { name: label })).toBeInTheDocument();
+    // Existencias repite el nombre en su vista interior: el exterior es el primero del documento.
+    expect((await screen.findAllByRole('tabpanel', { name: label }))[0]).toBeInTheDocument();
   });
 });

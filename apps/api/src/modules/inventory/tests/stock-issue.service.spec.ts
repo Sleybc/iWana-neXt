@@ -199,6 +199,59 @@ describe('StockIssueService', () => {
     );
   });
 
+  it('el reintento del alta no reserva ni emite el evento otra vez', async () => {
+    let stored: Record<string, unknown> | undefined;
+    const manager = {
+      query: jest.fn(),
+      transaction: jest.fn().mockImplementation(async (work) => work(manager)),
+      save: jest.fn().mockImplementation(async (entity: unknown, payload: object) => {
+        if (entity === StockIssue) {
+          stored = { id: 'issue-001', ...payload };
+          return { ...stored };
+        }
+        return payload;
+      }),
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockImplementation(async (entity, options) => {
+        if (entity === StockLocation) {
+          return { id: options.where.id, tenantId: 'tenant-001', type: 'MAIN_WAREHOUSE' };
+        }
+        return stored ? { ...stored } : null;
+      }),
+      create: jest.fn((_entity, payload) => payload),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(async (_ds, _schema, work) =>
+      work({ manager }),
+    );
+    const balances = createStockBalanceServiceMock();
+    const { service, domainEventPublisher } = createServiceWithPublisher({}, balances);
+    const input = {
+      type: StockIssueType.SALE_DISPATCH,
+      sourceLocationId: '11111111-1111-4111-8111-111111111111',
+      originRefId: 'VENTA-001',
+      idempotencyKey: 'clave-001',
+      lines: [
+        {
+          itemId: '33333333-3333-4333-8333-333333333333',
+          requestedQty: 2,
+          condition: StockBalanceCondition.NEW,
+        },
+      ],
+    };
+
+    await service.create(input, actor);
+    const retry = await service.create(input, actor);
+
+    expect(retry.id).toBe('issue-001');
+    expect(retry).not.toHaveProperty('idempotencyKey');
+    expect(retry).not.toHaveProperty('creationRequestHash');
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('advisory'), [
+      'stock-issue:tenant-001:clave-001',
+    ]);
+    expect(balances.applyDeltaWithManager).toHaveBeenCalledTimes(1);
+    expect(domainEventPublisher.emitIssueCreated).toHaveBeenCalledTimes(1);
+  });
+
   describe('S2.1 · B2/B3 (reserva agregada, eventos CUD, autoría)', () => {
     const SOURCE_ID = '11111111-1111-4111-8111-111111111111';
     const DEST_ID = '22222222-2222-4222-8222-222222222222';

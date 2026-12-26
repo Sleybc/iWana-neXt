@@ -51,8 +51,7 @@ export function parseDecimalAmount(value: string | null | undefined): number {
 }
 
 /**
- * Disponible canónico de un saldo: existencia menos lo reservado (misma fórmula que
- * `buildStockOverviewRows`). El backend rechaza salidas y traslados por encima del
+ * Disponible canónico de un saldo: existencia menos lo reservado. El backend rechaza salidas y traslados por encima del
  * disponible, así que la UI nunca debe ofrecer material ya comprometido.
  */
 export function getAvailableQtyFromBalance(

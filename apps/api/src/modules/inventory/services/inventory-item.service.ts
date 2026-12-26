@@ -46,6 +46,7 @@ import {
 import { SupplierPartyPort } from '../ports/supplier-party.port';
 import { visibleSupplierName } from '../utils/supplier-identity-access';
 import { InventoryCategoryService } from './inventory-category.service';
+import { planningStockSql } from './planning-availability';
 import { SERIAL_COMMIT_TERMINAL_STATUSES } from './stock-issue-serial.constants';
 import {
   assertExclusivePageCursor,
@@ -657,29 +658,26 @@ export class InventoryItemService {
 
       if (validated.belowMinimum === true) {
         const locationFilter = validated.stockLocationId
-          ? 'AND bal.location_id = :stockLocationId'
+          ? 'WHERE bal.location_id = :stockLocationId'
           : '';
         if (validated.stockLocationId) {
           qb.setParameter('stockLocationId', validated.stockLocationId);
         }
-        qb.andWhere(
-          `(
-            COALESCE((
-              SELECT SUM(bal.quantity_on_hand::numeric - bal.quantity_reserved::numeric)
-              FROM stock_balances bal
-              WHERE bal.tenant_id = item.tenant_id
-                AND bal.item_id = item.id
-                ${locationFilter}
-            ), 0) <= 0
-            OR COALESCE((
-              SELECT SUM(bal.quantity_on_hand::numeric - bal.quantity_reserved::numeric)
-              FROM stock_balances bal
-              WHERE bal.tenant_id = item.tenant_id
-                AND bal.item_id = item.id
-                ${locationFilter}
-            ), 0) < item.minimum_stock::numeric
-          )`,
-        );
+        // El disponible se calcula una vez para todos los productos: correlacionado por fila
+        // recorrería los equipos «En pruebas» una vez por producto.
+        qb.andWhere(`item.id IN (
+          SELECT candidate.id
+          FROM inventory_items candidate
+          LEFT JOIN (
+            SELECT bal.item_id, SUM(bal.available) AS available
+            FROM (${planningStockSql(':tenantId')}) bal
+            ${locationFilter}
+            GROUP BY bal.item_id
+          ) planning ON planning.item_id = candidate.id
+          WHERE candidate.tenant_id = :tenantId
+            AND (COALESCE(planning.available, 0) <= 0
+              OR COALESCE(planning.available, 0) < candidate.minimum_stock::numeric)
+        )`);
       }
 
       const totalCount = await qb.clone().getCount();

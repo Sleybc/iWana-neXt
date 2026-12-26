@@ -36,6 +36,51 @@ describe('SerializedAssetDetailDrawer · ficha 360 Fase 05A', () => {
     expect(screen.getByText('MOV-0001')).toBeInTheDocument();
   });
 
+  it.each([
+    [SerializedAssetStatus.IN_TESTING, 'Terminar pruebas'],
+    [SerializedAssetStatus.IN_REPAIR, 'Terminar reparación'],
+  ])('en %s ofrece «%s» solo si puede cerrarla', (currentStatus, name) => {
+    const onFinishReview = jest.fn();
+    const detail = buildAssetDetail({ currentStatus });
+    const { rerender } = render(
+      <SerializedAssetDetailDrawer open detail={detail} onClose={jest.fn()} />,
+    );
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+
+    rerender(
+      <SerializedAssetDetailDrawer
+        open
+        detail={detail}
+        onClose={jest.fn()}
+        onFinishReview={onFinishReview}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name }));
+
+    expect(onFinishReview).toHaveBeenCalledWith(detail);
+    expect(screen.getAllByRole('button', { name: /^Terminar/ })).toHaveLength(1);
+  });
+
+  it('no anuncia como técnico la bodega que figura como responsable', () => {
+    const [event] = buildAssetDetail().lifecycle.data;
+    render(
+      <SerializedAssetDetailDrawer
+        open
+        detail={buildAssetDetail({
+          lifecycle: {
+            data: [{ ...event!, locationId: 'loc-1', responsibleRefId: 'loc-1' }],
+            total: 1,
+            page: 1,
+            limit: 20,
+          },
+        })}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/^Técnico · /)).not.toBeInTheDocument();
+  });
+
   it('muestra estados vacíos explicativos cuando faltan secciones', () => {
     render(
       <SerializedAssetDetailDrawer

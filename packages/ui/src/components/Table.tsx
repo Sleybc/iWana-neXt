@@ -320,7 +320,9 @@ const TableSortableHead = React.forwardRef<HTMLTableCellElement, TableSortableHe
             size === 'lg' ? 'h-11 min-w-11' : 'pointer-coarse:h-11 pointer-coarse:min-w-11',
             'disabled:pointer-events-none disabled:opacity-50',
             focusInsetClassName,
-            align === 'right' && 'flex-row-reverse',
+            // Con el icono delante, `inline-flex` toma su línea base de él y sube el rótulo: en bloque
+            // queda a la altura de las demás cabeceras.
+            align === 'right' && 'ml-auto flex w-fit flex-row-reverse',
             // No solo color ni solo icono (1.4.1): el activo también sube a semibold.
             active
               ? 'font-semibold text-iwana-primary dark:text-white'

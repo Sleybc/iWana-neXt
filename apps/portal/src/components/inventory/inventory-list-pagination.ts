@@ -1,11 +1,13 @@
+import type { ListResponse } from '@iwana/shared';
 import type {
   InventoryListMeta,
   InventoryPaginatedList,
   ListStockBalancesParams,
   StockBalanceRecord,
+  StockLocationRecord,
 } from '@/lib/api-client';
 import { INVENTORY_LIST_PAGE_SIZE } from '@/lib/api-client';
-import { EMPTY_LIST_META } from '@/lib/list-meta';
+import { collectListPages, EMPTY_LIST_META, normalizeListMeta } from '@/lib/list-meta';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
 
 export { INVENTORY_LIST_PAGE_SIZE, PICKER_SOFT_CAP };
@@ -114,4 +116,45 @@ export function mergeById<T extends { id: string }>(previous: T[], next: T[]): T
   const seen = new Set(previous.map((row) => row.id));
   const appended = next.filter((row) => !seen.has(row.id));
   return appended.length === 0 ? previous : [...previous, ...appended];
+}
+
+/**
+ * Filas que muestra la página `page`. Sin acceso aleatorio (ADR-065), «Cargar más» suma las
+ * páginas 1..page sin repetidas; con él, solo la pedida. `meta` es el de la página pedida.
+ */
+export async function loadListView<T extends { id: string }>(
+  fetchPage: (page: number) => Promise<ListResponse<T>>,
+  page: number,
+  limit: number,
+): Promise<ListResponse<T>> {
+  const requested = await fetchPage(page);
+  const meta = normalizeListMeta(requested.meta, { dataLength: requested.data.length, limit });
+  if (meta.capabilities.randomAccess || page <= 1) {
+    return { data: requested.data, meta };
+  }
+
+  const previous = await collectListPages(fetchPage, { maxPages: page - 1, limit });
+  // Un alta entre dos peticiones desplaza filas y repetiría alguna.
+  const rows = new Map([...previous.data, ...requested.data].map((row) => [row.id, row]));
+  return { data: [...rows.values()], meta };
+}
+
+/** Todas las ubicaciones: la API las entrega por cursor. */
+export async function drainInventoryLocations(
+  listLocations: (params: {
+    limit: number;
+    cursor?: string;
+  }) => Promise<InventoryPaginatedList<StockLocationRecord>>,
+): Promise<StockLocationRecord[]> {
+  const collected: StockLocationRecord[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const response = await listLocations({
+      limit: INVENTORY_SOFT_CAP_PAGE_SIZE,
+      ...(cursor ? { cursor } : {}),
+    });
+    collected.push(...response.data);
+    cursor = response.meta?.nextCursor;
+  } while (cursor);
+  return collected;
 }

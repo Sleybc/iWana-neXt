@@ -25,6 +25,9 @@ interface InventoryAssetPickerProps {
    */
   itemId?: string | null;
   locationId?: string | null;
+  /** Estados que se ofrecen con alcance; `null` = cualquiera. Por defecto, los que pueden salir. */
+  statuses?: string | null;
+  'aria-describedby'?: string | undefined;
   /** Seriales usados en otras líneas del borrador: nunca se ofrecen (regla S1). */
   excludeIds?: readonly string[] | undefined;
   onChange: (assetId: string | null, item: SearchablePickerItem | null) => void;
@@ -50,13 +53,22 @@ export function InventoryAssetPicker({
   debounceMs,
   itemId,
   locationId,
+  statuses,
+  'aria-describedby': ariaDescribedBy,
   excludeIds,
   onChange,
 }: InventoryAssetPickerProps) {
   const searchAssets = useCallback(
     (query: string, signal: AbortSignal) =>
-      searchPickableSerializedAssets({ itemId, locationId, excludeIds, query, signal }),
-    [itemId, locationId, excludeIds],
+      searchPickableSerializedAssets({
+        itemId,
+        locationId,
+        statuses,
+        excludeIds,
+        query,
+        signal,
+      }),
+    [itemId, locationId, statuses, excludeIds],
   );
 
   // Elegir una opción no despacha `input`/`change`: se marca la capa a mano (§3.16 req. 5).
@@ -84,6 +96,7 @@ export function InventoryAssetPicker({
       onSearch={searchAssets}
       placeholder={placeholder}
       disabled={disabled}
+      aria-describedby={ariaDescribedBy}
       {...(minChars !== undefined ? { minChars } : {})}
       {...(debounceMs !== undefined ? { debounceMs } : {})}
     />

@@ -17,9 +17,11 @@ import {
 } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { InventoryBusinessRejection } from '../services/inventory-business-rejection';
+import { InventoryDomainEventPublisher } from '../services/inventory-domain-event-publisher.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 
 jest.mock('@iwana/db', () => ({
+  AssetLifecycleEvent: class AssetLifecycleEvent {},
   InventoryItem: class InventoryItem {},
   SerializedAsset: class SerializedAsset {},
   StockBalance: class StockBalance {},
@@ -397,8 +399,11 @@ describe('StockLedgerService', () => {
 
   it('does not assign technician custody when a serialized transfer goes to quarantine', async () => {
     const manager = {
+      query: jest.fn(),
       findOne: jest
         .fn()
+        // Búsqueda de la clave: el traslado aún no existe.
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
           id: 'loc-source',
           tenantId: 'tenant-001',
@@ -435,6 +440,7 @@ describe('StockLedgerService', () => {
       applyDeltaWithManager: jest.fn().mockResolvedValue(undefined),
     });
     const serializedAssetService = {
+      normalizeSerial: jest.fn((serial: string) => serial.trim().toUpperCase()),
       resolveForMovementWithManager: jest.fn().mockResolvedValue({
         id: 'asset-001',
         inventoryItemId: 'item-001',
@@ -488,8 +494,11 @@ describe('StockLedgerService', () => {
 
   it('rejects mobile transfers that exceed destination capacity', async () => {
     const manager = {
+      query: jest.fn(),
       findOne: jest
         .fn()
+        // Búsqueda de la clave: el traslado aún no existe.
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
           id: 'loc-source',
           tenantId: 'tenant-001',
@@ -552,8 +561,12 @@ describe('StockLedgerService', () => {
 
   it('requires handoff evidence and rejects transfers that exceed the source balance', async () => {
     const manager = {
+      query: jest.fn(),
       findOne: jest
         .fn()
+        // Búsqueda de la clave: el traslado aún no existe.
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
           id: 'loc-source',
           tenantId: 'tenant-001',
@@ -626,8 +639,11 @@ describe('StockLedgerService', () => {
 
   it('rejects transfer that would consume stock reserved by another issue', async () => {
     const manager = {
+      query: jest.fn(),
       findOne: jest
         .fn()
+        // Búsqueda de la clave: el traslado aún no existe.
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
           id: 'loc-source',
           tenantId: 'tenant-001',
@@ -698,6 +714,7 @@ describe('StockLedgerService', () => {
       maxCapacity: null,
     };
     const manager = {
+      query: jest.fn(),
       findOne: jest
         .fn()
         .mockImplementation(async (_entity, options: { where: { id?: string } }) => {
@@ -715,6 +732,7 @@ describe('StockLedgerService', () => {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
     };
     const serializedAssetService = {
+      normalizeSerial: jest.fn((serial: string) => serial.trim().toUpperCase()),
       resolveForMovementWithManager: jest
         .fn()
         .mockResolvedValueOnce({
@@ -777,6 +795,232 @@ describe('StockLedgerService', () => {
       ),
     ).rejects.toThrow('bodega origen');
   });
+
+  it('el reintento de un traslado no vuelve a escribir ni a emitir eventos', async () => {
+    const lines = [
+      { itemId: 'item-001', locationId: 'loc-source', lotId: null, quantity: '-1.00' },
+      { itemId: 'item-001', locationId: 'loc-destination', lotId: null, quantity: '1.00' },
+    ];
+    const manager = {
+      query: jest.fn(),
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: 'mov-001',
+          movementNumber: 'MOV-000001',
+          origin: StockMovementOrigin.TRANSFER,
+          originContext: 'inventory.transfer',
+          notes: 'Acta: ACT-001',
+        })
+        .mockResolvedValue(null),
+      find: jest.fn().mockResolvedValue(lines),
+      save: jest.fn(),
+      transaction: jest.fn().mockImplementation(async (work) => work(manager)),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
+      work({ manager }),
+    );
+    const emit = jest.fn();
+    const publisher = new InventoryDomainEventPublisher({ emit } as never);
+    const snapshot = (belowMinimum: boolean) =>
+      new Map([
+        [
+          'item-001',
+          { purchasable: true, status: InventoryItemStatus.ACTIVE, belowMinimum } as never,
+        ],
+      ]);
+    // Las fotos simulan un cruce: si el reintento contara como movimiento nuevo, avisaría.
+    jest
+      .spyOn(publisher, 'captureItemSnapshots')
+      .mockResolvedValueOnce(snapshot(false))
+      .mockResolvedValueOnce(snapshot(true));
+    const applyDeltaWithManager = jest.fn();
+    const service = new StockLedgerService(
+      {} as DataSource,
+      withAvailability({ applyDeltaWithManager }) as never,
+      {} as never,
+      {} as never,
+      inventoryCostingServiceMock as never,
+      assetLoanServiceMock as never,
+      publisher,
+    );
+
+    const result = await service.transfer(
+      {
+        itemId: 'item-001',
+        sourceLocationId: 'loc-source',
+        destinationLocationId: 'loc-destination',
+        quantity: 1,
+        condition: StockBalanceCondition.NEW,
+        handoffReference: 'ACT-001',
+        idempotencyKey: 'clave-001',
+      },
+      actor,
+    );
+
+    expect(result).toMatchObject({ created: false, movement: { id: 'mov-001' }, lines });
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('advisory'), [
+      'tenant-001:clave-001',
+    ]);
+    expect(applyDeltaWithManager).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('el reintento de una devolución no escribe, no cierra comodatos ni emite eventos', async () => {
+    const lines = [
+      { itemId: 'item-001', locationId: 'loc-customer', lotId: null, quantity: '-2.00' },
+      { itemId: 'item-001', locationId: 'loc-warehouse', lotId: null, quantity: '2.00' },
+    ];
+    const manager = {
+      query: jest.fn(),
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: 'mov-001',
+          movementNumber: 'MOV-000001',
+          origin: StockMovementOrigin.RETURN,
+          originContext: 'inventory.return',
+          notes: null,
+        })
+        .mockResolvedValue(null),
+      find: jest.fn().mockResolvedValue(lines),
+      save: jest.fn(),
+      transaction: jest.fn().mockImplementation(async (work) => work(manager)),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
+      work({ manager }),
+    );
+    const emit = jest.fn();
+    const publisher = new InventoryDomainEventPublisher({ emit } as never);
+    const snapshot = (belowMinimum: boolean) =>
+      new Map([
+        [
+          'item-001',
+          { purchasable: true, status: InventoryItemStatus.ACTIVE, belowMinimum } as never,
+        ],
+      ]);
+    // Las fotos simulan un cruce: si el reintento contara como movimiento nuevo, avisaría.
+    jest
+      .spyOn(publisher, 'captureItemSnapshots')
+      .mockResolvedValueOnce(snapshot(false))
+      .mockResolvedValueOnce(snapshot(true));
+    const applyDeltaWithManager = jest.fn();
+    const service = new StockLedgerService(
+      {} as DataSource,
+      withAvailability({ applyDeltaWithManager }) as never,
+      {} as never,
+      {} as never,
+      inventoryCostingServiceMock as never,
+      assetLoanServiceMock as never,
+      publisher,
+    );
+    assetLoanServiceMock.closeOpenLoanWithManager.mockClear();
+
+    const result = await service.recordReturn(
+      {
+        itemId: 'item-001',
+        sourceLocationId: 'loc-customer',
+        destinationLocationId: 'loc-warehouse',
+        quantity: 2,
+        targetStatus: SerializedAssetStatus.IN_TESTING,
+        idempotencyKey: 'clave-001',
+      },
+      actor,
+    );
+
+    expect(result).toMatchObject({ created: false, movement: { id: 'mov-001' }, lines });
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('advisory'), [
+      'tenant-001:clave-001',
+    ]);
+    expect(applyDeltaWithManager).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(assetLoanServiceMock.closeOpenLoanWithManager).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['venta', StockMovementOrigin.SALE, 'inventory.sale', 'VENTA-001', null],
+    [
+      'consumo interno',
+      StockMovementOrigin.INTERNAL_CONSUMPTION,
+      'inventory.internal-consumption',
+      'CC-001',
+      'Uso interno',
+    ],
+  ])(
+    'el reintento de un movimiento de %s no escribe ni emite eventos',
+    async (name, origin, originContext, originRefId, notes) => {
+      const lines = [
+        { itemId: 'item-001', locationId: 'loc-source', lotId: null, quantity: '-2.00' },
+      ];
+      const manager = {
+        query: jest.fn(),
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'mov-001',
+            movementNumber: 'MOV-000001',
+            origin,
+            originContext,
+            originRefId,
+            notes,
+          })
+          .mockResolvedValue(null),
+        find: jest.fn().mockResolvedValue(lines),
+        save: jest.fn(),
+        transaction: jest.fn().mockImplementation(async (work) => work(manager)),
+      };
+      (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
+        work({ manager }),
+      );
+      const emit = jest.fn();
+      const publisher = new InventoryDomainEventPublisher({ emit } as never);
+      const snapshot = (belowMinimum: boolean) =>
+        new Map([
+          [
+            'item-001',
+            { purchasable: true, status: InventoryItemStatus.ACTIVE, belowMinimum } as never,
+          ],
+        ]);
+      // Las fotos simulan un cruce: si el reintento contara como movimiento nuevo, avisaría.
+      jest
+        .spyOn(publisher, 'captureItemSnapshots')
+        .mockResolvedValueOnce(snapshot(false))
+        .mockResolvedValueOnce(snapshot(true));
+      const applyDeltaWithManager = jest.fn();
+      const service = new StockLedgerService(
+        {} as DataSource,
+        withAvailability({ applyDeltaWithManager }) as never,
+        {} as never,
+        {} as never,
+        inventoryCostingServiceMock as never,
+        assetLoanServiceMock as never,
+        publisher,
+      );
+      const request = {
+        itemId: 'item-001',
+        locationId: 'loc-source',
+        quantity: 2,
+        idempotencyKey: 'clave-001',
+      };
+
+      const result = await (name === 'venta'
+        ? service.recordSale({ ...request, commercialRefId: originRefId }, actor)
+        : service.recordInternalConsumption(
+            { ...request, costCenterRefId: originRefId, reason: 'Uso interno' },
+            actor,
+          ));
+
+      expect(result).toMatchObject({ created: false, movement: { id: 'mov-001' }, lines });
+      expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('advisory'), [
+        'tenant-001:clave-001',
+      ]);
+      expect(applyDeltaWithManager).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps serialized returns in transit without crediting destination stock', async () => {
     const manager = {
@@ -1714,6 +1958,8 @@ describe('StockLedgerService', () => {
           .fn()
           .mockResolvedValueOnce({
             id: 'asset-loan-001',
+            inventoryItemId: 'item-001',
+            currentLocationId: 'loc-customer',
             currentStatus: SerializedAssetStatus.IN_TESTING,
           })
           .mockResolvedValueOnce(mockTransitionedAsset()),
@@ -1755,6 +2001,7 @@ describe('StockLedgerService', () => {
 
     it('cierra comodato abierto al dar de baja activo serializado', async () => {
       const manager = {
+        query: jest.fn(),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
         createQueryBuilder: jest.fn().mockReturnValue({
@@ -1775,11 +2022,13 @@ describe('StockLedgerService', () => {
       const serializedAssetService = {
         resolveForMovementWithManager: jest.fn().mockResolvedValue({
           id: 'asset-loan-001',
+          inventoryItemId: 'item-001',
+          currentLocationId: 'loc-customer',
           currentStatus: SerializedAssetStatus.INSTALLED_COMODATO,
         }),
         transitionAssetWithManager: jest.fn().mockResolvedValue({
           id: 'asset-loan-001',
-          currentStatus: SerializedAssetStatus.WRITTEN_OFF,
+          currentStatus: SerializedAssetStatus.LOST,
           currentLocationId: null,
           currentResponsibleRefId: null,
         }),
@@ -1802,7 +2051,8 @@ describe('StockLedgerService', () => {
           locationId: 'loc-customer',
           serializedAssetId: 'asset-loan-001',
           quantity: 1,
-          reason: WriteOffReason.DAMAGED,
+          // Un equipo instalado solo se da de baja por pérdida o robo.
+          reason: WriteOffReason.LOST,
         },
         actor,
       );
@@ -1818,6 +2068,7 @@ describe('StockLedgerService', () => {
 
     it('baja por pérdida o robo transiciona activo a LOST (B1 — resolveWriteOffAssetStatus)', async () => {
       const manager = {
+        query: jest.fn(),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
         createQueryBuilder: jest.fn().mockReturnValue({
@@ -1844,6 +2095,8 @@ describe('StockLedgerService', () => {
       const serializedAssetService = {
         resolveForMovementWithManager: jest.fn().mockResolvedValue({
           id: 'asset-loan-001',
+          inventoryItemId: 'item-001',
+          currentLocationId: 'loc-customer',
           currentStatus: SerializedAssetStatus.INSTALLED_COMODATO,
         }),
         transitionAssetWithManager,
@@ -1879,6 +2132,7 @@ describe('StockLedgerService', () => {
 
     it('baja por daño transiciona activo a WRITTEN_OFF (B1 — resolveWriteOffAssetStatus)', async () => {
       const manager = {
+        query: jest.fn(),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
         createQueryBuilder: jest.fn().mockReturnValue({
@@ -1905,6 +2159,8 @@ describe('StockLedgerService', () => {
       const serializedAssetService = {
         resolveForMovementWithManager: jest.fn().mockResolvedValue({
           id: 'asset-loan-001',
+          inventoryItemId: 'item-001',
+          currentLocationId: 'loc-main',
           currentStatus: SerializedAssetStatus.IN_TESTING,
         }),
         transitionAssetWithManager,
@@ -1963,6 +2219,8 @@ describe('StockLedgerService', () => {
           .fn()
           .mockResolvedValueOnce({
             id: 'asset-loan-001',
+            inventoryItemId: 'item-001',
+            currentLocationId: 'loc-customer',
             currentStatus: SerializedAssetStatus.IN_TESTING,
           })
           .mockResolvedValueOnce(mockTransitionedAsset()),

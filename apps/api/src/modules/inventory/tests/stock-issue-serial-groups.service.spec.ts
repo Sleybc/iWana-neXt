@@ -116,6 +116,7 @@ function buildManager(options: ManagerOptions = {}) {
   };
 
   const manager: any = {
+    query: jest.fn(),
     transaction: jest
       .fn()
       .mockImplementation(async (work: (m: unknown) => unknown) => work(manager)),

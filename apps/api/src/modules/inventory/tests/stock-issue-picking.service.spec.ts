@@ -182,6 +182,8 @@ function buildManager(seed: PickingSeed) {
           whereCalls.push({ sql, params: params ?? {} });
           return qb;
         });
+      // El descuento por equipos en pruebas se prueba contra PostgreSQL.
+      qb.leftJoin = jest.fn().mockReturnValue(qb);
       qb.groupBy = jest.fn().mockReturnValue(qb);
       qb.addGroupBy = jest.fn().mockReturnValue(qb);
       qb.having = jest.fn().mockReturnValue(qb);
@@ -441,7 +443,9 @@ describe('StockIssuePickingService', () => {
     expect(pageQb).toBeDefined();
     expect((pageQb?.['limit'] as jest.Mock).mock.calls).toContainEqual([1]);
     expect((pageQb?.['orderBy'] as jest.Mock).mock.calls).toContainEqual([
-      'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric)',
+      expect.stringContaining(
+        'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric)',
+      ),
       'DESC',
     ]);
     // El total cuenta en SQL los grupos que pasan el HAVING (sin el ítem en cero).

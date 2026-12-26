@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRightLeft,
   Building2,
@@ -76,9 +76,12 @@ interface SerializedAssetDetailDrawerProps {
   onLoadMoreLifecycle?: () => void;
   onLoadMoreMovements?: () => void;
   onOpenKardex?: (assetId: string) => void;
+  /** Cierra las pruebas o la reparación; sin él no se ofrece. */
+  onFinishReview?: (detail: SerializedAssetDetailRecord) => void;
 }
 
 import { supplierNameLabel, useCanReadSupplierNames } from './supplier-name-access';
+import { ASSET_REVIEW_ACTION_LABELS, getAssetReviewAction } from './AssetReviewDialog';
 
 function renderOptionalValue(value: string | null | undefined): string {
   return value?.trim() ? value : 'Sin dato';
@@ -189,6 +192,7 @@ export function SerializedAssetDetailDrawer({
   onLoadMoreLifecycle,
   onLoadMoreMovements,
   onOpenKardex,
+  onFinishReview,
 }: SerializedAssetDetailDrawerProps) {
   const [highlightedMovementId, setHighlightedMovementId] = useState<string | null>(null);
   const canReadSupplierNames = useCanReadSupplierNames();
@@ -210,11 +214,20 @@ export function SerializedAssetDetailDrawer({
     [onOpenKardex],
   );
 
+  // Al cerrar una revisión la ficha se relee y el botón usado desaparece: el foco no queda suelto.
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || isLoading || document.activeElement !== document.body) return;
+    (content.querySelector<HTMLElement>('[data-review-action]') ?? content).focus();
+  }, [isLoading, detail?.currentStatus]);
+
   if (!open && !isLoading) {
     return null;
   }
 
   const assetId = detail?.id ?? '';
+  const reviewAction = detail && onFinishReview ? getAssetReviewAction(detail.currentStatus) : null;
   const isCustomerSite = detail?.currentLocation?.type === StockLocationType.CUSTOMER_SITE;
   const hasMoreLifecycle = detail != null && detail.lifecycle.data.length < detail.lifecycle.total;
   const hasMoreMovements = detail != null && detail.movements.data.length < detail.movements.total;
@@ -233,7 +246,7 @@ export function SerializedAssetDetailDrawer({
           ) : null}
 
           {!isLoading && detail ? (
-            <div className="space-y-4">
+            <div ref={contentRef} tabIndex={-1} className="space-y-4 focus:outline-none">
               <SectionCard
                 eyebrow="Identificación"
                 title="Cabecera"
@@ -258,6 +271,16 @@ export function SerializedAssetDetailDrawer({
                     {renderOptionalValue(detail.assetTag)}
                   </DescriptionItem>
                 </DescriptionList>
+                {reviewAction ? (
+                  <Button
+                    type="button"
+                    className="mt-3"
+                    data-review-action
+                    onClick={() => onFinishReview?.(detail)}
+                  >
+                    {ASSET_REVIEW_ACTION_LABELS[reviewAction]}
+                  </Button>
+                ) : null}
               </SectionCard>
 
               <SectionCard
@@ -405,7 +428,8 @@ export function SerializedAssetDetailDrawer({
                               Ubicación: {event.locationName}
                             </p>
                           ) : null}
-                          {event.responsibleRefId ? (
+                          {/* En bodega el responsable es la propia ubicación, ya nombrada arriba. */}
+                          {event.responsibleRefId && event.responsibleRefId !== event.locationId ? (
                             <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                               {formatInventoryOpaqueRef('technician', event.responsibleRefId)}
                             </p>

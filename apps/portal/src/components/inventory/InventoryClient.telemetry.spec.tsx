@@ -73,6 +73,9 @@ jest.mock('@/lib/api-client', () => ({
   },
   inventoryApi: {
     dashboard: jest.fn(),
+    stockOverview: jest.fn(),
+    stockBreakdown: jest.fn(),
+    custodySummary: jest.fn(),
     listItems: jest.fn(),
     getItem: jest.fn(),
     createItem: jest.fn(),
@@ -107,6 +110,7 @@ jest.mock('@/lib/api-client', () => ({
     createAdjustment: jest.fn(),
     createCounterPurchase: jest.fn(),
     listIssues: jest.fn(),
+    getIssueSummary: jest.fn(),
     createIssue: jest.fn(),
     getIssue: jest.fn(),
     dispatchIssue: jest.fn(),
@@ -122,6 +126,7 @@ jest.mock('@/lib/api-client', () => ({
   },
   purchasingApi: {
     listRequests: jest.fn(),
+    getRequestSummary: jest.fn(),
     getRequestDetail: jest.fn(),
     createRequest: jest.fn(),
     addQuote: jest.fn(),
@@ -196,6 +201,14 @@ describe('InventoryClient telemetría inventory.tab.view', () => {
       balancesCount: 0,
       totalOnHand: 0,
       estimatedTotalValue: 0,
+      stockIndicators: {
+        products: 0,
+        productsWithStock: 0,
+        belowMinimum: 0,
+        outOfStock: 0,
+        serializedInWarehouses: 0,
+        serializedWithTechnicians: 0,
+      },
       balancesByLocation: [],
       balancesByCategory: [],
       serializedAssetsByStatus: [],
@@ -216,6 +229,11 @@ describe('InventoryClient telemetría inventory.tab.view', () => {
       limit: 20,
     });
     inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([]);
+    inventoryApiMock.stockOverview.mockResolvedValue({
+      ...EMPTY_PAGE,
+      levelCounts: { all: 0, belowMinimum: 0, belowReorder: 0, ok: 0 },
+    });
+    inventoryApiMock.custodySummary.mockResolvedValue(EMPTY_PAGE);
     purchasingApiMock.listRequests.mockResolvedValue(EMPTY_PAGE);
     purchasingApiMock.listSuppliers.mockResolvedValue(EMPTY_PAGE);
     purchasingApiMock.getProviderSummary.mockResolvedValue({ displayName: 'Proveedor' });
@@ -234,8 +252,7 @@ describe('InventoryClient telemetría inventory.tab.view', () => {
     await clickTab(user, /Existencias/i);
 
     expect(trackEventMock).toHaveBeenCalledWith('inventory.tab.view', { tab: 'stock' });
-    expect(replaceMock).toHaveBeenCalled();
-    const lastCall = replaceMock.mock.calls.at(-1)?.[0] as string;
+    const lastCall = pushMock.mock.calls.at(-1)?.[0] as string;
     expect(lastCall).toContain('tab=stock');
   });
 
@@ -248,25 +265,27 @@ describe('InventoryClient telemetría inventory.tab.view', () => {
 
   it('emite tab overview y elimina el parámetro ?tab al volver a Vista general', async () => {
     const user = userEvent.setup();
+    searchParamsMock = new URLSearchParams('tab=catalog');
     render(<InventoryClient initialTab="catalog" />);
 
     await clickTab(user, /Vista general/i);
 
     expect(trackEventMock).toHaveBeenCalledWith('inventory.tab.view', { tab: 'overview' });
-    const lastCall = replaceMock.mock.calls.at(-1)?.[0] as string;
+    const lastCall = pushMock.mock.calls.at(-1)?.[0] as string;
     expect(lastCall).not.toContain('tab=');
   });
 
-  it('preserva la query existente (custody) al cambiar de pestaña', async () => {
-    searchParamsMock = new URLSearchParams('custody=mobile');
+  it('preserva la query ajena y descarta los filtros de sección al cambiar de pestaña', async () => {
+    searchParamsMock = new URLSearchParams('commercialRefId=ref-123&custody=mobile');
     const user = userEvent.setup();
     render(<InventoryClient initialTab="catalog" />);
 
     await clickTab(user, /Existencias/i);
 
-    const lastCall = replaceMock.mock.calls.at(-1)?.[0] as string;
+    const lastCall = pushMock.mock.calls.at(-1)?.[0] as string;
     expect(lastCall).toContain('tab=stock');
-    expect(lastCall).toContain('custody=mobile');
+    expect(lastCall).toContain('commercialRefId=ref-123');
+    expect(lastCall).not.toContain('custody=');
     expect(trackEventMock).toHaveBeenCalledWith('inventory.tab.view', { tab: 'stock' });
   });
 });

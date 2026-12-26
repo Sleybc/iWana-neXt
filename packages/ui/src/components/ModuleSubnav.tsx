@@ -1,8 +1,9 @@
 'use client';
 
-import { Fragment, useCallback, useId, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, type LucideIcon } from 'lucide-react';
 import { useMediaQuery } from '../hooks/use-media-query';
+import { useOverflowFade } from '../hooks/use-overflow-fade';
 import { cn } from '../lib/utils';
 import { Button } from './Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './Dialog';
@@ -147,6 +148,20 @@ function resolveSubnavItem(
   return groups[0]?.items[0];
 }
 
+/** Margen igual al degradado de `.iwana-tabs-fade`: la sección no queda bajo la zona atenuada. */
+const FADE_WIDTH = 24;
+
+/** Mueve solo el eje horizontal del raíl: `scrollIntoView` también desplazaría la página. */
+function revealHorizontally(scroller: HTMLElement, target: Element) {
+  const view = scroller.getBoundingClientRect();
+  const item = target.getBoundingClientRect();
+  if (item.left < view.left + FADE_WIDTH) {
+    scroller.scrollLeft -= view.left + FADE_WIDTH - item.left;
+  } else if (item.right > view.right - FADE_WIDTH) {
+    scroller.scrollLeft += item.right - (view.right - FADE_WIDTH);
+  }
+}
+
 /**
  * Subnavegación interna de módulo (contrato DS §3.41.9): barra horizontal con grupos desde `lg`;
  * bajo `lg`, un botón «Sección: …» que abre un `Dialog`. El `Dialog`/`OperationalSidePeek` que se
@@ -158,6 +173,25 @@ export function ModuleSubnav({ groups, value, onValueChange, ariaLabel }: Module
   const isLgUp = useMediaQuery(LG_QUERY, true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const listId = useId();
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  useOverflowFade(scrollerRef, isLgUp);
+
+  // La sección activa queda a la vista al cargar, al cambiar y cuando el ancho cambia.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const reveal = () => {
+      const active = scroller.querySelector('[aria-current="page"]');
+      if (active) revealHorizontally(scroller, active);
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    return () => observer.disconnect();
+  }, [value, isLgUp]);
+
   const currentItem = resolveSubnavItem(groups, value);
   const currentLabel = currentItem?.label ?? 'Sección';
   const CurrentIcon = currentItem?.icon;
@@ -174,15 +208,22 @@ export function ModuleSubnav({ groups, value, onValueChange, ariaLabel }: Module
     return (
       <nav
         aria-label={ariaLabel}
-        className="flex flex-row items-stretch gap-4 iwana-scroll-inset overflow-x-auto rounded-2xl border border-line bg-white p-3 shadow-iwana-soft dark:bg-dark-surface-2 lg:sticky lg:top-(--portal-sticky-offset) lg:z-(--z-sticky)"
+        className="rounded-2xl border border-line bg-white p-2 shadow-iwana-soft dark:bg-dark-surface-2 lg:sticky lg:top-(--portal-sticky-offset) lg:z-(--z-sticky)"
       >
-        <ModuleSubnavList
-          groups={groups}
-          value={value}
-          labelledByPrefix={listId}
-          onSelect={handleSelect}
-          orientation="horizontal"
-        />
+        {/* La máscara va en el desplazador y no en el `nav`: atenuaría su borde y su sombra. */}
+        <div
+          ref={scrollerRef}
+          className="iwana-tabs-fade iwana-scroll-inset scroll-px-6 overflow-x-auto p-1"
+          onFocus={(event) => revealHorizontally(event.currentTarget, event.target)}
+        >
+          <ModuleSubnavList
+            groups={groups}
+            value={value}
+            labelledByPrefix={listId}
+            onSelect={handleSelect}
+            orientation="horizontal"
+          />
+        </div>
       </nav>
     );
   }

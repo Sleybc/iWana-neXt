@@ -31,6 +31,12 @@ import {
 } from '../../../common/pagination';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import { computeAvailable, toNumeric, toQuantity } from './stock-balance.service';
+import {
+  deductHeldUnits,
+  heldAssetSql,
+  heldDeductionSql,
+  usableConditionSql,
+} from './planning-availability';
 
 /** Orden canónico de condiciones en `availability[]` (CA-S1-03). */
 const CONDITION_ORDER: StockBalanceCondition[] = [
@@ -65,6 +71,21 @@ interface SerialCountRaw {
   itemId: string;
   serialCount: string;
 }
+
+interface HeldCountRaw {
+  itemId: string;
+  heldLotId: string | null;
+  units: string;
+}
+
+/** Disponible del producto en la bodega: saldo menos los equipos retenidos, con su tope. */
+const AVAILABLE_SQL =
+  'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric) - ' +
+  heldDeductionSql(
+    'MAX(held.units)',
+    'COALESCE(SUM(balance.quantity_on_hand::numeric - balance.quantity_reserved::numeric) ' +
+      `FILTER (WHERE ${usableConditionSql('balance')}), 0)`,
+  );
 
 /**
  * Listado de material elegible para una salida (MOD12 S1 · B1).
@@ -130,6 +151,19 @@ export class StockIssuePickingService {
         'item',
         'item.id = balance.item_id AND item.tenant_id = balance.tenant_id',
       )
+      .leftJoin(
+        (sub) =>
+          sub
+            .select('asset.inventory_item_id', 'item_id')
+            .addSelect('COUNT(*)', 'units')
+            .from(SerializedAsset, 'asset')
+            .where('asset.tenant_id = :tenantId')
+            .andWhere('asset.current_location_id = :locationId')
+            .andWhere(heldAssetSql('asset'))
+            .groupBy('asset.inventory_item_id'),
+        'held',
+        'held.item_id = item.id',
+      )
       .where('balance.tenant_id = :tenantId', { tenantId })
       .andWhere('balance.location_id = :locationId', { locationId })
       .groupBy('item.id')
@@ -137,9 +171,7 @@ export class StockIssuePickingService {
       // S2.1 · B2: el filtro disponible > 0 se evalúa en SQL (no en TS): los
       // ítems sin disponible nunca salen del motor. `ROUND(...,2)` replica el
       // redondeo de `computeAvailable` para que el total y la página coincidan.
-      .having(
-        'ROUND(SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric), 2) > 0',
-      );
+      .having(`ROUND(${AVAILABLE_SQL}, 2) > 0`);
 
     this.applyItemSearch(qb, searchText);
     return qb;
@@ -192,33 +224,16 @@ export class StockIssuePickingService {
     )
       .addSelect('SUM(balance.quantity_on_hand::numeric)', 'sumOnHand')
       .addSelect('SUM(balance.quantity_reserved::numeric)', 'sumReserved')
-      .addSelect(
-        'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric)',
-        'totalAvailable',
-      )
-      .orderBy(
-        'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric)',
-        'DESC',
-      )
+      .addSelect(AVAILABLE_SQL, 'totalAvailable')
+      .orderBy(AVAILABLE_SQL, 'DESC')
       .addOrderBy('item.name', 'ASC')
       .addOrderBy('item.id', 'ASC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<ItemAggregateRaw>();
 
-    const ranked = rawGroups
-      .map((row) => {
-        const onHand = toNumeric(row.sumOnHand);
-        const reserved = toNumeric(row.sumReserved);
-        return {
-          itemId: row.itemId,
-          itemName: row.itemName,
-          total: computeAvailable(onHand, reserved),
-        };
-      })
-      .filter((group) => group.total > 0);
-
-    const pageIds = ranked.map((group) => group.itemId);
+    // El `HAVING` ya deja solo lo que tiene disponible.
+    const pageIds = rawGroups.map((row) => row.itemId);
 
     if (pageIds.length === 0) {
       return {
@@ -354,6 +369,19 @@ export class StockIssuePickingService {
       .groupBy('asset.inventory_item_id')
       .getRawMany<SerialCountRaw>();
 
+    const heldRows = await manager
+      .createQueryBuilder(SerializedAsset, 'asset')
+      .select('asset.inventory_item_id', 'itemId')
+      .addSelect('asset.lot_id', 'heldLotId')
+      .addSelect('COUNT(*)', 'units')
+      .where('asset.tenant_id = :tenantId', { tenantId })
+      .andWhere('asset.inventory_item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
+      .andWhere('asset.current_location_id = :locationId', { locationId })
+      .andWhere(heldAssetSql('asset'))
+      .groupBy('asset.inventory_item_id')
+      .addGroupBy('asset.lot_id')
+      .getRawMany<HeldCountRaw>();
+
     const itemById = new Map(foundItems.map((item) => [item.id, item]));
 
     const categoryIds = [...new Set(foundItems.map((item) => item.categoryId))];
@@ -382,39 +410,49 @@ export class StockIssuePickingService {
       }
 
       const itemConditionRows = conditionRows.filter((row) => row.itemId === itemId);
-      const availability: StockIssuePickableAvailability[] = itemConditionRows
-        .map((row) => {
-          const onHand = toNumeric(row.sumOnHand);
-          const reserved = toNumeric(row.sumReserved);
-          return {
-            condition: row.condition,
-            quantityOnHand: toQuantity(onHand),
-            quantityReserved: toQuantity(reserved),
-            available: toQuantity(computeAvailable(onHand, reserved)),
-          };
-        })
+      const conditions = itemConditionRows.map((row) => ({
+        condition: row.condition,
+        onHand: toNumeric(row.sumOnHand),
+        reserved: toNumeric(row.sumReserved),
+        available: computeAvailable(toNumeric(row.sumOnHand), toNumeric(row.sumReserved)),
+      }));
+      const itemLots = lotRows
+        .filter((row) => row.itemId === itemId)
+        .map((row) => ({
+          lotId: row.lotId,
+          condition: row.condition,
+          available: computeAvailable(toNumeric(row.sumOnHand), toNumeric(row.sumReserved)),
+        }));
+      const held = deductHeldUnits(
+        itemLots,
+        conditions,
+        heldRows
+          .filter((row) => row.itemId === itemId)
+          .map((row) => ({ lotId: row.heldLotId, units: Number(row.units) })),
+      );
+
+      const availability: StockIssuePickableAvailability[] = conditions
+        .map((row) => ({
+          condition: row.condition,
+          quantityOnHand: toQuantity(row.onHand),
+          quantityReserved: toQuantity(row.reserved),
+          available: toQuantity(row.available),
+        }))
         .sort(
           (a, b) => CONDITION_ORDER.indexOf(a.condition) - CONDITION_ORDER.indexOf(b.condition),
         );
 
       let totalOnHand = 0;
       let totalReserved = 0;
-      for (const row of itemConditionRows) {
-        totalOnHand += toNumeric(row.sumOnHand);
-        totalReserved += toNumeric(row.sumReserved);
+      for (const row of conditions) {
+        totalOnHand += row.onHand;
+        totalReserved += row.reserved;
       }
 
       const pickableLots: StockIssuePickableLot[] = [];
-      for (const row of lotRows) {
-        if (row.itemId !== itemId) {
-          continue;
-        }
+      for (const row of itemLots) {
         const lot = lotById.get(row.lotId);
-        if (!lot) {
-          continue;
-        }
-        const available = computeAvailable(toNumeric(row.sumOnHand), toNumeric(row.sumReserved));
-        if (available <= 0) {
+        if (!lot || row.available <= 0) {
           continue;
         }
         pickableLots.push({
@@ -422,7 +460,7 @@ export class StockIssuePickingService {
           lotNumber: lot.lotNumber,
           expiryDate: lot.expiryDate,
           condition: row.condition,
-          available: toQuantity(available),
+          available: toQuantity(row.available),
         });
       }
       pickableLots.sort((a, b) => {
@@ -442,7 +480,7 @@ export class StockIssuePickingService {
         trackingMode: item.trackingMode,
         assetControlled: item.assetControlled,
         availability,
-        totalAvailable: toQuantity(computeAvailable(totalOnHand, totalReserved)),
+        totalAvailable: toQuantity(computeAvailable(totalOnHand, totalReserved + held)),
         lots: pickableLots,
         availableSerialCount: serialCountByItemId.get(itemId) ?? 0,
       });

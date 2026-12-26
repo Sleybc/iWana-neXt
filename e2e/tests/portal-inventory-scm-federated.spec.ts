@@ -224,6 +224,14 @@ async function mockInventoryApis(page: import('@playwright/test').Page) {
       });
       return;
     }
+    if (url.includes('/inventory/issues/summary')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ REQUESTED: 0, APPROVED: 0, PICKING: 0, READY_TO_DISPATCH: 0 }),
+      });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -231,6 +239,21 @@ async function mockInventoryApis(page: import('@playwright/test').Page) {
     });
   });
   await page.route('**/api/v1/purchasing/**', async (route) => {
+    if (route.request().url().includes('/purchasing/requests/summary')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          pendingQuotes: 0,
+          pendingApproval: 0,
+          readyForPo: 0,
+          pendingReceipt: 0,
+          urgent: 0,
+          overdue: 0,
+        }),
+      });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

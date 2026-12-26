@@ -145,6 +145,45 @@ describe('StockKardexPanel ADR-065', () => {
     expect(screen.queryByText('MOV-P1-000')).not.toBeInTheDocument();
   });
 
+  it('un movimiento repartido en dos lotes muestra cada línea con su cantidad', async () => {
+    const user = userEvent.setup();
+    const line = (lotNumber: string, quantity: string) => ({
+      id: `line-${lotNumber}`,
+      itemId: 'item-001',
+      itemSku: 'CAB-01',
+      locationId: 'loc-001',
+      locationName: 'Central',
+      lotId: lotNumber,
+      lotNumber,
+      serializedAssetId: null,
+      quantity,
+      unitCost: null,
+    });
+    listMovementsMock.mockResolvedValue({
+      data: [
+        {
+          ...movementFixture('mov-lots', 'MOV-000043', StockMovementOrigin.SALE),
+          lines: [line('L-1', '-2.00'), line('L-2', '-3.00')],
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+    render(<StockKardexPanel />);
+    await waitFor(() => {
+      expect(within(kardexTable()).getByText('MOV-000043')).toBeInTheDocument();
+    });
+
+    await user.click(within(kardexTable()).getByLabelText('Expandir líneas'));
+
+    const lines = within(kardexTable()).getAllByRole('listitem');
+    expect(lines.map((entry) => entry.textContent)).toEqual([
+      expect.stringMatching(/Lote L-1 · -2$/),
+      expect.stringMatching(/Lote L-2 · -3$/),
+    ]);
+  });
+
   it('muestra costo unitario en líneas de salida cuando viene poblado (CA-F4-05)', async () => {
     const user = userEvent.setup();
     listMovementsMock.mockResolvedValue({

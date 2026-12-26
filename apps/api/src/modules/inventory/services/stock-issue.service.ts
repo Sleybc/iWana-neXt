@@ -6,11 +6,14 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
+  STOCK_ISSUE_SUMMARY_STATUSES,
+  type StockIssueSummary,
   StockBalanceCondition,
   StockIssueStatus,
   StockIssueType,
   StockLocationType,
 } from '@iwana/shared';
+import { createHash } from 'node:crypto';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
   InventoryItem,
@@ -41,7 +44,9 @@ import {
 } from './inventory-domain-event-publisher.service';
 import { StockLedgerService } from './stock-ledger.service';
 import { SerializedGroupValidator } from './serialized-group.validator';
+import { lockMovementTargetsWithManager } from './movement-locks.util';
 import { normalizeSerialGroup } from './serial-group.utils';
+import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
 import { buildReservationAvailabilityKey } from './stock-balance.service';
 import {
   assertExclusivePageCursor,
@@ -112,6 +117,44 @@ interface ReservationAdjustment {
   lotId: string | null;
   condition: StockBalanceCondition;
   delta: number;
+}
+
+/**
+ * La clave y la huella del alta no van en ninguna respuesta. Las lecturas no las cargan
+ * (`select: false`), pero `save` las deja en el objeto con el valor enviado o con `null`.
+ */
+function withoutRetryData(issue: StockIssue): StockIssue {
+  delete issue.idempotencyKey;
+  delete issue.creationRequestHash;
+  return issue;
+}
+
+/**
+ * Huella de la petición de alta ya validada, para reconocer un reintento: sin la clave, con las
+ * propiedades en orden, ausente igual a `null` y los seriales de cada grupo sin orden.
+ */
+function hashCreationRequest({
+  idempotencyKey: _key,
+  lines,
+  ...header
+}: CreateStockIssueInput): string {
+  const request = {
+    ...header,
+    lines: lines.map(({ serializedAssetId, serializedAssetIds, ...line }) => ({
+      ...line,
+      serials: [...(normalizeSerialGroup({ serializedAssetId, serializedAssetIds }) ?? [])].sort(),
+    })),
+  };
+  const canonical = JSON.stringify(request, (_property, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter(([, entry]) => entry != null)
+            .sort(([left], [right]) => (left < right ? -1 : 1)),
+        )
+      : value,
+  );
+  return createHash('sha256').update(canonical).digest('hex');
 }
 
 @Injectable()
@@ -350,6 +393,31 @@ export class StockIssueService {
       sourceLocationId,
       excludeIssueId,
     );
+  }
+
+  /** Saldos y equipos que moverá el despacho. Sin equipos no hay nada que adelantar. */
+  private async lockDispatchTargetsWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    issueId: string,
+  ): Promise<void> {
+    const issue = await manager.findOne(StockIssue, { where: { id: issueId, tenantId } });
+    if (!issue || issue.stockMovementId) {
+      return;
+    }
+    const serials = await this.loadIssueSerials(manager, tenantId, issueId);
+    if (serials.length === 0) {
+      return;
+    }
+    const lines = await manager.find(StockIssueLine, { where: { issueId, tenantId } });
+    const locationIds = [issue.sourceLocationId, issue.destinationLocationId];
+    await lockMovementTargetsWithManager(manager, tenantId, [
+      ...lines.map((line) => ({ itemId: line.itemId, condition: line.condition, locationIds })),
+      ...serials.map((serial) => ({
+        serializedAssetId: serial.serializedAssetId,
+        locationIds: [],
+      })),
+    ]);
   }
 
   /** Grupo de seriales de la salida: una consulta para todas sus líneas. */
@@ -614,7 +682,7 @@ export class StockIssueService {
     );
     const withItems = await this.withItemViews(manager, tenantId, withLots);
     const locationViews = await this.withLocationViews(manager, tenantId, issue);
-    return { ...issue, ...locationViews, lines: withItems };
+    return { ...withoutRetryData(issue), ...locationViews, lines: withItems };
   }
 
   /**
@@ -814,8 +882,36 @@ export class StockIssueService {
     );
     this.assertDestinationCompatibility(validated.type, validated.destinationLocationId ?? null);
 
-    const created = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
+    // Sin clave no se deriva ninguna: dos salidas iguales pueden ser legítimas.
+    const idempotencyKey = validated.idempotencyKey || null;
+    const creationRequestHash = idempotencyKey ? hashCreationRequest(validated) : null;
+
+    const { detail, replayed } = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       qr.manager.transaction(async (manager) => {
+        // Antes de validar: el primer intento ya reservó el saldo y comprometió los seriales.
+        if (idempotencyKey) {
+          await acquireIdempotencyTransactionLock(
+            manager,
+            `stock-issue:${tenantId}:${idempotencyKey}`,
+          );
+          const registered = await manager.findOne(StockIssue, {
+            where: { tenantId, idempotencyKey },
+            select: { id: true, creationRequestHash: true },
+          });
+          if (registered) {
+            if (registered.creationRequestHash !== creationRequestHash) {
+              throw new ConflictException(
+                'Esta salida ya se registró con otros datos. ' +
+                  'Ciérrala y revisa la lista de Salidas antes de crear otra.',
+              );
+            }
+            return {
+              detail: await this.loadDetail(manager, tenantId, registered.id),
+              replayed: true,
+            };
+          }
+        }
+
         const sourceLocation = await this.resolveLocation(
           manager,
           tenantId,
@@ -857,6 +953,8 @@ export class StockIssueService {
             commercialRefId: validated.commercialRefId ?? null,
             reason: validated.reason ?? null,
             costCenter: validated.costCenter ?? null,
+            idempotencyKey,
+            creationRequestHash,
           }),
         );
 
@@ -912,16 +1010,21 @@ export class StockIssueService {
           ),
         );
 
-        return this.toEnrichedDetail(manager, tenantId, issue, lines, new Map());
+        return {
+          detail: await this.toEnrichedDetail(manager, tenantId, issue, lines, new Map()),
+          replayed: false,
+        };
       }),
     );
 
-    this.domainEventPublisher.emitIssueCreated({
-      tenantId,
-      issueId: created.id,
-      actorUserId: actor.sub,
-    });
-    return created;
+    if (!replayed) {
+      this.domainEventPublisher.emitIssueCreated({
+        tenantId,
+        issueId: detail.id,
+        actorUserId: actor.sub,
+      });
+    }
+    return detail;
   }
 
   async list(query: ListStockIssuesQueryInput): Promise<ListResponse<StockIssueListItem>> {
@@ -1025,29 +1128,59 @@ export class StockIssueService {
     });
   }
 
-  async getById(id: string): Promise<StockIssueDetail> {
+  /** Totales del tenant por estado, con el mismo universo que `list` sin filtros. */
+  async getSummary(): Promise<StockIssueSummary> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const issue = await qr.manager.findOne(StockIssue, { where: { id, tenantId } });
+      const rows = await qr.manager
+        .createQueryBuilder(StockIssue, 'issue')
+        .select('issue.status', 'status')
+        .addSelect('COUNT(*)', 'count')
+        .where('issue.tenant_id = :tenantId', { tenantId })
+        .andWhere('issue.status IN (:...statuses)', { statuses: STOCK_ISSUE_SUMMARY_STATUSES })
+        .groupBy('issue.status')
+        .getRawMany<{ status: StockIssueStatus; count: string }>();
 
-      if (!issue) {
-        throw new NotFoundException('La salida solicitada no existe.');
-      }
+      const counts = new Map(rows.map((row) => [row.status, Number(row.count)]));
 
-      const lines = await qr.manager.find(StockIssueLine, {
-        where: { issueId: id, tenantId },
-        order: { createdAt: 'ASC' },
-      });
-
-      // MOD12 S2 · B5: el detalle devuelve el grupo de seriales de cada línea
-      // (id + número de serie legible) para que la edición reconstruya el
-      // grupo sin heurística de reagrupación.
-      const issueSerials = await this.loadIssueSerials(qr.manager, tenantId, id);
-      const viewsByLine = await this.buildLineSerialViews(qr.manager, tenantId, issueSerials);
-
-      return this.toEnrichedDetail(qr.manager, tenantId, issue, lines, viewsByLine);
+      return Object.fromEntries(
+        STOCK_ISSUE_SUMMARY_STATUSES.map((status) => [status, counts.get(status) ?? 0]),
+      ) as StockIssueSummary;
     });
+  }
+
+  async getById(id: string): Promise<StockIssueDetail> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
+      this.loadDetail(qr.manager, tenantId, id),
+    );
+  }
+
+  private async loadDetail(
+    manager: EntityManager,
+    tenantId: string,
+    id: string,
+  ): Promise<StockIssueDetail> {
+    const issue = await manager.findOne(StockIssue, { where: { id, tenantId } });
+
+    if (!issue) {
+      throw new NotFoundException('La salida solicitada no existe.');
+    }
+
+    const lines = await manager.find(StockIssueLine, {
+      where: { issueId: id, tenantId },
+      order: { createdAt: 'ASC' },
+    });
+
+    // MOD12 S2 · B5: el detalle devuelve el grupo de seriales de cada línea
+    // (id + número de serie legible) para que la edición reconstruya el
+    // grupo sin heurística de reagrupación.
+    const issueSerials = await this.loadIssueSerials(manager, tenantId, id);
+    const viewsByLine = await this.buildLineSerialViews(manager, tenantId, issueSerials);
+
+    return this.toEnrichedDetail(manager, tenantId, issue, lines, viewsByLine);
   }
 
   async dispatch(
@@ -1069,6 +1202,9 @@ export class StockIssueService {
 
       const dispatched = await qr.manager.transaction(
         async (manager): Promise<DispatchTxResult> => {
+          // Antes de leer la salida para decidir: un despacho o un movimiento simultáneo sobre
+          // los mismos equipos se atiende antes o después, no a la vez.
+          await this.lockDispatchTargetsWithManager(manager, tenantId, id);
           const issue = await manager.findOne(StockIssue, { where: { id, tenantId } });
 
           if (!issue) {
@@ -1169,6 +1305,17 @@ export class StockIssueService {
               );
             }
           }
+
+          await this.serialGroupsValidator.assertStillDispatchable(
+            manager,
+            tenantId,
+            issueLines.map((line) => ({
+              itemId: line.itemId,
+              requestedQty: line.requestedQty,
+              serializedAssetIds: serialsByLineId.get(line.id) ?? [],
+            })),
+            sourceLocation.id,
+          );
 
           await this.adjustReservations(
             manager,
@@ -1610,7 +1757,7 @@ export class StockIssueService {
         // compromiso de los seriales (reciclaje del índice parcial).
         await this.syncSerialMirrorStatus(manager, tenantId, id, StockIssueStatus.CANCELLED);
 
-        return savedIssue;
+        return withoutRetryData(savedIssue);
       }),
     );
 

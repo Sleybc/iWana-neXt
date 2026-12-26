@@ -15,6 +15,7 @@ import { SerializedAssetStatus } from '@iwana/shared';
 import { getSerializedAssetStatusLabel } from './inventory-labels';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
+import { keepUnlessReplaced, type SerialControl } from './use-serial-control';
 
 export interface SaleFormState {
   itemId: string;
@@ -40,10 +41,45 @@ interface MovementsWorkspaceProps {
   onSaleFormChange: (next: SaleFormState) => void;
   returnForm: ReturnFormState;
   onReturnFormChange: (next: ReturnFormState) => void;
+  saleSerialControl: SerialControl;
+  returnSerialControl: SerialControl;
   isSubmittingMovement: boolean;
   movementError: string | null;
   onSale: () => void;
   onReturn: () => void;
+}
+
+function SerialInput({
+  control,
+  requiredHelp,
+  value,
+  onChange,
+}: {
+  control: SerialControl;
+  requiredHelp: string;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  if (control === 'none') return null;
+  const required = control === 'required';
+
+  return (
+    <Input
+      label={required ? 'Serial' : 'Serial (opcional)'}
+      required={required}
+      requiredIndicator={required}
+      helperText={required ? requiredHelp : undefined}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+/** Con serial es una unidad: la cantidad se muestra fija. */
+function quantityFieldProps(control: SerialControl, quantity: string, fixedHelp: string) {
+  return control === 'required'
+    ? { value: '1', readOnly: true, helperText: fixedHelp }
+    : { value: quantity };
 }
 
 const RETURN_TARGET_STATUSES = [
@@ -56,6 +92,8 @@ export function MovementsWorkspace({
   onSaleFormChange,
   returnForm,
   onReturnFormChange,
+  saleSerialControl,
+  returnSerialControl,
   isSubmittingMovement,
   movementError,
   onSale,
@@ -72,6 +110,12 @@ export function MovementsWorkspace({
     label: getSerializedAssetStatusLabel(status),
   }));
 
+  const saleMissingSerial = saleSerialControl === 'required' && !saleForm.serialNumber.trim();
+  const returnHasSerial = Boolean(returnForm.serialNumber.trim());
+  const returnMissingSerial = returnSerialControl === 'required' && !returnHasSerial;
+  const showTargetStatus =
+    returnSerialControl === 'required' || (returnSerialControl === 'unknown' && returnHasSerial);
+
   return (
     <div className="space-y-6" data-testid="movements-workspace">
       <div className="grid gap-6 xl:grid-cols-2">
@@ -87,7 +131,11 @@ export function MovementsWorkspace({
               selectedLabel={saleItemLabel}
               onChange={(itemId, item) => {
                 setSaleItemLabel(item ? item.label : null);
-                onSaleFormChange({ ...saleForm, itemId: itemId ?? '' });
+                onSaleFormChange({
+                  ...saleForm,
+                  itemId: itemId ?? '',
+                  serialNumber: keepUnlessReplaced(saleForm.itemId, itemId, saleForm.serialNumber),
+                });
               }}
             />
             <InventoryLocationPicker
@@ -105,7 +153,11 @@ export function MovementsWorkspace({
               type="number"
               min="0"
               step="0.01"
-              value={saleForm.quantity}
+              {...quantityFieldProps(
+                saleSerialControl,
+                saleForm.quantity,
+                'Con serial se vende una unidad.',
+              )}
               onChange={(event) => onSaleFormChange({ ...saleForm, quantity: event.target.value })}
             />
             <Input
@@ -115,12 +167,11 @@ export function MovementsWorkspace({
                 onSaleFormChange({ ...saleForm, commercialRefId: event.target.value })
               }
             />
-            <Input
-              label="Serial (opcional)"
+            <SerialInput
+              control={saleSerialControl}
+              requiredHelp="Este producto se controla por serial. Indica el serial del equipo."
               value={saleForm.serialNumber}
-              onChange={(event) =>
-                onSaleFormChange({ ...saleForm, serialNumber: event.target.value })
-              }
+              onChange={(serialNumber) => onSaleFormChange({ ...saleForm, serialNumber })}
             />
             <Textarea
               label="Notas"
@@ -131,7 +182,12 @@ export function MovementsWorkspace({
             <Button
               type="button"
               loading={isSubmittingMovement}
-              disabled={!saleForm.itemId || !saleForm.locationId || !saleForm.commercialRefId}
+              disabled={
+                !saleForm.itemId ||
+                !saleForm.locationId ||
+                !saleForm.commercialRefId ||
+                saleMissingSerial
+              }
               onClick={onSale}
             >
               Registrar venta
@@ -151,7 +207,15 @@ export function MovementsWorkspace({
               selectedLabel={returnItemLabel}
               onChange={(itemId, item) => {
                 setReturnItemLabel(item ? item.label : null);
-                onReturnFormChange({ ...returnForm, itemId: itemId ?? '' });
+                onReturnFormChange({
+                  ...returnForm,
+                  itemId: itemId ?? '',
+                  serialNumber: keepUnlessReplaced(
+                    returnForm.itemId,
+                    itemId,
+                    returnForm.serialNumber,
+                  ),
+                });
               }}
             />
             <InventoryLocationPicker
@@ -185,29 +249,35 @@ export function MovementsWorkspace({
               type="number"
               min="0"
               step="0.01"
-              value={returnForm.quantity}
+              {...quantityFieldProps(
+                returnSerialControl,
+                returnForm.quantity,
+                'Con serial se devuelve una unidad.',
+              )}
               onChange={(event) =>
                 onReturnFormChange({ ...returnForm, quantity: event.target.value })
               }
             />
-            <Input
-              label="Serial (opcional)"
+            <SerialInput
+              control={returnSerialControl}
+              requiredHelp="Este producto se controla por serial. Indica el serial del equipo que devuelves."
               value={returnForm.serialNumber}
-              onChange={(event) =>
-                onReturnFormChange({ ...returnForm, serialNumber: event.target.value })
-              }
+              onChange={(serialNumber) => onReturnFormChange({ ...returnForm, serialNumber })}
             />
-            <Select
-              label="Estado del activo al llegar"
-              value={returnForm.targetStatus}
-              onChange={(event) =>
-                onReturnFormChange({
-                  ...returnForm,
-                  targetStatus: event.target.value as SerializedAssetStatus,
-                })
-              }
-              options={returnTargetStatusOptions}
-            />
+            {showTargetStatus ? (
+              <Select
+                label="Estado del activo al llegar"
+                helperText="En tránsito: el equipo sale del origen y no entra en la bodega hasta que registres su recepción como «En pruebas». En pruebas: entra en la bodega de destino."
+                value={returnForm.targetStatus}
+                onChange={(event) =>
+                  onReturnFormChange({
+                    ...returnForm,
+                    targetStatus: event.target.value as SerializedAssetStatus,
+                  })
+                }
+                options={returnTargetStatusOptions}
+              />
+            ) : null}
             <Textarea
               label="Notas"
               rows={3}
@@ -220,7 +290,8 @@ export function MovementsWorkspace({
               disabled={
                 !returnForm.itemId ||
                 !returnForm.sourceLocationId ||
-                !returnForm.destinationLocationId
+                !returnForm.destinationLocationId ||
+                returnMissingSerial
               }
               onClick={onReturn}
             >

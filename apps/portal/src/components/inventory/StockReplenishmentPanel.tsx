@@ -82,7 +82,8 @@ function pluralizeCount(count: number, singular: string, plural: string): string
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-function buildComposerInitialValues(
+/** Armado de la solicitud a partir de sugerencias; lo usa también «Pedir reposición». */
+export function buildComposerInitialValues(
   suggestions: ReplenishmentSuggestionRecord[],
   quantities: Record<string, string>,
   timeZone: string,

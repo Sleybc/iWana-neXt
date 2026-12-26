@@ -1,222 +1,283 @@
 'use client';
 
-import { useCallback, useEffect, useState, type RefObject } from 'react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
-import { History, Package, PackagePlus, Warehouse } from 'lucide-react';
+import { useMemo, useRef, useState, type Ref, type RefObject } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ArrowRightLeft, History, Package, PackagePlus } from 'lucide-react';
+import { type InventoryStockIndicators, type StockOverviewRecord } from '@iwana/shared';
 import {
-  inventoryApi,
-  type InventoryItemRecord,
-  type StockBalanceRecord,
-  type StockLocationRecord,
-} from '@/lib/api-client';
+  Alert,
+  AlertDescription,
+  Button,
+  Panel,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@iwana/ui';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import { inventoryApi, type InventoryItemRecord, type StockLocationRecord } from '@/lib/api-client';
+import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
+import { useTableQueryState } from '@/lib/use-table-query-state';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { StockAdjustmentDialog } from './StockAdjustmentDialog';
-import { StockByProductTable, type StockByProductServerFilters } from './StockByProductTable';
+import { StockCustodySection } from './StockCustodySection';
+import { StockExistences } from './StockExistences';
+import {
+  resolveStockView,
+  STOCK_FILTER_KEYS,
+  STOCK_NAMESPACE,
+  isTransferSourceType,
+  movableQuantity,
+} from './stock-existences';
 import { StockItemDetailDrawer } from './StockItemDetailDrawer';
 import { StockKardexPanel } from './StockKardexPanel';
-import { StockLocationsMatrix, type LocationMatrixCustodyFilter } from './StockLocationsMatrix';
-import type { LocationMatrixFilters } from './location-matrix-filters';
-import { StockReplenishmentPanel } from './StockReplenishmentPanel';
-import type { StockKardexFilters } from './stock-kardex-filters';
-
-export type StockSubview = 'by-product' | 'by-location' | 'kardex' | 'replenishment';
+import { buildComposerInitialValues, StockReplenishmentPanel } from './StockReplenishmentPanel';
+import { findOnlyMainWarehouse, StockTransfer, type StockTransferRequest } from './StockTransfer';
 
 interface StockWorkspaceProps {
-  /** Título del panel que lo contiene: destino del foco al cerrar el detalle de un ítem. */
+  /** Título del panel: destino del foco al cerrar el detalle de un producto. */
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
-  items: InventoryItemRecord[];
-  balances: StockBalanceRecord[];
+  titleRef?: Ref<HTMLHeadingElement> | undefined;
   locations: StockLocationRecord[];
-  userLabelById?: Map<string, string>;
-  custodyFilter?: LocationMatrixCustodyFilter;
+  userLabelById?: Map<string, string> | undefined;
+  /** Cifras globales del aviso de stock bajo; `null` si no se pudieron leer. */
+  indicators: InventoryStockIndicators | null;
+  /** Cambia cuando las existencias pudieron moverse. */
+  refreshKey: number;
+  canManage?: boolean;
   canAdjust?: boolean;
-  itemsTotal?: number;
-  itemsHasMore?: boolean;
-  locationsTotal?: number;
-  locationsHasMore?: boolean;
-  isLoadingMoreItems?: boolean;
-  isLoadingMoreLocations?: boolean;
-  onLoadMoreItems?: () => void;
-  onLoadMoreLocations?: () => void;
-  balancesHasMore?: boolean;
-  isLoadingMoreBalances?: boolean;
-  onLoadMoreBalances?: () => void;
-  productFilters?: StockByProductServerFilters;
-  onProductFiltersChange?: (filters: StockByProductServerFilters) => void;
-  locationListFilters?: Omit<LocationMatrixFilters, 'custodyFilter'>;
-  onLocationListFiltersChange?: (filters: Omit<LocationMatrixFilters, 'custodyFilter'>) => void;
-  initialSubview?: StockSubview;
-  initialKardexFilters?: Partial<StockKardexFilters>;
-  onCustodyFilterChange?: (filter: LocationMatrixCustodyFilter) => void;
-  onAdjustmentRegistered: (movementNumber: string) => void;
-  onGeneratePurchaseRequest?: (values: PurchaseComposerInitialValues) => void;
+  canPurchase?: boolean;
+  /** Equipo con el que se abre el kardex (enlace «Ver movimientos» de un serial). */
+  kardexAssetId?: string | null;
+  mapError: (error: unknown) => string;
+  onOpenAsset: (assetId: string) => void;
+  /** Sin `notice` solo recarga: no hay un resultado que anunciar. */
+  onStockChanged: (notice?: string) => void;
+  onGeneratePurchaseRequest: (values: PurchaseComposerInitialValues) => void;
 }
 
+/** Sección Existencias: lista por producto, kardex, reposición y custodia de técnicos. */
 export function StockWorkspace({
   returnFocusFallbackRef,
-  items,
-  balances,
+  titleRef,
   locations,
   userLabelById,
-  custodyFilter = 'all',
+  indicators,
+  refreshKey,
+  canManage = false,
   canAdjust = false,
-  itemsTotal,
-  itemsHasMore = false,
-  locationsTotal,
-  locationsHasMore = false,
-  isLoadingMoreItems = false,
-  isLoadingMoreLocations = false,
-  onLoadMoreItems,
-  onLoadMoreLocations,
-  balancesHasMore = false,
-  isLoadingMoreBalances = false,
-  onLoadMoreBalances,
-  productFilters,
-  onProductFiltersChange,
-  locationListFilters,
-  onLocationListFiltersChange,
-  initialSubview,
-  initialKardexFilters,
-  onCustodyFilterChange,
-  onAdjustmentRegistered,
+  canPurchase = false,
+  kardexAssetId = null,
+  mapError,
+  onOpenAsset,
+  onStockChanged,
   onGeneratePurchaseRequest,
 }: StockWorkspaceProps) {
-  const [subview, setSubview] = useState<StockSubview>(
-    () => initialSubview ?? (custodyFilter === 'mobile' ? 'by-location' : 'by-product'),
+  const query = useTableQueryState({ namespace: STOCK_NAMESPACE, filterKeys: STOCK_FILTER_KEYS });
+  // Un enlace con solo el serial (`?serializedAssetId=`) también abre el kardex.
+  const view = resolveStockView(query.filters.view ?? (kardexAssetId ? 'kardex' : undefined));
+  // Estable entre renders: el kardex vuelve a leer cuando cambia.
+  const kardexInitialFilters = useMemo(
+    () => (kardexAssetId ? { serializedAssetId: kardexAssetId } : null),
+    [kardexAssetId],
   );
-  /** Selección fuera del buffer de página: no derivar con `items.find` al paginar. */
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const timeZone = useOptionalCompanyTimeZone(canPurchase);
   const [detailItem, setDetailItem] = useState<InventoryItemRecord | null>(null);
   const [adjustItemId, setAdjustItemId] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<StockTransferRequest | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const transferOpenerRef = useRef<HTMLElement | null>(null);
+  const transferSequenceRef = useRef(0);
+  const headerTransferRef = useRef<HTMLButtonElement>(null);
 
-  const detailOpen = detailItem !== null;
+  const openView = (next: string) => {
+    const params = mergeUrlSearchParams(searchParams, {
+      [`${STOCK_NAMESPACE}.view`]: next === 'existences' ? null : next,
+      ...(next === 'kardex' ? {} : { serializedAssetId: null }),
+    });
+    router.push(withSearchParams(pathname, params), { scroll: false });
+  };
 
-  useEffect(() => {
-    if (initialSubview) {
-      setSubview(initialSubview);
+  /** Abre el kardex ya filtrado por el producto, sin arrastrar filtros anteriores. */
+  const viewMovements = (itemId: string) => {
+    const params = mergeUrlSearchParams(searchParams, {
+      ...Object.fromEntries(
+        Array.from(searchParams.keys())
+          .filter((key) => key.startsWith('kardex.'))
+          .map((key) => [key, null]),
+      ),
+      [`${STOCK_NAMESPACE}.view`]: 'kardex',
+      'kardex.itemId': itemId,
+    });
+    router.push(withSearchParams(pathname, params), { scroll: false });
+  };
+
+  const openTransfer = (preset: Omit<StockTransferRequest, 'id'>) => {
+    transferOpenerRef.current = document.activeElement as HTMLElement | null;
+    transferSequenceRef.current += 1;
+    setTransfer({ id: transferSequenceRef.current, ...preset });
+  };
+
+  const closeTransfer = () => {
+    setTransfer(null);
+    // El disparador puede haber salido de la vista tras el movimiento: entonces, la cabecera.
+    window.requestAnimationFrame(() => {
+      const opener = transferOpenerRef.current;
+      (opener?.isConnected ? opener : headerTransferRef.current)?.focus();
+    });
+  };
+
+  /**
+   * El traslado de una fila parte de la bodega o el técnico con más material que mover; si no hay,
+   * de reparación o cuarentena.
+   */
+  const transferItem = async (record: StockOverviewRecord) => {
+    const opener = document.activeElement as HTMLElement | null;
+    let sourceLocationId: string | undefined;
+    try {
+      const breakdown = await inventoryApi.stockBreakdown(record.id);
+      const sources = breakdown.locations
+        .filter((location) => isTransferSourceType(location.type) && movableQuantity(location) > 0)
+        .sort(
+          (a, b) =>
+            Number(a.group === 'other') - Number(b.group === 'other') ||
+            movableQuantity(b) - movableQuantity(a),
+        );
+      sourceLocationId = sources[0]?.id;
+    } catch {
+      // Sin desglose se abre sin origen: se elige en el formulario.
     }
-  }, [initialSubview]);
+    openTransfer({ itemId: record.id, sourceLocationId });
+    transferOpenerRef.current = opener;
+  };
 
-  useEffect(() => {
-    if (custodyFilter === 'mobile') {
-      setSubview('by-location');
+  const viewDetail = async (itemId: string) => {
+    setProblem(null);
+    try {
+      setDetailItem(await inventoryApi.getItem(itemId));
+    } catch (error) {
+      setProblem(mapError(error));
     }
-  }, [custodyFilter]);
+  };
 
-  useEffect(() => {
-    if (!detailItem) {
+  const requestPurchase = async (record: StockOverviewRecord) => {
+    setProblem(null);
+    if (!timeZone) {
+      setProblem('No pudimos leer la hora de la empresa. Vuelve a intentarlo en un momento.');
       return;
     }
-
-    const fresh = items.find((item) => item.id === detailItem.id);
-    if (fresh && fresh !== detailItem) {
-      setDetailItem(fresh);
-    }
-  }, [detailItem, items]);
-
-  const openDetail = useCallback(
-    async (itemId: string) => {
-      const fromPage = items.find((item) => item.id === itemId) ?? null;
-      if (fromPage) {
-        setDetailItem(fromPage);
+    try {
+      const suggestions = await inventoryApi.listReplenishmentSuggestions();
+      const suggestion = suggestions.find((entry) => entry.itemId === record.id);
+      if (!suggestion) {
+        setProblem(
+          `No hay una cantidad sugerida para ${record.name}: puede que ya tenga compras en camino. Revísalo en Reposición.`,
+        );
         return;
       }
-
-      try {
-        const item = await inventoryApi.getItem(itemId);
-        setDetailItem(item);
-      } catch {
-        setDetailItem(null);
-      }
-    },
-    [items],
-  );
+      onGeneratePurchaseRequest(buildComposerInitialValues([suggestion], {}, timeZone));
+    } catch (error) {
+      setProblem(mapError(error));
+    }
+  };
 
   return (
-    <div className="space-y-4">
-      <Tabs
-        variant="underline"
-        value={subview}
-        onValueChange={(value) => setSubview(value as StockSubview)}
+    <div className="space-y-6">
+      <Panel
+        {...(titleRef ? { titleRef } : {})}
+        title="Existencias"
+        description="Consulta cuánto hay de cada producto, dónde está y sus movimientos."
+        {...(canManage
+          ? {
+              actions: (
+                <Button
+                  ref={headerTransferRef}
+                  type="button"
+                  variant="primary"
+                  onClick={() => openTransfer({})}
+                >
+                  <ArrowRightLeft aria-hidden="true" />
+                  Trasladar existencias
+                </Button>
+              ),
+            }
+          : {})}
       >
-        <TabsList aria-label="Vistas de existencias">
-          <TabsTrigger value="by-product">
-            <Package className="size-4" aria-hidden="true" />
-            Por producto
-          </TabsTrigger>
-          <TabsTrigger value="by-location">
-            <Warehouse className="size-4" aria-hidden="true" />
-            Por bodega
-          </TabsTrigger>
-          <TabsTrigger value="kardex">
-            <History className="size-4" aria-hidden="true" />
-            Kardex
-          </TabsTrigger>
-          <TabsTrigger value="replenishment">
-            <PackagePlus className="size-4" aria-hidden="true" />
-            Reposición
-          </TabsTrigger>
-        </TabsList>
+        {problem ? (
+          <Alert variant="warning">
+            <AlertDescription>{problem}</AlertDescription>
+          </Alert>
+        ) : null}
+        <Tabs variant="underline" value={view} onValueChange={(next) => openView(next)}>
+          <TabsList aria-label="Vistas de existencias">
+            <TabsTrigger value="existences">
+              <Package className="size-4" aria-hidden="true" />
+              Existencias
+            </TabsTrigger>
+            <TabsTrigger value="kardex">
+              <History className="size-4" aria-hidden="true" />
+              Kardex
+            </TabsTrigger>
+            <TabsTrigger value="replenishment">
+              <PackagePlus className="size-4" aria-hidden="true" />
+              Reposición
+            </TabsTrigger>
+          </TabsList>
 
-        <TabsContent value="by-product" className="space-y-4">
-          <StockByProductTable
-            items={items}
-            balances={balances}
-            locations={locations}
-            {...(itemsTotal != null ? { totalCount: itemsTotal } : {})}
-            hasMore={itemsHasMore}
-            isLoadingMore={isLoadingMoreItems}
-            {...(onLoadMoreItems ? { onLoadMore: onLoadMoreItems } : {})}
-            {...(productFilters ? { filters: productFilters } : {})}
-            {...(onProductFiltersChange ? { onFiltersChange: onProductFiltersChange } : {})}
-            canAdjust={canAdjust}
-            onViewDetail={(itemId) => {
-              void openDetail(itemId);
-            }}
-            onAdjust={setAdjustItemId}
-          />
-        </TabsContent>
+          {/* La barra, la tabla y el paginador traen su propio margen: van al borde del panel. */}
+          <TabsContent value="existences" className="-mx-5">
+            <StockExistences
+              locations={locations}
+              indicators={indicators}
+              refreshKey={refreshKey}
+              userLabelById={userLabelById}
+              canManage={canManage}
+              canAdjust={canAdjust}
+              canRequestPurchase={canPurchase}
+              onTransfer={(record) => void transferItem(record)}
+              onViewDetail={(itemId) => void viewDetail(itemId)}
+              onViewMovements={viewMovements}
+              onAdjust={setAdjustItemId}
+              onRequestPurchase={(record) => void requestPurchase(record)}
+              onOpenAsset={onOpenAsset}
+            />
+          </TabsContent>
 
-        <TabsContent value="by-location" className="space-y-4">
-          <StockLocationsMatrix
-            locations={locations}
-            balances={balances}
-            items={items}
-            {...(userLabelById ? { userLabelById } : {})}
-            custodyFilter={custodyFilter}
-            {...(locationsTotal != null ? { totalCount: locationsTotal } : {})}
-            hasMore={locationsHasMore}
-            isLoadingMore={isLoadingMoreLocations}
-            {...(onLoadMoreLocations ? { onLoadMore: onLoadMoreLocations } : {})}
-            balancesHasMore={balancesHasMore}
-            isLoadingMoreBalances={isLoadingMoreBalances}
-            {...(onLoadMoreBalances ? { onLoadMoreBalances } : {})}
-            {...(onCustodyFilterChange ? { onCustodyFilterChange } : {})}
-            {...(locationListFilters ? { listFilters: locationListFilters } : {})}
-            {...(onLocationListFiltersChange
-              ? { onListFiltersChange: onLocationListFiltersChange }
-              : {})}
-          />
-        </TabsContent>
+          <TabsContent value="kardex" className="space-y-4">
+            <StockKardexPanel
+              {...(kardexInitialFilters ? { initialFilters: kardexInitialFilters } : {})}
+            />
+          </TabsContent>
 
-        <TabsContent value="kardex" className="space-y-4">
-          <StockKardexPanel
-            {...(initialKardexFilters ? { initialFilters: initialKardexFilters } : {})}
-          />
-        </TabsContent>
+          <TabsContent value="replenishment" className="space-y-4">
+            <StockReplenishmentPanel onGeneratePurchaseRequest={onGeneratePurchaseRequest} />
+          </TabsContent>
+        </Tabs>
+      </Panel>
 
-        <TabsContent value="replenishment" className="space-y-4">
-          <StockReplenishmentPanel
-            onGeneratePurchaseRequest={onGeneratePurchaseRequest ?? (() => undefined)}
-          />
-        </TabsContent>
-      </Tabs>
+      {view === 'existences' ? (
+        <StockCustodySection
+          refreshKey={refreshKey}
+          userLabelById={userLabelById}
+          canManage={canManage}
+          onReturn={(record) =>
+            openTransfer({
+              sourceLocationId: record.locationId,
+              destinationLocationId: findOnlyMainWarehouse(locations),
+            })
+          }
+        />
+      ) : null}
 
       <StockItemDetailDrawer
         open={Boolean(detailItem)}
         returnFocusFallbackRef={returnFocusFallbackRef}
         item={detailItem}
-        balances={balances}
-        locations={locations}
+        refreshKey={refreshKey}
+        userLabelById={userLabelById}
         canAdjust={canAdjust}
         onClose={() => setDetailItem(null)}
         onAdjust={(itemId) => {
@@ -229,8 +290,30 @@ export function StockWorkspace({
         open={adjustItemId !== null}
         preselectedItemId={adjustItemId}
         onClose={() => setAdjustItemId(null)}
-        onAdjustmentRegistered={onAdjustmentRegistered}
+        onAdjustmentRegistered={(movementNumber) =>
+          onStockChanged(`Ajuste registrado: ${movementNumber}`)
+        }
       />
+
+      {transfer ? (
+        <StockTransfer
+          key={transfer.id}
+          request={transfer}
+          locations={locations}
+          userLabelById={userLabelById}
+          mapError={mapError}
+          onClose={(attempted) => {
+            closeTransfer();
+            if (attempted) onStockChanged();
+          }}
+          onTransferred={(movementNumber, repeated) => {
+            closeTransfer();
+            onStockChanged(
+              `${repeated ? 'Este traslado ya estaba registrado' : 'Traslado registrado'}: ${movementNumber}`,
+            );
+          }}
+        />
+      ) : null}
     </div>
   );
 }

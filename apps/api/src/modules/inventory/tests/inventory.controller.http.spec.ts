@@ -28,6 +28,7 @@ import { InventoryController } from '../inventory.controller';
 import { PurchasingController } from '../purchasing.controller';
 import { GoodsReceiptService } from '../services/goods-receipt.service';
 import { InventoryDashboardService } from '../services/inventory-dashboard.service';
+import { StockOverviewService } from '../services/stock-overview.service';
 import { InventoryCategoryService } from '../services/inventory-category.service';
 import { InventoryItemService } from '../services/inventory-item.service';
 import { PurchasingService } from '../services/purchasing.service';
@@ -411,6 +412,7 @@ describe('InventoryController HTTP', () => {
         { provide: StockIssueService, useValue: stockIssueServiceMock },
         { provide: StockIssuePickingService, useValue: { listPickableItems: jest.fn() } },
         { provide: InventoryDashboardService, useValue: inventoryDashboardServiceMock },
+        { provide: StockOverviewService, useValue: {} },
         { provide: ReplenishmentService, useValue: replenishmentServiceMock },
         { provide: CycleCountService, useValue: cycleCountServiceMock },
         { provide: WriteOffService, useValue: writeOffServiceMock },

@@ -1,5 +1,6 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { EntityManager } from 'typeorm';
+import { InventoryItem } from '@iwana/db';
 import { InventoryItemStatus, StockMovementOrigin } from '@iwana/shared';
 import {
   evaluateStockLowLevels,
@@ -238,6 +239,58 @@ describe('InventoryDomainEventPublisher', () => {
 });
 
 describe('InventoryDomainEventPublisher.captureItemSnapshots', () => {
+  /**
+   * Foto con el disponible que entrega la base. Qué cuenta en él se prueba en
+   * `planning-availability.postgres.integration.spec.ts`.
+   */
+  function photo(publisher: InventoryDomainEventPublisher, ...available: string[]) {
+    const builder: Record<string, unknown> = { getMany: async () => [] };
+    for (const method of ['innerJoin', 'where', 'andWhere']) builder[method] = () => builder;
+    const manager = {
+      query: async () => available.map((value) => ({ itemId: 'item-1', available: value })),
+      find: async (entity: unknown) => {
+        if (entity === InventoryItem) {
+          return [
+            {
+              id: 'item-1',
+              sku: 'SKU-001',
+              purchasable: true,
+              status: InventoryItemStatus.ACTIVE,
+              minimumStock: '8.00',
+              reorderPoint: '0.00',
+            },
+          ];
+        }
+        return [];
+      },
+      createQueryBuilder: () => builder,
+    } as unknown as EntityManager;
+
+    return publisher.captureItemSnapshots(manager, 'tenant-1', ['item-1']);
+  }
+
+  it.each([
+    ['al bajar del mínimo', ['10.00'], ['7.00'], 7],
+    ['al quedarse sin saldos', ['10.00'], [], 0],
+    ['por una fracción', ['8.00'], ['7.99'], 7.99],
+  ])('%s avisa una vez y no repite', async (_case, full, low, available) => {
+    const eventEmitter = { emit: jest.fn() };
+    const publisher = new InventoryDomainEventPublisher(eventEmitter as unknown as EventEmitter2);
+    const before = await photo(publisher, ...full);
+    const crossed = await photo(publisher, ...low);
+    const move = (beforeByItem: typeof before, afterByItem: typeof before) =>
+      publisher.emitStockLowCrossings({ tenantId: 'tenant-1', beforeByItem, afterByItem });
+
+    move(before, crossed);
+    move(crossed, crossed);
+
+    expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+    expect(eventEmitter.emit).toHaveBeenCalledWith(
+      INVENTORY_EVENTS.STOCK_LOW,
+      expect.objectContaining({ level: 'below-minimum', available }),
+    );
+  });
+
   it('consulta el manager de una en una: un cliente pg no admite consultas concurrentes', async () => {
     let inFlight = 0;
     let maxInFlight = 0;
@@ -251,7 +304,11 @@ describe('InventoryDomainEventPublisher.captureItemSnapshots', () => {
     const builder: Record<string, unknown> = {};
     for (const method of ['innerJoin', 'where', 'andWhere']) builder[method] = () => builder;
     builder['getMany'] = query;
-    const manager = { find: query, createQueryBuilder: () => builder } as unknown as EntityManager;
+    const manager = {
+      query,
+      find: query,
+      createQueryBuilder: () => builder,
+    } as unknown as EntityManager;
 
     const publisher = new InventoryDomainEventPublisher({
       emit: jest.fn(),

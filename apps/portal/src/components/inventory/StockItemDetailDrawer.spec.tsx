@@ -5,9 +5,9 @@ import {
   InventoryItemKind,
   InventoryItemStatus,
   InventoryTrackingMode,
-  StockBalanceCondition,
+  StockLocationType,
 } from '@iwana/shared';
-import { inventoryApi, type InventoryItemRecord, type StockBalanceRecord } from '@/lib/api-client';
+import { inventoryApi, type InventoryItemRecord } from '@/lib/api-client';
 import { StockItemDetailDrawer } from './StockItemDetailDrawer';
 import {
   formatInventoryCostOrNone,
@@ -23,11 +23,13 @@ jest.mock('@/lib/api-client', () => {
     inventoryApi: {
       ...actual.inventoryApi,
       listMovements: jest.fn(),
+      stockBreakdown: jest.fn(),
     },
   };
 });
 
 const listMovementsMock = inventoryApi.listMovements as jest.Mock;
+const stockBreakdownMock = inventoryApi.stockBreakdown as jest.Mock;
 
 const item: InventoryItemRecord = {
   id: 'item-1',
@@ -74,12 +76,17 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     listMovementsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 10 });
+    stockBreakdownMock.mockResolvedValue({
+      itemId: 'item-1',
+      onHand: '0.00',
+      reserved: '0.00',
+      available: '0.00',
+      locations: [],
+    });
   });
 
   it('usa meta-tiles de catálogo (surface-soft + eyebrow-muted) para costos', async () => {
-    render(
-      <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={jest.fn()} />,
-    );
+    render(<StockItemDetailDrawer open item={item} onClose={jest.fn()} />);
 
     await waitFor(() => {
       expect(screen.getByText(INVENTORY_AVERAGE_COST_LABEL)).toBeInTheDocument();
@@ -106,8 +113,6 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
       <StockItemDetailDrawer
         open
         item={{ ...item, averageCost: '0', lastPurchaseCost: null }}
-        balances={[]}
-        locations={[]}
         onClose={jest.fn()}
       />,
     );
@@ -123,9 +128,7 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
         <output aria-label="Capas abiertas">{useHasOpenLayer() ? 'abierta' : 'ninguna'}</output>
       );
     }
-    const drawer = (
-      <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={jest.fn()} />
-    );
+    const drawer = <StockItemDetailDrawer open item={item} onClose={jest.fn()} />;
 
     const { rerender } = render(
       <>
@@ -148,9 +151,7 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
 
   it('velo y panel comparten la capa z-modal, por encima del chrome (ADR-075)', async () => {
     const onClose = jest.fn();
-    render(
-      <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={onClose} />,
-    );
+    render(<StockItemDetailDrawer open item={item} onClose={onClose} />);
 
     // El velo NO es un `<button>`: es hermano del panel `aria-modal`, fuera de
     // su subárbol, y toda AT que honre `aria-modal` lo omite. Se localiza por
@@ -190,84 +191,50 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
   });
 });
 
-describe('StockItemDetailDrawer · lote legible en saldos por bodega', () => {
-  const lotBalances: StockBalanceRecord[] = [
-    {
-      id: 'bal-1',
-      tenantId: 'tenant-1',
-      itemId: 'item-1',
-      locationId: 'loc-1',
-      lotId: 'a4bf078e-1111-4111-8111-111111111111',
-      lotNumber: '09092026',
-      condition: StockBalanceCondition.NEW,
-      quantityOnHand: '300.00',
-      quantityReserved: '0.00',
-      createdAt: '2026-09-09T10:00:00.000Z',
-      updatedAt: '2026-09-09T10:00:00.000Z',
-    },
-    {
-      id: 'bal-2',
-      tenantId: 'tenant-1',
-      itemId: 'item-1',
-      locationId: 'loc-1',
-      lotId: 'b5cf189f-2222-4222-8222-222222222222',
-      condition: StockBalanceCondition.NEW,
-      quantityOnHand: '10.00',
-      quantityReserved: '0.00',
-      createdAt: '2026-09-09T10:00:00.000Z',
-      updatedAt: '2026-09-09T10:00:00.000Z',
-    },
-    {
-      id: 'bal-3',
-      tenantId: 'tenant-1',
-      itemId: 'item-1',
-      locationId: 'loc-1',
-      lotId: null,
-      condition: StockBalanceCondition.NEW,
-      quantityOnHand: '5.00',
-      quantityReserved: '0.00',
-      createdAt: '2026-09-09T10:00:00.000Z',
-      updatedAt: '2026-09-09T10:00:00.000Z',
-    },
-  ];
-
+describe('StockItemDetailDrawer · existencias del desglose', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     listMovementsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 10 });
   });
 
-  it('muestra el número de lote capturado al registrar la compra', async () => {
-    render(
-      <StockItemDetailDrawer
-        open
-        item={item}
-        balances={lotBalances}
-        locations={[]}
-        onClose={jest.fn()}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('09092026')).toBeInTheDocument();
+  it('muestra las ubicaciones que devuelve el desglose, con lo comprometido', async () => {
+    stockBreakdownMock.mockResolvedValue({
+      itemId: 'item-1',
+      onHand: '12.00',
+      reserved: '2.00',
+      available: '10.00',
+      locations: [
+        {
+          id: 'loc-1',
+          code: 'BOD-01',
+          name: 'Bodega principal',
+          type: StockLocationType.MAIN_WAREHOUSE,
+          group: 'warehouse',
+          responsibleRefId: null,
+          onHand: '12.00',
+          reserved: '2.00',
+          available: '10.00',
+        },
+      ],
     });
-    expect(screen.queryByText(/Lote a4bf078e/i)).not.toBeInTheDocument();
+
+    render(<StockItemDetailDrawer open item={item} onClose={jest.fn()} />);
+
+    expect(await screen.findByText('Bodega principal')).toBeInTheDocument();
+    // Lo comprometido se dice en la ubicación y en el total, junto a su disponible.
+    expect(screen.getAllByText('2 comprometidas')).toHaveLength(2);
+    expect(stockBreakdownMock).toHaveBeenCalledWith('item-1');
   });
 
-  it('degrada a UUID corto sin lotNumber y a Sin lote sin lotId', async () => {
-    render(
-      <StockItemDetailDrawer
-        open
-        item={item}
-        balances={lotBalances}
-        locations={[]}
-        onClose={jest.fn()}
-      />,
-    );
+  it('si el desglose falla lo dice y permite reintentar, sin cifras inventadas', async () => {
+    stockBreakdownMock.mockRejectedValue(new Error('fallo'));
 
-    await waitFor(() => {
-      expect(screen.getByText('09092026')).toBeInTheDocument();
-    });
-    expect(screen.getByText('Lote b5cf189f')).toBeInTheDocument();
-    expect(screen.getByText('Sin lote')).toBeInTheDocument();
+    render(<StockItemDetailDrawer open item={item} onClose={jest.fn()} />);
+
+    expect(
+      await screen.findByText('No fue posible cargar las existencias del producto.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
   });
 });

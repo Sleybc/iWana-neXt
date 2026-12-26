@@ -1,55 +1,45 @@
 'use client';
 
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
+import { getInventoryUnitOfMeasureLabelForQuantity } from '@iwana/shared';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Card,
   CardContent,
   EmptyState,
+  ErrorState,
   OperationalSidePeek,
   SkeletonBlock,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@iwana/ui';
 import {
   inventoryApi,
   type InventoryItemRecord,
-  type StockBalanceRecord,
-  type StockLocationRecord,
   type StockMovementKardexRecord,
 } from '@/lib/api-client';
 import { InventoryMetaItem } from './InventoryMetaItem';
 import {
-  STOCK_AVAILABLE_LABEL,
-  STOCK_ON_HAND_LABEL,
   STOCK_RESERVED_HELP_TEXT,
-  STOCK_RESERVED_LABEL,
   formatInventoryCostOrNone,
   formatInventoryDate,
-  formatInventoryQuantity,
-  getStockBalanceConditionLabel,
   getStockMovementOriginLabel,
   INVENTORY_AVERAGE_COST_HELP_TEXT,
   INVENTORY_AVERAGE_COST_LABEL,
   INVENTORY_LAST_PURCHASE_COST_LABEL,
   INVENTORY_UNIT_COST_LABEL,
 } from './inventory-labels';
-import { getAvailableQtyFromBalance } from './stock-issue-balance-utils';
+import { StockLocationList } from './StockBreakdown';
 import { isStockAdjustableItem } from './stock-overview';
+import { useStockQuery } from './use-stock-query';
 
 interface StockItemDetailDrawerProps {
   open: boolean;
   item: InventoryItemRecord | null;
-  balances: StockBalanceRecord[];
-  locations: StockLocationRecord[];
+  /** Cambia tras un movimiento: vuelve a leer las existencias. */
+  refreshKey?: number | undefined;
+  userLabelById?: Map<string, string> | undefined;
   canAdjust?: boolean;
   /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
@@ -60,8 +50,8 @@ interface StockItemDetailDrawerProps {
 export function StockItemDetailDrawer({
   open,
   item,
-  balances,
-  locations,
+  refreshKey = 0,
+  userLabelById,
   canAdjust = false,
   returnFocusFallbackRef,
   onClose,
@@ -75,15 +65,13 @@ export function StockItemDetailDrawer({
 
   const itemIsAdjustable = item ? isStockAdjustableItem(item) : false;
 
-  const locationById = useMemo(
-    () => new Map(locations.map((location) => [location.id, location])),
-    [locations],
+  // Las existencias salen del desglose del producto, no de los saldos de la página visible.
+  const itemId = open && item ? item.id : null;
+  const breakdown = useStockQuery(
+    () => (itemId ? inventoryApi.stockBreakdown(itemId) : Promise.resolve(null)),
+    `${itemId ?? ''}:${refreshKey}`,
   );
-
-  const itemBalances = useMemo(
-    () => (item ? balances.filter((balance) => balance.itemId === item.id) : []),
-    [balances, item],
-  );
+  const stock = breakdown.data && breakdown.data.itemId === itemId ? breakdown.data : null;
 
   useEffect(() => {
     if (!open || !item) {
@@ -170,53 +158,25 @@ export function StockItemDetailDrawer({
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
-            Saldos por bodega
+            Dónde está
           </h3>
-          {itemBalances.length === 0 ? (
-            <EmptyState
-              variant="block"
-              title="Sin saldos"
-              message="Este producto no tiene existencia registrada."
+          {breakdown.failed ? (
+            <ErrorState
+              message="No fue posible cargar las existencias del producto."
+              retryLabel="Reintentar"
+              onRetry={breakdown.reload}
+            />
+          ) : stock ? (
+            <StockLocationList
+              data={stock}
+              unit={getInventoryUnitOfMeasureLabelForQuantity(
+                Number(stock.onHand),
+                item.unitOfMeasure,
+              ).toLowerCase()}
+              userLabelById={userLabelById}
             />
           ) : (
-            <Table caption={`Saldos por bodega de ${item.name}`} density="compact">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Bodega</TableHead>
-                  <TableHead>Lote</TableHead>
-                  <TableHead>Condición</TableHead>
-                  <TableHead align="right">{STOCK_ON_HAND_LABEL}</TableHead>
-                  <TableHead align="right">{STOCK_RESERVED_LABEL}</TableHead>
-                  <TableHead align="right">{STOCK_AVAILABLE_LABEL}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {itemBalances.map((balance) => (
-                  <TableRow key={balance.id}>
-                    <TableCell>
-                      {locationById.get(balance.locationId)?.name ?? balance.locationId}
-                    </TableCell>
-                    <TableCell>
-                      {balance.lotId
-                        ? (balance.lotNumber ?? `Lote ${balance.lotId.slice(0, 8)}`)
-                        : 'Sin lote'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="neutral">
-                        {getStockBalanceConditionLabel(balance.condition)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell numeric>{formatInventoryQuantity(balance.quantityOnHand)}</TableCell>
-                    <TableCell numeric>
-                      {formatInventoryQuantity(balance.quantityReserved)}
-                    </TableCell>
-                    <TableCell numeric>
-                      {formatInventoryQuantity(getAvailableQtyFromBalance(balance))}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <SkeletonBlock className="h-24" />
           )}
           <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {STOCK_RESERVED_HELP_TEXT}

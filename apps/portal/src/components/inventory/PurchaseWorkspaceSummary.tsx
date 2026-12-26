@@ -1,21 +1,19 @@
 'use client';
 
 import { Badge, MetricCard, Panel } from '@iwana/ui';
-import { PurchaseRequestPriority, PurchaseRequestStatus } from '@iwana/shared';
-import type { PurchaseRequestRecord } from '@/lib/api-client';
+import type { PurchaseRequestSummary } from '@iwana/shared';
 import {
   type PurchaseKpiPreset,
-  isPendingQuoteStatus,
-  isPurchaseRequestOverdue,
-  isPurchaseRequestPendingReceipt,
   resolveActiveKpiPreset,
   type PurchaseRequestFilters,
 } from './purchase-filters';
 
 interface PurchaseWorkspaceSummaryProps {
-  requests: PurchaseRequestRecord[];
+  /** Totales del servidor; `null` mientras no llegan. */
+  summary: PurchaseRequestSummary | null;
+  failed?: boolean;
+  onRetry?: () => void;
   filters: PurchaseRequestFilters;
-  isLoading?: boolean;
   onKpiFilterChange: (preset: PurchaseKpiPreset) => void;
 }
 
@@ -65,31 +63,11 @@ const METRIC_CARDS: MetricCardConfig[] = [
   },
 ];
 
-function countMetric(requests: PurchaseRequestRecord[], preset: PurchaseKpiPreset): number {
-  switch (preset) {
-    case 'pendingQuotes':
-      return requests.filter((r) => isPendingQuoteStatus(r.status)).length;
-    case 'pendingApproval':
-      return requests.filter((r) => r.status === PurchaseRequestStatus.PENDING_APPROVAL).length;
-    case 'readyForPo':
-      return requests.filter((r) => r.status === PurchaseRequestStatus.APPROVED).length;
-    case 'pendingReceipt':
-      // Cuenta por abastecimiento (mercancía en tránsito), no por estado
-      // administrativo: una solicitud ya recibida no está «por recibir».
-      return requests.filter(isPurchaseRequestPendingReceipt).length;
-    case 'urgent':
-      return requests.filter((r) => r.priority === PurchaseRequestPriority.URGENT).length;
-    case 'overdue':
-      return requests.filter(isPurchaseRequestOverdue).length;
-    default:
-      return 0;
-  }
-}
-
 export function PurchaseWorkspaceSummary({
-  requests,
+  summary,
+  failed = false,
+  onRetry,
   filters,
-  isLoading = false,
   onKpiFilterChange,
 }: PurchaseWorkspaceSummaryProps) {
   const activePreset = resolveActiveKpiPreset(filters);
@@ -111,10 +89,11 @@ export function PurchaseWorkspaceSummary({
           {METRIC_CARDS.map((metric) => (
             <MetricCard
               key={metric.preset}
-              state={isLoading ? 'loading' : 'idle'}
+              state={failed ? 'error' : summary ? 'idle' : 'loading'}
+              onRetry={onRetry}
               eyebrow={metric.eyebrow}
               label={metric.title}
-              value={countMetric(requests, metric.preset)}
+              value={summary?.[metric.preset] ?? null}
               description={metric.description}
               isActive={activePreset === metric.preset}
               onActivate={() => onKpiFilterChange(metric.preset)}

@@ -88,6 +88,7 @@ import {
   ListExecutorCustodyQuerySchema,
   ListStockIssuesQueryDto,
   ListStockIssuesQuerySchema,
+  StockIssueSummaryDto,
   ListStockIssuePickableItemsQueryDto,
   ListStockIssuePickableItemsQuerySchema,
   ListStockLocationsQueryDto,
@@ -123,6 +124,16 @@ import {
 import { SerializedAssetDetailResponseDto } from './dto/serialized-asset-detail-response.dto';
 import { ExecutorCustodyResponseDto } from './dto/executor-custody-response.dto';
 import { SubscriberEquipmentResponseDto } from './dto/subscriber-equipment-response.dto';
+import {
+  CustodySummaryResponseDto,
+  ListCustodySummaryQueryDto,
+  ListCustodySummaryQuerySchema,
+  ListStockOverviewQueryDto,
+  ListStockOverviewQuerySchema,
+  StockBreakdownResponseDto,
+  StockOverviewResponseDto,
+} from './dto/stock-overview.dto';
+import { StockOverviewService } from './services/stock-overview.service';
 import { InventoryDashboardService } from './services/inventory-dashboard.service';
 import { ExecutorCustodyService } from './services/executor-custody.service';
 import { AssetLoanService } from './services/asset-loan.service';
@@ -142,6 +153,13 @@ import { CycleCountService } from './services/cycle-count.service';
 import { WriteOffService } from './services/write-off.service';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
+import {
+  AssetReviewResponseDto,
+  FinishRepairDto,
+  FinishRepairSchema,
+  FinishTestingDto,
+  FinishTestingSchema,
+} from './dto/asset-review.dto';
 
 @ApiTags('inventory')
 @ApiExtraModels(InventoryListMetaDto, PickerSearchResponseDto, AddCounterPurchaseTaxDto)
@@ -167,7 +185,44 @@ export class InventoryController {
     private readonly cycleCountService: CycleCountService,
     private readonly assetLoanService: AssetLoanService,
     private readonly writeOffService: WriteOffService,
+    private readonly stockOverviewService: StockOverviewService,
   ) {}
+
+  @Get('stock-overview')
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
+  @ApiOperation({
+    summary: 'Existencias por producto',
+    description:
+      'ADR-065: solo modo page. El nivel se calcula sobre el disponible de planeación del ' +
+      'producto (sin lo no utilizable ni los equipos en pruebas o en reparación, ADR-055) y el filtro de ' +
+      'ubicación no lo cambia. ' +
+      '`levelCounts` aplica los filtros salvo `level`. Sin costos.',
+  })
+  @ApiOkResponse({ type: StockOverviewResponseDto })
+  listStockOverview(
+    @Query(new ZodValidationPipe(ListStockOverviewQuerySchema)) query: ListStockOverviewQueryDto,
+  ) {
+    return this.stockOverviewService.list(ListStockOverviewQuerySchema.parse(query));
+  }
+
+  @Get('stock-overview/:itemId/breakdown')
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
+  @ApiOperation({ summary: 'Desglose de existencias de un producto por ubicación' })
+  @ApiOkResponse({ type: StockBreakdownResponseDto })
+  @ApiResponse({ status: 404, description: 'El producto no existe.' })
+  getStockBreakdown(@Param('itemId', ParseUUIDPipe) itemId: string) {
+    return this.stockOverviewService.getBreakdown(itemId);
+  }
+
+  @Get('custody/summary')
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
+  @ApiOperation({ summary: 'Resumen de custodia por bodega móvil activa con existencias' })
+  @ApiOkResponse({ type: CustodySummaryResponseDto })
+  getCustodySummary(
+    @Query(new ZodValidationPipe(ListCustodySummaryQuerySchema)) query: ListCustodySummaryQueryDto,
+  ) {
+    return this.stockOverviewService.getCustodySummary(ListCustodySummaryQuerySchema.parse(query));
+  }
 
   @Get('items')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
@@ -176,6 +231,8 @@ export class InventoryController {
     description:
       'ADR-064/065: limit default 20, max 100; cursor o page (excluyentes). ' +
       'Filtros Ola 6: `belowMinimum` (+ `stockLocationId` opcional) para overview «solo bajo mínimo». ' +
+      '`belowMinimum` evalúa el disponible de planeación, sin lo no utilizable ni los equipos ' +
+      'en pruebas o en reparación (ADR-055). ' +
       '`total` = tamaño del conjunto filtrado. Orden: createdAt DESC, id DESC.',
   })
   @ApiResponse({
@@ -305,6 +362,11 @@ export class InventoryController {
   @Patch('categories/:id')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
   @ApiOperation({ summary: 'Actualizar categoria de inventario' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'El código ya existe, o se intentó cambiar el código `CPE`, que la instalación exige.',
+  })
   updateCategory(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateInventoryCategorySchema)) body: UpdateInventoryCategoryDto,
@@ -443,6 +505,56 @@ export class InventoryController {
     );
   }
 
+  @Post('assets/:id/finish-testing')
+  @HttpCode(200)
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
+  @ApiOperation({
+    summary: 'Terminar las pruebas de un equipo',
+    description:
+      'El equipo en pruebas queda reacondicionado (`WORKS`) o pasa a reparación ' +
+      '(`NEEDS_REPAIR`). No mueve existencias.',
+  })
+  @ApiOkResponse({ type: AssetReviewResponseDto })
+  @ApiResponse({ status: 400, description: 'Datos no válidos; la reparación exige una nota.' })
+  @ApiResponse({ status: 404, description: 'El equipo no existe.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'El equipo no está en pruebas, tiene una baja pendiente o un comodato activo, o no figura ' +
+      'en una ubicación.',
+  })
+  finishAssetTesting(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(FinishTestingSchema)) body: FinishTestingDto,
+    @CurrentUser() actor: JwtPayload,
+  ) {
+    return this.stockLedgerService.finishAssetTesting(id, FinishTestingSchema.parse(body), actor);
+  }
+
+  @Post('assets/:id/finish-repair')
+  @HttpCode(200)
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
+  @ApiOperation({
+    summary: 'Terminar la reparación de un equipo',
+    description: 'El equipo en reparación queda reacondicionado. No mueve existencias.',
+  })
+  @ApiOkResponse({ type: AssetReviewResponseDto })
+  @ApiResponse({ status: 400, description: 'Datos no válidos.' })
+  @ApiResponse({ status: 404, description: 'El equipo no existe.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'El equipo no está en reparación, tiene una baja pendiente o un comodato activo, o no ' +
+      'figura en una ubicación.',
+  })
+  finishAssetRepair(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(FinishRepairSchema)) body: FinishRepairDto,
+    @CurrentUser() actor: JwtPayload,
+  ) {
+    return this.stockLedgerService.finishAssetRepair(id, FinishRepairSchema.parse(body), actor);
+  }
+
   @Get('loans')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
   @ApiOperation({
@@ -579,7 +691,12 @@ export class InventoryController {
       'Reserva la cantidad solicitada por línea; con seriales múltiples (MOD12 S2 · serializedAssetIds) ' +
       'la cantidad debe coincidir con el número de seriales del grupo y la reserva es N. ' +
       'Responde 400 si no hay disponible suficiente (existencia − comprometido) o si un serial ' +
-      'es de otro artículo, de otra bodega, no está disponible o ya está comprometido.',
+      'es de otro artículo, de otra bodega, no está disponible o ya está comprometido. ' +
+      'Repetir la misma petición con su `idempotencyKey` devuelve la salida ya creada.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya registró una salida con otros datos.',
   })
   createIssue(
     @Body(new ZodValidationPipe(CreateStockIssueSchema)) body: CreateStockIssueDto,
@@ -598,7 +715,8 @@ export class InventoryController {
       'seriales despachables. `scope=with-stock` (default) solo trae disponible > 0; ' +
       '`scope=catalog` trae el catálogo completo. `q` vacía = sin filtro. ' +
       'Paginación solo por `page` (default 25, max 100): el orden por disponible ' +
-      'calculado no admite cursor. Orden: totalAvailable DESC, name ASC.',
+      'calculado no admite cursor. Orden: totalAvailable DESC, name ASC. El disponible (total, ' +
+      'por condición y por lote) no cuenta los equipos en pruebas o en reparación.',
   })
   @ApiResponse({
     status: 200,
@@ -617,6 +735,19 @@ export class InventoryController {
     return this.stockIssuePickingService.listPickableItems(
       ListStockIssuePickableItemsQuerySchema.parse(query),
     );
+  }
+
+  @Get('issues/summary')
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
+  @ApiOperation({
+    summary: 'Totales de salidas por estado',
+    description:
+      'Total del tenant, sin filtros. Cada cifra es igual al meta.total de ' +
+      'GET /inventory/issues?status=<clave>.',
+  })
+  @ApiResponse({ status: 200, type: StockIssueSummaryDto })
+  getIssueSummary() {
+    return this.stockIssueService.getSummary();
   }
 
   @Get('issues/:id')
@@ -665,6 +796,12 @@ export class InventoryController {
     description:
       'Libera la reserva propia y descuenta existencia en la misma transacción. Idempotente por stockMovementId.',
   })
+  @ApiResponse({
+    status: 400,
+    description:
+      'La salida no puede despacharse; por ejemplo, un equipo ya no está en la bodega de origen o ' +
+      'no está disponible.',
+  })
   dispatchIssue(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(DispatchStockIssueSchema)) body: DispatchStockIssueDto,
@@ -678,7 +815,21 @@ export class InventoryController {
   @ApiOperation({
     summary: 'Transferir stock entre ubicaciones',
     description:
-      'Valida contra disponible (existencia − comprometido). No puede consumir stock reservado por otra salida.',
+      'Valida contra disponible (existencia − comprometido). No puede consumir stock reservado por otra salida. ' +
+      'Repetir la misma petición con su `idempotencyKey` devuelve el movimiento registrado con `created: false`.' +
+      ' Sin `lotId`, el material sin serial se reparte entre los lotes disponibles: ' +
+      'primero el que vence antes y al final el saldo sin lote; si no alcanza, responde 400.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Falta el serial de un producto controlado por serial, es de otro producto o `lotId` no es ' +
+      'el del equipo; el equipo está reservado en una salida o instalado en un cliente; o la ' +
+      'cantidad tiene más de dos decimales.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
   })
   transfer(
     @Body(new ZodValidationPipe(TransferStockSchema)) body: TransferStockDto,
@@ -702,7 +853,25 @@ export class InventoryController {
 
   @Post('movements/sale')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
-  @ApiOperation({ summary: 'Registrar salida por venta' })
+  @ApiOperation({
+    summary: 'Registrar salida por venta',
+    description:
+      'Cada petición sin `idempotencyKey` es una venta nueva. Repetir la misma petición con ' +
+      'su clave devuelve el movimiento registrado, sin mover existencias.' +
+      ' Sin `lotId`, el material sin serial se reparte entre los lotes disponibles: ' +
+      'primero el que vence antes y al final el saldo sin lote; si no alcanza, responde 400.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Falta el serial de un producto controlado por serial, el equipo es de otro producto, no ' +
+      'figura en la ubicación indicada o está reservado en una salida, `lotId` no es el del ' +
+      'equipo, o la cantidad tiene más de dos decimales. Sin `lotId` se usa el lote del equipo.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
+  })
   sale(
     @Body(new ZodValidationPipe(SaleMovementSchema)) body: SaleMovementDto,
     @CurrentUser() actor: JwtPayload,
@@ -712,7 +881,25 @@ export class InventoryController {
 
   @Post('movements/internal-consumption')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
-  @ApiOperation({ summary: 'Registrar consumo interno' })
+  @ApiOperation({
+    summary: 'Registrar consumo interno',
+    description:
+      'Cada petición sin `idempotencyKey` es un consumo nuevo. Repetir la misma petición con ' +
+      'su clave devuelve el movimiento registrado, sin mover existencias.' +
+      ' Sin `lotId`, el material sin serial se reparte entre los lotes disponibles: ' +
+      'primero el que vence antes y al final el saldo sin lote; si no alcanza, responde 400.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Falta el serial de un producto controlado por serial, el equipo es de otro producto, no ' +
+      'figura en la ubicación indicada o está reservado en una salida, `lotId` no es el del ' +
+      'equipo, o la cantidad tiene más de dos decimales. Sin `lotId` se usa el lote del equipo.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
+  })
   internalConsumption(
     @Body(new ZodValidationPipe(InternalConsumptionSchema)) body: InternalConsumptionDto,
     @CurrentUser() actor: JwtPayload,
@@ -725,7 +912,27 @@ export class InventoryController {
 
   @Post('returns')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
-  @ApiOperation({ summary: 'Registrar retorno de inventario o activo' })
+  @ApiOperation({
+    summary: 'Registrar retorno de inventario o activo',
+    description:
+      'Cada petición sin `idempotencyKey` es una devolución nueva. Repetir la misma petición con ' +
+      'su clave devuelve el movimiento registrado, sin mover existencias ni cerrar comodatos. ' +
+      'Un equipo en tránsito ya salió del origen: recibirlo solo suma en el destino.' +
+      ' Sin `lotId`, el material sin serial se reparte entre los lotes disponibles: ' +
+      'primero el que vence antes y al final el saldo sin lote; si no alcanza, responde 400.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Falta el serial de un producto controlado por serial, el equipo es de otro producto, no ' +
+      'figura en el origen (salvo al recibirlo desde tránsito), ya figura devuelto o no se ' +
+      'indicó su estado de llegada, `lotId` no es el del equipo o la cantidad tiene más de dos ' +
+      'decimales. Sin `lotId` se usa el lote del equipo.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
+  })
   registerReturn(
     @Body(new ZodValidationPipe(ReturnAssetSchema)) body: ReturnAssetDto,
     @CurrentUser() actor: JwtPayload,
@@ -736,6 +943,19 @@ export class InventoryController {
   @Post('write-offs')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
   @ApiOperation({ summary: 'Solicitar baja de inventario o activo (pendiente de aprobación)' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Un producto controlado por serial requiere su equipo (sin serial solo se admite la ' +
+      'cantidad de esa ubicación sin equipo registrado), o el equipo es de otro producto, no ' +
+      'figura en esa ubicación o está reservado en una salida; o la cantidad tiene más de dos ' +
+      'decimales. El estado del equipo debe admitir la baja por ese motivo y la ubicación tener ' +
+      'su existencia. Sin producto, se toma el del equipo.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya es de una baja pendiente o completada con otros datos.',
+  })
   createWriteOffRequest(
     @Body(new ZodValidationPipe(WriteOffAssetSchema)) body: WriteOffAssetDto,
     @CurrentUser() actor: JwtPayload,
@@ -764,7 +984,19 @@ export class InventoryController {
   @ApiOperation({
     summary: 'Aprobar solicitud de baja y aplicar al ledger',
     description:
-      'Requiere el permiso inventory.stock.adjust (ADR-060 / D-H6-1, ADR-120). El aprobador debe ser distinto del solicitante.',
+      'Requiere el permiso inventory.stock.adjust (ADR-060 / D-H6-1, ADR-120). El aprobador debe ser distinto del solicitante.' +
+      ' El material sin equipo se reparte entre los lotes disponibles; si no alcanza, responde 400.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'La solicitud no puede aplicarse; por ejemplo, ya no cumple el control por serial, el ' +
+      'equipo cambió de ubicación o está reservado en una salida. ' +
+      'Sigue pendiente y puede rechazarse.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'La clave de la baja ya registró otro movimiento. Sigue pendiente.',
   })
   approveWriteOff(
     @Param('id', ParseUUIDPipe) id: string,

@@ -20,6 +20,8 @@ export async function expectShellInert(page: Page, inert: boolean): Promise<void
 export interface ShellLayerCycle {
   /** Disparador de la capa: debe recuperar el foco al cerrarla. */
   trigger: Locator;
+  /** Abre la capa con el foco en el disparador; por defecto, Enter. */
+  open?: () => Promise<void>;
   /** La capa abierta (rol `dialog` con su nombre). */
   layer: Locator;
   /** Cierra la capa por la vía del usuario (× o Escape). */
@@ -35,6 +37,7 @@ export interface ShellLayerCycle {
  */
 export async function expectShellLayerCycle(page: Page, cycle: ShellLayerCycle): Promise<void> {
   const { trigger, layer, close, unmount } = cycle;
+  const open = cycle.open ?? (() => page.keyboard.press('Enter'));
   expect(page.viewportSize()?.width ?? 0, 'la inercia se mide con el menú fijo (≥ 1280 px)').toBe(
     1280,
   );
@@ -43,7 +46,7 @@ export async function expectShellLayerCycle(page: Page, cycle: ShellLayerCycle):
   await expectShellInert(page, false);
 
   await trigger.focus();
-  await page.keyboard.press('Enter');
+  await open();
   await expect(layer).toBeVisible();
   await expectShellInert(page, true);
 
@@ -53,7 +56,7 @@ export async function expectShellLayerCycle(page: Page, cycle: ShellLayerCycle):
   await expect(trigger, 'el foco vuelve al disparador').toBeFocused();
 
   await trigger.focus();
-  await page.keyboard.press('Enter');
+  await open();
   await expect(layer).toBeVisible();
   await expectShellInert(page, true);
 

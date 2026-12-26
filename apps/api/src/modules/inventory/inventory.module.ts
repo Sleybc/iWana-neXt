@@ -82,6 +82,7 @@ import { RfqPdfService } from './services/rfq-pdf.service';
 import { PurchaseOrderPdfService } from './services/purchase-order-pdf.service';
 import { RfqService } from './services/rfq.service';
 import { StockLocationService } from './services/stock-location.service';
+import { StockOverviewService } from './services/stock-overview.service';
 import { WriteOffService } from './services/write-off.service';
 import { SupplierProfileService } from './services/supplier-profile.service';
 import { InventoryDomainEventPublisher } from './services/inventory-domain-event-publisher.service';
@@ -162,6 +163,7 @@ import { ServiceProvisioningInventoryActivationListener } from './listeners/serv
     AssetLifecycleService,
     AssetLoanService,
     InventoryDashboardService,
+    StockOverviewService,
     ReplenishmentService,
     SupplierProfileService,
     WriteOffService,

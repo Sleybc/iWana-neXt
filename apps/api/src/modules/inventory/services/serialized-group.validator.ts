@@ -125,7 +125,7 @@ export class SerializedGroupValidator {
    * disponible para salida).
    */
   assertAssetsEligible(
-    entries: SerializedGroupEntry[],
+    entries: Array<Pick<SerializedGroupEntry, 'line'>>,
     assetById: Map<string, SerializedAsset>,
     sourceLocationId: string,
   ): void {
@@ -150,9 +150,7 @@ export class SerializedGroupValidator {
           );
         }
         if (!SERIAL_DISPATCHABLE_STATUSES.includes(asset.currentStatus)) {
-          throw new BadRequestException(
-            `${assetLabel(assetId)} no está disponible para salida (estado ${asset.currentStatus}).`,
-          );
+          throw new BadRequestException(`${assetLabel(assetId)} no está disponible para salida.`);
         }
         // Coherencia serial ↔ lote: la línea reserva y descuenta de la tupla
         // (ítem, lote, condición), de modo que un serial de otro lote haría
@@ -168,6 +166,25 @@ export class SerializedGroupValidator {
         }
       }
     }
+  }
+
+  /** Al despachar: cada equipo de la salida sigue en el origen y en un estado que permite salir. */
+  async assertStillDispatchable(
+    manager: EntityManager,
+    tenantId: string,
+    lines: SerializedGroupLineInput[],
+    sourceLocationId: string,
+  ): Promise<void> {
+    const assetById = await this.loadAssetsById(
+      manager,
+      tenantId,
+      lines.flatMap((line) => line.serializedAssetIds),
+    );
+    this.assertAssetsEligible(
+      lines.map((line) => ({ line })),
+      assetById,
+      sourceLocationId,
+    );
   }
 
   /**

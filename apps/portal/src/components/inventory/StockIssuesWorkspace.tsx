@@ -26,6 +26,7 @@ import type {
 } from '@/lib/api-client';
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { ApiError, inventoryApi } from '@/lib/api-client';
+import { ensureIdempotencyKey } from '@/lib/idempotency-key';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
@@ -40,6 +41,7 @@ import {
 } from './issue-list-query';
 import type { StockIssueFilters } from './issue-filters';
 import { getStockIssueStatusLabel } from './inventory-labels';
+import { loadListView } from './inventory-list-pagination';
 import { PurchaseCreateModeShell } from './PurchaseCreateModeShell';
 import { StockIssueComposer } from './StockIssueComposer';
 import { StockIssueCreateModeHeader } from './StockIssueCreateModeHeader';
@@ -47,6 +49,8 @@ import { StockIssueDetailDrawer } from './StockIssueDetailDrawer';
 import { StockIssuesSummary } from './StockIssuesSummary';
 import { StockIssuesTable } from './StockIssuesTable';
 import { StockIssuesToolbar } from './StockIssuesToolbar';
+import { useReturnFocusOnInbox } from './use-create-mode-focus';
+import { useServerSummary } from './use-server-summary';
 
 type StockIssuesWorkspaceMode = 'inbox' | 'create' | 'edit';
 
@@ -62,6 +66,8 @@ function mapIssuesListError(error: unknown): string {
   }
   return 'No fue posible cargar las salidas.';
 }
+
+const fetchIssueSummary = () => inventoryApi.getIssueSummary();
 
 export interface StockIssuesWorkspaceProps {
   items?: InventoryItemRecord[];
@@ -135,6 +141,9 @@ function StockIssuesWorkspaceInner({
   const [detail, setDetail] = useState<StockIssueDetailRecord | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  // Una por formulario: con ella la API devuelve la salida ya registrada en vez de crear otra.
+  const createKeyRef = useRef<string | null>(null);
 
   const [enrichedItems, setEnrichedItems] = useState<Map<string, InventoryItemRecord>>(
     () => new Map(),
@@ -187,6 +196,14 @@ function StockIssuesWorkspaceInner({
     return merged;
   }, [assets, enrichedAssets]);
 
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusTo = useReturnFocusOnInbox(workspaceMode === 'inbox');
+  const {
+    data: summary,
+    failed: summaryFailed,
+    reload: reloadSummary,
+  } = useServerSummary(fetchIssueSummary);
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -196,10 +213,14 @@ function StockIssuesWorkspaceInner({
         setIsLoading(true);
       }
       setListError(null);
+      // atajo: se pide en toda recarga del listado, también al filtrar o paginar; separar si pesa.
+      void reloadSummary();
 
       try {
-        const response = await inventoryApi.listIssues(
-          buildStockIssuesListParams(filters, page, pageSize),
+        const response = await loadListView(
+          (next) => inventoryApi.listIssues(buildStockIssuesListParams(filters, next, pageSize)),
+          page,
+          pageSize,
         );
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
@@ -236,17 +257,23 @@ function StockIssuesWorkspaceInner({
         setIsRefreshing(false);
       }
     },
-    [filters, page, pageSize, setQuery],
+    [filters, page, pageSize, reloadSummary, setQuery],
   );
 
   useEffect(() => {
     void loadPage({ soft: true });
   }, [loadPage, listRevision]);
 
+  // Una creación puede terminar cuando el usuario ya cambió filtros o página.
+  const loadPageRef = useRef(loadPage);
+  loadPageRef.current = loadPage;
+
   const prevPageRef = useRef(page);
   useEffect(() => {
     if (prevPageRef.current === page) return;
     prevPageRef.current = page;
+    // Con «Cargar más» las filas se suman: volver arriba haría perder el sitio.
+    if (!meta.capabilities.randomAccess) return;
     const el = tableShellRef.current;
     if (el && typeof el.scrollIntoView === 'function') {
       try {
@@ -255,7 +282,7 @@ function StockIssuesWorkspaceInner({
         // jsdom
       }
     }
-  }, [page]);
+  }, [page, meta.capabilities.randomAccess]);
 
   // Enriquecimiento bajo demanda para el detalle y la tabla: el workspace es
   // self-fetch (Ola 6) y el padre ya no garantiza items/ubicaciones/activos.
@@ -449,6 +476,9 @@ function StockIssuesWorkspaceInner({
         : `${from}–${to} de ${meta.total} salida${meta.total === 1 ? '' : 's'}`;
 
   function openCreateMode() {
+    createKeyRef.current = null;
+    setIsCreating(false);
+    setActionError(null);
     setDetailOpen(false);
     setDetail(null);
     setEditingIssue(null);
@@ -478,6 +508,14 @@ function StockIssuesWorkspaceInner({
       }
     }
 
+    // Un intento sin respuesta o rechazado con 409 puede haber dejado la salida registrada.
+    if (createKeyRef.current) {
+      createKeyRef.current = null;
+      setActionError(null);
+      void loadPage({ soft: true });
+    }
+
+    if (!force) returnFocusTo(createButtonRef);
     setWorkspaceMode('inbox');
     setEditingIssue(null);
     setComposerDirty(false);
@@ -485,7 +523,14 @@ function StockIssuesWorkspaceInner({
   }
 
   const createAction = (
-    <Button type="button" variant="primary" onClick={openCreateMode} disabled={isLoading}>
+    <Button
+      ref={createButtonRef}
+      type="button"
+      variant="primary"
+      className="scroll-mt-24"
+      onClick={openCreateMode}
+      disabled={isLoading}
+    >
       Crear salida
     </Button>
   );
@@ -521,12 +566,25 @@ function StockIssuesWorkspaceInner({
 
   async function handleCreate(dto: CreateStockIssueDto) {
     setActionError(null);
+    setIsCreating(true);
+    const key = ensureIdempotencyKey(createKeyRef);
+    // Quien sale mientras se crea y abre otro formulario ya trabaja con otra clave.
+    const isCurrentForm = () => createKeyRef.current === key;
     try {
-      await onCreate(dto);
-      await closeComposerMode(true);
-      await loadPage({ soft: true });
+      await onCreate({ ...dto, idempotencyKey: key });
+      if (isCurrentForm()) {
+        createKeyRef.current = null;
+        setIsCreating(false);
+        await closeComposerMode(true);
+      }
+      await loadPageRef.current({ soft: true });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'No fue posible crear la salida.');
+      if (isCurrentForm()) {
+        setIsCreating(false);
+        setActionError(err instanceof Error ? err.message : 'No fue posible crear la salida.');
+      } else {
+        void loadPageRef.current({ soft: true });
+      }
       throw err instanceof Error ? err : new Error('No fue posible crear la salida.');
     }
   }
@@ -547,7 +605,7 @@ function StockIssuesWorkspaceInner({
     <StockIssueComposer
       mode={workspaceMode === 'edit' ? 'edit' : 'create'}
       editIssue={workspaceMode === 'edit' ? editingIssue : null}
-      isSubmitting={Boolean(isSubmitting)}
+      isSubmitting={Boolean(isSubmitting) || isCreating}
       error={actionError}
       onDirtyChange={setComposerDirty}
       onDraftLineCountChange={setDraftLineCount}
@@ -586,11 +644,11 @@ function StockIssuesWorkspaceInner({
 
       {workspaceMode === 'inbox' ? (
         <>
-          {/* Conteos KPI page-local hasta agregación servidor. */}
           <StockIssuesSummary
-            issues={issues}
+            summary={summary}
+            failed={summaryFailed}
+            onRetry={() => void reloadSummary()}
             activeStatus={filters.status}
-            isLoading={isLoading}
             onStatusFilterChange={handleStatusKpiChange}
           />
 
@@ -659,7 +717,7 @@ function StockIssuesWorkspaceInner({
                     onLoadMore={() => setPage(page + 1)}
                     loading={isRefreshing}
                     resourceLabel="salidas"
-                    shown={to}
+                    shown={issues.length}
                     total={meta.total}
                   />
                 ) : null}

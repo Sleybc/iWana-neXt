@@ -11,6 +11,7 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import { resolveValuationUnitCost } from './inventory-costing.service';
+import { loadStockIndicators } from './stock-overview.service';
 
 function resolveUnitCost(item: InventoryItem): number {
   return resolveValuationUnitCost(item);
@@ -29,6 +30,7 @@ export class InventoryDashboardService {
       const assets = await qr.manager.find(SerializedAsset, { where: { tenantId } });
       const balances = await qr.manager.find(StockBalance, { where: { tenantId } });
       const categories = await qr.manager.find(InventoryCategory, { where: { tenantId } });
+      const stockIndicators = await loadStockIndicators(qr.manager, tenantId);
 
       const itemsCount = items.length;
       const locationsCount = locations.length;
@@ -183,6 +185,7 @@ export class InventoryDashboardService {
         balancesByCategory,
         serializedAssetsByStatus,
         serializedAssetsByResponsibleType,
+        stockIndicators,
       };
     });
   }

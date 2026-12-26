@@ -42,7 +42,7 @@ const CheckboxCard = React.forwardRef<HTMLInputElement, CheckboxCardProps>(
         type="checkbox"
         disabled={disabled}
         className={cn(
-          'mt-0.5 h-4 w-4 rounded border-gray-300 accent-iwana-primary',
+          'mt-0.5 h-4 w-4 rounded border-gray-300 accent-iwana-primary dark:scheme-dark dark:accent-iwana-primary-300',
           interactiveFocusClassName,
           inputClassName,
         )}

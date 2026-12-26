@@ -59,7 +59,9 @@ const approver: JwtPayload = {
 };
 
 describe('WriteOffService', () => {
-  let stockLedgerService: jest.Mocked<Pick<StockLedgerService, 'recordWriteOffWithManager'>>;
+  let stockLedgerService: jest.Mocked<
+    Pick<StockLedgerService, 'recordWriteOffWithManager' | 'resolveWriteOffAssetWithManager'>
+  >;
   let domainEventPublisher: {
     captureItemSnapshots: jest.Mock;
     publishAfterCommittedMovement: jest.Mock;
@@ -72,6 +74,7 @@ describe('WriteOffService', () => {
       schemaName: 'tenant_001',
     });
     stockLedgerService = {
+      resolveWriteOffAssetWithManager: jest.fn().mockResolvedValue(null),
       recordWriteOffWithManager: jest.fn().mockResolvedValue({
         movement: { id: 'mov-001', movementNumber: 'MOV-000300' },
         lines: [{ id: 'line-001' }],

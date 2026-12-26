@@ -72,6 +72,7 @@ import {
   SearchSuppliersQuerySchema,
   SetSupplierStatusDto,
   SetSupplierStatusSchema,
+  PurchaseRequestSummaryDto,
   UpdatePurchaseRequestDto,
   UpdatePurchaseRequestSchema,
   UpdateSupplierDto,
@@ -148,6 +149,19 @@ export class PurchasingController {
     query: ListPurchaseRequestsQueryDto,
   ) {
     return this.purchasingQueryService.listRequests(ListPurchaseRequestsQuerySchema.parse(query));
+  }
+
+  @Get('requests/summary')
+  @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_READ)
+  @ApiOperation({
+    summary: 'Totales de solicitudes de compra por indicador',
+    description:
+      'Total del tenant, sin filtros. Cada cifra es igual al meta.total de ' +
+      'GET /purchasing/requests?kpiPreset=<clave>.',
+  })
+  @ApiResponse({ status: 200, type: PurchaseRequestSummaryDto })
+  getRequestSummary() {
+    return this.purchasingQueryService.getRequestSummary();
   }
 
   @Get('requests/:id')

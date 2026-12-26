@@ -15,6 +15,8 @@ import {
   type PortalSearchResult,
   type SignedContractDocument,
   type UpdateOperatorContractProfileInput,
+  type PurchaseRequestSummary,
+  type StockIssueSummary,
 } from '@iwana/shared';
 import type {
   ExpedienteListSortField,
@@ -244,6 +246,12 @@ import type {
   UpdateRouterBody,
   PutPlanProfileBody,
   PatchNetworkSettingsBody,
+  CustodySummaryResponse,
+  InventoryStockIndicators,
+  StockBreakdownResponse,
+  StockLevel,
+  StockOverviewResponse,
+  StockOverviewSortField,
 } from '@iwana/shared';
 import {
   createDataSubjectRequestSchema,
@@ -304,6 +312,9 @@ import type {
   UpdateCatalogItemTaxFields,
   UpdatePlanCatalogTaxFields,
   TaxAssignmentSnapshot as SharedTaxAssignmentSnapshot,
+  AssetReviewResponse,
+  FinishRepairRequest,
+  FinishTestingRequest,
 } from '@iwana/shared';
 import type {
   BillingPolicy,
@@ -8708,6 +8719,17 @@ export const tasksApi = {
 
 // ─── MOD12 — Inventario / SCM ────────────────────────────────────────────────
 
+export interface StockOverviewParams {
+  search?: string;
+  level?: StockLevel;
+  stockLocationId?: string;
+  custody?: boolean;
+  sortBy?: StockOverviewSortField;
+  sortDir?: 'asc' | 'desc';
+  page?: number;
+  limit?: number;
+}
+
 export interface InventoryDashboardSummary {
   itemsCount: number;
   locationsCount: number;
@@ -8723,6 +8745,7 @@ export interface InventoryDashboardSummary {
   balancesByCategory: InventoryBalanceByCategorySummary[];
   serializedAssetsByStatus: InventoryAssetsByStatusSummary[];
   serializedAssetsByResponsibleType: InventoryAssetsByResponsibleTypeSummary[];
+  stockIndicators: InventoryStockIndicators;
 }
 
 export interface InventoryBalanceByLocationSummary {
@@ -9106,6 +9129,8 @@ export interface CounterPurchaseTaxSnapshot {
 export interface StockMovementResultRecord {
   movement: StockMovementRecord;
   lines: StockMovementLineRecord[];
+  /** `false`: la clave de idempotencia ya había registrado el movimiento. */
+  created?: boolean;
   /** Snapshot fiscal informativo. Ausente en respuestas legacy durante el rollout. */
   taxes?: CounterPurchaseTaxSnapshot[];
   /** Neto estimado a pagar (base + ADD − WITHHOLD). Ausente en backend legacy. */
@@ -9787,7 +9812,8 @@ export interface ReturnAssetDto {
   serializedAssetId?: string | null;
   serialNumber?: string | null;
   lotId?: string | null;
-  targetStatus: SerializedAssetStatus;
+  /** Obligatorio con serial; sin serial no se envía. */
+  targetStatus?: SerializedAssetStatus;
   notes?: string | null;
   idempotencyKey?: string | null;
 }
@@ -9847,14 +9873,13 @@ export interface InventoryWriteOffRecord {
   createdAt: string;
   updatedAt: string;
   movementNumber?: string | null;
+  /** Nombres que la API adjunta a la solicitud. */
+  item?: { id: string; sku: string; name: string } | null;
+  location?: { id: string; code: string; name: string } | null;
+  serializedAsset?: { id: string; serialNumber: string; inventoryItemId: string } | null;
 }
 
-export interface PaginatedWriteOffs {
-  data: InventoryWriteOffRecord[];
-  total: number;
-  page: number;
-  limit: number;
-}
+export type PaginatedWriteOffs = InventoryPaginatedList<InventoryWriteOffRecord>;
 
 export interface ListWriteOffsParams {
   status?: WriteOffStatus;
@@ -9873,9 +9898,6 @@ export interface RejectWriteOffDto {
 
 type WriteOffApiDetail = InventoryWriteOffRecord & {
   movement?: { id: string; movementNumber: string } | null;
-  location?: unknown;
-  item?: unknown;
-  serializedAsset?: unknown;
 };
 
 type WriteOffApproveApiResponse = {
@@ -9884,10 +9906,7 @@ type WriteOffApproveApiResponse = {
 };
 
 function normalizeWriteOffRecord(payload: WriteOffApiDetail): InventoryWriteOffRecord {
-  const { movement, location, item, serializedAsset, ...rest } = payload;
-  void location;
-  void item;
-  void serializedAsset;
+  const { movement, ...rest } = payload;
 
   return {
     ...rest,
@@ -9935,9 +9954,11 @@ export interface CreateStockIssueDto {
   reason?: string | null;
   costCenter?: string | null;
   lines: StockIssueLineInputDto[];
+  /** Un reintento con la misma clave y los mismos datos devuelve la salida ya creada. */
+  idempotencyKey?: string;
 }
 
-export interface UpdateStockIssueDto extends Partial<CreateStockIssueDto> {
+export interface UpdateStockIssueDto extends Partial<Omit<CreateStockIssueDto, 'idempotencyKey'>> {
   status?: Exclude<
     StockIssueStatus,
     StockIssueStatus.CANCELLED | StockIssueStatus.DISPATCHED | StockIssueStatus.RECEIVED
@@ -10606,6 +10627,20 @@ export const inventoryApi = {
       tenantSlug,
     ),
 
+  finishAssetTesting: (id: string, dto: FinishTestingRequest, tenantSlug?: string) =>
+    request<AssetReviewResponse>(
+      `/inventory/assets/${id}/finish-testing`,
+      { method: 'POST', body: JSON.stringify(dto) },
+      tenantSlug,
+    ),
+
+  finishAssetRepair: (id: string, dto: FinishRepairRequest, tenantSlug?: string) =>
+    request<AssetReviewResponse>(
+      `/inventory/assets/${id}/finish-repair`,
+      { method: 'POST', body: JSON.stringify(dto) },
+      tenantSlug,
+    ),
+
   listUsefulLifeAlerts: (params?: ListUsefulLifeAlertsParams, tenantSlug?: string) =>
     request<PaginatedUsefulLifeAlerts>(
       `/inventory/assets/useful-life-alerts${buildInventoryQuery({
@@ -10716,6 +10751,40 @@ export const inventoryApi = {
       tenantSlug,
     ),
 
+  /** Existencias por producto. Un parámetro vacío no viaja: el servidor responde 400. */
+  stockOverview: (params: StockOverviewParams = {}, tenantSlug?: string) =>
+    request<StockOverviewResponse>(
+      `/inventory/stock-overview${buildInventoryQuery({
+        search: params.search,
+        level: params.level,
+        stockLocationId: params.stockLocationId,
+        custody: params.custody ? 'true' : undefined,
+        sortBy: params.sortBy,
+        sortDir: params.sortDir,
+        page: params.page !== undefined ? String(params.page) : undefined,
+        limit: params.limit !== undefined ? String(params.limit) : undefined,
+      })}`,
+      { returnFullResponse: true },
+      tenantSlug,
+    ),
+
+  stockBreakdown: (itemId: string, tenantSlug?: string) =>
+    request<StockBreakdownResponse>(
+      `/inventory/stock-overview/${encodeURIComponent(itemId)}/breakdown`,
+      { returnFullResponse: true },
+      tenantSlug,
+    ),
+
+  custodySummary: (params: { page?: number; limit?: number } = {}, tenantSlug?: string) =>
+    request<CustodySummaryResponse>(
+      `/inventory/custody/summary${buildInventoryQuery({
+        page: params.page !== undefined ? String(params.page) : undefined,
+        limit: params.limit !== undefined ? String(params.limit) : undefined,
+      })}`,
+      { returnFullResponse: true },
+      tenantSlug,
+    ),
+
   transfer: (dto: TransferStockDto, tenantSlug?: string) =>
     request<StockMovementResultRecord>(
       '/inventory/transfers',
@@ -10748,7 +10817,7 @@ export const inventoryApi = {
 
   writeOffs: {
     list: async (params?: ListWriteOffsParams, tenantSlug?: string) => {
-      const response = await request<PaginatedWriteOffs & { data: WriteOffApiDetail[] }>(
+      const response = await request<InventoryPaginatedList<WriteOffApiDetail>>(
         `/inventory/write-offs${buildInventoryQuery({
           status: params?.status,
           reason: params?.reason,
@@ -10801,6 +10870,14 @@ export const inventoryApi = {
     request<StockMovementResultRecord>(
       '/inventory/counter-purchases',
       { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
+      tenantSlug,
+    ),
+
+  /** Totales del tenant por estado, sin filtros. Respuesta plana. */
+  getIssueSummary: (tenantSlug?: string) =>
+    request<StockIssueSummary>(
+      '/inventory/issues/summary',
+      { returnFullResponse: true },
       tenantSlug,
     ),
 
@@ -10905,6 +10982,14 @@ export const inventoryApi = {
 };
 
 export const purchasingApi = {
+  /** Totales del tenant por indicador, sin filtros. Respuesta plana. */
+  getRequestSummary: (tenantSlug?: string) =>
+    request<PurchaseRequestSummary>(
+      '/purchasing/requests/summary',
+      { returnFullResponse: true },
+      tenantSlug,
+    ),
+
   listRequests: (params?: ListPurchaseRequestsParams, tenantSlug?: string) =>
     request<InventoryPaginatedList<PurchaseRequestRecord>>(
       `/purchasing/requests${buildInventoryQuery({

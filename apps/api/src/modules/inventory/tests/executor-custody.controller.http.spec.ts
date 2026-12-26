@@ -20,6 +20,7 @@ import { StockIssueService } from '../services/stock-issue.service';
 import { StockIssuePickingService } from '../services/stock-issue-picking.service';
 import { CounterPurchaseService } from '../services/counter-purchase.service';
 import { InventoryDashboardService } from '../services/inventory-dashboard.service';
+import { StockOverviewService } from '../services/stock-overview.service';
 import { ReplenishmentService } from '../services/replenishment.service';
 import { CycleCountService } from '../services/cycle-count.service';
 import { AssetLoanService } from '../services/asset-loan.service';
@@ -161,6 +162,7 @@ describe('InventoryController GET /inventory/custody (HTTP)', () => {
         { provide: StockIssuePickingService, useValue: {} },
         { provide: CounterPurchaseService, useValue: {} },
         { provide: InventoryDashboardService, useValue: {} },
+        { provide: StockOverviewService, useValue: {} },
         { provide: ReplenishmentService, useValue: {} },
         { provide: CycleCountService, useValue: {} },
         { provide: AssetLoanService, useValue: {} },

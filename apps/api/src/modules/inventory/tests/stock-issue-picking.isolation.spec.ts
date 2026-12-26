@@ -88,6 +88,7 @@ function managerForSeed(seed: TenantSeed) {
         return qb;
       });
       qb.innerJoin = jest.fn().mockReturnValue(qb);
+      qb.leftJoin = jest.fn().mockReturnValue(qb);
       qb.where = jest.fn().mockImplementation((_sql: string, params?: Record<string, unknown>) => {
         tenantParamsSeen.push(params?.['tenantId']);
         return qb;

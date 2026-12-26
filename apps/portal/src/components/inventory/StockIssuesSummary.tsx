@@ -1,14 +1,13 @@
 'use client';
 
 import { MetricCard, Panel } from '@iwana/ui';
-import { StockIssueStatus } from '@iwana/shared';
-import type { StockIssueRecord } from '@/lib/api-client';
+import { StockIssueStatus, type StockIssueSummary } from '@iwana/shared';
 
 export type StockIssueKpiPreset = 'requested' | 'approved' | 'picking' | 'ready';
 
 interface MetricCardConfig {
   preset: StockIssueKpiPreset;
-  status: StockIssueStatus;
+  status: keyof StockIssueSummary;
   eyebrow: string;
   title: string;
   description: string;
@@ -45,21 +44,20 @@ const METRIC_CARDS: MetricCardConfig[] = [
   },
 ];
 
-function countMetric(issues: StockIssueRecord[], status: StockIssueStatus): number {
-  return issues.filter((issue) => issue.status === status).length;
-}
-
 export interface StockIssuesSummaryProps {
-  issues: StockIssueRecord[];
+  /** Totales del servidor; `null` mientras no llegan. */
+  summary: StockIssueSummary | null;
+  failed?: boolean;
+  onRetry?: () => void;
   activeStatus: StockIssueStatus | undefined;
-  isLoading?: boolean;
   onStatusFilterChange: (status: StockIssueStatus) => void;
 }
 
 export function StockIssuesSummary({
-  issues,
+  summary,
+  failed = false,
+  onRetry,
   activeStatus,
-  isLoading = false,
   onStatusFilterChange,
 }: StockIssuesSummaryProps) {
   return (
@@ -76,10 +74,11 @@ export function StockIssuesSummary({
           {METRIC_CARDS.map((metric) => (
             <MetricCard
               key={metric.preset}
-              state={isLoading ? 'loading' : 'idle'}
+              state={failed ? 'error' : summary ? 'idle' : 'loading'}
+              onRetry={onRetry}
               eyebrow={metric.eyebrow}
               label={metric.title}
-              value={countMetric(issues, metric.status)}
+              value={summary?.[metric.status] ?? null}
               description={metric.description}
               isActive={activeStatus === metric.status}
               onActivate={() => onStatusFilterChange(metric.status)}

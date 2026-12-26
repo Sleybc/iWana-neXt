@@ -364,10 +364,31 @@ async function setupAwardsMocks(page: import('@playwright/test').Page, state: Aw
           balancesCount: 4,
           totalOnHand: 0,
           estimatedTotalValue: 0,
+          stockIndicators: {
+            products: 4,
+            productsWithStock: 0,
+            belowMinimum: 0,
+            outOfStock: 0,
+            serializedInWarehouses: 0,
+            serializedWithTechnicians: 0,
+          },
           balancesByLocation: [],
           balancesByCategory: [],
           serializedAssetsByStatus: [],
           serializedAssetsByResponsibleType: [],
+        }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/inventory/stock-overview') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: [],
+          meta: { nextCursor: null, total: 0 },
+          levelCounts: { all: 0, belowMinimum: 0, belowReorder: 0, ok: 0 },
         }),
       });
       return;
@@ -462,6 +483,24 @@ async function setupAwardsMocks(page: import('@playwright/test').Page, state: Aw
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/purchasing/requests/summary') && method === 'GET') {
+      // El estado simulado tiene una sola solicitud: la cifra sale de su estado actual.
+      const is = (status: string) => (state.purchaseRequest.status === status ? 1 : 0);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          pendingQuotes: is('DRAFT') + is('PENDING_QUOTES'),
+          pendingApproval: is('PENDING_APPROVAL'),
+          readyForPo: is('APPROVED'),
+          pendingReceipt: 0,
+          urgent: state.purchaseRequest.priority === 'URGENT' ? 1 : 0,
+          overdue: 0,
+        }),
       });
       return;
     }

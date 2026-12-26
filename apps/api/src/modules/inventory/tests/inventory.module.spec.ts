@@ -37,6 +37,7 @@ import { RfqPdfService } from '../services/rfq-pdf.service';
 import { PurchaseOrderPdfService } from '../services/purchase-order-pdf.service';
 import { RfqService } from '../services/rfq.service';
 import { InventoryDashboardService } from '../services/inventory-dashboard.service';
+import { StockOverviewService } from '../services/stock-overview.service';
 import { ReplenishmentService } from '../services/replenishment.service';
 import { CycleCountService } from '../services/cycle-count.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -98,6 +99,7 @@ describe('InventoryModule', () => {
         AssetLoanService,
         WriteOffService,
         InventoryDashboardService,
+        StockOverviewService,
         ReplenishmentService,
         CycleCountService,
         InventoryDomainEventPublisher,

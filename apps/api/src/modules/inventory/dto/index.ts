@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { Allow, ValidateNested } from 'class-validator';
 import { z } from 'zod';
@@ -46,6 +46,10 @@ import {
   INVENTORY_ITEM_KIND_TRACKING_MISMATCH_MESSAGE,
   SUBSCRIBER_EQUIPMENT_DEFAULT_LIMIT,
   SUBSCRIBER_EQUIPMENT_MAX_LIMIT,
+  PURCHASE_REQUEST_KPI_PRESETS,
+  type PurchaseRequestKpiPreset,
+  type PurchaseRequestSummary,
+  type StockIssueSummary,
 } from '@iwana/shared';
 import type { InventoryUnitOfMeasureCode } from '@iwana/shared';
 import type {
@@ -101,6 +105,11 @@ const optionalUuidLike = (maxLength = 160) =>
 const optionalDateString = z.preprocess(emptyStringToNull, z.string().date().optional().nullable());
 const positiveNumber = z.coerce.number().positive();
 const nonNegativeNumber = z.coerce.number().min(0);
+/** Los saldos guardan dos decimales: con más, el movimiento y el saldo quedarían distintos. */
+const movementQuantity = positiveNumber.refine(
+  (value) => Number(value.toFixed(2)) === value,
+  'La cantidad admite hasta dos decimales.',
+);
 
 /**
  * Pertenencia al catálogo canónico de unidades (ADR-085 D1 · F5a).
@@ -1544,6 +1553,7 @@ export const CreateStockIssueSchema = z
     reason: optionalTrimmedString(2000),
     costCenter: optionalTrimmedString(80),
     lines: z.array(StockIssueLineSchema).min(1, 'Debe enviar al menos una línea.').max(200),
+    idempotencyKey: optionalTrimmedString(160),
   })
   .superRefine((value, ctx) => {
     if (value.type === StockIssueType.SALE_DISPATCH) {
@@ -1662,6 +1672,15 @@ export class CreateStockIssueDto {
   @ValidateNested({ each: true })
   @Type(() => StockIssueLineDto)
   lines!: StockIssueLineDto[];
+
+  @ApiPropertyOptional({
+    maxLength: 160,
+    description:
+      'Repetir la misma petición con esta clave devuelve la salida ya creada, sin otra reserva. ' +
+      'Sin clave, cada petición crea una salida.',
+  })
+  @Allow()
+  idempotencyKey?: string | null;
 }
 
 export const UpdateStockIssueSchema = z
@@ -1744,7 +1763,9 @@ export const UpdateStockIssueSchema = z
 
 export type UpdateStockIssueInput = z.infer<typeof UpdateStockIssueSchema>;
 
-export class UpdateStockIssueDto extends CreateStockIssueDto {
+export class UpdateStockIssueDto extends OmitType(CreateStockIssueDto, [
+  'idempotencyKey',
+] as const) {
   @ApiPropertyOptional({ enum: StockIssueStatus })
   @Allow()
   status?: StockIssueStatus;
@@ -1815,6 +1836,13 @@ export class CancelStockIssueDto {
   @ApiPropertyOptional()
   @Allow()
   reason?: string | null;
+}
+
+export class StockIssueSummaryDto implements StockIssueSummary {
+  @ApiProperty({ type: 'integer' }) [StockIssueStatus.REQUESTED]!: number;
+  @ApiProperty({ type: 'integer' }) [StockIssueStatus.APPROVED]!: number;
+  @ApiProperty({ type: 'integer' }) [StockIssueStatus.PICKING]!: number;
+  @ApiProperty({ type: 'integer' }) [StockIssueStatus.READY_TO_DISPATCH]!: number;
 }
 
 export const ListStockIssuesQuerySchema = z.object({
@@ -1964,16 +1992,8 @@ export class ListStockIssuePickableItemsQueryDto {
 }
 
 /** Presets KPI del workspace de compras (paridad con portal purchase-filters). */
-export const PurchaseRequestKpiPresetSchema = z.enum([
-  'pendingQuotes',
-  'pendingApproval',
-  'readyForPo',
-  'pendingReceipt',
-  'urgent',
-  'overdue',
-]);
-
-export type PurchaseRequestKpiPreset = z.infer<typeof PurchaseRequestKpiPresetSchema>;
+export type { PurchaseRequestKpiPreset };
+export const PurchaseRequestKpiPresetSchema = z.enum(PURCHASE_REQUEST_KPI_PRESETS);
 
 export const ListPurchaseRequestsQuerySchema = z.object({
   status: z.nativeEnum(PurchaseRequestStatus).optional(),
@@ -1986,6 +2006,15 @@ export const ListPurchaseRequestsQuerySchema = z.object({
 });
 
 export type ListPurchaseRequestsQueryInput = z.input<typeof ListPurchaseRequestsQuerySchema>;
+
+export class PurchaseRequestSummaryDto implements PurchaseRequestSummary {
+  @ApiProperty({ type: 'integer' }) pendingQuotes!: number;
+  @ApiProperty({ type: 'integer' }) pendingApproval!: number;
+  @ApiProperty({ type: 'integer' }) readyForPo!: number;
+  @ApiProperty({ type: 'integer' }) pendingReceipt!: number;
+  @ApiProperty({ type: 'integer' }) urgent!: number;
+  @ApiProperty({ type: 'integer' }) overdue!: number;
+}
 
 export class ListPurchaseRequestsQueryDto {
   @ApiPropertyOptional({ enum: PurchaseRequestStatus })
@@ -2011,7 +2040,7 @@ export class ListPurchaseRequestsQueryDto {
   search?: string;
 
   @ApiPropertyOptional({
-    enum: ['pendingQuotes', 'pendingApproval', 'readyForPo', 'pendingReceipt', 'urgent', 'overdue'],
+    enum: PURCHASE_REQUEST_KPI_PRESETS,
     description:
       'Preset KPI operativo. `pendingQuotes` = DRAFT∪PENDING_QUOTES; `pendingReceipt` = CONVERTED_TO_PO con órdenes en APPROVED/PARTIALLY_RECEIVED (excluye totalmente recibidas); `overdue` = neededByDate vencida y no terminal.',
   })
@@ -3116,7 +3145,7 @@ export const TransferStockSchema = z.object({
   itemId: z.string().trim().min(1).max(160),
   sourceLocationId: z.string().trim().min(1).max(160),
   destinationLocationId: z.string().trim().min(1).max(160),
-  quantity: positiveNumber,
+  quantity: movementQuantity,
   lotId: optionalUuidLike(),
   serializedAssetId: optionalUuidLike(),
   serialNumber: optionalTrimmedString(160),
@@ -3244,7 +3273,7 @@ export class ExecutionOrderMovementDto {
 export const SaleMovementSchema = z.object({
   itemId: z.string().trim().min(1).max(160),
   locationId: z.string().trim().min(1).max(160),
-  quantity: positiveNumber,
+  quantity: movementQuantity,
   commercialRefId: z.string().trim().min(1).max(160),
   serializedAssetId: optionalUuidLike(),
   serialNumber: optionalTrimmedString(160),
@@ -3296,7 +3325,7 @@ export class SaleMovementDto {
 export const InternalConsumptionSchema = z.object({
   itemId: z.string().trim().min(1).max(160),
   locationId: z.string().trim().min(1).max(160),
-  quantity: positiveNumber,
+  quantity: movementQuantity,
   costCenterRefId: z.string().trim().min(1).max(160),
   reason: z.string().trim().min(1).max(200),
   serializedAssetId: optionalUuidLike(),
@@ -3355,18 +3384,28 @@ export const ALLOWED_RETURN_TARGET_STATUSES = [
   SerializedAssetStatus.IN_TESTING,
 ] as const;
 
-export const ReturnAssetSchema = z.object({
-  itemId: z.string().trim().min(1).max(160),
-  sourceLocationId: z.string().trim().min(1).max(160),
-  destinationLocationId: z.string().trim().min(1).max(160),
-  quantity: positiveNumber.default(1),
-  serializedAssetId: optionalUuidLike(),
-  serialNumber: optionalTrimmedString(160),
-  lotId: optionalUuidLike(),
-  targetStatus: z.enum(ALLOWED_RETURN_TARGET_STATUSES),
-  notes: optionalTrimmedString(4000),
-  idempotencyKey: optionalTrimmedString(160),
-});
+export const ReturnAssetSchema = z
+  .object({
+    itemId: z.string().trim().min(1).max(160),
+    sourceLocationId: z.string().trim().min(1).max(160),
+    destinationLocationId: z.string().trim().min(1).max(160),
+    quantity: movementQuantity.default(1),
+    serializedAssetId: optionalUuidLike(),
+    serialNumber: optionalTrimmedString(160),
+    lotId: optionalUuidLike(),
+    targetStatus: z.enum(ALLOWED_RETURN_TARGET_STATUSES).optional().nullable(),
+    notes: optionalTrimmedString(4000),
+    idempotencyKey: optionalTrimmedString(160),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.serializedAssetId || value.serialNumber) && !value.targetStatus) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Indica el estado de llegada del equipo con serial.',
+        path: ['targetStatus'],
+      });
+    }
+  });
 
 export type ReturnAssetInput = z.infer<typeof ReturnAssetSchema>;
 
@@ -3391,7 +3430,10 @@ export class ReturnAssetDto {
   @Allow()
   serializedAssetId?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'Un producto controlado por serial exige `serialNumber` o `serializedAssetId` del equipo.',
+  })
   @Allow()
   serialNumber?: string | null;
 
@@ -3399,9 +3441,14 @@ export class ReturnAssetDto {
   @Allow()
   lotId?: string | null;
 
-  @ApiProperty({ enum: SerializedAssetStatus })
+  @ApiPropertyOptional({
+    enum: ALLOWED_RETURN_TARGET_STATUSES,
+    description:
+      'Obligatorio con serial o `serializedAssetId`. Sin serial no tiene efecto: el material ' +
+      'entra en la ubicación de destino.',
+  })
   @Allow()
-  targetStatus!: SerializedAssetStatus;
+  targetStatus?: SerializedAssetStatus | null;
 
   @ApiPropertyOptional()
   @Allow()
@@ -3549,7 +3596,7 @@ export const WriteOffAssetSchema = z
     serializedAssetId: optionalUuidLike(),
     itemId: optionalUuidLike(),
     locationId: optionalUuidLike(),
-    quantity: positiveNumber.default(1),
+    quantity: movementQuantity.default(1),
     reason: z.nativeEnum(WriteOffReason),
     notes: optionalTrimmedString(4000),
     idempotencyKey: optionalTrimmedString(160),

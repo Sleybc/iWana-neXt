@@ -127,4 +127,26 @@ describe('InventoryAssetPicker', () => {
     });
     expect(listAssetsMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['producto', { itemId: 'item-1' }],
+    ['ubicación', { locationId: 'loc-1' }],
+    ['producto y ubicación', { itemId: 'item-1', locationId: 'loc-1' }],
+  ])('sin filtro de estado acota por %s', async (_case, scope) => {
+    render(
+      <InventoryAssetPicker
+        id="picker-serial"
+        value={null}
+        minChars={0}
+        {...scope}
+        statuses={null}
+        onChange={jest.fn()}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole('combobox'));
+
+    await waitFor(() => expect(listAssetsMock).toHaveBeenCalled());
+    expect(listAssetsMock.mock.calls[0]![0]).toEqual({ ...scope, limit: 100, page: 1 });
+    expect(searchAssetsMock).not.toHaveBeenCalled();
+  });
 });

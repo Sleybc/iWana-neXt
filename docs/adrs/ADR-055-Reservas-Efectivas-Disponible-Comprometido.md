@@ -1,10 +1,12 @@
 # ADR-055: Reservas efectivas de stock — el disponible descuenta lo comprometido
 
-**Version:** 1.0
+**Version:** 1.2
 **Estado:** Aprobado
 **Aprobado por:** CTO Humano (2026-07-18)
 **Fecha:** 2026-07-18
 **Fecha de aprobación CTO:** 2026-07-18
+**Enmienda 1.1:** aprobada por el dueño el 2026-12-24. Lo que no se puede usar deja de contar en el disponible de planeación (punto 9)
+**Enmienda 1.2:** aprobada por el dueño el 2026-12-24. Los equipos «En pruebas» tampoco cuentan en ese disponible (punto 9)
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
 **Modulo:** MOD12 Inventario / SCM (submodulo Existencias)
@@ -58,6 +60,12 @@ Características de la decisión:
 7. **Sin columnas nuevas; una migración de reconciliación.** La reserva de una salida abierta es exactamente la suma de `requestedQty` de sus líneas, de modo que no se agregan columnas. Se emite la migración tenant **072** que **recalcula** `quantity_reserved` desde las salidas abiertas existentes (idempotente, ejecutable más de una vez sin efecto acumulativo), para que el invariante sea cierto desde el primer arranque y no queden salidas heredadas sin respaldo de reserva.
 
 8. **El disponible es el número que ve el usuario.** El portal muestra existencia, reservado y disponible de forma consistente; `StockLocationsMatrix` deja de rotular `onHand` como "Disponible" y pasa a restar lo reservado. `stock-overview.ts` y la reposición sugerida (Fase 2) ya calculan disponible correctamente y quedan validados, no reescritos.
+
+9. **Disponible de planeación (enmiendas 1.1 y 1.2).** Hay dos lecturas del disponible, con una sola definición cada una:
+   - **Por saldo o ubicación** (puntos 1 a 5): `existencia − reservado` de esa fila. Decide si un movimiento es posible y no cambia. Así se puede devolver a bodega lo que está en reparación o en cuarentena.
+   - **De planeación, por producto:** la misma resta, solo sobre lo utilizable. No cuentan los saldos en sitio del cliente, cuarentena, reparación, desecho o consumo interno, ni los de condición dañada en cualquier ubicación, ni los equipos en estado `IN_TESTING` o `IN_REPAIR`: no se pueden vender ni entregar. La usan Existencias, los indicadores, el filtro «bajo mínimo» del Catálogo, la reposición sugerida y las alertas de stock bajo.
+
+   La existencia sigue siendo la física total y la valoración (ADR-059) no cambia. Lo excluido se informa aparte como «no disponible».
 
 ---
 

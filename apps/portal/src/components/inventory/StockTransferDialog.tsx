@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
   InventoryItemKind,
-  InventoryTrackingMode,
   StockBalanceCondition,
   StockLocationType,
+  STOCK_LOCATION_GROUP_BY_TYPE,
+  roundToScale,
+  UOM_BASE_QUANTITY_SCALE,
 } from '@iwana/shared';
 import {
   Alert,
@@ -34,9 +36,12 @@ import type {
 import {
   CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE,
   STOCK_COMMITTED_NEXT_STEP_TEXT,
-  STOCK_RESERVED_HELP_TEXT,
   formatInventoryQuantity,
+  getStockBalanceConditionLabel,
 } from './inventory-labels';
+import { StockErrorMessage } from './StockErrorMessage';
+import { isSerializedTrackingMode } from './stock-issue-line-utils';
+import { isTransferSourceType } from './stock-existences';
 import { getAvailableQtyFromBalance } from './stock-issue-balance-utils';
 
 const MOBILE_CUSTODY_TYPES = new Set<StockLocationType>([
@@ -44,18 +49,34 @@ const MOBILE_CUSTODY_TYPES = new Set<StockLocationType>([
   StockLocationType.MOBILE_CREW,
 ]);
 
-const ISSUE_SOURCE_BLOCKED_TYPES = new Set<StockLocationType>([
-  StockLocationType.MOBILE_TECHNICIAN,
-  StockLocationType.MOBILE_CREW,
-  StockLocationType.CUSTOMER_SITE,
-]);
+interface StockTransferPreset {
+  itemId?: string | undefined;
+  sourceLocationId?: string | undefined;
+  destinationLocationId?: string | undefined;
+}
+
+const ONLY_CUSTOMER_SITE_REASON =
+  'Este producto solo está en sitio del cliente y desde aquí no se traslada. Vuelve a bodega al registrar su devolución en Movimientos.';
+const NO_SOURCE_REASON =
+  'No hay material libre en bodegas, técnicos, reparación ni cuarentena: está comprometido, en sitio del cliente, desechado o en consumo interno.';
+
+/** Se recibe en bodegas y técnicos; reparación y cuarentena solo sirven de origen. */
+const isTransferLocation = (location: StockLocationRecord) =>
+  STOCK_LOCATION_GROUP_BY_TYPE[location.type] !== 'other';
 
 interface StockTransferDialogProps {
   open: boolean;
   items: InventoryItemRecord[];
   locations: StockLocationRecord[];
   balances: StockBalanceRecord[];
-  userLabelById?: Map<string, string>;
+  /** Mientras los saldos no llegan no se afirma que no haya origen. */
+  balancesLoading?: boolean | undefined;
+  userLabelById?: Map<string, string> | undefined;
+  /** Valores de partida del punto de entrada (fila, «Trasladar de vuelta»). */
+  preset?: StockTransferPreset | undefined;
+  /** Con un buscador propio, el producto elegido llega por `preset.itemId`. */
+  productField?: ReactNode;
+  onDestinationChange?: ((locationId: string) => void) | undefined;
   isSubmitting: boolean;
   error: string | null;
   onClose: () => void;
@@ -66,19 +87,20 @@ function SectionTitle({ children }: { children: string }) {
   return <p className="portal-eyebrow">{children}</p>;
 }
 
-/** Solo es trasladable el material realmente disponible: existencia menos lo reservado. */
+/**
+ * Se valida contra el saldo de la ubicación (existencia − reservado), no contra el disponible de
+ * planeación: el material dañado o en reparación también se puede mover.
+ */
 function isTransferableBalance(balance: StockBalanceRecord): boolean {
-  return (
-    balance.condition === StockBalanceCondition.NEW &&
-    !balance.lotId &&
-    getAvailableQtyFromBalance(balance) > 0
-  );
+  return getAvailableQtyFromBalance(balance) > 0;
 }
+
+/** Las cantidades tienen dos decimales: sin redondear, lotes de 0,7 y 0,1 no alcanzan para 0,8. */
+const roundQuantity = (value: number) => roundToScale(value, UOM_BASE_QUANTITY_SCALE);
 
 function isSerializedInventoryItem(item: InventoryItemRecord): boolean {
   return (
-    item.trackingMode === InventoryTrackingMode.SERIALIZED ||
-    item.itemKind === InventoryItemKind.SERIALIZED
+    isSerializedTrackingMode(item.trackingMode) || item.itemKind === InventoryItemKind.SERIALIZED
   );
 }
 
@@ -100,19 +122,27 @@ export function StockTransferDialog({
   items,
   locations,
   balances,
+  balancesLoading = false,
   userLabelById,
+  preset,
+  productField,
+  onDestinationChange,
   isSubmitting,
   error,
   onClose,
   onSubmit,
 }: StockTransferDialogProps) {
-  const [itemId, setItemId] = useState('');
+  const presetSourceId = preset?.sourceLocationId ?? '';
+  const presetDestinationId = preset?.destinationLocationId ?? '';
+  const [chosenItemId, setItemId] = useState('');
+  const itemId = preset?.itemId ?? chosenItemId;
   const [selectedItemCache, setSelectedItemCache] = useState<InventoryItemRecord | null>(null);
   const [sourceLocationId, setSourceLocationId] = useState('');
   const [selectedSourceCache, setSelectedSourceCache] = useState<StockLocationRecord | null>(null);
   const [destinationLocationId, setDestinationLocationId] = useState('');
   const [selectedDestinationCache, setSelectedDestinationCache] =
     useState<StockLocationRecord | null>(null);
+  const [chosenCondition, setChosenCondition] = useState<StockBalanceCondition | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [serialNumber, setSerialNumber] = useState('');
   const [handoffReference, setHandoffReference] = useState('');
@@ -127,6 +157,7 @@ export function StockTransferDialog({
       setSelectedSourceCache(null);
       setDestinationLocationId('');
       setSelectedDestinationCache(null);
+      setChosenCondition(null);
       setQuantity('1');
       setSerialNumber('');
       setHandoffReference('');
@@ -166,6 +197,9 @@ export function StockTransferDialog({
   }, [selectedItem, transferableItems]);
 
   const requiresSerial = selectedItem ? isSerializedInventoryItem(selectedItem) : false;
+  // Un consumible no lleva serial; sin detalle del producto el campo sigue disponible.
+  const hidesSerial = Boolean(selectedItem) && !requiresSerial;
+  const serial = hidesSerial ? '' : serialNumber.trim();
 
   const positiveBalances = useMemo(
     () =>
@@ -178,7 +212,9 @@ export function StockTransferDialog({
   const sourceLocationOptions = useMemo(() => {
     const locationIds = new Set(positiveBalances.map((balance) => balance.locationId));
     const fromBalances = locations.filter(
-      (location) => locationIds.has(location.id) && !ISSUE_SOURCE_BLOCKED_TYPES.has(location.type),
+      (location) =>
+        isTransferSourceType(location.type) &&
+        (locationIds.has(location.id) || location.id === presetSourceId),
     );
     if (
       selectedSourceCache &&
@@ -188,14 +224,14 @@ export function StockTransferDialog({
       return [selectedSourceCache, ...fromBalances];
     }
     return fromBalances;
-  }, [locations, positiveBalances, selectedSourceCache, sourceLocationId]);
+  }, [locations, positiveBalances, presetSourceId, selectedSourceCache, sourceLocationId]);
 
   const destinationOptions = useMemo(() => {
     const fromLocations = locations.filter(
       (location) =>
         location.id !== sourceLocationId &&
-        MOBILE_CUSTODY_TYPES.has(location.type) &&
-        Boolean(location.responsibleRefId),
+        isTransferLocation(location) &&
+        (!MOBILE_CUSTODY_TYPES.has(location.type) || Boolean(location.responsibleRefId)),
     );
     if (
       selectedDestinationCache &&
@@ -220,12 +256,42 @@ export function StockTransferDialog({
     [positiveBalances, sourceLocationId],
   );
 
-  const availableQuantity = useMemo(
-    () => sourceBalances.reduce((total, balance) => total + getAvailableQtyFromBalance(balance), 0),
-    [sourceBalances],
+  const conditions = [...new Set(sourceBalances.map((balance) => balance.condition))];
+  const condition =
+    chosenCondition && conditions.includes(chosenCondition)
+      ? chosenCondition
+      : conditions.includes(StockBalanceCondition.NEW)
+        ? StockBalanceCondition.NEW
+        : (conditions[0] ?? StockBalanceCondition.NEW);
+  // Suma todos los lotes: la API reparte el traslado entre ellos.
+  const availableQuantity = roundQuantity(
+    sourceBalances
+      .filter((balance) => balance.condition === condition)
+      .reduce((total, balance) => total + getAvailableQtyFromBalance(balance), 0),
+  );
+  const hasCommittedAtSource = balances.some(
+    (balance) =>
+      balance.itemId === itemId &&
+      balance.locationId === sourceLocationId &&
+      Number(balance.quantityReserved) > 0,
   );
 
-  const requestedQuantity = serialNumber.trim() ? 1 : Number(quantity || '0');
+  let noSourceReason: string | null = null;
+  if (itemId && !balancesLoading && sourceLocationOptions.length === 0) {
+    const held = balances.filter(
+      (balance) => balance.itemId === itemId && Number(balance.quantityOnHand) > 0,
+    );
+    const onlyCustomerSite =
+      held.length > 0 &&
+      held.every(
+        (balance) =>
+          locations.find((location) => location.id === balance.locationId)?.type ===
+          StockLocationType.CUSTOMER_SITE,
+      );
+    noSourceReason = onlyCustomerSite ? ONLY_CUSTOMER_SITE_REASON : NO_SOURCE_REASON;
+  }
+
+  const requestedQuantity = serial ? 1 : Number(quantity || '0');
   const selectedSource = useMemo(
     () =>
       locations.find((location) => location.id === sourceLocationId) ??
@@ -258,25 +324,33 @@ export function StockTransferDialog({
       return null;
     }
 
-    return Number.parseFloat(selectedDestination.maxCapacity) - destinationCurrentOnHand;
+    return roundQuantity(
+      Number.parseFloat(selectedDestination.maxCapacity) - destinationCurrentOnHand,
+    );
   }, [destinationCurrentOnHand, selectedDestination]);
 
   const exceedsAvailable = sourceLocationId ? requestedQuantity > availableQuantity : false;
   const exceedsDestinationCapacity =
     destinationRemainingCapacity != null && requestedQuantity > destinationRemainingCapacity;
-  const missingSerial = requiresSerial && !serialNumber.trim();
+  const missingSerial = requiresSerial && !serial;
 
+  // Cambiar de producto u origen vuelve a los valores del punto de entrada.
   useEffect(() => {
-    setSourceLocationId('');
+    setSourceLocationId(presetSourceId);
     setSelectedSourceCache(null);
-    setDestinationLocationId('');
+    setDestinationLocationId(presetDestinationId);
     setSelectedDestinationCache(null);
-  }, [itemId]);
+    setSerialNumber('');
+  }, [itemId, presetDestinationId, presetSourceId]);
 
   useEffect(() => {
-    setDestinationLocationId('');
+    setDestinationLocationId(presetDestinationId === sourceLocationId ? '' : presetDestinationId);
     setSelectedDestinationCache(null);
-  }, [sourceLocationId]);
+  }, [presetDestinationId, sourceLocationId]);
+
+  useEffect(() => {
+    onDestinationChange?.(destinationLocationId);
+  }, [destinationLocationId, onDestinationChange]);
 
   useEffect(() => {
     if (
@@ -310,7 +384,8 @@ export function StockTransferDialog({
       sourceLocationId,
       destinationLocationId,
       quantity: requestedQuantity,
-      serialNumber: serialNumber.trim() || null,
+      condition,
+      serialNumber: serial || null,
       handoffReference: handoffReference.trim(),
       handoffNotes: handoffNotes.trim() || null,
       notes: notes.trim() || null,
@@ -332,47 +407,50 @@ export function StockTransferDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent size="lg" busy={isSubmitting}>
         <DialogHeader>
-          <p className="portal-eyebrow">Bodegas</p>
-          <DialogTitle className="mt-1">Salida a técnico</DialogTitle>
+          <p className="portal-eyebrow">Existencias</p>
+          <DialogTitle className="mt-1">Trasladar existencias</DialogTitle>
           <DialogDescription>
-            Entrega equipos o insumos desde bodega central a un técnico en campo. Requiere acta de
-            entrega. La instalación en cliente se registra al cerrar la orden de trabajo con firma,
-            no desde este formulario.
+            Mueve productos entre bodegas y técnicos, o sácalos de reparación y cuarentena. Requiere
+            acta de entrega y el movimiento queda en el historial.
           </DialogDescription>
         </DialogHeader>
 
         <DialogBody className="space-y-5">
           <section className="space-y-4">
-            <SectionTitle>Qué entregar</SectionTitle>
+            <SectionTitle>Qué trasladar</SectionTitle>
             <div className="grid gap-4 md:grid-cols-2">
-              <Select
-                label="Producto"
-                className="md:col-span-2"
-                value={itemId}
-                options={[
-                  {
-                    value: '',
-                    label:
-                      productOptions.length === 0
-                        ? 'Sin productos disponibles para entregar'
-                        : 'Selecciona un producto',
-                  },
-                  ...productOptions.map((item) => ({
-                    value: item.id,
-                    label: `${item.sku} · ${item.name}`,
-                  })),
-                ]}
-                onChange={(event) => {
-                  const nextId = event.target.value;
-                  setItemId(nextId);
-                  const nextItem =
-                    transferableItems.find((item) => item.id === nextId) ??
-                    items.find((item) => item.id === nextId) ??
-                    null;
-                  setSelectedItemCache(nextItem);
-                }}
-                helperText="Solo se muestran productos disponibles en bodega."
-              />
+              {productField ? (
+                <div className="md:col-span-2">{productField}</div>
+              ) : (
+                <Select
+                  label="Producto"
+                  className="md:col-span-2"
+                  value={itemId}
+                  options={[
+                    {
+                      value: '',
+                      label:
+                        productOptions.length === 0
+                          ? 'Sin productos disponibles para trasladar'
+                          : 'Selecciona un producto',
+                    },
+                    ...productOptions.map((item) => ({
+                      value: item.id,
+                      label: `${item.sku} · ${item.name}`,
+                    })),
+                  ]}
+                  onChange={(event) => {
+                    const nextId = event.target.value;
+                    setItemId(nextId);
+                    const nextItem =
+                      transferableItems.find((item) => item.id === nextId) ??
+                      items.find((item) => item.id === nextId) ??
+                      null;
+                    setSelectedItemCache(nextItem);
+                  }}
+                  helperText="Solo se muestran productos con material disponible."
+                />
+              )}
 
               <Input
                 label="Cantidad"
@@ -380,44 +458,48 @@ export function StockTransferDialog({
                 step="0.01"
                 type="number"
                 value={quantity}
-                disabled={!itemId || requiresSerial || Boolean(serialNumber.trim())}
+                disabled={!itemId || requiresSerial || Boolean(serial)}
                 onChange={(event) => setQuantity(event.target.value)}
                 helperText={
-                  requiresSerial || serialNumber.trim()
-                    ? 'Para equipos con serial la salida es de una unidad por número de serial.'
+                  requiresSerial || serial
+                    ? 'Los equipos con serial se trasladan de uno en uno.'
                     : 'Usa decimales solo si la unidad de medida lo permite.'
                 }
               />
 
-              <Input
-                label="Serial"
-                value={serialNumber}
-                disabled={!itemId}
-                requiredIndicator={requiresSerial}
-                onChange={(event) => setSerialNumber(event.target.value)}
-                helperText={
-                  requiresSerial
-                    ? 'Obligatorio para equipos con serial.'
-                    : 'Opcional. Si lo informas, la salida operará por una unidad.'
-                }
-                className="md:col-span-2"
-              />
+              {hidesSerial ? null : (
+                <Input
+                  label="Serial"
+                  value={serialNumber}
+                  disabled={!itemId}
+                  requiredIndicator={requiresSerial}
+                  onChange={(event) => setSerialNumber(event.target.value)}
+                  helperText={
+                    requiresSerial
+                      ? 'Obligatorio para equipos con serial.'
+                      : 'Opcional. Si lo informas, se traslada una unidad.'
+                  }
+                  className="md:col-span-2"
+                />
+              )}
             </div>
           </section>
 
           <section className="space-y-4 border-t border-line-subtle pt-5">
-            <SectionTitle>Ruta de salida</SectionTitle>
-            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end">
+            <SectionTitle>Ruta del traslado</SectionTitle>
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-start">
               <Select
-                label="Bodega origen"
+                label="Origen"
                 value={sourceLocationId}
-                disabled={!itemId}
+                disabled={!itemId || noSourceReason !== null}
                 options={[
                   {
                     value: '',
-                    label: itemId
-                      ? 'Selecciona la bodega de origen'
-                      : 'Primero selecciona un producto',
+                    label: noSourceReason
+                      ? 'Sin origen para trasladar'
+                      : itemId
+                        ? 'Selecciona el origen'
+                        : 'Primero selecciona un producto',
                   },
                   ...sourceLocationOptions.map((location) => ({
                     value: location.id,
@@ -433,23 +515,27 @@ export function StockTransferDialog({
                       null,
                   );
                 }}
-                helperText="Bodegas centrales o de preparación con material disponible."
+                helperText="Ubicaciones con material libre."
               />
 
-              <div className="hidden justify-center pb-3 md:flex" aria-hidden="true">
+              {/* A la altura del campo (bajo el rótulo), aunque la ayuda ocupe dos líneas. */}
+              <div
+                className="hidden items-center justify-center md:mt-7 md:flex md:h-10 md:pointer-coarse:h-11"
+                aria-hidden="true"
+              >
                 <ArrowRight className="h-5 w-5 text-iwana-neutral-700 dark:text-iwana-neutral-400" />
               </div>
 
               <Select
-                label="Técnico o cuadrilla"
+                label="Destino"
                 value={destinationLocationId}
                 disabled={!sourceLocationId}
                 options={[
                   {
                     value: '',
                     label: sourceLocationId
-                      ? 'Selecciona quién recibe'
-                      : 'Primero selecciona la bodega de origen',
+                      ? 'Selecciona el destino'
+                      : 'Primero selecciona el origen',
                   },
                   ...destinationOptions.map((location) => ({
                     value: location.id,
@@ -465,30 +551,52 @@ export function StockTransferDialog({
                       null,
                   );
                 }}
-                helperText="Solo aparecen técnicos o cuadrillas con bodega asignada."
+                helperText="Los técnicos aparecen si tienen bodega con persona a cargo."
               />
             </div>
 
-            <Alert variant="info">
-              <AlertTitle>Sitio del cliente no disponible</AlertTitle>
-              <AlertDescription>{CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE}</AlertDescription>
-            </Alert>
+            {conditions.length > 1 ||
+            (conditions[0] && conditions[0] !== StockBalanceCondition.NEW) ? (
+              <Select
+                label="Condición"
+                value={condition}
+                options={conditions.map((value) => ({
+                  value,
+                  label: getStockBalanceConditionLabel(value),
+                }))}
+                onChange={(event) =>
+                  setChosenCondition(event.target.value as StockBalanceCondition)
+                }
+              />
+            ) : null}
+
+            {noSourceReason ? (
+              <Alert variant="warning">
+                <AlertTitle>No hay desde dónde trasladarlo</AlertTitle>
+                <AlertDescription>{noSourceReason}</AlertDescription>
+              </Alert>
+            ) : (
+              <Alert variant="info">
+                <AlertTitle>Sitio del cliente no disponible</AlertTitle>
+                <AlertDescription>{CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE}</AlertDescription>
+              </Alert>
+            )}
           </section>
 
           <section className="space-y-4 border-t border-line-subtle pt-5">
-            <SectionTitle>Acta de entrega al técnico</SectionTitle>
+            <SectionTitle>Acta de entrega</SectionTitle>
             <Input
               label="Acta o evidencia"
               requiredIndicator
               value={handoffReference}
               onChange={(event) => setHandoffReference(event.target.value)}
-              helperText="Referencia del acta o soporte de entrega física al técnico, sin PII."
+              helperText="Referencia del acta o soporte de la entrega física, sin datos personales."
             />
           </section>
 
           <Disclosure
             summary="Agregar observaciones opcionales"
-            description="Notas de entrega o comentarios internos para la salida."
+            description="Notas de entrega o comentarios internos del traslado."
           >
             <div className="space-y-4">
               <Textarea
@@ -509,12 +617,12 @@ export function StockTransferDialog({
             </div>
           </Disclosure>
 
-          {productOptions.length === 0 ? (
+          {!productField && productOptions.length === 0 ? (
             <Alert variant="warning">
-              <AlertTitle>Sin material disponible para salida</AlertTitle>
+              <AlertTitle>Sin material disponible para trasladar</AlertTitle>
               <AlertDescription>
-                No hay productos disponibles en bodega. Recibe mercancía o revisa el material antes
-                de entregar a un técnico.
+                No hay existencia disponible. Recibe mercancía o revisa el material antes de
+                trasladar.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -524,7 +632,7 @@ export function StockTransferDialog({
               <AlertTitle>Sin técnicos listos para recibir</AlertTitle>
               <AlertDescription>
                 Hay bodegas de campo sin persona a cargo. Edita la bodega y asigna un técnico antes
-                de registrar salidas.
+                de trasladarle material.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -544,13 +652,15 @@ export function StockTransferDialog({
                   </span>
                 ) : null}
                 <span className="block">
-                  Disponible en la bodega de origen:{' '}
+                  Puedes trasladar desde el origen:{' '}
                   <span className="font-semibold tabular-nums">
                     {formatInventoryQuantity(availableQuantity)}
                   </span>
                   .
                 </span>
-                <span className="block text-xs">{STOCK_RESERVED_HELP_TEXT}</span>
+                <span className="block text-xs">
+                  Lo comprometido por salidas pendientes no se puede trasladar.
+                </span>
                 {destinationRemainingCapacity != null ? (
                   <span className="block">
                     Espacio disponible para quien recibe:{' '}
@@ -568,15 +678,18 @@ export function StockTransferDialog({
             <Alert variant="warning">
               <AlertTitle>Falta el serial del equipo</AlertTitle>
               <AlertDescription>
-                Informa el serial para registrar la salida del equipo.
+                Informa el serial para registrar el traslado del equipo.
               </AlertDescription>
             </Alert>
           ) : null}
 
           {exceedsAvailable ? (
             <Alert variant="warning">
-              <AlertTitle>La cantidad supera lo disponible</AlertTitle>
-              <AlertDescription>{`Ajusta la cantidad o selecciona otra bodega de origen con material disponible. ${STOCK_COMMITTED_NEXT_STEP_TEXT}`}</AlertDescription>
+              <AlertTitle>La cantidad supera lo que puedes trasladar</AlertTitle>
+              <AlertDescription>
+                Ajusta la cantidad o elige otro origen con material libre.
+                {hasCommittedAtSource ? ` ${STOCK_COMMITTED_NEXT_STEP_TEXT}` : null}
+              </AlertDescription>
             </Alert>
           ) : null}
 
@@ -591,14 +704,9 @@ export function StockTransferDialog({
 
           {error ? (
             <Alert variant="error">
-              <AlertTitle>No fue posible registrar la salida</AlertTitle>
+              <AlertTitle>No fue posible registrar el traslado</AlertTitle>
               <AlertDescription>
-                {
-                  <>
-                    <p>{error}</p>
-                    <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
-                  </>
-                }
+                <StockErrorMessage message={error} />
               </AlertDescription>
             </Alert>
           ) : null}
@@ -614,7 +722,7 @@ export function StockTransferDialog({
             disabled={submitDisabled}
             loading={isSubmitting}
           >
-            Registrar salida
+            Registrar traslado
           </Button>
         </DialogFooter>
       </DialogContent>

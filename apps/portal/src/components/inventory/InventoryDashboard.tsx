@@ -7,118 +7,89 @@ import {
   INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
   INVENTORY_ESTIMATED_VALUE_LABEL,
 } from './inventory-labels';
-import { EmptyState, MetricCard, type Tone } from '@iwana/ui';
+import { MetricCard } from '@iwana/ui';
 
 interface InventoryDashboardProps {
   summary: InventoryDashboardSummary | null;
   isLoading?: boolean;
+  /** «Bajo mínimo» lleva a Existencias con ese filtro. */
+  onShowBelowMinimum?: (() => void) | undefined;
 }
 
-const KPI_ITEMS: ReadonlyArray<{
-  key: keyof Pick<
-    InventoryDashboardSummary,
-    | 'itemsCount'
-    | 'locationsCount'
-    | 'serializedAssetsCount'
-    | 'totalOnHand'
-    | 'estimatedTotalValue'
-  >;
-  eyebrow: string;
-  title: string;
-  description: string;
-  accent: Tone;
-  emphasized?: boolean;
-  format: 'number' | 'quantity' | 'currency';
-}> = [
-  {
-    key: 'totalOnHand',
-    eyebrow: 'Existencias',
-    title: 'Material disponible',
-    description: 'Total de unidades disponibles.',
-    accent: 'neutral',
-    format: 'quantity',
-  },
-  {
-    key: 'estimatedTotalValue',
-    eyebrow: 'Valor',
-    title: INVENTORY_ESTIMATED_VALUE_LABEL,
-    description: INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
-    accent: 'primary',
-    emphasized: true,
-    format: 'currency',
-  },
-  {
-    key: 'serializedAssetsCount',
-    eyebrow: 'Activos',
-    title: 'Activos con serial',
-    description: 'Equipos identificados por número de serial.',
-    accent: 'neutral',
-    format: 'number',
-  },
-  {
-    key: 'locationsCount',
-    eyebrow: 'Bodegas',
-    title: 'Bodegas y campo',
-    description: 'Bodegas activas para guardar y mover material.',
-    accent: 'neutral',
-    format: 'number',
-  },
-  {
-    key: 'itemsCount',
-    eyebrow: 'Catálogo',
-    title: 'Productos catalogados',
-    description: 'Productos activos para compras y operación.',
-    accent: 'neutral',
-    format: 'number',
-  },
-];
+const LABELS = {
+  products: 'Productos con existencia',
+  belowMinimum: 'Bajo mínimo',
+  serialized: 'Equipos con serial',
+  value: INVENTORY_ESTIMATED_VALUE_LABEL,
+} as const;
 
-function formatCompactNumber(value: number): string {
-  return new Intl.NumberFormat('es-CO').format(value);
+function buildIndicators(summary: InventoryDashboardSummary) {
+  const stock = summary.stockIndicators;
+  return [
+    {
+      label: LABELS.products,
+      value: formatInventoryQuantity(stock.productsWithStock),
+      description: `De ${formatInventoryQuantity(stock.products)} en el catálogo`,
+    },
+    {
+      label: LABELS.belowMinimum,
+      value: formatInventoryQuantity(stock.belowMinimum),
+      description:
+        stock.outOfStock === 0
+          ? 'Ninguno sin disponible'
+          : `${formatInventoryQuantity(stock.outOfStock)} sin disponible`,
+    },
+    {
+      label: LABELS.serialized,
+      value: formatInventoryQuantity(
+        stock.serializedInWarehouses + stock.serializedWithTechnicians,
+      ),
+      description: `${formatInventoryQuantity(stock.serializedInWarehouses)} en bodegas · ${formatInventoryQuantity(stock.serializedWithTechnicians)} con técnicos`,
+    },
+    {
+      label: LABELS.value,
+      // A cuatro columnas la cifra grande no cabe hasta miles de millones: un paso menor.
+      value: (
+        <span className="tabular-nums xl:text-2xl">
+          {formatInventoryCurrency(summary.estimatedTotalValue)}
+        </span>
+      ),
+      description: INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
+    },
+  ];
 }
 
-function formatKpiValue(value: number, format: 'number' | 'quantity' | 'currency'): string {
-  if (format === 'currency') {
-    return formatInventoryCurrency(value);
-  }
-  if (format === 'quantity') {
-    return formatInventoryQuantity(value);
-  }
-  return formatCompactNumber(value);
-}
-
-export function InventoryDashboard({ summary, isLoading = false }: InventoryDashboardProps) {
-  if (!isLoading && !summary) {
-    return (
-      <EmptyState
-        variant="block"
-        title="Indicadores no disponibles"
-        message="No fue posible cargar la información del módulo. Recarga la página para intentar de nuevo."
-      />
-    );
-  }
-
+export function InventoryDashboard({
+  summary,
+  isLoading = false,
+  onShowBelowMinimum,
+}: InventoryDashboardProps) {
   return (
     <div
       role="group"
       aria-label="Indicadores del inventario"
-      className="grid grid-cols-2 gap-4 xl:grid-cols-5"
+      aria-busy={isLoading}
+      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
-      {KPI_ITEMS.map((item) =>
-        isLoading || !summary ? (
-          <MetricCard key={item.key} state="loading" label={item.title} value={null} />
-        ) : (
-          <MetricCard
-            key={item.key}
-            eyebrow={item.eyebrow}
-            value={formatKpiValue(summary[item.key], item.format)}
-            label={item.title}
-            description={item.description}
-            tone={item.accent}
-            emphasized={item.emphasized === true}
-          />
-        ),
-      )}
+      {isLoading
+        ? Object.values(LABELS).map((label) => (
+            <MetricCard key={label} state="loading" label={label} value={null} />
+          ))
+        : summary?.stockIndicators
+          ? buildIndicators(summary).map((item) => (
+              <MetricCard
+                key={item.label}
+                label={item.label}
+                value={item.value}
+                description={item.description}
+                {...(item.label === LABELS.belowMinimum && onShowBelowMinimum
+                  ? { onActivate: onShowBelowMinimum }
+                  : {})}
+              />
+            ))
+          : Object.values(LABELS).map((label) => (
+              <MetricCard key={label} label={label} value={null} description="Sin lectura" />
+            ))}
     </div>
   );
 }

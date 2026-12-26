@@ -6,7 +6,6 @@ import {
   PurchaseOrder,
   PurchaseOrderLine,
   PurchaseRequestLine,
-  StockBalance,
   TenantContext,
   runInTenantSchema,
 } from '@iwana/db';
@@ -14,6 +13,7 @@ import { InventoryItemStatus, PurchaseOrderStatus, PurchaseRequestLineStatus } f
 import { SupplierPartyPort } from '../ports/supplier-party.port';
 import { visibleSupplierName } from '../utils/supplier-identity-access';
 import { resolveValuationUnitCost } from './inventory-costing.service';
+import { loadPlanningAvailability } from './planning-availability';
 
 export type ReplenishmentCriticality = 'out' | 'below-minimum' | 'below-reorder';
 
@@ -123,7 +123,7 @@ export class ReplenishmentService {
           status: InventoryItemStatus.ACTIVE,
         },
       });
-      const balances = await qr.manager.find(StockBalance, { where: { tenantId } });
+      const availableByItem = await loadPlanningAvailability(qr.manager, tenantId);
       const poLines = await qr.manager
         .createQueryBuilder(PurchaseOrderLine, 'line')
         .innerJoin(
@@ -147,12 +147,6 @@ export class ReplenishmentService {
           ]),
         },
       });
-
-      const availableByItem = new Map<string, number>();
-      for (const balance of balances) {
-        const available = toNumeric(balance.quantityOnHand) - toNumeric(balance.quantityReserved);
-        availableByItem.set(balance.itemId, (availableByItem.get(balance.itemId) ?? 0) + available);
-      }
 
       const pendingByItem = new Map<string, number>();
       for (const line of poLines) {

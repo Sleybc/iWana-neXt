@@ -977,18 +977,16 @@ export function getSupplierProfileStatusBadgeVariant(
 }
 
 /**
- * Trío canónico de existencias (Fase 03B). «Disponible» siempre es existencia − reservado:
- * el backend rechaza salidas y traslados que superen el disponible, así que la UI debe
- * ofrecer exactamente la misma cifra para no prometer material ya comprometido.
+ * Trío canónico de existencias (Fase 03B). Por saldo o ubicación, «Disponible» es existencia −
+ * reservado y es lo que el backend deja mover. El disponible por producto (planeación, ADR-055
+ * enmienda 1.1) además descarta lo inutilizable y lo calcula el servidor.
  */
-export const STOCK_ON_HAND_LABEL = 'Existencia';
-export const STOCK_RESERVED_LABEL = 'Reservado';
 export const STOCK_AVAILABLE_LABEL = 'Disponible';
 export const STOCK_AVAILABLE_AT_SOURCE_LABEL = 'Disponible en origen';
 
 /** Ayuda breve para explicar de dónde sale la columna «Reservado». */
 export const STOCK_RESERVED_HELP_TEXT =
-  'Reservado: material apartado por salidas pendientes de despacho. El disponible es la existencia menos lo reservado.';
+  'Reservado: material apartado por salidas pendientes de despacho. El disponible no cuenta lo reservado, lo dañado, los equipos en pruebas o en reparación ni lo que está en sitio del cliente, cuarentena, desecho, consumo interno o una ubicación de reparación.';
 
 /** Próximo paso accionable cuando el material comprometido bloquea una operación. */
 export const STOCK_COMMITTED_NEXT_STEP_TEXT =
@@ -1137,7 +1135,7 @@ export const INVENTORY_CATALOG_INVENTORY_CONTROLLED_HELP_TEXT =
   'Actívalo si el producto se recibe, almacena y descuenta en bodegas.';
 export const INVENTORY_CATALOG_MINIMUM_STOCK_LABEL = 'Stock mínimo';
 export const INVENTORY_CATALOG_MINIMUM_STOCK_HELP_TEXT =
-  'Si las existencias bajan de este valor, el producto aparece en Productos bajo mínimo.';
+  'Si el disponible baja de este valor, el producto aparece en Productos bajo mínimo.';
 export const INVENTORY_CATALOG_TARGET_STOCK_LABEL = 'Stock objetivo';
 export const INVENTORY_CATALOG_TARGET_STOCK_HELP_TEXT =
   'Cantidad deseada en bodega cuando el producto está bien abastecido.';

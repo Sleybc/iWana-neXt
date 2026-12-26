@@ -39,6 +39,8 @@ describe('MovementsWorkspace · Fase H5', () => {
         onSaleFormChange={jest.fn()}
         returnForm={defaultReturnForm}
         onReturnFormChange={jest.fn()}
+        saleSerialControl="unknown"
+        returnSerialControl="unknown"
         isSubmittingMovement={false}
         movementError={null}
         onSale={jest.fn()}
@@ -53,6 +55,32 @@ describe('MovementsWorkspace · Fase H5', () => {
     expect(screen.getByRole('button', { name: 'Registrar devolución' })).toBeDisabled();
   });
 
+  it('pide el estado de llegada solo cuando hay un serial escrito', () => {
+    const workspace = (serialNumber: string) => (
+      <MovementsWorkspace
+        saleForm={defaultSaleForm}
+        onSaleFormChange={jest.fn()}
+        returnForm={{ ...defaultReturnForm, serialNumber }}
+        onReturnFormChange={jest.fn()}
+        saleSerialControl="unknown"
+        returnSerialControl="unknown"
+        isSubmittingMovement={false}
+        movementError={null}
+        onSale={jest.fn()}
+        onReturn={jest.fn()}
+      />
+    );
+    const status = () => screen.queryByRole('combobox', { name: 'Estado del activo al llegar' });
+    const { rerender } = render(workspace('  '));
+    expect(status()).not.toBeInTheDocument();
+
+    rerender(workspace('SN-001'));
+    expect(status()).toHaveAccessibleDescription(/no entra en la bodega hasta que registres/);
+
+    rerender(workspace(''));
+    expect(status()).not.toBeInTheDocument();
+  });
+
   it('expone opciones de estado de retorno en español', async () => {
     const user = userEvent.setup();
     const onReturnFormChange = jest.fn();
@@ -61,8 +89,10 @@ describe('MovementsWorkspace · Fase H5', () => {
       <MovementsWorkspace
         saleForm={defaultSaleForm}
         onSaleFormChange={jest.fn()}
-        returnForm={defaultReturnForm}
+        returnForm={{ ...defaultReturnForm, serialNumber: 'SN-001' }}
         onReturnFormChange={onReturnFormChange}
+        saleSerialControl="unknown"
+        returnSerialControl="unknown"
         isSubmittingMovement={false}
         movementError={null}
         onSale={jest.fn()}

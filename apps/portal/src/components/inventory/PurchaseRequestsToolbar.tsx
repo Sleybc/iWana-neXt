@@ -1,5 +1,6 @@
 'use client';
 
+import type { Ref } from 'react';
 import { Button, ListToolbar, Select, TableResultsStrip } from '@iwana/ui';
 import { PurchaseRequestPriority, PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
 import {
@@ -26,6 +27,8 @@ interface PurchaseRequestsToolbarProps {
   onClearFilters: () => void;
   onOpenComposer?: () => void;
   onOpenCounterPurchase?: () => void;
+  composerButtonRef?: Ref<HTMLButtonElement>;
+  counterPurchaseButtonRef?: Ref<HTMLButtonElement>;
 }
 
 const TYPE_OPTIONS = [
@@ -88,6 +91,8 @@ export function PurchaseRequestsToolbar({
   onClearFilters,
   onOpenComposer,
   onOpenCounterPurchase,
+  composerButtonRef,
+  counterPurchaseButtonRef,
 }: PurchaseRequestsToolbarProps) {
   const chips = buildFilterChips(filters);
   const resultsLabel =
@@ -135,12 +140,24 @@ export function PurchaseRequestsToolbar({
         )}
         <div className="flex flex-wrap items-center gap-2">
           {onOpenComposer ? (
-            <Button type="button" variant="secondary" onClick={onOpenComposer}>
+            <Button
+              ref={composerButtonRef}
+              type="button"
+              variant="secondary"
+              className="scroll-mt-24"
+              onClick={onOpenComposer}
+            >
               Nueva solicitud
             </Button>
           ) : null}
           {onOpenCounterPurchase ? (
-            <Button type="button" variant="secondary" onClick={onOpenCounterPurchase}>
+            <Button
+              ref={counterPurchaseButtonRef}
+              type="button"
+              variant="secondary"
+              className="scroll-mt-24"
+              onClick={onOpenCounterPurchase}
+            >
               Ingreso directo
             </Button>
           ) : null}

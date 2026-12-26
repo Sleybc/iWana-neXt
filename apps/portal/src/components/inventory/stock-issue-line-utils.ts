@@ -306,6 +306,8 @@ function matchesSerialQuery(asset: SerializedAssetRecord, needle: string): boole
 export async function searchPickableSerializedAssets(input: {
   itemId: string | null | undefined;
   locationId: string | null | undefined;
+  /** `null` = cualquier estado; entonces el producto o la bodega bastan para acotar. */
+  statuses?: string | null | undefined;
   excludeIds?: readonly string[] | undefined;
   query: string;
   signal: AbortSignal;
@@ -313,7 +315,16 @@ export async function searchPickableSerializedAssets(input: {
   const scopedItemId = input.itemId?.trim() ?? '';
   const scopedLocationId = input.locationId?.trim() ?? '';
 
-  if (!scopedItemId || !scopedLocationId) {
+  const status = input.statuses === undefined ? PICKABLE_SERIAL_STATUSES : input.statuses;
+  const scope = {
+    ...(scopedItemId ? { itemId: scopedItemId } : {}),
+    ...(scopedLocationId ? { locationId: scopedLocationId } : {}),
+    ...(status ? { status } : {}),
+  };
+
+  const isScoped = status ? scopedItemId && scopedLocationId : scopedItemId || scopedLocationId;
+
+  if (!isScoped) {
     const response = await inventoryApi.searchAssetsForPicker(
       { q: input.query },
       { signal: input.signal },
@@ -328,9 +339,7 @@ export async function searchPickableSerializedAssets(input: {
   // una sola petición, sin depender del barrido.
   if (needle) {
     const exact = await inventoryApi.listAssets({
-      itemId: scopedItemId,
-      locationId: scopedLocationId,
-      status: PICKABLE_SERIAL_STATUSES,
+      ...scope,
       serialNumber: input.query.trim(),
       limit: SERIAL_SCAN_PAGE_LIMIT,
     });
@@ -352,9 +361,7 @@ export async function searchPickableSerializedAssets(input: {
   let page = 1;
   while (page <= SERIAL_SCAN_MAX_PAGES && (page - 1) * SERIAL_SCAN_PAGE_LIMIT < universeTotal) {
     const response = await inventoryApi.listAssets({
-      itemId: scopedItemId,
-      locationId: scopedLocationId,
-      status: PICKABLE_SERIAL_STATUSES,
+      ...scope,
       limit: SERIAL_SCAN_PAGE_LIMIT,
       page,
     });

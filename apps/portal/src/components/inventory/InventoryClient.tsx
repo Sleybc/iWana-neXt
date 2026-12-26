@@ -24,6 +24,7 @@ import {
   TabsTrigger,
   Textarea,
   PageHeader,
+  useToast,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -72,13 +73,13 @@ import {
   type UpdateStockCountDto,
   type CreateStockLocationDto,
   type ListInventoryItemsParams,
-  type ReplenishmentSuggestionRecord,
   purchasingApi,
   type PurchaseOrderLineRecord,
   type PurchaseOrderRecord,
   type PurchaseRequestRecord,
   type ReceivePurchaseOrderDto,
   type RejectPurchaseRequestDto,
+  type SerializedAssetDetailRecord,
   type SerializedAssetRecord,
   type StockBalanceRecord,
   type StockLocationRecord,
@@ -92,6 +93,7 @@ import {
 } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
+import { withSearchParams } from '@/lib/merge-url-search-params';
 import { buildUserLabelMap, loadTenantUsers } from '@/lib/portal-user-options';
 import { InventoryDashboard } from './InventoryDashboard';
 import { InventoryCreateProductDialog } from './InventoryCreateProductDialog';
@@ -104,25 +106,29 @@ import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { SuppliersPanel } from './SuppliersPanel';
 import { SupplierFormDrawer } from './SupplierFormDrawer';
 import { SerializedAssetDetailDrawer } from './SerializedAssetDetailDrawer';
+import {
+  AssetReviewDialog,
+  getAssetReviewAction,
+  type AssetReviewTarget,
+} from './AssetReviewDialog';
 import { useLatestRequest } from './use-latest-request';
 import { useSerializedAssetDetail } from './use-serialized-asset-detail';
 import { AssetsWorkspace, type AssetsSubview } from './AssetsWorkspace';
 import { StockLocationFormDialog } from './StockLocationFormDialog';
-import { type LocationMatrixCustodyFilter } from './StockLocationsMatrix';
 import {
-  EMPTY_LOCATION_MATRIX_FILTERS,
-  locationMatrixFiltersToListParams,
-  type LocationMatrixFilters,
-} from './location-matrix-filters';
+  EMPTY_LOCATION_LIST_FILTERS,
+  locationListFiltersToParams,
+  type LocationListFilters,
+} from './location-list-filters';
 import { StockLocationsPanel } from './StockLocationsPanel';
-import { StockWorkspace, type StockSubview } from './StockWorkspace';
-import type { StockByProductServerFilters } from './StockByProductTable';
+import { StockWorkspace } from './StockWorkspace';
+import { STOCK_CUSTODY_LOCATION, STOCK_NAMESPACE } from './stock-existences';
+import { LowStockList } from './LowStockList';
 
 import { StockIssuesWorkspace } from './StockIssuesWorkspace';
 import { StockCountsWorkspace } from './StockCountsWorkspace';
 import { MovementsWorkspace } from './MovementsWorkspace';
 import { WriteOffsPanel } from './WriteOffsPanel';
-import type { StockKardexFilters } from './stock-kardex-filters';
 import {
   buildTakenCodePrefixSet,
   isValidCategoryCodePrefix,
@@ -131,11 +137,9 @@ import {
   suggestCategoryCodePrefix,
   suggestNextCategorySortOrder,
 } from './inventory-category-code';
-import {
-  formatInventoryDate,
-  formatInventoryQuantity,
-  getSerializedAssetStatusLabel,
-} from './inventory-labels';
+import { formatInventoryDate, getSerializedAssetStatusLabel } from './inventory-labels';
+import { createMovementAttempt } from './movement-attempt';
+import { serialValues, useSerialControl } from './use-serial-control';
 import { type CatalogFilters, EMPTY_CATALOG_FILTERS } from './catalog-filters';
 import {
   resolveInventoryTab,
@@ -154,11 +158,19 @@ import {
   INVENTORY_LIST_PAGE_SIZE,
   INVENTORY_SOFT_CAP_PAGE_SIZE,
   drainInventoryBalances,
+  drainInventoryLocations,
   inventoryHasMore,
   mergeById,
 } from './inventory-list-pagination';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
 import { trackEvent } from '@/lib/analytics';
+
+/** Estados de «Activos a vigilar», en el formato de lista de `GET /inventory/assets`. */
+const MONITORED_ASSET_STATUSES = [
+  SerializedAssetStatus.IN_REPAIR,
+  SerializedAssetStatus.IN_TESTING,
+  SerializedAssetStatus.LOST,
+].join(',');
 
 export type { InventoryTab };
 
@@ -175,10 +187,6 @@ const INVENTORY_TAB_PANEL_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 type CatalogSubView = 'products' | 'categories';
-
-function resolveLocationCustodyFilter(value: string | null): LocationMatrixCustodyFilter {
-  return value === 'mobile' ? 'mobile' : 'all';
-}
 
 function mapValidationDetails(details: unknown): string | null {
   if (!details || typeof details !== 'object') {
@@ -203,11 +211,18 @@ function mapValidationDetails(details: unknown): string | null {
   return messages.slice(0, 3).join(' ');
 }
 
+// El único 404 que la persona puede corregir en el formulario.
+// atajo: se reconoce por el texto de la API; pasar a un `code` cuando lo envíe.
+const SERIAL_NOT_FOUND_MESSAGE =
+  'No encontramos un equipo con ese serial. Revisa cómo está escrito.';
+
 function mapInventoryError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión de nuevo para continuar.';
     if (error.status === 403) return 'No tienes permisos para operar Inventario.';
-    if (error.status === 404) return 'El recurso solicitado ya no está disponible.';
+    if (error.status === 404 && error.message !== SERIAL_NOT_FOUND_MESSAGE) {
+      return 'El recurso solicitado ya no está disponible.';
+    }
     if (error.code === 'VALIDATION_ERROR') {
       const detailMessage = mapValidationDetails(error.details);
       if (detailMessage) {
@@ -228,6 +243,35 @@ function mapInventoryError(error: unknown): string {
  */
 function isSessionError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.code === 'SESSION_EXPIRED');
+}
+
+/** Parámetros que pertenecen a una sección y no deben acompañar a la siguiente. */
+const SECTION_PARAMS = ['custody', 'serializedAssetId', 'action', 'commercialRef', 'abrir'];
+
+function buildSectionQuery(
+  current: URLSearchParams,
+  tab: InventoryTab,
+  sectionParams: Record<string, string>,
+): string {
+  const next = new URLSearchParams(current.toString());
+  for (const key of Array.from(next.keys())) {
+    if (
+      SECTION_PARAMS.includes(key) ||
+      key.startsWith(`${STOCK_NAMESPACE}.`) ||
+      key.startsWith('kardex.')
+    ) {
+      next.delete(key);
+    }
+  }
+  if (tab === 'overview') {
+    next.delete('tab');
+  } else {
+    next.set('tab', tab);
+  }
+  for (const [key, value] of Object.entries(sectionParams)) {
+    next.set(key, value);
+  }
+  return next.toString();
 }
 
 interface InventoryClientProps {
@@ -252,6 +296,8 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   } = usePermissions();
   // ADR-120 D-1: ajustar, cerrar conteos y aprobar bajas dependen de `inventory.stock.adjust`.
   const canAdjustStock = hasPermission(AccessPermissionKey.INVENTORY_STOCK_ADJUST);
+  const canManageStock = hasPermission(AccessPermissionKey.INVENTORY_STOCK_MANAGE);
+  const canManagePurchasing = hasPermission(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE);
   // Contrato: no reutilizar canAdjustStock para bajas — flag de aprobación independiente.
   // Hasta que haya una clave de aprobación propia (backlog ola 3), usa la misma que el API.
   const canApproveWriteOff = hasPermission(AccessPermissionKey.INVENTORY_STOCK_ADJUST);
@@ -262,9 +308,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
     return resolved;
   });
-  const [locationCustodyFilter, setLocationCustodyFilter] = useState<LocationMatrixCustodyFilter>(
-    () => resolveLocationCustodyFilter(searchParams.get('custody')),
-  );
   const [summary, setSummary] = useState<InventoryDashboardSummary | null>(null);
   const [items, setItems] = useState<InventoryItemRecord[]>([]);
   const [locations, setLocations] = useState<StockLocationRecord[]>([]);
@@ -272,6 +315,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [tenantUsers, setTenantUsers] = useState<InternalUser[]>([]);
   const [usersLoadError, setUsersLoadError] = useState<string | null>(null);
   const [assets, setAssets] = useState<SerializedAssetRecord[]>([]);
+  // Total del servidor; `null` = no se pudo consultar.
+  const [monitoredAssets, setMonitoredAssets] = useState<{
+    data: SerializedAssetRecord[];
+    total: number;
+  } | null>(null);
   const [balances, setBalances] = useState<StockBalanceRecord[]>([]);
   const [requests, setRequests] = useState<PurchaseRequestRecord[]>([]);
   const [itemsMeta, setItemsMeta] = useState<InventoryListMeta>(EMPTY_INVENTORY_LIST_META);
@@ -281,15 +329,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [requestsMeta, setRequestsMeta] = useState<InventoryListMeta>(EMPTY_INVENTORY_LIST_META);
   const [catalogMeta, setCatalogMeta] = useState<InventoryListMeta>(EMPTY_INVENTORY_LIST_META);
   const [isLoadingMoreCatalog, setIsLoadingMoreCatalog] = useState(false);
-  const [isLoadingMoreItems, setIsLoadingMoreItems] = useState(false);
   const [isLoadingMoreLocations, setIsLoadingMoreLocations] = useState(false);
   const [isLoadingMoreBalances, setIsLoadingMoreBalances] = useState(false);
   const [isLoadingMoreIssues, setIsLoadingMoreIssues] = useState(false);
   const [isLoadingMoreRequests, setIsLoadingMoreRequests] = useState(false);
   const [isLoadingTabLists, setIsLoadingTabLists] = useState(false);
-  const [replenishmentPreview, setReplenishmentPreview] = useState<ReplenishmentSuggestionRecord[]>(
-    [],
-  );
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [locationDialogOpen, setLocationDialogOpen] = useState(false);
@@ -313,7 +357,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     void openAsset(assetToOpen);
   }, [assetToOpen, openAsset, pathname, router, searchParams]);
   const [assetsSubview, setAssetsSubview] = useState<AssetsSubview>('list');
-  const [stockSubviewPrefill, setStockSubviewPrefill] = useState<StockSubview | null>(null);
   const [createRequestError, setCreateRequestError] = useState<string | null>(null);
   const [pendingComposerPrefill, setPendingComposerPrefill] =
     useState<PurchaseComposerInitialValues | null>(null);
@@ -377,6 +420,12 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     notes: '',
   });
   const [movementError, setMovementError] = useState<string | null>(null);
+  const saleSerialControl = useSerialControl(saleForm.itemId);
+  const returnSerialControl = useSerialControl(returnForm.itemId);
+  const writeOffSerialControl = useSerialControl(writeOffForm.itemId);
+  const [saleAttempt] = useState(createMovementAttempt);
+  const [returnAttempt] = useState(createMovementAttempt);
+  const [writeOffAttempt] = useState(createMovementAttempt);
   const [writeOffError, setWriteOffError] = useState<string | null>(null);
   const [writeOffSuccess, setWriteOffSuccess] = useState<string | null>(null);
   const [pendingWriteOffs, setPendingWriteOffs] = useState<InventoryWriteOffRecord[]>([]);
@@ -386,26 +435,17 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [countsListRevision, setCountsListRevision] = useState(0);
   const [suppliersListRevision, setSuppliersListRevision] = useState(0);
   const [assetsListRevision, setAssetsListRevision] = useState(0);
-  const [stockProductFilters, setStockProductFilters] = useState<StockByProductServerFilters>({
-    search: '',
-    onlyBelowMinimum: false,
-    stockLocationId: '',
-  });
-  const [locationListFilters, setLocationListFilters] = useState<
-    Omit<LocationMatrixFilters, 'custodyFilter'>
-  >({
-    search: EMPTY_LOCATION_MATRIX_FILTERS.search,
-    typeFilter: EMPTY_LOCATION_MATRIX_FILTERS.typeFilter,
-    statusFilter: EMPTY_LOCATION_MATRIX_FILTERS.statusFilter,
-    stockFilter: EMPTY_LOCATION_MATRIX_FILTERS.stockFilter,
-  });
+  const [reviewTarget, setReviewTarget] = useState<AssetReviewTarget | null>(null);
+  const { toast } = useToast();
+  const [locationListFilters, setLocationListFilters] = useState<LocationListFilters>(
+    EMPTY_LOCATION_LIST_FILTERS,
+  );
+  // Sube tras cada recarga: la tabla, el desglose, la custodia y el resumen vuelven a leer.
+  const [stockRevision, setStockRevision] = useState(0);
   const [isLoadingPendingWriteOffs, setIsLoadingPendingWriteOffs] = useState(false);
   const [pendingWriteOffsError, setPendingWriteOffsError] = useState<string | null>(null);
   const [writeOffActionError, setWriteOffActionError] = useState<string | null>(null);
   const [processingWriteOffId, setProcessingWriteOffId] = useState<string | null>(null);
-  const [stockKardexPrefill, setStockKardexPrefill] = useState<Partial<StockKardexFilters> | null>(
-    null,
-  );
   const [catalogOptions, setCatalogOptions] = useState<InventoryCatalogOptionRecord[]>([]);
   const [catalogOptionsError, setCatalogOptionsError] = useState<string | null>(null);
   const [catalogItems, setCatalogItems] = useState<InventoryItemRecord[]>([]);
@@ -489,62 +529,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     [locations],
   );
   const userLabelById = useMemo(() => buildUserLabelMap(tenantUsers), [tenantUsers]);
-  const stockKardexInitial = useMemo(() => {
-    if (stockSubviewPrefill) {
-      return {
-        initialSubview: stockSubviewPrefill,
-      };
-    }
-
-    if (stockKardexPrefill) {
-      return {
-        initialSubview: 'kardex' as const,
-        initialKardexFilters: stockKardexPrefill,
-      };
-    }
-
-    if (kardexAssetIdFromUrl) {
-      return {
-        initialSubview: 'kardex' as const,
-        initialKardexFilters: { serializedAssetId: kardexAssetIdFromUrl },
-      };
-    }
-
-    return {};
-  }, [kardexAssetIdFromUrl, stockKardexPrefill, stockSubviewPrefill]);
-
-  const navigateToReplenishment = useCallback(() => {
-    setStockSubviewPrefill('replenishment');
-    setActiveTab('stock');
-    const nextSearchParams = new URLSearchParams(searchParams.toString());
-    nextSearchParams.set('tab', 'stock');
-    const nextQuery = nextSearchParams.toString();
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
-  }, [pathname, router, searchParams]);
-
-  // Resumen: reposición desde API dedicada (no materializa catálogo+balances).
-  const lowStockAlerts = useMemo(
-    () =>
-      replenishmentPreview.filter(
-        (row) => row.criticality === 'out' || row.criticality === 'below-minimum',
-      ),
-    [replenishmentPreview],
-  );
-  const lowStockItems = lowStockAlerts.slice(0, 6);
-
-  const monitoredAssets = useMemo(
-    () =>
-      assets.filter((asset) =>
-        [
-          SerializedAssetStatus.IN_REPAIR,
-          SerializedAssetStatus.IN_TESTING,
-          SerializedAssetStatus.LOST,
-        ].includes(asset.currentStatus),
-      ),
-    [assets],
-  );
-  const monitoredAssetPreview = monitoredAssets.slice(0, 6);
-
   // Un orden por dato, no por cargador: Resumen, Existencias y Bodegas escriben los mismos.
   const itemsRequest = useLatestRequest();
   const locationsRequest = useLatestRequest();
@@ -567,7 +551,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setError(null);
 
       try {
-        const [dashboardResponse, usersResult, previewItems, replenishment, previewAssets] =
+        const [dashboardResponse, usersResult, previewItems, previewAssets, watchedAssets] =
           await Promise.all([
             inventoryApi.dashboard(),
             loadTenantUsers()
@@ -577,10 +561,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                 error: 'No fue posible cargar la lista de usuarios.',
               })),
             inventoryApi.listItems({ limit: 6 }),
-            inventoryApi
-              .listReplenishmentSuggestions()
-              .catch(() => [] as ReplenishmentSuggestionRecord[]),
             inventoryApi.listAssets({ limit: INVENTORY_LIST_PAGE_SIZE }),
+            inventoryApi
+              .listAssets({ status: MONITORED_ASSET_STATUSES, page: 1, limit: 6 })
+              .catch(() => null),
           ]);
 
         setSummary(dashboardResponse);
@@ -594,127 +578,38 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             },
           );
         }
-        setReplenishmentPreview(replenishment);
         setAssets(previewAssets.data);
+        setMonitoredAssets(
+          watchedAssets ? { data: watchedAssets.data, total: watchedAssets.meta.total } : null,
+        );
         setTenantUsers(usersResult.users);
         setUsersLoadError(usersResult.error);
       } catch (loadError) {
         setError(mapInventoryError(loadError));
       } finally {
-        if (itemsLoad.end()) setIsLoadingMoreItems(false);
+        itemsLoad.end();
         setIsLoading(false);
       }
     },
     [itemsRequest],
   );
 
-  /**
-   * ADR-064 matriz: ocupación completa → drenar balances (limit 100, tope 50 págs).
-   * Bodegas/productos siguen page++ load-more; balances no van a medias con esas páginas.
-   * Ola 6: filtros de ítems (search/belowMinimum) van al servidor.
-   */
-  const loadStockLists = useCallback(
-    async (options?: {
-      appendItems?: boolean;
-      appendLocations?: boolean;
-      // Por argumento: como dependencia, cada página relanzaría la carga de la pestaña.
-      cursor?: string | null;
-    }) => {
-      const appendItems = options?.appendItems === true;
-      const appendLocations = options?.appendLocations === true;
-      const cursor = options?.cursor;
-      const itemListParams = {
-        limit: INVENTORY_LIST_PAGE_SIZE,
-        ...(stockProductFilters.search.trim() ? { search: stockProductFilters.search.trim() } : {}),
-        ...(stockProductFilters.onlyBelowMinimum ? { belowMinimum: true as const } : {}),
-        ...(stockProductFilters.onlyBelowMinimum && stockProductFilters.stockLocationId
-          ? { stockLocationId: stockProductFilters.stockLocationId }
-          : {}),
-      };
-
-      if (appendItems) {
-        if (!cursor || itemsRequest.isPending()) return;
-        setIsLoadingMoreItems(true);
-      }
-      if (appendLocations) {
-        if (!cursor || locationsRequest.isPending()) return;
-        setIsLoadingMoreLocations(true);
-      }
-
-      const itemsLoad = appendLocations ? null : itemsRequest.begin();
-      const locationsLoad = appendItems ? null : locationsRequest.begin();
-      const balancesLoad = appendItems || appendLocations ? null : balancesRequest.begin();
-
-      try {
-        if (appendItems) {
-          const itemsResponse = await inventoryApi.listItems({
-            ...itemListParams,
-            ...(cursor ? { cursor } : {}),
-          });
-          if (!itemsLoad?.isCurrent()) return;
-          setItems((prev) => mergeById(prev, itemsResponse.data));
-          setItemsMeta(itemsResponse.meta);
-          return;
-        }
-
-        if (appendLocations) {
-          const locationsResponse = await inventoryApi.listLocations({
-            limit: INVENTORY_LIST_PAGE_SIZE,
-            ...locationMatrixFiltersToListParams({
-              ...locationListFilters,
-              custodyFilter: locationCustodyFilter,
-            }),
-            ...(cursor ? { cursor } : {}),
-          });
-          if (!locationsLoad?.isCurrent()) return;
-          setLocations((prev) => mergeById(prev, locationsResponse.data));
-          setLocationsMeta(locationsResponse.meta);
-          return;
-        }
-
-        const [itemsResponse, locationsResponse, balancesDrain] = await Promise.all([
-          inventoryApi.listItems(itemListParams),
-          inventoryApi.listLocations({
-            limit: INVENTORY_LIST_PAGE_SIZE,
-            ...locationMatrixFiltersToListParams({
-              ...locationListFilters,
-              custodyFilter: locationCustodyFilter,
-            }),
-          }),
-          drainInventoryBalances((params) => inventoryApi.listBalances(params)),
-        ]);
-        if (itemsLoad?.isCurrent()) {
-          setItems(itemsResponse.data);
-          setItemsMeta(itemsResponse.meta);
-        }
-        if (locationsLoad?.isCurrent()) {
-          setLocations(locationsResponse.data);
-          setLocationsMeta(locationsResponse.meta ?? EMPTY_INVENTORY_LIST_META);
-        }
-        if (balancesLoad?.isCurrent()) {
-          setBalances(balancesDrain.data);
-          setBalancesMeta(balancesDrain.meta);
-        }
-      } catch (loadError) {
-        const loads = [itemsLoad, locationsLoad, balancesLoad];
-        if (loads.every((load) => !load || load.isCurrent())) {
-          setError(mapInventoryError(loadError));
-        }
-      } finally {
-        if (itemsLoad?.end()) setIsLoadingMoreItems(false);
-        if (locationsLoad?.end()) setIsLoadingMoreLocations(false);
-        balancesLoad?.end();
-      }
-    },
-    [
-      balancesRequest,
-      itemsRequest,
-      locationCustodyFilter,
-      locationListFilters,
-      locationsRequest,
-      stockProductFilters,
-    ],
-  );
+  /** Existencias pide todas las ubicaciones: el filtro y el traslado las necesitan completas. */
+  const loadStockLocations = useCallback(async () => {
+    const load = locationsRequest.begin();
+    try {
+      const collected = await drainInventoryLocations((params) =>
+        inventoryApi.listLocations(params),
+      );
+      if (!load.isCurrent()) return;
+      setLocations(collected);
+      setLocationsMeta({ ...EMPTY_INVENTORY_LIST_META, total: collected.length });
+    } catch (loadError) {
+      if (load.isCurrent()) setError(mapInventoryError(loadError));
+    } finally {
+      if (load.end()) setIsLoadingMoreLocations(false);
+    }
+  }, [locationsRequest]);
 
   const loadMoreBalances = useCallback(async () => {
     if (!balancesMeta.nextCursor || isLoadingMoreBalances) {
@@ -748,10 +643,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       try {
         const locationsResponse = await inventoryApi.listLocations({
           limit: INVENTORY_LIST_PAGE_SIZE,
-          ...locationMatrixFiltersToListParams({
-            ...locationListFilters,
-            custodyFilter: locationCustodyFilter,
-          }),
+          ...locationListFiltersToParams(locationListFilters),
           ...(append && cursor ? { cursor } : {}),
         });
 
@@ -778,7 +670,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         balancesLoad?.end();
       }
     },
-    [balancesRequest, locationCustodyFilter, locationListFilters, locationsRequest],
+    [balancesRequest, locationListFilters, locationsRequest],
   );
 
   const loadIssuesList = useCallback(
@@ -836,7 +728,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       try {
         switch (tab) {
           case 'stock':
-            await loadStockLists();
+            await loadStockLocations();
             break;
           case 'locations':
             await loadLocationsTab(false);
@@ -866,7 +758,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         setIsLoadingTabLists(false);
       }
     },
-    [loadLocationsTab, loadStockLists],
+    [loadLocationsTab, loadStockLocations],
   );
 
   // Destino del foco al cerrar una capa cuya fila de origen ya se volvió a pintar (§3.16, req. 4).
@@ -881,6 +773,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const loadData = useCallback(
     async (silent = false) => {
       await loadBootstrap(silent);
+      setStockRevision((current) => current + 1);
       await reloadTabRef.current();
     },
     [loadBootstrap],
@@ -922,14 +815,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   }, [activeTab, loadTabData]);
 
   useEffect(() => {
-    if (activeTab === 'stock' || !stockSubviewPrefill) {
-      return;
-    }
-
-    setStockSubviewPrefill(null);
-  }, [activeTab, stockSubviewPrefill]);
-
-  useEffect(() => {
     if (activeTab !== 'writeoffs') {
       return;
     }
@@ -937,17 +822,20 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     void loadPendingWriteOffs();
   }, [activeTab, loadPendingWriteOffs]);
 
+  // Al volver con Atrás a una URL sin pestaña hay que volver a la de partida.
+  const hadTabParamRef = useRef(false);
   useEffect(() => {
     const tabFromUrl = searchParams.get('tab');
 
     if (!tabFromUrl) {
-      if (!initialTab) {
+      if (!initialTab || hadTabParamRef.current) {
         const fallback: InventoryTab = federatedMode ? 'catalog' : 'overview';
         setActiveTab((current) => (current === fallback ? current : fallback));
       }
       return;
     }
 
+    hadTabParamRef.current = true;
     const nextTab = resolveInventoryTab(tabFromUrl);
     if (federatedMode && !isFederatedInventoryTab(nextTab)) {
       const params = new URLSearchParams(searchParams.toString());
@@ -957,11 +845,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
     setActiveTab((current) => (current === nextTab ? current : nextTab));
   }, [federatedMode, initialTab, router, searchParams]);
-
-  useEffect(() => {
-    const custodyFromUrl = resolveLocationCustodyFilter(searchParams.get('custody'));
-    setLocationCustodyFilter((current) => (current === custodyFromUrl ? current : custodyFromUrl));
-  }, [searchParams]);
 
   useEffect(() => {
     const commercialRefFromUrl = searchParams.get('commercialRef')?.trim();
@@ -986,17 +869,21 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     setActiveTab('stock');
   }, [kardexAssetIdFromUrl]);
 
+  // Enlace antiguo «custodia móvil»: abre Existencias filtrada «Con técnicos».
   useEffect(() => {
     const tabFromUrl = searchParams.get('tab');
-    const custodyFromUrl = searchParams.get('custody');
-    if (tabFromUrl !== 'locations' || custodyFromUrl !== 'mobile') {
+    if (
+      searchParams.get('custody') !== 'mobile' ||
+      (tabFromUrl !== 'locations' && tabFromUrl !== 'stock')
+    ) {
       return;
     }
 
     setActiveTab('stock');
     const nextSearchParams = new URLSearchParams(searchParams.toString());
     nextSearchParams.set('tab', 'stock');
-    nextSearchParams.set('custody', 'mobile');
+    nextSearchParams.delete('custody');
+    nextSearchParams.set(`${STOCK_NAMESPACE}.location`, STOCK_CUSTODY_LOCATION);
     const nextQuery = nextSearchParams.toString();
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
   }, [pathname, router, searchParams]);
@@ -1086,29 +973,9 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
   }, [searchParams]);
 
-  const handleLocationCustodyFilterChange = useCallback(
-    (nextFilter: LocationMatrixCustodyFilter) => {
-      setLocationCustodyFilter(nextFilter);
-
-      const nextSearchParams = new URLSearchParams(searchParams.toString());
-      if (nextFilter === 'mobile') {
-        nextSearchParams.set('tab', 'stock');
-        nextSearchParams.set('custody', 'mobile');
-      } else {
-        nextSearchParams.delete('custody');
-        if (nextSearchParams.get('tab') === 'stock') {
-          nextSearchParams.set('tab', 'stock');
-        }
-      }
-
-      const nextQuery = nextSearchParams.toString();
-      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
-    },
-    [pathname, router, searchParams],
-  );
-
+  /** Cambiar de sección crea entrada en el historial; los parámetros de la anterior no viajan. */
   const handleTabChange = useCallback(
-    (value: string) => {
+    (value: string, sectionParams: Record<string, string> = {}) => {
       const nextTab = resolveInventoryTab(value);
       if (federatedMode && !isFederatedInventoryTab(nextTab)) {
         const params = new URLSearchParams(searchParams.toString());
@@ -1119,17 +986,17 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setActiveTab(nextTab);
       trackEvent('inventory.tab.view', { tab: nextTab });
 
-      const nextSearchParams = new URLSearchParams(searchParams.toString());
-      if (nextTab === 'overview') {
-        nextSearchParams.delete('tab');
-      } else {
-        nextSearchParams.set('tab', nextTab);
+      const nextQuery = buildSectionQuery(searchParams, nextTab, sectionParams);
+      if (nextQuery !== searchParams.toString()) {
+        router.push(withSearchParams(pathname, nextQuery), { scroll: false });
       }
-
-      const nextQuery = nextSearchParams.toString();
-      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
     },
     [federatedMode, pathname, router, searchParams],
+  );
+
+  const navigateToReplenishment = useCallback(
+    () => handleTabChange('stock', { [`${STOCK_NAMESPACE}.view`]: 'replenishment' }),
+    [handleTabChange],
   );
 
   const loadSupplierLabels = useCallback(async (supplierIds: string[]) => {
@@ -1345,32 +1212,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
     return () => window.clearTimeout(handle);
   }, [activeTab, catalogSubView, categoriesSearch, loadCategories]);
-
-  useEffect(() => {
-    if (activeTab !== 'stock') {
-      return;
-    }
-    const handle = window.setTimeout(
-      () => {
-        void loadStockLists();
-      },
-      stockProductFilters.search.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- filtros producto
-  }, [stockProductFilters]);
-
-  useEffect(() => {
-    if (activeTab !== 'locations' && activeTab !== 'stock') {
-      return;
-    }
-    if (activeTab === 'locations') {
-      void loadLocationsTab(false);
-    } else {
-      void loadStockLists();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- filtros ubicaciones + custody
-  }, [locationListFilters, locationCustodyFilter]);
 
   // CA-GATE-06 (v1.3): el grupo Abastecimiento (Compras + Proveedores) se
   // oculta solo con permisos efectivos resueltos. En loading/degradado o
@@ -1794,15 +1635,32 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const handleOpenAssetKardex = useCallback(
     (assetId: string) => {
       closeAssetDetail();
-      setActiveTab('stock');
-      const nextSearchParams = new URLSearchParams(searchParams.toString());
-      nextSearchParams.set('tab', 'stock');
-      nextSearchParams.set('serializedAssetId', assetId);
-      const nextQuery = nextSearchParams.toString();
-      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+      handleTabChange('stock', {
+        [`${STOCK_NAMESPACE}.view`]: 'kardex',
+        serializedAssetId: assetId,
+      });
     },
-    [closeAssetDetail, pathname, router, searchParams],
+    [closeAssetDetail, handleTabChange],
   );
+
+  /** Desde la ficha llega con la ubicación; desde la fila, el diálogo la consulta. */
+  function openAssetReview(asset: SerializedAssetRecord | SerializedAssetDetailRecord) {
+    const action = getAssetReviewAction(asset.currentStatus);
+    if (!action) return;
+    setReviewTarget({
+      assetId: asset.id,
+      serial: asset.serialNumber ?? asset.assetTag ?? 'sin serial',
+      action,
+      ...('currentLocation' in asset ? { location: asset.currentLocation } : {}),
+    });
+  }
+
+  /** Ficha con su historial, lista, existencias y resumen. */
+  async function reloadAfterAssetReview(assetId: string) {
+    setAssetsListRevision((value) => value + 1);
+    if (assetDetail.targetId === assetId) void assetDetail.open(assetId);
+    await loadData(true);
+  }
 
   async function handleCreateRequest(payload: CreatePurchaseRequestDto) {
     setIsSubmittingRequest(true);
@@ -1861,7 +1719,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     setApproveError(null);
     try {
       await purchasingApi.approveRequest(requestId, {
-        notes: payload?.notes?.trim() || 'Aprobada desde el workspace de compras del portal.',
+        notes: payload?.notes?.trim() || 'Aprobada desde Compras en el portal.',
         exceptionReason: payload?.exceptionReason ?? null,
       });
       await loadData(true);
@@ -2137,13 +1995,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     setError(null);
     try {
       await inventoryApi.createIssue(payload);
-      setMovementNotice('Salida creada. Puedes despacharla cuando esté lista.');
-      setIssuesListRevision((value) => value + 1);
-      await loadData(true);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      // Lo muestra el formulario; `error` es el aviso de carga de la pantalla.
+      throw new Error(mapInventoryError(submitError));
     }
+    setMovementNotice('Salida creada. Puedes despacharla cuando esté lista.');
+    setIssuesListRevision((value) => value + 1);
+    await loadData(true);
   }
 
   async function handleDispatchIssue(issueId: string, payload: DispatchStockIssueDto) {
@@ -2274,84 +2132,131 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
   }
 
-  async function handleSale() {
+  async function submitMovement<T extends object>({
+    attempt,
+    payload,
+    register,
+    notices,
+    resetForm,
+  }: {
+    attempt: ReturnType<typeof createMovementAttempt>;
+    payload: T;
+    register: (dto: T & { idempotencyKey: string }) => Promise<StockMovementResultRecord>;
+    notices: { done: string; repeated: string };
+    resetForm: () => void;
+  }) {
+    if (attempt.inFlight) return;
+    attempt.inFlight = true;
     setIsSubmittingMovement(true);
     setMovementError(null);
     try {
-      const result = await inventoryApi.sale({
-        itemId: saleForm.itemId,
-        locationId: saleForm.locationId,
-        quantity: Number(saleForm.quantity || '0'),
-        commercialRefId: saleForm.commercialRefId,
-        serialNumber: saleForm.serialNumber.trim() || null,
-        notes: saleForm.notes.trim() || null,
-      });
+      const result = await register({ ...payload, idempotencyKey: attempt.keyFor(payload) });
+      attempt.forget();
+      const { movementNumber } = result.movement;
       setMovementNotice(
-        `Venta registrada. Número de movimiento: ${result.movement.movementNumber}.`,
+        result.created === false
+          ? `${notices.repeated}: ${movementNumber}.`
+          : `${notices.done}. Número de movimiento: ${movementNumber}.`,
       );
-      setSaleForm({
-        itemId: '',
-        locationId: '',
-        quantity: '1',
-        commercialRefId: '',
-        serialNumber: '',
-        notes: '',
-      });
+      resetForm();
       await loadData(true);
     } catch (submitError) {
+      if (submitError instanceof ApiError && submitError.status === 409) attempt.conflict();
       setMovementError(mapInventoryError(submitError));
     } finally {
+      attempt.inFlight = false;
       setIsSubmittingMovement(false);
     }
   }
 
-  async function handleReturn() {
-    setIsSubmittingMovement(true);
-    setMovementError(null);
-    try {
-      const result = await inventoryApi.registerReturn({
+  function handleSale() {
+    return submitMovement({
+      attempt: saleAttempt,
+      payload: {
+        itemId: saleForm.itemId,
+        locationId: saleForm.locationId,
+        ...serialValues(saleSerialControl, saleForm.serialNumber, saleForm.quantity),
+        commercialRefId: saleForm.commercialRefId,
+        notes: saleForm.notes.trim() || null,
+      },
+      register: (dto) => inventoryApi.sale(dto),
+      notices: { done: 'Venta registrada', repeated: 'Esta venta ya estaba registrada' },
+      resetForm: () =>
+        setSaleForm({
+          itemId: '',
+          locationId: '',
+          quantity: '1',
+          commercialRefId: '',
+          serialNumber: '',
+          notes: '',
+        }),
+    });
+  }
+
+  function handleReturn() {
+    const { serialNumber, quantity } = serialValues(
+      returnSerialControl,
+      returnForm.serialNumber,
+      returnForm.quantity,
+    );
+    return submitMovement({
+      attempt: returnAttempt,
+      payload: {
         itemId: returnForm.itemId,
         sourceLocationId: returnForm.sourceLocationId,
         destinationLocationId: returnForm.destinationLocationId,
-        quantity: Number(returnForm.quantity || '0'),
-        serialNumber: returnForm.serialNumber.trim() || null,
-        targetStatus: returnForm.targetStatus,
+        quantity,
+        serialNumber,
+        // El estado de llegada es del equipo: sin serial no se pide.
+        ...(serialNumber ? { targetStatus: returnForm.targetStatus } : {}),
         notes: returnForm.notes.trim() || null,
-      });
-      setMovementNotice(
-        `Devolución registrada. Número de movimiento: ${result.movement.movementNumber}.`,
-      );
-      setReturnForm({
-        itemId: '',
-        sourceLocationId: '',
-        destinationLocationId: '',
-        quantity: '1',
-        serialNumber: '',
-        targetStatus: SerializedAssetStatus.IN_TRANSIT,
-        notes: '',
-      });
-      await loadData(true);
-    } catch (submitError) {
-      setMovementError(mapInventoryError(submitError));
-    } finally {
-      setIsSubmittingMovement(false);
-    }
+      },
+      register: (dto) => inventoryApi.registerReturn(dto),
+      notices: {
+        done: 'Devolución registrada',
+        repeated: 'Esta devolución ya estaba registrada',
+      },
+      resetForm: () =>
+        setReturnForm({
+          itemId: '',
+          sourceLocationId: '',
+          destinationLocationId: '',
+          quantity: '1',
+          serialNumber: '',
+          targetStatus: SerializedAssetStatus.IN_TRANSIT,
+          notes: '',
+        }),
+    });
   }
 
   async function handleWriteOff() {
+    if (writeOffAttempt.inFlight) return;
+    writeOffAttempt.inFlight = true;
     setIsSubmittingWriteOff(true);
     setWriteOffError(null);
     setWriteOffSuccess(null);
+    const serializedAssetId =
+      writeOffSerialControl === 'none' ? null : writeOffForm.serializedAssetId || null;
+    const payload = {
+      itemId: writeOffForm.itemId || null,
+      serializedAssetId,
+      locationId: writeOffForm.locationId || null,
+      quantity: serializedAssetId ? 1 : Number(writeOffForm.quantity || '0'),
+      reason: writeOffForm.reason,
+      notes: writeOffForm.notes.trim() || null,
+    };
     try {
-      await inventoryApi.writeOff({
-        itemId: writeOffForm.itemId || null,
-        serializedAssetId: writeOffForm.serializedAssetId || null,
-        locationId: writeOffForm.locationId || null,
-        quantity: Number(writeOffForm.quantity || '0'),
-        reason: writeOffForm.reason,
-        notes: writeOffForm.notes.trim() || null,
+      const record = await inventoryApi.writeOff({
+        ...payload,
+        idempotencyKey: writeOffAttempt.keyFor(payload),
       });
-      setWriteOffSuccess('Solicitud registrada — pendiente de aprobación');
+      writeOffAttempt.forget();
+      // Un reintento devuelve la solicitud que ya existía, quizá aprobada entre tanto.
+      setWriteOffSuccess(
+        record?.status === WriteOffStatus.COMPLETED
+          ? 'Esta baja ya estaba registrada y aprobada'
+          : 'Solicitud registrada — pendiente de aprobación',
+      );
       setWriteOffForm({
         itemId: '',
         serializedAssetId: '',
@@ -2363,7 +2268,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       await loadWriteOffs();
     } catch (submitError) {
       setWriteOffError(mapInventoryError(submitError));
+      if (submitError instanceof ApiError && submitError.status === 409) {
+        writeOffAttempt.conflict();
+        // El aviso manda a revisar la lista: se trae la solicitud que ya existe.
+        await loadWriteOffs();
+      }
     } finally {
+      writeOffAttempt.inFlight = false;
       setIsSubmittingWriteOff(false);
     }
   }
@@ -2406,20 +2317,16 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     async (stockMovementId: string) => {
       try {
         const movement = await inventoryApi.getMovement(stockMovementId);
-        setStockKardexPrefill({
-          search: movement.movementNumber,
-          origin: StockMovementOrigin.WRITE_OFF,
+        handleTabChange('stock', {
+          [`${STOCK_NAMESPACE}.view`]: 'kardex',
+          'kardex.search': movement.movementNumber,
+          'kardex.origin': StockMovementOrigin.WRITE_OFF,
         });
-        setActiveTab('stock');
-        const nextSearchParams = new URLSearchParams(searchParams.toString());
-        nextSearchParams.set('tab', 'stock');
-        const nextQuery = nextSearchParams.toString();
-        router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
       } catch (submitError) {
         setWriteOffActionError(mapInventoryError(submitError));
       }
     },
-    [pathname, router, searchParams],
+    [handleTabChange],
   );
 
   return (
@@ -2497,7 +2404,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
       {activeTab === 'overview' && !federatedMode ? (
         <div className="space-y-6 mb-6">
-          <InventoryDashboard summary={summary} isLoading={isLoading} />
+          <InventoryDashboard
+            summary={summary}
+            isLoading={isLoading}
+            onShowBelowMinimum={() =>
+              handleTabChange('stock', { [`${STOCK_NAMESPACE}.level`]: 'below-minimum' })
+            }
+          />
 
           {isLoading ? (
             <SkeletonBlock className="min-h-56" />
@@ -2523,56 +2436,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               description="Excepciones de reposición y seriales que requieren seguimiento."
             >
               <div className="grid gap-6 xl:grid-cols-2">
-                <section className="space-y-3" aria-labelledby="overview-low-stock-heading">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3
-                      id="overview-low-stock-heading"
-                      className="text-sm font-semibold text-iwana-primary dark:text-white/90"
-                    >
-                      Productos bajo mínimo
-                    </h3>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={navigateToReplenishment}
-                      data-testid="summary-replenishment-cta"
-                    >
-                      Ver reposición
-                    </Button>
-                  </div>
-                  {lowStockItems.length === 0 ? (
-                    <EmptyState
-                      variant="block"
-                      title="Sin alertas de reposición"
-                      message="El material disponible está por encima del mínimo definido."
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      {lowStockItems.map((row) => (
-                        <Card key={row.itemId} variant="soft" density="compact">
-                          <CardContent className="flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="font-medium text-iwana-primary dark:text-white/90">
-                                {row.itemName}
-                              </p>
-                              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                                {`${row.itemSku} · mínimo ${formatInventoryQuantity(row.minimumStock)}`}
-                              </p>
-                            </div>
-                            <span className="shrink-0 text-sm font-medium tabular-nums text-iwana-secondary-700 dark:text-iwana-secondary-300">
-                              {formatInventoryQuantity(row.available)}
-                            </span>
-                          </CardContent>
-                        </Card>
-                      ))}
-                      {lowStockAlerts.length > lowStockItems.length ? (
-                        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                          Mostrando {lowStockItems.length} de {lowStockAlerts.length}.
-                        </p>
-                      ) : null}
-                    </div>
-                  )}
-                </section>
+                <LowStockList
+                  refreshKey={stockRevision}
+                  onViewReplenishment={navigateToReplenishment}
+                />
 
                 <section className="space-y-3" aria-labelledby="overview-watch-assets-heading">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2591,7 +2458,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                       Ver activos
                     </Button>
                   </div>
-                  {monitoredAssetPreview.length === 0 ? (
+                  {!monitoredAssets ? (
+                    <EmptyState
+                      variant="block"
+                      title="Activos no disponibles"
+                      message="No pudimos consultar los activos a vigilar. Recarga la página para intentar de nuevo."
+                    />
+                  ) : monitoredAssets.data.length === 0 ? (
                     <EmptyState
                       variant="block"
                       title="Sin activos críticos"
@@ -2599,7 +2472,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     />
                   ) : (
                     <div className="space-y-2">
-                      {monitoredAssetPreview.map((asset) => (
+                      {monitoredAssets.data.map((asset) => (
                         <ListRow key={asset.id} onClick={() => void assetDetail.open(asset.id)}>
                           <span className="font-medium text-iwana-primary dark:text-white/90">
                             {asset.serialNumber ?? asset.assetTag ?? 'Sin código'}
@@ -2609,9 +2482,9 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                           </span>
                         </ListRow>
                       ))}
-                      {monitoredAssets.length > monitoredAssetPreview.length ? (
+                      {monitoredAssets.total > monitoredAssets.data.length ? (
                         <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                          Mostrando {monitoredAssetPreview.length} de {monitoredAssets.length}.
+                          Mostrando {monitoredAssets.data.length} de {monitoredAssets.total}.
                         </p>
                       ) : null}
                     </div>
@@ -2892,50 +2765,28 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             aria-labelledby={undefined}
             className="space-y-6"
           >
-            <Panel
+            <StockWorkspace
               titleRef={stockTitleRef}
-              title="Existencias"
-              description="Consulta saldos por producto o bodega y audita el kardex de movimientos."
-            >
-              <StockWorkspace
-                returnFocusFallbackRef={stockTitleRef}
-                items={items}
-                balances={balances}
-                locations={locations}
-                userLabelById={userLabelById}
-                custodyFilter={locationCustodyFilter}
-                canAdjust={canAdjustStock}
-                itemsTotal={itemsMeta.total}
-                itemsHasMore={inventoryHasMore(itemsMeta)}
-                locationsTotal={locationsMeta.total}
-                locationsHasMore={inventoryHasMore(locationsMeta)}
-                isLoadingMoreItems={isLoadingMoreItems}
-                isLoadingMoreLocations={isLoadingMoreLocations}
-                onLoadMoreItems={() =>
-                  void loadStockLists({ appendItems: true, cursor: itemsMeta.nextCursor })
-                }
-                onLoadMoreLocations={() =>
-                  void loadStockLists({ appendLocations: true, cursor: locationsMeta.nextCursor })
-                }
-                balancesHasMore={inventoryHasMore(balancesMeta)}
-                isLoadingMoreBalances={isLoadingMoreBalances}
-                onLoadMoreBalances={() => void loadMoreBalances()}
-                productFilters={stockProductFilters}
-                onProductFiltersChange={setStockProductFilters}
-                locationListFilters={locationListFilters}
-                onLocationListFiltersChange={setLocationListFilters}
-                {...stockKardexInitial}
-                onCustodyFilterChange={handleLocationCustodyFilterChange}
-                onAdjustmentRegistered={(movementNumber) => {
-                  setMovementNotice(`Ajuste registrado: ${movementNumber}`);
-                  void loadData(true);
-                }}
-                onGeneratePurchaseRequest={(values) => {
-                  setPendingComposerPrefill(values);
-                  handleTabChange('purchasing');
-                }}
-              />
-            </Panel>
+              returnFocusFallbackRef={stockTitleRef}
+              locations={locations}
+              userLabelById={userLabelById}
+              indicators={summary?.stockIndicators ?? null}
+              refreshKey={stockRevision}
+              canManage={canManageStock}
+              canAdjust={canAdjustStock}
+              canPurchase={canManagePurchasing}
+              kardexAssetId={kardexAssetIdFromUrl || null}
+              mapError={mapInventoryError}
+              onOpenAsset={assetDetail.open}
+              onStockChanged={(notice) => {
+                setMovementNotice(notice ?? null);
+                void loadData(true);
+              }}
+              onGeneratePurchaseRequest={(values) => {
+                setPendingComposerPrefill(values);
+                handleTabChange('purchasing');
+              }}
+            />
           </TabsContent>
 
           <TabsContent
@@ -2948,7 +2799,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               title="Bodegas"
               description="Administra bodegas, capacidad y responsables. Las existencias viven en la pestaña Existencias."
               actions={
-                <Button type="button" variant="secondary" onClick={() => setActiveTab('stock')}>
+                <Button type="button" variant="secondary" onClick={() => handleTabChange('stock')}>
                   Ir a existencias
                 </Button>
               }
@@ -2957,6 +2808,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                 locations={locations}
                 balances={balances}
                 userLabelById={userLabelById}
+                filters={locationListFilters}
+                onFiltersChange={setLocationListFilters}
+                onViewStock={(locationId) =>
+                  handleTabChange('stock', { [`${STOCK_NAMESPACE}.location`]: locationId })
+                }
                 totalCount={locationsMeta.total}
                 hasMore={inventoryHasMore(locationsMeta)}
                 isLoadingMore={isLoadingMoreLocations}
@@ -3036,6 +2892,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               initialSubview={assetsSubview}
               onSubviewChange={setAssetsSubview}
               onOpenAssetDetail={(assetId) => void assetDetail.open(assetId)}
+              {...(canManageStock ? { onFinishReview: openAssetReview } : {})}
               onNavigateToReplenishment={navigateToReplenishment}
             />
           </TabsContent>
@@ -3051,6 +2908,8 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               onSaleFormChange={setSaleForm}
               returnForm={returnForm}
               onReturnFormChange={setReturnForm}
+              saleSerialControl={saleSerialControl}
+              returnSerialControl={returnSerialControl}
               isSubmittingMovement={isSubmittingMovement}
               movementError={movementError}
               onSale={() => void handleSale()}
@@ -3067,6 +2926,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             <WriteOffsPanel
               pending={pendingWriteOffs}
               requestForm={writeOffForm}
+              serialControl={writeOffSerialControl}
               onRequestFormChange={setWriteOffForm}
               isSubmittingRequest={isSubmittingWriteOff}
               requestError={writeOffError}
@@ -3115,7 +2975,23 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         onLoadMoreLifecycle={() => void assetDetail.loadMoreLifecycle()}
         onLoadMoreMovements={() => void assetDetail.loadMoreMovements()}
         onOpenKardex={handleOpenAssetKardex}
+        {...(canManageStock ? { onFinishReview: openAssetReview } : {})}
       />
+
+      {reviewTarget ? (
+        <AssetReviewDialog
+          key={reviewTarget.assetId}
+          target={reviewTarget}
+          mapError={mapInventoryError}
+          onClose={() => setReviewTarget(null)}
+          onDone={(assetId, message) => {
+            setReviewTarget(null);
+            toast({ title: message });
+            void reloadAfterAssetReview(assetId);
+          }}
+          onStale={(assetId) => void reloadAfterAssetReview(assetId)}
+        />
+      ) : null}
 
       <InventoryCreateProductDialog
         open={createProductOpen}

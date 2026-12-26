@@ -85,13 +85,20 @@ export class StockMovementQueryService {
       }
 
       if (serializedAssetId) {
+        // Un movimiento registrado escribiendo el serial no guardó el equipo en la línea:
+        // queda en su evento de ciclo de vida.
         qb.andWhere(
-          `EXISTS (
+          `(EXISTS (
             SELECT 1 FROM stock_movement_lines line
             WHERE line.movement_id = movement.id
               AND line.tenant_id = :tenantId
               AND line.serialized_asset_id = :serializedAssetId
-          )`,
+          ) OR EXISTS (
+            SELECT 1 FROM asset_lifecycle_events event
+            WHERE event.stock_movement_id = movement.id
+              AND event.tenant_id = :tenantId
+              AND event.serialized_asset_id = :serializedAssetId
+          ))`,
           { serializedAssetId },
         );
       }

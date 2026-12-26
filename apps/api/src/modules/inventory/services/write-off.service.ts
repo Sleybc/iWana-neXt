@@ -1,6 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Not } from 'typeorm';
+import { DataSource, EntityManager, Not } from 'typeorm';
 import {
   InventoryItem,
   InventoryWriteOff,
@@ -28,8 +33,7 @@ import {
   type ItemStockThresholdSnapshot,
 } from './inventory-domain-event-publisher.service';
 import { StockLedgerService, StockMovementResult } from './stock-ledger.service';
-
-const TERMINAL_WRITE_OFF_STATUSES = [WriteOffStatus.COMPLETED, WriteOffStatus.REJECTED];
+import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
 
 export interface WriteOffLocationSummary {
   id: string;
@@ -95,6 +99,25 @@ export class WriteOffService {
     }
 
     return Number.parseFloat(value);
+  }
+
+  /** Sin producto en la petición no se compara: la baja guardó el del equipo. */
+  private isSameRequest(
+    existing: InventoryWriteOff,
+    request: WriteOffAssetInput,
+    quantity: number,
+  ): boolean {
+    const sameId = (a?: string | null, b?: string | null) =>
+      (a?.toLowerCase() ?? null) === (b?.toLowerCase() ?? null);
+
+    return (
+      sameId(existing.locationId, request.locationId) &&
+      sameId(existing.serializedAssetId, request.serializedAssetId) &&
+      (!request.itemId || sameId(existing.itemId, request.itemId)) &&
+      this.parseQuantity(existing.quantity) === quantity &&
+      existing.reason === request.reason &&
+      (existing.notes ?? null) === (request.notes ?? null)
+    );
   }
 
   private assertApproverDistinct(requestedByUserId: string, actor: JwtPayload): void {
@@ -206,15 +229,25 @@ export class WriteOffService {
         const trimmedKey = validated.idempotencyKey?.trim();
 
         if (trimmedKey) {
+          // El advisory lock es de toda la base: lleva el tenant.
+          await acquireIdempotencyTransactionLock(manager, `${tenantId}:write-off:${trimmedKey}`);
+          // Solo una rechazada libera su clave; una completada ya descontó.
           const existing = await manager.findOne(InventoryWriteOff, {
             where: {
               tenantId,
               idempotencyKey: trimmedKey,
-              status: Not(In(TERMINAL_WRITE_OFF_STATUSES)),
+              status: Not(WriteOffStatus.REJECTED),
             },
+            order: { createdAt: 'ASC' },
           });
 
           if (existing) {
+            if (!this.isSameRequest(existing, validated, quantity)) {
+              throw new ConflictException(
+                'Esta baja ya se registró con otros datos. ' +
+                  'Ciérrala y revisa la lista de Bajas antes de solicitar otra.',
+              );
+            }
             return this.enrichWriteOff(manager, tenantId, existing);
           }
         }
@@ -227,12 +260,25 @@ export class WriteOffService {
           throw new NotFoundException('La bodega indicada no existe.');
         }
 
+        const asset = await this.stockLedgerService.resolveWriteOffAssetWithManager(
+          manager,
+          tenantId,
+          {
+            itemId: validated.itemId,
+            serializedAssetId: validated.serializedAssetId,
+            locationId,
+            quantity,
+            reason: validated.reason,
+          },
+        );
+
         const writeOff = await manager.save(
           InventoryWriteOff,
           manager.create(InventoryWriteOff, {
             tenantId,
             serializedAssetId: validated.serializedAssetId ?? null,
-            itemId: validated.itemId ?? null,
+            // Sin producto en la petición, el del equipo.
+            itemId: asset?.inventoryItemId ?? validated.itemId ?? null,
             locationId,
             quantity: this.toQuantity(quantity),
             idempotencyKey: trimmedKey ?? null,
@@ -396,6 +442,13 @@ export class WriteOffService {
           ledgerInput,
           actor,
         );
+        // El movimiento de esta baja nace aquí: uno anterior con su clave es de otra operación.
+        if (!movementResult.created) {
+          throw new ConflictException(
+            `Esta baja comparte su clave con el movimiento ${movementResult.movement.movementNumber}. ` +
+              'Recházala y solicítala de nuevo.',
+          );
+        }
 
         writeOff.status = WriteOffStatus.COMPLETED;
         writeOff.approvedByUserId = actor.sub;

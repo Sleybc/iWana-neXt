@@ -33,7 +33,6 @@ import { listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   INVENTORY_CAPTURE_REVIEW_STEPS,
-  STOCK_COMMITTED_NEXT_STEP_TEXT,
   formatInventoryQuantity,
   getStockBalanceConditionLabel,
   getStockIssueTypeHelperLabel,
@@ -77,6 +76,7 @@ import {
 import { resolveLineSerializedAssetIds } from './stock-issue-draft';
 import { applySingleLotPreselectionToDraftLines } from './stock-issue-line-utils';
 import { buildDraftFromIssueDetail } from './stock-issue-draft-from-detail';
+import { StockErrorMessage } from './StockErrorMessage';
 import { showDestinationForIssueType } from './stock-issue-form-utils';
 import {
   buildCreateStockIssuePayload,
@@ -1315,12 +1315,9 @@ export function StockIssueComposer({
           <AlertDescription>
             {validationError ? (
               validationError
-            ) : (
-              <>
-                <p>{error}</p>
-                <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
-              </>
-            )}
+            ) : error ? (
+              <StockErrorMessage message={error} />
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}

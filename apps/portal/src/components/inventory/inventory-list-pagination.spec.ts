@@ -3,6 +3,7 @@ import {
   drainInventoryBalances,
   formatInventoryResultsLabel,
   inventoryHasMore,
+  loadListView,
   mergeById,
   PICKER_SOFT_CAP,
 } from './inventory-list-pagination';
@@ -88,5 +89,44 @@ describe('inventory-list-pagination', () => {
     expect(result.truncated).toBe(true);
     expect(result.meta.nextCursor).toBe('next');
     expect(result.data).toHaveLength(2);
+  });
+});
+
+describe('loadListView', () => {
+  const fetchPages = (pages: string[][], randomAccess: boolean) =>
+    jest.fn(async (page: number) => ({
+      data: (pages[page - 1] ?? []).map((id) => ({ id })),
+      meta: {
+        nextCursor: null,
+        total: pages.flat().length,
+        totalIsEstimate: false,
+        page,
+        limit: 2,
+        totalPages: pages.length,
+        hasMore: page < pages.length,
+        mode: 'page' as const,
+        capabilities: { randomAccess, sortableFields: [] },
+        sort: null,
+      },
+    }));
+
+  it('sin acceso aleatorio suma las páginas hasta la pedida, sin repetidas', async () => {
+    // Un alta entre dos peticiones desplaza «b» a la segunda página.
+    const fetchPage = fetchPages([['a', 'b'], ['b', 'c'], ['d']], false);
+
+    const response = await loadListView(fetchPage, 2, 2);
+
+    expect(response.data.map((row) => row.id)).toEqual(['a', 'b', 'c']);
+    expect(response.meta).toEqual(expect.objectContaining({ page: 2, hasMore: true }));
+    expect(fetchPage.mock.calls).toEqual([[2], [1]]);
+  });
+
+  it('con páginas numeradas trae solo la pedida', async () => {
+    const fetchPage = fetchPages([['a', 'b'], ['c']], true);
+
+    const response = await loadListView(fetchPage, 2, 2);
+
+    expect(response.data.map((row) => row.id)).toEqual(['c']);
+    expect(fetchPage.mock.calls).toEqual([[2]]);
   });
 });

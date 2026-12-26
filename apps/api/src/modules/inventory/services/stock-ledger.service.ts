@@ -1,11 +1,21 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { randomUUID } from 'node:crypto';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import {
   InventoryItem,
+  InventoryWriteOff,
   AssetLifecycleEvent,
+  AssetLoanAssignment,
   SerializedAsset,
   StockBalance,
+  StockIssueLineSerial,
   StockLocation,
   StockMovement,
   StockMovementLine,
@@ -25,6 +35,8 @@ import {
   StockLocationType,
   StockMovementOrigin,
   WriteOffReason,
+  WriteOffStatus,
+  type AssetReviewResponse,
 } from '@iwana/shared';
 import {
   CreateStockAdjustmentInput,
@@ -35,6 +47,7 @@ import {
   TransferStockInput,
   WriteOffAssetInput,
 } from '../dto';
+import type { FinishRepairInput, FinishTestingInput } from '../dto/asset-review.dto';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { AssetLifecycleService } from './asset-lifecycle.service';
 import { AssetLoanService } from './asset-loan.service';
@@ -42,13 +55,22 @@ import { CustomerSiteLocationResolver } from './customer-site-location.resolver'
 import { InventoryCostingService } from './inventory-costing.service';
 import { InventoryDomainEventPublisher } from './inventory-domain-event-publisher.service';
 import type { ItemStockThresholdSnapshot } from './inventory-domain-event-publisher.service';
-import { SerializedAssetService } from './serialized-asset.service';
+import { assertAssetCanBeWrittenOff, SerializedAssetService } from './serialized-asset.service';
 import {
   StockBalanceService,
   buildStockBalanceLocationLockKey,
   formatInsufficientAvailableMessage,
 } from './stock-balance.service';
-import { acquireTransactionAdvisoryLock } from './inventory-postgres.util';
+import {
+  acquireIdempotencyTransactionLock,
+  acquireTransactionAdvisoryLock,
+} from './inventory-postgres.util';
+import {
+  SERIAL_COMMIT_TERMINAL_STATUSES,
+  SERIALIZED_TRACKING_MODES,
+} from './stock-issue-serial.constants';
+import { lockMovementTargetsWithManager, type MovementLockTarget } from './movement-locks.util';
+import { PLANNING_HELD_ASSET_STATUSES } from './planning-availability';
 import { InventoryBusinessRejection } from './inventory-business-rejection';
 import { EXECUTION_ORDER_ORIGIN_CONTEXT } from './subscriber-equipment.queries';
 
@@ -63,6 +85,28 @@ function resolveWriteOffAssetStatus(reason: WriteOffReason): SerializedAssetStat
   }
 
   return SerializedAssetStatus.WRITTEN_OFF;
+}
+
+/** Paso que saca a un equipo devuelto de pruebas o de reparación. */
+interface AssetReviewStep {
+  from: SerializedAssetStatus;
+  to: SerializedAssetStatus;
+  eventType: AssetLifecycleEventType;
+  notes: string | null;
+  wrongStatusMessage: string;
+}
+
+interface WriteOffTarget {
+  itemId?: string | null | undefined;
+  serializedAssetId?: string | null | undefined;
+  locationId: string;
+  quantity: number;
+  reason: WriteOffReason;
+}
+
+interface WriteOffBalance {
+  lotId: string | null;
+  condition: StockBalanceCondition;
 }
 
 export interface StockLedgerLineInput {
@@ -181,6 +225,51 @@ function toNumeric(value: string | number | null | undefined): number {
   return Number.parseFloat(value);
 }
 
+function sameId(left: string | null | undefined, right: string | null | undefined): boolean {
+  return (left ?? '').toLowerCase() === (right ?? '').toLowerCase();
+}
+
+/**
+ * Reparte `quantity` entre los saldos en el orden recibido (vence antes primero, sin lote al
+ * final). `null` si lo disponible no alcanza.
+ */
+function allocateLots(
+  lots: Array<{ lotId: string | null; available: number }>,
+  quantity: number,
+): Array<{ lotId: string | null; quantity: number }> | null {
+  let remaining = quantity;
+  const allocations: Array<{ lotId: string | null; quantity: number }> = [];
+  for (const lot of lots) {
+    if (remaining <= 0) break;
+    const allocated = Math.min(remaining, Math.max(0, lot.available));
+    if (allocated <= 0) continue;
+    allocations.push({ lotId: lot.lotId, quantity: allocated });
+    remaining = Math.round((remaining - allocated) * 100) / 100;
+  }
+
+  return remaining > 0 ? null : allocations;
+}
+
+/** Suma las líneas de un reparto por producto, ubicación y sentido; la suma ya no tiene lote. */
+function mergeLotLines(lines: StockMovementLine[]) {
+  const merged = new Map<
+    string,
+    { itemId: string; locationId: string; lotId: string | null; quantity: number }
+  >();
+  for (const line of lines) {
+    const quantity = toNumeric(line.quantity);
+    const key = `${line.itemId}:${line.locationId}:${Math.sign(quantity)}`;
+    const total = (merged.get(key)?.quantity ?? 0) + quantity;
+    merged.set(key, {
+      itemId: line.itemId,
+      locationId: line.locationId,
+      lotId: null,
+      quantity: Number(toQuantity(total)),
+    });
+  }
+  return [...merged.values()];
+}
+
 async function withTransaction<T>(
   manager: EntityManager,
   work: (transactionManager: EntityManager) => Promise<T>,
@@ -191,6 +280,18 @@ async function withTransaction<T>(
 
   return work(manager);
 }
+
+const MISSING_SERIAL_MESSAGE = 'Este producto se controla por serial. Indica el serial del equipo.';
+
+const ASSET_ELSEWHERE_MESSAGE =
+  'El equipo no figura en la ubicación indicada. Revisa dónde está en Activos.';
+
+type RegisteredMovementItem = {
+  itemId: string;
+  lotId?: string | null | undefined;
+  serializedAssetId?: string | null | undefined;
+  serialNumber?: string | null | undefined;
+};
 
 @Injectable()
 export class StockLedgerService {
@@ -235,9 +336,470 @@ export class StockLedgerService {
     });
   }
 
+  private assertAssetAtLocation(asset: SerializedAsset, locationId: string): void {
+    if (asset.currentLocationId !== locationId) {
+      throw new BadRequestException(ASSET_ELSEWHERE_MESSAGE);
+    }
+  }
+
+  private async lockTargetsWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    targets: Array<MovementLockTarget & { serialNumber?: string | null | undefined }>,
+  ): Promise<void> {
+    await lockMovementTargetsWithManager(
+      manager,
+      tenantId,
+      targets.map((target) => ({
+        ...target,
+        normalizedSerialNumber: target.serialNumber
+          ? this.serializedAssetService.normalizeSerial(target.serialNumber)
+          : null,
+      })),
+    );
+  }
+
+  /** Un equipo en una salida abierta solo se mueve al despacharla. */
+  private async assertAssetNotReservedWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    asset: SerializedAsset,
+  ): Promise<void> {
+    const reservation = await manager.findOne(StockIssueLineSerial, {
+      where: {
+        tenantId,
+        serializedAssetId: asset.id,
+        issueStatus: Not(In(SERIAL_COMMIT_TERMINAL_STATUSES)),
+      },
+    });
+    if (reservation) {
+      // La salida no tiene número propio: se muestra igual que en la lista de Salidas.
+      const issueNumber = reservation.issueId.slice(0, 8).toUpperCase();
+      throw new BadRequestException(
+        `Este equipo está reservado en la salida ${issueNumber}. Despáchala o cancélala primero.`,
+      );
+    }
+  }
+
+  /**
+   * Lotes de los que sale material sin serial cuando la petición no indica `lotId`. Bloquea antes
+   * las ubicaciones, siempre en el mismo orden, con el lock que también toma cada delta de saldo.
+   * `registeredAssets` reserva en cada lote las unidades que tienen equipo registrado.
+   */
+  private async allocateMaterialLotsWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    request: {
+      itemId: string;
+      locationId: string;
+      quantity: number;
+      condition?: StockBalanceCondition | undefined;
+      destinationLocationId?: string | undefined;
+      registeredAssets?: SerializedAsset[] | undefined;
+    },
+  ): Promise<Array<{ lotId: string | null; quantity: number }>> {
+    const { itemId, locationId, quantity, destinationLocationId } = request;
+    const condition = request.condition ?? StockBalanceCondition.NEW;
+    const locationIds = destinationLocationId ? [locationId, destinationLocationId] : [locationId];
+    for (const id of [...new Set(locationIds)].sort()) {
+      await acquireTransactionAdvisoryLock(
+        manager,
+        buildStockBalanceLocationLockKey({ tenantId, itemId, locationId: id, condition }),
+      );
+    }
+
+    const lots = await this.stockBalanceService.getLotAvailabilitiesWithManager(manager, tenantId, {
+      itemId,
+      locationId,
+      condition,
+    });
+    const allocations = allocateLots(
+      lots.map((lot) => {
+        const registered = (request.registeredAssets ?? []).filter(
+          (asset) => (asset.lotId ?? null) === lot.lotId,
+        ).length;
+        return {
+          lotId: lot.lotId,
+          available: Math.min(lot.available, lot.onHand - registered),
+        };
+      }),
+      quantity,
+    );
+
+    if (!allocations) {
+      throw new BadRequestException(
+        formatInsufficientAvailableMessage(
+          lots.reduce((sum, lot) => sum + lot.onHand, 0),
+          lots.reduce((sum, lot) => sum + lot.reserved, 0),
+        ),
+      );
+    }
+
+    return allocations;
+  }
+
+  /**
+   * Lote del saldo que mueve un equipo: el pedido, que debe ser el suyo, o el del propio equipo.
+   * Los movimientos antiguos dejaron saldo sin lote: se usa ese cuando el del equipo no alcanza.
+   * Sin `locationId` (entrada al recibir desde tránsito) no hay saldo que buscar.
+   */
+  private async resolveAssetLotWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    asset: SerializedAsset,
+    request: {
+      lotId?: string | null | undefined;
+      locationId?: string | undefined;
+      condition?: StockBalanceCondition | undefined;
+    },
+  ): Promise<string | null> {
+    const { lotId, locationId, condition } = request;
+    if (lotId) {
+      if (asset.lotId && !sameId(lotId, asset.lotId)) {
+        throw new BadRequestException(
+          'El lote indicado no es el del equipo. Quítalo o indica el lote del equipo.',
+        );
+      }
+      return lotId;
+    }
+    if (!asset.lotId || !locationId) {
+      return asset.lotId ?? null;
+    }
+
+    for (const candidate of [asset.lotId, null]) {
+      const { available } = await this.stockBalanceService.getAvailabilityWithManager(
+        manager,
+        tenantId,
+        {
+          itemId: asset.inventoryItemId,
+          locationId,
+          lotId: candidate,
+          ...(condition ? { condition } : {}),
+        },
+      );
+      if (available >= 1) {
+        return candidate;
+      }
+    }
+    return asset.lotId;
+  }
+
+  /**
+   * Un producto por serial solo sale o se mueve indicando su equipo, y el equipo debe ser de ese
+   * producto y figurar en `locationId`, si se pasa (`recordMovementWithManager` no lo compara).
+   * Devuelve el equipo, si se indicó.
+   * `unregistered` admite sin serial la cantidad de esa ubicación que no tiene equipo registrado.
+   */
+  private async resolveSerialControlledAssetWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    input: {
+      itemId?: string | null | undefined;
+      serializedAssetId?: string | null | undefined;
+      serialNumber?: string | null | undefined;
+      locationId?: string | null | undefined;
+    },
+    missingSerialMessage: string,
+    unregistered?: { locationId: string; quantity: number },
+  ): Promise<SerializedAsset | null> {
+    const { itemId, serializedAssetId, serialNumber } = input;
+
+    if (serializedAssetId || serialNumber) {
+      const asset = await this.serializedAssetService.resolveForMovementWithManager(
+        manager,
+        tenantId,
+        { serializedAssetId, serialNumber },
+      );
+      if (asset && itemId && asset.inventoryItemId !== itemId) {
+        throw new BadRequestException('El serial indicado no corresponde al ítem seleccionado.');
+      }
+      if (asset && input.locationId) {
+        this.assertAssetAtLocation(asset, input.locationId);
+      }
+      return asset;
+    }
+
+    const item = itemId
+      ? await manager.findOne(InventoryItem, { where: { id: itemId, tenantId } })
+      : null;
+    if (!item || !SERIALIZED_TRACKING_MODES.has(item.trackingMode)) {
+      return null;
+    }
+
+    if (unregistered) {
+      const where = { tenantId, locationId: unregistered.locationId };
+      // El bloqueo serializa dos bajas simultáneas sobre el mismo sobrante.
+      const balances = await manager.find(StockBalance, {
+        where: { ...where, itemId: item.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const registered = await manager.count(SerializedAsset, {
+        where: { tenantId, inventoryItemId: item.id, currentLocationId: unregistered.locationId },
+      });
+      const onHand = balances.reduce((sum, balance) => sum + Number(balance.quantityOnHand), 0);
+      if (unregistered.quantity <= Number(toQuantity(onHand - registered))) {
+        return null;
+      }
+    }
+
+    throw new BadRequestException(missingSerialMessage);
+  }
+
+  async finishAssetTesting(
+    assetId: string,
+    input: FinishTestingInput,
+    actor: JwtPayload,
+  ): Promise<AssetReviewResponse> {
+    const works = input.outcome === 'WORKS';
+    return this.closeAssetReview(
+      assetId,
+      {
+        from: SerializedAssetStatus.IN_TESTING,
+        to: works ? SerializedAssetStatus.AVAILABLE_REFURBISHED : SerializedAssetStatus.IN_REPAIR,
+        eventType: works
+          ? AssetLifecycleEventType.REFURBISHED
+          : AssetLifecycleEventType.STATUS_CHANGED,
+        notes: input.notes ?? null,
+        wrongStatusMessage:
+          'Este equipo no está en pruebas. Actualiza la ficha para ver su estado.',
+      },
+      actor,
+    );
+  }
+
+  async finishAssetRepair(
+    assetId: string,
+    input: FinishRepairInput,
+    actor: JwtPayload,
+  ): Promise<AssetReviewResponse> {
+    return this.closeAssetReview(
+      assetId,
+      {
+        from: SerializedAssetStatus.IN_REPAIR,
+        to: SerializedAssetStatus.AVAILABLE_REFURBISHED,
+        eventType: AssetLifecycleEventType.REPAIRED,
+        notes: input.notes ?? null,
+        wrongStatusMessage:
+          'Este equipo no está en reparación. Actualiza la ficha para ver su estado.',
+      },
+      actor,
+    );
+  }
+
+  /** Cambia el estado de un equipo sin mover existencias ni la condición de su saldo. */
+  private async closeAssetReview(
+    assetId: string,
+    step: AssetReviewStep,
+    actor: JwtPayload,
+  ): Promise<AssetReviewResponse> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const found = await qr.manager.findOne(SerializedAsset, {
+        where: { tenantId, id: assetId },
+      });
+      if (!found) {
+        throw new NotFoundException('No encontramos ese equipo.');
+      }
+      const itemIds = [found.inventoryItemId];
+      const beforeByItem = await this.domainEventPublisher.captureItemSnapshots(
+        qr.manager,
+        tenantId,
+        itemIds,
+      );
+
+      const result = await withTransaction(qr.manager, async (manager) => {
+        // Mismo orden que los movimientos: saldos y después el equipo.
+        await this.lockTargetsWithManager(
+          manager,
+          tenantId,
+          Object.values(StockBalanceCondition).map((condition) => ({
+            serializedAssetId: assetId,
+            condition,
+            locationIds: [found.currentLocationId],
+          })),
+        );
+        const asset = await manager.findOneByOrFail(SerializedAsset, { tenantId, id: assetId });
+        if (asset.currentStatus !== step.from) {
+          throw new ConflictException(step.wrongStatusMessage);
+        }
+        const pendingWriteOff = await manager.findOne(InventoryWriteOff, {
+          where: {
+            tenantId,
+            serializedAssetId: assetId,
+            status: Not(In([WriteOffStatus.COMPLETED, WriteOffStatus.REJECTED])),
+          },
+        });
+        if (pendingWriteOff) {
+          throw new ConflictException('Este equipo tiene una baja pendiente. Resuélvela primero.');
+        }
+        if (!asset.currentLocationId) {
+          throw new ConflictException(
+            'Este equipo no figura en ninguna ubicación. Revisa su historial en el Kardex.',
+          );
+        }
+        const openLoan = await manager.findOne(AssetLoanAssignment, {
+          where: { tenantId, serializedAssetId: assetId, removedAt: IsNull() },
+        });
+        if (openLoan) {
+          throw new ConflictException(
+            'Este equipo tiene un comodato activo. Registra su devolución en Movimientos.',
+          );
+        }
+
+        const updated = await this.serializedAssetService.transitionAssetWithManager(manager, {
+          tenantId,
+          serializedAssetId: assetId,
+          toStatus: step.to,
+          // La devolución deja al cliente anterior en el equipo: se suelta al quedar disponible.
+          ...(step.to === SerializedAssetStatus.AVAILABLE_REFURBISHED
+            ? { subscriberRefId: null, contractRefId: null }
+            : {}),
+        });
+        await this.assetLifecycleService.recordWithManager(manager, {
+          tenantId,
+          serializedAssetId: assetId,
+          eventType: step.eventType,
+          fromStatus: step.from,
+          toStatus: step.to,
+          locationId: asset.currentLocationId,
+          responsibleRefId: asset.currentResponsibleRefId,
+          notes: step.notes,
+          actorUserId: actor.sub,
+        });
+        return {
+          id: updated.id,
+          currentStatus: updated.currentStatus,
+          currentLocationId: asset.currentLocationId,
+        };
+      });
+
+      const afterByItem = await this.domainEventPublisher.captureItemSnapshots(
+        qr.manager,
+        tenantId,
+        itemIds,
+      );
+      this.domainEventPublisher.emitStockLowCrossings({
+        tenantId,
+        actorUserId: actor.sub,
+        beforeByItem,
+        afterByItem,
+      });
+
+      return result;
+    });
+  }
+
+  /** Baja: se comprueba al solicitarla y otra vez al aplicarla. Devuelve el equipo, si se indicó. */
+  async resolveWriteOffAssetWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    input: WriteOffTarget,
+  ): Promise<SerializedAsset | null> {
+    return (await this.resolveWriteOffWithManager(manager, tenantId, input)).asset;
+  }
+
+  /** El equipo y el saldo del que sale; sin equipo, ambos van vacíos. */
+  private async resolveWriteOffWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    input: WriteOffTarget,
+  ): Promise<{ asset: SerializedAsset | null; balance: WriteOffBalance | null }> {
+    // Estado previo al bloqueo, para detectar un cambio ocurrido mientras se esperaba.
+    const statusBefore = input.serializedAssetId
+      ? (
+          await manager.findOne(SerializedAsset, {
+            where: { tenantId, id: input.serializedAssetId },
+          })
+        )?.currentStatus
+      : undefined;
+    // El saldo de un equipo puede estar en cualquier condición: se bloquean todas antes que él.
+    const conditions = input.serializedAssetId
+      ? Object.values(StockBalanceCondition)
+      : [StockBalanceCondition.NEW];
+    await this.lockTargetsWithManager(
+      manager,
+      tenantId,
+      conditions.map((condition) => ({ ...input, condition, locationIds: [input.locationId] })),
+    );
+    // Antes de comprobar la bodega: un equipo que ya salió del inventario no tiene ninguna.
+    if (input.serializedAssetId) {
+      const target = await this.serializedAssetService.resolveForMovementWithManager(
+        manager,
+        tenantId,
+        { serializedAssetId: input.serializedAssetId },
+      );
+      if (target) {
+        assertAssetCanBeWrittenOff(target.currentStatus, resolveWriteOffAssetStatus(input.reason));
+      }
+    }
+    const asset = await this.resolveSerialControlledAssetWithManager(
+      manager,
+      tenantId,
+      input,
+      'Este producto se controla por serial. Indica el serial del equipo que das de baja.',
+      input,
+    );
+    if (!asset) {
+      return { asset, balance: null };
+    }
+    await this.assertAssetNotReservedWithManager(manager, tenantId, asset);
+    const balance = await this.resolveWriteOffBalanceWithManager(manager, tenantId, asset, input);
+    if (statusBefore && statusBefore !== asset.currentStatus) {
+      throw new ConflictException(
+        'El equipo cambió de estado mientras se registraba la baja. Revisa su ficha y vuelve a ' +
+          'solicitarla.',
+      );
+    }
+    return { asset, balance };
+  }
+
+  /**
+   * Saldo del que sale un equipo dado de baja. Ni el equipo ni su recepción guardan la condición:
+   * se busca en su lote y después sin lote, y en cada uno por orden de condición. El que volvió
+   * por una devolución entró como nuevo; si no, con motivo daño sale primero lo dañado y con los
+   * demás, lo nuevo.
+   */
+  private async resolveWriteOffBalanceWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    asset: SerializedAsset,
+    { locationId, reason }: WriteOffTarget,
+  ): Promise<WriteOffBalance> {
+    const { NEW, REFURBISHED, DAMAGED } = StockBalanceCondition;
+    const returned =
+      PLANNING_HELD_ASSET_STATUSES.includes(asset.currentStatus) ||
+      asset.currentStatus === SerializedAssetStatus.AVAILABLE_REFURBISHED;
+    const conditions =
+      reason === WriteOffReason.DAMAGED && !returned
+        ? [DAMAGED, REFURBISHED, NEW]
+        : [NEW, REFURBISHED, DAMAGED];
+
+    for (const lotId of asset.lotId ? [asset.lotId, null] : [null]) {
+      for (const condition of conditions) {
+        const { available } = await this.stockBalanceService.getAvailabilityWithManager(
+          manager,
+          tenantId,
+          { itemId: asset.inventoryItemId, locationId, lotId, condition },
+        );
+        if (available >= 1) {
+          return { lotId, condition };
+        }
+      }
+    }
+    throw new BadRequestException(
+      'No hay existencias de este equipo en la ubicación indicada, así que no se puede dar de ' +
+        'baja. Revisa su historial en el Kardex.',
+    );
+  }
+
   async recordMovement(
     input: RecordStockMovementInput,
     actor: JwtPayload,
+    findRegistered?: (
+      manager: EntityManager,
+      tenantId: string,
+    ) => Promise<StockMovementResult | null>,
   ): Promise<StockMovementResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const itemIds = [...new Set(input.lines.map((line) => line.itemId))];
@@ -249,9 +811,45 @@ export class StockLedgerService {
         itemIds,
       );
 
-      const result = await withTransaction(qr.manager, (manager) =>
-        this.recordMovementWithManager(manager, tenantId, input, actor),
-      );
+      const result = await withTransaction(qr.manager, async (manager) => {
+        const registered = await findRegistered?.(manager, tenantId);
+        if (registered) {
+          return registered;
+        }
+
+        // Solo ventas y consumos pasan por aquí; recepciones y conteos usan el método interno.
+        await this.lockTargetsWithManager(
+          manager,
+          tenantId,
+          input.lines.map((line) => ({ ...line, locationIds: [line.locationId] })),
+        );
+        const lines: StockLedgerLineInput[] = [];
+        for (const line of input.lines) {
+          const asset = await this.resolveSerialControlledAssetWithManager(
+            manager,
+            tenantId,
+            line,
+            MISSING_SERIAL_MESSAGE,
+          );
+          if (asset) {
+            await this.assertAssetNotReservedWithManager(manager, tenantId, asset);
+            const lotId = await this.resolveAssetLotWithManager(manager, tenantId, asset, line);
+            lines.push({ ...line, lotId });
+          } else if (line.lotId || line.quantity > 0) {
+            lines.push(line);
+          } else {
+            const allocations = await this.allocateMaterialLotsWithManager(manager, tenantId, {
+              itemId: line.itemId,
+              locationId: line.locationId,
+              quantity: -line.quantity,
+            });
+            lines.push(
+              ...allocations.map((lot) => ({ ...line, lotId: lot.lotId, quantity: -lot.quantity })),
+            );
+          }
+        }
+        return this.recordMovementWithManager(manager, tenantId, { ...input, lines }, actor);
+      });
 
       await this.publishDomainEventsAfterCommit(
         qr.manager,
@@ -399,6 +997,8 @@ export class StockLedgerService {
   async transfer(input: TransferStockInput, actor: JwtPayload): Promise<StockMovementResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const itemIds = [input.itemId];
+    // Sin clave del cliente cada petición es un traslado nuevo: otro igual puede ser legítimo.
+    const idempotencyKey = input.idempotencyKey?.trim() || `transfer:${randomUUID()}`;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const beforeByItem = await this.domainEventPublisher.captureItemSnapshots(
@@ -408,6 +1008,28 @@ export class StockLedgerService {
       );
 
       const result = await withTransaction(qr.manager, async (manager) => {
+        const moved = Number(
+          toQuantity(input.serializedAssetId || input.serialNumber ? 1 : input.quantity),
+        );
+        // atajo: la condición del saldo no queda en el kardex, así que un reintento que solo la
+        // cambie recibe el movimiento original. Compararla cuando la línea la guarde (migración).
+        const registered = await this.findRegisteredMovement(manager, tenantId, idempotencyKey, {
+          origin: StockMovementOrigin.TRANSFER,
+          originContext: 'inventory.transfer',
+          notes: this.buildTransferNotes(input),
+          item: input,
+          deltas: () => [
+            [input.sourceLocationId, -moved],
+            [input.destinationLocationId, moved],
+          ],
+          conflictMessage: (movementNumber) =>
+            `Este traslado ya se registró como ${movementNumber} con otros datos. ` +
+            'Ciérralo y revisa el Kardex antes de registrar otro.',
+        });
+        if (registered) {
+          return registered;
+        }
+
         const quantity = input.serializedAssetId || input.serialNumber ? 1 : input.quantity;
 
         if (!input.handoffReference?.trim()) {
@@ -420,17 +1042,35 @@ export class StockLedgerService {
           tenantId,
           input.destinationLocationId,
         );
-        const sourceAvailability = await this.stockBalanceService.getAvailabilityWithManager(
-          manager,
-          tenantId,
-          {
-            itemId: input.itemId,
-            locationId: input.sourceLocationId,
-            lotId: input.lotId ?? null,
-            condition: input.condition,
-          },
-        );
-
+        await this.lockTargetsWithManager(manager, tenantId, [
+          { ...input, locationIds: [input.sourceLocationId, input.destinationLocationId] },
+        ]);
+        const asset =
+          input.serializedAssetId || input.serialNumber
+            ? await this.serializedAssetService.resolveForMovementWithManager(manager, tenantId, {
+                serializedAssetId: input.serializedAssetId ?? null,
+                serialNumber: input.serialNumber ?? null,
+              })
+            : null;
+        if (asset && asset.inventoryItemId === input.itemId) {
+          if (asset.currentStatus === SerializedAssetStatus.INSTALLED_COMODATO) {
+            throw new BadRequestException(
+              'Este equipo está instalado en un cliente. Registra su devolución en Movimientos.',
+            );
+          }
+          await this.assertAssetNotReservedWithManager(manager, tenantId, asset);
+        }
+        // Un equipo de otro producto u otra bodega lo rechaza `buildTransferAssetTransitions`.
+        const lotId =
+          asset &&
+          asset.inventoryItemId === input.itemId &&
+          asset.currentLocationId === input.sourceLocationId
+            ? await this.resolveAssetLotWithManager(manager, tenantId, asset, {
+                lotId: input.lotId,
+                locationId: input.sourceLocationId,
+                condition: input.condition,
+              })
+            : (input.lotId ?? null);
         if (!sourceLocation) {
           throw new NotFoundException('La ubicación origen no existe.');
         }
@@ -439,16 +1079,48 @@ export class StockLedgerService {
           throw new NotFoundException('La ubicación destino no existe.');
         }
 
-        if (sourceAvailability.available < quantity) {
-          throw new BadRequestException(
-            formatInsufficientAvailableMessage(
-              sourceAvailability.onHand,
-              sourceAvailability.reserved,
-            ),
+        // Material sin serial y sin lote pedido: se reparte entre los lotes del origen.
+        let allocations = [{ lotId, quantity }];
+        if (!input.serializedAssetId && !input.serialNumber && !lotId) {
+          allocations = await this.allocateMaterialLotsWithManager(manager, tenantId, {
+            itemId: input.itemId,
+            locationId: input.sourceLocationId,
+            destinationLocationId: input.destinationLocationId,
+            quantity,
+            condition: input.condition,
+          });
+        } else {
+          const sourceAvailability = await this.stockBalanceService.getAvailabilityWithManager(
+            manager,
+            tenantId,
+            {
+              itemId: input.itemId,
+              locationId: input.sourceLocationId,
+              lotId,
+              condition: input.condition,
+            },
           );
+          if (sourceAvailability.available < quantity) {
+            throw new BadRequestException(
+              formatInsufficientAvailableMessage(
+                sourceAvailability.onHand,
+                sourceAvailability.reserved,
+              ),
+            );
+          }
         }
 
         await this.assertDestinationCapacity(manager, tenantId, destinationLocation, quantity);
+
+        // Con serial, `buildTransferAssetTransitions` ya compara el equipo con el producto.
+        if (!input.serializedAssetId && !input.serialNumber) {
+          await this.resolveSerialControlledAssetWithManager(
+            manager,
+            tenantId,
+            input,
+            MISSING_SERIAL_MESSAGE,
+          );
+        }
 
         const assetTransitions =
           input.serializedAssetId || input.serialNumber
@@ -457,6 +1129,7 @@ export class StockLedgerService {
                 tenantId,
                 destinationLocation,
                 input,
+                asset,
               )
             : [];
 
@@ -467,30 +1140,21 @@ export class StockLedgerService {
             origin: StockMovementOrigin.TRANSFER,
             originContext: 'inventory.transfer',
             originRefId: input.serializedAssetId ?? input.itemId,
-            idempotencyKey:
-              input.idempotencyKey?.trim() ??
-              `transfer:${input.sourceLocationId}:${input.destinationLocationId}:${input.itemId}:${input.serializedAssetId ?? input.serialNumber ?? input.quantity}`,
+            idempotencyKey,
             notes: this.buildTransferNotes(input),
-            lines: [
-              {
+            lines: allocations.flatMap((lot) =>
+              [
+                { locationId: input.sourceLocationId, quantity: -lot.quantity },
+                { locationId: input.destinationLocationId, quantity: lot.quantity },
+              ].map((side) => ({
+                ...side,
                 itemId: input.itemId,
-                locationId: input.sourceLocationId,
-                quantity: -quantity,
-                lotId: input.lotId ?? null,
+                lotId: lot.lotId,
                 serializedAssetId: input.serializedAssetId ?? null,
                 serialNumber: input.serialNumber ?? null,
                 condition: input.condition,
-              },
-              {
-                itemId: input.itemId,
-                locationId: input.destinationLocationId,
-                quantity,
-                lotId: input.lotId ?? null,
-                serializedAssetId: input.serializedAssetId ?? null,
-                serialNumber: input.serialNumber ?? null,
-                condition: input.condition,
-              },
-            ],
+              })),
+            ),
             assetTransitions,
           },
           actor,
@@ -970,6 +1634,16 @@ export class StockLedgerService {
           }),
         );
 
+        if (input.serialNumber) {
+          await this.lockTargetsWithManager(manager, tenantId, [
+            {
+              itemId: input.itemId,
+              serialNumber: input.serialNumber,
+              locationIds: [technicianCustodyLocationId],
+            },
+          ]);
+        }
+
         let lotAllocations: ExecutionOrderLotAllocation[];
 
         if (validateInventoryRequest) {
@@ -1192,24 +1866,18 @@ export class StockLedgerService {
     );
 
     if (input.serialNumber && serializedAssetLotId !== null) {
-      const assetLot = lotAvailabilities.find((lot) => lot.lotId === serializedAssetLotId);
-      if (!assetLot || assetLot.available < quantity) {
+      // Los movimientos antiguos dejaron saldo sin lote: respalda al lote del equipo.
+      const balance = [serializedAssetLotId, null]
+        .map((lotId) => lotAvailabilities.find((lot) => lot.lotId === lotId))
+        .find((lot) => lot && lot.available >= quantity);
+      if (!balance) {
         throw new InventoryBusinessRejection('CUSTODY_INSUFFICIENT');
       }
-      return [{ lotId: serializedAssetLotId, quantity }];
+      return [{ lotId: balance.lotId, quantity }];
     }
 
-    let remaining = quantity;
-    const allocations: ExecutionOrderLotAllocation[] = [];
-    for (const lot of lotAvailabilities) {
-      if (remaining <= 0) break;
-      const allocated = Math.min(remaining, Math.max(0, lot.available));
-      if (allocated <= 0) continue;
-      allocations.push({ lotId: lot.lotId, quantity: allocated });
-      remaining = Math.round((remaining - allocated) * 100) / 100;
-    }
-
-    if (remaining > 0) {
+    const allocations = allocateLots(lotAvailabilities, quantity);
+    if (!allocations) {
       throw new InventoryBusinessRejection('CUSTODY_INSUFFICIENT');
     }
 
@@ -1240,15 +1908,15 @@ export class StockLedgerService {
 
   async recordSale(input: SaleMovementInput, actor: JwtPayload): Promise<StockMovementResult> {
     const quantity = input.serializedAssetId || input.serialNumber ? 1 : input.quantity;
+    // Sin clave del cliente cada petición es una venta nueva: otra igual puede ser legítima.
+    const clientKey = input.idempotencyKey?.trim() || null;
 
     return this.recordMovement(
       {
         origin: StockMovementOrigin.SALE,
         originContext: 'inventory.sale',
         originRefId: input.commercialRefId,
-        idempotencyKey:
-          input.idempotencyKey?.trim() ??
-          `sale:${input.commercialRefId}:${input.itemId}:${input.serializedAssetId ?? input.serialNumber ?? quantity}`,
+        idempotencyKey: clientKey ?? `sale:${randomUUID()}`,
         notes: input.notes ?? null,
         lines: [
           {
@@ -1276,6 +1944,20 @@ export class StockLedgerService {
             : [],
       },
       actor,
+      clientKey
+        ? (manager, tenantId) =>
+            this.findRegisteredMovement(manager, tenantId, clientKey, {
+              origin: StockMovementOrigin.SALE,
+              originContext: 'inventory.sale',
+              originRefId: input.commercialRefId,
+              notes: input.notes ?? null,
+              item: input,
+              deltas: () => [[input.locationId, -Number(toQuantity(quantity))]],
+              conflictMessage: (movementNumber) =>
+                `Esta venta ya se registró como ${movementNumber} con otros datos. ` +
+                'Revisa el Kardex antes de registrar otra.',
+            })
+        : undefined,
     );
   }
 
@@ -1284,15 +1966,14 @@ export class StockLedgerService {
     actor: JwtPayload,
   ): Promise<StockMovementResult> {
     const quantity = input.serializedAssetId || input.serialNumber ? 1 : input.quantity;
+    const clientKey = input.idempotencyKey?.trim() || null;
 
     return this.recordMovement(
       {
         origin: StockMovementOrigin.INTERNAL_CONSUMPTION,
         originContext: 'inventory.internal-consumption',
         originRefId: input.costCenterRefId,
-        idempotencyKey:
-          input.idempotencyKey?.trim() ??
-          `internal:${input.costCenterRefId}:${input.itemId}:${input.serializedAssetId ?? input.serialNumber ?? quantity}`,
+        idempotencyKey: clientKey ?? `internal:${randomUUID()}`,
         notes: input.notes ?? input.reason,
         lines: [
           {
@@ -1320,14 +2001,37 @@ export class StockLedgerService {
             : [],
       },
       actor,
+      clientKey
+        ? (manager, tenantId) =>
+            this.findRegisteredMovement(manager, tenantId, clientKey, {
+              origin: StockMovementOrigin.INTERNAL_CONSUMPTION,
+              originContext: 'inventory.internal-consumption',
+              originRefId: input.costCenterRefId,
+              // atajo: con notas, el motivo no queda en el movimiento y cambiarlo solo no se
+              // detecta. Compararlo cuando se guarde (migración).
+              notes: input.notes ?? input.reason,
+              item: input,
+              deltas: () => [[input.locationId, -Number(toQuantity(quantity))]],
+              conflictMessage: (movementNumber) =>
+                `Este consumo ya se registró como ${movementNumber} con otros datos. ` +
+                'Revisa el Kardex antes de registrar otro.',
+            })
+        : undefined,
     );
   }
 
   async recordReturn(input: ReturnAssetInput, actor: JwtPayload): Promise<StockMovementResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const quantity = input.serializedAssetId || input.serialNumber ? 1 : input.quantity;
-    const keepsAssetInTransit = input.targetStatus === SerializedAssetStatus.IN_TRANSIT;
+    const hasSerial = Boolean(input.serializedAssetId || input.serialNumber);
+    const quantity = hasSerial ? 1 : input.quantity;
+    // «En tránsito» es del ciclo de vida de un equipo con serial (HLD MOD12): el material por
+    // cantidad entra siempre en el destino.
+    const keepsAssetInTransit =
+      hasSerial && input.targetStatus === SerializedAssetStatus.IN_TRANSIT;
     const itemIds = [input.itemId];
+    // Sin clave del cliente cada petición es una devolución nueva: otra igual puede ser legítima.
+    const clientKey = input.idempotencyKey?.trim() || null;
+    const idempotencyKey = clientKey ?? `return:${randomUUID()}`;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const beforeByItem = await this.domainEventPublisher.captureItemSnapshots(
@@ -1337,6 +2041,80 @@ export class StockLedgerService {
       );
 
       const result = await withTransaction(qr.manager, async (manager) => {
+        if (clientKey) {
+          const moved = Number(toQuantity(quantity));
+          // atajo: el retiro a tránsito no guarda el destino y la recepción desde tránsito no
+          // guarda el origen: cambiarlos solos no se detecta. Compararlos cuando se guarden
+          // (migración).
+          const registered = await this.findRegisteredMovement(manager, tenantId, clientKey, {
+            origin: StockMovementOrigin.RETURN,
+            originContext: 'inventory.return',
+            notes: input.notes ?? null,
+            item: input,
+            // Manda el evento guardado: el estado actual del equipo ya cambió.
+            deltas: (event) => {
+              if (event?.fromStatus === SerializedAssetStatus.IN_TRANSIT) {
+                return [[input.destinationLocationId, moved]];
+              }
+              return keepsAssetInTransit
+                ? [[input.sourceLocationId, -moved]]
+                : [
+                    [input.sourceLocationId, -moved],
+                    [input.destinationLocationId, moved],
+                  ];
+            },
+            toStatus: hasSerial ? input.targetStatus! : undefined,
+            conflictMessage: (movementNumber) =>
+              `Esta devolución ya se registró como ${movementNumber} con otros datos. ` +
+              'Revisa el Kardex antes de registrar otra.',
+          });
+          if (registered) {
+            return registered;
+          }
+        }
+
+        // Sin serial solo se movería el saldo: el equipo y su comodato seguirían donde estaban.
+        const asset = await this.resolveSerialControlledAssetWithManager(
+          manager,
+          tenantId,
+          input,
+          'Este producto se controla por serial. Indica el serial del equipo que devuelves.',
+        );
+        // Sin cambio de estado ni de lugar, mover existencias sería contar dos veces la devolución
+        // y descontar la de otro equipo del mismo sitio.
+        if (
+          asset &&
+          asset.currentStatus === input.targetStatus &&
+          asset.currentLocationId === (keepsAssetInTransit ? null : input.destinationLocationId)
+        ) {
+          throw new BadRequestException(
+            'Este equipo ya figura devuelto. Revisa el Kardex antes de registrar otra devolución.',
+          );
+        }
+
+        // El retiro a tránsito ya descontó el origen: la recepción solo suma en el destino.
+        const receivesFromTransit = asset?.currentStatus === SerializedAssetStatus.IN_TRANSIT;
+        if (asset && !receivesFromTransit) {
+          this.assertAssetAtLocation(asset, input.sourceLocationId);
+        }
+
+        // El destino entra con el lote que sale del origen; desde tránsito, con el del equipo.
+        const lotId = asset
+          ? await this.resolveAssetLotWithManager(manager, tenantId, asset, {
+              lotId: input.lotId,
+              locationId: receivesFromTransit ? undefined : input.sourceLocationId,
+            })
+          : (input.lotId ?? null);
+        const allocations =
+          !asset && !lotId
+            ? await this.allocateMaterialLotsWithManager(manager, tenantId, {
+                itemId: input.itemId,
+                locationId: input.sourceLocationId,
+                destinationLocationId: input.destinationLocationId,
+                quantity,
+              })
+            : [{ lotId, quantity }];
+
         const movementResult = await this.recordMovementWithManager(
           manager,
           tenantId,
@@ -1344,69 +2122,49 @@ export class StockLedgerService {
             origin: StockMovementOrigin.RETURN,
             originContext: 'inventory.return',
             originRefId: input.serializedAssetId ?? input.serialNumber ?? input.itemId,
-            idempotencyKey:
-              input.idempotencyKey?.trim() ??
-              `return:${input.sourceLocationId}:${input.destinationLocationId}:${input.serializedAssetId ?? input.serialNumber ?? input.itemId}`,
+            idempotencyKey,
             notes: input.notes ?? null,
-            lines: [
-              {
+            lines: allocations.flatMap((lot) =>
+              [
+                ...(receivesFromTransit ? [] : [{ locationId: input.sourceLocationId, sign: -1 }]),
+                ...(keepsAssetInTransit
+                  ? []
+                  : [{ locationId: input.destinationLocationId, sign: 1 }]),
+              ].map(({ locationId, sign }) => ({
                 itemId: input.itemId,
-                locationId: input.sourceLocationId,
-                quantity: -quantity,
-                lotId: input.lotId ?? null,
+                locationId,
+                quantity: sign * lot.quantity,
+                lotId: lot.lotId,
                 serializedAssetId: input.serializedAssetId ?? null,
                 serialNumber: input.serialNumber ?? null,
-              },
-              ...(keepsAssetInTransit
-                ? []
-                : [
-                    {
-                      itemId: input.itemId,
-                      locationId: input.destinationLocationId,
-                      quantity,
-                      lotId: input.lotId ?? null,
-                      serializedAssetId: input.serializedAssetId ?? null,
-                      serialNumber: input.serialNumber ?? null,
-                    },
-                  ]),
-            ],
-            assetTransitions:
-              input.serializedAssetId || input.serialNumber
-                ? [
-                    {
-                      serializedAssetId: input.serializedAssetId ?? null,
-                      serialNumber: input.serialNumber ?? null,
-                      toStatus: input.targetStatus,
-                      currentLocationId: keepsAssetInTransit ? null : input.destinationLocationId,
-                      currentResponsibleType: keepsAssetInTransit
-                        ? InventoryResponsibleType.NONE
-                        : InventoryResponsibleType.WAREHOUSE,
-                      currentResponsibleRefId: null,
-                      eventType: AssetLifecycleEventType.RETURNED,
-                    },
-                  ]
-                : [],
+              })),
+            ),
+            assetTransitions: hasSerial
+              ? [
+                  {
+                    serializedAssetId: input.serializedAssetId ?? null,
+                    serialNumber: input.serialNumber ?? null,
+                    // El esquema exige el estado cuando hay serial.
+                    toStatus: input.targetStatus!,
+                    currentLocationId: keepsAssetInTransit ? null : input.destinationLocationId,
+                    currentResponsibleType: keepsAssetInTransit
+                      ? InventoryResponsibleType.NONE
+                      : InventoryResponsibleType.WAREHOUSE,
+                    currentResponsibleRefId: null,
+                    eventType: AssetLifecycleEventType.RETURNED,
+                  },
+                ]
+              : [],
           },
           actor,
         );
 
-        if (input.serializedAssetId || input.serialNumber) {
-          const asset = await this.serializedAssetService.resolveForMovementWithManager(
-            manager,
+        if (movementResult.created && asset) {
+          await this.assetLoanService.closeOpenLoanWithManager(manager, {
             tenantId,
-            {
-              serializedAssetId: input.serializedAssetId,
-              serialNumber: input.serialNumber,
-            },
-          );
-
-          if (asset) {
-            await this.assetLoanService.closeOpenLoanWithManager(manager, {
-              tenantId,
-              serializedAssetId: asset.id,
-              removedAt: new Date(),
-            });
-          }
+            serializedAssetId: asset.id,
+            removedAt: new Date(),
+          });
         }
 
         return movementResult;
@@ -1436,26 +2194,52 @@ export class StockLedgerService {
       throw new BadRequestException('La baja requiere locationId para afectar el balance.');
     }
 
+    const { asset, balance } = await this.resolveWriteOffWithManager(manager, tenantId, {
+      itemId: input.itemId,
+      serializedAssetId: input.serializedAssetId,
+      locationId,
+      quantity: input.serializedAssetId ? 1 : input.quantity,
+      reason: input.reason,
+    });
+    const itemId = asset?.inventoryItemId ?? input.itemId ?? null;
+    let allocations: Array<{
+      lotId: string | null;
+      quantity: number;
+      condition?: StockBalanceCondition;
+    }> = [{ lotId: null, quantity: 1 }];
+    if (balance) {
+      allocations = [{ ...balance, quantity: 1 }];
+    } else if (itemId) {
+      allocations = await this.allocateMaterialLotsWithManager(manager, tenantId, {
+        itemId,
+        locationId,
+        quantity: input.quantity,
+        registeredAssets: await manager.find(SerializedAsset, {
+          where: { tenantId, inventoryItemId: itemId, currentLocationId: locationId },
+        }),
+      });
+    }
+
     const result = await this.recordMovementWithManager(
       manager,
       tenantId,
       {
         origin: StockMovementOrigin.WRITE_OFF,
         originContext: 'inventory.write-off',
-        originRefId: input.serializedAssetId ?? input.itemId ?? null,
+        originRefId: input.serializedAssetId ?? itemId,
         idempotencyKey:
           input.idempotencyKey?.trim() ??
           `writeoff:${input.serializedAssetId ?? input.itemId}:${input.reason}:${locationId}`,
         notes: input.notes ?? null,
-        lines: input.itemId
-          ? [
-              {
-                itemId: input.itemId,
-                locationId,
-                quantity: -(input.serializedAssetId ? 1 : input.quantity),
-                serializedAssetId: input.serializedAssetId ?? null,
-              },
-            ]
+        lines: itemId
+          ? allocations.map((lot) => ({
+              itemId,
+              locationId,
+              quantity: -lot.quantity,
+              lotId: lot.lotId,
+              ...(lot.condition ? { condition: lot.condition } : {}),
+              serializedAssetId: input.serializedAssetId ?? null,
+            }))
           : [],
         assetTransitions:
           input.serializedAssetId != null
@@ -1645,15 +2429,14 @@ export class StockLedgerService {
     tenantId: string,
     destinationLocation: StockLocation,
     input: TransferStockInput,
+    resolved?: SerializedAsset | null,
   ): Promise<StockLedgerAssetTransitionInput[]> {
-    const asset = await this.serializedAssetService.resolveForMovementWithManager(
-      manager,
-      tenantId,
-      {
+    const asset =
+      resolved ??
+      (await this.serializedAssetService.resolveForMovementWithManager(manager, tenantId, {
         serializedAssetId: input.serializedAssetId ?? null,
         serialNumber: input.serialNumber ?? null,
-      },
-    );
+      }));
 
     if (!asset) {
       throw new NotFoundException('Activo serializado no encontrado.');
@@ -1734,6 +2517,99 @@ export class StockLedgerService {
           currentResponsibleRefId: null,
         };
     }
+  }
+
+  /**
+   * Reintento con clave del cliente: el movimiento ya registrado, o 409 si la clave pide otra
+   * cosa. Se llama antes de validar: el primer intento ya pudo vaciar el origen o mover el serial.
+   */
+  private async findRegisteredMovement(
+    manager: EntityManager,
+    tenantId: string,
+    idempotencyKey: string,
+    request: {
+      origin: StockMovementOrigin;
+      originContext: string;
+      originRefId?: string;
+      notes: string | null;
+      item: RegisteredMovementItem;
+      /** Ubicación y cantidad con signo de cada línea esperada, según el evento guardado. */
+      deltas: (event: AssetLifecycleEvent | null) => Array<[locationId: string, delta: number]>;
+      toStatus?: SerializedAssetStatus | undefined;
+      conflictMessage: (movementNumber: string) => string;
+    },
+  ): Promise<StockMovementResult | null> {
+    // El advisory lock es de toda la base: lleva el tenant.
+    await acquireIdempotencyTransactionLock(manager, `${tenantId}:${idempotencyKey}`);
+    const movement = await manager.findOne(StockMovement, {
+      where: { tenantId, idempotencyKey },
+    });
+    if (!movement) {
+      return null;
+    }
+
+    const lines = await manager.find(StockMovementLine, {
+      where: { tenantId, movementId: movement.id },
+      order: { createdAt: 'ASC' },
+    });
+    const event = await manager.findOne(AssetLifecycleEvent, {
+      where: { tenantId, stockMovementId: movement.id },
+    });
+    const deltas = request.deltas(event);
+    const { itemId, lotId } = request.item;
+    // Sin lote en la petición, el servidor eligió o repartió los lotes: se comparan las sumas.
+    const compared = lotId
+      ? lines.map((line) => ({ ...line, quantity: toNumeric(line.quantity) }))
+      : mergeLotLines(lines);
+    const sameRequest =
+      movement.origin === request.origin &&
+      movement.originContext === request.originContext &&
+      (request.originRefId === undefined || movement.originRefId === request.originRefId) &&
+      movement.notes === request.notes &&
+      compared.length === deltas.length &&
+      deltas.every(([locationId, delta]) =>
+        compared.some(
+          (line) =>
+            sameId(line.itemId, itemId) &&
+            sameId(line.locationId, locationId) &&
+            (!lotId || sameId(line.lotId, lotId)) &&
+            line.quantity === delta,
+        ),
+      ) &&
+      (await this.movedRequestedAsset(manager, tenantId, event, request.item, request.toStatus));
+
+    if (!sameRequest) {
+      throw new ConflictException(request.conflictMessage(movement.movementNumber));
+    }
+
+    return { movement, lines, created: false };
+  }
+
+  /** El serial enviado como texto no queda en la línea: sale del evento de ciclo de vida. */
+  private async movedRequestedAsset(
+    manager: EntityManager,
+    tenantId: string,
+    event: AssetLifecycleEvent | null,
+    input: RegisteredMovementItem,
+    toStatus?: SerializedAssetStatus,
+  ): Promise<boolean> {
+    if (!input.serializedAssetId && !input.serialNumber) {
+      return !event;
+    }
+    if (!event || (toStatus && event.toStatus !== toStatus)) {
+      return false;
+    }
+    if (input.serializedAssetId) {
+      return sameId(event.serializedAssetId, input.serializedAssetId);
+    }
+
+    const asset = await manager.findOne(SerializedAsset, {
+      where: { id: event.serializedAssetId, tenantId },
+    });
+    return (
+      asset?.normalizedSerialNumber ===
+      this.serializedAssetService.normalizeSerial(input.serialNumber!)
+    );
   }
 
   private buildTransferNotes(input: TransferStockInput): string {

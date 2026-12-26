@@ -1,39 +1,17 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import {
-  PurchaseRequestFulfillmentStatus,
-  PurchaseRequestPriority,
-  PurchaseRequestStatus,
-  PurchaseRequestType,
-} from '@iwana/shared';
-import type { PurchaseRequestRecord } from '@/lib/api-client';
+import type { PurchaseRequestSummary } from '@iwana/shared';
 import { PurchaseWorkspaceSummary } from './PurchaseWorkspaceSummary';
 
-const baseRequest: PurchaseRequestRecord = {
-  id: 'req-1',
-  tenantId: 'tenant-1',
-  requestNumber: 'SC-001',
-  title: 'Reposición',
-  status: PurchaseRequestStatus.PENDING_QUOTES,
-  requestType: PurchaseRequestType.REPLENISHMENT,
-  priority: PurchaseRequestPriority.NORMAL,
-  requestedByUserId: 'user-1',
-  requestingArea: 'Operaciones',
-  justification: null,
-  operationalRefType: null,
-  operationalRefId: null,
-  exceptionReason: null,
-  approvedByUserId: null,
-  neededByDate: null,
-  notes: null,
-  createdAt: '2026-06-01T00:00:00.000Z',
-  updatedAt: '2026-06-01T00:00:00.000Z',
+const summary: PurchaseRequestSummary = {
+  pendingQuotes: 41,
+  pendingApproval: 32,
+  readyForPo: 23,
+  pendingReceipt: 27,
+  urgent: 25,
+  overdue: 26,
 };
 
-const sampleRequests: PurchaseRequestRecord[] = [baseRequest];
-
-function buildRequest(overrides: Partial<PurchaseRequestRecord>): PurchaseRequestRecord {
-  return { ...baseRequest, ...overrides };
-}
+const cardByName = (name: RegExp) => screen.getByRole('button', { name });
 
 describe('PurchaseWorkspaceSummary', () => {
   it('renders KPI cards and triggers filter callback', () => {
@@ -41,72 +19,47 @@ describe('PurchaseWorkspaceSummary', () => {
 
     render(
       <PurchaseWorkspaceSummary
-        requests={sampleRequests}
+        summary={summary}
         filters={{}}
         onKpiFilterChange={onKpiFilterChange}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Por cotizar/i }));
+    fireEvent.click(cardByName(/Por cotizar/i));
     expect(onKpiFilterChange).toHaveBeenCalledWith('pendingQuotes');
   });
 
-  it('no cuenta como «Por recibir» una solicitud ya recibida y cerrada', () => {
+  it('muestra los totales del servidor, por encima de una página de 20', () => {
     render(
-      <PurchaseWorkspaceSummary
-        requests={[
-          buildRequest({
-            id: 'req-recibida',
-            status: PurchaseRequestStatus.CONVERTED_TO_PO,
-            fulfillmentStatus: PurchaseRequestFulfillmentStatus.RECEIVED,
-          }),
-        ]}
-        filters={{}}
-        onKpiFilterChange={jest.fn()}
-      />,
+      <PurchaseWorkspaceSummary summary={summary} filters={{}} onKpiFilterChange={jest.fn()} />,
     );
 
-    const card = screen.getByRole('button', { name: /Por recibir/i });
-    expect(within(card).getByText('0')).toBeInTheDocument();
+    expect(within(cardByName(/Por cotizar/i)).getByText('41')).toBeInTheDocument();
+    expect(within(cardByName(/Por recibir/i)).getByText('27')).toBeInTheDocument();
+    expect(within(cardByName(/Vencidas/i)).getByText('26')).toBeInTheDocument();
   });
 
-  it('cuenta mercancía en tránsito, total o parcial, en «Por recibir»', () => {
+  it('si el resumen falla dice «Sin dato», nunca 0, y permite reintentar', () => {
+    const onRetry = jest.fn();
     render(
       <PurchaseWorkspaceSummary
-        requests={[
-          buildRequest({
-            id: 'req-transito',
-            status: PurchaseRequestStatus.CONVERTED_TO_PO,
-            fulfillmentStatus: PurchaseRequestFulfillmentStatus.PENDING_RECEIPT,
-          }),
-          buildRequest({
-            id: 'req-parcial',
-            status: PurchaseRequestStatus.CONVERTED_TO_PO,
-            fulfillmentStatus: PurchaseRequestFulfillmentStatus.PARTIALLY_RECEIVED,
-          }),
-          buildRequest({
-            id: 'req-recibida',
-            status: PurchaseRequestStatus.CONVERTED_TO_PO,
-            fulfillmentStatus: PurchaseRequestFulfillmentStatus.RECEIVED,
-          }),
-        ]}
+        summary={null}
+        failed
+        onRetry={onRetry}
         filters={{}}
         onKpiFilterChange={jest.fn()}
       />,
     );
 
-    const card = screen.getByRole('button', { name: /Por recibir/i });
-    expect(within(card).getByText('2')).toBeInTheDocument();
+    expect(screen.getAllByText('Sin dato')).toHaveLength(6);
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a cargar Vencidas' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('shows skeletons while loading', () => {
     const { container } = render(
-      <PurchaseWorkspaceSummary
-        requests={sampleRequests}
-        filters={{}}
-        isLoading
-        onKpiFilterChange={jest.fn()}
-      />,
+      <PurchaseWorkspaceSummary summary={null} filters={{}} onKpiFilterChange={jest.fn()} />,
     );
 
     expect(

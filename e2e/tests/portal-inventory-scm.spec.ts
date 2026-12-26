@@ -11,6 +11,11 @@ import { expect, test } from '@playwright/test';
 import { mockCompanyZone } from './helpers/company-time';
 import { measureContrast } from './helpers/contrast';
 import {
+  HELD_ASSET_STATUSES,
+  stockIndicators,
+  stockReadResponse,
+} from './helpers/inventory-stock-mock';
+import {
   expectControlHeights,
   expectDataListSingleCopy,
   expectTouchTargets,
@@ -56,9 +61,9 @@ const ADMIN_USER_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const ITEM_ID = 'item-001';
 const ITEM_CONSUMABLE_ID = 'item-002';
 const CAT_CPE_ID = 'cat-cpe-001';
-const LOC_MAIN = 'loc-001';
-const LOC_TECH = 'loc-002';
-const LOC_MOBILE_CAPPED = 'loc-003';
+const LOC_MAIN = '10000000-0000-4000-8000-000000000001';
+const LOC_TECH = '10000000-0000-4000-8000-000000000002';
+const LOC_MOBILE_CAPPED = '10000000-0000-4000-8000-000000000003';
 const MOBILE_RESPONSIBLE_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const MOBILE_RESPONSIBLE_NAME = 'Carlos Garzón';
 const PR_SEED_ID = 'pr-seed-001';
@@ -302,15 +307,82 @@ type InventoryMockState = {
   stockCountLines: Array<Record<string, unknown>>;
   stockIssueDispatchCount: number;
   transferCount: number;
+  /** Claves ya registradas, como la API: huella de lo pedido y respuesta que se repite. */
+  idempotency: Map<string, { request: string; response: string; ignored: string[] }>;
+  /** La próxima alta queda registrada en el mock y su respuesta no llega. */
+  dropNextResponse: 'issue' | 'transfer' | 'return' | 'sale' | 'writeOff' | null;
   returnCount: number;
+  saleCount: number;
   adjustmentCount: number;
   movements: Array<Record<string, unknown>>;
   supplierProfiles: Array<Record<string, unknown>>;
   supplierCreateCount: number;
   serializedAssets: Array<Record<string, unknown>>;
+  /** Eventos que añaden las revisiones, del más antiguo al más reciente. */
+  assetEvents: Array<Record<string, unknown>>;
   loans: Array<Record<string, unknown>>;
   writeOffs: Array<Record<string, unknown>>;
 };
+
+/** `ignored`: datos que la API no guarda y por eso no compara al repetir una petición. */
+function requestFingerprint(
+  { idempotencyKey: _key, ...body }: Record<string, unknown>,
+  ignored: string[],
+) {
+  for (const field of ignored) delete body[field];
+  return JSON.stringify(body, (_name, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter(([, entry]) => entry !== null)
+            .sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : value,
+  );
+}
+
+/** Misma clave y mismos datos devuelven lo registrado; con otros datos, 409. */
+async function answerRegistered(
+  route: import('@playwright/test').Route,
+  state: InventoryMockState,
+  body: Record<string, unknown>,
+  conflictMessage: string,
+): Promise<boolean> {
+  const record = state.idempotency.get(String(body.idempotencyKey));
+  if (!record) return false;
+  const same = record.request === requestFingerprint(body, record.ignored);
+  await route.fulfill({
+    status: same ? 201 : 409,
+    contentType: 'application/json',
+    body: same ? record.response : JSON.stringify({ message: conflictMessage }),
+  });
+  return true;
+}
+
+async function registerAndAnswer(
+  route: import('@playwright/test').Route,
+  state: InventoryMockState,
+  body: Record<string, unknown>,
+  kind: 'issue' | 'transfer' | 'return' | 'sale',
+  payload: unknown,
+  replay: unknown = payload,
+  ignored: string[] = [],
+) {
+  const response = JSON.stringify(payload);
+  if (body.idempotencyKey) {
+    state.idempotency.set(String(body.idempotencyKey), {
+      request: requestFingerprint(body, ignored),
+      response: JSON.stringify(replay),
+      ignored,
+    });
+  }
+  if (state.dropNextResponse === kind) {
+    state.dropNextResponse = null;
+    await route.abort('connectionreset');
+    return;
+  }
+  await route.fulfill({ status: 201, contentType: 'application/json', body: response });
+}
 
 function buildCategory(overrides: Record<string, unknown> = {}) {
   return {
@@ -395,6 +467,27 @@ function buildPurchaseRequest(overrides: Record<string, unknown> = {}) {
     createdAt: nowIso(-5000),
     updatedAt: nowIso(-1000),
     ...overrides,
+  };
+}
+
+/** Mismas reglas por indicador que `GET /purchasing/requests/summary`. */
+function buildPurchaseRequestSummary(requests: Array<Record<string, unknown>>) {
+  const count = (matches: (request: Record<string, unknown>) => boolean) =>
+    requests.filter(matches).length;
+  return {
+    pendingQuotes: count((r) => ['DRAFT', 'PENDING_QUOTES'].includes(String(r.status))),
+    pendingApproval: count((r) => r.status === 'PENDING_APPROVAL'),
+    readyForPo: count((r) => r.status === 'APPROVED'),
+    pendingReceipt: count((r) =>
+      ['PENDING_RECEIPT', 'PARTIALLY_RECEIVED'].includes(String(r.fulfillmentStatus)),
+    ),
+    urgent: count((r) => r.priority === 'URGENT'),
+    overdue: count(
+      (r) =>
+        Boolean(r.neededByDate) &&
+        new Date(String(r.neededByDate)) < new Date() &&
+        !['CONVERTED_TO_PO', 'CANCELLED', 'REJECTED'].includes(String(r.status)),
+    ),
   };
 }
 
@@ -527,6 +620,8 @@ function openLoanFromExecutionOrderMock(
     status: 'abierto',
   });
 
+  moveOnHand(state, input.itemId, String(asset.currentLocationId), -1);
+  moveOnHand(state, input.itemId, LOC_CUSTOMER, 1);
   asset.currentStatus = 'INSTALLED_COMODATO';
   asset.currentLocationId = LOC_CUSTOMER;
   asset.subscriberRefId = input.subscriberId ?? SUBSCRIBER_REF_ID;
@@ -617,6 +712,159 @@ function searchItemsForPickerMock(
     })),
     total: filtered.length,
   };
+}
+
+/** Reglas de serial de la API: el producto controlado exige equipo y el equipo es suyo. */
+function serialRejection(
+  state: InventoryMockState,
+  itemId: unknown,
+  asset: { serial: unknown; record: Record<string, unknown> | undefined },
+): string | null {
+  if (asset.serial) {
+    return asset.record && asset.record.inventoryItemId !== itemId
+      ? 'El serial indicado no corresponde al ítem seleccionado.'
+      : null;
+  }
+  const trackingMode = state.catalogItems.find((entry) => entry.id === itemId)?.trackingMode;
+  return trackingMode === 'SERIALIZED' || trackingMode === 'FIXED_ASSET'
+    ? 'Este producto se controla por serial. Indica el serial del equipo.'
+    : null;
+}
+
+/** La API no mueve un equipo desde una ubicación en la que no figura. */
+function locationRejection(
+  asset: Record<string, unknown> | undefined,
+  locationId: unknown,
+): string | null {
+  return asset && asset.currentLocationId !== locationId
+    ? 'El equipo no figura en la ubicación indicada. Revisa dónde está en Activos.'
+    : null;
+}
+
+const WRITE_OFF_STATUS_MESSAGE =
+  'Este equipo no se puede dar de baja por este motivo en su estado actual. Registra primero su devolución o traslado a bodega.';
+
+/**
+ * La API solo admite la baja de un equipo disponible, en pruebas o en reparación. En pérdida y hurto
+ * no lo comprueba al solicitar.
+ */
+function writeOffStatusRejection(
+  asset: Record<string, unknown> | undefined,
+  reason: unknown,
+): string | null {
+  if (!asset || reason === 'LOST' || reason === 'STOLEN') return null;
+  const admitted = ['AVAILABLE', 'AVAILABLE_REFURBISHED', 'IN_TESTING', 'IN_REPAIR'];
+  return admitted.includes(String(asset.currentStatus)) ? null : WRITE_OFF_STATUS_MESSAGE;
+}
+
+const SERIAL_NOT_FOUND_MESSAGE =
+  'No encontramos un equipo con ese serial. Revisa cómo está escrito.';
+
+/** El equipo de ese serial, comparado como lo normaliza la API. */
+function findBySerial(state: InventoryMockState, serial: unknown) {
+  const normalized = String(serial ?? '')
+    .trim()
+    .toUpperCase();
+  return state.serializedAssets.find(
+    (entry) => String(entry.serialNumber).toUpperCase() === normalized,
+  );
+}
+
+/** La API no saca de una ubicación más de lo disponible allí, sumando todos los lotes. */
+function stockRejection(
+  state: InventoryMockState,
+  itemId: string,
+  locationId: string,
+  quantity: number,
+  condition = 'NEW',
+): string | null {
+  const rows = state.balances.filter(
+    (balance) =>
+      balance.itemId === itemId &&
+      balance.locationId === locationId &&
+      String(balance.condition ?? 'NEW') === condition,
+  );
+  const onHand = rows.reduce((sum, row) => sum + parseInventoryQty(row.quantityOnHand), 0);
+  const reserved = rows.reduce((sum, row) => sum + parseInventoryQty(row.quantityReserved), 0);
+  return quantity > roundQty(onHand - reserved)
+    ? formatInsufficientAvailableMessage(onHand, reserved)
+    : null;
+}
+
+/** Un equipo en una salida abierta solo se mueve al despacharla. */
+function reservedRejection(state: InventoryMockState, assetId: unknown): string | null {
+  const closed = ['CANCELLED', 'DISPATCHED', 'RECEIVED'];
+  const line = state.stockIssueLines.find(
+    (entry) =>
+      Boolean(assetId) &&
+      entry.serializedAssetId === assetId &&
+      !closed.includes(
+        String(state.stockIssues.find((issue) => issue.id === entry.issueId)?.status),
+      ),
+  );
+  return line
+    ? `Este equipo está reservado en la salida ${String(line.issueId).slice(0, 8).toUpperCase()}. Despáchala o cancélala primero.`
+    : null;
+}
+
+/** La solicitud que ya ocupa la clave; una rechazada la libera. */
+function findWriteOffByKey(state: InventoryMockState, key: unknown) {
+  return state.writeOffs.find(
+    (entry) => Boolean(key) && entry.idempotencyKey === key && entry.status !== 'REJECTED',
+  );
+}
+
+function isSameWriteOff(entry: Record<string, unknown>, body: Record<string, unknown>) {
+  return (
+    entry.locationId === body.locationId &&
+    (entry.serializedAssetId ?? null) === (body.serializedAssetId ?? null) &&
+    (!body.itemId || entry.itemId === body.itemId) &&
+    parseInventoryQty(entry.quantity) === parseInventoryQty(body.quantity ?? 1) &&
+    entry.reason === (body.reason ?? 'DAMAGED') &&
+    (entry.notes ?? null) === (body.notes ?? null)
+  );
+}
+
+/** Reglas de la baja: se comprueban al solicitarla y otra vez al aprobarla. */
+function writeOffRejection(
+  state: InventoryMockState,
+  request: {
+    itemId: unknown;
+    serializedAssetId: unknown;
+    locationId: unknown;
+    quantity: number;
+    reason: unknown;
+  },
+): string | null {
+  const { itemId, serializedAssetId, locationId, quantity, reason } = request;
+  const asset = state.serializedAssets.find((entry) => entry.id === serializedAssetId);
+  // El estado se comprueba antes que la ubicación, como en la API.
+  const misplaced =
+    writeOffStatusRejection(asset, reason) ??
+    reservedRejection(state, serializedAssetId) ??
+    locationRejection(asset, locationId);
+  if (misplaced) return misplaced;
+  const rejection = serialRejection(state, itemId, { serial: serializedAssetId, record: asset });
+  if (!rejection || serializedAssetId) return rejection;
+
+  // Excepción de la baja: sin serial solo salen las unidades sin equipo registrado.
+  const registered = state.serializedAssets.filter(
+    (entry) => entry.inventoryItemId === itemId && entry.currentLocationId === locationId,
+  ).length;
+  const onHand = state.balances
+    .filter((balance) => balance.itemId === itemId && balance.locationId === locationId)
+    .reduce((sum, balance) => sum + parseInventoryQty(balance.quantityOnHand), 0);
+  return quantity <= roundQty(onHand - registered)
+    ? null
+    : 'Este producto se controla por serial. Indica el serial del equipo que das de baja.';
+}
+
+async function rejectWith(route: import('@playwright/test').Route, message: string, status = 400) {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify({ message }),
+  });
 }
 
 function searchAssetsForPickerMock(state: InventoryMockState, query: string) {
@@ -757,12 +1005,109 @@ function applyOnHandDelta(
   return true;
 }
 
+const roundQty = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Sin `lotId`, la API elige el lote: el del equipo si hay serial, o un reparto por vencimiento.
+ */
+function allocateLots(
+  state: InventoryMockState,
+  itemId: string,
+  locationId: string,
+  condition: string,
+  quantity: number,
+  assetLotId?: unknown,
+) {
+  const candidates = state.balances
+    .filter(
+      (balance) =>
+        balance.itemId === itemId &&
+        balance.locationId === locationId &&
+        String(balance.condition ?? 'NEW') === condition &&
+        (assetLotId === undefined || (balance.lotId ?? null) === assetLotId),
+    )
+    .sort((a, b) =>
+      String(a.lotExpiresAt ?? '9999').localeCompare(String(b.lotExpiresAt ?? '9999')),
+    );
+  const parts: Array<{ lotId: unknown; quantity: number }> = [];
+  let pending = quantity;
+
+  for (const balance of candidates) {
+    const free =
+      parseInventoryQty(balance.quantityOnHand) - parseInventoryQty(balance.quantityReserved);
+    const taken = roundQty(Math.min(pending, free));
+    if (taken <= 0) continue;
+    parts.push({ lotId: balance.lotId ?? null, quantity: taken });
+    pending = roundQty(pending - taken);
+  }
+
+  return parts;
+}
+
+/** Suma o crea el saldo del lote en una ubicación. */
+function addOnHand(
+  state: InventoryMockState,
+  itemId: string,
+  locationId: string,
+  lotId: unknown,
+  condition: string,
+  delta: number,
+) {
+  if (!applyOnHandDelta(state, itemId, locationId, lotId, condition, delta) && delta > 0) {
+    state.balances.push(
+      buildBalance({
+        id: `bal-${itemId}-${locationId}-${String(lotId)}`,
+        itemId,
+        locationId,
+        lotId,
+        condition,
+        quantityOnHand: formatInventoryQty(delta),
+      }),
+    );
+  }
+}
+
+/** Existencia de un movimiento de venta, devolución o baja; el destino sin saldo lo estrena. */
+function moveOnHand(
+  state: InventoryMockState,
+  itemId: string,
+  locationId: string,
+  delta: number,
+  assetLotId?: unknown,
+) {
+  if (delta > 0) {
+    addOnHand(state, itemId, locationId, null, 'NEW', delta);
+    return;
+  }
+  for (const part of allocateLots(state, itemId, locationId, 'NEW', -delta, assetLotId)) {
+    addOnHand(state, itemId, locationId, part.lotId, 'NEW', -part.quantity);
+  }
+}
+
 function seedReservationsMockState(state: InventoryMockState) {
   const cabBalance = state.balances.find((balance) => balance.id === 'bal-003');
   if (cabBalance) {
     cabBalance.quantityOnHand = '20.00';
     cabBalance.quantityReserved = '2.00';
   }
+}
+
+/** Fila del producto en la tabla de Existencias. */
+function stockRow(main: import('@playwright/test').Locator, text: string) {
+  return main
+    .getByRole('table', { name: 'Existencias por producto' })
+    .getByRole('row')
+    .filter({ hasText: text });
+}
+
+async function openStockAction(
+  page: import('@playwright/test').Page,
+  main: import('@playwright/test').Locator,
+  productName: string,
+  action: string,
+) {
+  await main.getByRole('button', { name: `Más acciones de ${productName}` }).click();
+  await page.getByRole('menuitem', { name: action }).click();
 }
 
 async function createConsumableSaleIssue(
@@ -1018,7 +1363,10 @@ function createInventoryMockState(): InventoryMockState {
     stockCountLines: [],
     stockIssueDispatchCount: 0,
     transferCount: 0,
+    idempotency: new Map(),
+    dropNextResponse: null,
     returnCount: 0,
+    saleCount: 0,
     adjustmentCount: 0,
     movements: [
       {
@@ -1052,6 +1400,7 @@ function createInventoryMockState(): InventoryMockState {
     supplierProfiles: [buildSupplierProfile()],
     supplierCreateCount: 0,
     serializedAssets: [buildSerializedAsset()],
+    assetEvents: [],
     loans: [],
     writeOffs: [],
   };
@@ -1210,6 +1559,16 @@ async function setupInventoryMocks(
       return;
     }
 
+    const stockRead = method === 'GET' ? stockReadResponse(url, state) : null;
+    if (stockRead) {
+      await route.fulfill({
+        status: stockRead.status,
+        contentType: 'application/json',
+        body: JSON.stringify(stockRead.body),
+      });
+      return;
+    }
+
     if (pathname.endsWith('/inventory/dashboard') && method === 'GET') {
       await route.fulfill({
         status: 200,
@@ -1221,6 +1580,7 @@ async function setupInventoryMocks(
           balancesCount: 16,
           totalOnHand: 142,
           estimatedTotalValue: 2_500_000,
+          stockIndicators: stockIndicators(state),
           balancesByLocation: [
             {
               locationId: LOC_MAIN,
@@ -1364,14 +1724,24 @@ async function setupInventoryMocks(
           const balances = state.balances.filter(
             (balance) => balance.itemId === item.id && balance.locationId === sourceLocationId,
           );
+          // Los equipos retenidos salen del disponible, de lo nuevo antes que de lo demás.
+          let held = state.serializedAssets.filter(
+            (asset) =>
+              asset.inventoryItemId === item.id &&
+              asset.currentLocationId === sourceLocationId &&
+              HELD_ASSET_STATUSES.includes(String(asset.currentStatus)),
+          ).length;
           const availability = balances.map((balance) => {
             const quantityOnHand = Number.parseFloat(String(balance.quantityOnHand ?? '0'));
             const quantityReserved = Number.parseFloat(String(balance.quantityReserved ?? '0'));
+            const free = Math.max(0, quantityOnHand - quantityReserved);
+            const taken = balance.condition === 'DAMAGED' ? 0 : Math.min(held, free);
+            held -= taken;
             return {
               condition: balance.condition,
               quantityOnHand: String(balance.quantityOnHand ?? '0'),
               quantityReserved: String(balance.quantityReserved ?? '0'),
-              available: String(Math.max(0, quantityOnHand - quantityReserved)),
+              available: String(free - taken),
             };
           });
           const totalAvailable = availability.reduce(
@@ -1567,6 +1937,17 @@ async function setupInventoryMocks(
       return;
     }
 
+    const itemDetailId = /\/inventory\/items\/([^/]+)$/.exec(pathname)?.[1];
+    const itemDetail = state.catalogItems.find((item) => item.id === itemDetailId);
+    if (itemDetail && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(itemDetail),
+      });
+      return;
+    }
+
     if (pathname.endsWith('/inventory/assets/search') && method === 'GET') {
       const q = url.searchParams.get('q') ?? '';
       await route.fulfill({
@@ -1670,6 +2051,61 @@ async function setupInventoryMocks(
       return;
     }
 
+    const reviewMatch = pathname.match(/\/inventory\/assets\/([^/]+)\/finish-(testing|repair)$/);
+    if (reviewMatch && method === 'POST') {
+      const asset = state.serializedAssets.find((entry) => entry.id === reviewMatch[1]);
+      const testing = reviewMatch[2] === 'testing';
+      const body = request.postDataJSON() as { outcome?: string; notes?: string };
+      const notes = body.notes?.trim() || null;
+      const needsRepair = body.outcome === 'NEEDS_REPAIR';
+      if (!asset) return rejectWith(route, 'No encontramos ese equipo.', 404);
+      if (testing && !needsRepair && body.outcome !== 'WORKS') {
+        return rejectWith(route, 'Resultado no válido.');
+      }
+      if (needsRepair && !notes) return rejectWith(route, 'Describe qué hay que reparar.');
+      if ((notes?.length ?? 0) > 500) return rejectWith(route, 'La nota es demasiado larga.');
+      if (asset.currentStatus !== (testing ? 'IN_TESTING' : 'IN_REPAIR')) {
+        return rejectWith(
+          route,
+          `Este equipo no está en ${testing ? 'pruebas' : 'reparación'}. Actualiza la ficha para ver su estado.`,
+          409,
+        );
+      }
+      const pending = state.writeOffs.some(
+        (entry) => entry.serializedAssetId === asset.id && entry.status === 'PENDING_APPROVAL',
+      );
+      if (pending) {
+        return rejectWith(route, 'Este equipo tiene una baja pendiente. Resuélvela primero.', 409);
+      }
+
+      const fromStatus = asset.currentStatus;
+      asset.currentStatus = needsRepair ? 'IN_REPAIR' : 'AVAILABLE_REFURBISHED';
+      const location = state.locations.find((entry) => entry.id === asset.currentLocationId);
+      state.assetEvents.push({
+        assetId: asset.id,
+        id: `evt-review-${state.assetEvents.length + 1}`,
+        eventType: !testing ? 'REPAIRED' : needsRepair ? 'STATUS_CHANGED' : 'REFURBISHED',
+        fromStatus,
+        toStatus: asset.currentStatus,
+        locationId: asset.currentLocationId,
+        locationName: location?.name ?? null,
+        responsibleRefId: asset.currentResponsibleRefId,
+        actorUserId: resolveMockActorUserId(request, sessionRole),
+        notes,
+        occurredAt: nowIso(),
+      });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: asset.id,
+          currentStatus: asset.currentStatus,
+          currentLocationId: asset.currentLocationId,
+        }),
+      });
+      return;
+    }
+
     if (/^\/api\/v\d+\/inventory\/assets\/[^/]+$/.test(pathname) && method === 'GET') {
       const assetId = pathname.split('/').pop() ?? ASSET_ID;
       const asset =
@@ -1714,6 +2150,7 @@ async function setupInventoryMocks(
           },
           lifecycle: {
             data: [
+              ...state.assetEvents.filter((event) => event.assetId === assetId).reverse(),
               {
                 id: 'evt-001',
                 eventType: 'RECEIVED',
@@ -1727,7 +2164,7 @@ async function setupInventoryMocks(
                 occurredAt: nowIso(-2000),
               },
             ],
-            total: 1,
+            total: 1 + state.assetEvents.filter((event) => event.assetId === assetId).length,
             page: 1,
             limit: 20,
           },
@@ -1744,12 +2181,35 @@ async function setupInventoryMocks(
     }
 
     if (pathname.endsWith('/inventory/assets') && method === 'GET') {
+      const statuses = url.searchParams.get('status')?.split(',');
+      const itemId = url.searchParams.get('itemId');
+      const locationId = url.searchParams.get('locationId');
+      const matches = state.serializedAssets.filter(
+        (asset) =>
+          (!statuses || statuses.includes(String(asset.currentStatus))) &&
+          (!itemId || asset.inventoryItemId === itemId) &&
+          (!locationId || asset.currentLocationId === locationId),
+      );
+      const limit = Number(url.searchParams.get('limit') ?? '20');
+      const page = Number(url.searchParams.get('page') ?? '1');
       await route.fulfill({
-        status: 200,
+        // El servidor rechaza más de 100 por página.
+        status: limit > 100 ? 400 : 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          data: state.serializedAssets,
-          meta: { nextCursor: null, total: state.serializedAssets.length },
+          data: matches.slice((page - 1) * limit, page * limit),
+          meta: {
+            total: matches.length,
+            totalIsEstimate: false,
+            page,
+            limit,
+            totalPages: Math.ceil(matches.length / limit),
+            hasMore: page * limit < matches.length,
+            nextCursor: null,
+            mode: 'page',
+            capabilities: { randomAccess: false, sortableFields: [] },
+            sort: null,
+          },
         }),
       });
       return;
@@ -1983,6 +2443,22 @@ async function setupInventoryMocks(
       return;
     }
 
+    if (pathname.endsWith('/inventory/issues/summary') && method === 'GET') {
+      const count = (status: string) =>
+        state.stockIssues.filter((issue) => issue.status === status).length;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          REQUESTED: count('REQUESTED'),
+          APPROVED: count('APPROVED'),
+          PICKING: count('PICKING'),
+          READY_TO_DISPATCH: count('READY_TO_DISPATCH'),
+        }),
+      });
+      return;
+    }
+
     if (pathname.endsWith('/inventory/issues') && method === 'GET') {
       await route.fulfill({
         status: 200,
@@ -1997,6 +2473,9 @@ async function setupInventoryMocks(
 
     if (pathname.endsWith('/inventory/issues') && method === 'POST') {
       const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+      const conflict =
+        'Esta salida ya se registró con otros datos. Ciérrala y revisa la lista de Salidas antes de crear otra.';
+      if (await answerRegistered(route, state, body, conflict)) return;
       if (
         body.type === 'WAREHOUSE_TO_WAREHOUSE' &&
         body.sourceLocationId &&
@@ -2093,13 +2572,9 @@ async function setupInventoryMocks(
         });
       });
 
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          ...created,
-          lines: state.stockIssueLines.filter((line) => line.issueId === id),
-        }),
+      await registerAndAnswer(route, state, body, 'issue', {
+        ...created,
+        lines: state.stockIssueLines.filter((line) => line.issueId === id),
       });
       return;
     }
@@ -2293,6 +2768,15 @@ async function setupInventoryMocks(
         status: 201,
         contentType: 'application/json',
         body: JSON.stringify({ ...issue, lines }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/purchasing/requests/summary') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(buildPurchaseRequestSummary(state.purchaseRequests)),
       });
       return;
     }
@@ -3140,7 +3624,9 @@ async function setupInventoryMocks(
       const destinationLocationId = String(body.destinationLocationId ?? '');
       const quantity = parseInventoryQty(body.quantity ?? '0');
       const condition = String(body.condition ?? 'NEW');
-      const lotId = body.lotId ?? null;
+      const conflict =
+        'Este traslado ya se registró como MOV-000010 con otros datos. Ciérralo y revisa el Kardex antes de registrar otro.';
+      if (await answerRegistered(route, state, body, conflict)) return;
 
       if (!itemId || !sourceLocationId || !destinationLocationId || quantity <= 0) {
         await route.fulfill({
@@ -3151,41 +3637,65 @@ async function setupInventoryMocks(
         return;
       }
 
-      const { onHand, reserved, available } = getAggregateBalanceTotals(
+      const moved = body.serialNumber ? findBySerial(state, body.serialNumber) : undefined;
+      if (body.serialNumber && !moved) {
+        return rejectWith(route, SERIAL_NOT_FOUND_MESSAGE, 404);
+      }
+      const rejection = serialRejection(state, itemId, {
+        serial: body.serialNumber,
+        record: moved,
+      });
+      if (rejection) return rejectWith(route, rejection);
+      if (moved?.currentStatus === 'INSTALLED_COMODATO') {
+        return rejectWith(
+          route,
+          'Este equipo está instalado en un cliente. Registra su devolución en Movimientos.',
+        );
+      }
+      const reserved = reservedRejection(state, moved?.id);
+      if (reserved) return rejectWith(route, reserved);
+
+      const short = stockRejection(state, itemId, sourceLocationId, quantity, condition);
+      if (short) return rejectWith(route, short);
+      if (moved && moved.currentLocationId !== sourceLocationId) {
+        return rejectWith(route, 'El activo serializado no está disponible en la bodega origen.');
+      }
+
+      const parts = allocateLots(
         state,
         itemId,
         sourceLocationId,
-        lotId,
         condition,
+        quantity,
+        moved ? (moved.lotId ?? null) : undefined,
       );
-
-      if (quantity > available) {
-        await route.fulfill({
-          status: 400,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            message: formatInsufficientAvailableMessage(onHand, reserved),
-          }),
-        });
-        return;
+      for (const part of parts) {
+        addOnHand(state, itemId, sourceLocationId, part.lotId, condition, -part.quantity);
+        addOnHand(state, itemId, destinationLocationId, part.lotId, condition, part.quantity);
       }
-
-      applyOnHandDelta(state, itemId, sourceLocationId, lotId, condition, -quantity);
-      applyOnHandDelta(state, itemId, destinationLocationId, lotId, condition, quantity);
+      if (moved) moved.currentLocationId = destinationLocationId;
       state.transferCount += 1;
 
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          movement: {
-            id: 'mov-transfer',
-            movementNumber: 'MOV-000010',
-            origin: 'TRANSFER',
-          },
-          lines: [],
-        }),
-      });
+      const result = {
+        movement: {
+          id: 'mov-transfer',
+          movementNumber: 'MOV-000010',
+          origin: 'TRANSFER',
+        },
+        lines: parts.flatMap((part) => [
+          { lotId: part.lotId, locationId: sourceLocationId, quantity: String(-part.quantity) },
+          { lotId: part.lotId, locationId: destinationLocationId, quantity: String(part.quantity) },
+        ]),
+      };
+      await registerAndAnswer(
+        route,
+        state,
+        body,
+        'transfer',
+        { ...result, created: true },
+        { ...result, created: false },
+        ['condition'],
+      );
       return;
     }
 
@@ -3218,38 +3728,154 @@ async function setupInventoryMocks(
       return;
     }
 
-    if (pathname.endsWith('/inventory/returns') && method === 'POST') {
-      const body = request.postDataJSON() as {
-        serialNumber?: string | null;
-        itemId?: string;
-      };
-      const asset = state.serializedAssets.find(
-        (entry) =>
-          entry.inventoryItemId === body.itemId &&
-          (body.serialNumber ? entry.serialNumber === body.serialNumber : true),
+    if (pathname.endsWith('/inventory/movements/sale') && method === 'POST') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const conflict =
+        'Esta venta ya se registró como MOV-000021 con otros datos. Revisa el Kardex antes de registrar otra.';
+      if (await answerRegistered(route, state, body, conflict)) return;
+
+      const sold = body.serialNumber ? findBySerial(state, body.serialNumber) : undefined;
+      if (body.serialNumber && !sold) return rejectWith(route, SERIAL_NOT_FOUND_MESSAGE, 404);
+      const rejection =
+        serialRejection(state, body.itemId, { serial: body.serialNumber, record: sold }) ??
+        reservedRejection(state, sold?.id) ??
+        locationRejection(sold, body.locationId) ??
+        stockRejection(
+          state,
+          String(body.itemId),
+          String(body.locationId),
+          body.serialNumber ? 1 : parseInventoryQty(body.quantity),
+        );
+      if (rejection) return rejectWith(route, rejection);
+
+      moveOnHand(
+        state,
+        String(body.itemId),
+        String(body.locationId),
+        -(body.serialNumber ? 1 : parseInventoryQty(body.quantity)),
+        sold ? (sold.lotId ?? null) : undefined,
       );
+      state.saleCount += 1;
+      const movementNumber = `MOV-${String(20 + state.saleCount).padStart(6, '0')}`;
+      const result = {
+        movement: { id: `mov-sale-${state.saleCount}`, movementNumber, origin: 'SALE' },
+        lines: [],
+      };
+      await registerAndAnswer(
+        route,
+        state,
+        body,
+        'sale',
+        { ...result, created: true },
+        { ...result, created: false },
+      );
+      return;
+    }
+
+    if (pathname.endsWith('/inventory/returns') && method === 'POST') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const conflict =
+        'Esta devolución ya se registró como MOV-000011 con otros datos. Revisa el Kardex antes de registrar otra.';
+      if (await answerRegistered(route, state, body, conflict)) return;
+
+      const hasSerial = Boolean(body.serialNumber);
+      const trackingMode = state.catalogItems.find(
+        (entry) => entry.id === body.itemId,
+      )?.trackingMode;
+      if (!hasSerial && (trackingMode === 'SERIALIZED' || trackingMode === 'FIXED_ASSET')) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message:
+              'Este producto se controla por serial. Indica el serial del equipo que devuelves.',
+          }),
+        });
+        return;
+      }
+      if (hasSerial && !body.targetStatus) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Indica el estado de llegada del equipo con serial.' }),
+        });
+        return;
+      }
+      const asset = hasSerial ? findBySerial(state, body.serialNumber) : undefined;
+      if (hasSerial && !asset) return rejectWith(route, SERIAL_NOT_FOUND_MESSAGE, 404);
+      if (asset && asset.inventoryItemId !== body.itemId) {
+        return rejectWith(route, 'El serial indicado no corresponde al ítem seleccionado.');
+      }
+      const staysInTransit = hasSerial && body.targetStatus === 'IN_TRANSIT';
+      const locationAfter = staysInTransit ? null : String(body.destinationLocationId);
+      if (
+        asset &&
+        asset.currentStatus === body.targetStatus &&
+        asset.currentLocationId === locationAfter
+      ) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message:
+              'Este equipo ya figura devuelto. Revisa el Kardex antes de registrar otra devolución.',
+          }),
+        });
+        return;
+      }
+
+      // El retiro a tránsito ya descontó el origen: la recepción solo suma en el destino y no
+      // comprueba dónde estaba el equipo ni qué hay en el origen.
+      const receivesFromTransit = asset?.currentStatus === 'IN_TRANSIT';
+      const itemId = String(body.itemId);
+      const moved = hasSerial ? 1 : parseInventoryQty(body.quantity);
+      if (!receivesFromTransit) {
+        const rejection =
+          locationRejection(asset, body.sourceLocationId) ??
+          stockRejection(state, itemId, String(body.sourceLocationId), moved);
+        if (rejection) return rejectWith(route, rejection);
+      }
+      // En tránsito no hay línea de destino, y la recepción no guarda el origen.
+      const ignored = [
+        ...(staysInTransit ? ['destinationLocationId'] : []),
+        ...(receivesFromTransit ? ['sourceLocationId'] : []),
+      ];
+      if (!receivesFromTransit) {
+        moveOnHand(
+          state,
+          itemId,
+          String(body.sourceLocationId),
+          -moved,
+          asset ? (asset.lotId ?? null) : undefined,
+        );
+      }
+      if (locationAfter) {
+        moveOnHand(state, itemId, locationAfter, moved);
+      }
       if (asset) {
         closeOpenLoanForAssetMock(state, String(asset.id));
-        asset.currentStatus = 'AVAILABLE';
-        asset.currentLocationId = LOC_MAIN;
+        asset.currentStatus = body.targetStatus;
+        asset.currentLocationId = locationAfter;
         asset.subscriberRefId = null;
         asset.contractRefId = null;
         asset.updatedAt = nowIso();
       }
 
       state.returnCount += 1;
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          movement: {
-            id: 'mov-return',
-            movementNumber: 'MOV-000011',
-            origin: 'RETURN',
-          },
-          lines: [],
-        }),
-      });
+      const movementNumber = `MOV-${String(10 + state.returnCount).padStart(6, '0')}`;
+      const result = {
+        movement: { id: `mov-return-${state.returnCount}`, movementNumber, origin: 'RETURN' },
+        lines: [],
+      };
+      await registerAndAnswer(
+        route,
+        state,
+        body,
+        'return',
+        { ...result, created: true },
+        { ...result, created: false },
+        ignored,
+      );
       return;
     }
 
@@ -3273,19 +3899,30 @@ async function setupInventoryMocks(
         rows = rows.filter((entry) => entry.reason === reason);
       }
 
-      const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
-      const limit = Number.parseInt(url.searchParams.get('limit') ?? '50', 10);
-      const offset = (page - 1) * limit;
-      const slice = rows.slice(offset, offset + limit);
+      const page = Number(url.searchParams.get('page') || '1');
+      const limit = Number(url.searchParams.get('limit') || '20');
+      if (!(page >= 1 && limit >= 1 && limit <= 100)) {
+        return rejectWith(route, 'Los datos enviados no cumplen con las reglas de validación.');
+      }
+      const slice = rows.slice((page - 1) * limit, page * limit);
 
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           data: slice.map((entry) => mapWriteOffRecord(state, entry)),
-          total: rows.length,
-          page,
-          limit,
+          meta: {
+            total: rows.length,
+            totalIsEstimate: false,
+            page,
+            limit,
+            totalPages: Math.ceil(rows.length / limit),
+            hasMore: page * limit < rows.length,
+            nextCursor: null,
+            mode: 'page',
+            capabilities: { randomAccess: false, sortableFields: [] },
+            sort: null,
+          },
         }),
       });
       return;
@@ -3301,6 +3938,37 @@ async function setupInventoryMocks(
         notes?: string | null;
         idempotencyKey?: string | null;
       };
+      if (!body.locationId) {
+        return rejectWith(route, 'La solicitud de baja requiere bodega origen.');
+      }
+      const registered = findWriteOffByKey(state, body.idempotencyKey);
+      if (registered) {
+        if (!isSameWriteOff(registered, body)) {
+          return rejectWith(
+            route,
+            'Esta baja ya se registró con otros datos. Ciérrala y revisa la lista de Bajas antes de solicitar otra.',
+            409,
+          );
+        }
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify(mapWriteOffRecord(state, registered)),
+        });
+        return;
+      }
+      const written = state.serializedAssets.find((entry) => entry.id === body.serializedAssetId);
+      // Solo con el equipo, el producto es el del equipo.
+      body.itemId ??= (written?.inventoryItemId as string | undefined) ?? null;
+      const rejection = writeOffRejection(state, {
+        itemId: body.itemId,
+        serializedAssetId: body.serializedAssetId,
+        locationId: body.locationId,
+        quantity: body.serializedAssetId ? 1 : (body.quantity ?? 1),
+        reason: body.reason ?? 'DAMAGED',
+      });
+      if (rejection) return rejectWith(route, rejection);
+
       const actorId = resolveMockActorUserId(request, sessionRole);
       const writeOffId = `wo-${String(state.writeOffs.length + 1).padStart(3, '0')}`;
       const writeOff = {
@@ -3326,6 +3994,11 @@ async function setupInventoryMocks(
       };
 
       state.writeOffs.push(writeOff);
+      if (state.dropNextResponse === 'writeOff') {
+        state.dropNextResponse = null;
+        await route.abort('connectionreset');
+        return;
+      }
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
@@ -3395,14 +4068,32 @@ async function setupInventoryMocks(
         return;
       }
 
-      const quantity = Number.parseFloat(String(writeOff.quantity ?? '1'));
-      const balance = state.balances.find(
-        (entry) => entry.itemId === writeOff.itemId && entry.locationId === writeOff.locationId,
+      const approved = parseInventoryQty(writeOff.quantity ?? '1');
+      const rejection =
+        writeOffRejection(state, {
+          itemId: writeOff.itemId,
+          serializedAssetId: writeOff.serializedAssetId,
+          locationId: writeOff.locationId,
+          quantity: approved,
+          reason: writeOff.reason,
+        }) ?? stockRejection(state, String(writeOff.itemId), String(writeOff.locationId), approved);
+      if (rejection) return rejectWith(route, rejection);
+
+      const writtenAsset = state.serializedAssets.find(
+        (entry) => entry.id === writeOff.serializedAssetId,
       );
-      if (balance) {
-        balance.quantityOnHand = String(
-          Math.max(0, Number.parseFloat(String(balance.quantityOnHand ?? '0')) - quantity),
-        );
+      moveOnHand(
+        state,
+        String(writeOff.itemId),
+        String(writeOff.locationId),
+        -approved,
+        writtenAsset ? (writtenAsset.lotId ?? null) : undefined,
+      );
+      if (writtenAsset) {
+        writtenAsset.currentStatus = ['LOST', 'STOLEN'].includes(String(writeOff.reason))
+          ? 'LOST'
+          : 'WRITTEN_OFF';
+        writtenAsset.currentLocationId = null;
       }
 
       const movementId = `mov-wo-${state.movements.length + 1}`;
@@ -3812,7 +4503,11 @@ test.describe('Portal Inventario / SCM', () => {
       'page',
     );
     await expect(main.getByText('Catálogo de productos')).toHaveCount(0);
-    await expect(main.getByText('12', { exact: true })).toBeVisible();
+    await expect(
+      main
+        .getByRole('group', { name: 'Indicadores del inventario' })
+        .getByText('De 2 en el catálogo'),
+    ).toBeVisible();
 
     await main.getByRole('button', { name: 'Compras' }).click();
     await expect(main.getByText('Resumen de compras')).toBeVisible();
@@ -3952,7 +4647,14 @@ test.describe('Portal Inventario / SCM', () => {
     await page.goto('/dashboard/inventory');
 
     await page.evaluate(
-      async ({ executionOrderId, itemId, serialNumber, subscriberId, contractRefId }) => {
+      async ({
+        executionOrderId,
+        itemId,
+        technicianCustodyId,
+        serialNumber,
+        subscriberId,
+        contractRefId,
+      }) => {
         const token = window.localStorage.getItem('iwana.portal.access-token');
         const slug = window.localStorage.getItem('iwana.portal.tenant-slug');
         await fetch('/api/v1/inventory/movements/execution-order', {
@@ -3965,7 +4667,7 @@ test.describe('Portal Inventario / SCM', () => {
           body: JSON.stringify({
             executionOrderId,
             itemId,
-            technicianCustodyId: 'loc-002',
+            technicianCustodyId,
             quantity: 1,
             serialNumber,
             subscriberId,
@@ -3978,6 +4680,7 @@ test.describe('Portal Inventario / SCM', () => {
       {
         executionOrderId: EXECUTION_ORDER_REF_ID,
         itemId: ITEM_ID,
+        technicianCustodyId: LOC_TECH,
         serialNumber: 'SN-001',
         subscriberId: SUBSCRIBER_REF_ID,
         contractRefId: CONTRACT_REF_ID,
@@ -4017,7 +4720,7 @@ test.describe('Portal Inventario / SCM', () => {
       main.getByRole('combobox', { name: 'Bodega de destino' }),
       'BOD-01 · Bodega principal',
     );
-    await main.getByLabel('Serial (opcional)').nth(1).fill('SN-001');
+    await main.getByRole('textbox', { name: 'Serial', exact: true }).fill('SN-001');
     await main.getByRole('button', { name: 'Registrar devolución' }).click();
 
     await expect(main.getByText(/Devolución registrada/i)).toBeVisible();
@@ -4060,7 +4763,9 @@ test.describe('Portal Inventario / SCM', () => {
 
     const writeOffId = String(state.writeOffs[0]?.id);
     const panel = main.getByTestId('write-offs-panel');
-    await expect(panel.getByTestId(`write-off-pending-row-${writeOffId}`)).toBeVisible();
+    const pendingRow = panel.getByTestId(`write-off-pending-row-${writeOffId}`);
+    await expect(pendingRow).toContainText('CAB-DROP · Cable drop');
+    await expect(pendingRow).toContainText('BOD-01 · Bodega principal');
 
     await seedPortalSession(page, { role: 'ADMIN' });
     await page.goto('/dashboard/inventory');
@@ -4081,6 +4786,76 @@ test.describe('Portal Inventario / SCM', () => {
       'Completada',
     );
     await expect(adminPanel.getByTestId(`write-off-history-row-${writeOffId}`)).toBeVisible();
+  });
+
+  test('da de baja por daño un equipo disponible y la aprueba otra persona', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    const main = page.locator('main');
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Ubicación' }),
+      'BOD-01 · Bodega principal',
+    );
+    await main.getByRole('combobox', { name: 'Equipo con serial (opcional)' }).fill('SN-001');
+    await page.getByRole('option', { name: /SN-001/ }).click();
+    await expect(main.getByLabel('Cantidad')).toHaveValue('1');
+    const sent = page.waitForRequest(
+      (request) => request.url().includes('/inventory/write-offs') && request.method() === 'POST',
+    );
+    expect(state.serializedAssets[0]?.currentStatus).toBe('AVAILABLE');
+    await main.getByRole('button', { name: 'Solicitar baja' }).click();
+
+    expect((await sent).postDataJSON()).toMatchObject({
+      itemId: null,
+      quantity: 1,
+      reason: 'DAMAGED',
+    });
+    await expect(main.getByText('Solicitud registrada — pendiente de aprobación')).toBeVisible();
+    expect(state.writeOffs[0]).toMatchObject({ itemId: ITEM_ID, quantity: '1' });
+
+    await seedPortalSession(page, { role: 'ADMIN' });
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    await main
+      .getByTestId(`write-off-pending-row-${String(state.writeOffs[0]?.id)}`)
+      .getByRole('button', { name: 'Aprobar' })
+      .click();
+
+    await expect(main.getByText(/Baja aprobada/i)).toBeVisible();
+    expect(state.writeOffs[0]?.status).toBe('COMPLETED');
+    expect(state.writeOffs[0]?.approvedByUserId).not.toBe(state.writeOffs[0]?.requestedByUserId);
+    expect(state.serializedAssets[0]?.currentStatus).toBe('WRITTEN_OFF');
+  });
+
+  test('el estado del equipo que no admite la baja se explica sin perder lo escrito', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.serializedAssets[0]!.currentStatus = 'IN_TRANSIT';
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    const main = page.locator('main');
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Ubicación' }),
+      'BOD-01 · Bodega principal',
+    );
+    const equipment = main.getByRole('combobox', { name: 'Equipo con serial (opcional)' });
+    await equipment.fill('SN-001');
+    await page.getByRole('option', { name: /SN-001/ }).click();
+    await main.getByLabel('Notas').fill('Llegó golpeado');
+
+    await main.getByRole('button', { name: 'Solicitar baja' }).click();
+
+    await expect(
+      main.getByText(
+        'Este equipo no se puede dar de baja por este motivo en su estado actual. Registra primero su devolución o traslado a bodega.',
+      ),
+    ).toBeVisible();
+    await expect(main.getByLabel('Notas')).toHaveValue('Llegó golpeado');
+    await expect(equipment).toHaveValue(/SN-001/);
+    expect(state.writeOffs).toHaveLength(0);
   });
 
   test('crea salida a técnico y despacha generando movimiento', async ({ page }) => {
@@ -4218,6 +4993,16 @@ test.describe('Portal Inventario / SCM', () => {
       main.getByRole('combobox', { name: 'Bodega de destino' }),
       'BOD-01 · Bodega principal',
     );
+    // El simulador no asigna equipos al recibir ni al despachar: se deja uno en el técnico.
+    state.serializedAssets.push(
+      buildSerializedAsset({
+        id: 'asset-receipt-01',
+        serialNumber: 'E2E-ONT-RECEIPT-01',
+        currentLocationId: LOC_TECH,
+      }),
+    );
+    addOnHand(state, ITEM_ID, LOC_TECH, null, 'NEW', 1);
+    await main.getByRole('textbox', { name: 'Serial', exact: true }).fill('E2E-ONT-RECEIPT-01');
     await main.getByRole('button', { name: 'Registrar devolución' }).click();
 
     await expect(main.getByText(/Devolución registrada.*MOV-000011/i)).toBeVisible();
@@ -4728,6 +5513,95 @@ test.describe('Portal Inventario / SCM', () => {
   });
 });
 
+test.describe('Portal Inventario / correcciones de pantalla', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupInventoryMocks(page, createInventoryMockState());
+    await seedPortalSession(page);
+  });
+
+  test('la sección activa del submenú queda a la vista en Bajas a 1440 px', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+
+    const active = page
+      .getByRole('navigation', { name: 'Secciones de inventario' })
+      .getByRole('button', { name: 'Bajas' });
+    await expect(active).toHaveAttribute('aria-current', 'page');
+    await expect(active).toBeInViewport({ ratio: 1 });
+    // El raíl recorta por su cuenta: la sección debe caber dentro de su zona visible.
+    await expect
+      .poll(() =>
+        active.evaluate((button) => {
+          const scroller = button.closest('.iwana-tabs-fade') as HTMLElement;
+          const view = scroller.getBoundingClientRect();
+          const item = button.getBoundingClientRect();
+          return item.left >= view.left && item.right <= view.right;
+        }),
+      )
+      .toBe(true);
+    await expect(page.locator('.iwana-tabs-fade[data-fade-start]')).toBeVisible();
+  });
+
+  test('«Nueva solicitud» muestra el título bajo el submenú y «Volver» devuelve el foco', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.goto('/dashboard/inventory?tab=purchasing');
+    const main = page.locator('main');
+    const open = main.getByRole('button', { name: 'Nueva solicitud' }).first();
+    await open.click();
+
+    const title = main.getByRole('heading', { name: 'Nueva solicitud de compra' });
+    await expect(title).toBeFocused();
+    const nav = page.getByRole('navigation', { name: 'Secciones de inventario' });
+    const navBox = (await nav.boundingBox())!;
+    const titleBox = (await title.boundingBox())!;
+    expect(titleBox.y).toBeGreaterThanOrEqual(navBox.y + navBox.height);
+
+    await main.getByRole('button', { name: 'Volver al listado' }).click();
+    await expect(open).toBeFocused();
+  });
+
+  for (const width of [390, 768, 1280, 1440]) {
+    test(`el valor estimado cabe en su tarjeta a ${width} px`, async ({ page }) => {
+      await page.route('**/api/v1/inventory/dashboard', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            itemsCount: 3,
+            locationsCount: 2,
+            serializedAssetsCount: 4,
+            balancesCount: 5,
+            totalOnHand: 17,
+            estimatedTotalValue: 1_845_320_500,
+            stockIndicators: {
+              products: 3,
+              productsWithStock: 2,
+              belowMinimum: 1,
+              outOfStock: 0,
+              serializedInWarehouses: 3,
+              serializedWithTechnicians: 1,
+            },
+          }),
+        }),
+      );
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/dashboard/inventory');
+
+      const value = page.locator('main').getByText(/1\.845\.320\.500/);
+      await expect(value).toBeVisible();
+      const overflow = await value.evaluate((element) => {
+        const card = element.closest('article') as HTMLElement;
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect().right - card.getBoundingClientRect().right;
+      });
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
 test.describe('Portal Inventario / Existencias', () => {
   test.beforeEach(async ({ page }) => {
     const state = createInventoryMockState();
@@ -4744,13 +5618,14 @@ test.describe('Portal Inventario / Existencias', () => {
       'aria-current',
       'page',
     );
-    await expect(main.getByRole('heading', { name: 'Existencias' })).toBeVisible();
-    await expect(main.getByRole('tab', { name: 'Por producto', selected: true })).toBeVisible();
-    await expect(main.getByRole('cell', { name: 'CAB-DROP', exact: true }).first()).toBeVisible();
-    await expect(main.getByRole('cell', { name: 'ONT-HG8245', exact: true }).first()).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'Existencias', exact: true })).toBeVisible();
+    await expect(main.getByRole('tab', { name: 'Existencias', selected: true })).toBeVisible();
+    await expect(main.getByRole('tab', { name: /Por bodega|Por producto/ })).toHaveCount(0);
+    await expect(stockRow(main, 'CAB-DROP')).toBeVisible();
+    await expect(stockRow(main, 'ONT-HG8245')).toBeVisible();
   });
 
-  test('redirige custody=mobile de Bodegas a Existencias y filtra matriz', async ({ page }) => {
+  test('el enlace antiguo custody=mobile abre Existencias «Con técnicos»', async ({ page }) => {
     await page.goto('/dashboard/inventory?tab=locations&custody=mobile');
     const main = page.locator('main');
 
@@ -4758,18 +5633,537 @@ test.describe('Portal Inventario / Existencias', () => {
       'aria-current',
       'page',
     );
-    await expect(page).toHaveURL(/tab=stock/);
-    await expect(page).toHaveURL(/custody=mobile/);
+    await expect(page).toHaveURL(/tab=stock&stock\.location=custody/);
+    await expect(main.getByRole('combobox', { name: 'Ubicación' })).toContainText('Con técnicos');
+    await expect(stockRow(main, 'ONT-HG8245')).toContainText('de 12,5 en total');
+    await expect(stockRow(main, 'CAB-DROP')).toHaveCount(0);
+  });
 
-    await expect(main.getByRole('tab', { name: 'Por bodega', selected: true })).toBeVisible();
-    await expect(main.getByText('Custodia técnico').filter({ visible: true })).toBeVisible();
-    await expect(main.getByText('Móvil con tope').filter({ visible: true })).toBeVisible();
-    await expect(
+  test('filtra por nivel, lo conserva al recargar y coincide con el resumen', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.catalogItems[1]!.minimumStock = '10';
+    state.catalogItems[1]!.reorderPoint = '15';
+
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    await main
+      .getByRole('group', { name: 'Indicadores del inventario' })
+      .getByRole('button', { name: /Bajo mínimo/ })
+      .click();
+
+    await expect(page).toHaveURL(/stock\.level=below-minimum/);
+    const chip = main.getByRole('button', { name: 'Bajo mínimo, 1 productos' });
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(stockRow(main, 'CAB-DROP')).toBeVisible();
+    await expect(stockRow(main, 'ONT-HG8245')).toHaveCount(0);
+
+    await page.reload();
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(stockRow(main, 'ONT-HG8245')).toHaveCount(0);
+  });
+
+  test('Atrás vuelve a la sección anterior y los filtros no llenan el historial', async ({
+    page,
+  }) => {
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    const section = (name: string) =>
       main
-        .getByRole('tabpanel', { name: 'Existencias' })
-        .locator('tbody tr')
-        .filter({ hasText: 'BOD-01' }),
-    ).toHaveCount(0);
+        .getByRole('navigation', { name: 'Secciones de inventario' })
+        .getByRole('button', { name, exact: true });
+
+    await section('Existencias').click();
+    await main.getByRole('searchbox', { name: 'Buscar existencias' }).fill('cable');
+    await expect(page).toHaveURL(/stock\.search=cable/);
+    await section('Bodegas').click();
+    await expect(page).toHaveURL(/tab=locations$/);
+
+    await page.goBack();
+    await expect(section('Existencias')).toHaveAttribute('aria-current', 'page');
+    await expect(main.getByRole('searchbox', { name: 'Buscar existencias' })).toHaveValue('cable');
+
+    await page.goBack();
+    await expect(section('Vista general')).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('abre el desglose con el teclado y desde él la ficha del equipo', async ({ page }) => {
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    const toggle = main.getByRole('button', { name: 'Desglose de ONT Huawei HG8245' });
+
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const region = main.getByRole('region', { name: 'Desglose de ONT Huawei HG8245' });
+    await expect(region.getByText('Dónde está')).toBeVisible();
+    await expect(region.getByText('Bodega principal').first()).toBeVisible();
+    await expect(region.getByText('En custodia de técnicos')).toBeVisible();
+    const openAsset = region.getByRole('button', { name: 'Ver ficha del equipo SN-001' });
+    await openAsset.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('serialized-asset-detail-drawer')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('serialized-asset-detail-drawer')).toHaveCount(0);
+
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(region).toHaveCount(0);
+  });
+
+  test('un equipo en pruebas no cuenta como disponible y se puede trasladar', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.serializedAssets[0]!.currentStatus = 'IN_TESTING';
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    const row = stockRow(main, 'ONT-HG8245');
+
+    await expect(row).toContainText('11,5 disponibles');
+    await expect(row).toContainText('1 no disponible');
+
+    await main.getByRole('button', { name: 'Desglose de ONT Huawei HG8245' }).click();
+    const region = main.getByRole('region', { name: 'Desglose de ONT Huawei HG8245' });
+    // La del total del producto y la de la bodega donde está.
+    await expect(region.getByText('1 no disponible', { exact: true })).toHaveCount(2);
+    await expect(region.getByText('Bodega principal · En pruebas')).toBeVisible();
+
+    await main.getByRole('button', { name: 'Más acciones de ONT Huawei HG8245' }).click();
+    await page.getByRole('menuitem', { name: 'Ver detalle' }).click();
+    const sheet = page.getByRole('dialog', { name: 'ONT Huawei HG8245' });
+    await expect(sheet.getByText('1 no disponible', { exact: true })).toHaveCount(2);
+    await expect(sheet.getByText(/los equipos en pruebas/)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await main.getByRole('button', { name: 'Trasladar ONT Huawei HG8245' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+    await expect(dialog.getByRole('combobox', { name: 'Origen' })).toContainText(
+      'Bodega principal',
+    );
+  });
+
+  test('traslada desde la fila con acta y devuelve el foco', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    const trigger = main.getByRole('button', { name: 'Trasladar Cable drop' });
+
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+    await expect(dialog.getByRole('textbox', { name: 'Producto' })).toHaveValue(
+      'CAB-DROP · Cable drop',
+    );
+    await dialog.getByRole('combobox', { name: 'Destino' }).click();
+    await page.getByRole('option', { name: /Custodia técnico/ }).click();
+    await dialog.getByLabel('Cantidad').fill('2');
+    await dialog.getByLabel(/Acta o evidencia/).fill('ACTA-E2E-01');
+    const sent = page.waitForRequest(
+      (request) => request.url().includes('/inventory/transfers') && request.method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Registrar traslado' }).click();
+
+    expect((await sent).postDataJSON()).toMatchObject({
+      itemId: ITEM_CONSUMABLE_ID,
+      sourceLocationId: LOC_MAIN,
+      destinationLocationId: LOC_TECH,
+      handoffReference: 'ACTA-E2E-01',
+      idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+    await expect(main.getByText('Traslado registrado: MOV-000010')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(state.transferCount).toBe(1);
+  });
+
+  test('el 409 de un traslado ya registrado se ve en el diálogo sin perder lo escrito', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+
+    await main.getByRole('button', { name: 'Trasladar Cable drop' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+    await dialog.getByRole('combobox', { name: 'Destino' }).click();
+    await page.getByRole('option', { name: /Custodia técnico/ }).click();
+    await dialog.getByLabel('Cantidad').fill('2');
+    await dialog.getByLabel(/Acta o evidencia/).fill('ACTA-E2E-02');
+    const submit = dialog.getByRole('button', { name: 'Registrar traslado' });
+
+    state.dropNextResponse = 'transfer';
+    await submit.click();
+    await expect(dialog.getByText('No fue posible registrar el traslado')).toBeVisible();
+    await dialog.getByLabel('Cantidad').fill('3');
+    await submit.click();
+
+    await expect(
+      dialog.getByText(/Este traslado ya se registró como MOV-000010 con otros datos/),
+    ).toBeVisible();
+    await expect(dialog.getByLabel('Cantidad')).toHaveValue('3');
+    await expect(dialog.getByLabel(/Acta o evidencia/)).toHaveValue('ACTA-E2E-02');
+    await expect(dialog.getByText(/Para liberar material/)).toHaveCount(0);
+    expect(state.transferCount).toBe(1);
+
+    const reload = page.waitForRequest((request) =>
+      request.url().includes('/inventory/stock-overview'),
+    );
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    await reload;
+    await expect(main.getByText(/Traslado registrado/)).toHaveCount(0);
+  });
+
+  test('«Trasladar de vuelta» parte del técnico hacia la bodega principal', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.balances.push(
+      buildBalance({
+        id: 'bal-tech',
+        itemId: ITEM_CONSUMABLE_ID,
+        locationId: LOC_TECH,
+        quantityOnHand: '3',
+      }),
+    );
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+
+    await main
+      .getByRole('button', { name: `Trasladar de vuelta lo que tiene ${MOBILE_RESPONSIBLE_NAME}` })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+    await dialog.getByRole('combobox', { name: 'Producto' }).click();
+    await page.getByRole('option', { name: /CAB-DROP/ }).click();
+    await dialog.getByLabel('Cantidad').fill('1');
+    await dialog.getByLabel(/Acta o evidencia/).fill('ACTA-E2E-02');
+    const sent = page.waitForRequest(
+      (request) => request.url().includes('/inventory/transfers') && request.method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Registrar traslado' }).click();
+
+    expect((await sent).postDataJSON()).toMatchObject({
+      sourceLocationId: LOC_TECH,
+      destinationLocationId: LOC_MAIN,
+    });
+    await expect(main.getByText('Traslado registrado: MOV-000010')).toBeVisible();
+  });
+
+  async function transferFromRow(page: import('@playwright/test').Page, productName: string) {
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: `Trasladar ${productName}` }).click();
+    const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+    await dialog.getByRole('combobox', { name: 'Destino' }).click();
+    await page.getByRole('option', { name: /Custodia técnico/ }).click();
+    await dialog.getByLabel(/Acta o evidencia/).fill('ACTA-E2E-04');
+    return { main, dialog, submit: dialog.getByRole('button', { name: 'Registrar traslado' }) };
+  }
+
+  const lotBalance = (id: string, lotId: string, quantity: string, lotExpiresAt?: string) =>
+    buildBalance({
+      id,
+      itemId: ITEM_CONSUMABLE_ID,
+      lotId,
+      quantityOnHand: quantity,
+      ...(lotExpiresAt ? { lotExpiresAt } : {}),
+    });
+
+  test('traslada un equipo comprado, que está bajo un lote', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const equipmentBalance = state.balances.find((balance) => balance.id === 'bal-001')!;
+    equipmentBalance.lotId = 'lot-equipos';
+    state.serializedAssets[0]!.lotId = 'lot-equipos';
+    const { main, dialog, submit } = await transferFromRow(page, 'ONT Huawei HG8245');
+    await dialog.getByRole('textbox', { name: /^Serial/ }).fill('SN-001');
+    const sent = page.waitForRequest(
+      (request) => request.url().includes('/inventory/transfers') && request.method() === 'POST',
+    );
+
+    await submit.click();
+
+    expect((await sent).postDataJSON()).not.toHaveProperty('lotId');
+    await expect(main.getByText('Traslado registrado: MOV-000010')).toBeVisible();
+    expect(state.serializedAssets[0]!.currentLocationId).toBe(LOC_TECH);
+    expect(
+      state.balances.find(
+        (balance) => balance.locationId === LOC_TECH && balance.lotId === 'lot-equipos',
+      )?.quantityOnHand,
+    ).toBe('1.00');
+  });
+
+  test('un traslado con un serial inexistente lo dice sin perder lo escrito', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { dialog, submit } = await transferFromRow(page, 'ONT Huawei HG8245');
+    const serial = dialog.getByRole('textbox', { name: /^Serial/ });
+    await serial.fill('SN-NO-EXISTE');
+
+    await submit.click();
+
+    await expect(
+      dialog.getByText('No encontramos un equipo con ese serial. Revisa cómo está escrito.'),
+    ).toBeVisible();
+    await expect(serial).toHaveValue('SN-NO-EXISTE');
+    await expect(dialog.getByLabel(/Acta o evidencia/)).toHaveValue('ACTA-E2E-04');
+    expect(state.transferCount).toBe(0);
+  });
+
+  for (const { name, arrange, message } of [
+    {
+      name: 'reservado en una salida abierta',
+      arrange: (state: InventoryMockState) => {
+        state.stockIssues.push({ id: 'abcdef12-salida', status: 'REQUESTED' });
+        state.stockIssueLines.push({
+          issueId: 'abcdef12-salida',
+          serializedAssetId: state.serializedAssets[0]!.id,
+        });
+      },
+      message: 'Este equipo está reservado en la salida ABCDEF12. Despáchala o cancélala primero.',
+    },
+    {
+      name: 'instalado en un cliente',
+      arrange: (state: InventoryMockState) => {
+        state.serializedAssets[0]!.currentStatus = 'INSTALLED_COMODATO';
+      },
+      message: 'Este equipo está instalado en un cliente. Registra su devolución en Movimientos.',
+    },
+  ]) {
+    test(`el traslado de un equipo ${name} lo rechaza sin perder lo escrito`, async ({ page }) => {
+      const state = (page as unknown as { inventoryMockState: InventoryMockState })
+        .inventoryMockState;
+      arrange(state);
+      const { dialog, submit } = await transferFromRow(page, 'ONT Huawei HG8245');
+      const serial = dialog.getByRole('textbox', { name: /Serial/ });
+      await serial.fill('SN-001');
+
+      await submit.click();
+
+      await expect(dialog.getByText(message)).toBeVisible();
+      await expect(serial).toHaveValue('SN-001');
+      expect(state.transferCount).toBe(0);
+    });
+  }
+
+  test('traslada material comprado, que está bajo un lote', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.balances.find((balance) => balance.id === 'bal-003')!.lotId = 'lot-cable';
+    const { main, dialog, submit } = await transferFromRow(page, 'Cable drop');
+    await dialog.getByLabel('Cantidad').fill('8');
+
+    await submit.click();
+
+    await expect(main.getByText('Traslado registrado: MOV-000010')).toBeVisible();
+    expect(
+      state.balances.find(
+        (balance) => balance.locationId === LOC_TECH && balance.lotId === 'lot-cable',
+      )?.quantityOnHand,
+    ).toBe('8.00');
+  });
+
+  test('un material repartido en dos lotes se traslada como un solo total', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.balances = state.balances.filter((balance) => balance.id !== 'bal-003');
+    state.balances.push(
+      lotBalance('bal-lot-b', 'lot-b', '5', '2027-06-01'),
+      lotBalance('bal-lot-a', 'lot-a', '0.7', '2027-01-01'),
+    );
+    const { main, dialog, submit } = await transferFromRow(page, 'Cable drop');
+    await expect(dialog.getByText(/Puedes trasladar desde el origen/)).toContainText('5,7');
+    await dialog.getByLabel('Cantidad').fill('5.7');
+    const response = page.waitForResponse(
+      (result) =>
+        result.url().includes('/inventory/transfers') && result.request().method() === 'POST',
+    );
+
+    await submit.click();
+
+    // Cuatro líneas: salida y entrada de cada lote, primero el que vence antes.
+    expect((await (await response).json()).lines).toHaveLength(4);
+    await expect(main.getByText('Traslado registrado: MOV-000010')).toHaveCount(1);
+    const atTech = state.balances
+      .filter((balance) => balance.locationId === LOC_TECH)
+      .map((balance) => [balance.lotId, balance.quantityOnHand]);
+    expect(atTech).toEqual([
+      ['lot-a', '0.70'],
+      ['lot-b', '5.00'],
+    ]);
+  });
+
+  for (const width of [1024, 1440]) {
+    test(`a ${width} px la tabla y el traslado quedan alineados con un nombre largo`, async ({
+      page,
+    }) => {
+      const state = (page as unknown as { inventoryMockState: InventoryMockState })
+        .inventoryMockState;
+      const name = 'Cable de fibra ADSS 24 hilos vano 100 metros';
+      state.catalogItems.find((item) => item.id === ITEM_CONSUMABLE_ID)!.name = name;
+      const balance = state.balances.find((entry) => entry.itemId === ITEM_CONSUMABLE_ID)!;
+      balance.quantityReserved = '3';
+      state.balances.push(
+        buildBalance({
+          id: 'bal-damaged',
+          itemId: ITEM_CONSUMABLE_ID,
+          locationId: LOC_MAIN,
+          condition: 'DAMAGED',
+          quantityOnHand: '2',
+        }),
+      );
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/dashboard/inventory?tab=stock');
+      const main = page.locator('main');
+      const table = main.getByRole('table', { name: 'Existencias por producto' });
+      const committed = table.getByText('3 comprometidas ·');
+      await expect(committed).toBeVisible();
+      const box = async (locator: import('@playwright/test').Locator) =>
+        (await locator.boundingBox())!;
+
+      // El botón de desglose y la baldosa no se encogen.
+      for (const square of [
+        table.getByRole('button', { name: `Desglose de ${name}` }),
+        // La baldosa es el hermano anterior al bloque de nombre y SKU.
+        table.locator(`span:has(+ span > #stock-name-${ITEM_CONSUMABLE_ID}) > *`),
+      ]) {
+        const { width: side, height } = await box(square);
+        expect(Math.abs(side - height)).toBeLessThanOrEqual(1);
+      }
+      // Cada cifra cabe en una línea.
+      for (const figure of [
+        committed,
+        table.getByText('2 no disponibles'),
+        table.getByText(/^\d+ disponibles ·$/),
+        table.getByText('Por cantidad'),
+      ]) {
+        expect((await box(figure)).height).toBeLessThan(20);
+      }
+      console.log(
+        `[tabla-existencias] ${width} px`,
+        await table.evaluate((el) => [el.scrollWidth, el.parentElement!.clientWidth]),
+      );
+      // Los encabezados comparten la altura del texto.
+      const textTop = (index: number) =>
+        table
+          .locator('thead th')
+          .nth(index)
+          .evaluate((cell) => {
+            const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const rect = range.getBoundingClientRect();
+              if (rect.width > 1) return rect.top;
+            }
+            return Number.NaN;
+          });
+      const reference = await textTop(3);
+      for (const index of [0, 2, 4]) {
+        expect(Math.abs((await textTop(index)) - reference)).toBeLessThanOrEqual(1);
+      }
+
+      await table.getByRole('button', { name: `Trasladar ${name}` }).click();
+      const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+      const origin = await box(dialog.getByRole('combobox', { name: 'Origen' }));
+      const destination = await box(dialog.getByRole('combobox', { name: 'Destino' }));
+      const arrow = await box(dialog.locator('svg.lucide-arrow-right'));
+      expect(Math.abs(origin.y - destination.y)).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(arrow.y + arrow.height / 2 - (origin.y + origin.height / 2)),
+      ).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('lo que está en el cliente o en reparación no es disponible y lo reparado vuelve a bodega', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const customerId = '10000000-0000-4000-8000-000000000004';
+    const repairId = '10000000-0000-4000-8000-000000000005';
+    state.locations.push(
+      buildLocation({ id: customerId, code: 'CLI-01', name: 'Clientes', type: 'CUSTOMER_SITE' }),
+      buildLocation({ id: repairId, code: 'REP-01', name: 'Taller', type: 'REPAIR' }),
+    );
+    const item = state.catalogItems.find((entry) => entry.id === ITEM_CONSUMABLE_ID)!;
+    item.minimumStock = '10';
+    item.reorderPoint = '12';
+    const atWarehouse = state.balances.find((entry) => entry.itemId === ITEM_CONSUMABLE_ID)!;
+    atWarehouse.quantityOnHand = '8';
+    atWarehouse.quantityReserved = '2';
+    state.balances.push(
+      buildBalance({
+        id: 'bal-customer',
+        itemId: ITEM_CONSUMABLE_ID,
+        locationId: customerId,
+        quantityOnHand: '4',
+      }),
+      buildBalance({
+        id: 'bal-repair',
+        itemId: ITEM_CONSUMABLE_ID,
+        locationId: repairId,
+        quantityOnHand: '3',
+      }),
+    );
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    const row = stockRow(main, 'CAB-DROP');
+
+    // Quince en existencia, seis disponibles: bajo el mínimo de diez.
+    await expect(row).toContainText('15 unidades');
+    await expect(row).toContainText('6 disponibles · 2 comprometidas · 7 no disponibles');
+    await expect(row).toContainText('Bajo mínimo');
+
+    await main.getByRole('button', { name: 'Desglose de Cable drop' }).click();
+    const region = main.getByRole('region', { name: 'Desglose de Cable drop' });
+    await expect(region.getByText('No cuentan como disponibles')).toBeVisible();
+    await expect(region.getByText('3 no disponibles')).toHaveCount(0);
+    // Se cierra: el desglose también es una fila de la tabla que nombra el SKU.
+    await main.getByRole('button', { name: 'Desglose de Cable drop' }).click();
+
+    await main.getByRole('button', { name: 'Trasladar Cable drop' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Trasladar existencias' });
+    const origin = dialog.getByRole('combobox', { name: 'Origen' });
+    // Por defecto sale de la bodega; el sitio del cliente no se ofrece.
+    await expect(origin).toContainText('Bodega principal');
+    await origin.click();
+    await expect(page.getByRole('option', { name: /Clientes/ })).toHaveCount(0);
+    await page.getByRole('option', { name: /Taller/ }).click();
+    await dialog.getByRole('combobox', { name: 'Destino' }).click();
+    await page.getByRole('option', { name: /Bodega principal/ }).click();
+    await dialog.getByLabel('Cantidad').fill('3');
+    await dialog.getByLabel(/Acta o evidencia/).fill('ACTA-E2E-03');
+    const sent = page.waitForRequest(
+      (request) => request.url().includes('/inventory/transfers') && request.method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Registrar traslado' }).click();
+
+    expect((await sent).postDataJSON()).toMatchObject({
+      sourceLocationId: repairId,
+      destinationLocationId: LOC_MAIN,
+      quantity: 3,
+    });
+    await expect(row).toContainText('9 disponibles · 2 comprometidas · 4 no disponibles');
+    await expect(row).toContainText('Bajo mínimo');
+  });
+
+  test('a 390 px no desborda, con el desglose abierto', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+
+    await main.getByRole('button', { name: 'Desglose por ubicación de ONT Huawei HG8245' }).click();
+    await expect(main.getByRole('region', { name: 'Desglose de ONT Huawei HG8245' })).toBeVisible();
+
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    expect(
+      await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
   });
 
   test('muestra kardex con movimiento seed y permite expandir líneas', async ({ page }) => {
@@ -4786,18 +6180,14 @@ test.describe('Portal Inventario / Existencias', () => {
     ).toBeVisible();
   });
 
-  test('registra ajuste desde Por producto y lo refleja en kardex', async ({ page }) => {
+  test('registra ajuste desde la fila y lo refleja en kardex', async ({ page }) => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
 
     await page.goto('/dashboard/inventory?tab=stock');
     const main = page.locator('main');
 
-    await main
-      .locator('tr')
-      .filter({ hasText: 'CAB-DROP' })
-      .getByRole('button', { name: 'Ajustar' })
-      .click();
+    await openStockAction(page, main, 'Cable drop', 'Ajustar');
 
     const dialog = page.getByRole('dialog', { name: 'Ajuste de inventario' });
     await expect(dialog).toBeVisible();
@@ -4833,11 +6223,7 @@ test.describe('Portal Inventario / Existencias', () => {
     await page.goto('/dashboard/inventory?tab=stock');
     const main = page.locator('main');
 
-    await main
-      .locator('tr')
-      .filter({ hasText: 'CAB-DROP' })
-      .getByRole('button', { name: 'Ajustar' })
-      .click();
+    await openStockAction(page, main, 'Cable drop', 'Ajustar');
 
     const dialog = page.getByRole('dialog', { name: 'Ajuste de inventario' });
     await selectComboboxOption(
@@ -4852,15 +6238,22 @@ test.describe('Portal Inventario / Existencias', () => {
     await expect(dialog.getByText('El movimiento dejaría saldo negativo.')).toBeVisible();
   });
 
-  test('permite drill-down de balances por ubicación en Por bodega', async ({ page }) => {
-    await page.goto('/dashboard/inventory?tab=stock');
+  test('desde Bodegas, «Ver existencias» abre la lista filtrada por esa bodega', async ({
+    page,
+  }) => {
+    await page.goto('/dashboard/inventory?tab=locations');
     const main = page.locator('main');
 
-    await main.getByRole('tab', { name: 'Por bodega' }).click();
-    await main.getByRole('button', { name: 'Ver existencias de Bodega principal' }).click();
-    await expect(
-      main.getByText(/ONT-HG8245 · ONT Huawei HG8245/i).filter({ visible: true }),
-    ).toBeVisible();
+    await main
+      .getByRole('button', { name: 'Ver existencias de Bodega principal' })
+      .filter({ visible: true })
+      .click();
+
+    await expect(page).toHaveURL(new RegExp(`stock\\.location=${LOC_MAIN}`));
+    await expect(main.getByRole('combobox', { name: 'Ubicación' })).toContainText(
+      'Bodega principal',
+    );
+    await expect(stockRow(main, 'ONT-HG8245')).toContainText('de 12,5 en total');
   });
 
   test('muestra valor estimado de inventario en Vista general', async ({ page }) => {
@@ -5229,18 +6622,6 @@ const INVENTORY_R3_LISTINGS: Array<{
       table: 'Existencias por producto',
       list: 'Existencias por producto',
       sample: 'CAB-DROP',
-    },
-  },
-  {
-    name: 'existencias por bodega',
-    open: async (page, main) => {
-      await page.goto('/dashboard/inventory?tab=stock');
-      await main.getByRole('tab', { name: 'Por bodega' }).click();
-    },
-    target: {
-      table: 'Bodegas y existencias',
-      list: 'Bodegas y existencias',
-      sample: 'Custodia técnico',
     },
   },
   {
@@ -5665,14 +7046,20 @@ test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
     await setupInventoryMocks(page, state);
     await seedPortalSession(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    // Inventario → Inicio (menú) → Atrás: Inventario vuelve montado y «Adelante» lo desmonta con la capa abierta.
-    await page.goto('/dashboard/inventory');
+  });
+
+  /**
+   * Sección → Inicio (menú) → Atrás: la sección vuelve montada y «Adelante» la desmonta con la capa
+   * abierta. Se entra por URL: cambiar de sección crea historial y borraría la entrada «Adelante».
+   */
+  async function openWithForwardExit(page: import('@playwright/test').Page, url: string) {
+    await page.goto(url);
     await expect(page.locator('main').getByRole('button', { name: 'Compras' })).toBeVisible();
     await page.locator('#sidebar').getByRole('link', { name: 'Inicio', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/dashboard\/inventory/);
-  });
+  }
 
   const leaveWithForward = (page: import('@playwright/test').Page) => async () => {
     await page.goForward();
@@ -5683,11 +7070,16 @@ test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
     page,
   }) => {
     const main = page.locator('main');
-    await main.getByRole('button', { name: 'Existencias', exact: true }).click();
-    await expect(main.getByRole('cell', { name: 'CAB-DROP', exact: true }).first()).toBeVisible();
+    await openWithForwardExit(page, '/dashboard/inventory?tab=stock');
+    await expect(stockRow(main, 'CAB-DROP')).toBeVisible();
 
     await expectShellLayerCycle(page, {
-      trigger: main.getByRole('button', { name: 'Ver detalle' }).first(),
+      trigger: main.getByRole('button', { name: 'Más acciones de Cable drop' }),
+      open: async () => {
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeFocused();
+        await page.keyboard.press('Enter');
+      },
       layer: page.getByRole('dialog'),
       close: async () => {
         await page.getByRole('button', { name: /^Cerrar /u }).click();
@@ -5700,7 +7092,7 @@ test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
     page,
   }) => {
     const main = page.locator('main');
-    await main.getByRole('button', { name: 'Catálogo' }).click();
+    await openWithForwardExit(page, '/dashboard/inventory?tab=catalog');
     await main.getByRole('tab', { name: 'Productos' }).click();
     await expect(main.getByText('Catálogo de productos')).toBeVisible();
 
@@ -5718,7 +7110,7 @@ test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
     page,
   }) => {
     const main = page.locator('main');
-    await main.getByRole('button', { name: 'Compras' }).click();
+    await openWithForwardExit(page, '/dashboard/inventory?tab=purchasing');
     await expect(main.getByText('Resumen de compras')).toBeVisible();
 
     await expectShellLayerCycle(page, {
@@ -5729,6 +7121,129 @@ test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
       },
       unmount: leaveWithForward(page),
     });
+  });
+});
+
+test.describe('Portal Inventario / entrada directa a una sección', () => {
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state, { role: 'ADMIN' });
+    await seedPortalSession(page, { role: 'ADMIN' });
+    (page as unknown as { inventoryMockState: InventoryMockState }).inventoryMockState = state;
+  });
+
+  /** La vista previa de productos no trae el de la fila: la sección debe pedirlo. */
+  const emptyItemPreview = (page: import('@playwright/test').Page) =>
+    page.route(/\/inventory\/items\?/, (route) =>
+      route.fulfill({ json: { data: [], meta: { nextCursor: null, total: 0 } } }),
+    );
+
+  test('Conteos nombra la bodega y no muestra su identificador', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.stockCounts.push({
+      id: 'cnt-directo',
+      tenantId: 'tenant-inventory-001',
+      countNumber: 'CNT-000901',
+      status: 'COUNTING',
+      locationId: LOC_MAIN,
+      categoryId: null,
+      createdAt: nowIso(-30),
+      updatedAt: nowIso(-30),
+    });
+
+    await page.goto('/dashboard/inventory?tab=counts');
+    const row = page.locator('main').getByTestId('count-row-cnt-directo');
+
+    await expect(row).toContainText('Bodega principal');
+    await expect(row).not.toContainText(LOC_MAIN);
+  });
+
+  test('Comodatos identifica un equipo que no está en la vista previa', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    await emptyItemPreview(page);
+    for (let index = 0; index < 24; index += 1) {
+      state.serializedAssets.push(
+        buildSerializedAsset({ id: `asset-bulk-${index}`, serialNumber: `SN-BULK-${index}` }),
+      );
+    }
+    state.loans.push({
+      id: 'loan-directo',
+      serializedAssetId: 'asset-bulk-23',
+      subscriberRefId: SUBSCRIBER_REF_ID,
+      contractRefId: null,
+      installedAt: nowIso(-60),
+      removedAt: null,
+      status: 'abierto',
+    });
+
+    await page.goto('/dashboard/inventory?tab=assets');
+    const main = page.locator('main');
+    await main.getByRole('tab', { name: 'Comodatos' }).click();
+    const table = main.getByRole('table', { name: 'Comodatos de equipos' });
+
+    await expect(table).toContainText('ONT-HG8245 · SN-BULK-23');
+    await expect(table).not.toContainText(/Sin SKU|Sin serial/);
+  });
+
+  test('Compras nombra el producto de las líneas de una solicitud', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    await emptyItemPreview(page);
+    state.purchaseRequestLines.push({
+      id: 'prl-directo',
+      tenantId: 'tenant-inventory-001',
+      purchaseRequestId: PR_SEED_ID,
+      inventoryItemId: ITEM_ID,
+      freeTextDescription: null,
+      quantityRequested: '2',
+      unitOfMeasure: 'UND',
+      lineStatus: 'OPEN',
+      sourceKind: 'INVENTORY_ITEM',
+      suggestedPartyRefId: null,
+      createdAt: nowIso(-1000),
+      updatedAt: nowIso(-1000),
+    });
+
+    await page.goto('/dashboard/inventory?tab=purchasing');
+    await page.locator('main').getByRole('button', { name: 'Abrir' }).first().click();
+    const workbench = page.getByRole('dialog').filter({ hasText: 'Trabajar solicitud' });
+    // Una aprobada abre en Adjudicación; las líneas están en Preparar.
+    await workbench.getByRole('button', { name: 'Preparar' }).click();
+    await workbench.getByRole('tab', { name: 'Líneas' }).click();
+
+    await expect(workbench.getByText(/ONT Huawei HG8245/).first()).toBeVisible();
+  });
+
+  test('al entrar directo muestra producto y ubicación, y «Cargar más» suma filas', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    for (let index = 0; index < 24; index += 1) {
+      state.serializedAssets.push(
+        buildSerializedAsset({ id: `asset-bulk-${index}`, serialNumber: `SN-BULK-${index}` }),
+      );
+    }
+    state.serializedAssets[1]!.currentLocationId = null;
+    const total = state.serializedAssets.length;
+
+    await page.goto('/dashboard/inventory?tab=assets');
+    const table = page.locator('main').getByRole('table', { name: 'Activos con serial' });
+    const rows = table.locator('tbody tr');
+
+    await expect(rows).toHaveCount(20);
+    await expect(rows.first()).toContainText('ONT Huawei HG8245');
+    await expect(rows.first()).toContainText('Bodega principal');
+    await expect(rows.nth(1)).toContainText('Sin ubicación');
+    await expect(table).not.toContainText(/Cargando|no disponible|no encontrado/);
+
+    await page.locator('main').getByRole('button', { name: 'Cargar más' }).click();
+
+    await expect(rows).toHaveCount(total);
+    await expect(rows.first()).toContainText('SN-001');
+    await expect(table).toContainText('SN-BULK-23');
   });
 });
 
@@ -5832,10 +7347,8 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     await page.goto('/dashboard/inventory?tab=stock');
     const main = page.locator('main');
 
-    const cabRow = main.locator('tr').filter({ hasText: 'CAB-DROP' });
-    await expect(cabRow.getByRole('cell', { name: '20', exact: true })).toBeVisible();
-    await expect(cabRow.getByRole('cell', { name: '2', exact: true })).toBeVisible();
-    await expect(cabRow.getByRole('cell', { name: '18', exact: true })).toBeVisible();
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('20 unidades');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 comprometidas');
 
     await createConsumableSaleIssue(page, main, '5');
     await expect(
@@ -5846,17 +7359,14 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     expect(parseInventoryQty(cabBalance?.quantityOnHand)).toBe(20);
     expect(parseInventoryQty(cabBalance?.quantityReserved)).toBe(7);
 
-    await main.getByRole('button', { name: 'Existencias' }).click();
-    await expect(main.getByRole('tab', { name: 'Por producto', selected: true })).toBeVisible();
-    const refreshedRow = main.locator('tr').filter({ hasText: 'CAB-DROP' });
-    await expect(refreshedRow.getByRole('cell', { name: '20', exact: true })).toBeVisible();
-    await expect(refreshedRow.getByRole('cell', { name: '7', exact: true })).toBeVisible();
-    await expect(refreshedRow.getByRole('cell', { name: '13', exact: true })).toBeVisible();
+    await main.getByRole('button', { name: 'Existencias', exact: true }).click();
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('20 unidades');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('7 comprometidas');
 
-    await main.getByRole('tab', { name: 'Por bodega' }).click();
-    await main.getByRole('button', { name: 'Ver existencias de Bodega principal' }).click();
-    await expect(main.getByText(/CAB-DROP · Cable drop/i).filter({ visible: true })).toBeVisible();
-    await expect(main.getByText('13', { exact: true }).filter({ visible: true })).toBeVisible();
+    await main.getByRole('button', { name: 'Desglose de Cable drop' }).click();
+    const region = main.getByRole('region', { name: 'Desglose de Cable drop' });
+    await expect(region.getByText('Bodega principal')).toBeVisible();
+    await expect(region.getByText('13 disponibles ·')).toBeVisible();
   });
 
   test('rechaza transferencia sobre stock comprometido', async ({ page }) => {
@@ -5909,6 +7419,441 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     expect(state.transferCount).toBe(0);
   });
 
+  async function fillCableIssue(page: import('@playwright/test').Page) {
+    await page.goto('/dashboard/inventory?tab=locations');
+    const main = page.locator('main');
+    await openStockIssueComposer(main);
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Tipo' }),
+      'Entrega a técnico',
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Origen' }),
+      'BOD-01 · Bodega principal (Bodega principal)',
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Destino' }),
+      'TEC-01 · Custodia técnico (Técnico en campo)',
+    );
+    await addIssueCatalogItemsToDraft(page, main, [/Seleccionar .*CAB-DROP/i]);
+    await main.getByLabel(/Cantidad Cable drop/i).fill('2');
+    return main;
+  }
+
+  test('reintentar una salida sin respuesta no crea otra', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const main = await fillCableIssue(page);
+    const initialIssues = state.stockIssues.length;
+    const submit = main.getByRole('button', { name: 'Crear salida' });
+
+    state.dropNextResponse = 'issue';
+    await submit.click();
+    await expect(main.getByText('No se pudo crear la salida')).toBeVisible();
+    expect(state.stockIssues).toHaveLength(initialIssues + 1);
+
+    await submit.click();
+    await expect(
+      main.getByText('Salida creada. Puedes despacharla cuando esté lista.'),
+    ).toBeVisible();
+    expect(state.stockIssues).toHaveLength(initialIssues + 1);
+  });
+
+  test('el 409 de una salida ya registrada se ve en el formulario', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const main = await fillCableIssue(page);
+    const initialIssues = state.stockIssues.length;
+    const submit = main.getByRole('button', { name: 'Crear salida' });
+
+    state.dropNextResponse = 'issue';
+    await submit.click();
+    await expect(main.getByText('No se pudo crear la salida')).toBeVisible();
+    await main.getByLabel(/Cantidad Cable drop/i).fill('3');
+    await submit.click();
+
+    await expect(main.getByText(/Esta salida ya se registró con otros datos/)).toHaveCount(1);
+    await expect(main.getByText(/Para liberar material/)).toHaveCount(0);
+    await expect(main.getByText(/No fue posible cargar/)).toHaveCount(0);
+    await expect(main.getByLabel(/Cantidad Cable drop/i)).toHaveValue('3');
+
+    await main.getByRole('button', { name: 'Volver al listado' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Descartar cambios' })
+      .getByRole('button', { name: 'Descartar cambios' })
+      .click();
+    // Encabezado más una fila por salida: la registrada ya aparece sin refrescar a mano.
+    await expect(main.getByRole('table').getByRole('row')).toHaveCount(initialIssues + 2);
+    await expect(main.getByText(/Esta salida ya se registró/)).toHaveCount(0);
+    expect(state.stockIssues).toHaveLength(initialIssues + 1);
+  });
+
+  async function fillReturnForm(
+    page: import('@playwright/test').Page,
+    main: import('@playwright/test').Locator,
+    product = 'CAB-DROP · Cable drop',
+  ) {
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Producto' }).nth(1),
+      product,
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Bodega de origen' }),
+      'TEC-01 · Custodia técnico',
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Bodega de destino' }),
+      'BOD-01 · Bodega principal',
+    );
+  }
+
+  /** La API no recibe desde un origen sin existencia. */
+  function stockTechnician(page: import('@playwright/test').Page, itemId: string) {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    addOnHand(state, itemId, LOC_TECH, null, 'NEW', 5);
+  }
+
+  async function openReturnForm(page: import('@playwright/test').Page) {
+    stockTechnician(page, ITEM_CONSUMABLE_ID);
+    await page.goto('/dashboard/inventory?tab=movements');
+    const main = page.locator('main');
+    await fillReturnForm(page, main);
+    return { main, submit: main.getByRole('button', { name: 'Registrar devolución' }) };
+  }
+
+  test('reintentar una devolución sin respuesta deja una sola', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openReturnForm(page);
+
+    state.dropNextResponse = 'return';
+    await submit.click();
+    await expect(main.getByText('No fue posible registrar el movimiento')).toBeVisible();
+    await submit.click();
+
+    await expect(main.getByText('Esta devolución ya estaba registrada: MOV-000011.')).toBeVisible();
+    expect(state.returnCount).toBe(1);
+  });
+
+  test('dos devoluciones seguidas iguales crean dos movimientos', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openReturnForm(page);
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/inventory/returns') && request.method() === 'POST') {
+        sent.push(String(request.postDataJSON().idempotencyKey));
+      }
+    });
+
+    await submit.click();
+    await expect(main.getByText(/Devolución registrada.*MOV-000011/)).toBeVisible();
+
+    await fillReturnForm(page, main);
+    // Dos clics en la misma tarea, antes de que el botón se pinte bloqueado.
+    await submit.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect(main.getByText(/Devolución registrada.*MOV-000012/)).toBeVisible();
+
+    expect(state.returnCount).toBe(2);
+    expect(sent).toHaveLength(2);
+    expect(new Set(sent).size).toBe(2);
+  });
+
+  test('el 409 de una devolución se ve y, al cambiar un dato, se registra otra', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openReturnForm(page);
+    const quantity = main.getByLabel('Cantidad').nth(1);
+    const conflict = main.getByText(/Esta devolución ya se registró como MOV-000011/);
+
+    state.dropNextResponse = 'return';
+    await submit.click();
+    await expect(main.getByText('No fue posible registrar el movimiento')).toBeVisible();
+    await quantity.fill('2');
+    await submit.click();
+    await expect(conflict).toBeVisible();
+    await expect(quantity).toHaveValue('2');
+
+    await submit.click();
+    await expect(conflict).toBeVisible();
+    expect(state.returnCount).toBe(1);
+
+    await main.getByLabel('Notas').nth(1).fill('Segunda devolución');
+    await submit.click();
+    await expect(main.getByText(/Devolución registrada.*MOV-000012/)).toBeVisible();
+    expect(state.returnCount).toBe(2);
+  });
+
+  async function openSaleForm(page: import('@playwright/test').Page) {
+    await page.goto('/dashboard/inventory?tab=movements');
+    const main = page.locator('main');
+    const submit = main.getByRole('button', { name: 'Registrar venta' });
+    const fill = async () => {
+      await selectComboboxOption(
+        page,
+        main.getByRole('combobox', { name: 'Producto' }).first(),
+        'CAB-DROP · Cable drop',
+      );
+      await selectComboboxOption(
+        page,
+        main.getByRole('combobox', { name: 'Ubicación' }),
+        'BOD-01 · Bodega principal',
+      );
+      await main.getByLabel('Referencia comercial').fill('OT-E2E-01');
+    };
+    await fill();
+    return { main, submit, fill };
+  }
+
+  test('dos ventas iguales seguidas crean dos movimientos', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit, fill } = await openSaleForm(page);
+
+    await submit.click();
+    await expect(main.getByText(/Venta registrada.*MOV-000021/)).toBeVisible();
+    await fill();
+    await submit.click();
+    await expect(main.getByText(/Venta registrada.*MOV-000022/)).toBeVisible();
+    expect(state.saleCount).toBe(2);
+  });
+
+  test('reintentar una venta sin respuesta deja una sola', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openSaleForm(page);
+
+    state.dropNextResponse = 'sale';
+    await submit.click();
+    await expect(main.getByText('No fue posible registrar el movimiento')).toBeVisible();
+    await submit.click();
+
+    await expect(main.getByText('Esta venta ya estaba registrada: MOV-000021.')).toBeVisible();
+    expect(state.saleCount).toBe(1);
+  });
+
+  test('la venta de un equipo exige su serial y vende una unidad', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const onHandAtMain = () => getAggregateBalanceTotals(state, ITEM_ID, LOC_MAIN, null).onHand;
+    const before = onHandAtMain();
+    await page.goto('/dashboard/inventory?tab=movements');
+    const main = page.locator('main');
+    const submit = main.getByRole('button', { name: 'Registrar venta' });
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Producto' }).first(),
+      'ONT-HG8245 · ONT Huawei HG8245',
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Ubicación' }),
+      'BOD-01 · Bodega principal',
+    );
+    await main.getByLabel('Referencia comercial').fill('OT-E2E-02');
+
+    const serial = main.getByRole('textbox', { name: 'Serial', exact: true });
+    await expect(serial).toHaveAttribute('required', '');
+    await expect(main.getByLabel('Cantidad').first()).toHaveValue('1');
+    await expect(main.getByLabel('Cantidad').first()).toHaveAttribute('readonly', '');
+    await expect(submit).toBeDisabled();
+    await serial.fill('SN-001');
+    const sent = page.waitForRequest(
+      (request) =>
+        request.url().includes('/inventory/movements/sale') && request.method() === 'POST',
+    );
+    await submit.click();
+
+    expect((await sent).postDataJSON()).toMatchObject({ serialNumber: 'SN-001', quantity: 1 });
+    await expect(main.getByText(/Venta registrada.*MOV-000021/)).toBeVisible();
+    expect(onHandAtMain()).toBe(before - 1);
+  });
+
+  async function openEquipmentWriteOff(page: import('@playwright/test').Page) {
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    const main = page.locator('main');
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Producto' }),
+      'ONT-HG8245 · ONT Huawei HG8245',
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Ubicación' }),
+      'BOD-01 · Bodega principal',
+    );
+    return { main, submit: main.getByRole('button', { name: 'Solicitar baja' }) };
+  }
+
+  test('la baja de un equipo lo elige por serial y es de una unidad', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openEquipmentWriteOff(page);
+
+    await expect(
+      main.getByText(/solo puedes dar de baja unidades que no tienen uno registrado/),
+    ).toBeVisible();
+    await main.getByRole('combobox', { name: 'Equipo con serial' }).fill('SN-001');
+    await page.getByRole('option', { name: /SN-001/ }).click();
+    await expect(main.getByLabel('Cantidad')).toHaveValue('1');
+    await expect(main.getByLabel('Cantidad')).toHaveAttribute('readonly', '');
+    await submit.click();
+
+    await expect(main.getByText('Solicitud registrada — pendiente de aprobación')).toBeVisible();
+    expect(state.writeOffs[0]).toMatchObject({ itemId: ITEM_ID, quantity: '1' });
+    expect(state.writeOffs[0]?.serializedAssetId).toBe(state.serializedAssets[0]?.id);
+  });
+
+  test('si se pierde la respuesta de una baja, reintentar no crea otra', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openEquipmentWriteOff(page);
+    await main.getByRole('combobox', { name: 'Equipo con serial' }).fill('SN-001');
+    await page.getByRole('option', { name: /SN-001/ }).click();
+    state.dropNextResponse = 'writeOff';
+    const sent: (string | undefined)[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/inventory/write-offs') && request.method() === 'POST') {
+        sent.push((request.postDataJSON() as { idempotencyKey?: string }).idempotencyKey);
+      }
+    });
+
+    await submit.click();
+    await expect(submit).toBeEnabled();
+    await expect(main.getByText('Solicitud registrada — pendiente de aprobación')).toHaveCount(0);
+    await submit.click();
+
+    await expect(main.getByText('Solicitud registrada — pendiente de aprobación')).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toBeTruthy();
+    expect(sent[1]).toBe(sent[0]);
+    expect(state.writeOffs).toHaveLength(1);
+  });
+
+  test('la baja sin equipo que supera las unidades sin serial muestra el rechazo', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const { main, submit } = await openEquipmentWriteOff(page);
+    await main.getByLabel('Cantidad').fill('999');
+    await main.getByLabel('Notas').fill('Caja mojada');
+
+    await submit.click();
+
+    await expect(
+      main.getByText(
+        'Este producto se controla por serial. Indica el serial del equipo que das de baja.',
+      ),
+    ).toBeVisible();
+    await expect(main.getByLabel('Cantidad')).toHaveValue('999');
+    await expect(main.getByLabel('Notas')).toHaveValue('Caja mojada');
+    expect(state.writeOffs).toHaveLength(0);
+  });
+
+  test('la venta desde una ubicación donde no está el equipo se rechaza', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    await page.goto('/dashboard/inventory?tab=movements');
+    const main = page.locator('main');
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Producto' }).first(),
+      'ONT-HG8245 · ONT Huawei HG8245',
+    );
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Ubicación' }),
+      'TEC-01 · Custodia técnico',
+    );
+    await main.getByLabel('Referencia comercial').fill('OT-E2E-03');
+    const serial = main.getByRole('textbox', { name: 'Serial', exact: true });
+    await serial.fill('SN-001');
+
+    await main.getByRole('button', { name: 'Registrar venta' }).click();
+
+    await expect(
+      main.getByText('El equipo no figura en la ubicación indicada. Revisa dónde está en Activos.'),
+    ).toBeVisible();
+    await expect(serial).toHaveValue('SN-001');
+    await expect(main.getByLabel('Referencia comercial')).toHaveValue('OT-E2E-03');
+    expect(state.saleCount).toBe(0);
+  });
+
+  test('un consumible se devuelve sin serial ni estado y sube el destino', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const onHandAtMain = () =>
+      getAggregateBalanceTotals(state, ITEM_CONSUMABLE_ID, LOC_MAIN, null).onHand;
+    const before = onHandAtMain();
+    const { main, submit } = await openReturnForm(page);
+
+    // Solo queda el serial del formulario de venta.
+    await expect(main.getByRole('textbox', { name: /^Serial/ })).toHaveCount(1);
+    await expect(main.getByRole('combobox', { name: 'Estado del activo al llegar' })).toHaveCount(
+      0,
+    );
+    const sent = page.waitForRequest(
+      (request) => request.url().includes('/inventory/returns') && request.method() === 'POST',
+    );
+    await submit.click();
+
+    expect((await sent).postDataJSON()).not.toHaveProperty('targetStatus');
+    await expect(main.getByText(/Devolución registrada.*MOV-000011/)).toBeVisible();
+    expect(onHandAtMain()).toBe(before + 1);
+  });
+
+  test('un equipo exige serial, sale a tránsito y entra al recibirlo', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const onHandAtMain = () => getAggregateBalanceTotals(state, ITEM_ID, LOC_MAIN, null).onHand;
+    const asset = () => state.serializedAssets.find((entry) => entry.serialNumber === 'SN-001');
+    const ont = 'ONT-HG8245 · ONT Huawei HG8245';
+    await page.goto('/dashboard/inventory?tab=movements');
+    const main = page.locator('main');
+    await fillReturnForm(page, main, ont);
+    const submit = main.getByRole('button', { name: 'Registrar devolución' });
+    const serial = main.getByRole('textbox', { name: 'Serial', exact: true });
+    const status = main.getByRole('combobox', { name: 'Estado del activo al llegar' });
+    const before = onHandAtMain();
+    // El equipo y su existencia deben estar en la bodega de origen del retiro.
+    asset()!.currentLocationId = LOC_TECH;
+    stockTechnician(page, ITEM_ID);
+
+    await expect(serial).toHaveAttribute('required', '');
+    await expect(main.getByLabel('Cantidad').nth(1)).toHaveValue('1');
+    await expect(main.getByLabel('Cantidad').nth(1)).not.toBeEditable();
+    await expect(status).toHaveText(/En tránsito/);
+    await expect(submit).toBeDisabled();
+
+    await serial.fill('SN-001');
+    await submit.click();
+    await expect(main.getByText(/Devolución registrada.*MOV-000011/)).toBeVisible();
+    expect(asset()?.currentStatus).toBe('IN_TRANSIT');
+    expect(onHandAtMain()).toBe(before);
+
+    await fillReturnForm(page, main, ont);
+    await serial.fill('SN-001');
+    await status.click();
+    await page.getByRole('option', { name: 'En pruebas' }).click();
+    await submit.click();
+    await expect(main.getByText(/Devolución registrada.*MOV-000012/)).toBeVisible();
+    expect(asset()?.currentStatus).toBe('IN_TESTING');
+    expect(onHandAtMain()).toBe(before + 1);
+  });
+
   test('libera reserva al cancelar salida abierta', async ({ page }) => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
@@ -5946,10 +7891,9 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     expect(parseInventoryQty(cabBalance?.quantityOnHand)).toBe(20);
     expect(parseInventoryQty(cabBalance?.quantityReserved)).toBe(2);
 
-    await main.getByRole('button', { name: 'Existencias' }).click();
-    const cabRow = main.locator('tr').filter({ hasText: 'CAB-DROP' });
-    await expect(cabRow.getByRole('cell', { name: '2', exact: true })).toBeVisible();
-    await expect(cabRow.getByRole('cell', { name: '18', exact: true })).toBeVisible();
+    await main.getByRole('button', { name: 'Existencias', exact: true }).click();
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('20 unidades');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 comprometidas');
   });
 
   test('libera reserva y descuenta existencia al despachar', async ({ page }) => {
@@ -5979,10 +7923,193 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     await detail.getByRole('button', { name: 'Cerrar', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Detalle de salida' })).toHaveCount(0);
 
-    await main.getByRole('button', { name: 'Existencias' }).click();
-    const cabRow = main.locator('tr').filter({ hasText: 'CAB-DROP' });
-    await expect(cabRow.getByRole('cell', { name: '16', exact: true })).toBeVisible();
-    await expect(cabRow.getByRole('cell', { name: '2', exact: true })).toBeVisible();
-    await expect(cabRow.getByRole('cell', { name: '14', exact: true })).toBeVisible();
+    await main.getByRole('button', { name: 'Existencias', exact: true }).click();
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('16 unidades');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 comprometidas');
+  });
+
+  test('venta y devolución con un serial inexistente lo dicen sin perder lo escrito', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const notFound = 'No encontramos un equipo con ese serial. Revisa cómo está escrito.';
+    const ont = 'ONT-HG8245 · ONT Huawei HG8245';
+    await page.goto('/dashboard/inventory?tab=movements');
+    const main = page.locator('main');
+    const serial = main.getByRole('textbox', { name: 'Serial', exact: true });
+    await selectComboboxOption(page, main.getByRole('combobox', { name: 'Producto' }).first(), ont);
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Ubicación' }),
+      'BOD-01 · Bodega principal',
+    );
+    await main.getByLabel('Referencia comercial').fill('OT-E2E-03');
+    await serial.fill('SN-NO-EXISTE');
+
+    await main.getByRole('button', { name: 'Registrar venta' }).click();
+
+    await expect(main.getByText(notFound)).toBeVisible();
+    await expect(serial).toHaveValue('SN-NO-EXISTE');
+    await expect(main.getByLabel('Referencia comercial')).toHaveValue('OT-E2E-03');
+
+    await page.reload();
+    await fillReturnForm(page, main, ont);
+    await serial.fill('SN-NO-EXISTE');
+    await main.getByRole('button', { name: 'Registrar devolución' }).click();
+
+    await expect(main.getByText(notFound)).toBeVisible();
+    await expect(serial).toHaveValue('SN-NO-EXISTE');
+    expect(state.saleCount + state.returnCount).toBe(0);
+  });
+
+  test('el historial de bajas con más de una página se ve completo', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.writeOffs = Array.from({ length: 25 }, (_, index) => ({
+      id: `wo-hist-${index}`,
+      tenantId: 'tenant-inventory-001',
+      serializedAssetId: null,
+      itemId: ITEM_CONSUMABLE_ID,
+      locationId: LOC_MAIN,
+      quantity: '1',
+      reason: 'DAMAGED',
+      status: 'COMPLETED',
+      requestedByUserId: NOC_USER_ID,
+      stockMovementId: null,
+      createdAt: nowIso(-index),
+      updatedAt: nowIso(-index),
+    }));
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    const main = page.locator('main');
+    const rows = main.locator('[data-testid^="write-off-history-row-"]');
+    await expect(rows).toHaveCount(20);
+
+    await main.getByRole('button', { name: 'Cargar más' }).click();
+
+    await expect(rows).toHaveCount(25);
+    await expect(main.getByRole('button', { name: 'Cargar más' })).toHaveCount(0);
+  });
+});
+
+test.describe('Portal Inventario / revisión de equipos devueltos', () => {
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    state.serializedAssets[0]!.currentStatus = 'IN_TESTING';
+    await setupInventoryMocks(page, state, { role: 'NOC' });
+    await seedPortalSession(page, { role: 'NOC' });
+    (page as unknown as { inventoryMockState: InventoryMockState }).inventoryMockState = state;
+  });
+
+  const mockState = (page: import('@playwright/test').Page) =>
+    (page as unknown as { inventoryMockState: InventoryMockState }).inventoryMockState;
+
+  test('desde la lista filtrada termina las pruebas y el equipo vuelve a estar disponible', async ({
+    page,
+  }) => {
+    const state = mockState(page);
+    await page.goto('/dashboard/inventory?tab=assets');
+    const main = page.locator('main');
+    await selectComboboxOption(page, main.getByRole('combobox', { name: 'Estado' }), 'En pruebas');
+    await expect(page).toHaveURL(/assets\.status=IN_TESTING/);
+
+    await main.getByRole('button', { name: 'Terminar pruebas del equipo SN-001' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Terminar pruebas' });
+    await expect(
+      dialog.getByRole('button', { name: 'Terminar pruebas', exact: true }),
+    ).toBeDisabled();
+    await dialog.getByRole('radio', { name: /^Funciona/ }).check();
+    await dialog.getByRole('button', { name: 'Marcar como disponible' }).click();
+
+    await expect(page.getByText('El equipo quedó disponible reacondicionado.')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(main.getByText('Sin equipos en este estado')).toBeVisible();
+    // La fila salió del filtro: el foco no queda suelto.
+    await expect(main.getByRole('combobox', { name: 'Estado' })).toBeFocused();
+    expect(state.serializedAssets[0]!.currentStatus).toBe('AVAILABLE_REFURBISHED');
+    expect(state.assetEvents).toHaveLength(1);
+
+    await page.goto('/dashboard/inventory?tab=stock');
+    await expect(stockRow(main, 'ONT-HG8245')).not.toContainText('no disponible');
+  });
+
+  test('desde la ficha envía a reparación con nota y luego la termina', async ({ page }) => {
+    const state = mockState(page);
+    await page.goto('/dashboard/inventory?tab=assets');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Ver detalle' }).click();
+    const drawer = page.getByTestId('serialized-asset-detail-drawer');
+
+    await drawer.getByRole('button', { name: 'Terminar pruebas' }).click();
+    const testing = page.getByRole('dialog', { name: 'Terminar pruebas' });
+    await testing.getByRole('radio', { name: /^Enviar a reparación/ }).check();
+    const send = testing.getByRole('button', { name: 'Enviar a reparación' });
+    await expect(send).toBeDisabled();
+    await testing.getByRole('textbox', { name: /Qué falla/ }).fill('No enciende');
+    await send.click();
+
+    await expect(page.getByText('El equipo quedó en reparación.')).toBeVisible();
+    await expect(drawer.getByTestId('asset-detail-section-header')).toContainText('En reparación');
+    const history = drawer.getByTestId('asset-detail-section-lifecycle');
+    await expect(history).toContainText('En pruebas → En reparación');
+    await expect(history).toContainText('No enciende');
+    await expect(history).not.toContainText('Técnico ·');
+
+    await drawer.getByRole('button', { name: 'Terminar reparación' }).click();
+    const repair = page.getByRole('dialog', { name: 'Terminar reparación' });
+    await repair.getByRole('button', { name: 'Marcar como disponible' }).click();
+
+    await expect(history).toContainText('Reparación');
+    await expect(history).toContainText('En reparación → Disponible reacondicionado');
+    await expect(drawer.getByRole('button', { name: /^Terminar/ })).toHaveCount(0);
+    await expect(drawer.locator(':focus')).toHaveCount(1);
+    expect(state.serializedAssets[0]!.currentStatus).toBe('AVAILABLE_REFURBISHED');
+  });
+
+  test('si el estado ya cambió lo dice y recarga la ficha', async ({ page }) => {
+    const state = mockState(page);
+    await page.goto('/dashboard/inventory?tab=assets');
+    await page.locator('main').getByRole('button', { name: 'Ver detalle' }).click();
+    const drawer = page.getByTestId('serialized-asset-detail-drawer');
+    await drawer.getByRole('button', { name: 'Terminar pruebas' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Terminar pruebas' });
+    await dialog.getByRole('radio', { name: /^Funciona/ }).check();
+    state.serializedAssets[0]!.currentStatus = 'IN_REPAIR';
+
+    await dialog.getByRole('button', { name: 'Marcar como disponible' }).click();
+
+    await expect(
+      dialog.getByText('Este equipo no está en pruebas. Actualiza la ficha para ver su estado.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(drawer.getByRole('button', { name: 'Terminar reparación' })).toBeVisible();
+    expect(state.assetEvents).toHaveLength(0);
+  });
+
+  test('sin permiso para gestionar existencias no ofrece cerrar la revisión', async ({ page }) => {
+    await page.route(/\/access-control\/me\/effective-permissions/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            userId: NOC_USER_ID,
+            role: 'NOC',
+            effectivePermissions: ['inventory.stock.read'],
+            recoveryPermissions: [],
+            profileSources: [],
+          },
+        }),
+      }),
+    );
+    await page.goto('/dashboard/inventory?tab=assets');
+    const main = page.locator('main');
+
+    await expect(main.getByRole('button', { name: 'Ver detalle' })).toBeVisible();
+    await expect(main.getByRole('button', { name: /^Terminar/ })).toHaveCount(0);
+    await main.getByRole('button', { name: 'Ver detalle' }).click();
+    const drawer = page.getByTestId('serialized-asset-detail-drawer');
+    await expect(drawer.getByTestId('asset-detail-section-header')).toContainText('En pruebas');
+    await expect(drawer.getByRole('button', { name: /^Terminar/ })).toHaveCount(0);
   });
 });

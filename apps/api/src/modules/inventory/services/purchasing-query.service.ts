@@ -15,6 +15,9 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  PURCHASE_REQUEST_KPI_PRESETS,
+  type PurchaseRequestKpiPreset,
+  type PurchaseRequestSummary,
   PurchaseOrderStatus,
   PurchaseRequestAwardCoverage,
   PurchaseRequestFulfillmentStatus,
@@ -141,6 +144,84 @@ const ACTIVE_RFQ_STATUSES = [
   PurchaseRfqStatus.SENT,
   PurchaseRfqStatus.RECEIVING,
 ];
+
+type WhereClause = [sql: string, params?: Record<string, unknown>];
+
+/**
+ * Única definición de cada preset KPI, compartida por el listado y el resumen.
+ * Los nombres de parámetro no se repiten entre presets: el resumen los une en una consulta.
+ */
+function kpiPresetClauses(preset: PurchaseRequestKpiPreset, tenantId: string): WhereClause[] {
+  switch (preset) {
+    case 'pendingQuotes':
+      return [
+        [
+          'request.status IN (:...pendingQuoteStatuses)',
+          {
+            pendingQuoteStatuses: [
+              PurchaseRequestStatus.DRAFT,
+              PurchaseRequestStatus.PENDING_QUOTES,
+            ],
+          },
+        ],
+      ];
+    case 'pendingApproval':
+      return [
+        [
+          'request.status = :pendingApprovalStatus',
+          { pendingApprovalStatus: PurchaseRequestStatus.PENDING_APPROVAL },
+        ],
+      ];
+    case 'readyForPo':
+      return [
+        [
+          'request.status = :readyForPoStatus',
+          { readyForPoStatus: PurchaseRequestStatus.APPROVED },
+        ],
+      ];
+    case 'pendingReceipt':
+      // Por recibir = CONVERTED_TO_PO con al menos una orden recepcionable.
+      // Sin este EXISTS, una PR totalmente recibida (PO FULLY_RECEIVED/CLOSED)
+      // seguía contando como "Por recibir" aunque el workbench ya la muestra
+      // como cerrada (ver getPurchaseNextAction). Misma definición que el
+      // workbench: órdenes en APPROVED o PARTIALLY_RECEIVED.
+      return [
+        [
+          'request.status = :pendingReceiptStatus',
+          { pendingReceiptStatus: PurchaseRequestStatus.CONVERTED_TO_PO },
+        ],
+        [
+          `EXISTS (SELECT 1 FROM purchase_orders po WHERE po.purchase_request_id = request.id AND po.tenant_id = :pendingReceiptTenantId AND po.status IN (:...pendingReceiptOrderStatuses))`,
+          {
+            pendingReceiptTenantId: tenantId,
+            pendingReceiptOrderStatuses: [
+              PurchaseOrderStatus.APPROVED,
+              PurchaseOrderStatus.PARTIALLY_RECEIVED,
+            ],
+          },
+        ],
+      ];
+    case 'urgent':
+      return [
+        ['request.priority = :urgentPriority', { urgentPriority: PurchaseRequestPriority.URGENT }],
+      ];
+    case 'overdue':
+      return [
+        ['request.needed_by_date IS NOT NULL'],
+        ['request.needed_by_date < CURRENT_DATE'],
+        [
+          'request.status NOT IN (:...overdueTerminalStatuses)',
+          {
+            overdueTerminalStatuses: [
+              PurchaseRequestStatus.CONVERTED_TO_PO,
+              PurchaseRequestStatus.CANCELLED,
+              PurchaseRequestStatus.REJECTED,
+            ],
+          },
+        ],
+      ];
+  }
+}
 
 @Injectable()
 export class PurchasingQueryService {
@@ -286,36 +367,12 @@ export class PurchasingQueryService {
         qb.andWhere('request.request_type = :requestType', { requestType: validated.requestType });
       }
 
-      if (validated.kpiPreset === 'pendingQuotes') {
-        qb.andWhere('request.status IN (:...pendingQuoteStatuses)', {
-          pendingQuoteStatuses: [PurchaseRequestStatus.DRAFT, PurchaseRequestStatus.PENDING_QUOTES],
-        });
-      } else if (validated.kpiPreset === 'pendingApproval') {
-        qb.andWhere('request.status = :status', {
-          status: PurchaseRequestStatus.PENDING_APPROVAL,
-        });
-      } else if (validated.kpiPreset === 'readyForPo') {
-        qb.andWhere('request.status = :status', { status: PurchaseRequestStatus.APPROVED });
-      } else if (validated.kpiPreset === 'pendingReceipt') {
-        // Por recibir = CONVERTED_TO_PO con al menos una orden recepcionable.
-        // Sin este EXISTS, una PR totalmente recibida (PO FULLY_RECEIVED/CLOSED)
-        // seguía contando como "Por recibir" aunque el workbench ya la muestra
-        // como cerrada (ver getPurchaseNextAction). Misma definición que el
-        // workbench: órdenes en APPROVED o PARTIALLY_RECEIVED.
-        qb.andWhere('request.status = :pendingReceiptStatus', {
-          pendingReceiptStatus: PurchaseRequestStatus.CONVERTED_TO_PO,
-        });
-        qb.andWhere(
-          `EXISTS (SELECT 1 FROM purchase_orders po WHERE po.purchase_request_id = request.id AND po.tenant_id = :pendingReceiptTenantId AND po.status IN (:...pendingReceiptOrderStatuses))`,
-          {
-            pendingReceiptTenantId: tenantId,
-            pendingReceiptOrderStatuses: [
-              PurchaseOrderStatus.APPROVED,
-              PurchaseOrderStatus.PARTIALLY_RECEIVED,
-            ],
-          },
-        );
-      } else if (validated.status) {
+      // Los cuatro presets por estado prevalecen sobre `status`.
+      const { kpiPreset } = validated;
+      const isStatusPreset =
+        kpiPreset !== undefined && kpiPreset !== 'urgent' && kpiPreset !== 'overdue';
+
+      if (!isStatusPreset && validated.status) {
         qb.andWhere('request.status = :status', { status: validated.status });
       }
 
@@ -323,22 +380,11 @@ export class PurchasingQueryService {
         qb.andWhere('request.priority = :priority', { priority: validated.priority });
       }
 
-      if (validated.kpiPreset === 'urgent' && !validated.priority) {
-        qb.andWhere('request.priority = :urgentPriority', {
-          urgentPriority: PurchaseRequestPriority.URGENT,
-        });
-      }
-
-      if (validated.kpiPreset === 'overdue') {
-        qb.andWhere('request.needed_by_date IS NOT NULL');
-        qb.andWhere('request.needed_by_date < CURRENT_DATE');
-        qb.andWhere('request.status NOT IN (:...overdueTerminalStatuses)', {
-          overdueTerminalStatuses: [
-            PurchaseRequestStatus.CONVERTED_TO_PO,
-            PurchaseRequestStatus.CANCELLED,
-            PurchaseRequestStatus.REJECTED,
-          ],
-        });
+      // Una prioridad explícita prevalece sobre `urgent`.
+      if (kpiPreset && !(kpiPreset === 'urgent' && validated.priority)) {
+        for (const clause of kpiPresetClauses(kpiPreset, tenantId)) {
+          qb.andWhere(...clause);
+        }
       }
 
       if (validated.requestingArea) {
@@ -395,6 +441,33 @@ export class PurchasingQueryService {
           limit,
         }),
       };
+    });
+  }
+
+  /** Totales del tenant por preset, sin filtros, en una sola consulta agregada. */
+  async getRequestSummary(): Promise<PurchaseRequestSummary> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const qb = qr.manager
+        .createQueryBuilder(PurchaseRequest, 'request')
+        .select([])
+        .where('request.tenant_id = :tenantId', { tenantId });
+
+      for (const preset of PURCHASE_REQUEST_KPI_PRESETS) {
+        const clauses = kpiPresetClauses(preset, tenantId);
+        const predicate = clauses.map(([sql]) => `(${sql})`).join(' AND ');
+        qb.addSelect(`COUNT(*) FILTER (WHERE ${predicate})`, preset);
+        for (const [, params] of clauses) {
+          qb.setParameters(params ?? {});
+        }
+      }
+
+      const row = await qb.getRawOne<Record<PurchaseRequestKpiPreset, string>>();
+
+      return Object.fromEntries(
+        PURCHASE_REQUEST_KPI_PRESETS.map((preset) => [preset, Number(row?.[preset] ?? 0)]),
+      ) as PurchaseRequestSummary;
     });
   }
 

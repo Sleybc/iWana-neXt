@@ -122,7 +122,23 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
   const [locationFilterLabel, setLocationFilterLabel] = useState<string | null>(null);
-  const [itemFilterLabel, setItemFilterLabel] = useState<string | null>(null);
+  const [itemFilter, setItemFilter] = useState<{ id: string; label: string } | null>(null);
+  const itemFilterLabel = itemFilter && itemFilter.id === filters.itemId ? itemFilter.label : null;
+
+  // El producto puede llegar en la URL (desde Existencias): se nombra para que el filtro se vea.
+  useEffect(() => {
+    if (!filters.itemId || itemFilterLabel) return;
+    let cancelled = false;
+    inventoryApi
+      .getItem(filters.itemId)
+      .then((item) => {
+        if (!cancelled) setItemFilter({ id: item.id, label: item.name });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.itemId, itemFilterLabel]);
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -272,7 +288,7 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
           selectedLabel={itemFilterLabel}
           placeholder="Todos los productos — busca para filtrar"
           onChange={(itemId, item) => {
-            setItemFilterLabel(item ? item.label : null);
+            setItemFilter(item ? { id: item.id, label: item.label } : null);
             applyFilters({ ...filters, itemId: itemId ?? '' });
           }}
         />

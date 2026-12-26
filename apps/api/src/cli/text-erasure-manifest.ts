@@ -3194,6 +3194,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   },
   {
     t: 'stock_issues',
+    c: 'creation_request_hash',
+    k: 'EXCLUIDA',
+    d: 'IDEMPOTENCIA: SHA-256 sin clave criptográfica de la petición de alta (incluye motivo y centro de costo, columnas también EXCLUIDA); no guarda el texto',
+  },
+  {
+    t: 'stock_issues',
     c: 'destination_ref_id',
     k: 'EXCLUIDA',
     d: 'INVENTARIO: habla del equipo; vínculo indirecto o referencia sin validar',
@@ -3215,6 +3221,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     c: 'handoff_notes',
     k: 'EXCLUIDA',
     d: 'INVENTARIO: habla del equipo; vínculo indirecto o referencia sin validar',
+  },
+  {
+    t: 'stock_issues',
+    c: 'idempotency_key',
+    k: 'EXCLUIDA',
+    d: 'IDEMPOTENCIA: clave de reintento que envía el cliente; el portal la genera aleatoria, sin contenido personal',
   },
   {
     t: 'stock_issues',

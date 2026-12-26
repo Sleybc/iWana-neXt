@@ -4,6 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { CounterPurchaseService } from './services/counter-purchase.service';
 import { InventoryCategoryService } from './services/inventory-category.service';
 import { InventoryDashboardService } from './services/inventory-dashboard.service';
+import { StockOverviewService } from './services/stock-overview.service';
 import { InventoryItemService } from './services/inventory-item.service';
 import { SerializedAssetService } from './services/serialized-asset.service';
 import { StockBalanceService } from './services/stock-balance.service';
@@ -50,6 +51,7 @@ describe('InventoryController Swagger', () => {
         { provide: StockIssuePickingService, useValue: {} },
         { provide: CounterPurchaseService, useValue: {} },
         { provide: InventoryDashboardService, useValue: {} },
+        { provide: StockOverviewService, useValue: {} },
         { provide: ReplenishmentService, useValue: {} },
         { provide: CycleCountService, useValue: {} },
         { provide: AssetLoanService, useValue: {} },
@@ -256,6 +258,31 @@ describe('InventoryController Swagger', () => {
     // M2: requestedQty acepta cadena o número (z.coerce.number()); el Swagger lo declara.
     const requestedQty = lineDto?.properties?.requestedQty as { description?: string } | undefined;
     expect(requestedQty?.description).toContain('cadena');
+  });
+
+  it('no publica idempotencyKey al editar una salida: solo la creación la admite', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Inventory Test').setVersion('1.0').build(),
+    );
+
+    const createIssue = document.paths['/inventory/issues']?.post;
+    const getIssue = document.paths['/inventory/issues/{id}']?.get;
+    expect(createIssue).toBeDefined();
+    expect(createIssue?.description).toContain('serializedAssetIds');
+    expect(createIssue?.description).toContain('número de seriales');
+    expect(getIssue?.description).toContain('serializedAssets');
+
+    const schemas = (document.components?.schemas ?? {}) as Record<
+      string,
+      { properties?: Record<string, unknown> }
+    >;
+
+    expect(schemas.CreateStockIssueDto?.properties).toHaveProperty('idempotencyKey');
+    expect(Object.keys(schemas.UpdateStockIssueDto?.properties ?? {})).toEqual(
+      expect.arrayContaining(['type', 'status', 'lines']),
+    );
+    expect(schemas.UpdateStockIssueDto?.properties).not.toHaveProperty('idempotencyKey');
   });
 
   it('documenta status múltiple en el listado de activos (MOD12 S1 · B2)', () => {

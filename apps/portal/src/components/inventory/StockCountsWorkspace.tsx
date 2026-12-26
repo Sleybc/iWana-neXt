@@ -43,35 +43,22 @@ import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
-  STOCK_COMMITTED_NEXT_STEP_TEXT,
   formatInventoryQuantity,
   getStockCountStatusBadgeVariant,
   getStockCountStatusLabel,
 } from './inventory-labels';
+import { loadListView } from './inventory-list-pagination';
+import { useLocationNames } from './use-missing-names';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
 import { resolveBarcodeToCatalogItem } from './inventory-barcode-capture';
-
-/**
- * El backend explica por qué se bloqueó el movimiento pero no el próximo paso.
- * Cuando el rechazo viene del material comprometido, completamos el mensaje sin reescribirlo.
- */
-function isCommittedStockError(message: string): boolean {
-  return /comprometid/i.test(message);
-}
+import { StockErrorMessage } from './StockErrorMessage';
 
 function StockCountErrorAlert({ message }: { message: string }) {
   return (
     <Alert variant="error">
       <AlertTitle>Error</AlertTitle>
       <AlertDescription>
-        {isCommittedStockError(message) ? (
-          <>
-            <p>{message}</p>
-            <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
-          </>
-        ) : (
-          message
-        )}
+        <StockErrorMessage message={message} />
       </AlertDescription>
     </Alert>
   );
@@ -164,9 +151,9 @@ function StockCountsWorkspaceInner({
     setLocatedLineId(null);
   }, [detail?.id]);
 
-  const locationMap = useMemo(
-    () => new Map(locations.map((location) => [location.id, location])),
-    [locations],
+  const locationName = useLocationNames(
+    [...counts.map((row) => row.locationId), detail?.locationId],
+    locations,
   );
 
   const loadPage = useCallback(
@@ -180,11 +167,16 @@ function StockCountsWorkspaceInner({
       setListError(null);
 
       try {
-        const response = await inventoryApi.listCounts({
+        const response = await loadListView(
+          (next) =>
+            inventoryApi.listCounts({
+              page: next,
+              limit: pageSize,
+              ...(statusFilter ? { status: statusFilter } : {}),
+            }),
           page,
-          limit: pageSize,
-          ...(statusFilter ? { status: statusFilter } : {}),
-        });
+          pageSize,
+        );
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
           limit: pageSize,
@@ -231,6 +223,8 @@ function StockCountsWorkspaceInner({
   useEffect(() => {
     if (prevPageRef.current === page) return;
     prevPageRef.current = page;
+    // Con «Cargar más» las filas se suman: volver arriba haría perder el sitio.
+    if (!meta.capabilities.randomAccess) return;
     const el = tableShellRef.current;
     if (el && typeof el.scrollIntoView === 'function') {
       try {
@@ -239,7 +233,7 @@ function StockCountsWorkspaceInner({
         // jsdom
       }
     }
-  }, [page]);
+  }, [page, meta.capabilities.randomAccess]);
 
   const pageCount = meta.totalPages ?? (meta.total > 0 ? 1 : 0);
   const effectivePage = meta.page ?? page;
@@ -517,7 +511,7 @@ function StockCountsWorkspaceInner({
     return (
       <Panel
         title={detail.countNumber}
-        description={`${locationMap.get(detail.locationId)?.name ?? 'Bodega'} · ${getStockCountStatusLabel(detail.status)}`}
+        description={`${locationName(detail.locationId)} · ${getStockCountStatusLabel(detail.status)}`}
         actions={
           <Button type="button" variant="secondary" onClick={() => setMode('inbox')}>
             Volver
@@ -576,7 +570,7 @@ function StockCountsWorkspaceInner({
                 {detail.lines.map((line) => (
                   <TableRow key={line.id}>
                     <TableCell>{line.itemSku ?? '—'}</TableCell>
-                    <TableCell>{line.itemName ?? line.itemId}</TableCell>
+                    <TableCell>{line.itemName ?? 'Producto no disponible'}</TableCell>
                     <TableCell className="tabular-nums">
                       {formatInventoryQuantity(line.expectedQty)}
                     </TableCell>
@@ -587,7 +581,7 @@ function StockCountsWorkspaceInner({
                           type="number"
                           min="0"
                           step="any"
-                          aria-label={`Cantidad contada ${line.itemSku ?? line.itemId}`}
+                          aria-label={`Cantidad contada ${line.itemSku ?? line.itemName ?? 'del producto'}`}
                           containerClassName="w-32"
                           value={quantities[line.id] ?? ''}
                           onChange={(event) =>
@@ -738,7 +732,7 @@ function StockCountsWorkspaceInner({
                 {counts.map((row) => (
                   <TableRow key={row.id} data-testid={`count-row-${row.id}`}>
                     <TableCell>{row.countNumber}</TableCell>
-                    <TableCell>{locationMap.get(row.locationId)?.name ?? row.locationId}</TableCell>
+                    <TableCell>{locationName(row.locationId)}</TableCell>
                     <TableCell>
                       <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
                         {getStockCountStatusLabel(row.status)}
@@ -763,7 +757,7 @@ function StockCountsWorkspaceInner({
                 <DataListItem
                   key={row.id}
                   title={row.countNumber}
-                  subtitle={locationMap.get(row.locationId)?.name ?? row.locationId}
+                  subtitle={locationName(row.locationId)}
                   meta={
                     <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
                       {getStockCountStatusLabel(row.status)}
@@ -809,7 +803,7 @@ function StockCountsWorkspaceInner({
                 onLoadMore={() => setPage(page + 1)}
                 loading={isRefreshing}
                 resourceLabel="conteos"
-                shown={to}
+                shown={counts.length}
                 total={meta.total}
               />
             ) : null}

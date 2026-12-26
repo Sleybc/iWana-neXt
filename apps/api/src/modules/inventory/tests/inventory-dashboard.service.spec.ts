@@ -25,6 +25,14 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 
+/** Las dos consultas agregadas de `stockIndicators`, en el orden en que se piden. */
+function indicatorsQuery() {
+  return jest
+    .fn()
+    .mockResolvedValueOnce([{ products: 3, productsWithStock: 2, belowMinimum: 1, outOfStock: 1 }])
+    .mockResolvedValueOnce([{ serializedInWarehouses: 4, serializedWithTechnicians: 5 }]);
+}
+
 describe('InventoryDashboardService', () => {
   const runInTenantSchemaMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
@@ -71,6 +79,7 @@ describe('InventoryDashboardService', () => {
     const locations = [{ id: 'loc-001', code: 'BC', name: 'Bodega central' }];
 
     const manager = {
+      query: indicatorsQuery(),
       find: jest.fn().mockImplementation((entity: unknown) => {
         if (entity === InventoryItem) {
           return Promise.resolve(items);
@@ -125,6 +134,7 @@ describe('InventoryDashboardService', () => {
 
   it('mantiene campos existentes del summary', async () => {
     const manager = {
+      query: indicatorsQuery(),
       find: jest.fn().mockResolvedValue([]),
     };
 
@@ -146,6 +156,14 @@ describe('InventoryDashboardService', () => {
       balancesByCategory: [],
       serializedAssetsByStatus: [],
       serializedAssetsByResponsibleType: [],
+      stockIndicators: {
+        products: 3,
+        productsWithStock: 2,
+        belowMinimum: 1,
+        outOfStock: 1,
+        serializedInWarehouses: 4,
+        serializedWithTechnicians: 5,
+      },
     });
   });
 });

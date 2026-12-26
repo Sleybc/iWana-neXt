@@ -19,6 +19,7 @@ import { StockIssuePickingService } from '../services/stock-issue-picking.servic
 import { CounterPurchaseService } from '../services/counter-purchase.service';
 import { InventoryCategoryService } from '../services/inventory-category.service';
 import { InventoryDashboardService } from '../services/inventory-dashboard.service';
+import { StockOverviewService } from '../services/stock-overview.service';
 import { InventoryItemService } from '../services/inventory-item.service';
 import { ReplenishmentService } from '../services/replenishment.service';
 import { AssetLoanService } from '../services/asset-loan.service';
@@ -137,6 +138,7 @@ describe('Counter purchase HTTP integration', () => {
         { provide: StockIssueService, useValue: {} },
         { provide: StockIssuePickingService, useValue: {} },
         { provide: InventoryDashboardService, useValue: {} },
+        { provide: StockOverviewService, useValue: {} },
         { provide: ReplenishmentService, useValue: {} },
         { provide: CycleCountService, useValue: {} },
         { provide: AssetLoanService, useValue: {} },

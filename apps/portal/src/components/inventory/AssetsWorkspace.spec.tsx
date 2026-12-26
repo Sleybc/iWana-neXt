@@ -151,6 +151,32 @@ describe('AssetsWorkspace ADR-065 lista', () => {
     expect(listAssetsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 20 }));
   });
 
+  it('sin acceso aleatorio, «Cargar más» suma las filas en vez de sustituirlas', async () => {
+    const user = userEvent.setup();
+    listAssetsMock.mockImplementation(async ({ page }: { page: number }) => ({
+      data: [buildAsset({ id: `asset-${page}`, serialNumber: `SN-${page}` })],
+      meta: {
+        total: 2,
+        page,
+        limit: 20,
+        totalPages: 2,
+        hasMore: page < 2,
+        mode: 'page',
+        nextCursor: null,
+        capabilities: { randomAccess: false, sortableFields: [] },
+      },
+    }));
+    const view = () => <AssetsWorkspace items={[]} locations={[]} onOpenAssetDetail={jest.fn()} />;
+    const { rerender } = render(view());
+
+    await user.click(await screen.findByRole('button', { name: 'Cargar más' }));
+    rerender(view());
+
+    expect(await screen.findByTestId('asset-row-asset-2')).toBeInTheDocument();
+    expect(screen.getByTestId('asset-row-asset-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+  });
+
   it('ADR-065: hidrata URL de inventario y al cambiar tamaño reinicia la página', async () => {
     const user = userEvent.setup();
     searchParamsMock = new URLSearchParams('assets.page=2&assets.size=10&vista=activos');
@@ -186,5 +212,68 @@ describe('AssetsWorkspace ADR-065 lista', () => {
     );
     expect(String(replaceMock.mock.calls.at(-1)?.[0])).not.toContain('assets.page=');
     expect(String(replaceMock.mock.calls.at(-1)?.[0])).toContain('vista=activos');
+  });
+});
+
+describe('AssetsWorkspace · revisión de equipos', () => {
+  const meta = {
+    total: 2,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+    hasMore: false,
+    mode: 'page',
+    nextCursor: null,
+    capabilities: { randomAccess: true, sortableFields: [] },
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    listAssetsMock.mockResolvedValue({
+      data: [
+        buildAsset({ currentStatus: 'IN_TESTING' as never }),
+        buildAsset({
+          id: 'asset-002',
+          serialNumber: 'SN-002',
+          currentStatus: 'AVAILABLE' as never,
+        }),
+      ],
+      meta,
+    });
+  });
+
+  const table = async () =>
+    within(await screen.findByRole('table', { name: 'Activos con serial' }));
+
+  it('ofrece cerrar la revisión solo en la fila que la tiene pendiente', async () => {
+    const onFinishReview = jest.fn();
+    render(<AssetsWorkspace onOpenAssetDetail={jest.fn()} onFinishReview={onFinishReview} />);
+    const rows = await table();
+
+    expect(rows.getAllByRole('button', { name: /^Terminar/ })).toHaveLength(1);
+    await userEvent.click(rows.getByRole('button', { name: 'Terminar pruebas del equipo SN-001' }));
+
+    expect(onFinishReview).toHaveBeenCalledWith(expect.objectContaining({ id: 'asset-001' }));
+  });
+
+  it('sin permiso no la ofrece', async () => {
+    render(<AssetsWorkspace onOpenAssetDetail={jest.fn()} />);
+    await table();
+
+    expect(screen.queryByRole('button', { name: /^Terminar/ })).not.toBeInTheDocument();
+  });
+
+  it('pide solo el estado de la URL e ignora uno desconocido', async () => {
+    searchParamsMock = new URLSearchParams('assets.status=IN_REPAIR');
+    const { unmount } = render(<AssetsWorkspace onOpenAssetDetail={jest.fn()} />);
+    await table();
+    expect(listAssetsMock).toHaveBeenLastCalledWith({ page: 1, limit: 20, status: 'IN_REPAIR' });
+    unmount();
+
+    searchParamsMock = new URLSearchParams('assets.status=otro');
+    render(<AssetsWorkspace onOpenAssetDetail={jest.fn()} />);
+    await table();
+    expect(listAssetsMock).toHaveBeenLastCalledWith({ page: 1, limit: 20 });
   });
 });

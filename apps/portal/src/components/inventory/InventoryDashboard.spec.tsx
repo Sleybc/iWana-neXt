@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { InventoryResponsibleType, SerializedAssetStatus } from '@iwana/shared';
 import type { InventoryDashboardSummary } from '@/lib/api-client';
 import { InventoryDashboard } from './InventoryDashboard';
@@ -11,7 +11,7 @@ import {
 const summary: InventoryDashboardSummary = {
   itemsCount: 3,
   locationsCount: 2,
-  serializedAssetsCount: 4,
+  serializedAssetsCount: 9,
   balancesCount: 5,
   totalOnHand: 17,
   estimatedTotalValue: 2_500_000,
@@ -38,7 +38,17 @@ const summary: InventoryDashboardSummary = {
   serializedAssetsByResponsibleType: [
     { responsibleType: InventoryResponsibleType.WAREHOUSE, count: 2 },
   ],
+  stockIndicators: {
+    products: 12,
+    productsWithStock: 10,
+    belowMinimum: 3,
+    outOfStock: 1,
+    serializedInWarehouses: 4,
+    serializedWithTechnicians: 2,
+  },
 };
+
+const card = (label: string) => screen.getByText(label).closest('article') as HTMLElement;
 
 describe('InventoryDashboard', () => {
   it('muestra la tarjeta de valor estimado de inventario (CA-F4-05)', () => {
@@ -46,22 +56,61 @@ describe('InventoryDashboard', () => {
 
     expect(screen.getByText(INVENTORY_ESTIMATED_VALUE_LABEL)).toBeInTheDocument();
     expect(screen.getByText(INVENTORY_ESTIMATED_VALUE_HELP_TEXT)).toBeInTheDocument();
+    // La cifra va en su propio texto: lleva el paso menor que la hace caber a cuatro columnas.
     const estimatedValue = screen.getByText(
-      (_, element) => element?.textContent === formatInventoryCurrency(2_500_000),
+      (_, element) =>
+        element?.childElementCount === 0 &&
+        element.textContent === formatInventoryCurrency(2_500_000),
     );
     expect(estimatedValue).toBeInTheDocument();
     expect(estimatedValue).toHaveClass('tabular-nums');
   });
 
-  it('expone cinco KPI de salud y omite censo y rankings de workspace', () => {
+  it('expone los cuatro indicadores con las cifras agregadas del servidor', () => {
     render(<InventoryDashboard summary={summary} />);
 
-    expect(screen.getByText('Material disponible')).toBeInTheDocument();
-    expect(screen.getByText('Bodegas y campo')).toBeInTheDocument();
-    expect(screen.getByText('Activos con serial')).toBeInTheDocument();
-    expect(screen.getByText('Productos catalogados')).toBeInTheDocument();
-    expect(screen.queryByText('Material registrado')).not.toBeInTheDocument();
-    expect(screen.queryByText('Bodegas con más material')).not.toBeInTheDocument();
-    expect(screen.queryByText('Categorías con más material')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(4);
+    expect(card('Productos con existencia')).toHaveTextContent('10');
+    expect(card('Productos con existencia')).toHaveTextContent('De 12 en el catálogo');
+    expect(card('Bajo mínimo')).toHaveTextContent('1 sin disponible');
+    expect(card('Equipos con serial')).toHaveTextContent('6');
+    expect(card('Equipos con serial')).toHaveTextContent('4 en bodegas · 2 con técnicos');
+    expect(screen.queryByText('Productos catalogados')).not.toBeInTheDocument();
+  });
+
+  it('dice «Ninguno sin disponible» cuando no falta ninguno', () => {
+    render(
+      <InventoryDashboard
+        summary={{
+          ...summary,
+          stockIndicators: { ...summary.stockIndicators, outOfStock: 0 },
+        }}
+      />,
+    );
+
+    expect(card('Bajo mínimo')).toHaveTextContent('Ninguno sin disponible');
+  });
+
+  it('«Bajo mínimo» se activa para ir a Existencias; los demás no son botones', () => {
+    const onShowBelowMinimum = jest.fn();
+    render(<InventoryDashboard summary={summary} onShowBelowMinimum={onShowBelowMinimum} />);
+
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(onShowBelowMinimum).toHaveBeenCalledTimes(1);
+  });
+
+  it('conserva la cifra completa del valor en pesos', () => {
+    render(<InventoryDashboard summary={{ ...summary, estimatedTotalValue: 1_845_320_500 }} />);
+
+    expect(card(INVENTORY_ESTIMATED_VALUE_LABEL)).toHaveTextContent('1.845.320.500');
+  });
+
+  it('sin lectura dice «Sin dato» en las cuatro y no muestra ceros', () => {
+    render(<InventoryDashboard summary={null} />);
+
+    expect(screen.getAllByText('Sin dato')).toHaveLength(4);
+    expect(screen.getAllByText('Sin lectura')).toHaveLength(4);
   });
 });

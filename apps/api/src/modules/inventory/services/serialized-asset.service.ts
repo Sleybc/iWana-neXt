@@ -110,6 +110,8 @@ const ALLOWED_STATUS_TRANSITIONS: Record<SerializedAssetStatus, SerializedAssetS
     SerializedAssetStatus.SOLD,
     SerializedAssetStatus.INTERNAL_CONSUMED,
     SerializedAssetStatus.LOST,
+    // Solo la baja aprobada lleva a este estado.
+    SerializedAssetStatus.WRITTEN_OFF,
   ],
   [SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN]: [
     SerializedAssetStatus.INSTALLED_COMODATO,
@@ -129,22 +131,44 @@ const ALLOWED_STATUS_TRANSITIONS: Record<SerializedAssetStatus, SerializedAssetS
     SerializedAssetStatus.AVAILABLE_REFURBISHED,
     SerializedAssetStatus.IN_REPAIR,
     SerializedAssetStatus.WRITTEN_OFF,
+    SerializedAssetStatus.LOST,
   ],
   [SerializedAssetStatus.AVAILABLE_REFURBISHED]: [
     SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
     SerializedAssetStatus.SOLD,
     SerializedAssetStatus.INTERNAL_CONSUMED,
     SerializedAssetStatus.LOST,
+    SerializedAssetStatus.WRITTEN_OFF,
   ],
   [SerializedAssetStatus.IN_REPAIR]: [
     SerializedAssetStatus.AVAILABLE_REFURBISHED,
     SerializedAssetStatus.WRITTEN_OFF,
+    SerializedAssetStatus.LOST,
   ],
   [SerializedAssetStatus.SOLD]: [],
   [SerializedAssetStatus.INTERNAL_CONSUMED]: [],
   [SerializedAssetStatus.WRITTEN_OFF]: [],
   [SerializedAssetStatus.LOST]: [],
 };
+
+/** La baja lo consulta ya al solicitarse, con el estado al que llevaría su motivo. */
+export function assertAssetCanBeWrittenOff(
+  status: SerializedAssetStatus,
+  target: SerializedAssetStatus,
+): void {
+  const next = ALLOWED_STATUS_TRANSITIONS[status];
+  if (next.includes(target)) {
+    return;
+  }
+  // Sin transiciones posibles, el equipo ya salió del inventario.
+  throw new BadRequestException(
+    next.length === 0
+      ? 'Este equipo ya salió del inventario y no se puede dar de baja. ' +
+          'Revisa su historial en el Kardex.'
+      : 'Este equipo no se puede dar de baja por este motivo en su estado actual. ' +
+          'Registra primero su devolución o traslado a bodega.',
+  );
+}
 
 @Injectable()
 export class SerializedAssetService {
@@ -268,7 +292,8 @@ export class SerializedAssetService {
 
       const total = await qb.clone().getCount();
       const rows = await qb
-        .orderBy('asset.serial_number', 'ASC', 'NULLS LAST')
+        // Nombre de propiedad, no de columna: con join y `take`, TypeORM no resuelve la columna.
+        .orderBy('asset.serialNumber', 'ASC', 'NULLS LAST')
         .addOrderBy('asset.id', 'ASC')
         .take(limit)
         .getMany();
@@ -553,7 +578,9 @@ export class SerializedAssetService {
       });
 
       if (!asset) {
-        throw new NotFoundException('Activo serializado no encontrado.');
+        throw new NotFoundException(
+          'No encontramos un equipo con ese serial. Revisa cómo está escrito.',
+        );
       }
 
       return asset;

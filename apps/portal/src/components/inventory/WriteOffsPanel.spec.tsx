@@ -82,6 +82,7 @@ function buildWriteOff(overrides: Partial<InventoryWriteOffRecord> = {}): Invent
 const baseProps = {
   pending: [] as InventoryWriteOffRecord[],
   requestForm: emptyForm,
+  serialControl: 'unknown' as const,
   onRequestFormChange: jest.fn(),
   isSubmittingRequest: false,
   requestError: null,
@@ -98,6 +99,25 @@ const baseProps = {
   onOpenMovement: jest.fn(),
 };
 
+/** Sobre real de `GET /inventory/write-offs` (`buildPageMeta`, sin acceso aleatorio). */
+function listResponse(data: InventoryWriteOffRecord[], total = data.length, page = 1) {
+  return {
+    data,
+    meta: {
+      total,
+      totalIsEstimate: false,
+      page,
+      limit: 20,
+      totalPages: Math.ceil(total / 20),
+      hasMore: page * 20 < total,
+      nextCursor: null,
+      mode: 'page',
+      capabilities: { randomAccess: false, sortableFields: [] },
+      sort: null,
+    },
+  };
+}
+
 describe('WriteOffsPanel historial ADR-065', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -113,7 +133,7 @@ describe('WriteOffsPanel historial ADR-065', () => {
 
   it('explica por qué no se puede aprobar ni rechazar una baja propia', async () => {
     const user = userEvent.setup();
-    listWriteOffsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
+    listWriteOffsMock.mockResolvedValue(listResponse([]));
     render(
       <WriteOffsPanel
         {...baseProps}
@@ -138,12 +158,7 @@ describe('WriteOffsPanel historial ADR-065', () => {
   });
 
   it('lista historial y abre movimiento', async () => {
-    listWriteOffsMock.mockResolvedValue({
-      data: [buildWriteOff()],
-      total: 1,
-      page: 1,
-      limit: 20,
-    });
+    listWriteOffsMock.mockResolvedValue(listResponse([buildWriteOff()]));
     const onOpenMovement = jest.fn();
 
     render(<WriteOffsPanel {...baseProps} onOpenMovement={onOpenMovement} />);
@@ -167,54 +182,63 @@ describe('WriteOffsPanel historial ADR-065', () => {
     expect(onOpenMovement).toHaveBeenCalledWith('mov-001');
   });
 
-  it('con el catálogo sin cargar no muestra identificadores internos como producto o equipo', async () => {
-    listWriteOffsMock.mockResolvedValue({
-      data: [
-        buildWriteOff({ id: 'wo-010', itemId: 'item-002' }),
-        buildWriteOff({ id: 'wo-011', itemId: 'item-003', serializedAssetId: 'asset-0099' }),
-      ],
-      total: 2,
-      page: 1,
-      limit: 20,
-    });
+  it('nombra producto, equipo y bodega con lo que llega en cada solicitud', async () => {
+    const named = {
+      item: { id: 'item-002', sku: 'ONT-001', name: 'ONT Huawei' },
+      location: { id: 'loc-009', code: 'BOD-9', name: 'Bodega norte' },
+    };
+    const equipment = {
+      ...named,
+      serializedAsset: { id: 'asset-0099', serialNumber: 'SN-77', inventoryItemId: 'item-002' },
+    };
+    listWriteOffsMock.mockResolvedValue(
+      listResponse([
+        buildWriteOff({ id: 'wo-020', ...named }),
+        buildWriteOff({ id: 'wo-021', serializedAssetId: 'asset-0099', ...equipment }),
+      ]),
+    );
 
-    render(<WriteOffsPanel {...baseProps} items={[]} assets={[]} />);
+    render(
+      <WriteOffsPanel
+        {...baseProps}
+        pending={[
+          buildWriteOff({ id: 'wo-022', status: WriteOffStatus.PENDING_APPROVAL, ...equipment }),
+        ]}
+      />,
+    );
+
+    for (const name of [
+      'Solicitudes de baja pendientes de aprobación',
+      'Historial de solicitudes de baja',
+    ]) {
+      const table = await screen.findByRole('table', { name });
+      expect(within(table).getAllByText('BOD-9 · Bodega norte').length).toBeGreaterThan(0);
+      expect(within(table).getByText('ONT-001 · ONT Huawei · SN-77')).toBeInTheDocument();
+    }
+    expect(
+      within(screen.getByRole('table', { name: 'Historial de solicitudes de baja' })).getByText(
+        'ONT-001 · ONT Huawei',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('si la solicitud llega sin nombres no muestra identificadores internos', async () => {
+    listWriteOffsMock.mockResolvedValue(
+      listResponse([
+        buildWriteOff({ id: 'wo-010', itemId: 'item-002', locationId: 'loc-00000009' }),
+      ]),
+    );
+
+    render(<WriteOffsPanel {...baseProps} />);
 
     const table = await screen.findByRole('table', { name: 'Historial de solicitudes de baja' });
     expect(within(table).getByText('Producto sin identificar')).toBeInTheDocument();
-    expect(within(table).getByText('Equipo sin identificar')).toBeInTheDocument();
-    expect(table).not.toHaveTextContent(/item-00|asset-00|Sin SKU/);
-  });
-
-  it('con el catálogo cargado muestra el SKU y el nombre, o el SKU y el serial', async () => {
-    listWriteOffsMock.mockResolvedValue({
-      data: [
-        buildWriteOff({ id: 'wo-020', itemId: 'item-002' }),
-        buildWriteOff({ id: 'wo-021', itemId: 'item-002', serializedAssetId: 'asset-0099' }),
-      ],
-      total: 2,
-      page: 1,
-      limit: 20,
-    });
-    const items = [{ id: 'item-002', sku: 'ONT-001', name: 'ONT Huawei' }] as never;
-    const assets = [
-      { id: 'asset-0099', inventoryItemId: 'item-002', serialNumber: 'SN-77', assetTag: null },
-    ] as never;
-
-    render(<WriteOffsPanel {...baseProps} items={items} assets={assets} />);
-
-    const table = await screen.findByRole('table', { name: 'Historial de solicitudes de baja' });
-    expect(within(table).getByText('ONT-001 · ONT Huawei')).toBeInTheDocument();
-    expect(within(table).getByText('ONT-001 · SN-77')).toBeInTheDocument();
+    expect(within(table).getByText('Bodega sin identificar')).toBeInTheDocument();
+    expect(table).not.toHaveTextContent(/item-00|loc-00/);
   });
 
   it('muestra estado vacío del historial', async () => {
-    listWriteOffsMock.mockResolvedValue({
-      data: [],
-      total: 0,
-      page: 1,
-      limit: 20,
-    });
+    listWriteOffsMock.mockResolvedValue(listResponse([]));
 
     render(<WriteOffsPanel {...baseProps} />);
 
@@ -225,12 +249,9 @@ describe('WriteOffsPanel historial ADR-065', () => {
 
   it('filtra historial por estado', async () => {
     const user = userEvent.setup();
-    listWriteOffsMock.mockResolvedValue({
-      data: [buildWriteOff({ status: WriteOffStatus.REJECTED, stockMovementId: null })],
-      total: 1,
-      page: 1,
-      limit: 20,
-    });
+    listWriteOffsMock.mockResolvedValue(
+      listResponse([buildWriteOff({ status: WriteOffStatus.REJECTED, stockMovementId: null })]),
+    );
 
     const { rerender } = render(<WriteOffsPanel {...baseProps} />);
 
@@ -255,40 +276,56 @@ describe('WriteOffsPanel historial ADR-065', () => {
     });
   });
 
-  it('ADR-065: reemplaza página (conjuntos disjuntos, sin Cargar más)', async () => {
-    const user = userEvent.setup();
-    const page1 = Array.from({ length: 20 }, (_, i) =>
-      buildWriteOff({ id: `wo-p1-${i}`, movementNumber: `MOV-P1-${i}` }),
-    );
-    const page2 = Array.from({ length: 20 }, (_, i) =>
-      buildWriteOff({ id: `wo-p2-${i}`, movementNumber: `MOV-P2-${i}` }),
-    );
+  const rows = (prefix: string, length: number) =>
+    Array.from({ length }, (_, i) => buildWriteOff({ id: `wo-${prefix}-${i}` }));
+  const row = (id: string) => screen.queryByTestId(`write-off-history-row-wo-${id}`);
 
+  function serveTwoPages() {
     listWriteOffsMock.mockImplementation(async (params?: { page?: number }) => {
       const page = params?.page ?? 1;
-      return {
-        data: page === 1 ? page1 : page2,
-        total: 40,
-        page,
-        limit: 20,
-      };
+      return listResponse(rows(`p${page}`, page === 1 ? 20 : 5), 25, page);
     });
+  }
+
+  it('ADR-065 sin acceso aleatorio: «Cargar más» suma la página siguiente', async () => {
+    const user = userEvent.setup();
+    serveTwoPages();
 
     const { rerender } = render(<WriteOffsPanel {...baseProps} />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('write-off-history-row-wo-p1-0')).toBeInTheDocument();
-    });
-    expect(screen.getAllByText(/Mostrando 1\u201320 de 40 bajas/i).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+    await waitFor(() => expect(row('p1-0')).toBeInTheDocument());
+    expect(screen.getByText('Mostrando 20 de 25 bajas')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Página siguiente' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
     rerender(<WriteOffsPanel {...baseProps} />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('write-off-history-row-wo-p2-0')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('write-off-history-row-wo-p1-0')).not.toBeInTheDocument();
-    expect(listWriteOffsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 20 }));
+    await waitFor(() => expect(row('p2-4')).toBeInTheDocument());
+    expect(row('p1-0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+    expect(listWriteOffsMock).toHaveBeenCalledWith({ page: 2, limit: 20 });
+  });
+
+  it('una URL en la página 2 trae también la primera', async () => {
+    searchParamsMock = new URLSearchParams('writeOffHistory.page=2');
+    serveTwoPages();
+
+    render(<WriteOffsPanel {...baseProps} />);
+
+    await waitFor(() => expect(row('p2-0')).toBeInTheDocument());
+    expect(row('p1-0')).toBeInTheDocument();
+  });
+
+  it('una URL más allá del final avisa y va a la última página', async () => {
+    searchParamsMock = new URLSearchParams('writeOffHistory.page=9');
+    serveTwoPages();
+
+    const { rerender } = render(<WriteOffsPanel {...baseProps} />);
+    await waitFor(() => expect(replaceMock).toHaveBeenCalled());
+    rerender(<WriteOffsPanel {...baseProps} />);
+
+    await waitFor(() => expect(row('p2-0')).toBeInTheDocument());
+    expect(searchParamsMock.get('writeOffHistory.page')).toBe('2');
+    expect(screen.getByText('Página fuera de rango')).toBeInTheDocument();
   });
 });

@@ -80,7 +80,7 @@ export function RadioCardGroup({
                 disabled={disabled || option.disabled === true}
                 aria-describedby={option.disabled ? reasonId : undefined}
                 className={cn(
-                  'mt-0.5 h-4 w-4 shrink-0 accent-iwana-primary',
+                  'mt-0.5 h-4 w-4 shrink-0 accent-iwana-primary dark:scheme-dark dark:accent-iwana-primary-300',
                   interactiveFocusClassName,
                 )}
                 onChange={() => onChange(option.value)}

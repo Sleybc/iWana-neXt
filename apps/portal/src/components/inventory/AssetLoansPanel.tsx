@@ -40,6 +40,7 @@ import {
   formatInventoryDateTime,
   getAssetLoanStatusLabel,
 } from './inventory-labels';
+import { useAssetsById, useItemsById } from './use-missing-names';
 
 export type AssetLoanStatusFilter = AssetLoanStatus | 'all';
 
@@ -75,14 +76,15 @@ function mapInventoryError(error: unknown): string {
 
 function resolveAssetLabel(
   loan: AssetLoanRecord,
-  assets: SerializedAssetRecord[],
-  items: InventoryItemRecord[],
+  assets: ReturnType<typeof useAssetsById>,
+  items: ReturnType<typeof useItemsById>,
 ): string {
-  const asset = assets.find((entry) => entry.id === loan.serializedAssetId);
-  const item = items.find((entry) => entry.id === asset?.inventoryItemId);
-  const sku = item?.sku ?? 'Sin SKU';
-  const serial = asset?.serialNumber ?? asset?.assetTag ?? 'Sin serial';
-  return `${sku} · ${serial}`;
+  const asset = assets.byId.get(loan.serializedAssetId);
+  if (!asset) return assets.placeholder(loan.serializedAssetId, 'Equipo no disponible');
+  const sku =
+    items.byId.get(asset.inventoryItemId)?.sku ??
+    items.placeholder(asset.inventoryItemId, 'Producto no disponible');
+  return `${sku} · ${asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}`;
 }
 
 function AssetLoansPanelInner({
@@ -109,6 +111,14 @@ function AssetLoansPanelInner({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
+  const loanAssets = useAssetsById(
+    loans.map((loan) => loan.serializedAssetId),
+    assets,
+  );
+  const loanItems = useItemsById(
+    loanAssets.records.map((asset) => asset.inventoryItemId),
+    items,
+  );
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -266,7 +276,7 @@ function AssetLoansPanelInner({
             <TableBody>
               {loans.map((loan) => (
                 <TableRow key={loan.id} data-testid={`asset-loan-row-${loan.id}`}>
-                  <TableCell>{resolveAssetLabel(loan, assets, items)}</TableCell>
+                  <TableCell>{resolveAssetLabel(loan, loanAssets, loanItems)}</TableCell>
                   <TableCell>
                     {formatInventoryOpaqueRef('subscriber', loan.subscriberRefId)}
                   </TableCell>
@@ -291,7 +301,7 @@ function AssetLoansPanelInner({
             {loans.map((loan) => (
               <DataListItem
                 key={loan.id}
-                title={resolveAssetLabel(loan, assets, items)}
+                title={resolveAssetLabel(loan, loanAssets, loanItems)}
                 subtitle={getAssetLoanStatusLabel(loan.status)}
                 actions={
                   <Button

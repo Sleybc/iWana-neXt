@@ -123,8 +123,8 @@ describe('ModuleSubnav (contrato DS §3.41.9)', () => {
     const onValueChange = render();
 
     expect(nav()?.getAttribute('aria-label')).toBe('Secciones comerciales');
-    expect(nav()?.className).toContain('flex-row');
-    expect(nav()?.className).toContain('overflow-x-auto');
+    expect(nav()?.querySelector('.flex-row')).not.toBeNull();
+    expect(nav()?.firstElementChild?.className).toContain('overflow-x-auto');
     expect(nav()?.className).toContain('lg:sticky');
     expect(nav()?.className).toContain('lg:top-(--portal-sticky-offset)');
     expect(nav()?.className).toContain('lg:z-(--z-sticky)');
@@ -286,5 +286,52 @@ describe('ModuleSubnav (contrato DS §3.41.9)', () => {
       expect(hiddenList.hasAttribute('aria-labelledby')).toBe(false);
       expect(hiddenList.parentElement?.className).toContain('portal-subnav-group-sans-label');
     });
+  });
+});
+
+describe('ModuleSubnav: desborde (contrato DS §3.8)', () => {
+  const rect = (left: number, right: number) => ({ left, right }) as DOMRect;
+
+  /** Raíl de 300 px sobre 900 px de contenido; la sección activa empieza en `activeLeft`. */
+  function mockLayout(activeLeft: number) {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('aria-current') === 'page') {
+        const offset = this.closest<HTMLElement>('.iwana-tabs-fade')!.scrollLeft;
+        return rect(activeLeft - offset, activeLeft + 100 - offset);
+      }
+      return rect(0, 300);
+    });
+    jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    jest.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+  }
+
+  const scroller = () => container.querySelector<HTMLElement>('.iwana-tabs-fade')!;
+
+  it('deja la sección activa a la vista al cargar y avisa el borde con contenido oculto', () => {
+    mockMatchMedia(true);
+    mockLayout(700);
+    render({ value: 'tax-simulator' });
+
+    // 800 (borde derecho) - (300 - 24 de degradado).
+    expect(scroller().scrollLeft).toBe(524);
+    act(() => void scroller().dispatchEvent(new Event('scroll')));
+    expect(scroller().hasAttribute('data-fade-start')).toBe(true);
+    expect(scroller().hasAttribute('data-fade-end')).toBe(true);
+  });
+
+  it('vuelve a mostrarla al cambiar de sección y no desplaza la que ya se ve', () => {
+    mockMatchMedia(true);
+    mockLayout(100);
+    render({ value: 'plans' });
+    expect(scroller().scrollLeft).toBe(0);
+    expect(scroller().hasAttribute('data-fade-start')).toBe(false);
+    expect(scroller().hasAttribute('data-fade-end')).toBe(true);
+
+    jest.restoreAllMocks();
+    mockLayout(500);
+    render({ value: 'tax-simulator' });
+    expect(scroller().scrollLeft).toBe(324);
   });
 });

@@ -43,6 +43,8 @@ import type {
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { ApiError, purchasingApi } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
+import { loadListView } from './inventory-list-pagination';
+import { useItemsById } from './use-missing-names';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
@@ -80,6 +82,8 @@ import {
   normalizePurchaseWorkbenchTab,
   type PurchaseWorkbenchTab,
 } from './purchase-workbench';
+import { useReturnFocusOnInbox } from './use-create-mode-focus';
+import { useServerSummary } from './use-server-summary';
 
 type PurchaseWorkspaceMode = 'inbox' | 'create' | 'counter-purchase';
 
@@ -100,6 +104,8 @@ function mapPurchaseListError(error: unknown): string {
   }
   return 'No fue posible cargar las solicitudes de compra.';
 }
+
+const fetchRequestSummary = () => purchasingApi.getRequestSummary();
 
 interface PurchaseWorkspaceProps {
   items: InventoryItemRecord[];
@@ -293,6 +299,24 @@ function PurchaseWorkspaceInner({
   const [editingDetail, setEditingDetail] = useState<PurchaseRequestDetailRecord | null>(null);
   const [prefillValues, setPrefillValues] = useState<PurchaseComposerInitialValues | null>(null);
   const [prefillKey, setPrefillKey] = useState<string | null>(null);
+  // Las líneas del detalle y de la orden solo traen el identificador del producto. Sin él no hay
+  // nombre ni se piden los seriales al recibir.
+  const { records: detailItems } = useItemsById(
+    [
+      ...(detail?.lines ?? []).map((line) => line.inventoryItemId),
+      ...latestOrderLines.map((line) => line.itemId),
+    ],
+    items,
+  );
+
+  const composerButtonRef = useRef<HTMLButtonElement>(null);
+  const counterPurchaseButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusTo = useReturnFocusOnInbox(workspaceMode === 'inbox');
+  const {
+    data: summary,
+    failed: summaryFailed,
+    reload: reloadSummary,
+  } = useServerSummary(fetchRequestSummary);
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -303,10 +327,15 @@ function PurchaseWorkspaceInner({
         setIsLoading(true);
       }
       setListError(null);
+      // atajo: se pide en toda recarga del listado, también al filtrar o paginar; separar si pesa.
+      void reloadSummary();
 
       try {
-        const response = await purchasingApi.listRequests(
-          buildPurchaseRequestsListParams(filters, page, pageSize),
+        const response = await loadListView(
+          (next) =>
+            purchasingApi.listRequests(buildPurchaseRequestsListParams(filters, next, pageSize)),
+          page,
+          pageSize,
         );
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
@@ -344,7 +373,7 @@ function PurchaseWorkspaceInner({
         setIsRefreshing(false);
       }
     },
-    [filters, page, pageSize, setQuery],
+    [filters, page, pageSize, reloadSummary, setQuery],
   );
 
   useEffect(() => {
@@ -355,6 +384,8 @@ function PurchaseWorkspaceInner({
   useEffect(() => {
     if (prevPageRef.current === page) return;
     prevPageRef.current = page;
+    // Con «Cargar más» las filas se suman: volver arriba haría perder el sitio.
+    if (!meta.capabilities.randomAccess) return;
     const el = tableShellRef.current;
     if (el && typeof el.scrollIntoView === 'function') {
       try {
@@ -363,7 +394,7 @@ function PurchaseWorkspaceInner({
         // jsdom
       }
     }
-  }, [page]);
+  }, [page, meta.capabilities.randomAccess]);
 
   const pageCount = meta.totalPages ?? (meta.total > 0 ? 1 : 0);
   const effectivePage = meta.page ?? page;
@@ -550,6 +581,7 @@ function PurchaseWorkspaceInner({
       }
     }
 
+    if (!force) returnFocusTo(composerButtonRef);
     setWorkspaceMode('inbox');
     setComposerDirty(false);
     setDraftLineCount(0);
@@ -588,6 +620,7 @@ function PurchaseWorkspaceInner({
   }
 
   function closeCounterPurchaseMode() {
+    returnFocusTo(counterPurchaseButtonRef);
     setWorkspaceMode('inbox');
   }
 
@@ -663,11 +696,11 @@ function PurchaseWorkspaceInner({
       ) : null}
 
       {workspaceMode === 'inbox' ? (
-        /* Conteos KPI son page-local hasta endpoint de agregación. */
         <PurchaseWorkspaceSummary
-          requests={requests}
+          summary={summary}
+          failed={summaryFailed}
+          onRetry={() => void reloadSummary()}
           filters={filters}
-          isLoading={isLoading}
           onKpiFilterChange={handleKpiFilterChange}
         />
       ) : null}
@@ -676,7 +709,7 @@ function PurchaseWorkspaceInner({
         <Panel
           titleRef={requestsTitleRef}
           title="Listado de solicitudes"
-          description="Tabla densa con filtros rápidos y acceso al panel lateral de trabajo."
+          description="Busca y filtra las solicitudes, y abre una para ver su detalle y continuar."
         >
           <div className="space-y-4">
             <PurchaseRequestsToolbar
@@ -689,6 +722,8 @@ function PurchaseWorkspaceInner({
               onRefresh={() => void handleToolbarRefresh()}
               onClearFilters={() => setFilters({})}
               onOpenComposer={openCreateMode}
+              composerButtonRef={composerButtonRef}
+              counterPurchaseButtonRef={counterPurchaseButtonRef}
               {...(onCounterPurchase ? { onOpenCounterPurchase: openCounterPurchaseMode } : {})}
             />
             {requests.length === 0 ? (
@@ -740,7 +775,7 @@ function PurchaseWorkspaceInner({
                   onLoadMore={() => setPage(page + 1)}
                   loading={isRefreshing}
                   resourceLabel="solicitudes"
-                  shown={to}
+                  shown={requests.length}
                   total={meta.total}
                 />
               ) : null}
@@ -797,7 +832,7 @@ function PurchaseWorkspaceInner({
         open={workspaceMode === 'inbox' && Boolean(selectedRequestId) && !orderDrawerOpen}
         returnFocusFallbackRef={requestsTitleRef}
         detail={detail}
-        items={items}
+        items={detailItems}
         catalogOptions={catalogOptions}
         isCatalogSearching={isCatalogSearching}
         {...(onCatalogSearch ? { onCatalogSearch } : {})}
@@ -931,7 +966,7 @@ function PurchaseWorkspaceInner({
         open={orderDrawerOpen}
         request={detail?.request ?? null}
         detail={detail}
-        items={items}
+        items={detailItems}
         supplierLabels={resolvedSupplierLabels}
         latestOrder={latestOrder}
         createError={orderError}

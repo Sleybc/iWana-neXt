@@ -12,6 +12,7 @@ import {
   DataListItem,
   EmptyState,
   Panel,
+  Select,
   SkeletonBlock,
   Table,
   TableBody,
@@ -27,7 +28,7 @@ import {
   TabsTrigger,
 } from '@iwana/ui';
 import { Handshake, MonitorSmartphone, Timer } from 'lucide-react';
-import type { ListMeta } from '@iwana/shared';
+import { SerializedAssetStatus, type ListMeta } from '@iwana/shared';
 import {
   ApiError,
   inventoryApi,
@@ -39,7 +40,14 @@ import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-m
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
-import { formatInventoryDateOnly, getSerializedAssetStatusLabel } from './inventory-labels';
+import {
+  formatInventoryDateOnly,
+  getSerializedAssetStatusLabel,
+  SERIALIZED_ASSET_STATUS_LABELS,
+} from './inventory-labels';
+import { ASSET_REVIEW_ACTION_LABELS, getAssetReviewAction } from './AssetReviewDialog';
+import { loadListView } from './inventory-list-pagination';
+import { useAssetNames } from './use-missing-names';
 import { AssetLoansPanel } from './AssetLoansPanel';
 import { UsefulLifeAlertsPanel } from './UsefulLifeAlertsPanel';
 
@@ -47,6 +55,11 @@ export type AssetsSubview = 'list' | 'loans' | 'useful-life';
 
 const ASSETS_RESOURCE = { singular: 'activo', plural: 'activos' } as const;
 const ASSETS_NAMESPACE = 'assets';
+const ASSETS_FILTER_KEYS = ['status'];
+const STATUS_FILTER_OPTIONS = [
+  { value: '', label: 'Todos los estados' },
+  ...Object.entries(SERIALIZED_ASSET_STATUS_LABELS).map(([value, label]) => ({ value, label })),
+];
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
 
 interface AssetsWorkspaceProps {
@@ -59,6 +72,8 @@ interface AssetsWorkspaceProps {
   initialSubview?: AssetsSubview;
   onSubviewChange?: (subview: AssetsSubview) => void;
   onOpenAssetDetail: (assetId: string) => void;
+  /** Cierra las pruebas o la reparación; sin él no se ofrece. */
+  onFinishReview?: (asset: SerializedAssetRecord) => void;
   onNavigateToReplenishment?: () => void;
 }
 
@@ -77,20 +92,28 @@ function AssetsListSection({
   locations,
   listRevision,
   onOpenAssetDetail,
+  onFinishReview,
 }: {
   items: InventoryItemRecord[];
   locations: StockLocationRecord[];
   listRevision: number;
   onOpenAssetDetail: (assetId: string) => void;
+  onFinishReview?: ((asset: SerializedAssetRecord) => void) | undefined;
 }) {
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
 
-  const { page, pageSize, setPage, setPageSize, setQuery } = useTableQueryState({
-    namespace: ASSETS_NAMESPACE,
-    defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
-  });
+  const { page, pageSize, filters, setFilters, setPage, setPageSize, setQuery } =
+    useTableQueryState({
+      namespace: ASSETS_NAMESPACE,
+      filterKeys: ASSETS_FILTER_KEYS,
+      defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
+    });
+  // La URL la puede escribir cualquiera: un estado desconocido daría 400, así que no viaja.
+  const status = Object.values<string>(SerializedAssetStatus).includes(filters.status ?? '')
+    ? filters.status!
+    : '';
 
   const [assets, setAssets] = useState<SerializedAssetRecord[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
@@ -99,8 +122,7 @@ function AssetsListSection({
   const [listError, setListError] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
 
-  const itemMap = new Map(items.map((item) => [item.id, item]));
-  const locationMap = new Map(locations.map((location) => [location.id, location]));
+  const { itemName, locationName } = useAssetNames(assets, items, locations, listRevision);
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -113,10 +135,12 @@ function AssetsListSection({
       setListError(null);
 
       try {
-        const response = await inventoryApi.listAssets({
+        const response = await loadListView(
+          (next) =>
+            inventoryApi.listAssets({ page: next, limit: pageSize, ...(status ? { status } : {}) }),
           page,
-          limit: pageSize,
-        });
+          pageSize,
+        );
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
           limit: pageSize,
@@ -152,17 +176,65 @@ function AssetsListSection({
         setIsRefreshing(false);
       }
     },
-    [page, pageSize, setQuery],
+    [page, pageSize, setQuery, status],
   );
 
   useEffect(() => {
     void loadPage({ soft: true });
   }, [loadPage, listRevision]);
 
+  // Al cerrar una revisión, el botón de la fila desaparece: el foco pasa a «Ver detalle» o, si la
+  // fila salió del filtro, al filtro de estado.
+  const filterRef = useRef<HTMLDivElement>(null);
+  const reviewedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = reviewedRef.current;
+    const asset = assets.find((entry) => entry.id === id);
+    if (!id || (asset && getAssetReviewAction(asset.currentStatus))) return;
+    reviewedRef.current = null;
+    if (document.activeElement !== document.body) return;
+    const buttons = document.querySelectorAll<HTMLButtonElement>(`[data-asset-view="${id}"]`);
+    // Uno es de la tabla y otro de la lista móvil: el oculto no recibe el foco.
+    buttons.forEach((button) => button.offsetParent && button.focus());
+    if (buttons.length === 0) {
+      filterRef.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+    }
+  }, [assets]);
+
+  const reviewButton = (asset: SerializedAssetRecord) => {
+    const action = onFinishReview ? getAssetReviewAction(asset.currentStatus) : null;
+    return action ? (
+      <Button
+        type="button"
+        size="sm"
+        aria-label={`${ASSET_REVIEW_ACTION_LABELS[action]} del equipo ${asset.serialNumber ?? asset.assetTag ?? 'sin serial'}`}
+        onClick={() => {
+          reviewedRef.current = asset.id;
+          onFinishReview?.(asset);
+        }}
+      >
+        {ASSET_REVIEW_ACTION_LABELS[action]}
+      </Button>
+    ) : null;
+  };
+  const viewButton = (asset: SerializedAssetRecord) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      data-asset-view={asset.id}
+      onClick={() => onOpenAssetDetail(asset.id)}
+    >
+      Ver detalle
+    </Button>
+  );
+
   const prevPageRef = useRef(page);
   useEffect(() => {
     if (prevPageRef.current === page) return;
     prevPageRef.current = page;
+    // Con «Cargar más» las filas se suman: volver arriba haría perder el sitio.
+    if (!meta.capabilities.randomAccess) return;
     const el = tableShellRef.current;
     if (el && typeof el.scrollIntoView === 'function') {
       try {
@@ -171,7 +243,7 @@ function AssetsListSection({
         // jsdom
       }
     }
-  }, [page]);
+  }, [page, meta.capabilities.randomAccess]);
 
   const pageCount = meta.totalPages ?? (meta.total > 0 ? 1 : 0);
   const effectivePage = meta.page ?? page;
@@ -200,13 +272,26 @@ function AssetsListSection({
         </Alert>
       ) : null}
 
+      <div ref={filterRef} className="sm:max-w-xs">
+        <Select
+          label="Estado"
+          value={status}
+          options={STATUS_FILTER_OPTIONS}
+          onChange={(event) => setFilters({ status: event.target.value })}
+        />
+      </div>
+
       {isLoading ? (
         <SkeletonBlock className="h-72" />
       ) : assets.length === 0 ? (
         <EmptyState
           variant="block"
-          title="Sin activos con serial"
-          message="Recibe una compra o registra equipos con serial para verlos aquí."
+          title={status ? 'Sin equipos en este estado' : 'Sin activos con serial'}
+          message={
+            status
+              ? 'Cambia el filtro de estado para ver otros equipos.'
+              : 'Recibe una compra o registra equipos con serial para verlos aquí.'
+          }
         />
       ) : (
         <>
@@ -233,23 +318,15 @@ function AssetsListSection({
                     <TableCell mono>
                       {asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}
                     </TableCell>
-                    <TableCell>
-                      {itemMap.get(asset.inventoryItemId)?.name ?? 'Producto no encontrado'}
-                    </TableCell>
+                    <TableCell>{itemName(asset)}</TableCell>
                     <TableCell>{getSerializedAssetStatusLabel(asset.currentStatus)}</TableCell>
-                    <TableCell>
-                      {locationMap.get(asset.currentLocationId ?? '')?.name ?? 'Sin ubicación'}
-                    </TableCell>
+                    <TableCell>{locationName(asset)}</TableCell>
                     <TableCell>{formatInventoryDateOnly(asset.purchaseDate)}</TableCell>
                     <TableCell>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => onOpenAssetDetail(asset.id)}
-                      >
-                        Ver detalle
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        {reviewButton(asset)}
+                        {viewButton(asset)}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -260,24 +337,17 @@ function AssetsListSection({
                 <DataListItem
                   key={asset.id}
                   title={asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}
-                  subtitle={itemMap.get(asset.inventoryItemId)?.name ?? 'Producto no encontrado'}
-                  meta={<span>{getSerializedAssetStatusLabel(asset.currentStatus)}</span>}
-                  actions={
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => onOpenAssetDetail(asset.id)}
-                    >
-                      Ver detalle
-                    </Button>
+                  subtitle={itemName(asset)}
+                  meta={
+                    // La acción va debajo: junto al título lo dejaría sin ancho en 390 px.
+                    <div className="space-y-2">
+                      <p>{getSerializedAssetStatusLabel(asset.currentStatus)}</p>
+                      {reviewButton(asset)}
+                    </div>
                   }
+                  actions={viewButton(asset)}
                   fields={[
-                    {
-                      label: 'Ubicación',
-                      value:
-                        locationMap.get(asset.currentLocationId ?? '')?.name ?? 'Sin ubicación',
-                    },
+                    { label: 'Ubicación', value: locationName(asset) },
                     { label: 'Compra', value: formatInventoryDateOnly(asset.purchaseDate) },
                   ]}
                 />
@@ -310,7 +380,7 @@ function AssetsListSection({
                 onLoadMore={() => setPage(page + 1)}
                 loading={isRefreshing}
                 resourceLabel="activos"
-                shown={to}
+                shown={assets.length}
                 total={meta.total}
               />
             ) : null}
@@ -329,6 +399,7 @@ export function AssetsWorkspace({
   initialSubview = 'list',
   onSubviewChange,
   onOpenAssetDetail,
+  onFinishReview,
   onNavigateToReplenishment,
 }: AssetsWorkspaceProps) {
   return (
@@ -363,6 +434,7 @@ export function AssetsWorkspace({
               locations={locations}
               listRevision={listRevision}
               onOpenAssetDetail={onOpenAssetDetail}
+              onFinishReview={onFinishReview}
             />
           </Suspense>
         </TabsContent>

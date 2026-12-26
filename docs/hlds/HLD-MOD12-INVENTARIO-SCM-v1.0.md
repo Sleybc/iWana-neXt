@@ -234,6 +234,7 @@ graph TB
 | `IN_TESTING` | Requiere reparacion | `IN_REPAIR` |
 | `IN_REPAIR` | Reparacion exitosa | `AVAILABLE_REFURBISHED` |
 | `IN_TESTING` | Irrecuperable | `WRITTEN_OFF` |
+| `AVAILABLE`, `AVAILABLE_REFURBISHED` | Baja aprobada (daño, obsolescencia, vencimiento u otro; decisión del dueño, 2026-12-24) | `WRITTEN_OFF` |
 | Cualquier no terminal | Perdida/robo aprobado | `LOST` |
 
 Estados terminales: `SOLD`, `INTERNAL_CONSUMED`, `WRITTEN_OFF`, `LOST`.

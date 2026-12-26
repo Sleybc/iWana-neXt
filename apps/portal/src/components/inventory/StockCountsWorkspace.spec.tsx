@@ -206,6 +206,37 @@ describe('StockCountsWorkspace', () => {
     });
   });
 
+  it('sin acceso aleatorio, «Cargar más» suma las filas en vez de sustituirlas', async () => {
+    const user = userEvent.setup();
+    listCountsMock.mockImplementation(async ({ page }: { page: number }) => ({
+      data: [{ ...baseCount, id: `count-${page}`, countNumber: `CNT-${page}` }],
+      meta: {
+        ...pageMeta(2, page, 1),
+        capabilities: { randomAccess: false, sortableFields: [] },
+      },
+    }));
+    const view = () => (
+      <StockCountsWorkspace
+        locations={locations}
+        categories={[]}
+        canClose
+        onCreate={jest.fn()}
+        onUpdate={jest.fn()}
+        onClose={jest.fn()}
+        onCancel={jest.fn()}
+        onOpenDetail={jest.fn()}
+        onRefresh={jest.fn()}
+      />
+    );
+    const { rerender } = render(view());
+
+    await user.click(await screen.findByRole('button', { name: 'Cargar más' }));
+    rerender(view());
+
+    expect(await screen.findByTestId('count-row-count-2')).toBeInTheDocument();
+    expect(screen.getByTestId('count-row-count-1')).toBeInTheDocument();
+  });
+
   it('ADR-065: reemplaza página y filtra estado en servidor (sin Cargar más)', async () => {
     const user = userEvent.setup();
     const page1 = Array.from({ length: 20 }, (_, i) => ({

@@ -117,7 +117,14 @@ describe('ReplenishmentService', () => {
       getMany: jest.fn().mockResolvedValue(input.poLines ?? []),
     };
 
+    // El disponible lo calcula la base (planning-availability.postgres.integration.spec.ts).
+    const availability = (input.balances ?? []).map((balance) => ({
+      itemId: balance.itemId,
+      available: String(Number(balance.quantityOnHand) - Number(balance.quantityReserved)),
+    }));
+
     const manager = {
+      query: jest.fn().mockResolvedValue(availability),
       find: jest.fn().mockImplementation((entity: unknown) => {
         if (entity === InventoryItem) {
           return Promise.resolve(input.items ?? []);

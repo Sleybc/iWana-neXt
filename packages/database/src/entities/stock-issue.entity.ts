@@ -16,6 +16,10 @@ import { StockIssueStatus, StockIssueType } from '@iwana/shared';
   'destinationLocationId',
   'createdAt',
 ])
+@Index('uq_stock_issues_tenant_idempotency_key', ['tenantId', 'idempotencyKey'], {
+  unique: true,
+  where: `"idempotency_key" IS NOT NULL`,
+})
 @Entity({ name: 'stock_issues' })
 export class StockIssue {
   @PrimaryGeneratedColumn('uuid')
@@ -84,6 +88,25 @@ export class StockIssue {
 
   @Column({ name: 'stock_movement_id', type: 'uuid', nullable: true })
   stockMovementId: string | null;
+
+  /** Reintento seguro del alta. `select: false`: no sale en ninguna lectura ni respuesta. */
+  @Column({
+    name: 'idempotency_key',
+    type: 'varchar',
+    length: 160,
+    nullable: true,
+    select: false,
+  })
+  idempotencyKey?: string | null;
+
+  @Column({
+    name: 'creation_request_hash',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+    select: false,
+  })
+  creationRequestHash?: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

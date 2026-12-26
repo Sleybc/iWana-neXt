@@ -114,7 +114,20 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // `crm.expedientes.manage`, solo `added`.
     // 6B1: `GET /wfm/events/:id/reschedules`, el historial de reagendamientos de una visita, bajo la
     // misma clave y el mismo alcance que `GET /wfm/events/:id`, solo `added`.
+    // MOD12, totales de los indicadores: `GET /inventory/issues/summary` (`inventory.stock.read`) y
+    // `GET /purchasing/requests/summary` (`inventory.purchasing.read`), solo conteos, solo `added`.
+    // MOD12, lectura agregada de existencias: listado, desglose y resumen de custodia, los tres con
+    // `inventory.stock.read`, sin costos y solo `added`.
+    // MOD12, terminar pruebas y terminar reparación de un equipo devuelto, con
+    // `inventory.stock.manage`, solo `added`.
     const admittedDebtDifferences = new Set([
+      'route POST /inventory/assets/:id/finish-testing :: added',
+      'route POST /inventory/assets/:id/finish-repair :: added',
+      'route GET /inventory/issues/summary :: added',
+      'route GET /purchasing/requests/summary :: added',
+      'route GET /inventory/custody/summary :: added',
+      'route GET /inventory/stock-overview :: added',
+      'route GET /inventory/stock-overview/:itemId/breakdown :: added',
       'route GET /crm/contracts/:id/plan-price :: added',
       'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',
       'route GET /organization/business-hours/sites :: added',

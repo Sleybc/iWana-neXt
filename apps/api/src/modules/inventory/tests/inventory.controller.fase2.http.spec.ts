@@ -15,6 +15,7 @@ import { CounterPurchaseService } from '../services/counter-purchase.service';
 import { CycleCountService } from '../services/cycle-count.service';
 import { InventoryCategoryService } from '../services/inventory-category.service';
 import { InventoryDashboardService } from '../services/inventory-dashboard.service';
+import { StockOverviewService } from '../services/stock-overview.service';
 import { InventoryItemService } from '../services/inventory-item.service';
 import { ReplenishmentService } from '../services/replenishment.service';
 import { SerializedAssetService } from '../services/serialized-asset.service';
@@ -133,6 +134,7 @@ describe('InventoryController Fase 2 — doble guard', () => {
         { provide: StockIssuePickingService, useValue: {} },
         { provide: CounterPurchaseService, useValue: {} },
         { provide: InventoryDashboardService, useValue: {} },
+        { provide: StockOverviewService, useValue: {} },
         { provide: ReplenishmentService, useValue: replenishmentServiceMock },
         { provide: CycleCountService, useValue: {} },
         { provide: AssetLoanService, useValue: {} },

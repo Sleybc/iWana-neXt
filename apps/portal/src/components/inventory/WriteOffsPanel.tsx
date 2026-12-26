@@ -21,20 +21,11 @@ import {
   TableCell,
   TableHead,
   TableHeader,
-  TablePager,
-  TablePageSizeSelect,
   TableRow,
   Textarea,
 } from '@iwana/ui';
-import {
-  ApiError,
-  inventoryApi,
-  type InventoryItemRecord,
-  type InventoryWriteOffRecord,
-  type SerializedAssetRecord,
-  type StockLocationRecord,
-} from '@/lib/api-client';
-import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
+import { ApiError, inventoryApi, type InventoryWriteOffRecord } from '@/lib/api-client';
+import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
@@ -46,11 +37,13 @@ import {
   WRITE_OFF_REASON_LABELS,
   WRITE_OFF_STATUS_LABELS,
 } from './inventory-labels';
+import { loadListView } from './inventory-list-pagination';
 import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
 
 import { InventoryAssetPicker } from './InventoryAssetPicker';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
+import { keepUnlessReplaced, type SerialControl } from './use-serial-control';
 
 export type WriteOffHistoryStatusFilter = WriteOffStatus | 'all';
 
@@ -65,11 +58,9 @@ export interface WriteOffRequestFormState {
 
 interface WriteOffsPanelProps {
   pending: InventoryWriteOffRecord[];
-  /** Opcional: solo enriquecer etiquetas de listados (ya no alimenta pickers). */
-  items?: InventoryItemRecord[];
-  assets?: SerializedAssetRecord[];
-  locations?: StockLocationRecord[];
   requestForm: WriteOffRequestFormState;
+  /** Control del producto elegido en la solicitud. */
+  serialControl: SerialControl;
   onRequestFormChange: (next: WriteOffRequestFormState) => void;
   isSubmittingRequest: boolean;
   requestError: string | null;
@@ -91,37 +82,22 @@ interface WriteOffsPanelProps {
   onOpenMovement: (stockMovementId: string) => void;
 }
 
-function resolveSubjectLabel(
-  writeOff: InventoryWriteOffRecord,
-  items: InventoryItemRecord[],
-  assets: SerializedAssetRecord[],
-): string {
-  if (writeOff.serializedAssetId) {
-    const asset = assets.find((entry) => entry.id === writeOff.serializedAssetId);
-    // Con el equipo sin cargar no hay serial que mostrar, y un identificador interno no se muestra.
-    if (!asset) return 'Equipo sin identificar';
-    const item = items.find((entry) => entry.id === (asset.inventoryItemId ?? writeOff.itemId));
-    return `${item?.sku ?? 'Producto sin identificar'} · ${asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}`;
-  }
-
-  const item = items.find((entry) => entry.id === writeOff.itemId);
-  if (item) {
-    return `${item.sku} · ${item.name}`;
-  }
-
-  return writeOff.itemId ? 'Producto sin identificar' : 'Sin referencia';
+/** «SKU · nombre», con el serial si la baja es de un equipo. Sale de la propia solicitud. */
+function resolveSubjectLabel({ item, serializedAsset, itemId }: InventoryWriteOffRecord): string {
+  const parts = [
+    item ? `${item.sku} · ${item.name}` : itemId ? 'Producto sin identificar' : null,
+    serializedAsset?.serialNumber,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : 'Sin referencia';
 }
 
-function resolveLocationLabel(
-  writeOff: InventoryWriteOffRecord,
-  locations: StockLocationRecord[],
-): string {
-  const location = locations.find((entry) => entry.id === writeOff.locationId);
-  if (location) {
-    return `${location.code} · ${location.name}`;
-  }
+function resolveLocationLabel({ location }: InventoryWriteOffRecord): string {
+  return location ? `${location.code} · ${location.name}` : 'Bodega sin identificar';
+}
 
-  return writeOff.locationId.slice(0, 8);
+/** El título de la tarjeta recorta: aquí se parte en líneas para no ocultar el serial. */
+function wrapped(text: string) {
+  return <span className="whitespace-normal break-words">{text}</span>;
 }
 
 function resolveUserLabel(userLabelById: Map<string, string>, userId: string): string {
@@ -154,30 +130,24 @@ function mapHistoryError(error: unknown): string {
 }
 
 interface WriteOffHistorySectionProps {
-  items: InventoryItemRecord[];
-  assets: SerializedAssetRecord[];
   userLabelById: Map<string, string>;
   historyRevision: number;
   onOpenMovement: (stockMovementId: string) => void;
 }
 
 function WriteOffHistorySectionInner({
-  items,
-  assets,
   userLabelById,
   historyRevision,
   onOpenMovement,
 }: WriteOffHistorySectionProps) {
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
-  const tableShellRef = useRef<HTMLDivElement | null>(null);
 
-  const { page, pageSize, filters, setPage, setPageSize, setFilters, setQuery } =
-    useTableQueryState({
-      namespace: 'writeOffHistory',
-      filterKeys: HISTORY_FILTER_KEYS,
-      defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
-    });
+  const { page, pageSize, filters, setPage, setFilters, setQuery } = useTableQueryState({
+    namespace: 'writeOffHistory',
+    filterKeys: HISTORY_FILTER_KEYS,
+    defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
+  });
 
   const statusFilter = (filters.status as WriteOffHistoryStatusFilter | undefined) ?? 'all';
   const [history, setHistory] = useState<InventoryWriteOffRecord[]>([]);
@@ -198,25 +168,19 @@ function WriteOffHistorySectionInner({
       setError(null);
 
       try {
-        const response = await inventoryApi.writeOffs.list({
-          ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+        const response = await loadListView(
+          (next) =>
+            inventoryApi.writeOffs.list({
+              ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+              page: next,
+              limit: pageSize,
+            }),
           page,
-          limit: pageSize,
-        });
-        const nextMeta = normalizeListMeta(
-          {
-            page: response.page,
-            limit: response.limit ?? pageSize,
-            total: response.total,
-            mode: 'page',
-            capabilities: { randomAccess: true, sortableFields: [] },
-          },
-          { dataLength: response.data.length, limit: pageSize },
+          pageSize,
         );
-        const requestedPage = page;
-        const totalPages = nextMeta.totalPages ?? 0;
+        const totalPages = response.meta.totalPages ?? 0;
 
-        if (totalPages > 0 && requestedPage > totalPages) {
+        if (totalPages > 0 && page > totalPages) {
           if (!outOfRangeShownRef.current) {
             outOfRangeShownRef.current = true;
             setOutOfRangeNotice(PAGE_OUT_OF_RANGE_NOTICE);
@@ -225,13 +189,8 @@ function WriteOffHistorySectionInner({
           return;
         }
 
-        if (response.data.length === 0 && requestedPage > 1 && nextMeta.total > 0) {
-          setQuery({ page: Math.max(1, totalPages || requestedPage - 1) }, { history: 'replace' });
-          return;
-        }
-
         setHistory(response.data);
-        setMeta(nextMeta);
+        setMeta(response.meta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
         setError(mapHistoryError(loadError));
@@ -250,31 +209,6 @@ function WriteOffHistorySectionInner({
   useEffect(() => {
     void loadPage({ soft: true });
   }, [loadPage, historyRevision]);
-
-  const prevPageRef = useRef(page);
-  useEffect(() => {
-    if (prevPageRef.current === page) return;
-    prevPageRef.current = page;
-    const el = tableShellRef.current;
-    if (el && typeof el.scrollIntoView === 'function') {
-      try {
-        el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      } catch {
-        // jsdom
-      }
-    }
-  }, [page]);
-
-  const pageCount = meta.totalPages ?? (meta.total > 0 ? 1 : 0);
-  const effectivePage = meta.page ?? page;
-  const { from, to } = listPageWindow({
-    page: effectivePage,
-    limit: meta.limit || pageSize,
-    total: meta.total,
-  });
-  const randomAccess = meta.capabilities.randomAccess;
-  const showPager = !isLoading && meta.total > 0;
-  const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
 
   return (
     <Panel
@@ -326,7 +260,7 @@ function WriteOffHistorySectionInner({
           message="Las bajas solicitadas aparecerán aquí con su estado y trazabilidad."
         />
       ) : (
-        <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+        <Card padding="none" className="overflow-hidden">
           <Table
             caption="Historial de solicitudes de baja"
             className="max-md:hidden"
@@ -336,6 +270,7 @@ function WriteOffHistorySectionInner({
             <TableHeader>
               <TableRow>
                 <TableHead>Referencia</TableHead>
+                <TableHead>Bodega</TableHead>
                 <TableHead>Motivo</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead>Solicitante</TableHead>
@@ -346,7 +281,8 @@ function WriteOffHistorySectionInner({
             <TableBody>
               {history.map((writeOff) => (
                 <TableRow key={writeOff.id} data-testid={`write-off-history-row-${writeOff.id}`}>
-                  <TableCell>{resolveSubjectLabel(writeOff, items, assets)}</TableCell>
+                  <TableCell>{resolveSubjectLabel(writeOff)}</TableCell>
+                  <TableCell>{resolveLocationLabel(writeOff)}</TableCell>
                   <TableCell>{getWriteOffReasonLabel(writeOff.reason)}</TableCell>
                   <TableCell>{getWriteOffStatusLabel(writeOff.status)}</TableCell>
                   <TableCell>
@@ -381,8 +317,8 @@ function WriteOffHistorySectionInner({
             {history.map((writeOff) => (
               <DataListItem
                 key={writeOff.id}
-                title={resolveSubjectLabel(writeOff, items, assets)}
-                subtitle={getWriteOffReasonLabel(writeOff.reason)}
+                title={wrapped(resolveSubjectLabel(writeOff))}
+                subtitle={wrapped(resolveLocationLabel(writeOff))}
                 meta={<span>{getWriteOffStatusLabel(writeOff.status)}</span>}
                 actions={
                   writeOff.status === WriteOffStatus.COMPLETED && writeOff.stockMovementId ? (
@@ -397,6 +333,7 @@ function WriteOffHistorySectionInner({
                   ) : undefined
                 }
                 fields={[
+                  { label: 'Motivo', value: getWriteOffReasonLabel(writeOff.reason) },
                   {
                     label: 'Solicitante',
                     value: resolveUserLabel(userLabelById, writeOff.requestedByUserId),
@@ -409,37 +346,14 @@ function WriteOffHistorySectionInner({
               />
             ))}
           </DataList>
-          {showPager && randomAccess ? (
-            <TablePager
-              page={effectivePage}
-              pageCount={Math.max(1, pageCount)}
-              onPageChange={setPage}
-              from={from}
-              to={to}
-              total={meta.total}
-              resource={HISTORY_RESOURCE}
-              loading={refreshing}
-              pageSizeControl={
-                showPageSize ? (
-                  <TablePageSizeSelect
-                    value={pageSize}
-                    onChange={setPageSize}
-                    disabled={refreshing}
-                  />
-                ) : undefined
-              }
-            />
-          ) : null}
-          {showPager && !randomAccess ? (
-            <OperationsLoadMore
-              hasMore={meta.hasMore}
-              onLoadMore={() => setPage(page + 1)}
-              loading={refreshing}
-              resourceLabel="bajas"
-              shown={to}
-              total={meta.total}
-            />
-          ) : null}
+          <OperationsLoadMore
+            hasMore={meta.hasMore}
+            onLoadMore={() => setPage(page + 1)}
+            loading={refreshing}
+            resourceLabel="bajas"
+            shown={history.length}
+            total={meta.total}
+          />
         </Card>
       )}
     </Panel>
@@ -456,10 +370,8 @@ function WriteOffHistorySection(props: WriteOffHistorySectionProps) {
 
 export function WriteOffsPanel({
   pending,
-  items = [],
-  assets = [],
-  locations = [],
   requestForm,
+  serialControl,
   onRequestFormChange,
   isSubmittingRequest,
   requestError,
@@ -499,6 +411,8 @@ export function WriteOffsPanel({
     }
     return `${pending.length} solicitud${pending.length === 1 ? '' : 'es'} en espera`;
   }, [pending.length]);
+
+  const fixedToOne = serialControl !== 'none' && Boolean(requestForm.serializedAssetId);
 
   function handleStartReject(writeOffId: string) {
     setRejectingId(writeOffId);
@@ -599,20 +513,13 @@ export function WriteOffsPanel({
             debounceMs={0}
             onChange={(itemId, item) => {
               setItemSelectedLabel(item ? item.label : null);
-              onRequestFormChange({ ...requestForm, itemId: itemId ?? '' });
-            }}
-          />
-          <InventoryAssetPicker
-            id="write-off-asset"
-            label="Equipo con serial (opcional)"
-            value={requestForm.serializedAssetId || null}
-            selectedLabel={assetSelectedLabel}
-            onChange={(assetId, item) => {
-              setAssetSelectedLabel(item ? item.label : null);
-              onRequestFormChange({
-                ...requestForm,
-                serializedAssetId: assetId ?? '',
-              });
+              const serializedAssetId = keepUnlessReplaced(
+                requestForm.itemId,
+                itemId,
+                requestForm.serializedAssetId,
+              );
+              if (!serializedAssetId) setAssetSelectedLabel(null);
+              onRequestFormChange({ ...requestForm, itemId: itemId ?? '', serializedAssetId });
             }}
           />
           <InventoryLocationPicker
@@ -624,15 +531,63 @@ export function WriteOffsPanel({
             debounceMs={0}
             onChange={(locationId, item) => {
               setLocationSelectedLabel(item ? item.label : null);
-              onRequestFormChange({ ...requestForm, locationId: locationId ?? '' });
+              const serializedAssetId = keepUnlessReplaced(
+                requestForm.locationId,
+                locationId,
+                requestForm.serializedAssetId,
+              );
+              if (!serializedAssetId) setAssetSelectedLabel(null);
+              onRequestFormChange({
+                ...requestForm,
+                locationId: locationId ?? '',
+                serializedAssetId,
+              });
             }}
           />
+          {serialControl === 'none' ? null : (
+            <div className="space-y-1">
+              <InventoryAssetPicker
+                id="write-off-asset"
+                label={
+                  serialControl === 'required'
+                    ? 'Equipo con serial'
+                    : 'Equipo con serial (opcional)'
+                }
+                value={requestForm.serializedAssetId || null}
+                selectedLabel={assetSelectedLabel}
+                // Sin filtro de estado: la API decide cuáles admite cada motivo y lo explica al
+                // solicitar. Sí exige que figuren en la ubicación indicada.
+                statuses={null}
+                itemId={requestForm.itemId}
+                locationId={requestForm.locationId}
+                aria-describedby={serialControl === 'required' ? 'write-off-asset-hint' : undefined}
+                onChange={(assetId, item) => {
+                  setAssetSelectedLabel(item ? item.label : null);
+                  onRequestFormChange({
+                    ...requestForm,
+                    serializedAssetId: assetId ?? '',
+                  });
+                }}
+              />
+              {serialControl === 'required' ? (
+                <p
+                  id="write-off-asset-hint"
+                  className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                >
+                  Elige el equipo. Sin equipo, solo puedes dar de baja unidades que no tienen uno
+                  registrado.
+                </p>
+              ) : null}
+            </div>
+          )}
           <Input
             label="Cantidad"
             type="number"
             min="0"
             step="0.01"
-            value={requestForm.quantity}
+            value={fixedToOne ? '1' : requestForm.quantity}
+            readOnly={fixedToOne}
+            helperText={fixedToOne ? 'Con un equipo elegido es una unidad.' : undefined}
             onChange={(event) =>
               onRequestFormChange({ ...requestForm, quantity: event.target.value })
             }
@@ -658,14 +613,14 @@ export function WriteOffsPanel({
         </div>
 
         {requestSuccess ? (
-          <Alert variant="success">
+          <Alert variant="success" className="mt-4">
             <AlertTitle>Solicitud enviada</AlertTitle>
             <AlertDescription>{requestSuccess}</AlertDescription>
           </Alert>
         ) : null}
 
         {requestError ? (
-          <Alert variant="error">
+          <Alert variant="error" className="mt-4">
             <AlertTitle>No fue posible registrar la solicitud</AlertTitle>
             <AlertDescription>{requestError}</AlertDescription>
           </Alert>
@@ -735,8 +690,8 @@ export function WriteOffsPanel({
                       key={writeOff.id}
                       data-testid={`write-off-pending-row-${writeOff.id}`}
                     >
-                      <TableCell>{resolveSubjectLabel(writeOff, items, assets)}</TableCell>
-                      <TableCell>{resolveLocationLabel(writeOff, locations)}</TableCell>
+                      <TableCell>{resolveSubjectLabel(writeOff)}</TableCell>
+                      <TableCell>{resolveLocationLabel(writeOff)}</TableCell>
                       <TableCell>{formatInventoryQuantity(writeOff.quantity)}</TableCell>
                       <TableCell>{getWriteOffReasonLabel(writeOff.reason)}</TableCell>
                       <TableCell>
@@ -753,8 +708,8 @@ export function WriteOffsPanel({
               {pending.map((writeOff) => (
                 <DataListItem
                   key={writeOff.id}
-                  title={resolveSubjectLabel(writeOff, items, assets)}
-                  subtitle={resolveLocationLabel(writeOff, locations)}
+                  title={wrapped(resolveSubjectLabel(writeOff))}
+                  subtitle={wrapped(resolveLocationLabel(writeOff))}
                   meta={renderPendingActions(writeOff)}
                   fields={[
                     {
@@ -777,8 +732,6 @@ export function WriteOffsPanel({
       </Panel>
 
       <WriteOffHistorySection
-        items={items}
-        assets={assets}
         userLabelById={userLabelById}
         historyRevision={historyRevision}
         onOpenMovement={onOpenMovement}

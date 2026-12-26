@@ -1,12 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  PurchaseRequestStatus,
   PurchaseRequestLineSourceKind,
   PurchaseRequestLineStatus,
   PurchaseRequestPriority,
   PurchaseRequestType,
 } from '@iwana/shared';
-import { purchasingApi } from '@/lib/api-client';
+import { inventoryApi, purchasingApi } from '@/lib/api-client';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { PurchaseWorkspace } from './PurchaseWorkspace';
 
@@ -30,7 +31,10 @@ jest.mock('@/lib/api-client', () => {
     purchasingApi: {
       ...actual.purchasingApi,
       listRequests: jest.fn(),
+      getRequestSummary: jest.fn().mockResolvedValue({}),
+      getRequestDetail: jest.fn(),
     },
+    inventoryApi: { ...actual.inventoryApi, getItem: jest.fn() },
   };
 });
 
@@ -64,11 +68,20 @@ jest.mock('./PurchaseRequestsToolbar', () => ({
 }));
 
 jest.mock('./PurchaseRequestsTable', () => ({
-  PurchaseRequestsTable: () => <div>Tabla compras</div>,
+  PurchaseRequestsTable: ({ onSelectRequest }: { onSelectRequest: (id: string) => void }) => (
+    <>
+      <div>Tabla compras</div>
+      <button type="button" onClick={() => onSelectRequest('req-1')}>
+        Abrir solicitud
+      </button>
+    </>
+  ),
 }));
 
 jest.mock('./PurchaseRequestWorkbenchDrawer', () => ({
-  PurchaseRequestWorkbenchDrawer: () => null,
+  PurchaseRequestWorkbenchDrawer: ({ items }: { items: Array<{ name: string }> }) => (
+    <p>Productos del detalle: {items.map((item) => item.name).join(', ')}</p>
+  ),
 }));
 
 jest.mock('./PurchaseOrderDrawer', () => ({
@@ -190,6 +203,63 @@ describe('PurchaseWorkspace', () => {
     });
   });
 
+  it('sin acceso aleatorio, «Cargar más» suma las solicitudes en vez de sustituirlas', async () => {
+    listRequestsMock.mockImplementation(async ({ page }: { page: number }) => ({
+      data: [
+        {
+          id: `req-${page}`,
+          requestNumber: `SC-${page}`,
+          title: `Solicitud ${page}`,
+          status: PurchaseRequestStatus.DRAFT,
+          priority: PurchaseRequestPriority.NORMAL,
+          requestType: PurchaseRequestType.REPLENISHMENT,
+          requestingArea: 'Existencias',
+          neededByDate: null,
+          createdAt: '2026-07-18T12:00:00.000Z',
+          updatedAt: '2026-07-18T12:00:00.000Z',
+        },
+      ],
+      meta: {
+        nextCursor: null,
+        total: 3,
+        totalIsEstimate: false,
+        page,
+        limit: 1,
+        totalPages: 3,
+        hasMore: page < 3,
+        mode: 'page',
+        capabilities: { randomAccess: false, sortableFields: [] },
+        sort: null,
+      },
+    }));
+    const { rerender } = render(<PurchaseWorkspace {...baseProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar más' }));
+    rerender(<PurchaseWorkspace {...baseProps} />);
+
+    // La tabla está simulada: se cuenta lo que anuncia el pie.
+    expect(await screen.findByText('Mostrando 2 de 3 solicitudes')).toBeInTheDocument();
+  });
+
+  it('al entrar directo carga los productos de las líneas de la solicitud abierta', async () => {
+    jest
+      .mocked(inventoryApi.getItem)
+      .mockResolvedValue({ id: 'item-9', name: 'ONT WiFi' } as never);
+    jest.mocked(purchasingApi.getRequestDetail).mockResolvedValue({
+      request: { id: 'req-1', status: PurchaseRequestStatus.DRAFT },
+      lines: [{ id: 'line-1', inventoryItemId: 'item-9' }],
+      quotes: [],
+      awards: [],
+      orders: [],
+    } as never);
+    render(<PurchaseWorkspace {...baseProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir solicitud' }));
+
+    expect(await screen.findByText('Productos del detalle: ONT WiFi')).toBeInTheDocument();
+    expect(inventoryApi.getItem).toHaveBeenCalledWith('item-9');
+  });
+
   it('ADR-065: self-fetch con page+limit y sin Cargar más', async () => {
     listRequestsMock.mockResolvedValue({
       data: [
@@ -225,6 +295,18 @@ describe('PurchaseWorkspace', () => {
     });
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(screen.getByText('Tabla compras')).toBeInTheDocument();
+  });
+
+  it('refresca el resumen del servidor cuando el padre recarga el listado', async () => {
+    const getSummary = purchasingApi.getRequestSummary as jest.Mock;
+    getSummary.mockResolvedValue({});
+    const { rerender } = render(<PurchaseWorkspace {...baseProps} />);
+    await waitFor(() => expect(getSummary).toHaveBeenCalled());
+    const calls = getSummary.mock.calls.length;
+
+    rerender(<PurchaseWorkspace {...baseProps} listRevision={1} />);
+
+    await waitFor(() => expect(getSummary.mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('pide la lista una sola vez y no la repite sin una acción del usuario', async () => {
