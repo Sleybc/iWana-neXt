@@ -12,6 +12,7 @@ import {
   Panel,
   SkeletonBlock,
   PageHeader,
+  useLeaveGuard,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -62,6 +63,7 @@ export function CalendarSettingsClient() {
   const [pendingChanges, setPendingChanges] = useState({ organization: false, site: false });
   const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const loadRequestSequenceRef = useRef(0);
+  const { dialog: leaveDialog } = useLeaveGuard(pendingChanges.organization || pendingChanges.site);
 
   const handleOrganizationDirtyChange = useCallback((isDirty: boolean) => {
     setPendingChanges((current) =>
@@ -265,6 +267,7 @@ export function CalendarSettingsClient() {
         title={CALENDAR_SETTINGS_COPY.pageTitle}
         description={CALENDAR_SETTINGS_COPY.pageSubtitle}
       />
+      {leaveDialog}
 
       {refreshNotice ? (
         <Alert variant="warning" icon={<TriangleAlert />}>
@@ -291,19 +294,20 @@ export function CalendarSettingsClient() {
 
       <section
         data-testid="calendar-shell-grid"
-        className="grid gap-8 xl:grid-cols-2 xl:items-start xl:gap-6"
+        className="grid gap-8 @6xl/settings:grid-cols-2 @6xl/settings:items-start @6xl/settings:gap-6"
         aria-label="Distribución del calendario operativo"
         aria-busy={isRefreshing}
       >
         <div
           data-testid="calendar-column-left"
-          className="contents xl:col-start-1 xl:flex xl:flex-col xl:gap-6"
+          className="contents @6xl/settings:col-start-1 @6xl/settings:flex @6xl/settings:flex-col @6xl/settings:gap-6"
         >
           <div
+            id="horario-base"
             data-testid="calendar-step-1"
             role="group"
             aria-label={CALENDAR_SETTINGS_COPY.organizationTitle}
-            className="order-1 min-w-0"
+            className="order-1 min-w-0 scroll-mt-20"
           >
             {resourceErrors.companyHours && !loadedResources.companyHours ? (
               renderUnavailablePanel({
@@ -359,7 +363,7 @@ export function CalendarSettingsClient() {
 
         <div
           data-testid="calendar-column-right"
-          className="contents xl:col-start-2 xl:flex xl:flex-col xl:gap-6"
+          className="contents @6xl/settings:col-start-2 @6xl/settings:flex @6xl/settings:flex-col @6xl/settings:gap-6"
         >
           <div
             data-testid="calendar-step-2"

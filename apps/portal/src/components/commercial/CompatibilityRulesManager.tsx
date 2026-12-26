@@ -439,7 +439,11 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
             }}
           />
 
-          <Table caption="Reglas de reemplazo" fixedColumn="wide" className="max-md:hidden">
+          <Table
+            caption="Reglas de reemplazo"
+            fixedColumn="wide"
+            className="@max-3xl/settings:hidden"
+          >
             <TableHeader>
               <TableRow>
                 <TableHead fixed>Ítem obsoleto → Sucesor</TableHead>
@@ -466,7 +470,7 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
             </TableBody>
           </Table>
 
-          <DataList label="Reglas de reemplazo">
+          <DataList label="Reglas de reemplazo" className="md:block @3xl/settings:hidden">
             {replacesRules.map((rule) => (
               <DataListItem
                 key={rule.id}

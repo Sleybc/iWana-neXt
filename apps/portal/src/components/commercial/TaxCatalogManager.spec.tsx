@@ -4,6 +4,7 @@ import { pressVeil } from '@/test-utils/layer-veil';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { TaxCatalogManager } from './TaxCatalogManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
+import * as settingsCache from '../settings/settings-cache';
 
 const mockListTaxDefinitions = jest.fn();
 const mockCreateTaxDefinition = jest.fn();
@@ -189,6 +190,20 @@ describe('TaxCatalogManager', () => {
     expect(screen.queryByRole('button', { name: 'Nueva definición' })).not.toBeInTheDocument();
   });
 
+  it('al eliminar invalida lo que el inicio tiene de impuestos', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
+    render(<TaxCatalogManager canEdit canDelete />);
+    fireEvent.click(
+      await (
+        await taxTable()
+      ).findByRole('button', { name: 'Eliminar definición tributaria ICA Bogotá' }),
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar' }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('taxes'));
+  });
+
   it('F-11: sin ninguna de las dos claves no hay columna de acciones', async () => {
     render(<TaxCatalogManager canEdit={false} canDelete={false} />);
     expect(await (await taxTable()).findByText('ICA Bogotá')).toBeInTheDocument();
@@ -228,5 +243,23 @@ describe('TaxCatalogManager', () => {
         screen.getByRole('dialog', { name: 'Editar definición tributaria' }),
       ).toBeInTheDocument();
     });
+  });
+
+  it('bajo 896 px de columna las tarjetas ofrecen las mismas acciones y nunca las dos vistas', async () => {
+    render(<TaxCatalogManager canEdit canDelete />);
+    const table = await screen.findByRole('table', { name: 'Definiciones tributarias' });
+    const list = screen.getByRole('list', { name: 'Definiciones tributarias' });
+    const actions = (view: HTMLElement) =>
+      within(view)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+        .sort();
+
+    expect(actions(table).length).toBeGreaterThan(0);
+    expect(actions(list)).toEqual(actions(table));
+    // Cortes complementarios: `hidden` saca del árbol de accesibilidad la vista que no toca.
+    expect(table.parentElement).toHaveClass('@max-4xl/settings:hidden');
+    expect(list.parentElement).toHaveClass('md:block', '@4xl/settings:hidden');
+    expect(list.parentElement).not.toHaveClass('md:hidden');
   });
 });

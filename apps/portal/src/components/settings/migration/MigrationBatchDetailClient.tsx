@@ -313,7 +313,11 @@ function ReconciliationReport({
         </AlertDescription>
       </Alert>
       {reconciliation.diferencias.length > 0 ? (
-        <Table caption="Diferencias por suscriptor" density="compact">
+        <Table
+          caption="Diferencias por suscriptor"
+          density="compact"
+          className="@max-3xl/settings:[&_td]:px-2 @max-3xl/settings:[&_th]:px-2"
+        >
           <TableHeader>
             <TableRow>
               <TableHead>Suscriptor</TableHead>

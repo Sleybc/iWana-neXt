@@ -17,7 +17,17 @@ export interface DataListR3Target {
   rowButton?: string;
   /** Si la tarjeta móvil expone otro botón (su «⋯», §3.12), su nombre exacto. */
   cardButton?: string;
+  /**
+   * Anchos de ventana y vista que toca en cada uno. Por defecto, tabla a 1280 px y lista a 390 px;
+   * las pantallas de Configuración deciden por el ancho de su columna y pasan los suyos.
+   */
+  views?: ReadonlyArray<{ width: number; table: boolean }>;
 }
+
+const DEFAULT_VIEWS = [
+  { width: 1280, table: true },
+  { width: 390, table: false },
+] as const;
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
@@ -30,9 +40,8 @@ export async function expectDataListSingleCopy(
   const listInTree = new RegExp(`^\\s*- list "${escapeRegExp(target.list)}"`, 'mu');
   const tableInTree = new RegExp(`^\\s*- table "${escapeRegExp(target.table)}"`, 'mu');
 
-  for (const width of [1280, 390] as const) {
+  for (const { width, table: desktop } of target.views ?? DEFAULT_VIEWS) {
     await page.setViewportSize({ width, height: 900 });
-    const desktop = width >= 768;
 
     // La copia que no corresponde sigue en el DOM (una sola vez) pero en `display:none`.
     await expect(

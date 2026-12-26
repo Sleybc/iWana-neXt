@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CircleAlert, Info, Save } from 'lucide-react';
 import { BusinessHoursWeekday } from '@iwana/shared';
-import { Alert, AlertTitle, Button, Card, FormSectionTitle, Panel } from '@iwana/ui';
+import { Alert, AlertTitle, Button, Card, CardContent, FormSectionTitle, Panel } from '@iwana/ui';
 import { organizationApi, type OrganizationCompanyBusinessHoursDay } from '@/lib/api-client';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 import {
@@ -15,6 +15,7 @@ import {
   type BusinessHoursValidationErrors,
   type BusinessHourDay,
 } from './BusinessHoursWeekEditor';
+import { invalidateSettingsSource } from './settings-cache';
 
 interface Props {
   companyHours: OrganizationCompanyBusinessHoursDay[];
@@ -101,6 +102,7 @@ export function CalendarOrganizationHoursPanel({
           closesAt: entry.isOpen ? (entry.closesAt ?? null) : null,
         })),
       });
+      invalidateSettingsSource('hours');
       setDraft(buildBusinessHoursDraft(updated));
       preserveFeedbackOnNextSyncRef.current = true;
       onUpdated(updated);
@@ -146,10 +148,12 @@ export function CalendarOrganizationHoursPanel({
         ) : null}
 
         <Card variant="soft" density="compact">
-          <FormSectionTitle>{CALENDAR_SETTINGS_COPY.organizationStatusTitle}</FormSectionTitle>
-          <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            {CALENDAR_SETTINGS_COPY.organizationStatusDescription}
-          </p>
+          <CardContent>
+            <FormSectionTitle>{CALENDAR_SETTINGS_COPY.organizationStatusTitle}</FormSectionTitle>
+            <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {CALENDAR_SETTINGS_COPY.organizationStatusDescription}
+            </p>
+          </CardContent>
         </Card>
 
         <BusinessHoursWeekEditor

@@ -574,8 +574,11 @@ test.describe('Portal settings branding smoke (G6 a11y)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openBranding(page);
 
-    // P2-UX-1: aviso readonly con PortalAlert variant="info" y copy congelado.
-    await expect(page.getByText('Consulta sin edición')).toBeVisible();
+    // Aviso de solo lectura común a Configuración (spec MOD00 §3 y CA-13).
+    await expect(page.getByText('Solo puedes consultar esta configuración')).toBeVisible();
+    await expect(
+      page.getByText('Tu cuenta no incluye el acceso para cambiarla.', { exact: false }),
+    ).toBeVisible();
     await expect(page.locator('#sealLightUrl')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Guardar marca' })).toHaveCount(0);
     await expect(page.locator('label[for="seal-light-file"]')).toHaveAttribute('tabindex', '-1');

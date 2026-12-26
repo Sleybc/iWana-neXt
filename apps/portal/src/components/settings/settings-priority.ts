@@ -1,15 +1,29 @@
 import {
-  AccessPermissionKey,
-  SettingsSectionStatus,
+  SettingsPriorityKey,
   SettingsPriorityState,
   type SettingsPriorityItem,
   type SettingsPriorityResponse,
 } from '@iwana/shared';
-import type { SettingsSection } from '@/lib/api-client';
 import { SETTINGS_PRIORITY_COPY } from './mod00-settings-labels';
+import type { SettingsArea, SettingsRowId } from './settings-map';
 
 export type SettingsPriorityPresentation =
   (typeof SETTINGS_PRIORITY_COPY)[keyof typeof SETTINGS_PRIORITY_COPY];
+
+export interface PendingSetting {
+  item: SettingsPriorityItem;
+  areaId: string;
+  copy: SettingsPriorityPresentation;
+}
+
+/** Fila en la que se resuelve cada motivo. */
+const PRIORITY_ROW: Record<SettingsPriorityKey, SettingsRowId> = {
+  [SettingsPriorityKey.MFA_POLICY_DISABLED]: 'verificacion',
+  [SettingsPriorityKey.MFA_ENROLLMENT_INCOMPLETE]: 'verificacion',
+  [SettingsPriorityKey.NO_ACTIVE_ORGANIZATION_SITE]: 'sedes',
+  [SettingsPriorityKey.COMPANY_HOURS_NOT_CONFIGURED]: 'horarios',
+  [SettingsPriorityKey.BRANDING_NOT_CUSTOMIZED]: 'marca',
+};
 
 export function getSettingsPriorityPresentation(
   item: SettingsPriorityItem,
@@ -17,43 +31,28 @@ export function getSettingsPriorityPresentation(
   return SETTINGS_PRIORITY_COPY[item.key];
 }
 
-export function hasAllSettingsSectionPermissions(
-  section: SettingsSection,
-  effectivePermissions: AccessPermissionKey[],
-): boolean {
-  return section.requiredPermissions.every((permission) =>
-    effectivePermissions.includes(permission),
-  );
-}
-
-function isTargetPathInsideSection(targetPath: string, sectionRoute: string): boolean {
-  return targetPath === sectionRoute || targetPath.startsWith(`${sectionRoute}#`);
-}
+const pathOf = (href: string) => href.split('#')[0];
 
 /**
- * Evita promover una prioridad cuando el destino no es una superficie operable
- * para la sesión actual. La API decide la prioridad; el portal solo valida la
- * capacidad de navegación que conoce localmente.
+ * Todos los motivos activos cuya sección ve la sesión, en el orden del servidor. La API decide el
+ * motivo; el portal solo comprueba que su destino sea una fila visible. Un API anterior (durante un
+ * despliegue) no envía `items`: se usa `item`.
  */
-export function isSettingsPriorityOperable(
+export function getPendingSettings(
   priority: SettingsPriorityResponse | null,
-  sections: SettingsSection[],
-  effectivePermissions: AccessPermissionKey[],
-): priority is SettingsPriorityResponse & {
-  state: SettingsPriorityState.ACTION_REQUIRED;
-  item: SettingsPriorityItem;
-} {
-  if (priority?.state !== SettingsPriorityState.ACTION_REQUIRED || !priority.item) {
-    return false;
-  }
+  areas: readonly SettingsArea[],
+): PendingSetting[] {
+  if (priority?.state !== SettingsPriorityState.ACTION_REQUIRED) return [];
 
-  const section = sections.find((candidate) => candidate.key === priority.item?.sectionKey);
+  const { items, item }: Partial<SettingsPriorityResponse> = priority;
 
-  return Boolean(
-    section &&
-    section.status === SettingsSectionStatus.AVAILABLE &&
-    section.route &&
-    hasAllSettingsSectionPermissions(section, effectivePermissions) &&
-    isTargetPathInsideSection(priority.item.targetPath, section.route),
-  );
+  return (items ?? (item ? [item] : [])).flatMap((pending) => {
+    for (const area of areas) {
+      const row = area.items.find((candidate) => candidate.id === PRIORITY_ROW[pending.key]);
+      if (row && pathOf(row.href) === pathOf(pending.targetPath)) {
+        return [{ item: pending, areaId: area.id, copy: getSettingsPriorityPresentation(pending) }];
+      }
+    }
+    return [];
+  });
 }

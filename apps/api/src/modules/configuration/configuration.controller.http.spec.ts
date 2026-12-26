@@ -191,16 +191,25 @@ describe('ConfigurationController HTTP', () => {
     await app.init();
   });
 
+  const mfaItem = {
+    key: SettingsPriorityKey.MFA_POLICY_DISABLED,
+    level: SettingsPriorityLevel.HIGH,
+    sectionKey: SettingsSectionKey.ACCESS,
+    targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
+  };
+  const brandingItem = {
+    key: SettingsPriorityKey.BRANDING_NOT_CUSTOMIZED,
+    level: SettingsPriorityLevel.LOW,
+    sectionKey: SettingsSectionKey.BRANDING,
+    targetPath: '/dashboard/settings/branding',
+  };
+
   beforeEach(() => {
     settingsPriorityService.getPriority.mockReset();
     settingsPriorityService.getPriority.mockResolvedValue({
       state: SettingsPriorityState.ACTION_REQUIRED,
-      item: {
-        key: SettingsPriorityKey.MFA_POLICY_DISABLED,
-        level: SettingsPriorityLevel.HIGH,
-        sectionKey: SettingsSectionKey.ACCESS,
-        targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
-      },
+      item: mfaItem,
+      items: [mfaItem, brandingItem],
       evaluation: SettingsPriorityEvaluation.COMPLETE,
       unknownSources: [],
     });
@@ -293,12 +302,8 @@ describe('ConfigurationController HTTP', () => {
       .expect(({ body }) => {
         expect(body.data).toEqual({
           state: SettingsPriorityState.ACTION_REQUIRED,
-          item: {
-            key: SettingsPriorityKey.MFA_POLICY_DISABLED,
-            level: SettingsPriorityLevel.HIGH,
-            sectionKey: SettingsSectionKey.ACCESS,
-            targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
-          },
+          item: mfaItem,
+          items: [mfaItem, brandingItem],
           evaluation: SettingsPriorityEvaluation.COMPLETE,
           unknownSources: [],
         });
@@ -314,6 +319,7 @@ describe('ConfigurationController HTTP', () => {
     settingsPriorityService.getPriority.mockResolvedValue({
       state: SettingsPriorityState.UNKNOWN,
       item: null,
+      items: [],
       evaluation: SettingsPriorityEvaluation.PARTIAL,
       unknownSources: [SettingsPrioritySource.ORGANIZATION],
     });
@@ -326,6 +332,7 @@ describe('ConfigurationController HTTP', () => {
         expect(body.data).toEqual({
           state: SettingsPriorityState.UNKNOWN,
           item: null,
+          items: [],
           evaluation: SettingsPriorityEvaluation.PARTIAL,
           unknownSources: [SettingsPrioritySource.ORGANIZATION],
         });
@@ -370,7 +377,8 @@ describe('ConfigurationController HTTP', () => {
     );
     const operation = priorityPath ? document.paths[priorityPath]?.get : undefined;
     const responseSchema = document.components?.schemas?.SettingsPriorityResponseDto as {
-      properties?: Record<string, { nullable?: boolean }>;
+      properties?: Record<string, { nullable?: boolean; type?: string; items?: unknown }>;
+      required?: string[];
     };
     const stateSchema = document.components?.schemas?.SettingsPriorityState as {
       enum?: string[];
@@ -401,6 +409,11 @@ describe('ConfigurationController HTTP', () => {
       expect.arrayContaining(Object.values(SettingsPrioritySource)),
     );
     expect(responseSchema.properties?.item?.nullable).toBe(true);
+    expect(responseSchema.properties?.items).toEqual({
+      type: 'array',
+      items: { $ref: '#/components/schemas/SettingsPriorityItemDto' },
+    });
+    expect(responseSchema.required).toContain('items');
   });
 
   it('rechaza una categoría sin settings.read (SUBSCRIBER) en el shell federado', async () => {

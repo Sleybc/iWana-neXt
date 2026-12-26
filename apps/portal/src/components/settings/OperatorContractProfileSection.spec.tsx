@@ -89,6 +89,21 @@ describe('OperatorContractProfileSection', () => {
     expect(screen.queryByText(/customerServiceChannels/)).not.toBeInTheDocument();
   });
 
+  it('avisa a la pantalla que hay cambios sin guardar', async () => {
+    organizationApi.getContractProfile.mockResolvedValue({
+      data: completeProfile,
+      meta: { missingFields: [] },
+    });
+    const onDirtyChange = jest.fn();
+    render(<OperatorContractProfileSection canEdit onDirtyChange={onDirtyChange} />);
+    const web = await screen.findByLabelText('Web de calidad y cobertura');
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+
+    fireEvent.change(web, { target: { value: 'https://otra.example.test/calidad' } });
+
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+  });
+
   it('en solo lectura no ofrece guardar ni agregar medios', async () => {
     organizationApi.getContractProfile.mockResolvedValue({
       data: completeProfile,

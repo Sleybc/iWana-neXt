@@ -28,6 +28,7 @@ import {
 import { reloadPortalAt, resolveTenantSlug } from '@/lib/tenant-resolution';
 import { clearAuditFeedCache } from '@/lib/audit-feed-cache';
 import { clearDashboardSessionCache } from '@/lib/dashboard-session-cache';
+import { clearSettingsCache } from '@/components/settings/settings-cache';
 import { clearExpedienteDetailCache } from '@/components/crm/expedientes/expediente-detail-cache';
 import {
   readActiveBulkJobId,
@@ -90,6 +91,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 /** Lo que el cliente guarda de una persona o empresa: no sobrevive a un cambio de sesión. */
 function clearSessionScopedClientState(): void {
   clearDashboardSessionCache();
+  clearSettingsCache();
   clearAuditFeedCache();
   clearExpedienteDetailCache();
   writeActiveBulkJobId(null);

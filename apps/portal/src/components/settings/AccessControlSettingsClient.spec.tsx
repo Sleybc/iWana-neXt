@@ -9,8 +9,10 @@ import {
 } from '@iwana/shared';
 import { AccessControlSettingsClient } from './AccessControlSettingsClient';
 import { ACCESS_SETTINGS_COPY } from './mod00-settings-labels';
+import { tryToLeave } from './leave-guard.testing';
 
 const useAuthMock = jest.fn();
+import * as settingsCache from './settings-cache';
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
@@ -316,6 +318,9 @@ describe('AccessControlSettingsClient', () => {
       // Sin tenant.read no se consulta ni se muestra la política de autenticación.
       expect(tenantSelfApi.getSettings).not.toHaveBeenCalled();
       expect(screen.queryByText(ACCESS_SETTINGS_COPY.authPolicyTitle)).not.toBeInTheDocument();
+      expect(
+        await screen.findByText('Solo puedes consultar esta configuración'),
+      ).toBeInTheDocument();
     });
 
     it('con solo una de las dos lecturas muestra el estado restringido y no consulta nada', async () => {
@@ -385,6 +390,7 @@ describe('AccessControlSettingsClient', () => {
   });
 
   it('should create a profile and show creation feedback', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
       accessControlApi: {
         createProfile: jest.Mock;
@@ -447,6 +453,7 @@ describe('AccessControlSettingsClient', () => {
       '/dashboard/users',
     );
     expect(screen.queryByText('Perfil creado correctamente.')).not.toBeInTheDocument();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('accessProfiles'));
   });
 
   it('CA-ACC-POST-04: shows the next-step banner after creating from a suggested profile', async () => {
@@ -527,6 +534,7 @@ describe('AccessControlSettingsClient', () => {
   });
 
   it('guarda la política global de verificación en dos pasos', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const { tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
       tenantSelfApi: {
         updateSettings: jest.Mock;
@@ -563,6 +571,7 @@ describe('AccessControlSettingsClient', () => {
     expect(
       await screen.findByText('Política de verificación en dos pasos actualizada correctamente.'),
     ).toBeInTheDocument();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('tenantSettings'));
   });
 
   it('muestra En edición como estado del perfil seleccionado y mantiene la accion editar accesos', async () => {
@@ -2756,5 +2765,41 @@ describe('AccessControlSettingsClient', () => {
       'min-h-11',
       'min-w-11',
     );
+  });
+
+  it('con un perfil nuevo sin crear pide confirmación antes de salir', async () => {
+    renderAsAdmin();
+    const peek = await openCreationPeek();
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+
+    expect(tryToLeave()).toBeInTheDocument();
+  });
+
+  it('con accesos marcados sin guardar pide confirmación antes de salir', async () => {
+    renderAsAdmin();
+    fireEvent.click(
+      (
+        await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })
+      )[0]!,
+    );
+    const toolbar = await screen.findByRole('toolbar', { name: 'Acciones de accesos' });
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: /Limpiar/ }));
+
+    expect(tryToLeave()).toBeInTheDocument();
+  });
+
+  it('con la política cambiada pide confirmación antes de salir', async () => {
+    renderAsAdmin();
+    const toggle = await screen.findByLabelText('Activar verificación en dos pasos obligatoria');
+    expect(document.getElementById('politicas-de-autenticacion')).toContainElement(toggle);
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(tryToLeave()).toBeInTheDocument();
   });
 });

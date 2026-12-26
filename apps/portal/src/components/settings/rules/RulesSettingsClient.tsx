@@ -22,6 +22,7 @@ import {
   getVisibleRulesSettingsTabs,
   isRulesSettingsNavId,
 } from './rules-settings-nav';
+import { SettingsReadOnlyNotice } from '../SettingsReadOnlyNotice';
 import { buildRulesSettingsHref, parseRulesSettingsTab } from './rules-settings-params';
 
 function TabPanelFallback() {
@@ -66,6 +67,12 @@ export function RulesSettingsClient() {
   // «Cualquiera de» las lecturas de la página; la pestaña pedida sin lectura cae a la primera visible.
   const visibleTabs = getVisibleRulesSettingsTabs(access);
   const activeTab = visibleTabs.includes(requestedTab) ? requestedTab : visibleTabs[0];
+
+  // Solo lectura por pestaña: el simulador no guarda nada y no lo necesita.
+  const tabReadOnly =
+    (activeTab === 'compatibility' && !access.canEditCompatibility) ||
+    (activeTab === 'tax-catalog' && !access.canEditTax && !access.canDeleteTaxDefinition) ||
+    (activeTab === 'tax-rules-app' && !access.canEditTax);
 
   const handleNavChange = useCallback(
     (id: string) => {
@@ -123,7 +130,8 @@ export function RulesSettingsClient() {
               </TabsTrigger>
             ))}
         </TabsList>
-        <TabsContent value={activeTab}>
+        <TabsContent value={activeTab} className="space-y-4">
+          {tabReadOnly ? <SettingsReadOnlyNotice /> : null}
           {activeTab === 'compatibility' ? (
             <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
           ) : null}

@@ -1,0 +1,98 @@
+import { AccessPermissionKey as P } from '@iwana/shared';
+import { getVisibleSettingsAreas, SETTINGS_AREAS } from './settings-map';
+import { MIGRATION_PAGE_PERMISSIONS } from './migration/migration-labels';
+
+const rows = SETTINGS_AREAS.flatMap((area) => area.items);
+const visible = (...granted: P[]) =>
+  getVisibleSettingsAreas((key) => granted.includes(key)).map((area) => ({
+    area: area.label,
+    rows: area.items.map((row) => row.id),
+  }));
+
+describe('mapa de Configuración (spec §2)', () => {
+  it('contiene solo las filas con pantalla hoy, con su ruta y su permiso exacto', () => {
+    expect(rows.map((row) => [row.id, row.href, row.permission])).toEqual([
+      ['datos', '/dashboard/settings/organization', { all: [P.TENANT_READ] }],
+      ['sedes', '/dashboard/settings/organization#sedes', { all: [P.ORGANIZATION_SITES_READ] }],
+      ['horarios', '/dashboard/settings/calendar', { all: [P.ORGANIZATION_HOURS_MANAGE] }],
+      ['marca', '/dashboard/settings/branding', { all: [P.TENANT_READ] }],
+      ['usuarios', '/dashboard/users', { all: [P.USERS_READ] }],
+      [
+        'perfiles',
+        '/dashboard/settings/access',
+        { all: [P.ACCESS_PERMISSIONS_READ, P.ACCESS_PROFILES_READ] },
+      ],
+      [
+        'verificacion',
+        '/dashboard/settings/access#politicas-de-autenticacion',
+        { all: [P.TENANT_READ, P.ACCESS_PERMISSIONS_READ, P.ACCESS_PROFILES_READ] },
+      ],
+      ['historial', '/dashboard/actividad', { all: [P.AUDIT_LOGS_READ] }],
+      ['catalogo', '/dashboard/commercial', { all: [P.COMMERCIAL_CATALOG_READ] }],
+      ['etiquetas', '/dashboard/settings/subscriber-tags', { all: [P.CRM_SUBSCRIBERS_TAGS_READ] }],
+      [
+        'reemplazos',
+        '/dashboard/settings/rules?tab=compatibility',
+        { all: [P.COMMERCIAL_COMPATIBILITY_READ] },
+      ],
+      ['facturacion', '/dashboard/settings/billing', { all: [P.BILLING_INVOICES_READ] }],
+      ['impuestos', '/dashboard/settings/rules', { all: [P.TAXATION_READ] }],
+      [
+        'aplicacion-impuestos',
+        '/dashboard/settings/rules?tab=tax-rules-app',
+        { all: [P.TAXATION_READ] },
+      ],
+      ['simulador', '/dashboard/settings/rules?tab=tax-simulator', { all: [P.TAXATION_SIMULATE] }],
+      ['red', '/dashboard/network/settings', { all: [P.NETWORK_CATALOG_READ] }],
+      ['importaciones', '/dashboard/settings/imports', { any: MIGRATION_PAGE_PERMISSIONS }],
+      ['privacidad', '/dashboard/privacy', { all: [P.PRIVACY_READ] }],
+    ]);
+  });
+
+  it('CA-12: no muestra áreas ni filas propuestas, ni Inventario', () => {
+    expect(SETTINGS_AREAS.map((area) => area.label)).toEqual([
+      'Empresa',
+      'Equipo y seguridad',
+      'Clientes y ventas',
+      'Facturación e impuestos',
+      'Red',
+      'Datos y cumplimiento',
+    ]);
+    expect(rows.map((row) => row.href).join()).not.toContain('inventory');
+  });
+
+  it('solo llevan valor las filas que la spec indica', () => {
+    expect(rows.filter((row) => row.value).map((row) => row.id)).toEqual([
+      'datos',
+      'sedes',
+      'horarios',
+      'marca',
+      'perfiles',
+      'verificacion',
+      'etiquetas',
+      'facturacion',
+      'impuestos',
+    ]);
+  });
+
+  it('sin permiso la fila no existe y el área sin filas tampoco', () => {
+    expect(visible()).toEqual([]);
+    expect(visible(P.TAXATION_SIMULATE)).toEqual([
+      { area: 'Facturación e impuestos', rows: ['simulador'] },
+    ]);
+  });
+
+  it('exige todas las claves, o cualquiera, según la fila', () => {
+    expect(visible(P.ACCESS_PERMISSIONS_READ)).toEqual([]);
+    expect(visible(P.ACCESS_PERMISSIONS_READ, P.ACCESS_PROFILES_READ)).toEqual([
+      { area: 'Equipo y seguridad', rows: ['perfiles'] },
+    ]);
+    expect(visible(P.TENANT_READ, P.ACCESS_PERMISSIONS_READ, P.ACCESS_PROFILES_READ)).toEqual([
+      { area: 'Empresa', rows: ['datos', 'marca'] },
+      { area: 'Equipo y seguridad', rows: ['perfiles', 'verificacion'] },
+    ]);
+    for (const key of MIGRATION_PAGE_PERMISSIONS) {
+      expect(visible(key)).toEqual([{ area: 'Datos y cumplimiento', rows: ['importaciones'] }]);
+    }
+  });
+});

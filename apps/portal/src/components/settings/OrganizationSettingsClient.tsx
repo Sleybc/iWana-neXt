@@ -39,6 +39,7 @@ import {
   TabsList,
   TabsTrigger,
   PageHeader,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -65,6 +66,7 @@ import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { CompanyProfileForm } from './CompanyProfileForm';
 import { OperationalSettingsForm } from './OperationalSettingsForm';
+import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 import { OperatorContractProfileSection } from './OperatorContractProfileSection';
 import {
   ORGANIZATION_SETTINGS_COPY,
@@ -72,6 +74,7 @@ import {
   getOrganizationSiteTypeLabel,
 } from './mod00-settings-labels';
 import { countryOptionsWithCurrent } from './organization-settings-options';
+import { invalidateSettingsSource } from './settings-cache';
 
 const SITES_RESOURCE = { singular: 'sede', plural: 'sedes' } as const;
 const SITES_NAMESPACE = 'sites';
@@ -324,6 +327,10 @@ function OrganizationSettingsClientInner() {
   const [isDeactivating, setIsDeactivating] = useState(false);
   const [editingSiteId, setEditingSiteId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState('informacion');
+  const [profileDirty, setProfileDirty] = useState(false);
+  const [preferencesDirty, setPreferencesDirty] = useState(false);
+  const [contractDirty, setContractDirty] = useState(false);
+  const { dialog: leaveDialog } = useLeaveGuard(profileDirty || preferencesDirty || contractDirty);
   const hasLoadedSitesOnceRef = useRef(false);
   // Valor de «sede principal» con el que se abrió la edición: solo se envía si cambia.
   const initialIsPrimaryRef = useRef(false);
@@ -359,6 +366,17 @@ function OrganizationSettingsClientInner() {
   // `tenant.profile.manage` y las preferencias con `tenant.settings.manage` (gobierno de la empresa).
   const canEditProfile = hasPermission(AccessPermissionKey.TENANT_PROFILE_MANAGE);
   const canEditSettings = hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE);
+  // Cada lectura sale solo con su clave; sin permisos confirmados se intenta y decide el API.
+  const permissionsDegraded = permissionsStatus === 'degraded';
+  const canReadTenant = permissionsDegraded || hasPermission(AccessPermissionKey.TENANT_READ);
+  const canReadHours =
+    permissionsDegraded || hasPermission(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE);
+  const screenReadOnly =
+    permissionsStatus === 'ready' &&
+    (canReadTenant || canRead) &&
+    !canEditProfile &&
+    !canEditSettings &&
+    !canManageSites;
 
   const {
     control,
@@ -431,10 +449,10 @@ function OrganizationSettingsClientInner() {
 
     try {
       const [profileResult, settingsResult, companyHoursResult] = await Promise.allSettled([
-        tenantSelfApi.getProfile(),
-        tenantSelfApi.getSettings(),
+        canReadTenant ? tenantSelfApi.getProfile() : null,
+        canReadTenant ? tenantSelfApi.getSettings() : null,
         // El mismo horario que carga Calendario; sin permiso, la sección PQR omite los días hábiles.
-        organizationApi.getCompanyHours(),
+        canReadHours ? organizationApi.getCompanyHours() : null,
       ]);
       setCompanyHours(companyHoursResult.status === 'fulfilled' ? companyHoursResult.value : null);
 
@@ -460,7 +478,7 @@ function OrganizationSettingsClientInner() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [canReadHours, canReadTenant]);
 
   useEffect(() => {
     if (authLoading) {
@@ -571,6 +589,7 @@ function OrganizationSettingsClientInner() {
 
       setIsDialogOpen(false);
       setSiteDialogError(null);
+      invalidateSettingsSource('sites');
       setFeedback(editingSiteId ? 'Sede actualizada correctamente.' : 'Sede creada correctamente.');
       await loadSites({ soft: true });
     } catch (submitError) {
@@ -604,6 +623,7 @@ function OrganizationSettingsClientInner() {
 
     try {
       await organizationApi.delete(sitePendingDeactivation.id);
+      invalidateSettingsSource('sites');
       setSitePendingDeactivation(null);
       setFeedback('Sede dada de baja correctamente.');
       await loadSites({ soft: true });
@@ -683,6 +703,8 @@ function OrganizationSettingsClientInner() {
         description={ORGANIZATION_SETTINGS_COPY.pageSubtitle}
       />
 
+      {screenReadOnly ? <SettingsReadOnlyNotice /> : null}
+
       {feedback ? (
         <Alert variant="success">
           <AlertTitle>Operación completada</AlertTitle>
@@ -705,27 +727,41 @@ function OrganizationSettingsClientInner() {
         </Alert>
       ) : null}
 
-      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        {profile ? (
-          <div className="min-w-0 w-full">
-            <CompanyProfileForm profile={profile} canEdit={canEditProfile} onUpdated={setProfile} />
-          </div>
-        ) : null}
+      {profile || settings ? (
+        <div className="grid min-w-0 grid-cols-1 gap-6">
+          {profile ? (
+            <div className="min-w-0 w-full">
+              <CompanyProfileForm
+                profile={profile}
+                canEdit={canEditProfile}
+                hideReadOnlyHint={screenReadOnly}
+                onUpdated={setProfile}
+                onDirtyChange={setProfileDirty}
+              />
+            </div>
+          ) : null}
 
-        {settings ? (
-          <div className="min-w-0 w-full">
-            <OperationalSettingsForm
-              settings={settings}
-              canEdit={canEditSettings}
-              onUpdated={setSettings}
-              companyHours={companyHours}
-            />
-          </div>
-        ) : null}
-      </div>
+          {settings ? (
+            <div className="min-w-0 w-full">
+              <OperationalSettingsForm
+                settings={settings}
+                canEdit={canEditSettings}
+                hideReadOnlyHint={screenReadOnly}
+                onUpdated={setSettings}
+                companyHours={companyHours}
+                onDirtyChange={setPreferencesDirty}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {permissionsState !== 'loading' && permissionsState !== 'denied' ? (
-        <OperatorContractProfileSection canEdit={canManageSites} />
+        <OperatorContractProfileSection
+          canEdit={canManageSites}
+          hideReadOnlyHint={screenReadOnly}
+          onDirtyChange={setContractDirty}
+        />
       ) : null}
 
       {sitesError ? (
@@ -780,6 +816,8 @@ function OrganizationSettingsClientInner() {
 
       {showSitesPanel ? (
         <Panel
+          id="sedes"
+          className="scroll-mt-20"
           busy={isSitesRefreshing}
           title={ORGANIZATION_SETTINGS_COPY.sitesPanelTitle}
           description={ORGANIZATION_SETTINGS_COPY.sitesPanelDescription}
@@ -822,13 +860,15 @@ function OrganizationSettingsClientInner() {
             />
           ) : (
             <div className="space-y-3">
-              {permissionsState === 'read-only' ? (
+              {permissionsState === 'read-only' && !screenReadOnly ? (
                 <Alert variant="primary">
                   <AlertTitle>{ORGANIZATION_SETTINGS_COPY.sitesReadOnlyNotice}</AlertTitle>
                 </Alert>
               ) : null}
               <Table
                 caption="Listado de sedes"
+                // Con el raíl la columna no alcanza para el relleno normal y las acciones se cortan.
+                className="@max-3xl/settings:[&_td]:px-2 @max-3xl/settings:[&_th]:px-2"
                 busy={isSitesRefreshing}
                 busyLabel="Actualizando sedes"
               >
@@ -943,6 +983,8 @@ function OrganizationSettingsClientInner() {
           )}
         </Panel>
       ) : null}
+
+      {leaveDialog}
 
       <Dialog open={isDialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent aria-labelledby="organization-site-dialog-title" size="lg">

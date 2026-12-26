@@ -49,6 +49,7 @@ import {
   TableRow,
   Textarea,
   PageHeader,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   ACCESS_CONTROL_ERROR_CODES,
@@ -82,6 +83,8 @@ import {
   getAccessModuleLabel,
   formatAccessCount,
 } from './mod00-settings-labels';
+import { invalidateSettingsSource } from './settings-cache';
+import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
 const profileFormSchema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres.').max(120, 'Máximo 120 caracteres.'),
@@ -412,6 +415,7 @@ export function AccessControlSettingsClient() {
   const canReadPolicy = hasPermission(AccessPermissionKey.TENANT_READ);
   const canManagePolicy =
     canReadPolicy && hasPermission(AccessPermissionKey.TENANT_SETTINGS_MANAGE);
+  const screenReadOnly = canRead && !canWrite && !canManagePolicy;
   const permissionsLoading = permissionsStatus === 'loading';
   const tenantMfaRequiredAll = tenantSettings?.features.mfa_required_all ?? false;
   const isPolicyDirty = tenantSettings ? draftMfaRequiredAll !== tenantMfaRequiredAll : false;
@@ -873,6 +877,7 @@ export function AccessControlSettingsClient() {
       });
 
       setTenantSettings(updated);
+      invalidateSettingsSource('tenantSettings');
       setFeedback(ACCESS_SETTINGS_COPY.authPolicySaveSuccess);
     } catch (saveError) {
       setPolicyError(
@@ -1028,6 +1033,7 @@ export function AccessControlSettingsClient() {
       const profile = editingProfileId
         ? await accessControlApi.updateProfile(editingProfileId, payload as UpdateAccessProfileDto)
         : await accessControlApi.createProfile(payload as CreateAccessProfileDto);
+      invalidateSettingsSource('accessProfiles');
 
       setIsDialogOpen(false);
       setCreationDraft(null);
@@ -1070,6 +1076,7 @@ export function AccessControlSettingsClient() {
 
     try {
       await accessControlApi.deleteProfile(profileId);
+      invalidateSettingsSource('accessProfiles');
       setProfilePendingDeletion(null);
       setNextStepBanner(null);
       setFeedback('Perfil eliminado correctamente.');
@@ -1133,6 +1140,14 @@ export function AccessControlSettingsClient() {
     );
   }
 
+  // Un perfil nuevo sin crear, accesos marcados sin guardar o la política cambiada.
+  const hasPermissionChanges =
+    selectedProfile !== null &&
+    [...draftPermissionKeys].sort().join() !== [...selectedProfile.permissions].sort().join();
+  const { dialog: leaveDialog } = useLeaveGuard(
+    isPolicyDirty || creationDraft !== null || hasPermissionChanges,
+  );
+
   if (authLoading || isLoading) {
     return (
       <div className="space-y-4">
@@ -1185,6 +1200,8 @@ export function AccessControlSettingsClient() {
         title={ACCESS_SETTINGS_COPY.pageTitle}
         description={ACCESS_SETTINGS_COPY.pageSubtitle}
       />
+      {screenReadOnly ? <SettingsReadOnlyNotice /> : null}
+      {leaveDialog}
 
       {nextStepBanner ? (
         <Alert
@@ -1250,7 +1267,7 @@ export function AccessControlSettingsClient() {
       ) : null}
 
       {/* 1,1/0,9: la tabla de perfiles necesita la media columna un poco más ancha a 1280 px; el editor sigue en una fila. */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 @6xl/settings:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="space-y-4">
           <Panel
             density={customRoles.length === 0 && !creationDraft ? 'compact' : 'default'}
@@ -1312,7 +1329,10 @@ export function AccessControlSettingsClient() {
                 />
               ) : customRoles.length > 0 ? (
                 <>
-                  <DataList label={ACCESS_SETTINGS_COPY.profilesTitle}>
+                  <DataList
+                    label={ACCESS_SETTINGS_COPY.profilesTitle}
+                    className="md:block @xl/settings:hidden"
+                  >
                     {customRoles.map((profile) => {
                       const isSelected = !creationDraft && profile.id === selectedProfileId;
 
@@ -1366,10 +1386,10 @@ export function AccessControlSettingsClient() {
                     })}
                   </DataList>
 
-                  {/* atajo: solo `xl`, tabla en media columna y sin holgura a 1280 px (con nombres largos vuelve a desplazarse); subir a una prop de densidad de `Table` al segundo consumidor. */}
+                  {/* atajo: solo a dos columnas, tabla en media columna y sin holgura a 1280 px (con nombres largos vuelve a desplazarse); subir a una prop de densidad de `Table` al segundo consumidor. */}
                   <Table
                     caption={ACCESS_SETTINGS_COPY.profilesTitle}
-                    className="max-md:hidden xl:[&_td]:px-2 xl:[&_th]:px-2"
+                    className="@max-xl/settings:hidden @6xl/settings:[&_td]:px-2 @6xl/settings:[&_th]:px-2"
                   >
                     <TableHeader>
                       <TableRow>
@@ -1438,7 +1458,7 @@ export function AccessControlSettingsClient() {
             </div>
           </Panel>
           {canReadPolicy ? (
-            <div id="politicas-de-autenticacion">
+            <div id="politicas-de-autenticacion" className="scroll-mt-20">
               <Panel
                 density="compact"
                 title={ACCESS_SETTINGS_COPY.authPolicyTitle}
@@ -1589,7 +1609,7 @@ export function AccessControlSettingsClient() {
                       className="space-y-3"
                     >
                       <Card variant="soft" density="compact">
-                        <CardContent className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                        <CardContent className="flex flex-col gap-3 @xl/settings:flex-row @xl/settings:items-center @xl/settings:justify-between">
                           <div>
                             <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                               Ajusta solo los accesos de la sección{' '}
@@ -1608,7 +1628,7 @@ export function AccessControlSettingsClient() {
                           </div>
 
                           {/* min-w-60: con la columna del editor más estrecha el texto de ayuda del campo quedaba cortado. */}
-                          <div className="w-full md:min-w-60 md:max-w-xs">
+                          <div className="w-full @xl/settings:min-w-60 @xl/settings:max-w-xs">
                             <Input
                               size="lg"
                               id="permission-search"

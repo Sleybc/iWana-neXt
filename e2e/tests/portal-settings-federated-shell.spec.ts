@@ -1,83 +1,150 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { seedPortalSession } from './helpers/portal-session';
 
-const MOCK_TENANT_SLUG = 'isp-shell-demo';
-const MOCK_TENANT_ID = 'tenant-shell-demo';
-const MOCK_SCHEMA_NAME = 'tenant_shell_demo';
+/**
+ * Centro de configuración (spec 2026-12-26-mod00, ola 1): inicio con buscador, «Por resolver» e
+ * índice con valores; raíl y retorno en las subpantallas; anclas, redirección y solo lectura.
+ */
 
-interface SettingsPriorityFixture {
-  key:
-    | 'MFA_POLICY_DISABLED'
-    | 'MFA_ENROLLMENT_INCOMPLETE'
-    | 'NO_ACTIVE_ORGANIZATION_SITE'
-    | 'COMPANY_HOURS_NOT_CONFIGURED'
-    | 'BRANDING_NOT_CUSTOMIZED';
+const TENANT_SLUG = 'isp-shell-demo';
+const TENANT_ID = 'tenant-shell-demo';
+const USER_ID = 'user-admin-shell';
+const STAMP = '2026-05-21T00:00:00.000Z';
+
+/** Las claves con las que se pintan las 18 filas. */
+const ALL_PERMISSIONS = [
+  'settings.read',
+  'settings.priority.read',
+  'tenant.read',
+  'tenant.profile.manage',
+  'tenant.settings.manage',
+  'tenant.branding.manage',
+  'organization.sites.read',
+  'organization.sites.manage',
+  'organization.hours.manage',
+  'users.read',
+  'access.permissions.read',
+  'access.profiles.read',
+  'access.profiles.manage',
+  'audit.logs.read',
+  'commercial.catalog.read',
+  'commercial.compatibility.read',
+  'commercial.pricing.manage',
+  'crm.subscribers.tags.read',
+  'billing.invoices.read',
+  'billing.policy.manage',
+  'taxation.read',
+  'taxation.manage',
+  'taxation.simulate',
+  'network.catalog.read',
+  'migration.clients.import.manage',
+  'privacy.read',
+];
+
+/** Las nueve fuentes del inicio con todos los permisos. */
+const HOME_SOURCES = [
+  '/access-control/profiles',
+  '/billing/policy',
+  '/configuration/settings-priority',
+  '/crm/subscriber-tags',
+  '/organization/business-hours/company',
+  '/organization/sites',
+  '/taxation/definitions',
+  '/tenants/me',
+  '/tenants/me/settings',
+];
+
+const AREAS = [
+  'Empresa',
+  'Equipo y seguridad',
+  'Clientes y ventas',
+  'Facturación e impuestos',
+  'Red',
+  'Datos y cumplimiento',
+];
+
+interface PriorityEntry {
+  key: string;
   level: 'HIGH' | 'MEDIUM' | 'LOW';
-  sectionKey: 'access' | 'organization' | 'calendar' | 'branding';
+  sectionKey: string;
   targetPath: string;
+  title: string;
   action: string;
 }
 
-const SETTINGS_PRIORITY_FIXTURES: SettingsPriorityFixture[] = [
-  {
+const PRIORITIES: Record<string, PriorityEntry> = {
+  MFA_POLICY_DISABLED: {
     key: 'MFA_POLICY_DISABLED',
     level: 'HIGH',
     sectionKey: 'access',
     targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
+    title: 'Activa la verificación en dos pasos',
     action: 'Configurar verificación',
   },
-  {
+  MFA_ENROLLMENT_INCOMPLETE: {
     key: 'MFA_ENROLLMENT_INCOMPLETE',
     level: 'HIGH',
     sectionKey: 'access',
     targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
+    title: 'Completa la verificación del equipo',
     action: 'Revisar autenticación',
   },
-  {
+  NO_ACTIVE_ORGANIZATION_SITE: {
     key: 'NO_ACTIVE_ORGANIZATION_SITE',
     level: 'MEDIUM',
     sectionKey: 'organization',
     targetPath: '/dashboard/settings/organization#sedes',
+    title: 'Registra una sede activa',
     action: 'Revisar sedes',
   },
-  {
+  COMPANY_HOURS_NOT_CONFIGURED: {
     key: 'COMPANY_HOURS_NOT_CONFIGURED',
     level: 'MEDIUM',
     sectionKey: 'calendar',
     targetPath: '/dashboard/settings/calendar#horario-base',
+    title: 'Define el horario de la empresa',
     action: 'Configurar horario',
   },
-  {
+  BRANDING_NOT_CUSTOMIZED: {
     key: 'BRANDING_NOT_CUSTOMIZED',
     level: 'LOW',
     sectionKey: 'branding',
     targetPath: '/dashboard/settings/branding',
+    title: 'Personaliza la marca de tu empresa',
     action: 'Revisar marca',
   },
-];
-const MOCK_USER_ID = 'user-admin-shell';
-const MOCK_PUBLIC_BRANDING = {
-  displayName: 'ISP Shell Demo',
-  showTenantName: true,
-  logoLightUrl: null,
-  logoDarkUrl: null,
-  sealLightUrl: null,
-  sealDarkUrl: null,
-  faviconLightUrl: null,
-  faviconDarkUrl: null,
-  loginBackgroundLightUrl: null,
-  loginBackgroundDarkUrl: null,
 };
+
+/** Cuatro a la vez es el máximo: los dos de verificación se excluyen. */
+const FOUR_PENDING = [
+  PRIORITIES.MFA_POLICY_DISABLED!,
+  PRIORITIES.NO_ACTIVE_ORGANIZATION_SITE!,
+  PRIORITIES.COMPANY_HOURS_NOT_CONFIGURED!,
+  PRIORITIES.BRANDING_NOT_CUSTOMIZED!,
+];
+
+interface MockOptions {
+  permissions?: string[];
+  /** Motivos activos (`items`). */
+  pending?: PriorityEntry[];
+  /** Respuesta de un API anterior a la ola: solo `item`. */
+  legacyPriority?: boolean;
+  evaluation?: 'COMPLETE' | 'PARTIAL';
+  /** Rutas del API que responden 500. */
+  failing?: string[];
+  /** Ruta del API cuya respuesta se retiene hasta liberar. */
+  holding?: { path: string; until: Promise<void> };
+}
 
 function buildAccessToken(): string {
   const payload = Buffer.from(
     JSON.stringify({
-      sub: MOCK_USER_ID,
+      sub: USER_ID,
       email: 'hash-admin-shell',
       role: 'ADMIN',
-      tenantId: MOCK_TENANT_ID,
-      schemaName: MOCK_SCHEMA_NAME,
+      tenantId: TENANT_ID,
+      schemaName: 'tenant_shell_demo',
       jti: 'jti-admin-shell',
       type: 'tenant',
       exp: Math.floor(Date.now() / 1000) + 900,
@@ -87,561 +154,768 @@ function buildAccessToken(): string {
   return `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.${payload}.fakesig`;
 }
 
-async function setAdminSession(page: Page) {
-  await seedPortalSession(page, { token: buildAccessToken(), tenantSlug: MOCK_TENANT_SLUG });
-}
+const ASSET_KEYS = [
+  'logoLight',
+  'logoDark',
+  'sealLight',
+  'sealDark',
+  'faviconLight',
+  'faviconDark',
+  'loginBackgroundLight',
+  'loginBackgroundDark',
+];
 
-async function setupSettingsShellMocks(
-  page: Page,
-  options: {
-    priority?: SettingsPriorityFixture;
-    effectivePermissions?: string[];
-  } = {},
-) {
-  const requestLog = {
-    legacyOperatingSiteRequests: 0,
-  };
+const NO_ASSETS = Object.fromEntries(
+  ASSET_KEYS.flatMap((key) => [
+    [`${key}Url`, null],
+    [`${key}AssetId`, null],
+  ]),
+);
 
-  const assertTenantHeader = async (
-    route: Parameters<Page['route']>[1] extends infer T
-      ? T extends (route: infer R, ...args: never[]) => unknown
-        ? R
-        : never
-      : never,
-  ) => {
-    const headers = await route.request().allHeaders();
-    expect(headers['x-tenant-slug']).toBe(MOCK_TENANT_SLUG);
-  };
+const PROFILE = {
+  id: TENANT_ID,
+  name: 'ISP Shell Demo',
+  slug: TENANT_SLUG,
+  status: 'ACTIVE',
+  contactEmail: 'admin@isp-shell-demo.co',
+  legalName: 'ISP Shell Demo S.A.S.',
+  nit: '900123456',
+  nitDv: '1',
+  city: 'Bogotá',
+  department: 'Cundinamarca',
+  countryCode: 'CO',
+  phone: '+573001112233',
+  website: null,
+  showTenantName: true,
+  createdAt: STAMP,
+  ...NO_ASSETS,
+};
 
-  await page.route('**/api/v1/auth/me', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          sub: MOCK_USER_ID,
+const TENANT_SETTINGS = {
+  timezone: 'America/Bogota',
+  currency: 'COP',
+  language: 'es-CO',
+  country: 'CO',
+  fiberInstallationThresholdMeters: 100,
+  features: { billing: false, mfa_required_all: true },
+};
+
+const BILLING_POLICY = {
+  id: 'policy-1',
+  periodTiming: 'ANTICIPADO',
+  generationLeadDays: 0,
+  cutoffMode: 'VENCIMIENTO_MAS_GRACIA',
+  paymentTermDays: 10,
+  graceDays: 2,
+  cutoffEnabled: true,
+  minimumUnpaidForCutoff: 0,
+  prorationMethod: 'DIAS_REALES',
+  firstPeriodMode: 'SEPARADO',
+  automaticGeneration: false,
+  approvalMode: 'BORRADOR',
+  autoApplyCredit: true,
+  generationHour: 6,
+  documentPrefix: 'FV',
+  createdAt: STAMP,
+  updatedAt: STAMP,
+};
+
+const COMPANY_HOURS = [
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+  'SUNDAY',
+].map((weekday, index) => ({
+  weekday,
+  isOpen: index < 5,
+  opensAt: index < 5 ? '08:00' : null,
+  closesAt: index < 5 ? '17:00' : null,
+}));
+
+const SITES = [
+  { id: 'site-1', name: 'Sede centro', code: 'CENTRO', type: 'BRANCH', isActive: true },
+  { id: 'site-2', name: 'Sede norte', code: 'NORTE', type: 'BRANCH', isActive: false },
+].map((site) => ({ ...site, capabilities: ['ADMIN_OFFICE'], isPrimary: false }));
+
+const COMPATIBILITY_MATRIX = Object.fromEntries(
+  [
+    'ADMIN',
+    'NOC',
+    'SUPPORT',
+    'SALES',
+    'TECHNICIAN',
+    'ACCOUNTANT',
+    'HR',
+    'SUBSCRIBER',
+    'CONTRACTOR',
+    'PARTNER',
+    'AUDITOR',
+    'INVESTOR',
+    'SYSTEM_ADMIN',
+    'IWANA_SUPPORT',
+  ].map((role) => [role, ['settings.read']]),
+);
+
+/** Peticiones simuladas que llegaron sin la empresa en `x-tenant-slug`; debe quedar vacío. */
+let withoutTenant: string[] = [];
+
+test.beforeEach(() => {
+  withoutTenant = [];
+});
+
+test.afterEach(() => {
+  expect(withoutTenant, 'peticiones sin x-tenant-slug').toEqual([]);
+});
+
+async function setup(page: Page, options: MockOptions = {}) {
+  /** Rutas del API pedidas, sin consulta. */
+  const requests: string[] = [];
+  const pending = options.pending ?? [];
+  const items = pending.map(({ key, level, sectionKey, targetPath }) => ({
+    key,
+    level,
+    sectionKey,
+    targetPath,
+  }));
+
+  await seedPortalSession(page, { token: buildAccessToken(), tenantSlug: TENANT_SLUG });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^.*\/api\/v1/, '');
+    requests.push(path);
+    const slug = (await route.request().allHeaders())['x-tenant-slug'];
+    if (slug !== TENANT_SLUG) withoutTenant.push(`${path} (${slug ?? 'sin cabecera'})`);
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const data = (value: unknown, meta?: unknown) =>
+      json(meta ? { data: value, meta } : { data: value });
+
+    if (options.holding?.path === path) await options.holding.until;
+    if (options.failing?.includes(path)) {
+      return json({ code: 'E2E_SOURCE_DOWN', message: 'Fuente caída' }, 500);
+    }
+
+    switch (path) {
+      case '/auth/me':
+        return data({
+          sub: USER_ID,
           email: 'hash-admin-shell',
           role: 'ADMIN',
-          tenantId: MOCK_TENANT_ID,
-          schemaName: MOCK_SCHEMA_NAME,
+          tenantId: TENANT_ID,
+          schemaName: 'tenant_shell_demo',
           type: 'tenant',
           passwordResetRequired: false,
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/tenants/public-branding*', async (route) => {
-    const slug = new URL(route.request().url()).searchParams.get('slug');
-
-    await route.fulfill({
-      status: slug === MOCK_TENANT_SLUG ? 200 : 404,
-      contentType: 'application/json',
-      body: JSON.stringify(
-        slug === MOCK_TENANT_SLUG
-          ? { data: MOCK_PUBLIC_BRANDING }
-          : { code: 'TENANT_NOT_FOUND', message: 'Tenant no encontrado' },
-      ),
-    });
-  });
-
-  await page.route(`**/api/v1/users/${MOCK_USER_ID}`, async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          id: MOCK_USER_ID,
+        });
+      case `/users/${USER_ID}`:
+        return data({
+          id: USER_ID,
           email: 'admin@isp-shell-demo.co',
           role: 'ADMIN',
           status: 'ACTIVE',
-          tenantId: MOCK_TENANT_ID,
+          tenantId: TENANT_ID,
           mfaEnabled: true,
           mfaRequired: false,
           emailVerified: true,
           passwordResetRequired: false,
-          lastLoginAt: null,
-          createdAt: '2026-05-21T00:00:00.000Z',
-          updatedAt: '2026-05-21T00:00:00.000Z',
-          deletedAt: null,
           firstName: 'Sara',
           lastName: 'Shell',
-          phone: null,
-          jobTitle: 'Administración',
-          documentType: null,
-          documentNumber: null,
-          avatarUrl: null,
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/access-control/me/effective-permissions', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          userId: MOCK_USER_ID,
+          createdAt: STAMP,
+          updatedAt: STAMP,
+        });
+      case '/tenants/public-branding':
+        return data({ displayName: 'ISP Shell Demo', showTenantName: true, ...NO_ASSETS });
+      case '/access-control/me/effective-permissions':
+        return data({
+          userId: USER_ID,
           role: 'ADMIN',
-          // ADR-120 ola 7 (D-9): Accesos y Marca se abren por clave, no por el rol ADMIN.
-          effectivePermissions: options.effectivePermissions ?? [
-            'settings.read',
-            // ADR-120 ola 7: el hub solo pide la prioridad recomendada con esta clave.
-            'settings.priority.read',
-            'organization.sites.read',
-            'access.permissions.read',
-            'access.profiles.read',
-            'tenant.read',
-            'tenant.branding.manage',
-          ],
+          effectivePermissions: options.permissions ?? ALL_PERMISSIONS,
           recoveryPermissions: [],
           profileSources: [],
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/tenants/me', async (route) => {
-    if (route.request().method() !== 'GET') {
-      await route.fulfill({
-        status: 404,
-        contentType: 'application/json',
-        body: JSON.stringify({ code: 'E2E_UNMOCKED', message: route.request().url() }),
-      });
-      return;
-    }
-
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          id: MOCK_TENANT_ID,
-          name: 'ISP Shell Demo',
-          slug: MOCK_TENANT_SLUG,
-          status: 'ACTIVE',
-          contactEmail: 'admin@isp-shell-demo.co',
-          legalName: 'ISP Shell Demo S.A.S.',
-          nit: '900123456',
-          nitDv: '1',
-          city: 'Bogotá',
-          department: 'Cundinamarca',
-          countryCode: 'CO',
-          phone: '+573001112233',
-          website: null,
-          createdAt: '2026-05-21T00:00:00.000Z',
-          logoLightUrl: null,
-          logoLightAssetId: null,
-          logoDarkUrl: null,
-          logoDarkAssetId: null,
-          sealLightUrl: null,
-          sealLightAssetId: null,
-          sealDarkUrl: null,
-          sealDarkAssetId: null,
-          faviconLightUrl: null,
-          faviconLightAssetId: null,
-          faviconDarkUrl: null,
-          faviconDarkAssetId: null,
-          loginBackgroundLightUrl: null,
-          loginBackgroundLightAssetId: null,
-          loginBackgroundDarkUrl: null,
-          loginBackgroundDarkAssetId: null,
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/tenants/me/settings', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          timezone: 'America/Bogota',
-          currency: 'COP',
-          language: 'es-CO',
-          country: 'CO',
-          fiberInstallationThresholdMeters: 100,
-          features: {
-            billing: false,
-            mfa_required_all: true,
-          },
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/configuration/settings-sections', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: [
-          {
-            key: 'organization',
-            label: 'Perfil empresarial y organización',
-            description:
-              'Concentra perfil empresarial, configuración operativa base, sedes y horario institucional del tenant.',
-            ownerModule: 'MOD00 / Organización',
-            status: 'AVAILABLE',
-            route: '/dashboard/settings/organization',
-            requiredPermissions: ['settings.read', 'organization.sites.read'],
-          },
-          {
-            key: 'access',
-            label: 'Usuarios y acceso',
-            description: 'Consulta perfiles, permisos y gobierno básico de acceso tenant-aware.',
-            ownerModule: 'MOD00 / Access control',
-            status: 'AVAILABLE',
-            route: '/dashboard/settings/access',
-            requiredPermissions: ['settings.read', 'access.permissions.read'],
-          },
-          {
-            key: 'calendar',
-            label: 'Calendario operativo y jornadas',
-            description: 'Horarios de empresa y eventualidades operativas.',
-            ownerModule: 'MOD00 / Organización + MOD09 / WFM',
-            status: 'AVAILABLE',
-            route: '/dashboard/settings/calendar',
-            requiredPermissions: ['settings.read'],
-          },
-          {
-            key: 'rules',
-            label: 'Reglas',
-            description: 'Reemplazos, impuestos, aplicación y simulador.',
-            ownerModule: 'MOD07 Taxation + MOD06 Commercial',
-            status: 'AVAILABLE',
-            route: '/dashboard/settings/rules',
-            requiredPermissions: ['settings.read'],
-          },
-          {
-            key: 'branding',
-            label: 'Marca',
-            description: 'Gestiona identidad visual y activos corporativos del tenant autenticado.',
-            ownerModule: 'Tenant / Branding',
-            status: 'AVAILABLE',
-            route: '/dashboard/settings/branding',
-            requiredPermissions: ['settings.read'],
-          },
-          {
-            key: 'field_operations',
-            label: 'Operación de campo',
-            description: 'Expone la configuración WFM disponible desde el centro de settings.',
-            ownerModule: 'MOD09 / WFM',
-            status: 'AVAILABLE',
-            route: '/dashboard/settings/field-operations',
-            requiredPermissions: ['settings.read'],
-          },
-          {
-            key: 'billing',
-            label: 'Facturación',
-            description:
-              'Aquí podrás revisar y ajustar la configuración de facturación cuando esta capacidad esté disponible.',
-            ownerModule: 'Billing futuro',
-            status: 'COMING_SOON',
-            route: null,
-            requiredPermissions: ['settings.read'],
-          },
-        ],
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/configuration/settings-priority', async (route) => {
-    await assertTenantHeader(route);
-    const priority = options.priority ?? SETTINGS_PRIORITY_FIXTURES[0];
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          state: 'ACTION_REQUIRED',
-          item: {
-            key: priority.key,
-            level: priority.level,
-            sectionKey: priority.sectionKey,
-            targetPath: priority.targetPath,
-          },
-          evaluation: 'COMPLETE',
-          unknownSources: [],
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/audit-logs**', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: [] }),
-    });
-  });
-
-  await page.route('**/api/v1/organization/sites**', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: [
-          {
-            id: 'site-1',
-            name: 'Sede centro',
-            code: 'CENTRO',
-            capabilities: ['ADMIN_OFFICE'],
-            isActive: true,
-          },
-        ],
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/organization/sites/site-1', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          id: 'site-1',
-          name: 'Sede centro',
-          code: 'CENTRO',
-          type: 'BRANCH',
-          isActive: true,
-          capabilities: ['ADMIN_OFFICE'],
-          responsibilities: [],
-          assignments: [],
-          businessHours: [],
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/access-control/permissions', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
+        });
+      case '/configuration/settings-priority':
+        return data({
+          state: items.length > 0 ? 'ACTION_REQUIRED' : 'NONE',
+          item: items[0] ?? null,
+          ...(options.legacyPriority ? {} : { items }),
+          evaluation: options.evaluation ?? 'COMPLETE',
+          unknownSources: options.evaluation === 'PARTIAL' ? ['USERS'] : [],
+        });
+      case '/tenants/me':
+        return data(PROFILE);
+      case '/tenants/me/settings':
+        return data(TENANT_SETTINGS);
+      case '/organization/sites':
+        return data(SITES, { total: SITES.length, page: 1, limit: 100, totalPages: 1 });
+      case '/organization/business-hours/company':
+        return data(COMPANY_HOURS);
+      case '/access-control/profiles':
+        return data([{ id: 'p-1' }, { id: 'p-2' }, { id: 'p-3' }].map(toProfile));
+      case '/access-control/permissions':
+        return data({
           version: 'MOD00_ACCESS_V1',
           permissions: [],
-          compatibilityMatrix: {
-            ADMIN: ['settings.read'],
-            NOC: ['settings.read'],
-            SUPPORT: ['settings.read'],
-            SALES: ['settings.read'],
-            TECHNICIAN: ['settings.read'],
-            ACCOUNTANT: ['settings.read'],
-            HR: ['settings.read'],
-            SUBSCRIBER: [],
-            CONTRACTOR: ['settings.read'],
-            PARTNER: [],
-            AUDITOR: ['settings.read'],
-            INVESTOR: [],
-            SYSTEM_ADMIN: [],
-            IWANA_SUPPORT: [],
-          },
-        },
-      }),
-    });
+          compatibilityMatrix: COMPATIBILITY_MATRIX,
+        });
+      case '/crm/subscriber-tags':
+        return data([toTag('t-1', 'Empresarial'), toTag('t-2', 'Residencial')]);
+      case '/billing/policy':
+        return data(BILLING_POLICY);
+      case '/billing/policy/preview':
+        return data({ cycles: [] });
+      case '/taxation/definitions':
+        return data([], { total: 4, nextCursor: null, hasMore: false });
+      default:
+        return json({ code: 'E2E_UNMOCKED', message: path }, 404);
+    }
   });
 
-  await page.route('**/api/v1/access-control/profiles', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: [] }),
-    });
-  });
-
-  await page.route('**/api/v1/users?*', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          data: [],
-          meta: { nextCursor: null, total: 0 },
-        },
-      }),
-    });
-  });
-
-  await page.route('**/api/v1/wfm/dispatch-sites**', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([]),
-    });
-  });
-
-  await page.route('**/api/v1/wfm/operating-sites', async (route) => {
-    requestLog.legacyOperatingSiteRequests += 1;
-    await route.fulfill({
-      status: 410,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: 'Legacy operating-sites endpoint should not be called' }),
-    });
-  });
-
-  await page.route('**/api/v1/wfm/business-hours/company**', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
-  });
-
-  await page.route('**/api/v1/wfm/holiday-blackouts**', async (route) => {
-    await assertTenantHeader(route);
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
-  });
-
-  return { requestLog };
+  return { requests };
 }
 
-test.describe('Portal settings federated shell', () => {
-  test('ADMIN ve el shell federado, distingue estados reales y abre rutas disponibles', async ({
+function toProfile({ id }: { id: string }) {
+  return {
+    id,
+    name: `Perfil ${id}`,
+    description: null,
+    baseRoleConstraint: null,
+    purpose: null,
+    standardTemplateRole: null,
+    scopeSiteId: null,
+    isSystem: false,
+    isActive: true,
+    permissions: [],
+    createdAt: STAMP,
+    updatedAt: STAMP,
+  };
+}
+
+function toTag(id: string, name: string) {
+  return { id, name, color: '#2F6F4E', assignedCount: 0, createdAt: STAMP, updatedAt: STAMP };
+}
+
+const homeRequests = (requests: string[]) =>
+  requests.filter((path) => HOME_SOURCES.includes(path)).sort();
+
+const HOME_VALUES: Array<[string, string]> = [
+  ['/dashboard/settings/organization', 'ISP Shell Demo'],
+  ['/dashboard/settings/organization#sedes', '1 activa'],
+  ['/dashboard/settings/calendar', 'Lunes a viernes 08:00 a 17:00'],
+  ['/dashboard/settings/branding', 'Pendiente: Sin logo propio'],
+  ['/dashboard/settings/access', '3 perfiles'],
+  ['/dashboard/settings/access#politicas-de-autenticacion', 'Obligatoria'],
+  ['/dashboard/settings/subscriber-tags', '2 etiquetas'],
+  ['/dashboard/settings/billing', 'Anticipada · 10 días para pagar'],
+  ['/dashboard/settings/rules', '4 impuestos'],
+];
+
+/** Lecturas de `/tenants/me` que hace el marco del portal en cada navegación. */
+const SHELL_COMPANY_READS = 2;
+
+const main = (page: Page) => page.locator('main');
+/** Una fila del índice por su destino exacto. */
+const row = (page: Page, href: string) => main(page).locator(`a[href="${href}"]`);
+const pendingPanel = (page: Page) =>
+  main(page)
+    .getByRole('region')
+    .filter({ has: page.getByRole('heading', { name: 'Por resolver' }) });
+const rail = (page: Page) => page.getByRole('navigation', { name: 'Configuración', exact: true });
+const search = (page: Page) => page.getByRole('searchbox', { name: 'Buscar en la configuración' });
+
+async function expectHomeValues(page: Page) {
+  for (const [href, value] of HOME_VALUES) {
+    await expect(row(page, href), href).toContainText(value);
+  }
+}
+
+async function openHome(page: Page) {
+  await page.goto('/dashboard/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+}
+
+const hasNoHorizontalScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+test.describe('Centro de configuración · inicio', () => {
+  test('pinta las áreas y filas permitidas, cada valor de su fuente y nada de lo propuesto', async ({
     page,
   }) => {
-    const { requestLog } = await setupSettingsShellMocks(page);
-    await setAdminSession(page);
+    const { requests } = await setup(page);
+    await openHome(page);
 
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('networkidle');
+    await expect(main(page).getByRole('heading', { level: 2 })).toHaveText(AREAS, {
+      useInnerText: true,
+    });
 
-    await expect(page.getByRole('heading', { name: 'Configuración empresarial' })).toBeVisible();
-    const shellPanel = () =>
-      page
-        .locator('[role="region"]')
-        .filter({ has: page.getByRole('heading', { name: 'Secciones de configuración' }) });
-
-    await expect(
-      shellPanel().getByRole('heading', { name: 'Secciones de configuración' }),
-    ).toBeVisible();
-    await expect(shellPanel().getByRole('link', { name: /Organización/i })).toBeVisible();
-    await expect(
-      shellPanel().getByRole('link', { name: /Perfiles y autenticación/i }),
-    ).toBeVisible();
-    await expect(shellPanel().getByRole('link', { name: /Seguridad/i })).toHaveCount(0);
-    await expect(shellPanel().getByRole('link', { name: /Marca/i })).toBeVisible();
-    await expect(shellPanel().getByRole('link', { name: /Operación de campo/i })).toBeVisible();
-    await expect(shellPanel().getByRole('link', { name: /Reglas\b/ })).toBeVisible();
-    await expect(shellPanel().getByRole('link', { name: /Reglas\b/ })).toHaveAttribute(
-      'href',
-      '/dashboard/settings/rules',
+    await expectHomeValues(page);
+    // Sin fuente no hay valor: la fila muestra su descripción.
+    await expect(row(page, '/dashboard/users')).toContainText('Personas con acceso al portal');
+    await expect(row(page, '/dashboard/settings/rules?tab=tax-simulator')).toContainText(
+      'Calcula un caso antes de facturar',
     );
-    await expect(shellPanel().getByText('Próximamente', { exact: true })).toBeVisible();
-    await expect(shellPanel().getByText('Comercial', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Facturación', { exact: true })).toBeVisible();
-    await expect(shellPanel().getByRole('link', { name: /Comercial/i })).toHaveCount(0);
-    await expect(shellPanel().getByRole('link', { name: /Billing|Facturación/i })).toHaveCount(0);
-    await expect(shellPanel().getByRole('button')).toHaveCount(0);
 
-    await shellPanel()
-      .getByRole('link', { name: /Organización/i })
-      .click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/organization$/);
-    await expect(
-      page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
-    ).toBeVisible();
+    await expect(main(page).getByRole('link')).toHaveCount(18);
+    await expect(main(page)).not.toContainText(
+      /Próximamente|Tiempos de atención|Plantillas de órdenes|Aprobación de compras|Inventario|Operaciones de campo/i,
+    );
+    await expect(main(page).getByRole('link', { name: /Operaciones de campo/i })).toHaveCount(0);
+    await expect(main(page).locator('a[href*="field-operations"]')).toHaveCount(0);
+    await expect(main(page).locator('svg.lucide-lock')).toHaveCount(0);
+    await expect(pendingPanel(page)).toHaveCount(0);
 
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('networkidle');
-    await shellPanel()
-      .getByRole('link', { name: /Perfiles y autenticación/i })
-      .click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/access$/);
-    await expect(page.getByRole('heading', { name: /Perfiles de acceso/i })).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
-    ).toBeVisible();
-
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('networkidle');
-    await shellPanel()
-      .getByRole('link', { name: /Operación de campo/i })
-      .click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/field-operations$/);
-    await expect(page.getByRole('heading', { name: 'Operaciones de campo' })).toBeVisible();
-    await expect(page.getByText('Excepciones por técnico')).toHaveCount(0);
-
-    await page.goto('/dashboard/settings/security');
-    await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
-    await expect(
-      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
-    ).toBeVisible();
-
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('networkidle');
-    await shellPanel().getByRole('link', { name: /Marca/i }).click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/branding$/);
-    await expect(page.getByRole('heading', { name: 'Marca' })).toBeVisible();
-    expect(requestLog.legacyOperatingSiteRequests).toBe(0);
+    // Nueve fuentes, cada una una vez. `/tenants/me` además lo pide el marco del portal, como en
+    // cualquier otra ruta: por eso se cuenta aparte.
+    const own = homeRequests(requests);
+    expect([...new Set(own)]).toEqual(HOME_SOURCES);
+    expect(own.filter((path) => path !== '/tenants/me')).toEqual(
+      HOME_SOURCES.filter((path) => path !== '/tenants/me'),
+    );
+    expect(requests).not.toContain('/configuration/settings-sections');
+    expect(requests).not.toContain('/wfm/operating-sites');
   });
 
-  for (const priority of SETTINGS_PRIORITY_FIXTURES) {
-    test(`ADMIN abre la prioridad ${priority.key} desde el hub`, async ({ page }) => {
-      await setupSettingsShellMocks(page, { priority });
-      await setAdminSession(page);
+  test('sin el permiso de una fila no la pinta ni pide su fuente', async ({ page }) => {
+    const { requests } = await setup(page, {
+      permissions: ['settings.read', 'tenant.read'],
+      pending: FOUR_PENDING,
+    });
+    await openHome(page);
 
-      await page.goto('/dashboard/settings');
-      await page.waitForLoadState('networkidle');
+    await expect(main(page).getByRole('heading', { level: 2 })).toHaveText(['Empresa'], {
+      useInnerText: true,
+    });
+    await expect(main(page).getByRole('link')).toHaveCount(2);
+    await expect(row(page, '/dashboard/settings/branding')).toBeVisible();
+    await expect(pendingPanel(page)).toHaveCount(0);
+    await expect(main(page).locator('svg.lucide-lock')).toHaveCount(0);
+    expect([...new Set(homeRequests(requests))]).toEqual(['/tenants/me']);
+  });
 
-      const priorityLink = page.getByRole('link', { name: priority.action, exact: true });
-      await expect(priorityLink).toHaveAttribute('href', priority.targetPath);
-      await priorityLink.click();
+  test('sin ninguna sección permitida muestra acceso restringido', async ({ page }) => {
+    const { requests } = await setup(page, { permissions: [] });
+    await page.goto('/dashboard/settings');
+
+    await expect(page.getByRole('heading', { name: /no tienes permiso/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Configuración', exact: true })).toHaveCount(0);
+    // `/tenants/me` es del marco del portal.
+    expect(homeRequests(requests).filter((path) => path !== '/tenants/me')).toEqual([]);
+  });
+
+  test('el fallo de una fuente deja sin valor solo su fila', async ({ page }) => {
+    await setup(page, { failing: ['/organization/sites', '/configuration/settings-priority'] });
+    await openHome(page);
+
+    const sites = row(page, '/dashboard/settings/organization#sedes');
+    await expect(sites).toContainText('Oficinas, bodegas y puntos de atención');
+    await expect(sites).not.toContainText('activa');
+    await expect(row(page, '/dashboard/settings/billing')).toContainText('10 días para pagar');
+    await expect(row(page, '/dashboard/settings/access')).toContainText('3 perfiles');
+    await expect(pendingPanel(page)).toHaveCount(0);
+  });
+
+  test('mientras carga, la fila ya está y anuncia «Cargando valor»', async ({ page }) => {
+    let release = () => {};
+    const until = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await setup(page, { holding: { path: '/organization/sites', until } });
+    await page.goto('/dashboard/settings');
+
+    const sites = row(page, '/dashboard/settings/organization#sedes');
+    await expect(sites).toContainText('Cargando valor');
+    release();
+    await expect(sites).toContainText('1 activa');
+    await expect(sites).not.toContainText('Cargando valor');
+  });
+
+  test('una segunda visita dentro de 60 s no repite las peticiones', async ({ page }) => {
+    const inFlight = new Set<Request>();
+    page.on('request', (request) => {
+      if (request.url().includes('/api/v1/')) inFlight.add(request);
+    });
+    page.on('requestfinished', (request) => inFlight.delete(request));
+    page.on('requestfailed', (request) => inFlight.delete(request));
+    const { requests } = await setup(page);
+    // El marco pide la empresa en cada navegación: con esas lecturas hechas y nada en vuelo, la
+    // pantalla ya pidió todo lo suyo.
+    const companyReads = (from: number) =>
+      requests.slice(from).filter((path) => path === '/tenants/me').length;
+    const navigationSettled = async (from: number) => {
+      await expect.poll(() => companyReads(from)).toBeGreaterThanOrEqual(SHELL_COMPANY_READS);
+      await expect.poll(() => inFlight.size).toBe(0);
+    };
+    await openHome(page);
+    await expectHomeValues(page);
+
+    const leaving = requests.length;
+    await row(page, '/dashboard/users').click();
+    await expect(page.getByText('Aún no hay usuarios', { exact: true })).toBeVisible();
+    await navigationSettled(leaving);
+    const before = requests.length;
+    await page.getByRole('link', { name: 'Configuración', exact: true }).click();
+    await navigationSettled(before);
+
+    await expectHomeValues(page);
+    // Una lectura de más sería la del inicio.
+    expect(companyReads(before)).toBe(SHELL_COMPANY_READS);
+    const reread = homeRequests(requests.slice(before)).filter((path) => path !== '/tenants/me');
+    expect(reread).toEqual([]);
+  });
+});
+
+test.describe('Centro de configuración · «Por resolver»', () => {
+  test('muestra todos los motivos activos, en orden, con su copy y sin cantidades', async ({
+    page,
+  }) => {
+    await setup(page, { pending: FOUR_PENDING });
+    await openHome(page);
+
+    const rows = pendingPanel(page).getByRole('listitem');
+    await expect(rows).toHaveCount(4);
+    for (const [index, priority] of FOUR_PENDING.entries()) {
+      await expect(rows.nth(index)).toContainText(priority.title);
+      await expect(rows.nth(index).getByRole('link', { name: priority.action })).toHaveAttribute(
+        'href',
+        priority.targetPath,
+      );
+      expect(await rows.nth(index).innerText()).not.toMatch(/\d/);
+    }
+  });
+
+  test('con evaluación parcial muestra los conocidos', async ({ page }) => {
+    await setup(page, {
+      pending: [PRIORITIES.BRANDING_NOT_CUSTOMIZED!],
+      evaluation: 'PARTIAL',
+    });
+    await openHome(page);
+
+    await expect(pendingPanel(page).getByRole('listitem')).toHaveCount(1);
+  });
+
+  test('con un API anterior, sin `items`, usa `item`', async ({ page }) => {
+    await setup(page, { pending: FOUR_PENDING, legacyPriority: true });
+    await openHome(page);
+
+    const rows = pendingPanel(page).getByRole('listitem');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(FOUR_PENDING[0]!.title);
+  });
+
+  test('omite el motivo cuya sección la sesión no ve', async ({ page }) => {
+    await setup(page, {
+      pending: FOUR_PENDING,
+      permissions: ['settings.read', 'settings.priority.read', 'tenant.read'],
+    });
+    await openHome(page);
+
+    const rows = pendingPanel(page).getByRole('listitem');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Personaliza la marca de tu empresa');
+  });
+
+  for (const priority of Object.values(PRIORITIES)) {
+    test(`abre ${priority.key} desde el inicio`, async ({ page }) => {
+      await setup(page, { pending: [priority] });
+      await openHome(page);
+
+      await pendingPanel(page).getByRole('link', { name: priority.action }).click();
       await expect(page).toHaveURL(
         new RegExp(`${priority.targetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
       );
     });
   }
+});
 
-  test('oculta una prioridad cuyo destino no es operable para la sesión', async ({ page }) => {
-    await setupSettingsShellMocks(page, {
-      priority: SETTINGS_PRIORITY_FIXTURES[0],
-      effectivePermissions: ['settings.read'],
-    });
-    await setAdminSession(page);
+test.describe('Centro de configuración · buscador', () => {
+  test('encuentra por nombre y sinónimo, sin escribir los términos internos', async ({ page }) => {
+    await setup(page);
+    await openHome(page);
 
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('networkidle');
-
-    await expect(page.getByText('Secciones de configuración')).toBeVisible();
-    await expect(page.getByText('Recomendado ahora')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Configurar verificación' })).toHaveCount(0);
+    const expectations: Array<[string, string[]]> = [
+      ['iva', ['billing', 'rules', 'rules?tab=tax-rules-app', 'rules?tab=tax-simulator']],
+      ['mora', ['billing']],
+      ['festivos', ['calendar']],
+      ['2fa', ['access#politicas-de-autenticacion']],
+      ['MFA', ['access#politicas-de-autenticacion']],
+    ];
+    for (const [query, targets] of expectations) {
+      await search(page).fill(query);
+      const results = main(page).getByRole('listitem').getByRole('link');
+      await expect(results, query).toHaveCount(targets.length);
+      for (const target of targets) {
+        await expect(row(page, `/dashboard/settings/${target}`), query).toBeVisible();
+      }
+      await expect(
+        main(page)
+          .getByRole('status')
+          .filter({ hasText: /resultado/ }),
+      ).toHaveText(`${targets.length} ${targets.length === 1 ? 'resultado' : 'resultados'}`);
+      if (/^[2m]fa$/i.test(query)) {
+        expect((await main(page).innerText()).toLowerCase()).not.toMatch(/2fa|mfa/);
+      }
+    }
   });
 
-  for (const theme of ['light', 'dark'] as const) {
-    test(`hub de configuración cumple WCAG AA en modo ${theme}`, async ({ page }) => {
-      await setupSettingsShellMocks(page);
-      await setAdminSession(page);
-      await page.addInitScript((selectedTheme) => {
-        window.localStorage.setItem('iwana-theme', selectedTheme);
-      }, theme);
-      await page.emulateMedia({ colorScheme: theme });
+  test('se maneja con teclado: flechas, Escape y Enter', async ({ page }) => {
+    await setup(page);
+    await openHome(page);
 
-      await page.goto('/dashboard/settings');
-      await page.waitForLoadState('networkidle');
-      await expect(page.getByRole('heading', { name: 'Secciones de configuración' })).toBeVisible();
-      if (theme === 'dark') {
-        await expect(page.locator('html.dark')).toBeAttached();
-      } else {
-        await expect(page.locator('html.dark')).toHaveCount(0);
-      }
+    await search(page).fill('iva');
+    const results = main(page).getByRole('listitem').getByRole('link');
+    await search(page).press('ArrowDown');
+    await expect(results.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(results.nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expect(search(page)).toBeFocused();
 
-      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    await page.keyboard.press('Escape');
+    await expect(search(page)).toHaveValue('');
+    await expect(main(page).getByRole('heading', { level: 2 })).toHaveText(AREAS, {
+      useInnerText: true,
+    });
 
-      expect(result.violations).toEqual([]);
+    await search(page).fill('mora');
+    await search(page).press('Enter');
+    await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
+  });
+
+  test('sin resultados ofrece sugerencias y volver al índice', async ({ page }) => {
+    await setup(page);
+    await openHome(page);
+
+    await search(page).fill('zzz');
+    await expect(main(page).getByText('Sin resultados para «zzz»')).toBeVisible();
+    await main(page).getByRole('button', { name: 'logo', exact: true }).click();
+    await expect(row(page, '/dashboard/settings/branding')).toBeVisible();
+
+    await search(page).fill('zzz');
+    await main(page).getByRole('button', { name: 'Ver toda la configuración' }).click();
+    await expect(search(page)).toHaveValue('');
+    await expect(main(page).getByRole('heading', { level: 2 })).toHaveText(AREAS, {
+      useInnerText: true,
+    });
+  });
+
+  test('solo busca en secciones permitidas', async ({ page }) => {
+    await setup(page, { permissions: ['settings.read', 'tenant.read'] });
+    await openHome(page);
+
+    await search(page).fill('iva');
+    await expect(main(page).getByText('Sin resultados para «iva»')).toBeVisible();
+  });
+});
+
+test.describe('Centro de configuración · subpantallas', () => {
+  test('raíl con la sección actual a la vista y foco en el título solo al navegar', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await setup(page);
+
+    await page.goto('/dashboard/settings/rules?tab=tax-simulator', {
+      // Sin evaluaciones antes de que la pantalla monte: Playwright las marca como gesto y el foco
+      // de llegada tomaría la primera carga por una navegación.
+      waitUntil: 'networkidle',
+    });
+    const current = rail(page).locator('[aria-current="page"]');
+    await expect(current).toHaveText('Simulador');
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('link', { name: 'Volver a Configuración' })).toBeHidden();
+    // Primera carga: el foco no se mueve.
+    await expect(page.getByRole('heading', { level: 1 })).not.toBeFocused();
+
+    await rail(page).getByRole('link', { name: 'Política de facturación' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Facturación' })).toBeFocused();
+    await expect(current).toHaveText('Política de facturación');
+  });
+
+  test('bajo 1280 px vuelve con «Configuración» y recupera la búsqueda', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await setup(page);
+    await openHome(page);
+
+    await search(page).fill('mora');
+    await row(page, '/dashboard/settings/billing').click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
+    await expect(rail(page)).toBeHidden();
+
+    await page.getByRole('link', { name: 'Volver a Configuración' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeFocused();
+    await expect(search(page)).toHaveValue('mora');
+  });
+
+  test('con cambios sin guardar, salir pide confirmación desde el raíl y con «atrás»', async ({
+    page,
+  }) => {
+    await setup(page);
+    await openHome(page);
+    await row(page, '/dashboard/settings/billing').click();
+    const grace = page.getByLabel('Días de gracia tras vencimiento');
+    await grace.fill('5');
+
+    const dialog = page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    await rail(page).getByRole('link', { name: 'Marca' }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
+    await expect(grace).toHaveValue('5');
+
+    await page.goBack();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
+    await expect(grace).toHaveValue('5');
+
+    await rail(page).getByRole('link', { name: 'Marca' }).click();
+    await dialog.getByRole('button', { name: 'Salir sin guardar' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/branding$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Marca' })).toBeVisible();
+  });
+
+  const anchors = [
+    {
+      href: '/dashboard/settings/organization#sedes',
+      section: 'sedes',
+      rail: 'Sedes',
+    },
+    {
+      href: '/dashboard/settings/access#politicas-de-autenticacion',
+      section: 'politicas-de-autenticacion',
+      rail: 'Verificación en dos pasos',
+    },
+  ];
+  for (const anchor of anchors) {
+    test(`desde el inicio, #${anchor.section} enfoca su sección`, async ({ page }) => {
+      await setup(page);
+      await openHome(page);
+      await row(page, anchor.href).click();
+
+      await expect(page).toHaveURL(new RegExp(`#${anchor.section}$`));
+      const heading = page.locator(`#${anchor.section} :is(h2, h3)`).first();
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport();
+      await expect(rail(page).locator('[aria-current="page"]')).toHaveText(anchor.rail);
     });
   }
+
+  test('#horario-base enfoca el horario de la empresa', async ({ page }) => {
+    await setup(page, { pending: [PRIORITIES.COMPANY_HOURS_NOT_CONFIGURED!] });
+    await openHome(page);
+    await pendingPanel(page).getByRole('link', { name: 'Configurar horario' }).click();
+
+    await expect(page).toHaveURL(/#horario-base$/);
+    const heading = page.locator('#horario-base :is(h2, h3)').first();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+  });
+
+  test('«Operaciones de campo» redirige a Horarios y calendario', async ({ page }) => {
+    await setup(page);
+    await page.goto('/dashboard/settings/field-operations');
+
+    await expect(page).toHaveURL(/\/dashboard\/settings\/calendar$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /calendario operativo/i }),
+    ).toBeVisible();
+  });
+
+  test('una ruta sin permiso muestra acceso restringido dentro del marco', async ({ page }) => {
+    await setup(page, { permissions: ['settings.read', 'tenant.read'] });
+    await page.goto('/dashboard/settings/billing');
+
+    await expect(page.getByRole('heading', { name: /no tienes permiso/i })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
+    await expect(rail(page).locator('[aria-current]')).toHaveCount(0);
+  });
+
+  test('Facturación en solo lectura no tiene controles editables ni guardado', async ({ page }) => {
+    await setup(page, {
+      permissions: ALL_PERMISSIONS.filter((key) => key !== 'billing.policy.manage'),
+    });
+    await page.goto('/dashboard/settings/billing');
+
+    await expect(page.getByText('Solo puedes consultar esta configuración')).toBeVisible();
+    await expect(page.getByLabel('Días de gracia tras vencimiento')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Guardar/ })).toHaveCount(0);
+    const controls = main(page).locator(
+      'form input, form select, form textarea, form [role="switch"]',
+    );
+    expect(await controls.count()).toBeGreaterThan(0);
+    const editable = await controls.evaluateAll((nodes) =>
+      nodes
+        .filter((node) => (node as HTMLElement).offsetParent !== null)
+        .filter((node) => {
+          const field = node as HTMLInputElement;
+          return (
+            !field.disabled && !field.readOnly && field.getAttribute('aria-disabled') !== 'true'
+          );
+        })
+        .map((node) => node.getAttribute('aria-label') ?? node.id),
+    );
+    expect(editable).toEqual([]);
+  });
+});
+
+test.describe('Centro de configuración · anchos, temas y accesibilidad', () => {
+  for (const width of [390, 768, 1440]) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`el inicio a ${width} px en ${theme}: sin desplazamiento horizontal y axe AA`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.addInitScript((selected) => {
+          window.localStorage.setItem('iwana-theme', selected);
+        }, theme);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await setup(page, { pending: FOUR_PENDING });
+        await openHome(page);
+        await expect(pendingPanel(page)).toBeVisible();
+        await expect(page.locator('html.dark')).toHaveCount(theme === 'dark' ? 1 : 0);
+
+        expect(await hasNoHorizontalScroll(page)).toBe(true);
+        const result = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        expect(result.violations).toEqual([]);
+      });
+    }
+  }
+
+  test('a 390 px las áreas se pliegan, abren las pendientes y los objetivos miden 44 px', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setup(page, { pending: [PRIORITIES.BRANDING_NOT_CUSTOMIZED!] });
+    await openHome(page);
+
+    const company = main(page).getByRole('button', { name: /^Empresa/ });
+    await expect(company).toHaveAttribute('aria-expanded', 'true');
+    await expect(company).toHaveAccessibleName(/1 pendiente$/);
+    const network = main(page).getByRole('button', { name: 'Red', exact: true });
+    await expect(network).toHaveAttribute('aria-expanded', 'false');
+    await expect(row(page, '/dashboard/network/settings')).toBeHidden();
+    await network.click();
+    await expect(network).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(page, '/dashboard/network/settings')).toBeVisible();
+
+    const targets = [
+      search(page),
+      company,
+      network,
+      row(page, '/dashboard/network/settings'),
+      row(page, '/dashboard/settings/branding').last(),
+      pendingPanel(page).getByRole('listitem').first(),
+    ];
+    for (const target of targets) {
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+  });
 });

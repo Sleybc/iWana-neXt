@@ -33,6 +33,7 @@ import {
   cn,
   interactiveFocusClassName,
   Tooltip,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   tenantSelfApi,
@@ -45,6 +46,8 @@ import { BRANDING_SLOT_RULES, validateBrandingFileForUpload } from '@/lib/brandi
 import { TenantSeal } from '@/components/layout/TenantSeal';
 import { SettingsSectionPanel } from './SettingsSectionPanel';
 import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
+import { invalidateSettingsSource } from './settings-cache';
+import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
 const BRANDING_EVENT_NAME = 'tenant-branding-updated';
 
@@ -390,10 +393,13 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
 
   const faviconPreviewUrl = watchedValues.faviconLightUrl?.trim() || profile.faviconLightUrl || '';
 
+  const { dialog: leaveDialog } = useLeaveGuard(isDirty);
+
   const applyUpdatedProfile = (updated: TenantSelf, successMessage: string) => {
     reset(buildDefaultValues(updated));
     onUpdated(updated);
     emitBrandingUpdated(updated);
+    invalidateSettingsSource('profile');
     setServerError(null);
     setSuccess(successMessage);
     setLiveMessage(successMessage);
@@ -590,12 +596,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
         }
       />
 
-      {!canEdit && (
-        <Alert variant="neutral" icon={<Info />}>
-          <AlertTitle>{BRANDING_SETTINGS_COPY.readOnlyNoticeTitle}</AlertTitle>
-          <AlertDescription>{BRANDING_SETTINGS_COPY.readOnlyNoticeDescription}</AlertDescription>
-        </Alert>
-      )}
+      {!canEdit && <SettingsReadOnlyNotice />}
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
         <SettingsSectionPanel
@@ -647,7 +648,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
 
               <div
                 data-testid="branding-assets-grid"
-                className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+                className="grid grid-cols-1 gap-4 @xl/settings:grid-cols-2 @5xl/settings:grid-cols-4"
               >
                 {BRANDING_GROUPS.map((group) => (
                   <Card
@@ -901,7 +902,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 @xl/settings:grid-cols-2">
                   <Card variant="outline" density="compact" className="flex h-full flex-col">
                     <CardContent className="flex flex-1 flex-col">
                       <p className="mb-3 portal-eyebrow-muted">Vista previa de navegación</p>
@@ -1013,7 +1014,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                   description: BRANDING_SETTINGS_COPY.identitySectionDescription,
                   children: (
                     <div className="space-y-4">
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-4 @xl/settings:grid-cols-2">
                         <FormField
                           label="Nombre comercial"
                           hint={BRANDING_SETTINGS_COPY.productHelperText}
@@ -1072,7 +1073,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
 
                       <Card variant="soft" density="compact">
                         <CardContent>
-                          <dl className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+                          <dl className="grid grid-cols-1 gap-3 text-sm @xl/settings:grid-cols-2">
                             <div>
                               <dt className="portal-eyebrow-muted">Nombre comercial</dt>
                               <dd className="mt-1 font-semibold text-iwana-primary dark:text-white/90">
@@ -1138,6 +1139,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
           />
         </div>
       </ConfirmDialog>
+      {leaveDialog}
     </div>
   );
 }

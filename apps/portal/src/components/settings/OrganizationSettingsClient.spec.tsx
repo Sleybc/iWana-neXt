@@ -8,6 +8,8 @@ import {
 } from '@iwana/shared';
 import { emptyPageListMeta } from '@/lib/list-meta';
 import { OrganizationSettingsClient } from './OrganizationSettingsClient';
+import { tryToLeave } from './leave-guard.testing';
+import * as settingsCache from './settings-cache';
 
 const useAuthMock = jest.fn();
 const usePermissionsMock = jest.fn();
@@ -36,8 +38,18 @@ jest.mock('@/components/access-control/permissions-context', () => ({
 
 // La sección de datos del operador tiene su propio spec; aquí solo se verifica que se monte.
 jest.mock('./OperatorContractProfileSection', () => ({
-  OperatorContractProfileSection: ({ canEdit }: { canEdit: boolean }) => (
-    <div data-testid="operator-contract-profile" data-can-edit={String(canEdit)} />
+  OperatorContractProfileSection: ({
+    canEdit,
+    onDirtyChange,
+  }: {
+    canEdit: boolean;
+    onDirtyChange?: (isDirty: boolean) => void;
+  }) => (
+    <div data-testid="operator-contract-profile" data-can-edit={String(canEdit)}>
+      <button type="button" onClick={() => onDirtyChange?.(true)}>
+        Ensuciar datos del operador
+      </button>
+    </div>
   ),
 }));
 
@@ -72,11 +84,19 @@ const SITES_READ_AND_MANAGE = [
   AccessPermissionKey.ORGANIZATION_SITES_MANAGE,
 ];
 
+/** Las lecturas que casi toda sesión de la pantalla trae; `[]` las quita. */
+const COMPANY_READS = [
+  AccessPermissionKey.TENANT_READ,
+  AccessPermissionKey.ORGANIZATION_HOURS_MANAGE,
+];
+
 /** Contexto de permisos estable: la misma referencia entre renders, como el hook real. */
 function mockPermissions(
-  permissions: AccessPermissionKey[],
+  granted: AccessPermissionKey[],
   status: 'ready' | 'loading' | 'degraded' = 'ready',
+  reads = COMPANY_READS,
 ) {
+  const permissions = [...granted, ...(status === 'ready' ? reads : [])];
   usePermissionsMock.mockReturnValue({
     status,
     effectivePermissions: new Set<AccessPermissionKey>(permissions),
@@ -327,11 +347,7 @@ describe('OrganizationSettingsClient', () => {
     const operationalCell = operationalCard?.parentElement;
     const cardsGrid = profileCell?.parentElement;
 
-    expect(cardsGrid).toHaveClass(
-      'min-w-0',
-      'grid-cols-1',
-      'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]',
-    );
+    expect(cardsGrid).toHaveClass('min-w-0', 'grid-cols-1');
     expect(profileCell).toHaveClass('min-w-0', 'w-full');
     expect(operationalCell).toHaveClass('min-w-0', 'w-full');
   });
@@ -372,9 +388,7 @@ describe('OrganizationSettingsClient', () => {
     expect(within(row).getByText('Cra 10 # 10-10')).toBeInTheDocument();
     expect(within(row).getByText('Bogotá, Cundinamarca')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
-    expect(
-      screen.getByText('Puedes consultar las sedes, pero no modificarlas.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Crear sede' })).not.toBeInTheDocument();
     expect(
       within(row).queryByRole('button', { name: /Editar sede Sede centro/i }),
@@ -797,6 +811,7 @@ describe('OrganizationSettingsClient', () => {
   });
 
   it('should soft-delete the site from its row action and refresh the list', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const { organizationApi } = jest.requireMock('@/lib/api-client') as {
       organizationApi: {
         list: jest.Mock;
@@ -851,6 +866,7 @@ describe('OrganizationSettingsClient', () => {
     expect(
       screen.queryByRole('button', { name: /Dar de baja sede Sede centro/i }),
     ).not.toBeInTheDocument();
+    expect(invalidate).toHaveBeenCalledWith('sites');
   });
 
   it('keeps the sites skeleton visible until the initial list request settles', async () => {
@@ -885,9 +901,7 @@ describe('OrganizationSettingsClient', () => {
 
     expect(await screen.findByText('Sede centro')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
-    expect(
-      screen.getByText('Puedes consultar las sedes, pero no modificarlas.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
   });
 
   it('resolves site permissions even when the company profile fails to load', async () => {
@@ -1501,7 +1515,10 @@ describe('OrganizationSettingsClient', () => {
       expect(
         screen.queryByRole('button', { name: 'Guardar perfil empresarial' }),
       ).not.toBeInTheDocument();
-      expect(screen.getByText('Tu acceso a esta sección es de solo lectura.')).toBeInTheDocument();
+      expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
+      expect(
+        screen.queryByText(/solo lectura|no cambiarla|no modificarlas/),
+      ).not.toBeInTheDocument();
     });
 
     it('cada formulario sigue su propia clave: el perfil no habilita las preferencias', async () => {
@@ -1556,5 +1573,62 @@ describe('OrganizationSettingsClient', () => {
     const selects = dialog.getAllByRole('combobox');
     expect(selects).toHaveLength(2);
     selects.forEach((select) => expect(select).toHaveClass('h-11'));
+  });
+
+  it('con solo sites.read no pide perfil, ajustes ni horario y avisa la solo lectura', async () => {
+    const { organizationApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { getCompanyHours: jest.Mock };
+      tenantSelfApi: { getProfile: jest.Mock; getSettings: jest.Mock };
+    };
+    mockPermissions([AccessPermissionKey.ORGANIZATION_SITES_READ], 'ready', []);
+
+    render(<OrganizationSettingsClient />);
+
+    expect(await screen.findByText('Sede centro')).toBeInTheDocument();
+    expect(tenantSelfApi.getProfile).not.toHaveBeenCalled();
+    expect(tenantSelfApi.getSettings).not.toHaveBeenCalled();
+    expect(organizationApi.getCompanyHours).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Correo de contacto')).not.toBeInTheDocument();
+    expect(screen.queryByText('No fue posible completar la operación')).not.toBeInTheDocument();
+    expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'las preferencias',
+      async () => {
+        fireEvent.click(await screen.findByRole('combobox', { name: 'Moneda' }));
+        fireEvent.click(screen.getByRole('option', { name: /^USD/ }));
+      },
+    ],
+    [
+      'los datos del operador',
+      async () => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Ensuciar datos del operador' }));
+      },
+    ],
+  ])('con cambios en %s pide confirmación antes de salir', async (_, edit) => {
+    mockPermissions([...SITES_READ_AND_MANAGE, AccessPermissionKey.TENANT_SETTINGS_MANAGE]);
+    render(<OrganizationSettingsClient />);
+    await screen.findByRole('row', { name: /Sede centro/i });
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    await edit();
+
+    await waitFor(() => expect(tryToLeave()).toBeInTheDocument());
+  });
+
+  it('#sedes es la sección de sedes y los cambios de un formulario piden confirmación', async () => {
+    mockPermissions([...SITES_READ_AND_MANAGE, AccessPermissionKey.TENANT_PROFILE_MANAGE]);
+    render(<OrganizationSettingsClient />);
+    await screen.findByRole('row', { name: /Sede centro/i });
+    expect(document.getElementById('sedes')).toHaveTextContent('Sede centro');
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue(tenantProfile.contactEmail), {
+      target: { value: 'otro@example.test' },
+    });
+
+    expect(tryToLeave()).toBeInTheDocument();
   });
 });

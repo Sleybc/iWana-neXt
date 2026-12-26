@@ -23,11 +23,14 @@ import {
   Select,
   SkeletonBlock,
   PageHeader,
+  useLeaveGuard,
 } from '@iwana/ui';
-import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, CircleAlert, TriangleAlert } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { ApiError, billingApi } from '@/lib/api-client';
 import { AccessPermissionKey } from '@iwana/shared';
+import { invalidateSettingsSource } from './settings-cache';
+import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
 const PAGE_SUBTITLE =
   'Define las reglas de emisión de facturas, plazos de vencimiento y cálculo de cortes para la cartera de tus clientes';
@@ -346,6 +349,7 @@ export function BillingPolicySettingsClient() {
     if (!draft || !expectedUpdatedAt) return null;
     return BillingPolicyUpdateSchema.safeParse({ ...draft, expectedUpdatedAt });
   }, [draft, expectedUpdatedAt]);
+  const { dialog: leaveDialog } = useLeaveGuard(changed);
   const canSave =
     canEdit &&
     Boolean(changed && expectedUpdatedAt && updatePayload?.success && !incompatible && !isSaving);
@@ -385,6 +389,7 @@ export function BillingPolicySettingsClient() {
     setConflictMessage(null);
     try {
       const updated = await billingApi.updatePolicy(parsed.data);
+      invalidateSettingsSource('billingPolicy');
       applyPolicy(updated);
       setSaveSuccess(true);
     } catch (error) {
@@ -410,13 +415,15 @@ export function BillingPolicySettingsClient() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Facturación" description={PAGE_SUBTITLE} actions={saveButton} />
+      <PageHeader
+        title="Facturación"
+        description={PAGE_SUBTITLE}
+        {...(canEdit ? { actions: saveButton } : {})}
+      />
+      {leaveDialog}
 
       {isLoading ? (
-        <div
-          className="grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,0.85fr)]"
-          aria-busy="true"
-        >
+        <div className="grid gap-4" aria-busy="true">
           <div className="space-y-4">
             <SkeletonBlock className="h-64" />
             <SkeletonBlock className="h-72" />
@@ -463,14 +470,7 @@ export function BillingPolicySettingsClient() {
               <AlertDescription>La política de facturación se actualizó.</AlertDescription>
             </Alert>
           ) : null}
-          {canEdit ? null : (
-            <Alert variant="neutral" icon={<Info />}>
-              <AlertTitle>Acceso de solo lectura</AlertTitle>
-              <AlertDescription>
-                Puedes consultar la política, pero no tienes permiso para modificarla.
-              </AlertDescription>
-            </Alert>
-          )}
+          {canEdit ? null : <SettingsReadOnlyNotice />}
           {!expectedUpdatedAt ? (
             <Alert variant="warning" icon={<TriangleAlert />}>
               <AlertTitle>No se puede guardar la política</AlertTitle>
@@ -488,7 +488,7 @@ export function BillingPolicySettingsClient() {
             </Alert>
           ) : null}
 
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,0.85fr)]">
+          <div className="grid items-start gap-4">
             <form id="billing-policy-form" onSubmit={handleSubmit} noValidate className="space-y-4">
               <fieldset
                 disabled={!canEdit || isSaving}
@@ -646,18 +646,21 @@ export function BillingPolicySettingsClient() {
                         description="Cuando está activa, el proceso diario prepara las facturas según esta política."
                       />
                     </div>
-                    <SelectField
-                      id="billing-approval-mode"
-                      label="Aprobación de facturas generadas"
-                      value={draft.approvalMode}
-                      disabled={controlDisabled()}
-                      onChange={(value) =>
-                        updateDraft('approvalMode', value as BillingPolicyDraft['approvalMode'])
-                      }
-                    >
-                      <option value="BORRADOR">En borrador (revisión manual obligatoria)</option>
-                      <option value="AUTOMATICA">Aprobación automática (emisión directa)</option>
-                    </SelectField>
+                    {/* Su opción más larga no cabe en media columna bajo 768 px. */}
+                    <div className="md:col-span-2 @3xl/settings:col-span-1">
+                      <SelectField
+                        id="billing-approval-mode"
+                        label="Aprobación de facturas generadas"
+                        value={draft.approvalMode}
+                        disabled={controlDisabled()}
+                        onChange={(value) =>
+                          updateDraft('approvalMode', value as BillingPolicyDraft['approvalMode'])
+                        }
+                      >
+                        <option value="BORRADOR">En borrador (revisión manual obligatoria)</option>
+                        <option value="AUTOMATICA">Aprobación automática (emisión directa)</option>
+                      </SelectField>
+                    </div>
                     <SelectField
                       id="billing-generation-hour"
                       label="Hora de ejecución del proceso diario"
@@ -700,7 +703,7 @@ export function BillingPolicySettingsClient() {
               </fieldset>
             </form>
 
-            <aside className="min-w-0 xl:sticky xl:top-4">
+            <aside className="min-w-0">
               <Panel
                 title="Vista previa de fechas"
                 description="Fechas calculadas según la zona horaria configurada para esta empresa."

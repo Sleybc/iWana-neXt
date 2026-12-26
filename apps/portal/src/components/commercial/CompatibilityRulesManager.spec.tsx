@@ -127,4 +127,22 @@ describe('CompatibilityRulesManager', () => {
       expect(screen.getByRole('dialog', { name: 'Nueva regla de reemplazo' })).toBeInTheDocument();
     });
   });
+
+  it('bajo 768 px de columna las tarjetas ofrecen las mismas acciones y nunca las dos vistas', async () => {
+    render(<CompatibilityRulesManager canEdit />);
+    const table = await screen.findByRole('table', { name: 'Reglas de reemplazo' });
+    const list = screen.getByRole('list', { name: 'Reglas de reemplazo' });
+    const actions = (view: HTMLElement) =>
+      within(view)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+        .sort();
+
+    expect(actions(table).length).toBeGreaterThan(0);
+    expect(actions(list)).toEqual(actions(table));
+    // Cortes complementarios: `hidden` saca del árbol de accesibilidad la vista que no toca.
+    expect(table.parentElement).toHaveClass('@max-3xl/settings:hidden');
+    expect(list.parentElement).toHaveClass('md:block', '@3xl/settings:hidden');
+    expect(list.parentElement).not.toHaveClass('md:hidden');
+  });
 });

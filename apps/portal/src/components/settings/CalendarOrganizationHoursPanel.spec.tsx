@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import { CalendarOrganizationHoursPanel } from './CalendarOrganizationHoursPanel';
+import * as settingsCache from './settings-cache';
 
 jest.mock('@/lib/api-client', () => ({
   organizationApi: {
@@ -85,6 +86,7 @@ describe('CalendarOrganizationHoursPanel', () => {
   });
 
   it('mantiene visible el feedback de guardado cuando el padre sincroniza el nuevo horario', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const updatedHours = [
       {
         weekday: BusinessHoursWeekday.MONDAY,
@@ -138,6 +140,7 @@ describe('CalendarOrganizationHoursPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('Horario base actualizado correctamente.')).toBeInTheDocument();
     });
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('hours'));
   });
 
   it('bloquea la edición del horario base mientras el guardado está en curso', async () => {

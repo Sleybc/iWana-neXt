@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CheckCircle2, CircleAlert, MapPinned } from 'lucide-react';
-import { Alert, Button, Card, FormSectionTitle, Input } from '@iwana/ui';
+import { Alert, Button, Card, CardContent, FormSectionTitle, Input } from '@iwana/ui';
 import type { CoverageCheckResponse } from '@/lib/api-client';
 
 interface CoverageCheckSectionProps {
@@ -58,19 +58,21 @@ export function CoverageCheckSection({ canEdit, onCheck }: CoverageCheckSectionP
   return (
     <section className="space-y-4" data-testid="coverage-check-section">
       <Card variant="soft" density="compact">
-        <div className="flex items-start gap-3">
-          <MapPinned
-            className="size-5 shrink-0 text-iwana-primary dark:text-iwana-primary-300"
-            aria-hidden="true"
-          />
-          <div>
-            <FormSectionTitle>Factibilidad inicial</FormSectionTitle>
-            <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              Usa dirección y coordenadas opcionales para una validación comercial rápida antes del
-              flujo técnico detallado.
-            </p>
+        <CardContent>
+          <div className="flex items-start gap-3">
+            <MapPinned
+              className="size-5 shrink-0 text-iwana-primary dark:text-iwana-primary-300"
+              aria-hidden="true"
+            />
+            <div>
+              <FormSectionTitle>Factibilidad inicial</FormSectionTitle>
+              <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Usa dirección y coordenadas opcionales para una validación comercial rápida antes
+                del flujo técnico detallado.
+              </p>
+            </div>
           </div>
-        </div>
+        </CardContent>
       </Card>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_180px_180px_auto]">
@@ -119,30 +121,32 @@ export function CoverageCheckSection({ canEdit, onCheck }: CoverageCheckSectionP
 
       {result && (
         <Card variant="soft" density="compact">
-          <div className="flex items-start gap-3">
-            <CheckCircle2
-              className="size-5 shrink-0 text-success-700 dark:text-success-400"
-              aria-hidden="true"
-            />
-            <div className="min-w-0 flex-1 text-sm">
-              <p className="font-semibold text-iwana-primary dark:text-white/90">
-                {result.available ? 'Cobertura disponible' : 'Cobertura no disponible'}
-              </p>
-              <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                {result.reason}
-              </p>
+          <CardContent>
+            <div className="flex items-start gap-3">
+              <CheckCircle2
+                className="size-5 shrink-0 text-success-700 dark:text-success-400"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="font-semibold text-iwana-primary dark:text-white/90">
+                  {result.available ? 'Cobertura disponible' : 'Cobertura no disponible'}
+                </p>
+                <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {result.reason}
+                </p>
 
-              {result.matches.length > 0 && (
-                <ul className="mt-3 space-y-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                  {result.matches.map((match) => (
-                    <li key={match.id}>
-                      {match.type}: {match.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
+                {result.matches.length > 0 && (
+                  <ul className="mt-3 space-y-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    {result.matches.map((match) => (
+                      <li key={match.id}>
+                        {match.type}: {match.name}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
-          </div>
+          </CardContent>
         </Card>
       )}
     </section>

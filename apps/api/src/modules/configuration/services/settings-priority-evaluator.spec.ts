@@ -87,6 +87,7 @@ describe('evaluateSettingsPriority', () => {
     expect(result).toEqual({
       state: SettingsPriorityState.ACTION_REQUIRED,
       item: expected,
+      items: [expected],
       evaluation: SettingsPriorityEvaluation.COMPLETE,
       unknownSources: [],
     });
@@ -103,6 +104,34 @@ describe('evaluateSettingsPriority', () => {
     expect(result.item?.key).toBe(SettingsPriorityKey.MFA_POLICY_DISABLED);
   });
 
+  it.each([
+    {
+      name: 'con la política de verificación desactivada',
+      mfaRequiredAll: false,
+      mfaKey: SettingsPriorityKey.MFA_POLICY_DISABLED,
+    },
+    {
+      name: 'con personas sin verificación',
+      mfaRequiredAll: true,
+      mfaKey: SettingsPriorityKey.MFA_ENROLLMENT_INCOMPLETE,
+    },
+  ])('acumula todos los motivos en el orden de sus reglas $name', ({ mfaRequiredAll, mfaKey }) => {
+    const result = evaluateSettingsPriority({
+      tenant: { timezone: 'America/Bogota', mfaRequiredAll, brandingCustomized: false },
+      users: { activeUsers: 3, mfaEnabledActiveUsers: 0 },
+      organization: { activeOrganizationSites: 0, validOpenCompanyDays: 0 },
+      unknownSources: [],
+    });
+
+    expect(result.items.map(({ key }) => key)).toEqual([
+      mfaKey,
+      SettingsPriorityKey.NO_ACTIVE_ORGANIZATION_SITE,
+      SettingsPriorityKey.COMPANY_HOURS_NOT_CONFIGURED,
+      SettingsPriorityKey.BRANDING_NOT_CUSTOMIZED,
+    ]);
+    expect(result.item).toEqual(result.items[0]);
+  });
+
   it('no recomienda completar MFA cuando no hay usuarios activos', () => {
     const result = evaluateSettingsPriority({
       tenant: readyTenant,
@@ -114,6 +143,7 @@ describe('evaluateSettingsPriority', () => {
     expect(result).toEqual({
       state: SettingsPriorityState.NONE,
       item: null,
+      items: [],
       evaluation: SettingsPriorityEvaluation.COMPLETE,
       unknownSources: [],
     });
@@ -130,6 +160,7 @@ describe('evaluateSettingsPriority', () => {
     expect(result).toEqual({
       state: SettingsPriorityState.NONE,
       item: null,
+      items: [],
       evaluation: SettingsPriorityEvaluation.COMPLETE,
       unknownSources: [],
     });
@@ -146,6 +177,7 @@ describe('evaluateSettingsPriority', () => {
     expect(result).toEqual({
       state: SettingsPriorityState.UNKNOWN,
       item: null,
+      items: [],
       evaluation: SettingsPriorityEvaluation.PARTIAL,
       unknownSources: [SettingsPrioritySource.USERS],
     });
@@ -161,6 +193,7 @@ describe('evaluateSettingsPriority', () => {
 
     expect(result.state).toBe(SettingsPriorityState.ACTION_REQUIRED);
     expect(result.item?.key).toBe(SettingsPriorityKey.NO_ACTIVE_ORGANIZATION_SITE);
+    expect(result.items).toEqual([result.item]);
     expect(result.evaluation).toBe(SettingsPriorityEvaluation.PARTIAL);
     expect(result.unknownSources).toEqual([SettingsPrioritySource.USERS]);
   });

@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { CalendarSettingsClient } from './CalendarSettingsClient';
+import { tryToLeave } from './leave-guard.testing';
 
 const useAuthMock = jest.fn();
 const usePermissionsMock = jest.fn();
@@ -474,5 +475,26 @@ describe('CalendarSettingsClient', () => {
       await screen.findByTestId('organization-hours-panel');
       expect(api.list).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('los cambios del horario de una sede piden confirmación antes de salir', async () => {
+    render(<CalendarSettingsClient />);
+    const monday = await screen.findByRole('checkbox', { name: /^Lunes, / });
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.click(monday);
+
+    expect(tryToLeave()).toBeInTheDocument();
+  });
+
+  it('#horario-base envuelve el horario de la empresa y sus cambios piden confirmación', async () => {
+    render(<CalendarSettingsClient />);
+    const panel = await screen.findByTestId('organization-hours-panel');
+    expect(document.getElementById('horario-base')).toContainElement(panel);
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simular cambios pendientes' }));
+
+    expect(tryToLeave()).toBeInTheDocument();
   });
 });

@@ -129,9 +129,17 @@ type LoadState = 'loading' | 'ready' | 'error' | 'denied';
 interface OperatorContractProfileSectionProps {
   /** Con `organization.sites.manage` (PUT). */
   canEdit: boolean;
+  /** La pantalla ya avisa que todo es de solo lectura. */
+  hideReadOnlyHint?: boolean;
+  /** Avisa si hay cambios sin guardar; la guarda de salida es de la pantalla. */
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
-export function OperatorContractProfileSection({ canEdit }: OperatorContractProfileSectionProps) {
+export function OperatorContractProfileSection({
+  canEdit,
+  hideReadOnlyHint = false,
+  onDirtyChange,
+}: OperatorContractProfileSectionProps) {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [profile, setProfile] = useState<OperatorContractProfile | null>(null);
   const [missingFields, setMissingFields] = useState<OperatorContractRequiredField[]>([]);
@@ -156,6 +164,10 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
       otherConditions: '',
     },
   });
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
   const { fields, append, remove } = useFieldArray({ control, name: 'customerServiceChannels' });
 
   const load = useCallback(async () => {
@@ -424,23 +436,25 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
             message={serverError ?? success ?? undefined}
           />
 
-          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {canEdit
-                ? 'Los cambios aplican a los contratos que se generen desde ahora.'
-                : 'Para cambiar estos datos necesitas acceso para gestionar sedes.'}
-            </p>
-            {canEdit ? (
-              <Button
-                type="submit"
-                className="w-full shrink-0 sm:w-auto"
-                loading={isSubmitting}
-                disabled={isSubmitting || !isDirty}
-              >
-                Guardar datos del operador
-              </Button>
-            ) : null}
-          </div>
+          {canEdit || !hideReadOnlyHint ? (
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {canEdit
+                  ? 'Los cambios aplican a los contratos que se generen desde ahora.'
+                  : 'Para cambiar estos datos necesitas acceso para gestionar sedes.'}
+              </p>
+              {canEdit ? (
+                <Button
+                  type="submit"
+                  className="w-full shrink-0 sm:w-auto"
+                  loading={isSubmitting}
+                  disabled={isSubmitting || !isDirty}
+                >
+                  Guardar datos del operador
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </form>
       ) : null}
     </Panel>

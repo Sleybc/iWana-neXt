@@ -1,16 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  AccessPermissionKey,
-  SettingsSectionKey,
-  SettingsSectionStatus,
-  UserRole,
-} from '@iwana/shared';
-import type { SettingsSection } from '@/lib/api-client';
-import { SETTINGS_HUB_COPY } from './mod00-settings-labels';
-import { SettingsSubTabs } from './SettingsSubTabs';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { AccessPermissionKey as P, SettingsPriorityKey } from '@iwana/shared';
+import { clearSettingsCache } from './settings-cache';
 import { SettingsClient } from './SettingsClient';
 
 const useAuthMock = jest.fn();
+const usePermissionsMock = jest.fn();
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -20,484 +14,310 @@ jest.mock('next/link', () => ({
     </a>
   ),
 }));
-
-jest.mock('@/components/auth/AuthProvider', () => ({
-  useAuth: () => useAuthMock(),
+jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => useAuthMock() }));
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => usePermissionsMock(),
 }));
-
 jest.mock('@/lib/api-client', () => ({
-  ApiError: class MockApiError extends Error {
-    status: number;
-    code: string;
-    details?: unknown;
-
-    constructor(status: number, code: string, message: string, details?: unknown) {
-      super(message);
-      this.name = 'ApiError';
-      this.status = status;
-      this.code = code;
-      this.details = details;
-    }
-  },
-  tenantSelfApi: {
-    getProfile: jest.fn(),
-    getSettings: jest.fn(),
-  },
-  configurationApi: {
-    settingsSections: {
-      list: jest.fn(),
-    },
-    settingsPriority: {
-      get: jest.fn(),
-    },
-  },
-  accessControlApi: {
-    getMyEffectivePermissions: jest.fn(),
-  },
-  dashboardApi: {
-    getSummary: jest.fn(),
-  },
+  accessControlApi: { listProfiles: jest.fn() },
+  billingApi: { getPolicy: jest.fn() },
+  commercialApi: { listTaxDefinitions: jest.fn() },
+  configurationApi: { settingsPriority: { get: jest.fn() } },
+  organizationApi: { list: jest.fn(), getCompanyHours: jest.fn() },
+  subscriberTagsApi: { list: jest.fn() },
+  tenantSelfApi: { getProfile: jest.fn(), getSettings: jest.fn() },
 }));
 
-const settingsSectionsFixture: SettingsSection[] = [
+const api = jest.requireMock('@/lib/api-client');
+const sources: jest.Mock[] = [
+  api.tenantSelfApi.getProfile,
+  api.tenantSelfApi.getSettings,
+  api.organizationApi.list,
+  api.organizationApi.getCompanyHours,
+  api.accessControlApi.listProfiles,
+  api.subscriberTagsApi.list,
+  api.billingApi.getPolicy,
+  api.commercialApi.listTaxDefinitions,
+  api.configurationApi.settingsPriority.get,
+];
+const calls = () => sources.reduce((total, source) => total + source.mock.calls.length, 0);
+
+const EVERY_KEY = Object.values(P);
+const retry = jest.fn();
+
+function grant(keys: P[], status: 'loading' | 'ready' | 'degraded' = 'ready') {
+  const effectivePermissions = new Set(keys);
+  usePermissionsMock.mockReturnValue({
+    status,
+    effectivePermissions,
+    hasPermission: (key: P) => effectivePermissions.has(key),
+    retry,
+  });
+}
+
+const signIn = (id: string, tenantId = 'empresa-1') =>
+  useAuthMock.mockReturnValue({ user: { id, tenantId }, isLoading: false });
+
+const pendingItems = [
   {
-    key: SettingsSectionKey.ORGANIZATION,
-    label: 'Perfil empresarial y organización',
-    description: 'Concentra perfil empresarial, configuración operativa base y sedes registradas.',
-    ownerModule: 'MOD00 / Organización',
-    status: SettingsSectionStatus.AVAILABLE,
-    route: '/dashboard/settings/organization',
-    requiredPermissions: [
-      AccessPermissionKey.SETTINGS_READ,
-      AccessPermissionKey.ORGANIZATION_SITES_READ,
-    ],
+    key: SettingsPriorityKey.MFA_POLICY_DISABLED,
+    level: 'HIGH',
+    sectionKey: 'access',
+    targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
   },
   {
-    key: SettingsSectionKey.ACCESS,
-    label: 'Perfiles de acceso',
-    description: 'Perfiles de acceso, accesos y plantillas iniciales.',
-    ownerModule: 'Configuración / Accesos',
-    status: SettingsSectionStatus.AVAILABLE,
-    route: '/dashboard/settings/access',
-    requiredPermissions: [
-      AccessPermissionKey.SETTINGS_READ,
-      AccessPermissionKey.ACCESS_PERMISSIONS_READ,
-    ],
+    key: SettingsPriorityKey.COMPANY_HOURS_NOT_CONFIGURED,
+    level: 'MEDIUM',
+    sectionKey: 'calendar',
+    targetPath: '/dashboard/settings/calendar#horario-base',
   },
   {
-    key: SettingsSectionKey.BILLING,
-    label: 'Billing',
-    description: 'Futuro.',
-    ownerModule: 'Billing futuro',
-    status: SettingsSectionStatus.COMING_SOON,
-    route: null,
-    requiredPermissions: [],
-  },
-  {
-    key: SettingsSectionKey.CALENDAR,
-    label: 'Calendario operativo y jornadas',
-    description: 'Horarios de empresa y eventualidades operativas.',
-    ownerModule: 'MOD00 / Organización + MOD09 / WFM',
-    status: SettingsSectionStatus.AVAILABLE,
-    route: '/dashboard/settings/calendar',
-    requiredPermissions: [AccessPermissionKey.SETTINGS_READ],
-  },
-  {
-    key: SettingsSectionKey.BRANDING,
-    label: 'Marca',
-    description: 'Imagen institucional y activos visuales de la empresa.',
-    ownerModule: 'Tenant / Branding',
-    status: SettingsSectionStatus.AVAILABLE,
-    route: '/dashboard/settings/branding',
-    requiredPermissions: [AccessPermissionKey.SETTINGS_READ],
+    key: SettingsPriorityKey.BRANDING_NOT_CUSTOMIZED,
+    level: 'LOW',
+    sectionKey: 'branding',
+    targetPath: '/dashboard/settings/branding',
   },
 ];
 
-const defaultSettingsPriority = {
-  state: 'ACTION_REQUIRED',
-  item: {
-    key: 'MFA_POLICY_DISABLED',
-    level: 'HIGH',
-    sectionKey: SettingsSectionKey.ACCESS,
-    targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
-  },
-  evaluation: 'COMPLETE',
-  unknownSources: [],
-} as const;
+const row = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) });
+const pendingPanel = () => screen.queryByRole('region', { name: 'Por resolver' });
 
-describe('SettingsSubTabs', () => {
-  it('should render branding sub-sections and switch active item', () => {
-    const onChange = jest.fn();
-
-    render(
-      <SettingsSubTabs
-        items={[
-          { id: 'identity', label: 'Identidad visual' },
-          { id: 'plans', label: 'Planes' },
-          { id: 'products', label: 'Productos' },
-          { id: 'coverage', label: 'Cobertura' },
-        ]}
-        activeTab="identity"
-        onChange={onChange}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Planes' }));
-    expect(onChange).toHaveBeenCalledWith('plans');
-  });
-
-  it('should apply the shared focus contract to subtabs instead of the lime ring', () => {
-    render(
-      <SettingsSubTabs
-        items={[
-          { id: 'identity', label: 'Identidad visual' },
-          { id: 'plans', label: 'Planes' },
-        ]}
-        activeTab="identity"
-        onChange={jest.fn()}
-      />,
-    );
-
-    const tab = screen.getByRole('tab', { name: 'Planes' });
-
-    expect(tab).toHaveClass('focus-visible:ring-2');
-    // contrato 2026-12-08 §2.4: un solo foco `ring-focus` (primary en claro, primary-300 en oscuro por token)
-    expect(tab).toHaveClass('focus-visible:ring-focus');
-    // §3.8: la lista recorta con overflow, así que el foco del primitive va dentro
-    expect(tab).toHaveClass('focus-visible:ring-inset');
-    expect(tab.className.split(/\s+/)).not.toContain('focus-visible:ring-iwana-primary');
-    expect(tab.className.split(/\s+/)).not.toContain('focus-visible:ring-iwana-secondary');
-  });
-});
-
-describe('SettingsClient', () => {
+describe('SettingsClient (inicio de Configuración)', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    useAuthMock.mockReturnValue({
-      user: { id: 'user-1', name: 'Test User', email: 'user@test.com', role: UserRole.ADMIN },
-      isLoading: false,
+    jest.resetAllMocks();
+    clearSettingsCache();
+    signIn('persona-1');
+    grant(EVERY_KEY);
+    api.tenantSelfApi.getProfile.mockResolvedValue({
+      name: 'Empresa de prueba',
+      logoLightUrl: null,
+      logoDarkUrl: null,
     });
-
-    const { accessControlApi, configurationApi } = jest.requireMock('@/lib/api-client');
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [
-        AccessPermissionKey.SETTINGS_READ,
-        AccessPermissionKey.ORGANIZATION_SITES_READ,
-        AccessPermissionKey.ACCESS_PERMISSIONS_READ,
-        AccessPermissionKey.SETTINGS_PRIORITY_READ,
-      ],
-      recoveryPermissions: [],
-      profileSources: [],
+    api.tenantSelfApi.getSettings.mockResolvedValue({ features: { mfa_required_all: false } });
+    api.organizationApi.list.mockResolvedValue({
+      data: [{ isActive: true }, { isActive: true }],
+      meta: { total: 2 },
     });
-    configurationApi.settingsSections.list.mockResolvedValue(settingsSectionsFixture);
-    configurationApi.settingsPriority.get.mockResolvedValue(defaultSettingsPriority);
-  });
-
-  it('should render available sections with real routes and future states', async () => {
-    render(<SettingsClient />);
-
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    expect(screen.getByText('Recomendado ahora')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Configurar verificación' })).toHaveAttribute(
-      'href',
-      '/dashboard/settings/access#politicas-de-autenticacion',
-    );
-    expect(screen.getByText('Activa la verificación en dos pasos')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Protege el acceso de toda la empresa haciendo obligatoria la verificación en dos pasos.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Secciones de configuración')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Organización/i })).toHaveAttribute(
-      'href',
-      '/dashboard/settings/organization',
-    );
-    expect(screen.queryByRole('link', { name: /Operación de campo/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Perfiles y autenticación/i })).toHaveAttribute(
-      'href',
-      '/dashboard/settings/access',
-    );
-    expect(screen.getByText('Facturación')).toBeInTheDocument();
-    expect(screen.queryByText('Billing')).not.toBeInTheDocument();
-    expect(screen.getByText('Próximamente')).toBeInTheDocument();
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(screen.queryByText('Guardar perfil empresarial')).not.toBeInTheDocument();
-    expect(screen.queryByText('Guardar configuración operativa')).not.toBeInTheDocument();
-  });
-
-  it.each([
-    {
-      key: 'MFA_POLICY_DISABLED',
-      level: 'HIGH',
-      sectionKey: SettingsSectionKey.ACCESS,
-      targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
-      title: 'Activa la verificación en dos pasos',
-      description:
-        'Protege el acceso de toda la empresa haciendo obligatoria la verificación en dos pasos.',
-      action: 'Configurar verificación',
-    },
-    {
-      key: 'MFA_ENROLLMENT_INCOMPLETE',
-      level: 'HIGH',
-      sectionKey: SettingsSectionKey.ACCESS,
-      targetPath: '/dashboard/settings/access#politicas-de-autenticacion',
-      title: 'Completa la verificación del equipo',
-      description: 'Aún hay personas activas sin verificación en dos pasos.',
-      action: 'Revisar autenticación',
-    },
-    {
-      key: 'NO_ACTIVE_ORGANIZATION_SITE',
-      level: 'MEDIUM',
-      sectionKey: SettingsSectionKey.ORGANIZATION,
-      targetPath: '/dashboard/settings/organization#sedes',
-      title: 'Registra una sede activa',
-      description: 'La empresa necesita al menos una sede activa para organizar su operación.',
-      action: 'Revisar sedes',
-    },
-    {
-      key: 'COMPANY_HOURS_NOT_CONFIGURED',
-      level: 'MEDIUM',
-      sectionKey: SettingsSectionKey.CALENDAR,
-      targetPath: '/dashboard/settings/calendar#horario-base',
-      title: 'Define el horario de la empresa',
-      description: 'Configura al menos un día abierto para orientar jornadas y atención.',
-      action: 'Configurar horario',
-    },
-    {
-      key: 'BRANDING_NOT_CUSTOMIZED',
-      level: 'LOW',
-      sectionKey: SettingsSectionKey.BRANDING,
-      targetPath: '/dashboard/settings/branding',
-      title: 'Personaliza la marca de tu empresa',
-      description: 'Añade los recursos visuales que identificarán a tu empresa en el portal.',
-      action: 'Revisar marca',
-    },
-  ])('renders the actionable priority $key once', async (priority) => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsPriority.get.mockResolvedValue({
+    api.organizationApi.getCompanyHours.mockResolvedValue([]);
+    api.accessControlApi.listProfiles.mockResolvedValue([{}, {}, {}]);
+    api.subscriberTagsApi.list.mockResolvedValue([{}]);
+    api.billingApi.getPolicy.mockResolvedValue({
+      periodTiming: 'ANTICIPADO',
+      paymentTermDays: 10,
+    });
+    api.commercialApi.listTaxDefinitions.mockResolvedValue({ data: [{}], meta: { total: 3 } });
+    api.configurationApi.settingsPriority.get.mockResolvedValue({
       state: 'ACTION_REQUIRED',
-      item: {
-        key: priority.key,
-        level: priority.level,
-        sectionKey: priority.sectionKey,
-        targetPath: priority.targetPath,
-      },
+      item: pendingItems[0],
+      items: pendingItems,
       evaluation: 'COMPLETE',
       unknownSources: [],
     });
+  });
 
+  it('pinta el índice por área con el valor actual y pide cada fuente una vez', async () => {
     render(<SettingsClient />);
 
-    expect(await screen.findByText(priority.title)).toBeInTheDocument();
-    expect(screen.getByText(priority.description)).toBeInTheDocument();
-    expect(screen.getAllByText('Recomendado ahora')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: priority.action })).toHaveAttribute(
+    await waitFor(() => expect(row('Impuestos')).toHaveTextContent('3 impuestos'));
+    expect(screen.getByRole('heading', { level: 1, name: 'Configuración' })).toBeInTheDocument();
+    expect(row('Datos de la empresa')).toHaveTextContent('Empresa de prueba');
+    expect(row('Sedes')).toHaveTextContent('2 activas');
+    expect(row('Horarios y calendario')).toHaveTextContent('Pendiente: Sin horario definido');
+    expect(row('Marca')).toHaveTextContent('Pendiente: Sin logo propio');
+    expect(row('Perfiles de acceso')).toHaveTextContent('3 perfiles');
+    expect(row('Verificación en dos pasos')).toHaveTextContent('Pendiente: Opcional');
+    expect(row('Etiquetas de suscriptor')).toHaveTextContent('1 etiqueta');
+    expect(row('Política de facturación')).toHaveTextContent('Anticipada · 10 días para pagar');
+    expect(row('Usuarios')).toHaveTextContent('Personas con acceso al portal');
+    expect(calls()).toBe(9);
+  });
+
+  it('CA-4: muestra todos los pendientes, con su copy y su destino, sin cantidades', async () => {
+    render(<SettingsClient />);
+
+    const panel = await screen.findByRole('region', { name: 'Por resolver' });
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(panel).getByRole('link', { name: 'Configurar verificación' })).toHaveAttribute(
       'href',
-      priority.targetPath,
+      pendingItems[0]!.targetPath,
     );
+    expect(within(panel).getByText('Define el horario de la empresa')).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Revisar marca' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Empresa 2 pendientes' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Red' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it.each([
-    { state: 'NONE', evaluation: 'COMPLETE', unknownSources: [] },
-    { state: 'UNKNOWN', evaluation: 'PARTIAL', unknownSources: ['TENANT'] },
-  ])('keeps the hub usable without a recommendation for $state', async (priority) => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsPriority.get.mockResolvedValue({ ...priority, item: null });
+  it('CA-1: sin el permiso de la fila no se pinta ni se pide su fuente', async () => {
+    grant([P.SETTINGS_READ, P.TAXATION_READ, P.PRIVACY_READ]);
 
     render(<SettingsClient />);
 
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    expect(screen.queryByText('Recomendado ahora')).not.toBeInTheDocument();
+    await waitFor(() => expect(row('Impuestos')).toHaveTextContent('3 impuestos'));
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/dashboard/settings/rules',
+      '/dashboard/settings/rules?tab=tax-rules-app',
+      '/dashboard/privacy',
+    ]);
+    expect(screen.queryByRole('heading', { name: /Empresa/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Acceso restringido/)).not.toBeInTheDocument();
+    expect(calls()).toBe(1);
   });
 
-  it('preserves a known recommendation when evaluation is partial', async () => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsPriority.get.mockResolvedValue({
-      ...defaultSettingsPriority,
+  it('sin settings.priority.read no pide ni pinta los pendientes', async () => {
+    grant(EVERY_KEY.filter((key) => key !== P.SETTINGS_PRIORITY_READ));
+
+    render(<SettingsClient />);
+
+    await waitFor(() => expect(row('Impuestos')).toHaveTextContent('3 impuestos'));
+    expect(api.configurationApi.settingsPriority.get).not.toHaveBeenCalled();
+    expect(pendingPanel()).not.toBeInTheDocument();
+  });
+
+  it('omite el pendiente de una sección que la sesión no ve', async () => {
+    // La verificación exige además las dos lecturas de accesos, las de su pantalla.
+    grant([
+      P.SETTINGS_READ,
+      P.SETTINGS_PRIORITY_READ,
+      P.TENANT_READ,
+      P.ACCESS_PERMISSIONS_READ,
+      P.ACCESS_PROFILES_READ,
+    ]);
+
+    render(<SettingsClient />);
+
+    const panel = await screen.findByRole('region', { name: 'Por resolver' });
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(panel).queryByText('Define el horario de la empresa')).not.toBeInTheDocument();
+  });
+
+  it('con una respuesta sin `items` usa `item`, aunque la evaluación sea parcial', async () => {
+    api.configurationApi.settingsPriority.get.mockResolvedValue({
+      state: 'ACTION_REQUIRED',
+      item: pendingItems[1],
       evaluation: 'PARTIAL',
-      unknownSources: ['ORGANIZATION'],
+      unknownSources: ['TENANT'],
     });
 
     render(<SettingsClient />);
 
-    expect(await screen.findByText('Activa la verificación en dos pasos')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Configurar verificación' })).toBeInTheDocument();
-  });
-
-  it('keeps the hub usable when priority evaluation fails', async () => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsPriority.get.mockRejectedValue(new Error('Priority unavailable'));
-
-    render(<SettingsClient />);
-
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    expect(screen.queryByText('Recomendado ahora')).not.toBeInTheDocument();
+    const panel = await screen.findByRole('region', { name: 'Por resolver' });
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(1);
   });
 
   it.each([
-    [AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ, true],
-    [AccessPermissionKey.CRM_SUBSCRIBERS_READ, false],
-  ])(
-    'la tarjeta «Etiquetas de suscriptor» la abre %s (ADR-120): visible=%s',
-    async (permission, visible) => {
-      const { accessControlApi } = jest.requireMock('@/lib/api-client');
-      accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-        userId: 'user-1',
-        role: UserRole.ADMIN,
-        effectivePermissions: [AccessPermissionKey.SETTINGS_READ, permission],
-        recoveryPermissions: [],
-        profileSources: [],
-      });
-
-      render(<SettingsClient />);
-
-      expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-      const link = screen.queryByRole('link', { name: 'Abrir etiquetas' });
-      if (visible) {
-        expect(link).toHaveAttribute('href', '/dashboard/settings/subscriber-tags');
-      } else {
-        expect(link).not.toBeInTheDocument();
-      }
-    },
-  );
-
-  it('sin settings.priority.read no pide la prioridad de configuración', async () => {
-    const { accessControlApi, configurationApi } = jest.requireMock('@/lib/api-client');
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [AccessPermissionKey.SETTINGS_READ],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+    ['sin pendientes', () => Promise.resolve({ state: 'NONE', item: null, items: [] })],
+    ['estado desconocido', () => Promise.resolve({ state: 'UNKNOWN', item: null, items: [] })],
+    ['fallo del servicio', () => Promise.reject(new Error('caído'))],
+  ])('%s: el inicio sigue usable sin panel', async (_case, answer) => {
+    api.configurationApi.settingsPriority.get.mockImplementation(answer);
 
     render(<SettingsClient />);
 
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    expect(configurationApi.settingsPriority.get).not.toHaveBeenCalled();
+    await waitFor(() => expect(row('Impuestos')).toHaveTextContent('3 impuestos'));
+    expect(pendingPanel()).not.toBeInTheDocument();
   });
 
-  it('should degrade unavailable links when requiredPermissions are missing', async () => {
-    const { accessControlApi } = jest.requireMock('@/lib/api-client');
-    accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-      userId: 'user-1',
-      role: UserRole.ADMIN,
-      effectivePermissions: [AccessPermissionKey.SETTINGS_READ],
-      recoveryPermissions: [],
-      profileSources: [],
-    });
+  it('CA-2: una fuente caída deja sin valor solo su fila', async () => {
+    api.organizationApi.getCompanyHours.mockRejectedValue(new Error('caído'));
 
     render(<SettingsClient />);
 
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Operación de campo/i })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('link', { name: /Perfiles y autenticación/i }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText('Recomendado ahora')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Configurar verificación' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('link', { name: /Perfil empresarial y organización/i }),
-    ).not.toBeInTheDocument();
-    expect(screen.getAllByText('Acceso restringido')).toHaveLength(2);
-    expect(screen.getAllByText(/Solicita apoyo a una persona administradora/i)).toHaveLength(2);
-  });
-
-  it('does not promote an access section that is not available', async () => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsSections.list.mockResolvedValue(
-      settingsSectionsFixture.map((section) =>
-        section.key === SettingsSectionKey.ACCESS
-          ? { ...section, status: SettingsSectionStatus.COMING_SOON }
-          : section,
+    await waitFor(() =>
+      expect(row('Horarios y calendario')).toHaveTextContent(
+        'Atención, operaciones de campo, cierres y festivos',
       ),
     );
-
-    render(<SettingsClient />);
-
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    expect(screen.queryByText('Recomendado ahora')).not.toBeInTheDocument();
+    expect(row('Sedes')).toHaveTextContent('2 activas');
+    expect(screen.queryByText('Cargando valor')).not.toBeInTheDocument();
   });
 
-  it('renders a named loading state while authentication is pending', () => {
-    useAuthMock.mockReturnValue({ user: null, isLoading: true });
+  it('las filas se pintan de inmediato con su carga anunciada', () => {
+    for (const source of sources) source.mockReturnValue(new Promise(() => undefined));
 
     render(<SettingsClient />);
 
-    expect(screen.getByText('Cargando opciones de configuración')).toBeInTheDocument();
+    expect(row('Sedes')).toHaveTextContent('Cargando valor');
+    expect(screen.getAllByText('Cargando valor')).toHaveLength(9);
+    expect(row('Usuarios')).not.toHaveTextContent('Cargando valor');
+  });
+
+  it('CA-3: volver dentro de 60 s no repite peticiones; otra persona o empresa sí', async () => {
+    const visit = async () => {
+      const view = render(<SettingsClient />);
+      await waitFor(() => expect(row('Impuestos')).toHaveTextContent('3 impuestos'));
+      view.unmount();
+    };
+
+    await visit();
+    await visit();
+    expect(calls()).toBe(9);
+
+    signIn('persona-2');
+    await visit();
+    expect(calls()).toBe(18);
+
+    signIn('persona-2', 'empresa-2');
+    await visit();
+    expect(calls()).toBe(27);
+  });
+
+  it('al volver recupera la búsqueda y la posición, con el foco en el título', async () => {
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { hasBeenActive: true },
+    });
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const first = render(<SettingsClient />);
+    const box = () => screen.getByRole('searchbox', { name: 'Buscar en la configuración' });
+    fireEvent.change(box(), { target: { value: 'iva' } });
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 240 });
+    fireEvent.click(screen.getByRole('link', { name: /^Impuestos/ }));
+    first.unmount();
+
+    render(<SettingsClient />);
+
+    expect(box()).toHaveValue('iva');
+    expect(scrollTo).toHaveBeenCalledWith(0, 240);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+    scrollTo.mockRestore();
+  });
+
+  it('nombra el estado de carga mientras llegan los permisos y no pide nada', () => {
+    grant([], 'loading');
+
+    render(<SettingsClient />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando opciones de configuración');
     expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(calls()).toBe(0);
   });
 
-  it('shows the controlled session error when no authenticated user is available', async () => {
-    useAuthMock.mockReturnValue({ user: null, isLoading: false });
+  it('sin permisos confirmados ofrece reintentar', () => {
+    grant([], 'degraded');
 
     render(<SettingsClient />);
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'No pudimos validar tu sesión en el portal.',
-    );
-  });
-
-  it('retries the registry request after a transient failure', async () => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsSections.list
-      .mockRejectedValueOnce(new Error('Fallo temporal de prueba'))
-      .mockResolvedValueOnce(settingsSectionsFixture);
-
-    render(<SettingsClient />);
-
-    expect(await screen.findByText(SETTINGS_HUB_COPY.registryUnavailable)).toBeInTheDocument();
+    expect(screen.getByText('No fue posible validar los accesos de esta cuenta.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-
-    expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-    await waitFor(() => expect(configurationApi.settingsSections.list).toHaveBeenCalledTimes(2));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the empty registry state without fake navigation', async () => {
-    const { configurationApi } = jest.requireMock('@/lib/api-client');
-    configurationApi.settingsSections.list.mockResolvedValue([]);
+  it.each([
+    ['sin settings.read', [P.TENANT_READ]],
+    ['sin ninguna sección', [P.SETTINGS_READ]],
+  ])('%s muestra la página sin permiso y no pide nada', (_case, keys) => {
+    grant(keys);
 
     render(<SettingsClient />);
 
-    expect(await screen.findByText('Aún no hay secciones disponibles')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Abrir sección/i })).not.toBeInTheDocument();
-  });
-
-  describe('tarjeta «Importaciones»', () => {
-    function grant(...extra: AccessPermissionKey[]) {
-      const { accessControlApi } = jest.requireMock('@/lib/api-client');
-      accessControlApi.getMyEffectivePermissions.mockResolvedValue({
-        userId: 'user-1',
-        role: UserRole.ADMIN,
-        effectivePermissions: [AccessPermissionKey.SETTINGS_READ, ...extra],
-        recoveryPermissions: [],
-        profileSources: [],
-      });
-    }
-
-    it.each([
-      AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
-      AccessPermissionKey.MIGRATION_USERS_IMPORT_MANAGE,
-      AccessPermissionKey.MIGRATION_UISP_CONNECTION_MANAGE,
-    ])('con %s se ofrece la tarjeta y su enlace', async (key) => {
-      grant(key);
-      render(<SettingsClient />);
-      expect(await screen.findByText('Importaciones')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Abrir importaciones' })).toHaveAttribute(
-        'href',
-        '/dashboard/settings/imports',
-      );
-    });
-
-    it('sin ninguna de las tres claves no se ofrece, aunque la categoría base sea ADMIN', async () => {
-      grant();
-      render(<SettingsClient />);
-      expect(await screen.findByText('Secciones de configuración')).toBeInTheDocument();
-      expect(screen.queryByText('Importaciones')).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Abrir importaciones' })).not.toBeInTheDocument();
-    });
+    expect(
+      screen.getByRole('heading', { name: 'No tienes permiso para ver esta página' }),
+    ).toBeInTheDocument();
+    expect(calls()).toBe(0);
   });
 });

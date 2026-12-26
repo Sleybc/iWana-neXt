@@ -675,7 +675,8 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
             <div className="space-y-3">
               <Table
                 caption={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
-                className="max-md:hidden"
+                // La tabla (~930 px) solo cabe a una columna desde 1024; a dos (6xl), tarjetas.
+                className="@max-5xl/settings:hidden @6xl/settings:hidden"
                 busy={isRefreshing}
                 busyLabel="Actualizando cambios puntuales…"
               >
@@ -722,7 +723,10 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
                   ))}
                 </TableBody>
               </Table>
-              <DataList label={`${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista`}>
+              <DataList
+                label={`${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista`}
+                className="md:block @5xl/settings:hidden @6xl/settings:block"
+              >
                 {items.map((item) => (
                   <DataListItem
                     key={item.id}
@@ -739,8 +743,12 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
                     fields={[
                       {
                         label: CALENDAR_SETTINGS_COPY.eventualitiesMobileScheduleLabel,
-                        value: `${formatDateLocal(item.startsAt)} — ${formatDateLocal(item.endsAt)}`,
-                        numeric: true,
+                        // Sin `numeric`: un rango no cabe sin partirse en un celular.
+                        value: (
+                          <span className="font-mono tabular-nums">
+                            {formatDateLocal(item.startsAt)} — {formatDateLocal(item.endsAt)}
+                          </span>
+                        ),
                       },
                       {
                         label: CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeLabel,

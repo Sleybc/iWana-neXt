@@ -10,6 +10,7 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   CardTitle,
   ConfirmDialog,
   EmptyState,
@@ -346,29 +347,31 @@ export function CalendarSiteHoursPanel({
         <div className="space-y-4">
           <FormSectionTitle>{CALENDAR_SETTINGS_COPY.siteEyebrow}</FormSectionTitle>
           <Card variant="soft" density="compact">
-            <div className="w-full md:max-w-sm">
-              <Select
-                id={siteSelectorId}
-                name={siteSelectorId}
-                label={CALENDAR_SETTINGS_COPY.siteSelectorLabel}
-                helperText={CALENDAR_SETTINGS_COPY.siteSelectorHint}
-                {...(isLoadingDetail ? { 'aria-describedby': siteSelectorStatusId } : {})}
-                value={selectedSiteId}
-                onChange={(e) => handleSiteSelectionChange(e.target.value)}
-                disabled={isSaving}
-                options={siteOptions}
-              />
-              {isLoadingDetail ? (
-                <p
-                  id={siteSelectorStatusId}
-                  role="status"
-                  aria-live="polite"
-                  className="mt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                >
-                  {CALENDAR_SETTINGS_COPY.siteLoadingStatus}
-                </p>
-              ) : null}
-            </div>
+            <CardContent>
+              <div className="w-full @xl/settings:max-w-sm">
+                <Select
+                  id={siteSelectorId}
+                  name={siteSelectorId}
+                  label={CALENDAR_SETTINGS_COPY.siteSelectorLabel}
+                  helperText={CALENDAR_SETTINGS_COPY.siteSelectorHint}
+                  {...(isLoadingDetail ? { 'aria-describedby': siteSelectorStatusId } : {})}
+                  value={selectedSiteId}
+                  onChange={(e) => handleSiteSelectionChange(e.target.value)}
+                  disabled={isSaving}
+                  options={siteOptions}
+                />
+                {isLoadingDetail ? (
+                  <p
+                    id={siteSelectorStatusId}
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  >
+                    {CALENDAR_SETTINGS_COPY.siteLoadingStatus}
+                  </p>
+                ) : null}
+              </div>
+            </CardContent>
           </Card>
 
           {feedback ? (
@@ -409,49 +412,52 @@ export function CalendarSiteHoursPanel({
             <SkeletonBlock className="h-48" />
           ) : siteDetail && siteDetail.id === selectedSiteId ? (
             <>
-              <Card
-                variant="soft"
-                density="compact"
-                className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between"
-              >
-                <div className="min-w-0 space-y-3">
-                  <div className="space-y-1">
-                    <FormSectionTitle>
-                      {CALENDAR_SETTINGS_COPY.siteSelectedEyebrow}
-                    </FormSectionTitle>
-                    <CardTitle as="h3">
-                      {siteDetail.code
-                        ? CALENDAR_SETTINGS_COPY.siteSelectedTitle(siteDetail.name, siteDetail.code)
-                        : siteDetail.name}
-                    </CardTitle>
+              <Card variant="soft" density="compact">
+                <CardContent className="flex flex-col gap-3 @xl/settings:flex-row @xl/settings:items-start @xl/settings:justify-between">
+                  <div className="min-w-0 space-y-3">
+                    <div className="space-y-1">
+                      <FormSectionTitle>
+                        {CALENDAR_SETTINGS_COPY.siteSelectedEyebrow}
+                      </FormSectionTitle>
+                      <CardTitle as="h3">
+                        {siteDetail.code
+                          ? CALENDAR_SETTINGS_COPY.siteSelectedTitle(
+                              siteDetail.name,
+                              siteDetail.code,
+                            )
+                          : siteDetail.name}
+                      </CardTitle>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Badge
+                        variant={
+                          siteDetail.businessHoursMode === 'OVERRIDE' ? 'warning' : 'neutral'
+                        }
+                      >
+                        {siteDetail.businessHoursMode === 'OVERRIDE'
+                          ? CALENDAR_SETTINGS_COPY.siteOverrideAlertTitle
+                          : CALENDAR_SETTINGS_COPY.siteBaseAlertTitle}
+                      </Badge>
+                      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {siteDetail.businessHoursMode === 'OVERRIDE'
+                          ? CALENDAR_SETTINGS_COPY.siteOverrideAlertDescription
+                          : CALENDAR_SETTINGS_COPY.siteBaseAlertDescription}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <Badge
-                      variant={siteDetail.businessHoursMode === 'OVERRIDE' ? 'warning' : 'neutral'}
+                  {canEdit && siteDetail.businessHoursMode === 'OVERRIDE' ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setClearDialogOpen(true)}
+                      disabled={isSaving}
                     >
-                      {siteDetail.businessHoursMode === 'OVERRIDE'
-                        ? CALENDAR_SETTINGS_COPY.siteOverrideAlertTitle
-                        : CALENDAR_SETTINGS_COPY.siteBaseAlertTitle}
-                    </Badge>
-                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                      {siteDetail.businessHoursMode === 'OVERRIDE'
-                        ? CALENDAR_SETTINGS_COPY.siteOverrideAlertDescription
-                        : CALENDAR_SETTINGS_COPY.siteBaseAlertDescription}
-                    </p>
-                  </div>
-                </div>
-
-                {canEdit && siteDetail.businessHoursMode === 'OVERRIDE' ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setClearDialogOpen(true)}
-                    disabled={isSaving}
-                  >
-                    {CALENDAR_SETTINGS_COPY.siteClearAction}
-                  </Button>
-                ) : null}
+                      {CALENDAR_SETTINGS_COPY.siteClearAction}
+                    </Button>
+                  ) : null}
+                </CardContent>
               </Card>
 
               <BusinessHoursWeekEditor

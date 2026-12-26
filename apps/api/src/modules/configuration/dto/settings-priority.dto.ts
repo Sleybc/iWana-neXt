@@ -28,8 +28,12 @@ export class SettingsPriorityResponseDto implements SettingsPriorityResponse {
   @ApiProperty({ enum: SettingsPriorityState, enumName: 'SettingsPriorityState' })
   state: SettingsPriorityState;
 
-  @ApiProperty({ type: SettingsPriorityItemDto, nullable: true })
+  /** @deprecated Usar `items`; vale `items[0] ?? null`. */
+  @ApiProperty({ type: SettingsPriorityItemDto, nullable: true, deprecated: true })
   item: SettingsPriorityItemDto | null;
+
+  @ApiProperty({ type: [SettingsPriorityItemDto] })
+  items: SettingsPriorityItemDto[];
 
   @ApiProperty({
     enum: SettingsPriorityEvaluation,

@@ -16,7 +16,10 @@ export interface SettingsPriorityItem {
 
 export interface SettingsPriorityResponse {
   state: SettingsPriorityState;
+  /** @deprecated Usar `items`; vale `items[0] ?? null`. */
   item: SettingsPriorityItem | null;
+  /** Todos los motivos activos, en el orden de sus reglas. */
+  items: SettingsPriorityItem[];
   evaluation: SettingsPriorityEvaluation;
   unknownSources: SettingsPrioritySource[];
 }

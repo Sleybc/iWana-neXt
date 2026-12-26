@@ -1,7 +1,7 @@
 # INFORME - MOD00 Configuracion Control Plane - Aprobacion y Handoff Fase 01
 
-**Version:** 1.94
-**Cambios:** v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
+**Version:** 1.95
+**Cambios:** v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
 **Ruta estable:** el sufijo `v1.0` del nombre es el del alta; la versión vigente es la de esta cabecera.
 **Estado:** Activo
 **Fecha:** 2026-08-29
@@ -2078,3 +2078,33 @@ El alta de sede genera el código en la API con las iniciales del nombre y un co
 Validación focal: API OrganizationService, 1 suite y 12 pruebas; Portal OrganizationSettingsClient, 1 suite y 44 pruebas. Typecheck de API y Portal, auditoría UI y git diff --check: salida 0. Se ajustaron dos escenarios E2E; no se ejecutaron.
 
 Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-code.postgres.integration.spec.ts` ejecuta 24 altas simultáneas mediante `OrganizationService` en `127.0.0.1:5433/dbiw`, dentro de un schema tenant temporal y aislado. Los nombres usan iniciales `NS`; la prueba consulta las filas persistidas y verifica 24 códigos únicos consecutivos, `NS01`–`NS24`. Ejecución final de Jest: 1 suite aprobada, 1 prueba aprobada, 0 omitidas (4.932 s). El schema de ensayo se elimina en `afterAll`.
+
+## Centro de configuración, ola 1 — 2026-12-26
+
+**Definición:** [spec](../specs/2026-12-26-mod00-centro-de-configuracion.md) y [plan](../plans/2026-12-26-mod00-centro-de-configuracion.md), aprobados por el dueño. **Estado:** ejecutada y en commit local; sin publicar ni desplegar.
+
+**Entregado.** Inicio de `/dashboard/settings` como índice por áreas con el valor vigente, todos los pendientes («Por resolver») y buscador; menú de secciones en las subpantallas (`SettingsLayout`), retorno en pantallas angostas, anclas, aviso único de solo lectura y aviso al salir con cambios. `settings/priority` devuelve `items`; `item` queda obsoleto. Sin migraciones ni permisos nuevos. `field-operations` redirige al calendario.
+
+| Evidencia | Resultado |
+| --- | --- |
+| Jest API (configuration, arquitectura, access-control) | 12 suites, 120 pruebas, 0 fallos |
+| Jest `@iwana/ui` completo | 118 suites, 1615 pruebas, 0 fallos |
+| Jest portal (settings, auth, commercial, rutas, arquitectura) | 98 suites, 1170 pruebas, 0 fallos |
+| E2E del portal compilado, con API simulada | 16 specs: 167 pasadas, 0 falladas, 8 omitidas (`portal-billing-flow` exige backend real) |
+| axe en seis pantallas, cuatro anchos, claro y oscuro | 48 pasadas, 0 violaciones |
+| Typecheck (shared, ui, api, portal) y ESLint | 0 errores; 2 avisos previos |
+| `pnpm prepush` solo con los archivos de la ola | Unit relacionado 2427 pasadas; E2E simulado 597 pasadas y 17 omitidas; E2E con API real 84 pasadas; 0 fallos. Un control estático señaló un sondeo inestable en `portal-settings-federated-shell`: corregido y repetido ×3 (105 pasadas) |
+| Seguridad (`sec-eng`) | GO; dos hallazgos bajos: uno corregido y otro aclarado en la spec §2 |
+| Peticiones del inicio con todos los permisos | 9 fuentes, caché de 60 s por empresa y persona |
+
+**Pruebas.** Declaraciones `it`: API 19 → 20, UI 0 → 6, portal 327 → 390. Se retiraron con sus componentes, según el plan (bloque 1C), los specs de `SettingsSectionGrid`, `SettingsAccessShortcuts`, `FieldOperationsSettingsClient` y `settings-inventory-section`; los cubren CA-1, CA-10 y CA-12.
+
+**Cobertura.** 86,4 % de líneas y 79,7 % de ramas en los archivos de la ola. Bajo 80 % de líneas: `CompatibilityRulesManager` (49), `TaxCatalogManager` (55), `TaxApplicationRulesManager` (63) y `BillingPolicySettingsClient` (79,6). No se midió la cobertura previa.
+
+**Pasa a la ola 2.** CA-7 y CA-9, el motivo visible de «Guardar cambios» inhabilitado (CA-13) y el título de cada subpantalla igual al de su fila.
+
+**Revisión de los E2E reescritos** (`test-change-reviewer`): repuesta la comprobación de `x-tenant-slug` en todas las peticiones simuladas y añadida la confirmación de cambios puntuales desde la tabla.
+
+**Corregido de paso.** Las tarjetas suaves de Horarios no tenían margen interior; el defecto era anterior. Queda un caso igual en `ConvertExpedienteToContractDialog.tsx:209`, de Suscriptores.
+
+**No verificado.** Suite completa del API y los E2E afectados solo por ruta (quedan para CI), capturas `win32`, Firefox, WebKit y lector de pantalla. A 390 px, la tabla de Sedes conserva su desplazamiento horizontal previo. La enmienda del contrato visual (spec §13) espera a que se libere ese documento.

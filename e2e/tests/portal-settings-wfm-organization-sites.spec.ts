@@ -129,7 +129,7 @@ async function setupFieldOperationsMocks(page: Page) {
         data: {
           userId: MOCK_USER_ID,
           role: 'ADMIN',
-          effectivePermissions: ['settings.read'],
+          effectivePermissions: ['settings.read', 'organization.hours.manage'],
           recoveryPermissions: [],
           profileSources: [],
         },
@@ -146,7 +146,7 @@ async function setupFieldOperationsMocks(page: Page) {
         data: {
           userId: MOCK_USER_ID,
           role: 'ADMIN',
-          effectivePermissions: ['settings.read'],
+          effectivePermissions: ['settings.read', 'organization.hours.manage'],
           recoveryPermissions: [],
           profileSources: [],
         },
@@ -349,7 +349,7 @@ async function setupFieldOperationsMocks(page: Page) {
 }
 
 test.describe('Portal settings field operations', () => {
-  test('ADMIN navega a operación de campo y ve la landing que dirige al Calendario operativo', async ({
+  test('ADMIN encuentra la operación de campo en Horarios y calendario, también por el enlace viejo', async ({
     page,
   }) => {
     const { requestLog } = await setupFieldOperationsMocks(page);
@@ -357,16 +357,20 @@ test.describe('Portal settings field operations', () => {
 
     await page.goto('/dashboard/settings');
 
-    await expect(page.getByRole('heading', { name: 'Configuración empresarial' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeVisible();
+    const calendarRow = page.locator('main a[href="/dashboard/settings/calendar"]');
+    await expect(calendarRow).toContainText('Horarios y calendario');
+    await expect(page.locator('main a[href="/dashboard/settings/field-operations"]')).toHaveCount(
+      0,
+    );
 
-    await page.getByRole('link', { name: 'Operación de campo' }).click();
+    await page.goto('/dashboard/settings/field-operations');
 
-    await expect(page).toHaveURL(/\/dashboard\/settings\/field-operations$/);
-    await expect(page.getByRole('heading', { name: 'Operaciones de campo' })).toBeVisible();
-    await expect(page.getByText('Horarios y jornadas')).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/calendar$/);
     await expect(
-      page.getByRole('link', { name: 'Ir a Calendario operativo y jornadas →' }),
+      page.getByRole('heading', { level: 1, name: /calendario operativo/i }),
     ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Operaciones de campo' })).toHaveCount(0);
     expect(requestLog.legacyOperatingSiteRequests).toBe(0);
   });
 });

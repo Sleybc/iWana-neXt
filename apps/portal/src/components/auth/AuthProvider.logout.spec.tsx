@@ -5,6 +5,7 @@ import {
   readDashboardSessionCache,
   writeDashboardSessionCache,
 } from '@/lib/dashboard-session-cache';
+import { readSettingsCache } from '@/components/settings/settings-cache';
 
 const me = jest.fn();
 const logoutApi = jest.fn();
@@ -64,6 +65,25 @@ describe('AuthProvider · cierre de sesión (P2-2)', () => {
 
     expect(readDashboardSessionCache(cacheKey)).toBeNull();
     expect(screen.getByText('sin sesión')).toBeInTheDocument();
+  });
+
+  it('olvida lo leído en Configuración al cerrar sesión', async () => {
+    logoutApi.mockResolvedValue(undefined);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText('con sesión u-1');
+    const load = jest.fn().mockResolvedValue(1);
+    await readSettingsCache('t-1:u-1', 'tags', load);
+
+    await act(async () => {
+      await auth!.logout();
+    });
+    await readSettingsCache('t-1:u-1', 'tags', load);
+
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it('la vacía también si el servidor rechaza el cierre', async () => {

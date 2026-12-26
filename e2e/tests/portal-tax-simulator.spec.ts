@@ -466,7 +466,7 @@ test.describe('Portal tributario — simulador', () => {
   });
 
   // R3 de `DataList` (§3.15, ola 5, M5): una sola vista expuesta a 1280 y a 390 px, sin nombres duplicados.
-  test('impuestos: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+  test('impuestos: tabla o tarjetas según el ancho de la columna, sin duplicados', async ({
     page,
   }) => {
     await openRulesTab(page);
@@ -475,10 +475,15 @@ test.describe('Portal tributario — simulador', () => {
       table: 'Definiciones tributarias',
       list: 'Definiciones tributarias',
       sample: 'IVA general',
+      views: [
+        { width: 1680, table: true },
+        { width: 1280, table: false },
+        { width: 390, table: false },
+      ],
     });
   });
 
-  test('aplicación de impuestos: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+  test('aplicación de impuestos: tabla o tarjetas según el ancho de la columna, sin duplicados', async ({
     page,
   }) => {
     await openRulesTab(page, 'tax-rules-app');
@@ -489,10 +494,15 @@ test.describe('Portal tributario — simulador', () => {
       table: 'Vinculaciones de impuestos',
       list: 'Vinculaciones de impuestos',
       sample: 'Residencial',
+      views: [
+        { width: 1440, table: true },
+        { width: 1280, table: false },
+        { width: 390, table: false },
+      ],
     });
   });
 
-  test('compatibilidad: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+  test('compatibilidad: tabla o tarjetas según el ancho de la columna, sin duplicados', async ({
     page,
   }) => {
     await page.goto('/dashboard/settings/rules?tab=compatibility');
@@ -501,6 +511,11 @@ test.describe('Portal tributario — simulador', () => {
       table: 'Reglas de reemplazo',
       list: 'Reglas de reemplazo',
       sample: 'Router origen R3',
+      views: [
+        { width: 1440, table: true },
+        { width: 1280, table: false },
+        { width: 390, table: false },
+      ],
     });
   });
 

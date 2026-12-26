@@ -8,6 +8,8 @@ import { ApiError, subscriberTagsApi } from '@/lib/api-client';
 import { SubscriberTagsSettingsClient } from './SubscriberTagsSettingsClient';
 
 const mockGranted = { current: new Set<AccessPermissionKey>() };
+import * as settingsCache from './settings-cache';
+
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
     let ctx: Record<string, unknown> | undefined;
@@ -55,6 +57,7 @@ describe('SubscriberTagsSettingsClient', () => {
   });
 
   it('crea una etiqueta con nombre y color en hexadecimal', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const created = tag(3, 'Empresarial', 0, '#16A34A');
     const create = jest.spyOn(subscriberTagsApi, 'create').mockResolvedValue(created);
     render(<SubscriberTagsSettingsClient />);
@@ -71,6 +74,7 @@ describe('SubscriberTagsSettingsClient', () => {
     expect(create).toHaveBeenCalledWith({ name: 'Empresarial', color: '#16A34A' });
     expect(await screen.findByText('Etiqueta «Empresarial» creada.')).toBeInTheDocument();
     expect(screen.getByText('0 suscriptores')).toBeInTheDocument();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('tags'));
   });
 
   it('valida en el navegador y muestra el nombre repetido que devuelve la API', async () => {
@@ -139,7 +143,7 @@ describe('SubscriberTagsSettingsClient', () => {
     mockGranted.current = new Set([AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ]);
     render(<SubscriberTagsSettingsClient />);
     await screen.findByRole('list', { name: 'Etiquetas de suscriptor' });
-    expect(screen.getByText('Solo lectura')).toBeInTheDocument();
+    expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Nueva etiqueta' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Eliminar etiqueta/ })).not.toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
-import { FieldOperationsSettingsClient } from '@/components/settings/FieldOperationsSettingsClient';
+import { redirect } from 'next/navigation';
 
 export default function SettingsFieldOperationsPage() {
-  return <FieldOperationsSettingsClient />;
+  redirect('/dashboard/settings/calendar');
 }

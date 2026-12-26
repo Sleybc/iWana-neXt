@@ -164,8 +164,16 @@ test('la regla de reemplazo muestra «Desde» en el día registrado', async ({ p
 
   const main = page.getByRole('main');
   // El nombre del ítem sale del catálogo, que aquí va vacío: basta con la fila.
-  await expect(main.getByText('Ítem no disponible').first()).toBeVisible();
+  // Tabla o tarjetas según el ancho de la columna: se mira la copia que se ve.
+  await expect(
+    main.getByText('Ítem no disponible').filter({ visible: true }).first(),
+  ).toBeVisible();
   // Antes salía «31/12/2026».
-  await expect(main.getByText(/1\/0?1\/2027|1 de ene(ro)?\.? de 2027/).first()).toBeVisible();
+  await expect(
+    main
+      .getByText(/1\/0?1\/2027|1 de ene(ro)?\.? de 2027/)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
   await expect(main.getByText(/31\/12\/2026|31 de dic/)).toHaveCount(0);
 });

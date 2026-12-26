@@ -6,6 +6,7 @@ import {
   readDashboardSessionCache,
   writeDashboardSessionCache,
 } from '@/lib/dashboard-session-cache';
+import { clearSettingsCache, readSettingsCache } from '@/components/settings/settings-cache';
 import {
   clearExpedienteDetailCache,
   getCachedExpedienteResource,
@@ -88,6 +89,13 @@ async function startSessionWithCachedData() {
   await loadAuditFeed();
   await getCachedExpedienteResource(EXPEDIENTE_SCOPE, 'detalle', async () => 'expediente de A');
   writeActiveBulkJobId('job-de-a');
+  await readSettingsCache('dueno-fijo', 'tags', async () => 'etiquetas de A');
+}
+
+/** Siempre con la misma dueña: así solo lo vacía el cambio de sesión, no la clave de la lectura. */
+async function settingsStillCached(): Promise<boolean> {
+  const value = await readSettingsCache('dueno-fijo', 'tags', async () => 'lectura nueva');
+  return value === 'etiquetas de A';
 }
 
 /** `true` si la lectura del expediente de A sigue guardada (el cargador nuevo no se llama). */
@@ -114,6 +122,7 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
     clearDashboardSessionCache();
     clearAuditFeedCache();
     clearExpedienteDetailCache();
+    clearSettingsCache();
     window.sessionStorage.clear();
     me.mockResolvedValue(profile(PERSON_A));
     getMe.mockResolvedValue({ firstName: null, lastName: null });
@@ -134,6 +143,7 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
     expect(getAuditFeedSnapshot()).toBeNull();
     expect(await expedienteStillCached()).toBe(false);
     expect(readActiveBulkJobId()).toBeNull();
+    expect(await settingsStillCached()).toBe(false);
   });
 
   it('con la misma persona y empresa lo conserva', async () => {
@@ -145,6 +155,7 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
     expect(getAuditFeedSnapshot()?.entries).toEqual([{ id: 'evento-de-a' }]);
     expect(await expedienteStillCached()).toBe(true);
     expect(readActiveBulkJobId()).toBe('job-de-a');
+    expect(await settingsStillCached()).toBe(true);
   });
 
   it('al cerrar sesión lo vacía todo', async () => {
@@ -157,6 +168,7 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
 
     expect(screen.getByText('sin sesión')).toBeInTheDocument();
     expect(clearPendingTenantMfaLogin).toHaveBeenCalled();
+    expect(await settingsStillCached()).toBe(false);
     expect(readDashboardSessionCache(dashboardKey)).toBeNull();
     expect(getAuditFeedSnapshot()).toBeNull();
     expect(await expedienteStillCached()).toBe(false);

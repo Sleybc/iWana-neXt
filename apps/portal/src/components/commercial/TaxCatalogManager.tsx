@@ -48,6 +48,7 @@ import {
   resolveTaxLabel,
 } from '@/components/commercial/commercial-labels';
 import { formatTaxRatePercent } from '@/components/commercial/commercial-format';
+import { invalidateSettingsSource } from '@/components/settings/settings-cache';
 
 const TAX_RESOURCE = { singular: 'definición', plural: 'definiciones' } as const;
 
@@ -230,6 +231,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
       };
 
       await commercialApi.createTaxDefinition(payload);
+      invalidateSettingsSource('taxes');
       handleFormOpenChange(false);
       await loadDefinitions(refreshParams);
       setSuccessMessage('Definición tributaria creada.');
@@ -256,6 +258,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
       if (form.context !== undefined) patch.context = form.context;
       if (form.notes !== undefined) patch.notes = form.notes;
       await commercialApi.updateTaxDefinition(editingTarget.id, patch);
+      invalidateSettingsSource('taxes');
       handleFormOpenChange(false);
       await loadDefinitions(refreshParams);
       setSuccessMessage('Definición tributaria actualizada.');
@@ -276,6 +279,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
     setActionError(null);
     try {
       await commercialApi.deleteTaxDefinition(deleteTarget.id);
+      invalidateSettingsSource('taxes');
       setDeleteTarget(null);
       await loadDefinitions(refreshParams);
       setSuccessMessage('Definición tributaria eliminada.');
@@ -434,7 +438,11 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             }}
           />
 
-          <Table caption="Definiciones tributarias" fixedColumn="wide" className="max-md:hidden">
+          <Table
+            caption="Definiciones tributarias"
+            fixedColumn="wide"
+            className="@max-4xl/settings:hidden"
+          >
             <TableHeader>
               <TableRow>
                 <TableHead fixed>Definición</TableHead>
@@ -467,7 +475,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             </TableBody>
           </Table>
 
-          <DataList label="Definiciones tributarias">
+          <DataList label="Definiciones tributarias" className="md:block @4xl/settings:hidden">
             {definitions.map((def) => (
               <DataListItem
                 key={def.id}

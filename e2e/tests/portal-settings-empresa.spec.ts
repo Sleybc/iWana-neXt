@@ -937,6 +937,12 @@ test.describe('Configuración empresarial del portal', () => {
     expect(requestLog.settingsPatches[0]).not.toHaveProperty('maxSubscribers');
     expect(requestLog.settingsPatches[0]).not.toHaveProperty('billing');
 
+    // La guarda de salida retira su entrada de historial tras guardar; sin esperarla, ese «atrás»
+    // cancela la navegación siguiente.
+    await page.waitForFunction(
+      () =>
+        (window.history.state as Record<string, unknown> | null)?.['__iwanaLeaveGuard'] !== true,
+    );
     await page.goto('/dashboard/settings/access');
     await page.waitForLoadState('networkidle');
     const mfaToggle = page.getByLabel('Activar verificación en dos pasos obligatoria');
@@ -1031,26 +1037,26 @@ test.describe('Configuración empresarial del portal', () => {
     await page.goto('/dashboard/settings/organization');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText('Tu acceso a esta sección es de solo lectura.')).toBeVisible();
+    await expect(page.getByText('Solo puedes consultar esta configuración')).toBeVisible();
     await expect(page.getByLabel('Correo de contacto')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Guardar perfil empresarial' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Guardar configuración operativa' })).toHaveCount(
       0,
     );
 
+    // «Operaciones de campo» redirige a Horarios, que sin la clave de horarios no se abre.
     await page.goto('/dashboard/settings/field-operations');
-    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/\/dashboard\/settings\/calendar$/);
     await expect(
-      page.getByText('Consulta los horarios y cierres en el Calendario operativo.'),
-    ).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: /Calendario operativo y jornadas/i }),
+      page.getByRole('heading', { name: 'No tienes permiso para ver esta página' }),
     ).toBeVisible();
 
     await page.goto('/dashboard/settings/security');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
-    await expect(page.getByText('No tienes acceso a los perfiles de acceso')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'No tienes permiso para ver esta página' }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Guardar política' })).toHaveCount(0);
     expect(requestLog.legacyOperatingSiteRequests).toBe(0);
     expect(requestLog.summaryRequests).toBe(0);
@@ -1065,43 +1071,38 @@ test.describe('Configuración empresarial del portal', () => {
 
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('networkidle');
-    const shellPanel = page
-      .locator('[role="region"]')
-      .filter({ has: page.getByRole('heading', { name: 'Secciones de configuración' }) });
+    const main = page.locator('main');
 
+    await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Perfil empresarial' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Configuración operativa' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Seguridad' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Identidad visual' })).toHaveCount(0);
+    await expect(main.locator('form')).toHaveCount(0);
+    await expect(main.getByRole('heading', { name: 'Perfil empresarial' })).toHaveCount(0);
+    await expect(main.getByRole('heading', { name: 'Configuración operativa' })).toHaveCount(0);
+    await expect(main.getByRole('heading', { name: 'Identidad visual' })).toHaveCount(0);
 
-    await expect(shellPanel.getByRole('link', { name: /Organización/i })).toHaveAttribute(
-      'href',
+    // Las filas que permiten las claves de esta sesión, ni una más.
+    await expect(main.getByRole('link')).toHaveCount(5);
+    for (const href of [
       '/dashboard/settings/organization',
-    );
-    await expect(shellPanel.getByRole('link', { name: /Operación de campo/i })).toHaveAttribute(
-      'href',
-      '/dashboard/settings/field-operations',
-    );
-    await expect(shellPanel.getByRole('link', { name: /Seguridad/i })).toHaveCount(0);
-    await expect(shellPanel.getByRole('link', { name: /Marca/i })).toHaveAttribute(
-      'href',
+      '/dashboard/settings/organization#sedes',
       '/dashboard/settings/branding',
-    );
-    await expect(shellPanel.getByRole('link', { name: /Comercial/i })).toHaveCount(0);
+      '/dashboard/settings/access',
+      '/dashboard/settings/access#politicas-de-autenticacion',
+    ]) {
+      await expect(main.locator(`a[href="${href}"]`)).toBeVisible();
+    }
     expect(requestLog.legacyOperatingSiteRequests).toBe(0);
   });
 
-  test('Las tarjetas disponibles abren rutas dueñas con información existente', async ({
-    page,
-  }) => {
+  test('Las filas disponibles abren rutas dueñas con información existente', async ({ page }) => {
     const { requestLog } = await setupSettingsMocks(page, 'ADMIN');
     await setAuthSession(page, 'ADMIN');
+    const row = (href: string) => page.locator(`main a[href="${href}"]`);
 
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('networkidle');
 
-    await page.getByRole('link', { name: /Organización/i }).click();
+    await row('/dashboard/settings/organization').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/organization$/);
     await expect(
       page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
@@ -1111,15 +1112,7 @@ test.describe('Configuración empresarial del portal', () => {
 
     await page.goto('/dashboard/settings', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
-    await page.getByRole('link', { name: /Operación de campo/i }).click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/field-operations$/);
-    await expect(page.getByRole('heading', { name: 'Operaciones de campo' })).toBeVisible();
-    await expect(page.getByText('Excepciones por técnico')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Configuración operativa' })).toHaveCount(0);
-
-    await page.goto('/dashboard/settings', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    await page.getByRole('link', { name: /Perfiles y autenticación/i }).click();
+    await row('/dashboard/settings/access').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/access$/);
     await expect(
       page.getByRole('heading', { level: 1, name: /Perfiles de acceso/i }),
@@ -1136,9 +1129,7 @@ test.describe('Configuración empresarial del portal', () => {
 
     await page.goto('/dashboard/settings', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
-    const marcaLink = page.getByRole('link', { name: /Marca/i });
-    await marcaLink.scrollIntoViewIfNeeded();
-    await marcaLink.click();
+    await row('/dashboard/settings/branding').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/branding$/);
     await expect(page.getByRole('heading', { name: 'Marca', level: 1 })).toBeVisible();
     expect(requestLog.legacyOperatingSiteRequests).toBe(0);

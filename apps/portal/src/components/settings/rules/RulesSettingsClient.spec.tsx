@@ -199,4 +199,15 @@ describe('RulesSettingsClient', () => {
 
     expect(screen.getByTestId('rules-tab-loading')).toBeInTheDocument();
   });
+
+  it.each([
+    ['con la clave de cambio no avisa', ACCOUNTANT_KEYS, false],
+    ['sin ella avisa la solo lectura', [AccessPermissionKey.TAXATION_READ], true],
+  ])('en impuestos, %s', async (_, keys, readOnly) => {
+    setPermissions(keys);
+    render(<RulesSettingsClient />);
+    await screen.findByTestId('tax-catalog-panel');
+
+    expect(screen.queryByText('Solo puedes consultar esta configuración') !== null).toBe(readOnly);
+  });
 });

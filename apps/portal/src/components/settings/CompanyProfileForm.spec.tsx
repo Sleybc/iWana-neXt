@@ -3,6 +3,7 @@ import { CompanyProfileForm } from './CompanyProfileForm';
 import type { TenantSelf } from '@/lib/api-client';
 
 const updateMeProfileMock = jest.fn();
+import * as settingsCache from './settings-cache';
 
 jest.mock('@/lib/api-client', () => ({
   tenantSelfApi: {
@@ -99,6 +100,7 @@ describe('CompanyProfileForm', () => {
   });
 
   it('submits editable profile fields and shows a success notice', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const onUpdated = jest.fn();
     const updated = { ...buildProfile(), contactEmail: 'ops@isp-demo.com' };
     updateMeProfileMock.mockResolvedValue(updated);
@@ -119,6 +121,7 @@ describe('CompanyProfileForm', () => {
     expect(
       await screen.findByText('Perfil empresarial actualizado correctamente.'),
     ).toBeInTheDocument();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('profile'));
   });
 
   it('shows a controlled error when the profile save fails', async () => {

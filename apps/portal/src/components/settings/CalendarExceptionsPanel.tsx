@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   Checkbox,
   ConfirmDialog,
   DataList,
@@ -321,7 +322,7 @@ export function CalendarExceptionsPanel({
             />
           ) : (
             <>
-              <div data-testid="exceptions-desktop-table" className="max-md:hidden">
+              <div data-testid="exceptions-desktop-table" className="@max-xl/settings:hidden">
                 <Card padding="none" className="overflow-hidden">
                   <Table caption={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · tabla`}>
                     <TableHeader>
@@ -392,7 +393,10 @@ export function CalendarExceptionsPanel({
                 </Card>
               </div>
               <div data-testid="exceptions-mobile-list">
-                <DataList label={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · lista`}>
+                <DataList
+                  label={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · lista`}
+                  className="md:block @xl/settings:hidden"
+                >
                   {exceptions.map((exc) => (
                     <DataListItem
                       key={exc.id}
@@ -458,43 +462,41 @@ export function CalendarExceptionsPanel({
 
           {canEdit ? (
             <div className="space-y-3 border-t border-line-subtle pt-4">
-              <Card
-                variant="soft"
-                density="compact"
-                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <FormSectionTitle id={exceptionFormHeadingId}>
-                    {CALENDAR_SETTINGS_COPY.exceptionsCreateTitle}
-                  </FormSectionTitle>
-                  <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                    {CALENDAR_SETTINGS_COPY.exceptionsFormDescription}
-                  </p>
-                </div>
-                {!showForm ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="lg"
-                    aria-expanded={false}
-                    aria-controls={exceptionFormRegionId}
-                    onClick={() => setShowForm(true)}
-                  >
-                    <Plus aria-hidden={true} />
-                    {CALENDAR_SETTINGS_COPY.exceptionsShowFormAction}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="lg"
-                    aria-expanded={true}
-                    aria-controls={exceptionFormRegionId}
-                    onClick={handleCloseForm}
-                  >
-                    {CALENDAR_SETTINGS_COPY.exceptionsHideFormAction}
-                  </Button>
-                )}
+              <Card variant="soft" density="compact">
+                <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <FormSectionTitle id={exceptionFormHeadingId}>
+                      {CALENDAR_SETTINGS_COPY.exceptionsCreateTitle}
+                    </FormSectionTitle>
+                    <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                      {CALENDAR_SETTINGS_COPY.exceptionsFormDescription}
+                    </p>
+                  </div>
+                  {!showForm ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="lg"
+                      aria-expanded={false}
+                      aria-controls={exceptionFormRegionId}
+                      onClick={() => setShowForm(true)}
+                    >
+                      <Plus aria-hidden={true} />
+                      {CALENDAR_SETTINGS_COPY.exceptionsShowFormAction}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="lg"
+                      aria-expanded={true}
+                      aria-controls={exceptionFormRegionId}
+                      onClick={handleCloseForm}
+                    >
+                      {CALENDAR_SETTINGS_COPY.exceptionsHideFormAction}
+                    </Button>
+                  )}
+                </CardContent>
               </Card>
 
               {showForm ? (
@@ -504,105 +506,107 @@ export function CalendarExceptionsPanel({
                   data-testid="exception-form"
                   onSubmit={(event) => void handleCreate(event)}
                 >
-                  <Card variant="soft" density="compact" className="space-y-4">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <Input
-                        id={exceptionNameId}
-                        name={exceptionNameId}
-                        type="text"
-                        label={CALENDAR_SETTINGS_COPY.exceptionsNameLabel}
-                        error={validationErrors.name}
-                        placeholder={CALENDAR_SETTINGS_COPY.exceptionsNamePlaceholder}
-                        value={newException.name}
-                        onChange={(e) =>
-                          setNewException((prev) => ({ ...prev, name: e.target.value }))
-                        }
-                      />
-                      <DatePicker
-                        id={exceptionDateId}
-                        name={exceptionDateId}
-                        label={CALENDAR_SETTINGS_COPY.exceptionsDateLabel}
-                        error={validationErrors.exceptionDate}
-                        placeholder="dd/mm/aaaa"
-                        value={toDateFromLocalDateValue(newException.exceptionDate)}
-                        onChange={(date) =>
-                          setNewException((prev) => ({
-                            ...prev,
-                            exceptionDate: toLocalDateValue(date),
-                          }))
-                        }
-                        className="w-full"
-                      />
-                      <Select
-                        id={exceptionSiteId}
-                        name={exceptionSiteId}
-                        label={CALENDAR_SETTINGS_COPY.exceptionsSiteLabel}
-                        value={newException.organizationSiteId}
-                        onChange={(e) =>
-                          setNewException((prev) => ({
-                            ...prev,
-                            organizationSiteId: e.target.value,
-                          }))
-                        }
-                        options={siteOptions}
-                      />
-                      <div className="flex flex-wrap items-center gap-3 self-end">
-                        <Checkbox
-                          id={exceptionOpenId}
-                          name={exceptionOpenId}
-                          label={CALENDAR_SETTINGS_COPY.exceptionsOpenLabel}
-                          checked={newException.isOpen}
+                  <Card variant="soft" density="compact">
+                    <CardContent className="space-y-4">
+                      <div className="grid gap-3 sm:grid-cols-2 @3xl/settings:grid-cols-3">
+                        <Input
+                          id={exceptionNameId}
+                          name={exceptionNameId}
+                          type="text"
+                          label={CALENDAR_SETTINGS_COPY.exceptionsNameLabel}
+                          error={validationErrors.name}
+                          placeholder={CALENDAR_SETTINGS_COPY.exceptionsNamePlaceholder}
+                          value={newException.name}
                           onChange={(e) =>
-                            setNewException((prev) => ({ ...prev, isOpen: e.target.checked }))
+                            setNewException((prev) => ({ ...prev, name: e.target.value }))
                           }
                         />
-                        <Checkbox
-                          id={exceptionRecurringId}
-                          name={exceptionRecurringId}
-                          label={CALENDAR_SETTINGS_COPY.exceptionsRecurringLabel}
-                          checked={newException.isRecurring}
+                        <DatePicker
+                          id={exceptionDateId}
+                          name={exceptionDateId}
+                          label={CALENDAR_SETTINGS_COPY.exceptionsDateLabel}
+                          error={validationErrors.exceptionDate}
+                          placeholder="dd/mm/aaaa"
+                          value={toDateFromLocalDateValue(newException.exceptionDate)}
+                          onChange={(date) =>
+                            setNewException((prev) => ({
+                              ...prev,
+                              exceptionDate: toLocalDateValue(date),
+                            }))
+                          }
+                          className="w-full"
+                        />
+                        <Select
+                          id={exceptionSiteId}
+                          name={exceptionSiteId}
+                          label={CALENDAR_SETTINGS_COPY.exceptionsSiteLabel}
+                          value={newException.organizationSiteId}
                           onChange={(e) =>
                             setNewException((prev) => ({
                               ...prev,
-                              isRecurring: e.target.checked,
+                              organizationSiteId: e.target.value,
                             }))
                           }
+                          options={siteOptions}
                         />
+                        <div className="flex flex-wrap items-center gap-3 self-end">
+                          <Checkbox
+                            id={exceptionOpenId}
+                            name={exceptionOpenId}
+                            label={CALENDAR_SETTINGS_COPY.exceptionsOpenLabel}
+                            checked={newException.isOpen}
+                            onChange={(e) =>
+                              setNewException((prev) => ({ ...prev, isOpen: e.target.checked }))
+                            }
+                          />
+                          <Checkbox
+                            id={exceptionRecurringId}
+                            name={exceptionRecurringId}
+                            label={CALENDAR_SETTINGS_COPY.exceptionsRecurringLabel}
+                            checked={newException.isRecurring}
+                            onChange={(e) =>
+                              setNewException((prev) => ({
+                                ...prev,
+                                isRecurring: e.target.checked,
+                              }))
+                            }
+                          />
+                        </div>
+                        {newException.isOpen ? (
+                          <>
+                            <ExceptionTimeField
+                              id={exceptionOpensAtId}
+                              label={CALENDAR_SETTINGS_COPY.exceptionsOpensAtLabel}
+                              value={newException.opensAt}
+                              error={validationErrors.opensAt}
+                              testId="exception-opens-at"
+                              onChange={(nextValue) =>
+                                setNewException((prev) => ({ ...prev, opensAt: nextValue }))
+                              }
+                            />
+                            <ExceptionTimeField
+                              id={exceptionClosesAtId}
+                              label={CALENDAR_SETTINGS_COPY.exceptionsClosesAtLabel}
+                              value={newException.closesAt}
+                              error={validationErrors.closesAt}
+                              testId="exception-closes-at"
+                              onChange={(nextValue) =>
+                                setNewException((prev) => ({ ...prev, closesAt: nextValue }))
+                              }
+                            />
+                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 sm:col-span-2">
+                              {CALENDAR_SETTINGS_COPY.exceptionsOpenHoursHelper}
+                            </p>
+                          </>
+                        ) : null}
                       </div>
-                      {newException.isOpen ? (
-                        <>
-                          <ExceptionTimeField
-                            id={exceptionOpensAtId}
-                            label={CALENDAR_SETTINGS_COPY.exceptionsOpensAtLabel}
-                            value={newException.opensAt}
-                            error={validationErrors.opensAt}
-                            testId="exception-opens-at"
-                            onChange={(nextValue) =>
-                              setNewException((prev) => ({ ...prev, opensAt: nextValue }))
-                            }
-                          />
-                          <ExceptionTimeField
-                            id={exceptionClosesAtId}
-                            label={CALENDAR_SETTINGS_COPY.exceptionsClosesAtLabel}
-                            value={newException.closesAt}
-                            error={validationErrors.closesAt}
-                            testId="exception-closes-at"
-                            onChange={(nextValue) =>
-                              setNewException((prev) => ({ ...prev, closesAt: nextValue }))
-                            }
-                          />
-                          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 sm:col-span-2">
-                            {CALENDAR_SETTINGS_COPY.exceptionsOpenHoursHelper}
-                          </p>
-                        </>
-                      ) : null}
-                    </div>
-                    <div className="flex justify-end">
-                      <Button type="submit" size="lg" disabled={isSaving}>
-                        <Plus aria-hidden={true} />
-                        {CALENDAR_SETTINGS_COPY.exceptionsCreateAction}
-                      </Button>
-                    </div>
+                      <div className="flex justify-end">
+                        <Button type="submit" size="lg" disabled={isSaving}>
+                          <Plus aria-hidden={true} />
+                          {CALENDAR_SETTINGS_COPY.exceptionsCreateAction}
+                        </Button>
+                      </div>
+                    </CardContent>
                   </Card>
                 </form>
               ) : null}

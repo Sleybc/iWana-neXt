@@ -4,6 +4,8 @@ import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips'
 import { BrandingForm } from './BrandingForm';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
 import { validateBrandingFileForUpload } from '@/lib/branding-validation';
+import { tryToLeave } from './leave-guard.testing';
+import * as settingsCache from './settings-cache';
 
 jest.mock('@/lib/api-client', () => ({
   tenantSelfApi: {
@@ -118,6 +120,7 @@ describe('BrandingForm', () => {
   });
 
   it('envia payload incremental de URL externa al guardar branding', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
     const updatedProfile = buildProfile({
       sealLightUrl: 'https://cdn.demo.co/branding/seal-light.svg',
       sealLightAssetId: null,
@@ -142,6 +145,7 @@ describe('BrandingForm', () => {
 
     expect(onUpdated).toHaveBeenCalledWith(updatedProfile);
     expect(screen.getAllByText('La marca se actualizó correctamente.').length).toBeGreaterThan(0);
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('profile'));
   });
 
   it('sube activo del slot y refresca perfil para aplicar la asignacion', async () => {
@@ -249,8 +253,8 @@ describe('BrandingForm', () => {
     expect(screen.getByTestId('branding-assets-grid')).toHaveClass(
       'grid',
       'grid-cols-1',
-      'md:grid-cols-2',
-      'xl:grid-cols-4',
+      '@xl/settings:grid-cols-2',
+      '@5xl/settings:grid-cols-4',
     );
     expect(screen.getByText('Sello compacto')).toBeInTheDocument();
     expect(screen.getByText('Logo horizontal')).toBeInTheDocument();
@@ -471,12 +475,8 @@ describe('BrandingForm', () => {
   it('muestra el aviso de consulta sin edición cuando el perfil no puede editar', () => {
     render(<BrandingForm profile={buildProfile()} canEdit={false} onUpdated={jest.fn()} />);
 
-    expect(screen.getByText('Consulta sin edición')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Tu perfil puede consultar la marca de la empresa, pero no modificarla. Una persona administradora puede actualizar los activos y los textos públicos.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar marca' })).not.toBeInTheDocument();
   });
 
   it('muestra el estado de error de imagen distinto del estado vacío y se recupera al cambiar la URL', () => {
@@ -700,5 +700,16 @@ describe('BrandingForm', () => {
     expect(uploadLabel).toHaveAttribute('tabindex', '0');
 
     clickSpy.mockRestore();
+  });
+
+  it('con cambios sin guardar pide confirmación antes de salir', () => {
+    render(<BrandingForm profile={buildProfile()} canEdit onUpdated={jest.fn()} />);
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('URL HTTPS para sello compacto · variante clara'), {
+      target: { value: 'https://cdn.demo.co/branding/seal-light.svg' },
+    });
+
+    expect(tryToLeave()).toBeInTheDocument();
   });
 });

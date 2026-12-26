@@ -547,7 +547,11 @@ test.describe('Portal settings organization UI', () => {
     await expect(page.getByRole('row', { name: /Sede centro/i })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Acciones' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Crear sede' })).toHaveCount(0);
-    await expect(page.getByText('Puedes consultar las sedes, pero no modificarlas.')).toBeVisible();
+    // Un solo aviso para toda la pantalla (CA-8 y CA-13).
+    await expect(page.getByText('Solo puedes consultar esta configuración')).toBeVisible();
+    await expect(page.getByText('Puedes consultar las sedes, pero no modificarlas.')).toHaveCount(
+      0,
+    );
   });
 
   test('un POST 500 conserva el diálogo, los valores y el copy controlado', async ({ page }) => {

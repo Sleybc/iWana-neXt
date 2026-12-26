@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { Button, FormSectionTitle, FormStatus, Input, Panel } from '@iwana/ui';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
 import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
+import { invalidateSettingsSource } from './settings-cache';
 
 const profileSchema = z.object({
   contactEmail: z.string().trim().email('Ingresa un correo válido.'),
@@ -45,7 +46,11 @@ type CompanyProfileFormValues = z.infer<typeof profileSchema>;
 interface CompanyProfileFormProps {
   profile: TenantSelf;
   canEdit: boolean;
+  /** La pantalla ya avisa que todo es de solo lectura. */
+  hideReadOnlyHint?: boolean;
   onUpdated: (updated: TenantSelf) => void;
+  /** Avisa si hay cambios sin guardar; la guarda de salida es de la pantalla. */
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 function nullable(value: string | undefined): string | null {
@@ -53,7 +58,13 @@ function nullable(value: string | undefined): string | null {
   return normalized ? normalized : null;
 }
 
-export function CompanyProfileForm({ profile, canEdit, onUpdated }: CompanyProfileFormProps) {
+export function CompanyProfileForm({
+  profile,
+  canEdit,
+  hideReadOnlyHint = false,
+  onUpdated,
+  onDirtyChange,
+}: CompanyProfileFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -76,6 +87,10 @@ export function CompanyProfileForm({ profile, canEdit, onUpdated }: CompanyProfi
       website: profile.website ?? '',
     },
   });
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
     reset({
@@ -109,6 +124,7 @@ export function CompanyProfileForm({ profile, canEdit, onUpdated }: CompanyProfi
       });
 
       onUpdated(updated);
+      invalidateSettingsSource('profile');
       setSuccess(ORGANIZATION_SETTINGS_COPY.companyProfileSaveSuccess);
     } catch {
       setServerError(ORGANIZATION_SETTINGS_COPY.companyProfileSaveError);
@@ -243,23 +259,25 @@ export function CompanyProfileForm({ profile, canEdit, onUpdated }: CompanyProfi
           }
         />
 
-        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-            {canEdit
-              ? ORGANIZATION_SETTINGS_COPY.companyProfileEditableHint
-              : ORGANIZATION_SETTINGS_COPY.companyProfileReadOnlyHint}
-          </p>
-          {canEdit && (
-            <Button
-              type="submit"
-              className="w-full shrink-0 sm:w-auto"
-              loading={isSubmitting}
-              disabled={isSubmitting || !isDirty}
-            >
-              {ORGANIZATION_SETTINGS_COPY.companyProfileSaveAction}
-            </Button>
-          )}
-        </div>
+        {canEdit || !hideReadOnlyHint ? (
+          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {canEdit
+                ? ORGANIZATION_SETTINGS_COPY.companyProfileEditableHint
+                : ORGANIZATION_SETTINGS_COPY.companyProfileReadOnlyHint}
+            </p>
+            {canEdit && (
+              <Button
+                type="submit"
+                className="w-full shrink-0 sm:w-auto"
+                loading={isSubmitting}
+                disabled={isSubmitting || !isDirty}
+              >
+                {ORGANIZATION_SETTINGS_COPY.companyProfileSaveAction}
+              </Button>
+            )}
+          </div>
+        ) : null}
       </form>
     </Panel>
   );

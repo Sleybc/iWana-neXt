@@ -491,9 +491,9 @@ test.describe('Portal settings organization and access', () => {
 
     await page.goto(`${baseURL}/dashboard/settings`);
 
-    await expect(page.getByRole('heading', { name: 'Configuración empresarial' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeVisible();
 
-    await page.getByRole('link', { name: /Organización/i }).click();
+    await page.locator('main a[href="/dashboard/settings/organization"]').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/organization$/);
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('paragraph').filter({ hasText: 'Sede centro' })).toBeVisible();
@@ -520,7 +520,7 @@ test.describe('Portal settings organization and access', () => {
     expect(removedCapabilitiesRequests).toBe(0);
 
     await page.goto(`${baseURL}/dashboard/settings`);
-    await page.getByRole('link', { name: /Perfiles y autenticación/i }).click();
+    await page.locator('main a[href="/dashboard/settings/access"]').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/access$/);
 
     await page.getByRole('button', { name: 'Crear perfil' }).click();

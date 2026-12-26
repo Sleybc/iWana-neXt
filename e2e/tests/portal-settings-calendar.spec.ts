@@ -715,13 +715,8 @@ test.describe('portal-settings-calendar', () => {
 
     await page.goto('/dashboard/settings');
 
-    await expect(page.getByText('Calendario operativo y jornadas')).toBeVisible({
-      timeout: 10_000,
-    });
-
-    const calendarLink = page
-      .getByRole('link', { name: /calendario operativo y jornadas/i })
-      .first();
+    const calendarLink = page.locator('main a[href="/dashboard/settings/calendar"]');
+    await expect(calendarLink).toContainText('Horarios y calendario', { timeout: 10_000 });
     await calendarLink.click();
 
     await expect(page).toHaveURL(/\/dashboard\/settings\/calendar/, { timeout: 10_000 });
@@ -730,7 +725,9 @@ test.describe('portal-settings-calendar', () => {
   test('ADMIN ve dos columnas independientes en desktop y conserva la lectura por columnas', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1440, height: 1000 });
+    // Las columnas dependen del ancho de la columna de Configuración (dos desde 1152 px), no del de
+    // la ventana: con menú y raíl eso pide una pantalla de 1920.
+    await page.setViewportSize({ width: 1920, height: 1000 });
     await setAdminSession(page);
     await setupCalendarMocks(page);
 
@@ -858,6 +855,25 @@ test.describe('portal-settings-calendar', () => {
     ]);
   });
 
+  test('con la columna estrecha el calendario va en una sola columna y en orden', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await setAdminSession(page);
+    await setupCalendarMocks(page);
+
+    await page.goto('/dashboard/settings/calendar');
+
+    await expect(page.getByTestId('calendar-step-4')).toBeVisible({ timeout: 10_000 });
+    const boxes = await Promise.all(
+      ['1', '2', '3', '4'].map((step) => page.getByTestId(`calendar-step-${step}`).boundingBox()),
+    );
+    for (const [index, box] of boxes.entries()) {
+      expect(Math.abs(box!.x - boxes[0]!.x), `paso ${index + 1} alineado`).toBeLessThanOrEqual(2);
+      if (index > 0) expect(box!.y).toBeGreaterThan(boxes[index - 1]!.y);
+    }
+  });
+
   test('ADMIN ve un selector de hora compacto sin columnas sobredimensionadas', async ({
     page,
   }) => {
@@ -919,6 +935,8 @@ test.describe('portal-settings-calendar', () => {
   });
 
   test('ADMIN ve la tabla de eventualidades con datos existentes', async ({ page }) => {
+    // La tabla de cambios puntuales aparece con 1024 a 1151 px de columna; antes y después, tarjetas.
+    await page.setViewportSize({ width: 1680, height: 900 });
     await setAdminSession(page);
     await setupCalendarMocks(page);
 
@@ -937,9 +955,10 @@ test.describe('portal-settings-calendar', () => {
     await expect(eventualitiesTable.getByText('Carlos Técnico')).toBeVisible();
   });
 
-  test('R3 · cierres por fecha y cambios puntuales: una sola copia expuesta (tabla a 1280 px, lista a 390 px)', async ({
+  test('R3 · cierres por fecha y cambios puntuales: una sola copia expuesta según el ancho', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1680, height: 900 });
     await setAdminSession(page);
     await setupCalendarMocks(page);
     await page.goto('/dashboard/settings/calendar');
@@ -951,11 +970,22 @@ test.describe('portal-settings-calendar', () => {
       table: 'Cierres por fecha y aperturas especiales · tabla',
       list: 'Cierres por fecha y aperturas especiales · lista',
       sample: 'Día de Fundación',
+      views: [
+        { width: 1680, table: true },
+        { width: 1280, table: true },
+        { width: 390, table: false },
+      ],
     });
     await expectDataListSingleCopy(page, {
       table: 'Cambios puntuales de disponibilidad',
       list: 'Cambios puntuales de disponibilidad · lista',
       sample: 'Carlos Técnico',
+      views: [
+        { width: 1680, table: true },
+        { width: 1440, table: false },
+        { width: 1280, table: false },
+        { width: 390, table: false },
+      ],
     });
   });
 
@@ -1007,8 +1037,27 @@ test.describe('portal-settings-calendar', () => {
 
     await page.goto('/dashboard/settings/calendar');
 
-    await expect(page.getByTestId('confirm-eventuality-ev-001')).toBeVisible({ timeout: 10_000 });
-    await page.getByTestId('confirm-eventuality-ev-001').click();
+    // A 1280 px la columna pinta tarjetas: la acción es la de la tarjeta.
+    const confirm = page.getByTestId('confirm-eventuality-mobile-ev-001');
+    await expect(confirm).toBeVisible({ timeout: 10_000 });
+    await confirm.click();
+
+    await expect(async () => {
+      expect(requestLog.eventualityStatusPatchCalls).toBe(1);
+    }).toPass({ timeout: 5_000 });
+  });
+
+  test('ADMIN puede confirmar una eventualidad pendiente desde la tabla', async ({ page }) => {
+    // La tabla aparece con 1024 a 1151 px de columna: a 1680 de ventana son 1040.
+    await page.setViewportSize({ width: 1680, height: 900 });
+    await setAdminSession(page);
+    const requestLog = await setupCalendarMocks(page);
+
+    await page.goto('/dashboard/settings/calendar');
+
+    const confirm = page.locator('table').getByTestId('confirm-eventuality-ev-001');
+    await expect(confirm).toBeVisible({ timeout: 10_000 });
+    await confirm.click();
 
     await expect(async () => {
       expect(requestLog.eventualityStatusPatchCalls).toBe(1);

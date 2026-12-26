@@ -1,11 +1,14 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { AccessPermissionKey } from '@iwana/shared';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BillingPolicy, BillingPolicyPreview } from '@iwana/shared';
 import { BillingPolicySettingsClient } from './BillingPolicySettingsClient';
+import { tryToLeave } from './leave-guard.testing';
 
 const mockGetPolicy = jest.fn();
 const mockUpdatePolicy = jest.fn();
 const mockPreviewPolicy = jest.fn();
+import * as settingsCache from './settings-cache';
 
 jest.mock('@/lib/api-client', () => {
   const actual = jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client');
@@ -19,12 +22,14 @@ jest.mock('@/lib/api-client', () => {
   };
 });
 
+const mockDenied = new Set<string>();
+
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
     let ctx: Record<string, unknown> | undefined;
     return () =>
       (ctx ??= {
-        hasPermission: () => true,
+        hasPermission: (key: string) => !mockDenied.has(key),
       });
   })(),
 }));
@@ -90,6 +95,7 @@ describe('BillingPolicySettingsClient', () => {
       updatedAt: '2026-11-01T19:10:00.654321Z',
     }));
     mockPreviewPolicy.mockResolvedValue(PREVIEW);
+    mockDenied.clear();
   });
 
   it('carga la política y muestra las fechas que devuelve el servidor por ciclo', async () => {
@@ -170,5 +176,38 @@ describe('BillingPolicySettingsClient', () => {
       }),
     );
     expect(mockGetPolicy).toHaveBeenCalledTimes(2);
+  });
+
+  it('sin la clave de cambio avisa la solo lectura, sin guardar ni campos editables', async () => {
+    mockDenied.add(AccessPermissionKey.BILLING_POLICY_MANAGE);
+    render(<BillingPolicySettingsClient />);
+
+    const prefix = await screen.findByLabelText('Prefijo de las facturas', {}, { timeout: 5000 });
+
+    expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
+    expect(prefix).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Momento del cobro' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+  });
+
+  it('al guardar invalida lo que el inicio tiene de facturación', async () => {
+    const invalidate = jest.spyOn(settingsCache, 'invalidateSettingsSource').mockClear();
+    render(<BillingPolicySettingsClient />);
+    const prefix = await screen.findByLabelText('Prefijo de las facturas', {}, { timeout: 5000 });
+
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith('billingPolicy'));
+  });
+
+  it('con cambios sin guardar pide confirmación antes de salir', async () => {
+    render(<BillingPolicySettingsClient />);
+    const prefix = await screen.findByLabelText('Prefijo de las facturas', {}, { timeout: 5000 });
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+
+    expect(tryToLeave()).toBeInTheDocument();
   });
 });

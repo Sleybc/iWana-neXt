@@ -64,9 +64,13 @@ function toFormValues(settings: TenantSelfSettings): OperationalSettingsFormValu
 interface OperationalSettingsFormProps {
   settings: TenantSelfSettings;
   canEdit: boolean;
+  /** La pantalla ya avisa que todo es de solo lectura. */
+  hideReadOnlyHint?: boolean;
   onUpdated: (updated: TenantSelfSettings) => void;
   /** Horario de atención de la empresa; sin él (sin permiso o con error) se muestra solo la regla. */
   companyHours?: ReadonlyArray<OrganizationCompanyBusinessHoursDay> | null;
+  /** Avisa si hay cambios sin guardar; la guarda de salida es de la pantalla. */
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 const CURRENCY_OPTIONS = [
@@ -103,8 +107,10 @@ function labelFor(options: { value: string; label: string }[], value: string): s
 export function OperationalSettingsForm({
   settings,
   canEdit,
+  hideReadOnlyHint = false,
   onUpdated,
   companyHours = null,
+  onDirtyChange,
 }: OperationalSettingsFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -125,6 +131,10 @@ export function OperationalSettingsForm({
     resolver: zodResolver(schema),
     defaultValues: toFormValues(settings),
   });
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
     reset(toFormValues(settings));
@@ -270,9 +280,11 @@ export function OperationalSettingsForm({
             {pqrBusinessDays}
             {pqrOperatorCodeWarning}
 
-            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {ORGANIZATION_SETTINGS_COPY.operationalReadOnlyHint}
-            </p>
+            {hideReadOnlyHint ? null : (
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {ORGANIZATION_SETTINGS_COPY.operationalReadOnlyHint}
+              </p>
+            )}
           </div>
         ) : (
           /* Vista edición: formulario sin panel anidado */
@@ -421,13 +433,13 @@ export function OperationalSettingsForm({
             />
 
             {/* Footer y CTA */}
-            <div className="flex min-w-0 flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
-              <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 2xl:flex-1">
+            <div className="flex min-w-0 flex-col gap-3 @xl/settings:flex-row @xl/settings:items-center @xl/settings:justify-between">
+              <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 @xl/settings:flex-1">
                 {ORGANIZATION_SETTINGS_COPY.operationalEditableHint}
               </p>
               <Button
                 type="submit"
-                className="w-full 2xl:w-auto 2xl:shrink-0"
+                className="w-full @xl/settings:w-auto @xl/settings:shrink-0"
                 loading={isSubmitting}
                 disabled={isSubmitting || !isDirty}
               >

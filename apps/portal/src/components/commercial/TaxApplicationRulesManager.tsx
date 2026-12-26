@@ -483,7 +483,11 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             }}
           />
 
-          <Table caption="Vinculaciones de impuestos" fixedColumn="wide" className="max-md:hidden">
+          <Table
+            caption="Vinculaciones de impuestos"
+            fixedColumn="wide"
+            className="@max-3xl/settings:hidden"
+          >
             <TableHeader>
               <TableRow>
                 <TableHead fixed>Regla</TableHead>
@@ -514,7 +518,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             </TableBody>
           </Table>
 
-          <DataList label="Vinculaciones de impuestos">
+          <DataList label="Vinculaciones de impuestos" className="md:block @3xl/settings:hidden">
             {applications.map((app) => (
               <DataListItem
                 key={app.id}

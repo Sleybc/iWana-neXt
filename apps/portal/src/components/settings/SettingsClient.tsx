@@ -1,137 +1,121 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { AccessPermissionKey, type SettingsPriorityResponse } from '@iwana/shared';
-import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock, PageHeader } from '@iwana/ui';
-import type { SettingsSection } from '@/lib/api-client';
+import { AccessPermissionKey } from '@iwana/shared';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  PageHeader,
+  SkeletonBlock,
+  StatusPage,
+} from '@iwana/ui';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { accessControlApi, ApiError, configurationApi } from '@/lib/api-client';
-import { SETTINGS_HUB_COPY, getAccessModuleLabel } from './mod00-settings-labels';
-import { MIGRATION_PAGE_PERMISSIONS, MIGRATION_SETTINGS_HREF } from './migration/migration-labels';
-import { SettingsSectionGrid } from './SettingsSectionGrid';
-import { SettingsSectionPanel } from './SettingsSectionPanel';
-import { getSettingsPriorityPresentation, isSettingsPriorityOperable } from './settings-priority';
+import { SETTINGS_HUB_COPY } from './mod00-settings-labels';
+import { SETTINGS_HOME_COPY } from './settings-home-copy';
+import {
+  getVisibleSettingsAreas,
+  SETTINGS_ENTRY_PERMISSION,
+  type SettingsArea,
+} from './settings-map';
+import { getPendingSettings } from './settings-priority';
+import { recallHomeView, rememberHomeView } from './settings-cache';
+import { useArrivalFocus } from './use-arrival-focus';
+import { SettingsAreaCard } from './SettingsAreaCard';
+import { SettingsIndexRow } from './SettingsIndexRow';
+import { SettingsPendingPanel } from './SettingsPendingPanel';
+import { SettingsSearch } from './SettingsSearch';
+import { useSettingsPriority, useSettingsValues } from './use-settings-home-data';
 
-function mapRegistryError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 403) {
-    return SETTINGS_HUB_COPY.registryForbidden;
-  }
-
-  return SETTINGS_HUB_COPY.registryUnavailable;
+interface SettingsHomeProps {
+  /** Empresa y persona de la sesión: dueña de lo guardado en caché. */
+  owner: string;
+  areas: SettingsArea[];
+  canReadPriority: boolean;
 }
 
-function mapPermissionsError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 403) {
-    return SETTINGS_HUB_COPY.permissionsForbidden;
-  }
+function SettingsHome({ owner, areas, canReadPriority }: SettingsHomeProps) {
+  const valueOf = useSettingsValues(owner, areas);
+  const pending = getPendingSettings(useSettingsPriority(owner, canReadPriority), areas);
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  return SETTINGS_HUB_COPY.permissionsUnavailable;
-}
+  useArrivalFocus(containerRef, 'inicio', '');
+  useEffect(() => {
+    const { scrollY } = recallHomeView(owner);
+    if (scrollY) window.scrollTo(0, scrollY);
+  }, [owner]);
 
-function SettingsSkeleton() {
   return (
-    <>
-      <span
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        aria-label={SETTINGS_HUB_COPY.loadingSubtitle}
-        className="sr-only"
-      />
-      <div className="space-y-6" aria-busy="true">
-        <SkeletonBlock className="h-24" />
-        <SkeletonBlock className="h-96" />
-      </div>
-    </>
+    <div
+      ref={containerRef}
+      className="space-y-6"
+      onClickCapture={() => rememberHomeView(owner, { scrollY: window.scrollY })}
+    >
+      <PageHeader title={SETTINGS_HOME_COPY.title} description={SETTINGS_HOME_COPY.subtitle} />
+      <SettingsSearch
+        areas={areas}
+        valueOf={valueOf}
+        initialQuery={recallHomeView(owner).query}
+        onQueryChange={(query) => rememberHomeView(owner, { query })}
+      >
+        <SettingsPendingPanel pending={pending} />
+        {/* Dos columnas desde 700 px; una mientras el menú lateral estrecha el contenido. */}
+        <div className="gap-4 min-[43.75rem]:columns-2 lg:columns-1 xl:columns-2">
+          {areas.map((area) => (
+            <SettingsAreaCard
+              key={area.id}
+              label={area.label}
+              pendingCount={pending.filter((entry) => entry.areaId === area.id).length}
+            >
+              <ul className="divide-y divide-line-subtle">
+                {area.items.map((row) => (
+                  <li key={row.id}>
+                    <SettingsIndexRow
+                      href={row.href}
+                      label={row.label}
+                      description={row.description}
+                      value={valueOf(row)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </SettingsAreaCard>
+          ))}
+        </div>
+      </SettingsSearch>
+    </div>
   );
 }
 
 export function SettingsClient() {
-  const { user, isLoading: authLoading } = useAuth();
-  const [sections, setSections] = useState<SettingsSection[]>([]);
-  const [effectivePermissions, setEffectivePermissions] = useState<AccessPermissionKey[]>([]);
-  const [priority, setPriority] = useState<SettingsPriorityResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const actionablePriority =
-    priority && isSettingsPriorityOperable(priority, sections, effectivePermissions)
-      ? priority
-      : null;
-  const priorityCopy = actionablePriority?.item
-    ? getSettingsPriorityPresentation(actionablePriority.item)
-    : null;
+  const { user } = useAuth();
+  const { status, effectivePermissions, hasPermission, retry } = usePermissions();
 
-  const loadSettings = useCallback(async () => {
-    if (!user) {
-      setError(SETTINGS_HUB_COPY.sessionUnavailable);
-      setIsLoading(false);
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const [sectionsResult, permissionsResult] = await Promise.allSettled([
-        configurationApi.settingsSections.list(),
-        accessControlApi.getMyEffectivePermissions(),
-      ]);
-
-      if (sectionsResult.status !== 'fulfilled') {
-        throw sectionsResult.reason;
-      }
-
-      if (permissionsResult.status !== 'fulfilled') {
-        setError(mapPermissionsError(permissionsResult.reason));
-        return;
-      }
-
-      const grantedPermissions = permissionsResult.value.effectivePermissions;
-      // La prioridad solo se pide con `settings.priority.read`: sin él el API respondería 403.
-      const priorityResult = grantedPermissions.includes(AccessPermissionKey.SETTINGS_PRIORITY_READ)
-        ? await configurationApi.settingsPriority.get().then(
-            (value) => value,
-            () => null,
-          )
-        : null;
-
-      setSections(sectionsResult.value);
-      setEffectivePermissions(grantedPermissions);
-      setPriority(priorityResult);
-    } catch (loadError) {
-      setError(mapRegistryError(loadError));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (authLoading) {
-      return;
-    }
-
-    void loadSettings();
-  }, [authLoading, loadSettings]);
-
-  if (authLoading || isLoading) {
+  if (!user || status === 'loading') {
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={SETTINGS_HUB_COPY.pageTitle}
-          description={SETTINGS_HUB_COPY.loadingSubtitle}
-        />
-        <SettingsSkeleton />
+        <PageHeader title={SETTINGS_HOME_COPY.title} description={SETTINGS_HOME_COPY.subtitle} />
+        <p role="status" className="sr-only">
+          {SETTINGS_HUB_COPY.loadingSubtitle}
+        </p>
+        <div className="space-y-6" aria-busy="true">
+          <SkeletonBlock className="h-11 max-w-xl" />
+          <SkeletonBlock className="h-96" />
+        </div>
       </div>
     );
   }
 
-  if (error) {
+  // Sin ningún permiso confirmado no se puede decidir qué pintar: se ofrece reintentar.
+  if (status === 'degraded' && effectivePermissions.size === 0) {
     return (
       <div className="space-y-6">
         <PageHeader
-          title={SETTINGS_HUB_COPY.pageTitle}
+          title={SETTINGS_HOME_COPY.title}
           description={SETTINGS_HUB_COPY.errorSubtitle}
         />
         <Alert
@@ -139,67 +123,34 @@ export function SettingsClient() {
           live="polite"
           icon={<AlertTriangle />}
           action={
-            <Button type="button" variant="secondary" onClick={() => void loadSettings()}>
+            <Button type="button" variant="secondary" onClick={retry}>
               {SETTINGS_HUB_COPY.retryAction}
             </Button>
           }
         >
-          <AlertTitle>Vista temporalmente no disponible</AlertTitle>
-          <AlertDescription>
-            {error ?? 'No se pudo cargar la configuración empresarial.'}
-          </AlertDescription>
+          <AlertTitle>No pudimos cargar esta vista</AlertTitle>
+          <AlertDescription>{SETTINGS_HUB_COPY.permissionsUnavailable}</AlertDescription>
         </Alert>
       </div>
     );
   }
 
+  const areas = hasPermission(SETTINGS_ENTRY_PERMISSION)
+    ? getVisibleSettingsAreas(hasPermission)
+    : [];
+
+  if (areas.length === 0) {
+    return <StatusPage kind="forbidden" homeHref="/dashboard" linkComponent={Link} />;
+  }
+
+  const owner = `${user.tenantId ?? ''}:${user.id}`;
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={SETTINGS_HUB_COPY.pageTitle}
-        description={SETTINGS_HUB_COPY.pageSubtitle}
-      />
-
-      {actionablePriority && priorityCopy ? (
-        <SettingsSectionPanel
-          variant="soft"
-          headingLevel={2}
-          eyebrow={SETTINGS_HUB_COPY.priorityEyebrow}
-          title={priorityCopy.title}
-          description={priorityCopy.description}
-        >
-          <Button asChild={true}>
-            <Link href={actionablePriority.item.targetPath}>{priorityCopy.actionLabel}</Link>
-          </Button>
-        </SettingsSectionPanel>
-      ) : null}
-
-      <SettingsSectionGrid sections={sections} effectivePermissions={effectivePermissions} />
-
-      {effectivePermissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ) ? (
-        <SettingsSectionPanel
-          headingLevel={2}
-          title="Etiquetas de suscriptor"
-          description="Crea etiquetas propias para marcar y filtrar a tus suscriptores."
-        >
-          <Button asChild={true} variant="secondary">
-            <Link href="/dashboard/settings/subscriber-tags">Abrir etiquetas</Link>
-          </Button>
-        </SettingsSectionPanel>
-      ) : null}
-
-      {MIGRATION_PAGE_PERMISSIONS.some((key) => effectivePermissions.includes(key)) ? (
-        <SettingsSectionPanel
-          headingLevel={2}
-          eyebrow={getAccessModuleLabel('migration')}
-          title="Importaciones"
-          description="Trae tus clientes desde UISP por lotes: simula, revisa el informe y promueve."
-        >
-          <Button asChild={true} variant="secondary">
-            <Link href={MIGRATION_SETTINGS_HREF}>Abrir importaciones</Link>
-          </Button>
-        </SettingsSectionPanel>
-      ) : null}
-    </div>
+    <SettingsHome
+      key={owner}
+      owner={owner}
+      areas={areas}
+      canReadPriority={hasPermission(AccessPermissionKey.SETTINGS_PRIORITY_READ)}
+    />
   );
 }

@@ -22,7 +22,7 @@ import {
   SkeletonBlock,
   PageHeader,
 } from '@iwana/ui';
-import { CircleAlert, Info, Tags, TriangleAlert } from 'lucide-react';
+import { CircleAlert, Tags, TriangleAlert } from 'lucide-react';
 import {
   AccessPermissionKey,
   SUBSCRIBER_TAG_CATALOG_MAX,
@@ -37,6 +37,8 @@ import {
   SUBSCRIBER_TAG_DEFAULT_COLOR,
   subscriberTagErrorMessage,
 } from '@/components/crm/subscribers/tags/subscriber-tag-ui';
+import { invalidateSettingsSource } from './settings-cache';
+import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
 const PAGE_TITLE = 'Etiquetas de suscriptor';
 const PAGE_SUBTITLE =
@@ -137,6 +139,7 @@ function CreateTagForm({
         color: draft.color,
       });
       onCreated(created);
+      invalidateSettingsSource('tags');
       setDraft({ name: '', color: draft.color });
       setSuccess(`Etiqueta «${created.name}» creada.`);
     } catch (createError) {
@@ -330,6 +333,7 @@ function DeleteTagDialog({
     setError(null);
     try {
       await subscriberTagsApi.remove(tag.id);
+      invalidateSettingsSource('tags');
       onDeleted(tag.id);
     } catch (deleteError) {
       setError(subscriberTagErrorMessage(deleteError));
@@ -433,13 +437,7 @@ export function SubscriberTagsSettingsClient() {
           />
         </Panel>
       ) : (
-        <Alert variant="neutral" icon={<Info />}>
-          <AlertTitle>Solo lectura</AlertTitle>
-          <AlertDescription>
-            Tu acceso a las etiquetas es de solo lectura. Solicita a una persona administradora el
-            acceso para gestionarlas.
-          </AlertDescription>
-        </Alert>
+        <SettingsReadOnlyNotice />
       )}
 
       <Panel title="Etiquetas" titleRef={listTitleRef}>

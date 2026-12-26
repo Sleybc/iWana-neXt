@@ -81,6 +81,11 @@ describe('SettingsPriorityService', () => {
         }),
       }),
     );
+    expect(result.items.map(({ key }) => key)).toEqual([
+      SettingsPriorityKey.NO_ACTIVE_ORGANIZATION_SITE,
+      SettingsPriorityKey.COMPANY_HOURS_NOT_CONFIGURED,
+    ]);
+    expect(result.item).toEqual(result.items[0]);
     expect(JSON.stringify(result)).not.toContain('detalle interno sensible');
   });
 
@@ -97,6 +102,7 @@ describe('SettingsPriorityService', () => {
     expect(result).toEqual({
       state: SettingsPriorityState.UNKNOWN,
       item: null,
+      items: [],
       evaluation: SettingsPriorityEvaluation.PARTIAL,
       unknownSources: [
         SettingsPrioritySource.TENANT,
