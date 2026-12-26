@@ -7,6 +7,13 @@ import {
   INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
   INVENTORY_ESTIMATED_VALUE_LABEL,
 } from './inventory-labels';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const summary: InventoryDashboardSummary = {
   itemsCount: 3,
@@ -112,5 +119,36 @@ describe('InventoryDashboard', () => {
 
     expect(screen.getAllByText('Sin dato')).toHaveLength(4);
     expect(screen.getAllByText('Sin lectura')).toHaveLength(4);
+  });
+});
+
+describe('InventoryDashboard · sin permiso de costos', () => {
+  const labels = () =>
+    screen
+      .getAllByRole('article')
+      .map((element) =>
+        ['Productos con existencia', 'Bajo mínimo', 'Equipos con serial'].find((label) =>
+          element.textContent?.includes(label),
+        ),
+      );
+
+  it.each([
+    ['con datos', { summary: { ...summary, estimatedTotalValue: null } }],
+    ['cargando', { summary: null, isLoading: true }],
+    ['sin lectura', { summary: null }],
+  ])('%s quita la tarjeta de valor sin dejar hueco ni cambiar el orden', (_case, props) => {
+    setCanReadCosts(false);
+    render(<InventoryDashboard {...props} />);
+
+    // El esqueleto de carga no muestra rótulos: ahí solo se cuentan las tarjetas.
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    if (!('isLoading' in props)) {
+      expect(labels()).toEqual(['Productos con existencia', 'Bajo mínimo', 'Equipos con serial']);
+    }
+    expect(screen.queryByText(INVENTORY_ESTIMATED_VALUE_LABEL)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$|NaN/)).not.toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'Indicadores del inventario' });
+    expect(group).toHaveClass('sm:grid-cols-3');
+    expect(group).not.toHaveClass('xl:grid-cols-4');
   });
 });

@@ -9,6 +9,7 @@ import {
   ExecutionOrderEvidenceUploadIntent,
   ExecutionOrderIdempotencyRecord,
   ExecutionOrderItemUsage,
+  ExecutionOrderItemUsageReversal,
   ExecutionOrderOutboxEvent,
   ExecutionOrderStatusTransition,
   ExecutionOrderTemplate,
@@ -100,6 +101,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         ExecutionOrderEvidenceUploadIntent,
         ExecutionOrderIdempotencyRecord,
         ExecutionOrderItemUsage,
+        ExecutionOrderItemUsageReversal,
         ExecutionOrderOutboxEvent,
         ExecutionOrderStatusTransition,
         ExecutionOrderTemplate,
@@ -140,7 +142,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     } as never);
     executionOrdersService = new ExecutionOrdersService(
       dataSource,
-      undefined,
+      { getItemCategoryReceipt: async () => ({ categoryCode: 'CPE' }) } as never,
       tasksService,
       undefined,
       reliabilityService,
@@ -253,7 +255,9 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     await dataSource.destroy();
   });
 
-  const createStartedInstallation = async (): Promise<{
+  const createStartedInstallation = async (
+    assignedTechnicianId: string | null = null,
+  ): Promise<{
     order: ExecutionOrder;
     taskId: string;
   }> => {
@@ -307,7 +311,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       return executionOrdersService.createFromScheduling(
         {
           scheduleEventId: randomUUID(),
-          assignedTechnicianId: null,
+          assignedTechnicianId,
           assignedCrewId: null,
           originContext: 'MOD11_CLOSE_RESULT_TEST',
           originRefId: `close-result-${randomUUID()}`,
@@ -355,7 +359,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     orderId: string,
     evidenceType: string,
     requirementKey: string,
-  ) => {
+  ): Promise<string> => {
     const mediaAssetId = randomUUID();
     const expiresAt = new Date(Date.now() + 3_600_000);
     await TenantContext.run(tenantContext(), async () => {
@@ -374,6 +378,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         actor,
       );
     });
+    return mediaAssetId;
   };
 
   it('cierra como NOT_EXECUTED una instalación v3 sin CPE ni evidencias y deja su tarea READY', async () => {
@@ -520,6 +525,119 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
 
     const closed = await closeNotExecuted(order.id);
     expect(closed.status).toBe(ExecutionOrderStatus.NOT_EXECUTED);
+  });
+
+  describe('consumo que Inventario rechazó', () => {
+    const registerInstalled = (orderId: string, serialNumber: string) =>
+      TenantContext.run(tenantContext(), () =>
+        executionOrdersService.registerItemUsage(
+          orderId,
+          {
+            itemId: randomUUID(),
+            requirementKey: 'installed-equipment',
+            technicianCustodyId: actor.sub,
+            quantity: 1,
+            serialNumber,
+            action: ExecutionOrderItemAction.INSTALL,
+            finalDisposition: InventoryDisposition.INSTALLED_AT_CUSTOMER,
+          },
+          actor,
+        ),
+      );
+    /** Lo que el worker proyecta al llegar la respuesta de Inventario. */
+    const project = (usageId: string, status: string, reasonCode: string | null = null) =>
+      TenantContext.run(tenantContext(), () =>
+        runInTenantSchema(dataSource, schemaName, (qr) =>
+          qr.query(
+            `UPDATE execution_order_item_usage
+                SET movement_status = $2, rejection_reason_code = $3 WHERE id = $1`,
+            [usageId, status, reasonCode],
+          ),
+        ),
+      );
+    const equipmentSatisfied = async (orderId: string) =>
+      (
+        await TenantContext.run(tenantContext(), () =>
+          executionOrdersService.getCompletion(orderId),
+        )
+      ).requirements?.find(({ requirementId }) => requirementId === 'installed-equipment')
+        ?.satisfied;
+
+    it('se registra de nuevo y la orden cierra; la línea rechazada sigue a la vista', async () => {
+      const { order, taskId } = await createStartedInstallation(actor.sub);
+      await TenantContext.run(tenantContext(), () =>
+        runInTenantSchema(dataSource, schemaName, (qr) =>
+          qr.manager.update(OperationalTask, { id: taskId }, { status: TaskStatus.IN_PROGRESS }),
+        ),
+      );
+      const rejected = await registerInstalled(order.id, 'SN-RECHAZADO');
+      await project(rejected.id, 'REJECTED', 'SUBSCRIBER_REQUIRED');
+      expect(await equipmentSatisfied(order.id)).toBe(false);
+
+      await registerEvidence(order.id, 'PHOTO', 'service-test');
+      await registerEvidence(order.id, 'PHOTO', 'work-photo');
+      const customerSignatureRef = await registerEvidence(
+        order.id,
+        'SIGNATURE',
+        'CUSTOMER_SIGNATURE',
+      );
+      const closeExecuted = () =>
+        TenantContext.run(tenantContext(), () =>
+          executionOrdersService.close(
+            order.id,
+            {
+              result: ExecutionOrderResult.EXECUTED,
+              summary: 'Instalación terminada',
+              customerSignatureRef,
+            },
+            actor,
+          ),
+        );
+      await expect(closeExecuted()).rejects.toMatchObject({
+        response: {
+          code: 'CLOSURE_GATE_INCOMPLETE',
+          missingRequirements: ['Equipos instalados en el sitio del cliente'],
+        },
+      });
+
+      const accepted = await registerInstalled(order.id, 'SN-ACEPTADO');
+      await project(accepted.id, 'CONFIRMED');
+      expect(await equipmentSatisfied(order.id)).toBe(true);
+      const { data } = await TenantContext.run(tenantContext(), () =>
+        executionOrdersService.listItemUsage(order.id, {}),
+      );
+      expect(
+        data.map(({ id, movementStatus, rejectionReasonCode }) => [
+          id,
+          movementStatus,
+          rejectionReasonCode,
+        ]),
+      ).toEqual([
+        [rejected.id, 'REJECTED', 'SUBSCRIBER_REQUIRED'],
+        [accepted.id, 'CONFIRMED', null],
+      ]);
+
+      await expect(closeExecuted()).resolves.toMatchObject({
+        status: ExecutionOrderStatus.COMPLETED,
+      });
+    });
+
+    it('no impide cerrar como no ejecutada; uno confirmado sí', async () => {
+      const { order } = await createStartedInstallation(actor.sub);
+      const rejected = await registerInstalled(order.id, 'SN-RECHAZADO');
+      await project(rejected.id, 'REJECTED', 'SUBSCRIBER_REQUIRED');
+      const confirmed = await registerInstalled(order.id, 'SN-ACEPTADO');
+      await project(confirmed.id, 'CONFIRMED');
+      await expect(closeNotExecuted(order.id)).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT' },
+      });
+
+      await project(confirmed.id, 'REJECTED', 'SUBSCRIBER_REQUIRED');
+      await expect(closeNotExecuted(order.id)).resolves.toMatchObject({
+        status: ExecutionOrderStatus.NOT_EXECUTED,
+      });
+    });
   });
 
   it.each([

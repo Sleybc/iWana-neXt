@@ -178,7 +178,7 @@ Documento de conteo (`stock_counts` + `stock_count_lines`, migración tenant 071
 | `POST /inventory/issues` · `PATCH /inventory/issues/:id` | Reservan `requestedQty`; 400 en español si el disponible no alcanza |
 | `POST /inventory/issues/:id/cancel` | Libera la reserva |
 | `POST /inventory/issues/:id/dispatch` | Libera `requestedQty` y descuenta `dispatchedQty` en la misma transacción; no consume stock reservado por otro documento |
-| `POST /inventory/transfers` · `/movements/sale` · `/movements/internal-consumption` · `/movements/execution-order` · `/write-offs` | No reservan, pero validan contra disponible: 400 si el stock está comprometido |
+| `POST /inventory/transfers` · `/movements/sale` · `/movements/internal-consumption` · `/write-offs` | No reservan, pero validan contra disponible: 400 si el stock está comprometido |
 | `GET /inventory/balances` | `quantityReserved` deja de ser siempre `0` (shape sin cambios) |
 | `GET /inventory/replenishment/suggestions` | Sin cambios de código (ya resta reservas desde Fase 2) |
 | Cierre de conteo (`POST /inventory/counts/:id/close`, Fase 3A) | Rechazado si dejaría existencia por debajo de lo reservado |
@@ -260,3 +260,13 @@ Patrón común confirmado: ledger inmutable + agregado ítem×bodega, ajustes do
 - **D4 — Saldo no negativo:** garantizado por `StockBalanceService.applyDeltaWithManager`; no se duplica la validación.
 - **D5 — Paginación kardex:** patrón `{ data, total, page, limit }` de `SupplierProfileService.list` y schemas `page`/`limit` con `z.preprocess` del DTO del módulo.
 - **D6 — `idempotencyKey` requerido en ajustes:** generado por el portal (`crypto.randomUUID()`); un fallback determinístico deduplicaría por error dos ajustes legítimos idénticos consecutivos.
+
+## Adenda 2026-12-25 — quién ve los costos
+
+Decisión del dueño: los costos de inventario se consultan solo con un permiso propio, `inventory.costs.read` («Ver costos de inventario»). `inventory.stock.read` deja de darlos.
+
+- **Qué cubre:** costo promedio, última compra, costo estándar y base, costo unitario de movimientos y equipos, valor estimado de existencias y de reposición, en API, pantallas, tarjetas y exportaciones.
+- **Sin el permiso:** la API responde esos campos en `null` y no admite ordenar ni filtrar por ellos. La pantalla no muestra la columna ni la cifra; nunca un 0. Guardar un producto sin el permiso conserva sus costos, y enviarlos se rechaza con 403.
+- **Qué no cubre:** los precios de cotizaciones, órdenes, recepciones y compras de mostrador siguen con `inventory.purchasing.read`. Los cálculos internos (costeo, valoración de instalaciones, facturación) no dependen de quién consulta.
+- **Auditoría y facturas de instalación** (decisión del dueño, 2026-12-26): el historial de auditoría no muestra costos a quien no tiene el permiso, tampoco en registros anteriores; ahí el costo unitario de recepciones y compras de mostrador también exige este permiso. En el desglose de una instalación, un artículo valorado con su costo promedio aparece como «Valor no disponible» para quien no tiene el permiso. El PDF nunca lleva ese costo, porque puede llegar al cliente.
+- **Asignación inicial:** Administrador general y todo rol, estándar o de empresa, que ya tenga `inventory.purchasing.read`, porque ya ve los precios de compra. La plantilla de técnico no lo recibe. El administrador puede cambiarlo.

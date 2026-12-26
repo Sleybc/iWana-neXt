@@ -41,6 +41,7 @@ import {
   getAssetLoanStatusLabel,
 } from './inventory-labels';
 import { useAssetsById, useItemsById } from './use-missing-names';
+import { useLatestRequest } from './use-latest-request';
 
 export type AssetLoanStatusFilter = AssetLoanStatus | 'all';
 
@@ -120,6 +121,8 @@ function AssetLoansPanelInner({
     items,
   );
 
+  const listRequest = useLatestRequest();
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -130,12 +133,15 @@ function AssetLoansPanelInner({
       }
       setError(null);
 
+      const load = listRequest.begin();
+
       try {
         const response = await inventoryApi.listLoans({
           ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
           page,
           limit: pageSize,
         });
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(
           {
             page: response.page,
@@ -167,17 +173,20 @@ function AssetLoansPanelInner({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setError(mapInventoryError(loadError));
         if (!soft) {
           setLoans([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [page, pageSize, setQuery, statusFilter],
+    [listRequest, page, pageSize, setQuery, statusFilter],
   );
 
   useEffect(() => {

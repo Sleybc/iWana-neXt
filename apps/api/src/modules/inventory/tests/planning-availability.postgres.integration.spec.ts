@@ -427,6 +427,81 @@ const BALANCES: Balance[] = [
     }
   });
 
+  it('el filtro «Bajo mínimo» del Catálogo muestra los mismos productos que cuenta el indicador', async () => {
+    const { itemId } = seeded.get(tenantA.slug)!;
+    const extra = [
+      { status: InventoryItemStatus.INACTIVE },
+      { itemKind: InventoryItemKind.SERVICE },
+      {},
+    ].map((patch) => ({ id: randomUUID(), ...patch }));
+    try {
+      await runInTenantSchema(dataSource, tenantA.schemaName, async ({ manager }) => {
+        const { categoryId } = await manager.findOneByOrFail(InventoryItem, { id: itemId });
+        for (const item of extra) {
+          await manager.insert(InventoryItem, {
+            tenantId: tenantA.tenantId,
+            sku: `PL-${item.id.slice(0, 8)}`,
+            name: 'Producto sin existencia',
+            category: InventoryItemCategory.CONSUMABLES,
+            categoryId,
+            trackingMode: InventoryTrackingMode.CONSUMABLE,
+            unitOfMeasure: 'UNIT',
+            status: InventoryItemStatus.ACTIVE,
+            ...item,
+          });
+        }
+      });
+      await asTenant(tenantA, async () => {
+        const { data } = await catalog.list({ belowMinimum: true, limit: 100 });
+        expect(data.map((row) => row.id)).toEqual([extra[2]!.id]);
+        const { stockIndicators } = await new InventoryDashboardService(dataSource).getSummary();
+        expect(stockIndicators.belowMinimum).toBe(1);
+      });
+    } finally {
+      await runInTenantSchema(dataSource, tenantA.schemaName, (qr) =>
+        qr.manager.delete(
+          InventoryItem,
+          extra.map(({ id }) => id),
+        ),
+      );
+    }
+  });
+
+  it('sin control de inventario no se repone, no alerta ni cuenta por nivel; sigue visible', async () => {
+    const { itemId } = seeded.get(tenantA.slug)!;
+    const update = (patch: Partial<InventoryItem>) =>
+      runInTenantSchema(dataSource, tenantA.schemaName, (qr) =>
+        qr.manager.update(InventoryItem, { id: itemId }, patch),
+      );
+    try {
+      await asTenant(tenantA, async () => {
+        await update({ inventoryControlled: false });
+        expect(await catalogFlags(tenantA, 20)).toBe(false);
+        expect(await replenishment.listSuggestions()).toEqual([]);
+        const snapshots = await runInTenantSchema(dataSource, tenantA.schemaName, (qr) =>
+          publisher.captureItemSnapshots(qr.manager, tenantA.tenantId, [itemId]),
+        );
+        expect(snapshots.get(itemId)).toMatchObject({ belowMinimum: false, belowReorder: false });
+        const { data, levelCounts } = await overview.list(ListStockOverviewQuerySchema.parse({}));
+        expect(data.map((row) => [row.available, row.level, row.inventoryControlled])).toEqual([
+          ['19.00', 'ok', false],
+        ]);
+        expect(levelCounts).toEqual({ all: 1, belowMinimum: 0, belowReorder: 0, ok: 0 });
+        const { stockIndicators } = await new InventoryDashboardService(dataSource).getSummary();
+        expect(stockIndicators).toMatchObject({ products: 1, belowMinimum: 0, outOfStock: 0 });
+
+        await update({ inventoryControlled: true, itemKind: InventoryItemKind.SERVICE });
+        expect(await replenishment.listSuggestions()).toEqual([]);
+      });
+    } finally {
+      await update({
+        inventoryControlled: true,
+        itemKind: InventoryItemKind.STOCK,
+        minimumStock: '0',
+      });
+    }
+  });
+
   it('cada empresa ve solo lo suyo', async () => {
     await asTenant(tenantB, async () => {
       await expectSameAvailable(tenantB, 3);

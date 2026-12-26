@@ -20,6 +20,7 @@ import { ApiError, purchasingApi, type SupplierProfileRecord } from '@/lib/api-c
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
+import { useLatestRequest } from './use-latest-request';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { SuppliersTable } from './SuppliersTable';
 import { InventoryCatalogProductsSkeleton } from './InventoryCatalogProductsSkeleton';
@@ -28,6 +29,8 @@ interface SuppliersPanelProps {
   onCreate: () => void;
   onRowClick: (supplier: SupplierProfileRecord) => void;
   createAction?: ReactNode;
+  /** `inventory.purchasing.manage`: sin él no se ofrece el alta (B7). */
+  canManage?: boolean;
   /** Incrementar tras mutaciones del padre. */
   listRevision?: number;
 }
@@ -51,8 +54,10 @@ function SuppliersPanelInner({
   onCreate,
   onRowClick,
   createAction,
+  canManage = true,
   listRevision = 0,
 }: SuppliersPanelProps) {
+  const listRequest = useLatestRequest();
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
@@ -82,6 +87,7 @@ function SuppliersPanelInner({
         setIsLoading(true);
       }
       setListError(null);
+      const load = listRequest.begin();
 
       try {
         const response = await purchasingApi.listSuppliers({
@@ -89,6 +95,7 @@ function SuppliersPanelInner({
           limit: pageSize,
           ...(search.trim() ? { search: search.trim() } : {}),
         });
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(
           response.meta ?? {
             page: response.page,
@@ -120,17 +127,20 @@ function SuppliersPanelInner({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setListError(mapSuppliersListError(loadError));
         if (!soft) {
           setSuppliers([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [page, pageSize, search, setQuery],
+    [listRequest, page, pageSize, search, setQuery],
   );
 
   useEffect(() => {
@@ -169,11 +179,13 @@ function SuppliersPanelInner({
         ? 'Sin resultados con esta búsqueda'
         : `${from}–${to} de ${meta.total} proveedor${meta.total === 1 ? '' : 'es'}`;
 
-  const emptyAction = createAction ?? (
-    <Button type="button" onClick={onCreate}>
-      Nuevo proveedor
-    </Button>
-  );
+  const emptyAction = canManage
+    ? (createAction ?? (
+        <Button type="button" onClick={onCreate}>
+          Nuevo proveedor
+        </Button>
+      ))
+    : undefined;
 
   if (isLoading && suppliers.length === 0 && !hasLoadedOnceRef.current) {
     return listError ? (

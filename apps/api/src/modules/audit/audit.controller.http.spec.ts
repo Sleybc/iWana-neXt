@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
-import { PlatformRole, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, PlatformRole, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -115,7 +115,7 @@ jest.mock('../auth/guards/jwt-auth.guard', () => ({
 // ADR-120 ola 7: sin techo de roles, decide la clave con las de la plantilla de la categoría.
 jest.mock('../access-control/guards/permissions.guard', () => ({
   PermissionsGuard: jest.requireActual('../access-control/tests/template-permissions-guard')
-    .TemplatePermissionsGuard,
+    .RequestTemplatePermissionsGuard,
 }));
 
 jest.mock('../auth/guards/roles.guard', () => ({
@@ -249,6 +249,7 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
 
       expect(auditQueryServiceMock.query).toHaveBeenCalledWith(
         expect.objectContaining({ limit: 8, excludeAccessEvents: expected }),
+        expect.arrayContaining([AccessPermissionKey.AUDIT_LOGS_READ]),
       );
     },
   );
@@ -313,7 +314,10 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
       .expect(400);
 
     const filter = expect.objectContaining({ group: 'critical', part: 'deletions' });
-    expect(auditQueryServiceMock.query).toHaveBeenCalledWith(filter);
+    expect(auditQueryServiceMock.query).toHaveBeenCalledWith(
+      filter,
+      expect.arrayContaining([AccessPermissionKey.AUDIT_LOGS_READ]),
+    );
     expect(auditQueryServiceMock.exportCsv).toHaveBeenCalledWith(filter);
     expect(auditQueryServiceMock.summary).not.toHaveBeenCalled();
   });

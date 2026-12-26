@@ -463,6 +463,126 @@ describe('ExecutionOrderMaterialAction — acto de consumo', () => {
       );
     });
 
+    const damagedReason = 'Dañado: devuélvelo a bodega para repararlo';
+    const damagedAsset = { ...custodyAsset, condition: StockBalanceCondition.DAMAGED };
+    const damagedBalance = {
+      ...custodyBalance,
+      id: 'custody-balance-damaged',
+      quantityOnHand: '3',
+      condition: StockBalanceCondition.DAMAGED,
+    };
+    const renderDamaged = (finalDisposition: string | undefined, props: Partial<DrawerProps>) =>
+      renderDrawer(
+        {
+          order: detail({}, template(finalDisposition)),
+          template: template(finalDisposition),
+          executorCustodyAssets: [],
+          executorCustodyBalances: [],
+          ...props,
+        },
+        { open: true },
+      );
+
+    it.each(['INSTALLED_AT_CUSTOMER', 'INTERNAL_CONSUMPTION', 'RETURNED_TO_TECHNICIAN_STOCK'])(
+      'con destino %s no deja usar un equipo dañado y explica el paso siguiente',
+      (finalDisposition) => {
+        renderDamaged(finalDisposition, { executorCustodyAssets: [damagedAsset] });
+
+        const radio = screen.getByRole('radio', { name: /Serial ONT-2026-001/i });
+        expect(radio).toBeDisabled();
+        expect(radio).toHaveAccessibleDescription(damagedReason);
+        expect(screen.getByRole('button', { name: 'Registrar equipo' })).toBeDisabled();
+      },
+    );
+
+    it('deja devolver a bodega un equipo dañado', async () => {
+      const onRegisterItemUsage = jest.fn().mockResolvedValue(undefined);
+      renderDamaged('RETURNED_TO_WAREHOUSE', {
+        executorCustodyAssets: [damagedAsset],
+        onRegisterItemUsage,
+      });
+
+      await userEvent.click(screen.getByRole('radio', { name: /Serial ONT-2026-001/i }));
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar equipo' }));
+
+      expect(screen.queryByText(damagedReason)).not.toBeInTheDocument();
+      expect(onRegisterItemUsage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serialNumber: 'ONT-2026-001',
+          finalDisposition: InventoryDisposition.RETURNED_TO_WAREHOUSE,
+        }),
+      );
+    });
+
+    it('no suma el material dañado en lo disponible y dice qué hacer con él', () => {
+      renderDamaged('INSTALLED_AT_CUSTOMER', {
+        executorCustodyBalances: [custodyBalance, damagedBalance],
+      });
+
+      expect(screen.getByText(/Router WiFi · disponible 4 /)).toBeInTheDocument();
+      expect(screen.getByText(damagedReason)).toBeInTheDocument();
+    });
+
+    it('si el material solo está dañado, no deja indicar cantidad', () => {
+      renderDamaged('INSTALLED_AT_CUSTOMER', { executorCustodyBalances: [damagedBalance] });
+
+      expect(screen.getByText(/Router WiFi · disponible 0 /)).toBeInTheDocument();
+      expect(screen.getByText(damagedReason)).toBeInTheDocument();
+      expect(screen.getByRole('spinbutton')).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Sumar 1/ })).toBeDisabled();
+    });
+
+    it('al devolver a bodega el material dañado cuenta, y cambiar el destino borra la cantidad', async () => {
+      const user = userEvent.setup();
+      renderDamaged(undefined, { executorCustodyBalances: [custodyBalance, damagedBalance] });
+
+      const chooseDestination = async (name: string) => {
+        await user.click(screen.getByRole('combobox', { name: 'Destino' }));
+        await user.click(screen.getByRole('option', { name }));
+      };
+
+      await chooseDestination('Retorno a bodega');
+      expect(screen.getByText(/Router WiFi · disponible 7 /)).toBeInTheDocument();
+      expect(screen.queryByText(damagedReason)).not.toBeInTheDocument();
+      fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '6' } });
+
+      await chooseDestination('Instalado en el sitio del cliente');
+      expect(screen.getByRole('spinbutton')).toHaveValue(0);
+      expect(screen.getByRole('button', { name: 'Registrar materiales' })).toBeDisabled();
+    });
+
+    const mixedWarning = /Aquí se devuelven primero las buenas/;
+
+    it.each([
+      ['3', 'Tienes 3 dañadas.'],
+      ['1', 'Tienes 1 dañada.'],
+    ])(
+      'al devolver a bodega con unidades buenas y %s dañadas avisa cuáles salen primero',
+      (quantityOnHand, start) => {
+        renderDamaged('RETURNED_TO_WAREHOUSE', {
+          executorCustodyBalances: [custodyBalance, { ...damagedBalance, quantityOnHand }],
+        });
+
+        expect(screen.getByText(mixedWarning)).toHaveTextContent(
+          `${start} Aquí se devuelven primero las buenas; para devolver las dañadas, pide un traslado a bodega.`,
+        );
+      },
+    );
+
+    it.each([
+      ['solo hay buenas', 'RETURNED_TO_WAREHOUSE', [custodyBalance], []],
+      ['solo hay dañadas', 'RETURNED_TO_WAREHOUSE', [damagedBalance], []],
+      ['no se devuelve a bodega', 'INSTALLED_AT_CUSTOMER', [custodyBalance, damagedBalance], []],
+      ['es un equipo con serial', 'RETURNED_TO_WAREHOUSE', [], [damagedAsset, custodyAsset]],
+    ])('no avisa del orden de devolución si %s', (_case, disposition, balances, assets) => {
+      renderDamaged(disposition, {
+        executorCustodyBalances: balances,
+        executorCustodyAssets: assets,
+      });
+
+      expect(screen.queryByText(mixedWarning)).not.toBeInTheDocument();
+    });
+
     it('muestra los equipos sin identificadores como no seleccionables y explica qué datos faltan', () => {
       const unidentifiedAsset = { ...custodyAsset, serialNumber: null, macAddress: null };
       renderDrawer(
@@ -851,13 +971,13 @@ describe('ExecutionOrderMaterialAction — acto de consumo', () => {
     it.each([
       [
         'CUSTODY_INSUFFICIENT',
-        'No hay suficientes unidades disponibles en tu inventario asignado.',
-        'Revisa la cantidad solicitada. Si necesitas más unidades, pide a tu supervisor que actualice tu inventario asignado.',
+        'No pudimos usar lo registrado: puede que no alcance la cantidad en tu inventario asignado o que esté dañado.',
+        'Revisa la cantidad. Si está dañado, devuélvelo a bodega para repararlo; si te faltan unidades, pide a tu supervisor que actualice tu inventario asignado.',
       ],
       [
         'SERIAL_NOT_IN_CUSTODY',
-        'El equipo con ese número de serie no figura en tu inventario asignado.',
-        'Comprueba el número de serie. Si es correcto, pide a tu supervisor que revise la asignación del equipo.',
+        'El equipo que registraste no figura en tu inventario asignado.',
+        'Comprueba que sea el equipo correcto y, si lo escribiste, su número de serie. Si lo es, pide a tu supervisor que revise la asignación.',
       ],
       [
         'SUBSCRIBER_REQUIRED',
@@ -1159,8 +1279,8 @@ describe('ExecutionOrderMaterialAction — reverso de consumo', () => {
   it.each([
     [
       'REVERSAL_ASSET_MOVED',
-      'El equipo ya no está en la ubicación donde quedó tras el consumo.',
-      'Verifica su ubicación actual y el movimiento más reciente en el inventario antes de corregir la orden. Cuando resuelvas la causa, puedes solicitar un nuevo reverso.',
+      'El equipo o material ya no está donde quedó tras el consumo, está reservado en una salida o tiene una baja pendiente.',
+      'Revísalo en inventario: confirma su ubicación, termina o cancela la salida, o resuelve la baja. Después puedes solicitar un nuevo reverso.',
     ],
     [
       'REVERSAL_CUSTODY_INACTIVE',
@@ -1279,5 +1399,48 @@ describe('ExecutionOrderMaterialAction — reverso de consumo', () => {
     expect(screen.getByText('Corrección posterior al cierre.')).toBeInTheDocument();
     expect(screen.getByText('Material pendiente.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Revertir consumo' })).toBeNull();
+  });
+});
+
+describe('ExecutionOrderMaterialAction · activo fijo', () => {
+  it('se elige por serial como un equipo y nunca por cantidad', () => {
+    renderDrawer(
+      {
+        itemOptions: [{ ...itemOptions[0]!, trackingMode: InventoryTrackingMode.FIXED_ASSET }],
+        executorCustodyAssets: [custodyAsset],
+        executorCustodyBalances: [{ ...custodyBalance, itemId: 'item-ont' } as StockBalanceRecord],
+      },
+      { open: true },
+    );
+
+    expect(within(sheet()).getByRole('radio', { name: /Serial ONT-2026-001/ })).toBeInTheDocument();
+    expect(within(sheet()).queryByLabelText('Cantidad')).not.toBeInTheDocument();
+    expect(within(sheet()).queryByText(/disponible 4/)).not.toBeInTheDocument();
+  });
+});
+
+describe('ExecutionOrderMaterialAction — consumo rechazado', () => {
+  const rejected: ExecutionOrderItemUsage = {
+    ...usage,
+    movementStatus: 'REJECTED',
+    rejectionReasonCode: 'CUSTODY_INSUFFICIENT',
+  };
+
+  it('cuando inventario rechaza lo recién registrado, deja volver a registrarlo', async () => {
+    const user = userEvent.setup();
+    const custody = { executorCustodyAssets: [custodyAsset] };
+    const view = renderDrawer(custody, { open: true });
+
+    await user.click(screen.getByRole('radio', { name: /Serial ONT-2026-001/i }));
+    await user.click(screen.getByRole('button', { name: 'Registrar equipo' }));
+    await screen.findByText(/Equipo registrado/);
+    expect(screen.getByRole('button', { name: 'Registrar equipo' })).toBeDisabled();
+
+    view.update({ ...custody, itemUsage: [rejected] });
+
+    await waitFor(() => expect(screen.queryByText(/Equipo registrado/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Registrar equipo' })).toBeEnabled();
+    expect(screen.getByText('Rechazado')).toBeInTheDocument();
+    expect(screen.getByText(/puede que no alcance la cantidad/)).toBeInTheDocument();
   });
 });

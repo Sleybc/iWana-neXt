@@ -24,8 +24,9 @@ export class InventoryWriteOff {
   @Column({ name: 'item_id', type: 'uuid', nullable: true })
   itemId: string | null;
 
-  @Column({ name: 'location_id', type: 'uuid' })
-  locationId: string;
+  /** `NULL` solo en la pérdida de un equipo en tránsito (migración 251). */
+  @Column({ name: 'location_id', type: 'uuid', nullable: true })
+  locationId: string | null;
 
   @Column({ type: 'numeric', precision: 18, scale: 4, default: 1 })
   quantity: string;

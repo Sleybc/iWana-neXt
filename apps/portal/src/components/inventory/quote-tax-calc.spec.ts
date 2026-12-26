@@ -119,6 +119,18 @@ describe('quote-tax-calc', () => {
     expect(preview.payable).toBe(169);
   });
 
+  it('D10: redondea como el servidor, sin redondear antes a cuatro decimales', () => {
+    // 100103 × 0,966 % = 966,99498: el servidor guarda 966,99.
+    const preview = computeQuoteTaxPreview({
+      amount: 100103,
+      shippingCost: 0,
+      taxes: withApplies({ RETE_ICA: { applies: true, rate: '0.966' } }),
+    });
+
+    expect(preview.lines[0]?.taxAmount).toBe(966.99);
+    expect(preview.payable).toBe(99136.01);
+  });
+
   it('no afirma el neto cuando una tasa encendida es inválida', () => {
     const taxes = withApplies({
       IVA_19: { applies: true, rate: '101' },

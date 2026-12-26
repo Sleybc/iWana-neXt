@@ -25,6 +25,7 @@ import {
   PORTAL_ACCESS_TOKEN_COOKIE,
   seedPortalSession as seedPortalSessionByCookie,
 } from './helpers/portal-session';
+import { initialPurchaseOrderStatus } from './helpers/purchase-order-status';
 import { expectShellLayerCycle } from './helpers/shell-inert';
 
 const LOCATION_TYPE_PREFIXES: Record<string, string> = {
@@ -310,7 +311,7 @@ type InventoryMockState = {
   /** Claves ya registradas, como la API: huella de lo pedido y respuesta que se repite. */
   idempotency: Map<string, { request: string; response: string; ignored: string[] }>;
   /** La próxima alta queda registrada en el mock y su respuesta no llega. */
-  dropNextResponse: 'issue' | 'transfer' | 'return' | 'sale' | 'writeOff' | null;
+  dropNextResponse: 'issue' | 'transfer' | 'return' | 'sale' | 'writeOff' | 'refurbish' | null;
   returnCount: number;
   saleCount: number;
   adjustmentCount: number;
@@ -363,7 +364,7 @@ async function registerAndAnswer(
   route: import('@playwright/test').Route,
   state: InventoryMockState,
   body: Record<string, unknown>,
-  kind: 'issue' | 'transfer' | 'return' | 'sale',
+  kind: 'issue' | 'transfer' | 'return' | 'sale' | 'refurbish',
   payload: unknown,
   replay: unknown = payload,
   ignored: string[] = [],
@@ -533,6 +534,7 @@ function buildSerializedAsset(overrides: Record<string, unknown> = {}) {
     normalizedMacAddress: 'AA:BB:CC:DD:EE:01',
     assetTag: null,
     currentStatus: 'AVAILABLE',
+    condition: 'NEW',
     currentLocationId: LOC_MAIN,
     currentResponsibleType: 'WAREHOUSE',
     currentResponsibleRefId: LOC_MAIN,
@@ -867,6 +869,26 @@ async function rejectWith(route: import('@playwright/test').Route, message: stri
   });
 }
 
+const DAMAGED_MATERIAL_MESSAGE =
+  'Este material está dañado: pásalo a reacondicionado o solicita su baja antes de entregarlo.';
+
+/** Lo dañado no se entrega (ADR-055): primero se revisan los equipos y después el material. */
+function damagedRejection(
+  state: InventoryMockState,
+  lines: Array<Record<string, unknown>>,
+): string | null {
+  for (const line of lines) {
+    const ids = (line.serializedAssetIds as string[] | undefined) ?? [line.serializedAssetId];
+    const asset = state.serializedAssets.find(
+      (entry) => ids.includes(entry.id as string) && entry.condition === 'DAMAGED',
+    );
+    if (asset) {
+      return `El activo ${String(asset.serialNumber)} está dañado: envíalo a reparación o solicita su baja.`;
+    }
+  }
+  return lines.some((line) => line.condition === 'DAMAGED') ? DAMAGED_MATERIAL_MESSAGE : null;
+}
+
 function searchAssetsForPickerMock(state: InventoryMockState, query: string) {
   const q = query.trim().toLowerCase();
   let filtered = state.serializedAssets;
@@ -918,7 +940,7 @@ function formatInventoryQty(value: number): string {
 }
 
 function formatInsufficientAvailableMessage(onHand: number, reserved: number): string {
-  return `No hay disponible suficiente: ${formatInventoryQty(onHand)} en existencia, ${formatInventoryQty(reserved)} comprometidos.`;
+  return `No hay disponible suficiente: ${formatInventoryQty(onHand)} en existencia, ${formatInventoryQty(reserved)} reservados.`;
 }
 
 function findMatchingBalances(
@@ -1231,6 +1253,18 @@ function resolveMockActorUserId(
   return sessionRole === 'ADMIN' ? ADMIN_USER_ID : NOC_USER_ID;
 }
 
+/** Lo pedido de una línea de solicitud en órdenes no canceladas. */
+function orderedForRequestLine(state: InventoryMockState, requestLineId: unknown): number {
+  return state.purchaseOrderLines
+    .filter(
+      (line) =>
+        line.purchaseRequestLineId === requestLineId &&
+        state.purchaseOrders.find((order) => order.id === line.purchaseOrderId)?.status !==
+          'CANCELLED',
+    )
+    .reduce((total, line) => total + parseInventoryQty(line.quantity), 0);
+}
+
 function mapWriteOffRecord(state: InventoryMockState, writeOff: Record<string, unknown>) {
   const location = state.locations.find((entry) => entry.id === writeOff.locationId);
   const item = writeOff.itemId
@@ -1245,6 +1279,19 @@ function mapWriteOffRecord(state: InventoryMockState, writeOff: Record<string, u
 
   return {
     ...writeOff,
+    // Otra baja pendiente del mismo material: producto, ubicación, cantidad y motivo iguales.
+    possibleDuplicate:
+      writeOff.status === 'PENDING_APPROVAL' &&
+      !writeOff.serializedAssetId &&
+      state.writeOffs.some(
+        (other) =>
+          other !== writeOff &&
+          other.status === 'PENDING_APPROVAL' &&
+          !other.serializedAssetId &&
+          ['itemId', 'locationId', 'quantity', 'reason'].every(
+            (key) => other[key] === writeOff[key],
+          ),
+      ),
     location: location ? { id: location.id, name: location.name, code: location.code } : null,
     item: item ? { id: item.id, sku: item.sku, name: item.name } : null,
     serializedAsset: asset
@@ -1514,6 +1561,7 @@ async function setupInventoryMocks(
               'inventory.stock.manage',
               'inventory.purchasing.read',
               'inventory.purchasing.manage',
+              'inventory.costs.read',
               // ADR-120 D-1: ajustar, cerrar conteos y aprobar bajas exigen la clave nueva; el mock de API
               // ya responde 403 a quien no es ADMIN.
               ...(role === 'ADMIN' ? ['inventory.stock.adjust'] : []),
@@ -1627,12 +1675,14 @@ async function setupInventoryMocks(
             itemSku: 'CAB-DROP',
             itemName: 'Cable drop',
             unitOfMeasure: 'METER',
+            purchaseUnitOfMeasure: 'METER',
             available: '0.00',
             pendingPurchase: '0.00',
             minimumStock: '10.00',
             reorderPoint: '20.00',
             targetStock: '40.00',
             suggestedQty: '40.00',
+            suggestedPurchaseQty: '40.00',
             orderMultiple: null,
             minimumOrderQty: null,
             leadTimeDays: 5,
@@ -1649,12 +1699,14 @@ async function setupInventoryMocks(
             itemSku: 'ONT-HG8245',
             itemName: 'ONT Huawei HG8245',
             unitOfMeasure: 'UNIT',
+            purchaseUnitOfMeasure: 'UNIT',
             available: '3.00',
             pendingPurchase: '0.00',
             minimumStock: '5.00',
             reorderPoint: '5.00',
             targetStock: '12.00',
             suggestedQty: '9.00',
+            suggestedPurchaseQty: '9.00',
             orderMultiple: null,
             minimumOrderQty: null,
             leadTimeDays: 7,
@@ -1721,8 +1773,12 @@ async function setupInventoryMocks(
           );
         })
         .map((item) => {
+          // Lo dañado no figura entre lo elegible (ADR-055).
           const balances = state.balances.filter(
-            (balance) => balance.itemId === item.id && balance.locationId === sourceLocationId,
+            (balance) =>
+              balance.itemId === item.id &&
+              balance.locationId === sourceLocationId &&
+              balance.condition !== 'DAMAGED',
           );
           // Los equipos retenidos salen del disponible, de lo nuevo antes que de lo demás.
           let held = state.serializedAssets.filter(
@@ -1735,7 +1791,7 @@ async function setupInventoryMocks(
             const quantityOnHand = Number.parseFloat(String(balance.quantityOnHand ?? '0'));
             const quantityReserved = Number.parseFloat(String(balance.quantityReserved ?? '0'));
             const free = Math.max(0, quantityOnHand - quantityReserved);
-            const taken = balance.condition === 'DAMAGED' ? 0 : Math.min(held, free);
+            const taken = Math.min(held, free);
             held -= taken;
             return {
               condition: balance.condition,
@@ -1752,6 +1808,7 @@ async function setupInventoryMocks(
             (asset) =>
               asset.inventoryItemId === item.id &&
               asset.currentLocationId === sourceLocationId &&
+              asset.condition !== 'DAMAGED' &&
               ['AVAILABLE', 'AVAILABLE_REFURBISHED'].includes(String(asset.currentStatus)),
           ).length;
           return {
@@ -2064,13 +2121,21 @@ async function setupInventoryMocks(
       }
       if (needsRepair && !notes) return rejectWith(route, 'Describe qué hay que reparar.');
       if ((notes?.length ?? 0) > 500) return rejectWith(route, 'La nota es demasiado larga.');
-      if (asset.currentStatus !== (testing ? 'IN_TESTING' : 'IN_REPAIR')) {
+      const damaged = asset.condition === 'DAMAGED';
+      // Uno disponible, dañado o no, va directo a reparación.
+      const direct =
+        testing &&
+        needsRepair &&
+        ['AVAILABLE', 'AVAILABLE_REFURBISHED'].includes(String(asset.currentStatus));
+      if (asset.currentStatus !== (testing ? 'IN_TESTING' : 'IN_REPAIR') && !direct) {
         return rejectWith(
           route,
           `Este equipo no está en ${testing ? 'pruebas' : 'reparación'}. Actualiza la ficha para ver su estado.`,
           409,
         );
       }
+      const reserved = direct ? reservedRejection(state, asset.id) : null;
+      if (reserved) return rejectWith(route, reserved);
       const pending = state.writeOffs.some(
         (entry) => entry.serializedAssetId === asset.id && entry.status === 'PENDING_APPROVAL',
       );
@@ -2080,6 +2145,15 @@ async function setupInventoryMocks(
 
       const fromStatus = asset.currentStatus;
       asset.currentStatus = needsRepair ? 'IN_REPAIR' : 'AVAILABLE_REFURBISHED';
+      if (damaged && !needsRepair) {
+        // El saldo pasa de dañado a reacondicionado en el mismo movimiento.
+        const itemId = String(asset.inventoryItemId);
+        const locationId = String(asset.currentLocationId);
+        const lotId = asset.lotId ?? null;
+        addOnHand(state, itemId, locationId, lotId, 'DAMAGED', -1);
+        addOnHand(state, itemId, locationId, lotId, 'REFURBISHED', 1);
+        asset.condition = 'REFURBISHED';
+      }
       const location = state.locations.find((entry) => entry.id === asset.currentLocationId);
       state.assetEvents.push({
         assetId: asset.id,
@@ -2111,8 +2185,12 @@ async function setupInventoryMocks(
       const asset =
         state.serializedAssets.find((entry) => entry.id === assetId) ?? buildSerializedAsset();
       const assetLoans = state.loans.filter((loan) => loan.serializedAssetId === assetId);
+      // En tránsito no figura en ninguna ubicación.
       const location =
-        state.locations.find((entry) => entry.id === asset.currentLocationId) ?? state.locations[0];
+        asset.currentLocationId === null
+          ? null
+          : (state.locations.find((entry) => entry.id === asset.currentLocationId) ??
+            state.locations[0]);
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -2184,8 +2262,12 @@ async function setupInventoryMocks(
       const statuses = url.searchParams.get('status')?.split(',');
       const itemId = url.searchParams.get('itemId');
       const locationId = url.searchParams.get('locationId');
+      const serialNumber = url.searchParams.get('serialNumber')?.trim().toUpperCase();
+      const excludeDamaged = url.searchParams.get('excludeDamaged') === 'true';
       const matches = state.serializedAssets.filter(
         (asset) =>
+          (!serialNumber || asset.normalizedSerialNumber === serialNumber) &&
+          (!excludeDamaged || asset.condition !== 'DAMAGED') &&
           (!statuses || statuses.includes(String(asset.currentStatus))) &&
           (!itemId || asset.inventoryItemId === itemId) &&
           (!locationId || asset.currentLocationId === locationId),
@@ -2238,7 +2320,11 @@ async function setupInventoryMocks(
     if (pathname.endsWith('/inventory/balances') && method === 'GET') {
       const locationId = url.searchParams.get('locationId');
       const itemId = url.searchParams.get('itemId');
+      const condition = url.searchParams.get('condition');
       let filtered = state.balances;
+      if (condition) {
+        filtered = filtered.filter((balance) => balance.condition === condition);
+      }
       if (locationId) {
         filtered = filtered.filter((balance) => balance.locationId === locationId);
       }
@@ -2443,6 +2529,96 @@ async function setupInventoryMocks(
       return;
     }
 
+    if (pathname.endsWith('/inventory/refurbishments') && method === 'POST') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const conflict =
+        'Este cambio ya se registró como MOV-000030 con otros datos. Revisa el Kardex antes de registrar otro.';
+      if (await answerRegistered(route, state, body, conflict)) return;
+
+      const itemId = String(body.itemId ?? '');
+      const locationId = String(body.locationId ?? '');
+      const quantity = Number(body.quantity);
+      const reason = String(body.reason ?? '').trim();
+      // El esquema de la API es estricto: no admite datos de más.
+      const allowed = ['itemId', 'locationId', 'lotId', 'quantity', 'reason', 'idempotencyKey'];
+      if (
+        Object.keys(body).some((key) => !allowed.includes(key)) ||
+        !(quantity > 0) ||
+        String(body.idempotencyKey ?? '').length < 8
+      ) {
+        return rejectWith(route, 'Datos no válidos.');
+      }
+      if (!reason) return rejectWith(route, 'Escribe por qué el material queda utilizable.');
+      const item = state.catalogItems.find((entry) => entry.id === itemId);
+      if (!item) return rejectWith(route, 'El ítem de inventario no existe.', 404);
+      if (item.trackingMode === 'SERIALIZED') {
+        return rejectWith(
+          route,
+          'Este producto se controla por serial. Envía a reparación el equipo dañado.',
+        );
+      }
+      const location = state.locations.find((entry) => entry.id === locationId);
+      if (!location) return rejectWith(route, 'La bodega indicada no existe.', 404);
+      const lots = state.balances.filter(
+        (balance) =>
+          balance.itemId === itemId &&
+          balance.locationId === locationId &&
+          balance.condition === 'DAMAGED' &&
+          (!body.lotId || balance.lotId === body.lotId),
+      );
+      const sum = (field: string) =>
+        lots.reduce((total, balance) => total + parseInventoryQty(balance[field]), 0);
+      if (quantity > roundQty(sum('quantityOnHand') - sum('quantityReserved'))) {
+        return rejectWith(
+          route,
+          formatInsufficientAvailableMessage(sum('quantityOnHand'), sum('quantityReserved')),
+        );
+      }
+
+      const parts = allocateLots(state, itemId, locationId, 'DAMAGED', quantity);
+      for (const part of parts) {
+        addOnHand(state, itemId, locationId, part.lotId, 'DAMAGED', -part.quantity);
+        addOnHand(state, itemId, locationId, part.lotId, 'REFURBISHED', part.quantity);
+      }
+      const lines = parts.flatMap((part, index) =>
+        [-part.quantity, part.quantity].map((signed, side) => ({
+          id: `mov-refurbish-line-${index}-${side}`,
+          itemId,
+          itemName: item.name,
+          itemSku: item.sku,
+          locationId,
+          locationName: location.name,
+          lotId: part.lotId,
+          lotNumber: null,
+          serializedAssetId: null,
+          quantity: signed.toFixed(2),
+          unitCost: null,
+        })),
+      );
+      const movement = {
+        id: 'mov-refurbish',
+        movementNumber: 'MOV-000030',
+        origin: 'REFURBISH',
+        originContext: 'inventory.refurbishment',
+        originRefId: itemId,
+        adjustmentReason: null,
+        notes: reason,
+        actorUserId: NOC_USER_ID,
+        isReversal: false,
+        createdAt: nowIso(),
+      };
+      state.movements.unshift({ ...movement, lines });
+      await registerAndAnswer(
+        route,
+        state,
+        body,
+        'refurbish',
+        { movement, lines, created: true },
+        { movement, lines, created: false },
+      );
+      return;
+    }
+
     if (pathname.endsWith('/inventory/issues/summary') && method === 'GET') {
       const count = (status: string) =>
         state.stockIssues.filter((issue) => issue.status === status).length;
@@ -2493,6 +2669,8 @@ async function setupInventoryMocks(
 
       const lines = (body.lines as Array<Record<string, unknown>> | undefined) ?? [];
       const sourceLocationId = String(body.sourceLocationId ?? LOC_MAIN);
+      const damagedOnCreate = damagedRejection(state, lines);
+      if (damagedOnCreate) return rejectWith(route, damagedOnCreate);
 
       for (const line of lines) {
         const requestedQty = parseInventoryQty(line.requestedQty ?? '1');
@@ -2601,6 +2779,11 @@ async function setupInventoryMocks(
       }
 
       const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+      const damagedOnEdit = damagedRejection(
+        state,
+        (body.lines as Array<Record<string, unknown>> | undefined) ?? [],
+      );
+      if (damagedOnEdit) return rejectWith(route, damagedOnEdit);
       if (body.sourceLocationId) issue.sourceLocationId = String(body.sourceLocationId);
       if (body.destinationLocationId !== undefined) {
         issue.destinationLocationId = (body.destinationLocationId as string | null) ?? null;
@@ -2681,6 +2864,8 @@ async function setupInventoryMocks(
         (location) => location.id === issue.destinationLocationId,
       );
       const lines = state.stockIssueLines.filter((line) => line.issueId === issueId);
+      const damagedOnDispatch = damagedRejection(state, lines);
+      if (damagedOnDispatch) return rejectWith(route, damagedOnDispatch);
 
       for (const line of lines) {
         const dispatchedQty = parseInventoryQty(line.requestedQty ?? '0');
@@ -2859,7 +3044,10 @@ async function setupInventoryMocks(
         contentType: 'application/json',
         body: JSON.stringify({
           request,
-          lines,
+          lines: lines.map((line) => ({
+            ...line,
+            orderedQuantity: orderedForRequestLine(state, line.id).toFixed(2),
+          })),
           quotes,
           awards,
           orders: state.purchaseOrders.filter((order) => order.purchaseRequestId === requestId),
@@ -3260,8 +3448,22 @@ async function setupInventoryMocks(
       const requestId = approveMatch[1];
       const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
       const entry = state.purchaseRequests.find((item) => item.id === requestId);
+      const actorId = resolveMockActorUserId(request, sessionRole);
+      if (entry?.requestedByUserId === actorId) {
+        return rejectWith(
+          route,
+          'El aprobador no puede ser el mismo usuario que solicitó la compra.',
+        );
+      }
+      if (entry?.lastEditedByUserId === actorId) {
+        return rejectWith(
+          route,
+          'El aprobador no puede ser el último usuario que editó la solicitud.',
+        );
+      }
       if (entry) {
         entry.status = 'APPROVED';
+        entry.approvedByUserId = actorId;
         if (body.exceptionReason) {
           entry.exceptionReason = body.exceptionReason;
         }
@@ -3282,6 +3484,10 @@ async function setupInventoryMocks(
         awards?: Array<Record<string, unknown>>;
       };
       const created = (body.awards ?? []).map((awardInput, index) => {
+        const quote = state.supplierQuotes.find((item) => item.id === awardInput.supplierQuoteId);
+        const quoteLine = ((quote?.lines as Array<Record<string, unknown>>) ?? []).find(
+          (item) => item.purchaseRequestLineId === awardInput.purchaseRequestLineId,
+        );
         const award = {
           id: `award-${state.purchaseAwards.length + index + 1}`,
           tenantId: 'tenant-inventory-001',
@@ -3289,6 +3495,7 @@ async function setupInventoryMocks(
           supplierQuoteId: awardInput.supplierQuoteId ?? null,
           awardedPartyRefId: awardInput.awardedPartyRefId,
           awardedQuantity: String(awardInput.awardedQuantity ?? '0'),
+          unitCost: quoteLine?.unitCost ?? awardInput.unitCost ?? null,
           awardNotes: awardInput.awardNotes ?? null,
           createdAt: nowIso(),
           updatedAt: nowIso(),
@@ -3425,26 +3632,37 @@ async function setupInventoryMocks(
         return;
       }
 
+      const actorId = resolveMockActorUserId(request, sessionRole);
+      const requestApproverId =
+        state.purchaseRequests.find((entry) => entry.id === body.purchaseRequestId)
+          ?.approvedByUserId ?? null;
       const batchOrders = (body.orders as Array<Record<string, unknown>> | undefined) ?? [];
       if (batchOrders.length > 0) {
         const created = batchOrders.map((orderInput, orderIndex) => {
+          const lines = (orderInput.lines as Array<Record<string, unknown>> | undefined) ?? [];
+          const status = initialPurchaseOrderStatus(
+            state,
+            body.purchaseRequestId,
+            orderInput.partyRefId,
+            lines,
+          );
           const order = {
             id: `po-${state.purchaseOrders.length + orderIndex + 1}`,
             tenantId: 'tenant-inventory-001',
             orderNumber: `PO-${String(state.purchaseOrders.length + orderIndex + 1).padStart(4, '0')}`,
             purchaseRequestId: body.purchaseRequestId,
             partyRefId: orderInput.partyRefId,
-            status: 'APPROVED',
+            status,
             expectedDeliveryDate:
               orderInput.expectedDeliveryDate ?? body.expectedDeliveryDate ?? null,
-            approvedByUserId: NOC_USER_ID,
+            createdByUserId: actorId,
+            approvedByUserId: status === 'APPROVED' ? requestApproverId : null,
             notes: orderInput.notes ?? body.notes ?? null,
             createdAt: nowIso(),
             updatedAt: nowIso(),
           };
           state.purchaseOrders.push(order);
 
-          const lines = (orderInput.lines as Array<Record<string, unknown>> | undefined) ?? [];
           lines.forEach((line, lineIndex) => {
             state.purchaseOrderLines.push({
               id: `pol-${order.id}-${lineIndex + 1}`,
@@ -3479,22 +3697,51 @@ async function setupInventoryMocks(
         return;
       }
 
+      const lines = (body.lines as Array<Record<string, unknown>> | undefined) ?? [];
+      const fromRequest = lines.every((line) => line.purchaseRequestLineId);
+      // Sin adjudicación, el tope es lo solicitado menos lo ya ordenado.
+      const exceeds = lines.some((line) => {
+        const requested = state.purchaseRequestLines.find(
+          (entry) => entry.id === line.purchaseRequestLineId,
+        );
+        const awarded = state.purchaseAwards.some(
+          (award) => award.purchaseRequestLineId === line.purchaseRequestLineId,
+        );
+        return (
+          requested !== undefined &&
+          !awarded &&
+          orderedForRequestLine(state, requested.id) + parseInventoryQty(line.quantity) >
+            parseInventoryQty(requested.quantityRequested)
+        );
+      });
+      if (exceeds) {
+        return rejectWith(
+          route,
+          'La cantidad supera lo que falta por ordenar de este producto en la solicitud.',
+        );
+      }
+      const status = initialPurchaseOrderStatus(
+        state,
+        body.purchaseRequestId,
+        body.partyRefId,
+        lines,
+      );
       const order = {
         id: `po-${state.purchaseOrders.length + 1}`,
         tenantId: 'tenant-inventory-001',
         orderNumber: `PO-${String(state.purchaseOrders.length + 1).padStart(4, '0')}`,
         purchaseRequestId: body.purchaseRequestId,
         partyRefId: body.partyRefId,
-        status: 'APPROVED',
+        status,
         expectedDeliveryDate: body.expectedDeliveryDate ?? null,
-        approvedByUserId: NOC_USER_ID,
+        createdByUserId: actorId,
+        approvedByUserId: status === 'APPROVED' ? requestApproverId : null,
         notes: body.notes ?? null,
         createdAt: nowIso(),
         updatedAt: nowIso(),
       };
       state.purchaseOrders.push(order);
 
-      const lines = (body.lines as Array<Record<string, unknown>> | undefined) ?? [];
       lines.forEach((line, index) => {
         state.purchaseOrderLines.push({
           id: `pol-${index + 1}`,
@@ -3510,12 +3757,15 @@ async function setupInventoryMocks(
         });
       });
 
-      const request = state.purchaseRequests.find((entry) => entry.id === body.purchaseRequestId);
-      if (request) {
-        request.status = 'CONVERTED_TO_PO';
+      // Las líneas manuales no atienden líneas de la solicitud: esta sigue como estaba.
+      const purchaseRequest = state.purchaseRequests.find(
+        (entry) => entry.id === body.purchaseRequestId,
+      );
+      if (purchaseRequest && fromRequest) {
+        purchaseRequest.status = 'CONVERTED_TO_PO';
         // Orden recien emitida (APPROVED): mercancia en transito.
-        request.fulfillmentStatus = 'PENDING_RECEIPT';
-        request.updatedAt = nowIso();
+        purchaseRequest.fulfillmentStatus = 'PENDING_RECEIPT';
+        purchaseRequest.updatedAt = nowIso();
       }
 
       await route.fulfill({
@@ -3535,6 +3785,33 @@ async function setupInventoryMocks(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(filtered),
+      });
+      return;
+    }
+
+    const approveOrderMatch = pathname.match(/\/purchasing\/orders\/([^/]+)\/approve$/);
+    if (approveOrderMatch && method === 'POST') {
+      const order = state.purchaseOrders.find((entry) => entry.id === approveOrderMatch[1]);
+      const actorId = resolveMockActorUserId(request, sessionRole);
+      if (!order || order.status !== 'PENDING_APPROVAL') {
+        return rejectWith(
+          route,
+          'La orden de compra debe estar en estado "Pendiente de aprobación" para ser aprobada.',
+        );
+      }
+      if (order.createdByUserId === actorId) {
+        return rejectWith(
+          route,
+          'El aprobador no puede ser el mismo usuario que creó la orden de compra.',
+        );
+      }
+      order.status = 'APPROVED';
+      order.approvedByUserId = actorId;
+      order.updatedAt = nowIso();
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify(order),
       });
       return;
     }
@@ -3696,35 +3973,6 @@ async function setupInventoryMocks(
         { ...result, created: false },
         ['condition'],
       );
-      return;
-    }
-
-    if (pathname.endsWith('/inventory/movements/execution-order') && method === 'POST') {
-      const body = request.postDataJSON() as {
-        executionOrderId: string;
-        itemId: string;
-        serialNumber?: string | null;
-        subscriberId?: string | null;
-        contractRefId?: string | null;
-        finalDisposition?: string;
-      };
-
-      if (body.finalDisposition === 'INSTALLED_AT_CUSTOMER') {
-        openLoanFromExecutionOrderMock(state, body);
-      }
-
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          movement: {
-            id: 'mov-eo-install',
-            movementNumber: 'MOV-000050',
-            origin: 'EXECUTION_ORDER',
-          },
-          lines: [],
-        }),
-      });
       return;
     }
 
@@ -3938,7 +4186,12 @@ async function setupInventoryMocks(
         notes?: string | null;
         idempotencyKey?: string | null;
       };
-      if (!body.locationId) {
+      const lostInTransit =
+        ['LOST', 'STOLEN'].includes(String(body.reason)) &&
+        state.serializedAssets.some(
+          (entry) => entry.id === body.serializedAssetId && entry.currentStatus === 'IN_TRANSIT',
+        );
+      if (!body.locationId && !lostInTransit) {
         return rejectWith(route, 'La solicitud de baja requiere bodega origen.');
       }
       const registered = findWriteOffByKey(state, body.idempotencyKey);
@@ -3976,7 +4229,7 @@ async function setupInventoryMocks(
         tenantId: 'tenant-inventory-001',
         serializedAssetId: body.serializedAssetId ?? null,
         itemId: body.itemId ?? null,
-        locationId: body.locationId,
+        locationId: body.locationId ?? null,
         quantity: String(body.quantity ?? 1),
         reason: body.reason ?? 'DAMAGED',
         status: 'PENDING_APPROVAL',
@@ -4076,19 +4329,25 @@ async function setupInventoryMocks(
           locationId: writeOff.locationId,
           quantity: approved,
           reason: writeOff.reason,
-        }) ?? stockRejection(state, String(writeOff.itemId), String(writeOff.locationId), approved);
+        }) ??
+        (writeOff.locationId
+          ? stockRejection(state, String(writeOff.itemId), String(writeOff.locationId), approved)
+          : null);
       if (rejection) return rejectWith(route, rejection);
 
       const writtenAsset = state.serializedAssets.find(
         (entry) => entry.id === writeOff.serializedAssetId,
       );
-      moveOnHand(
-        state,
-        String(writeOff.itemId),
-        String(writeOff.locationId),
-        -approved,
-        writtenAsset ? (writtenAsset.lotId ?? null) : undefined,
-      );
+      // En tránsito el origen ya se descontó al retirarlo: la baja no mueve saldo.
+      if (writeOff.locationId) {
+        moveOnHand(
+          state,
+          String(writeOff.itemId),
+          String(writeOff.locationId),
+          -approved,
+          writtenAsset ? (writtenAsset.lotId ?? null) : undefined,
+        );
+      }
       if (writtenAsset) {
         writtenAsset.currentStatus = ['LOST', 'STOLEN'].includes(String(writeOff.reason))
           ? 'LOST'
@@ -4109,7 +4368,19 @@ async function setupInventoryMocks(
         actorUserId: actorId,
         isReversal: false,
         createdAt: nowIso(),
-        lines: [],
+        lines: writeOff.locationId
+          ? []
+          : [
+              {
+                id: `${movementId}-1`,
+                itemId: writeOff.itemId,
+                itemSku: state.catalogItems.find((entry) => entry.id === writeOff.itemId)?.sku,
+                locationId: LOC_MAIN,
+                locationName: 'Bodega principal',
+                serializedAssetId: writeOff.serializedAssetId,
+                quantity: '0.00',
+              },
+            ],
       });
 
       writeOff.status = 'COMPLETED';
@@ -4152,11 +4423,11 @@ async function setupInventoryMocks(
         return;
       }
 
-      const body = request.postDataJSON() as { rejectionNotes?: string | null };
+      const body = request.postDataJSON() as { notes?: string | null };
       writeOff.status = 'REJECTED';
       writeOff.rejectedByUserId = actorId;
       writeOff.rejectedAt = nowIso();
-      writeOff.rejectionNotes = body.rejectionNotes ?? null;
+      writeOff.rejectionNotes = body.notes ?? null;
       writeOff.updatedAt = nowIso();
 
       await route.fulfill({
@@ -4349,14 +4620,16 @@ async function setupInventoryMocks(
       }
 
       const body = request.postDataJSON() as {
-        lines: Array<{ id?: string; countedQty: number }>;
+        lines: Array<{ id?: string; countedQty: number | null }>;
       };
       for (const lineInput of body.lines ?? []) {
         const line = state.stockCountLines.find(
           (entry) => entry.id === lineInput.id && entry.countId === countId,
         );
         if (line) {
-          line.countedQty = Number(lineInput.countedQty).toFixed(2);
+          // `null` es «sin contar»: convertirlo en 0 ajustaría la existencia a cero al cerrar.
+          line.countedQty =
+            lineInput.countedQty == null ? null : Number(lineInput.countedQty).toFixed(2);
         }
       }
       count.updatedAt = nowIso();
@@ -4646,46 +4919,14 @@ test.describe('Portal Inventario / SCM', () => {
 
     await page.goto('/dashboard/inventory');
 
-    await page.evaluate(
-      async ({
-        executionOrderId,
-        itemId,
-        technicianCustodyId,
-        serialNumber,
-        subscriberId,
-        contractRefId,
-      }) => {
-        const token = window.localStorage.getItem('iwana.portal.access-token');
-        const slug = window.localStorage.getItem('iwana.portal.tenant-slug');
-        await fetch('/api/v1/inventory/movements/execution-order', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            'X-Tenant-Slug': slug ?? '',
-          },
-          body: JSON.stringify({
-            executionOrderId,
-            itemId,
-            technicianCustodyId,
-            quantity: 1,
-            serialNumber,
-            subscriberId,
-            contractRefId,
-            action: 'INSTALL',
-            finalDisposition: 'INSTALLED_AT_CUSTOMER',
-          }),
-        });
-      },
-      {
-        executionOrderId: EXECUTION_ORDER_REF_ID,
-        itemId: ITEM_ID,
-        technicianCustodyId: LOC_TECH,
-        serialNumber: 'SN-001',
-        subscriberId: SUBSCRIBER_REF_ID,
-        contractRefId: CONTRACT_REF_ID,
-      },
-    );
+    // Instalar por OT ya no tiene ruta en Inventario: el comodato lo abre el consumo de la orden.
+    openLoanFromExecutionOrderMock(state, {
+      executionOrderId: EXECUTION_ORDER_REF_ID,
+      itemId: ITEM_ID,
+      serialNumber: 'SN-001',
+      subscriberId: SUBSCRIBER_REF_ID,
+      contractRefId: CONTRACT_REF_ID,
+    });
 
     expect(state.loans.some((loan) => loan.status === 'abierto')).toBe(true);
 
@@ -4893,6 +5134,55 @@ test.describe('Portal Inventario / SCM', () => {
     await expect(main.getByText(/Salida despachada/i)).toBeVisible();
   });
 
+  test('pedir más de lo solicitado se rechaza y conserva lo escrito', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.purchaseRequestLines.push({
+      id: 'prl-tope',
+      tenantId: 'tenant-inventory-001',
+      purchaseRequestId: PR_SEED_ID,
+      inventoryItemId: ITEM_ID,
+      freeTextDescription: null,
+      quantityRequested: '2',
+      unitOfMeasure: 'UND',
+      lineStatus: 'OPEN',
+      sourceKind: 'INVENTORY_ITEM',
+      suggestedPartyRefId: null,
+      createdAt: nowIso(-1000),
+      updatedAt: nowIso(-1000),
+    });
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Compras' }).click();
+    await main.getByRole('button', { name: 'Abrir' }).first().click();
+    const workbench = page.getByRole('dialog').filter({ hasText: 'Trabajar solicitud' });
+    // Sin adjudicación la pantalla sugiere adjudicar; la orden manual está en «Abastecer».
+    await workbench.getByRole('button', { name: 'Abastecer' }).click();
+    await workbench.getByRole('tab', { name: 'Órdenes' }).click();
+    await workbench.getByRole('button', { name: 'Generar orden de compra' }).click();
+
+    const orderDrawer = page.getByRole('dialog', { name: 'Orden de compra' });
+    const supplier = orderDrawer.getByRole('combobox', { name: 'Proveedor' });
+    await supplier.fill('Demo');
+    await orderDrawer.getByRole('option', { name: /Proveedor Demo/i }).click();
+    const quantity = orderDrawer.getByRole('spinbutton', { name: 'Cantidad' });
+    await expect(quantity).toHaveValue('2');
+    await quantity.fill('3');
+    await orderDrawer.getByRole('button', { name: 'Generar orden de compra' }).click();
+
+    await expect(
+      orderDrawer.getByText('La cantidad supera lo que falta por ordenar de este producto'),
+    ).toBeVisible();
+    await expect(quantity).toHaveValue('3');
+    await expect(supplier).toHaveValue(/Demo/);
+    expect(state.purchaseOrders).toHaveLength(0);
+
+    await quantity.fill('2');
+    await orderDrawer.getByRole('button', { name: 'Generar orden de compra' }).click();
+    await expect(orderDrawer.getByText(/Orden de compra PO-.* generada/i)).toBeVisible();
+    expect(state.purchaseOrderLines.at(-1)).toMatchObject({ purchaseRequestLineId: 'prl-tope' });
+  });
+
   test('completa OC, recepción precargada, transferencia y retorno', async ({ page }) => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
@@ -4913,22 +5203,63 @@ test.describe('Portal Inventario / SCM', () => {
     await orderDrawer.getByRole('combobox', { name: 'Proveedor' }).fill('Demo');
     await orderDrawer.getByRole('option', { name: /Proveedor Demo/i }).click();
 
-    const itemSelect = orderDrawer.getByRole('combobox', { name: 'Producto' });
-    await itemSelect.click();
+    // El producto está fuera de la vista previa de la pantalla: se busca en el servidor.
+    state.catalogItems.push(
+      buildCatalogItem({ id: 'item-far-001', sku: 'ANT-900', name: 'Antena sectorial' }),
+    );
+    const product = orderDrawer.getByRole('combobox', { name: 'Producto' });
+    await product.fill('Antena');
+    await expect(page.getByRole('option', { name: /Antena sectorial/i })).toBeVisible();
+    await product.fill('ONT');
     await page.getByRole('option', { name: /ONT Huawei HG8245/i }).click();
 
     await orderDrawer.getByRole('button', { name: 'Generar orden de compra' }).click();
 
-    // El CTA post-creación cierra el drawer; hay que entrar a la pestaña Recepciones.
+    // Con líneas escritas a mano la orden nace pendiente: aún no se puede recibir.
     await expect(orderDrawer.getByText(/Orden de compra PO-.* generada/i)).toBeVisible();
-    await orderDrawer.getByRole('button', { name: 'Ir a recepciones' }).click();
+    await expect(
+      orderDrawer.getByText('otra persona debe aprobarla antes de recibir mercancía'),
+    ).toBeVisible();
+    await expect(orderDrawer.getByRole('button', { name: 'Ir a recepciones' })).toHaveCount(0);
+    expect(state.purchaseOrders.at(-1)?.status).toBe('PENDING_APPROVAL');
+
+    // Quien la creó no puede aprobarla y lee el porqué.
+    await page.keyboard.press('Escape');
+    await expect(orderDrawer).toHaveCount(0);
+    await expect(
+      workbench.getByText('No puedes aprobar una orden que creaste tú mismo.'),
+    ).toBeVisible();
+    await expect(workbench.getByRole('button', { name: 'Aprobar orden' })).toHaveCount(0);
+
+    // La aprueba una segunda persona, desde las órdenes de la solicitud.
+    await seedPortalSession(page, { role: 'ADMIN' });
+    await page.goto('/dashboard/inventory');
+    await main.getByRole('button', { name: 'Compras' }).click();
+    await main.getByRole('button', { name: 'Abrir' }).first().click();
+    await workbench.getByRole('button', { name: 'Ir a órdenes' }).click();
+    await workbench.getByRole('button', { name: 'Aprobar orden' }).click();
+    await workbench.getByRole('button', { name: 'Recibir', exact: true }).click();
     await expect(workbench.getByRole('tab', { name: 'Recepciones' })).toBeVisible();
-    await workbench.getByRole('tab', { name: 'Recepciones' }).click();
     await expect(workbench.getByText('Línea de orden')).toBeVisible();
     await expect(
       workbench.getByRole('paragraph').filter({ hasText: 'ONT-HG8245 · ONT Huawei HG8245' }),
     ).toBeVisible();
     await expect(workbench.getByLabel('Id línea OC')).toHaveCount(0);
+
+    // En móvil el resumen va al final: fijo tapaba los datos de la orden. En escritorio sigue fijo.
+    const summaryPosition = () =>
+      workbench.getByText('Resumen previo al registro').evaluate((node) => {
+        for (let el: Element | null = node; el; el = el.parentElement) {
+          if (getComputedStyle(el).position === 'sticky') return 'sticky';
+          if (el.getAttribute('role') === 'dialog') break;
+        }
+        return 'en el flujo';
+      });
+    const desktop = page.viewportSize()!;
+    expect(await summaryPosition()).toBe('sticky');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await summaryPosition()).toBe('en el flujo');
+    await page.setViewportSize(desktop);
 
     await selectComboboxOption(
       page,
@@ -5110,13 +5441,26 @@ test.describe('Portal Inventario / SCM', () => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
 
-    // Agregar una ubicación tipo CUSTOMER_SITE al pool de mocks
+    // El término «demo» coincide con un sitio de cliente y con un destino válido de cada tipo:
+    // el válido prueba que la búsqueda sí respondió antes de comprobar la ausencia.
     state.locations.push(
       buildLocation({
-        id: 'loc-customer-01',
+        id: 'loc-customer-demo',
         code: 'CLI-001',
         name: 'Sitio cliente demo',
         type: 'CUSTOMER_SITE',
+      }),
+      buildLocation({
+        id: 'loc-tech-demo',
+        code: 'TEC-09',
+        name: 'Custodia demo',
+        type: 'MOBILE_TECHNICIAN',
+      }),
+      buildLocation({
+        id: 'loc-node-demo',
+        code: 'NOD-09',
+        name: 'Nodo demo',
+        type: 'NODE_STOCK',
       }),
     );
 
@@ -5125,21 +5469,17 @@ test.describe('Portal Inventario / SCM', () => {
 
     await openStockIssueComposer(main);
 
-    // TECHNICIAN_CUSTODY (por defecto) — verificar que Destino no ofrece CUSTOMER_SITE
-    await main.getByRole('combobox', { name: 'Destino' }).click();
-    await expect(page.getByRole('listbox')).toBeVisible();
-    const destOptionTexts = await page.getByRole('listbox').getByRole('option').allTextContents();
-    expect(destOptionTexts.every((opt) => !opt.includes('CLI-001'))).toBe(true);
-    expect(destOptionTexts.every((opt) => !opt.includes('Sitio cliente demo'))).toBe(true);
+    const destination = main.getByRole('combobox', { name: 'Destino' });
+    const options = page.getByRole('listbox').getByRole('option');
 
-    // WAREHOUSE_TO_WAREHOUSE también debe excluir CUSTOMER_SITE
-    // (el mousedown al clickear el trigger de Tipo cierra el listbox de Destino)
+    // Entrega a técnico (por defecto).
+    await destination.fill('demo');
+    await expect(options).toHaveText([/Custodia demo/]);
+
+    // Entre bodegas tampoco ofrece el sitio de cliente.
     await selectComboboxOption(page, main.getByRole('combobox', { name: 'Tipo' }), 'Entre bodegas');
-    await main.getByRole('combobox', { name: 'Destino' }).click();
-    await expect(page.getByRole('listbox')).toBeVisible();
-    const wtwOptionTexts = await page.getByRole('listbox').getByRole('option').allTextContents();
-    expect(wtwOptionTexts.every((opt) => !opt.includes('CLI-001'))).toBe(true);
-    expect(wtwOptionTexts.every((opt) => !opt.includes('Sitio cliente demo'))).toBe(true);
+    await destination.fill('demo');
+    await expect(options).toHaveText([/Nodo demo/]);
   });
 
   test('separa mercancía recibida de mercancía en tránsito en el KPI y en el listado', async ({
@@ -5184,6 +5524,158 @@ test.describe('Portal Inventario / SCM', () => {
     ).toBeVisible();
   });
 
+  test('las bajas pendientes que no caben en la primera página se cargan', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.writeOffs.push(
+      ...Array.from({ length: 55 }, (_, index) => ({
+        id: `wo-page-${index}`,
+        tenantId: 'tenant-inventory-001',
+        serializedAssetId: null,
+        itemId: ITEM_CONSUMABLE_ID,
+        locationId: LOC_MAIN,
+        quantity: '1',
+        reason: 'DAMAGED',
+        status: 'PENDING_APPROVAL',
+        requestedByUserId: NOC_USER_ID,
+        approvedByUserId: null,
+        approvedAt: null,
+        rejectedByUserId: null,
+        rejectedAt: null,
+        rejectionNotes: null,
+        stockMovementId: null,
+        notes: null,
+        idempotencyKey: null,
+        createdAt: nowIso(-30),
+        updatedAt: nowIso(-30),
+      })),
+    );
+
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    const main = page.locator('main');
+    const rows = main.getByTestId(/^write-off-pending-row-/);
+
+    await expect(main.getByText('55 solicitudes en espera')).toBeVisible();
+    await expect(rows).toHaveCount(50);
+    await main.getByRole('button', { name: 'Cargar más' }).first().click();
+    await expect(rows).toHaveCount(55);
+  });
+
+  test('«Por recibir» abre una solicitud que no está en la página cargada', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const transit = buildPurchaseRequest({
+      id: 'pr-transit-far',
+      requestNumber: 'PR-000777',
+      title: 'Compra en tránsito de otra página',
+      status: 'CONVERTED_TO_PO',
+      fulfillmentStatus: 'PENDING_RECEIPT',
+    });
+    state.purchaseRequests.push(transit);
+    state.purchaseOrders.push({
+      id: 'po-transit-far',
+      tenantId: 'tenant-inventory-001',
+      orderNumber: 'PO-0777',
+      purchaseRequestId: transit.id,
+      partyRefId: 'party-001',
+      status: 'APPROVED',
+      expectedDeliveryDate: null,
+      createdByUserId: ADMIN_USER_ID,
+      approvedByUserId: NOC_USER_ID,
+      notes: null,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    });
+    // El listado sin el indicador no la trae; con él, el servidor sí.
+    await page.route('**/purchasing/requests?*', async (route) => {
+      const pending =
+        new URL(route.request().url()).searchParams.get('kpiPreset') === 'pendingReceipt';
+      const data = state.purchaseRequests.filter((entry) => pending === (entry === transit));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data, meta: { nextCursor: null, total: data.length } }),
+      });
+    });
+
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Compras' }).click();
+    const detail = page.waitForRequest(/\/purchasing\/requests\/pr-transit-far$/);
+    await main.getByRole('button', { name: /Recepción\s+Por recibir/ }).click();
+
+    await detail;
+    const workbench = page.getByRole('dialog', { name: 'Trabajar solicitud' });
+    await expect(workbench.getByRole('tab', { name: 'Recepciones', selected: true })).toBeVisible();
+    await expect(workbench.getByText(/La mercancía ya fue recibida/)).toHaveCount(0);
+  });
+
+  for (const entry of ['selector', 'ficha'] as const) {
+    test(`da por perdido un equipo en tránsito desde el ${entry}, sin pedir bodega`, async ({
+      page,
+    }) => {
+      const state = (page as unknown as { inventoryMockState: InventoryMockState })
+        .inventoryMockState;
+      state.serializedAssets[0]!.currentStatus = 'IN_TRANSIT';
+      state.serializedAssets[0]!.currentLocationId = null;
+      const main = page.locator('main');
+      if (entry === 'ficha') {
+        await page.goto(`/dashboard/inventory?tab=writeoffs&abrir=${ASSET_ID}`);
+        await page.getByRole('button', { name: 'Registrar pérdida o robo' }).click();
+      } else {
+        await page.goto('/dashboard/inventory?tab=writeoffs');
+        await main.getByRole('combobox', { name: 'Equipo con serial (opcional)' }).fill('SN-001');
+        await page.getByRole('option', { name: /SN-001/ }).click();
+      }
+
+      await expect(main.getByText('Está en tránsito: ya salió de su bodega.')).toBeVisible();
+      await expect(main.getByRole('combobox', { name: 'Ubicación' })).toHaveCount(0);
+      await main.getByRole('combobox', { name: 'Motivo' }).click();
+      await expect(page.getByRole('option')).toHaveText(['Pérdida', 'Hurto']);
+      await page.keyboard.press('Escape');
+      await main.getByRole('button', { name: 'Solicitar baja' }).click();
+
+      await expect(main.getByText('Solicitud registrada — pendiente de aprobación')).toBeVisible();
+      expect(state.writeOffs[0]).toMatchObject({ locationId: null, reason: 'LOST' });
+      await expect(main.getByTestId('write-off-pending-row-wo-001')).toContainText('En tránsito');
+    });
+  }
+
+  test('avisa de una baja posiblemente repetida en la fila y al aprobarla, sin bloquear', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    const pending = {
+      tenantId: 'tenant-inventory-001',
+      itemId: ITEM_CONSUMABLE_ID,
+      serializedAssetId: null,
+      locationId: LOC_MAIN,
+      quantity: '1',
+      reason: 'DAMAGED',
+      status: 'PENDING_APPROVAL',
+      requestedByUserId: NOC_USER_ID,
+      notes: null,
+      stockMovementId: null,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    state.writeOffs.push({ ...pending, id: 'wo-001' }, { ...pending, id: 'wo-002' });
+    const warning = 'Hay otra baja pendiente igual. Revisa que no sea la misma.';
+
+    // La aprueba otra persona.
+    await seedPortalSession(page, { role: 'ADMIN' });
+    await page.goto('/dashboard/inventory?tab=writeoffs');
+    const row = page.locator('main').getByTestId('write-off-pending-row-wo-001');
+    await expect(row.getByText(warning)).toBeVisible();
+    await row.getByRole('button', { name: 'Aprobar' }).click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog.getByText(warning)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Aprobar' }).click();
+
+    await expect.poll(() => state.writeOffs[0]?.status).toBe('COMPLETED');
+  });
+
   test('aprueba urgencia operativa con excepción justificada', async ({ page }) => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
@@ -5193,6 +5685,8 @@ test.describe('Portal Inventario / SCM', () => {
         requestNumber: 'PR-000200',
         title: 'Cable de fibra urgente',
         status: 'PENDING_APPROVAL',
+        // Quien solicita no aprueba: la sesión es NOC.
+        requestedByUserId: ADMIN_USER_ID,
         requestType: 'URGENT_OPERATION',
         priority: 'URGENT',
         requestingArea: 'Operaciones',
@@ -5348,8 +5842,7 @@ test.describe('Portal Inventario / SCM', () => {
     await orderDrawer.getByRole('combobox', { name: 'Proveedor' }).fill('Demo');
     await orderDrawer.getByRole('option', { name: /Proveedor Demo/i }).click();
 
-    const itemSelect = orderDrawer.getByRole('combobox', { name: 'Producto' });
-    await itemSelect.click();
+    await orderDrawer.getByRole('combobox', { name: 'Producto' }).fill('ONT');
     await page.getByRole('option', { name: /ONT Huawei HG8245/i }).click();
 
     await orderDrawer.getByRole('button', { name: 'Generar orden de compra' }).click();
@@ -6016,7 +6509,7 @@ test.describe('Portal Inventario / Existencias', () => {
       await page.goto('/dashboard/inventory?tab=stock');
       const main = page.locator('main');
       const table = main.getByRole('table', { name: 'Existencias por producto' });
-      const committed = table.getByText('3 comprometidas ·');
+      const committed = table.getByText('3 reservadas ·');
       await expect(committed).toBeVisible();
       const box = async (locator: import('@playwright/test').Locator) =>
         (await locator.boundingBox())!;
@@ -6112,7 +6605,7 @@ test.describe('Portal Inventario / Existencias', () => {
 
     // Quince en existencia, seis disponibles: bajo el mínimo de diez.
     await expect(row).toContainText('15 unidades');
-    await expect(row).toContainText('6 disponibles · 2 comprometidas · 7 no disponibles');
+    await expect(row).toContainText('6 disponibles · 2 reservadas · 7 no disponibles');
     await expect(row).toContainText('Bajo mínimo');
 
     await main.getByRole('button', { name: 'Desglose de Cable drop' }).click();
@@ -6144,7 +6637,7 @@ test.describe('Portal Inventario / Existencias', () => {
       destinationLocationId: LOC_MAIN,
       quantity: 3,
     });
-    await expect(row).toContainText('9 disponibles · 2 comprometidas · 4 no disponibles');
+    await expect(row).toContainText('9 disponibles · 2 reservadas · 4 no disponibles');
     await expect(row).toContainText('Bajo mínimo');
   });
 
@@ -6306,7 +6799,7 @@ test.describe('Portal Inventario / Existencias', () => {
     await workbench.getByRole('button', { name: 'Preparar' }).click();
     await workbench.getByRole('tab', { name: 'Líneas' }).click();
     await expect(workbench.getByText(/CAB-DROP.*Cable drop/i)).toBeVisible();
-    await expect(workbench.getByText('40 METER · Abierta')).toBeVisible();
+    await expect(workbench.getByText('40 metros · Abierta')).toBeVisible();
     // El `Table` del DS (§3.15) deja el título en un `span` aparte del botón «PR-…»: la solicitud se busca por su fila.
     const requestRow = main.getByRole('row', { name: /PR-\d+ Reposición sugerida .+ — 1 ítem/ });
     await expect(requestRow).toBeVisible();
@@ -7348,7 +7841,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     const main = page.locator('main');
 
     await expect(stockRow(main, 'CAB-DROP')).toContainText('20 unidades');
-    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 comprometidas');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 reservadas');
 
     await createConsumableSaleIssue(page, main, '5');
     await expect(
@@ -7361,7 +7854,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
 
     await main.getByRole('button', { name: 'Existencias', exact: true }).click();
     await expect(stockRow(main, 'CAB-DROP')).toContainText('20 unidades');
-    await expect(stockRow(main, 'CAB-DROP')).toContainText('7 comprometidas');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('7 reservadas');
 
     await main.getByRole('button', { name: 'Desglose de Cable drop' }).click();
     const region = main.getByRole('region', { name: 'Desglose de Cable drop' });
@@ -7893,7 +8386,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
 
     await main.getByRole('button', { name: 'Existencias', exact: true }).click();
     await expect(stockRow(main, 'CAB-DROP')).toContainText('20 unidades');
-    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 comprometidas');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 reservadas');
   });
 
   test('libera reserva y descuenta existencia al despachar', async ({ page }) => {
@@ -7925,7 +8418,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
 
     await main.getByRole('button', { name: 'Existencias', exact: true }).click();
     await expect(stockRow(main, 'CAB-DROP')).toContainText('16 unidades');
-    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 comprometidas');
+    await expect(stockRow(main, 'CAB-DROP')).toContainText('2 reservadas');
   });
 
   test('venta y devolución con un serial inexistente lo dicen sin perder lo escrito', async ({
@@ -8111,5 +8604,283 @@ test.describe('Portal Inventario / revisión de equipos devueltos', () => {
     const drawer = page.getByTestId('serialized-asset-detail-drawer');
     await expect(drawer.getByTestId('asset-detail-section-header')).toContainText('En pruebas');
     await expect(drawer.getByRole('button', { name: /^Terminar/ })).toHaveCount(0);
+  });
+});
+
+test.describe('Portal Inventario / dañados y reparación', () => {
+  const DAMAGED_ASSET_ID = 'asset-damaged-002';
+
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state, { role: 'NOC' });
+    await seedPortalSession(page, { role: 'NOC' });
+    (page as unknown as { inventoryMockState: InventoryMockState }).inventoryMockState = state;
+  });
+
+  const mockState = (page: import('@playwright/test').Page) =>
+    (page as unknown as { inventoryMockState: InventoryMockState }).inventoryMockState;
+
+  const quantityOf = (
+    state: InventoryMockState,
+    itemId: string,
+    condition: string,
+    locationId = LOC_MAIN,
+  ) => getAggregateBalanceTotals(state, itemId, locationId, null, condition).onHand;
+
+  /** Un segundo equipo en la bodega principal, disponible y dañado, con su saldo. */
+  function addDamagedAsset(state: InventoryMockState) {
+    state.serializedAssets.push(
+      buildSerializedAsset({
+        id: DAMAGED_ASSET_ID,
+        serialNumber: 'SN-002',
+        normalizedSerialNumber: 'SN-002',
+        condition: 'DAMAGED',
+      }),
+    );
+    state.balances.push(
+      buildBalance({ id: 'bal-damaged-asset', condition: 'DAMAGED', quantityOnHand: '1.00' }),
+    );
+  }
+
+  /** Cable dañado en la bodega principal: tres unidades, una comprometida. */
+  function addDamagedMaterial(state: InventoryMockState) {
+    state.balances.push(
+      buildBalance({
+        id: 'bal-damaged-cable',
+        itemId: ITEM_CONSUMABLE_ID,
+        condition: 'DAMAGED',
+        quantityOnHand: '3.00',
+        quantityReserved: '1.00',
+      }),
+    );
+  }
+
+  async function openRefurbish(page: import('@playwright/test').Page) {
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    await openStockAction(page, main, 'Cable drop', 'Ver detalle');
+    const sheet = page.getByRole('dialog', { name: 'Cable drop' });
+    await sheet
+      .getByRole('button', { name: 'Pasar a reacondicionado en Bodega principal' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Pasar a reacondicionado' });
+    return {
+      sheet,
+      dialog,
+      quantity: dialog.getByLabel(/^Cantidad/),
+      reason: dialog.getByRole('textbox', { name: /^Motivo/ }),
+      confirm: dialog.getByRole('button', { name: 'Pasar a reacondicionado', exact: true }),
+    };
+  }
+
+  test('la salida no ofrece un equipo dañado y sí uno bueno', async ({ page }) => {
+    const state = mockState(page);
+    addDamagedAsset(state);
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    await openStockIssueComposer(main);
+    await selectComboboxOption(
+      page,
+      main.getByRole('combobox', { name: 'Origen' }),
+      'BOD-01 · Bodega principal (Bodega principal)',
+    );
+
+    const composer = main.getByRole('tabpanel', { name: 'Salidas' });
+    await composer.getByLabel('Buscar producto').fill('ONT');
+    await composer
+      .getByRole('button')
+      .filter({ hasText: /ONT-HG8245/ })
+      .first()
+      .click();
+    const peek = page.getByRole('dialog').filter({ hasText: /ONT-HG8245/ });
+    const serial = peek.getByPlaceholder('Buscar serial disponible');
+
+    const listed = page.waitForRequest((request) =>
+      new URL(request.url()).pathname.endsWith('/inventory/assets'),
+    );
+    await serial.click();
+    expect(new URL((await listed).url()).searchParams.get('excludeDamaged')).toBe('true');
+    await expect(peek.getByRole('option')).toHaveText([/SN-001/]);
+
+    // Ni escribiendo su número completo aparece el dañado.
+    const searched = page.waitForResponse((response) =>
+      new URL(response.url()).search.includes('serialNumber=SN-002'),
+    );
+    await serial.fill('SN-002');
+    await searched;
+    await expect(peek.getByRole('option', { name: /SN-002/ })).toHaveCount(0);
+
+    await serial.fill('SN-001');
+    await peek.getByRole('option', { name: /SN-001/ }).click();
+    await expect(peek.getByRole('button', { name: 'Agregar al borrador' })).toBeEnabled();
+  });
+
+  test('envía a reparación un equipo dañado desde la ficha y termina la reparación', async ({
+    page,
+  }) => {
+    const state = mockState(page);
+    addDamagedAsset(state);
+    await page.goto('/dashboard/inventory?tab=assets');
+    await page
+      .locator('main')
+      .getByRole('row')
+      .filter({ hasText: 'SN-002' })
+      .getByRole('button', { name: 'Ver detalle' })
+      .click();
+    const drawer = page.getByTestId('serialized-asset-detail-drawer');
+    const header = drawer.getByTestId('asset-detail-section-header');
+    await expect(header).toContainText('Dañado');
+
+    await drawer.getByRole('button', { name: 'Enviar a reparación' }).click();
+    const send = page.getByRole('dialog', { name: 'Enviar a reparación' });
+    const confirm = send.getByRole('button', { name: 'Enviar a reparación', exact: true });
+    await expect(confirm).toBeDisabled();
+    await send.getByRole('textbox', { name: /Qué falla/ }).fill('Puerto óptico sin señal');
+    await confirm.click();
+
+    await expect(page.getByText('El equipo quedó en reparación.')).toBeVisible();
+    await expect(header).toContainText('En reparación');
+    await expect(header).toContainText('Dañado');
+    expect(quantityOf(state, ITEM_ID, 'DAMAGED')).toBe(1);
+
+    await drawer.getByRole('button', { name: 'Terminar reparación' }).click();
+    await page
+      .getByRole('dialog', { name: 'Terminar reparación' })
+      .getByRole('button', { name: 'Marcar como disponible' })
+      .click();
+
+    await expect(header).toContainText('Disponible reacondicionado');
+    await expect(header).toContainText('Reacondicionado');
+    await expect(header).not.toContainText('Dañado');
+    // Ya utilizable, puede volver a fallar.
+    await expect(drawer.getByRole('button', { name: 'Terminar reparación' })).toHaveCount(0);
+    await expect(drawer.getByRole('button', { name: 'Enviar a reparación' })).toBeVisible();
+    expect(quantityOf(state, ITEM_ID, 'DAMAGED')).toBe(0);
+    expect(quantityOf(state, ITEM_ID, 'REFURBISHED')).toBe(1);
+  });
+
+  test('envía a reparación un equipo sano desde la ficha sin mover existencias', async ({
+    page,
+  }) => {
+    const state = mockState(page);
+    const before = structuredClone(state.balances);
+    await page.goto('/dashboard/inventory?tab=assets');
+    await page
+      .locator('main')
+      .getByRole('row')
+      .filter({ hasText: 'SN-001' })
+      .getByRole('button', { name: 'Ver detalle' })
+      .click();
+    const drawer = page.getByTestId('serialized-asset-detail-drawer');
+    const header = drawer.getByTestId('asset-detail-section-header');
+    await expect(header).not.toContainText('Dañado');
+
+    await drawer.getByRole('button', { name: 'Enviar a reparación' }).click();
+    const send = page.getByRole('dialog', { name: 'Enviar a reparación' });
+    await send.getByRole('textbox', { name: /Qué falla/ }).fill('Se reinicia sola');
+    await send.getByRole('button', { name: 'Enviar a reparación', exact: true }).click();
+
+    await expect(header).toContainText('En reparación');
+    await expect(drawer.getByRole('button', { name: 'Terminar reparación' })).toBeVisible();
+    expect(state.balances).toEqual(before);
+  });
+
+  test('pasa material dañado a reacondicionado, con tope en lo no comprometido', async ({
+    page,
+  }) => {
+    const state = mockState(page);
+    addDamagedMaterial(state);
+    const { sheet, dialog, quantity, reason, confirm } = await openRefurbish(page);
+
+    await reason.fill('Se cambió el conector');
+    await quantity.fill('3');
+    await expect(dialog.getByText('No puede superar 2, lo dañado sin reservar.')).toBeVisible();
+    await expect(confirm).toBeDisabled();
+
+    await quantity.fill('2');
+    await confirm.click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(sheet.getByText('Material reacondicionado: MOV-000030')).toBeVisible();
+    // Queda la unidad comprometida: la acción sigue a la vista, deshabilitada.
+    await expect(
+      sheet.getByRole('button', { name: 'Pasar a reacondicionado en Bodega principal' }),
+    ).toBeDisabled();
+    const table = sheet.getByRole('table', { name: 'Saldos por ubicación, lote y condición' });
+    await expect(table.getByRole('row').filter({ hasText: 'Reacondicionado' })).toContainText('2');
+    expect(quantityOf(state, ITEM_CONSUMABLE_ID, 'DAMAGED')).toBe(1);
+    expect(quantityOf(state, ITEM_CONSUMABLE_ID, 'REFURBISHED')).toBe(2);
+  });
+
+  test('reintentar el reacondicionado sin respuesta no lo repite', async ({ page }) => {
+    const state = mockState(page);
+    addDamagedMaterial(state);
+    state.dropNextResponse = 'refurbish';
+    const { sheet, dialog, reason, confirm } = await openRefurbish(page);
+    await reason.fill('Se cambió el conector');
+
+    await confirm.click();
+    await expect(dialog.getByText('No fue posible pasarlo a reacondicionado')).toBeVisible();
+    await confirm.click();
+
+    await expect(sheet.getByText('Este cambio ya estaba registrado: MOV-000030')).toBeVisible();
+    expect(state.idempotency.size).toBe(1);
+    expect(quantityOf(state, ITEM_CONSUMABLE_ID, 'DAMAGED')).toBe(2);
+    expect(quantityOf(state, ITEM_CONSUMABLE_ID, 'REFURBISHED')).toBe(1);
+  });
+
+  test('el despacho rechazado por dañado deja a la mano editar y cancelar la salida', async ({
+    page,
+  }) => {
+    const state = mockState(page);
+    addDamagedAsset(state);
+    // La salida se creó cuando el equipo estaba bueno; se dañó antes de despacharla.
+    state.stockIssues.push({
+      id: 'issue-001',
+      tenantId: 'tenant-inventory-001',
+      type: 'TECHNICIAN_CUSTODY',
+      status: 'REQUESTED',
+      sourceLocationId: LOC_MAIN,
+      destinationLocationId: LOC_TECH,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    });
+    state.stockIssueLines.push({
+      id: 'issue-001-line-1',
+      tenantId: 'tenant-inventory-001',
+      issueId: 'issue-001',
+      itemId: ITEM_ID,
+      requestedQty: '1.00',
+      dispatchedQty: null,
+      lotId: null,
+      serializedAssetId: DAMAGED_ASSET_ID,
+      condition: 'NEW',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    });
+    await page.goto('/dashboard/inventory?tab=issues');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
+    await confirmIssueDispatch(page, detail);
+
+    await expect(
+      detail.getByText('El activo SN-002 está dañado: envíalo a reparación o solicita su baja.'),
+    ).toBeVisible();
+    for (const name of ['Editar', 'Cancelar salida']) {
+      const action = detail.getByRole('button', { name, exact: true });
+      await expect(action).toBeEnabled();
+      await expect(action).toBeInViewport();
+    }
+    expect(state.stockIssueDispatchCount).toBe(0);
+    expect(quantityOf(state, ITEM_ID, 'DAMAGED')).toBe(1);
+
+    await detail.getByRole('button', { name: 'Cancelar salida', exact: true }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Cancelar salida' })
+      .getByRole('button', { name: 'Cancelar salida' })
+      .click();
+    await expect(main.getByText(/Salida cancelada/i)).toBeVisible();
+    expect(state.stockIssues[0]!.status).toBe('CANCELLED');
   });
 });

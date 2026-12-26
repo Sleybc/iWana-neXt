@@ -113,6 +113,7 @@ describe('SupplierProfileService', () => {
 
   function createManager() {
     return {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest
         .fn()
         .mockImplementation(async (work: (manager: unknown) => Promise<unknown>) =>

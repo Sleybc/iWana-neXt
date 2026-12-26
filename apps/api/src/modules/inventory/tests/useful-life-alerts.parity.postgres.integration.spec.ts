@@ -300,7 +300,7 @@ const PARITY_CASES: ParityCase[] = [
              AND serial_number LIKE $3
              AND purchase_date IS NOT NULL
              AND useful_life_months IS NOT NULL
-             AND current_status NOT IN ('WRITTEN_OFF', 'LOST', 'SOLD')
+             AND current_status NOT IN ('SOLD', 'INTERNAL_CONSUMED', 'WRITTEN_OFF', 'LOST')
              AND ${statusClause}`,
           params,
         )) as Array<{ id: string }>;
@@ -321,7 +321,7 @@ const PARITY_CASES: ParityCase[] = [
            AND serial_number LIKE $4
            AND purchase_date IS NOT NULL
            AND useful_life_months IS NOT NULL
-           AND current_status NOT IN ('WRITTEN_OFF', 'LOST', 'SOLD')
+           AND current_status NOT IN ('SOLD', 'INTERNAL_CONSUMED', 'WRITTEN_OFF', 'LOST')
            AND ${statusClause}`,
         params,
       )) as Array<{ id: string }>;

@@ -31,6 +31,7 @@ import {
   PurchaseRequestType,
   PurchaseRfqStatus,
   StockBalanceCondition,
+  StockLocationStatus,
   StockMovementOrigin,
   TaxCategory,
   TaxContext,
@@ -47,6 +48,7 @@ import { PurchasingQueryService } from '../services/purchasing-query.service';
 import { PurchasingService } from '../services/purchasing.service';
 import { RfqService } from '../services/rfq.service';
 import { SupplierProfileService } from '../services/supplier-profile.service';
+import { syntheticId } from './support/synthetic-id';
 
 jest.mock('@iwana/db', () => ({
   TenantContext: {
@@ -68,6 +70,7 @@ jest.mock('@iwana/db', () => ({
   GoodsReceipt: class GoodsReceipt {},
   GoodsReceiptLine: class GoodsReceiptLine {},
   InventoryItem: class InventoryItem {},
+  StockLocation: class StockLocation {},
   StockLot: class StockLot {},
 }));
 
@@ -222,6 +225,10 @@ describe('PurchasingService', () => {
   const supplierProfileServiceMock = {
     assertNotBlockedForPurchasing: jest.fn().mockResolvedValue(undefined),
   } as unknown as SupplierProfileService;
+  /** Todos los proveedores de esta suite tienen rol activo; el rechazo se prueba contra PostgreSQL. */
+  const supplierPartyPortMock = {
+    filterActiveSupplierRefs: async (refs: string[]) => new Set(refs),
+  } as unknown as SupplierPartyPort;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -230,12 +237,14 @@ describe('PurchasingService', () => {
   it('creates a purchase request with header metadata and lines', async () => {
     const savedLines: Array<Record<string, unknown>> = [];
     const manager = {
+      count: jest.fn(async (_entity, options) => options.where.id.value.length),
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       createQueryBuilder: jest.fn().mockReturnValue(createNumberQueryBuilder('PR-000009')),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => {
         if ('requestNumber' in payload) {
-          return { id: 'pr-001', ...payload };
+          return { id: syntheticId('pr-001'), ...payload };
         }
 
         if ('purchaseRequestId' in payload && 'quantityRequested' in payload) {
@@ -257,6 +266,7 @@ describe('PurchasingService', () => {
       } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.createPurchaseRequest(
@@ -273,10 +283,10 @@ describe('PurchasingService', () => {
         lines: [
           {
             sourceKind: PurchaseRequestLineSourceKind.INVENTORY_ITEM,
-            inventoryItemId: 'item-001',
+            inventoryItemId: syntheticId('item-001'),
             quantityRequested: 3,
             unitOfMeasure: 'unidad',
-            suggestedPartyRefId: 'party-001',
+            suggestedPartyRefId: syntheticId('party-001'),
           },
           {
             sourceKind: PurchaseRequestLineSourceKind.FREE_TEXT,
@@ -295,8 +305,8 @@ describe('PurchasingService', () => {
     expect(savedLines).toHaveLength(2);
     expect(savedLines[0]).toEqual(
       expect.objectContaining({
-        purchaseRequestId: 'pr-001',
-        inventoryItemId: 'item-001',
+        purchaseRequestId: syntheticId('pr-001'),
+        inventoryItemId: syntheticId('item-001'),
         sourceKind: PurchaseRequestLineSourceKind.INVENTORY_ITEM,
       }),
     );
@@ -310,7 +320,7 @@ describe('PurchasingService', () => {
 
   it('blocks approval when the policy requires quote evidence', async () => {
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       title: 'Reposición ONT',
       status: PurchaseRequestStatus.PENDING_QUOTES,
@@ -318,7 +328,7 @@ describe('PurchasingService', () => {
       justification: 'Reposición de equipos dañados.',
       exceptionReason: null,
       notes: null,
-      requestedByUserId: actor.sub,
+      requestedByUserId: 'requester-001',
     };
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
@@ -336,14 +346,17 @@ describe('PurchasingService', () => {
       } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    await expect(service.approvePurchaseRequest('pr-001', {}, actor)).rejects.toThrow('cotización');
+    await expect(service.approvePurchaseRequest(syntheticId('pr-001'), {}, actor)).rejects.toThrow(
+      'cotización',
+    );
   });
 
   it('approves urgent operations with justified exception', async () => {
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       title: 'Compra urgente de fuente de poder',
       status: PurchaseRequestStatus.PENDING_QUOTES,
@@ -351,7 +364,7 @@ describe('PurchasingService', () => {
       justification: 'Se requiere reposición inmediata para restablecer un nodo crítico.',
       exceptionReason: null,
       notes: null,
-      requestedByUserId: actor.sub,
+      requestedByUserId: 'requester-001',
     };
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
@@ -369,10 +382,11 @@ describe('PurchasingService', () => {
       } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.approvePurchaseRequest(
-      'pr-001',
+      syntheticId('pr-001'),
       {
         notes: 'Se autoriza por contingencia.',
         exceptionReason: 'Servicio degradado; no hay tiempo operativo para esperar cotización.',
@@ -387,7 +401,7 @@ describe('PurchasingService', () => {
 
   it('rejects line awards when the purchase request is not approved', async () => {
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.PENDING_APPROVAL,
       requestType: PurchaseRequestType.REPLENISHMENT,
@@ -409,16 +423,17 @@ describe('PurchasingService', () => {
       } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
       service.createLineAwards(
-        'pr-001',
+        syntheticId('pr-001'),
         {
           awards: [
             {
-              purchaseRequestLineId: 'line-001',
-              awardedPartyRefId: 'party-001',
+              purchaseRequestLineId: syntheticId('line-001'),
+              awardedPartyRefId: syntheticId('party-001'),
               awardedQuantity: '1.00',
             },
           ],
@@ -431,46 +446,52 @@ describe('PurchasingService', () => {
 
   it('creates line awards when the purchase request is approved', async () => {
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.APPROVED,
       requestType: PurchaseRequestType.REPLENISHMENT,
     };
     const line = {
-      id: 'line-001',
+      id: syntheticId('line-001'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       quantityRequested: '2.00',
       lineStatus: PurchaseRequestLineStatus.OPEN,
     };
     const quote = {
-      id: 'quote-001',
+      id: syntheticId('quote-001'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-001'),
+      partyRefId: syntheticId('party-001'),
       currency: 'COP',
     };
     const quoteLine = {
       id: 'ql-001',
       tenantId: 'tenant-001',
-      supplierQuoteId: 'quote-001',
-      purchaseRequestLineId: 'line-001',
+      supplierQuoteId: syntheticId('quote-001'),
+      purchaseRequestLineId: syntheticId('line-001'),
       unitCost: '150.00',
     };
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (_entity, options) => {
         const where = options?.where ?? {};
-        if (where.id === 'pr-001') {
+        if (where.id === syntheticId('pr-001')) {
           return requestRecord;
         }
-        if (where.id === 'line-001') {
+        if (where.id === syntheticId('line-001')) {
           return line;
         }
-        if (where.id === 'quote-001' && where.purchaseRequestId === 'pr-001') {
+        if (
+          where.id === syntheticId('quote-001') &&
+          where.purchaseRequestId === syntheticId('pr-001')
+        ) {
           return quote;
         }
-        if (where.supplierQuoteId === 'quote-001' && where.purchaseRequestLineId === 'line-001') {
+        if (
+          where.supplierQuoteId === syntheticId('quote-001') &&
+          where.purchaseRequestLineId === syntheticId('line-001')
+        ) {
           return quoteLine;
         }
         return null;
@@ -498,18 +519,19 @@ describe('PurchasingService', () => {
       } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     // Contrato congelado: la cantidad viaja como cadena decimal.
     const result = await service.createLineAwards(
-      'pr-001',
+      syntheticId('pr-001'),
       {
         awards: [
           {
-            purchaseRequestLineId: 'line-001',
-            awardedPartyRefId: 'party-001',
+            purchaseRequestLineId: syntheticId('line-001'),
+            awardedPartyRefId: syntheticId('party-001'),
             awardedQuantity: '2.00',
-            supplierQuoteId: 'quote-001',
+            supplierQuoteId: syntheticId('quote-001'),
           },
         ],
       },
@@ -519,9 +541,9 @@ describe('PurchasingService', () => {
     expect(result.awards).toHaveLength(1);
     expect(result.awards[0]).toEqual(
       expect.objectContaining({
-        purchaseRequestLineId: 'line-001',
-        awardedPartyRefId: 'party-001',
-        supplierQuoteId: 'quote-001',
+        purchaseRequestLineId: syntheticId('line-001'),
+        awardedPartyRefId: syntheticId('party-001'),
+        supplierQuoteId: syntheticId('quote-001'),
         // Snapshot económico congelado desde supplier_quote_lines.
         unitCost: '150.00',
         currency: 'COP',
@@ -533,58 +555,59 @@ describe('PurchasingService', () => {
 
   it('creates multiple purchase orders from awarded request lines', async () => {
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.APPROVED,
     };
     const awardLineOne = {
-      id: 'line-001',
+      id: syntheticId('line-001'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
-      inventoryItemId: 'item-001',
+      purchaseRequestId: syntheticId('pr-001'),
+      inventoryItemId: syntheticId('item-001'),
       quantityRequested: '2.00',
     };
     const awardLineTwo = {
-      id: 'line-002',
+      id: syntheticId('line-002'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
-      inventoryItemId: 'item-002',
+      purchaseRequestId: syntheticId('pr-001'),
+      inventoryItemId: syntheticId('item-002'),
       quantityRequested: '1.00',
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (_entity, options) => {
-        if (options?.where?.id === 'pr-001') {
+        if (options?.where?.id === syntheticId('pr-001')) {
           return requestRecord;
         }
-        if (options?.where?.id === 'line-001') {
+        if (options?.where?.id === syntheticId('line-001')) {
           return awardLineOne;
         }
-        if (options?.where?.id === 'line-002') {
+        if (options?.where?.id === syntheticId('line-002')) {
           return awardLineTwo;
         }
         return null;
       }),
       find: jest.fn().mockImplementation(async (_entity, options) => {
-        if (options?.where?.purchaseRequestLineId === 'line-001') {
+        if (options?.where?.purchaseRequestLineId === syntheticId('line-001')) {
           return [
             {
               id: 'award-001',
               tenantId: 'tenant-001',
-              purchaseRequestLineId: 'line-001',
-              awardedPartyRefId: 'party-001',
+              purchaseRequestLineId: syntheticId('line-001'),
+              awardedPartyRefId: syntheticId('party-001'),
               awardedQuantity: '2.00',
             },
           ];
         }
 
-        if (options?.where?.purchaseRequestLineId === 'line-002') {
+        if (options?.where?.purchaseRequestLineId === syntheticId('line-002')) {
           return [
             {
               id: 'award-002',
               tenantId: 'tenant-001',
-              purchaseRequestLineId: 'line-002',
-              awardedPartyRefId: 'party-002',
+              purchaseRequestLineId: syntheticId('line-002'),
+              awardedPartyRefId: syntheticId('party-002'),
               awardedQuantity: '1.00',
             },
           ];
@@ -619,30 +642,31 @@ describe('PurchasingService', () => {
       } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-001',
+        purchaseRequestId: syntheticId('pr-001'),
         status: PurchaseOrderStatus.APPROVED,
         orders: [
           {
-            partyRefId: 'party-001',
+            partyRefId: syntheticId('party-001'),
             lines: [
               {
-                purchaseRequestLineId: 'line-001',
-                itemId: 'item-001',
+                purchaseRequestLineId: syntheticId('line-001'),
+                itemId: syntheticId('item-001'),
                 quantity: 2,
                 unitCost: 100,
               },
             ],
           },
           {
-            partyRefId: 'party-002',
+            partyRefId: syntheticId('party-002'),
             lines: [
               {
-                purchaseRequestLineId: 'line-002',
-                itemId: 'item-002',
+                purchaseRequestLineId: syntheticId('line-002'),
+                itemId: syntheticId('item-002'),
                 quantity: 1,
                 unitCost: 250,
               },
@@ -667,28 +691,29 @@ describe('PurchasingService', () => {
 
   it('rejects from PENDING_QUOTES, persists reason/actor, cancels RFQ and rejects open lines', async () => {
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.PENDING_QUOTES,
       resolutionReason: null as string | null,
       resolvedByUserId: null as string | null,
     };
     const openLine = {
-      id: 'line-open',
+      id: syntheticId('line-open'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       lineStatus: PurchaseRequestLineStatus.PENDING_QUOTE,
     };
     const orderedLine = {
-      id: 'line-ordered',
+      id: syntheticId('line-ordered'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       lineStatus: PurchaseRequestLineStatus.ORDERED,
     };
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([openLine, orderedLine]),
+      count: jest.fn().mockResolvedValue(0),
       save: jest.fn().mockImplementation(async (_entity, payload) => payload),
     };
     const cancelActiveForRequest = jest.fn().mockResolvedValue(undefined);
@@ -700,10 +725,11 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn(), cancelActiveForRequest } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.rejectPurchaseRequest(
-      'pr-001',
+      syntheticId('pr-001'),
       { reason: 'Cotizaciones fuera de presupuesto operativo' },
       actor,
     );
@@ -711,37 +737,46 @@ describe('PurchasingService', () => {
     expect(result.status).toBe(PurchaseRequestStatus.REJECTED);
     expect(result.resolutionReason).toBe('Cotizaciones fuera de presupuesto operativo');
     expect(result.resolvedByUserId).toBe(actor.sub);
-    expect(cancelActiveForRequest).toHaveBeenCalledWith(manager, 'tenant-001', 'pr-001', actor);
+    expect(cancelActiveForRequest).toHaveBeenCalledWith(
+      manager,
+      'tenant-001',
+      syntheticId('pr-001'),
+      actor,
+    );
     expect(openLine.lineStatus).toBe(PurchaseRequestLineStatus.REJECTED);
     expect(orderedLine.lineStatus).toBe(PurchaseRequestLineStatus.ORDERED);
     expect(manager.save).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ id: 'line-open', lineStatus: PurchaseRequestLineStatus.REJECTED }),
+      expect.objectContaining({
+        id: syntheticId('line-open'),
+        lineStatus: PurchaseRequestLineStatus.REJECTED,
+      }),
     );
     expect(manager.save).not.toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ id: 'line-ordered' }),
+      expect.objectContaining({ id: syntheticId('line-ordered') }),
     );
   });
 
   it('cancels from APPROVED and marks lines cancelled', async () => {
     const requestRecord = {
-      id: 'pr-002',
+      id: syntheticId('pr-002'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.APPROVED,
       resolutionReason: null as string | null,
       resolvedByUserId: null as string | null,
     };
     const awardedLine = {
-      id: 'line-awarded',
+      id: syntheticId('line-awarded'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-002',
+      purchaseRequestId: syntheticId('pr-002'),
       lineStatus: PurchaseRequestLineStatus.AWARDED,
     };
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([awardedLine]),
+      count: jest.fn().mockResolvedValue(0),
       save: jest.fn().mockImplementation(async (_entity, payload) => payload),
     };
     const cancelActiveForRequest = jest.fn().mockResolvedValue(undefined);
@@ -753,10 +788,11 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn(), cancelActiveForRequest } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.cancelPurchaseRequest(
-      'pr-002',
+      syntheticId('pr-002'),
       { reason: 'Proyecto suspendido' },
       actor,
     );
@@ -772,7 +808,7 @@ describe('PurchasingService', () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-003',
+        id: syntheticId('pr-003'),
         tenantId: 'tenant-001',
         status: PurchaseRequestStatus.CONVERTED_TO_PO,
       }),
@@ -788,17 +824,18 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn(), cancelActiveForRequest } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
-      service.cancelPurchaseRequest('pr-003', { reason: 'Ya no aplica' }, actor),
+      service.cancelPurchaseRequest(syntheticId('pr-003'), { reason: 'Ya no aplica' }, actor),
     ).rejects.toThrow('La solicitud no está en un estado que permita cancelarla.');
     expect(cancelActiveForRequest).not.toHaveBeenCalled();
   });
 
   it('updates request header and replaces lines when in DRAFT with no quotes', async () => {
     const requestRecord = {
-      id: 'pr-edit-001',
+      id: syntheticId('pr-edit-001'),
       tenantId: 'tenant-001',
       title: 'Título original',
       status: PurchaseRequestStatus.DRAFT,
@@ -813,7 +850,10 @@ describe('PurchasingService', () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
-      count: jest.fn().mockResolvedValue(0),
+      // Sin cotizaciones; los productos pedidos existen.
+      count: jest.fn(async (entity, options) =>
+        entity?.name === 'InventoryItem' ? options.where.id.value.length : 0,
+      ),
       find: jest.fn().mockResolvedValue([]),
       remove: jest.fn().mockResolvedValue(undefined),
       create: jest.fn((_entity, payload) => payload),
@@ -834,17 +874,18 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.updatePurchaseRequest(
-      'pr-edit-001',
+      syntheticId('pr-edit-001'),
       {
         title: 'Título actualizado',
         priority: PurchaseRequestPriority.HIGH,
         lines: [
           {
             sourceKind: PurchaseRequestLineSourceKind.INVENTORY_ITEM,
-            inventoryItemId: 'item-001',
+            inventoryItemId: syntheticId('item-001'),
             freeTextDescription: 'Cable de fibra',
             quantityRequested: 5,
             unitOfMeasure: 'metro',
@@ -858,14 +899,14 @@ describe('PurchasingService', () => {
     expect(result.priority).toBe(PurchaseRequestPriority.HIGH);
     expect(savedLines).toHaveLength(1);
     expect(savedLines[0]).toEqual(
-      expect.objectContaining({ inventoryItemId: 'item-001', unitOfMeasure: 'metro' }),
+      expect.objectContaining({ inventoryItemId: syntheticId('item-001'), unitOfMeasure: 'metro' }),
     );
   });
 
   it('PATCH parcial con la instancia del DTO no borra fecha requerida ni notas', async () => {
     const neededByDate = '2026-12-01';
     const requestRecord = {
-      id: 'pr-partial-001',
+      id: syntheticId('pr-partial-001'),
       tenantId: 'tenant-001',
       title: 'Título original',
       status: PurchaseRequestStatus.DRAFT,
@@ -892,6 +933,7 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
     // Igual que el controlador: el ValidationPipe global entrega la instancia del DTO
     // (todas sus propiedades declaradas) y luego se valida con Zod.
@@ -899,7 +941,7 @@ describe('PurchasingService', () => {
       plainToInstance(UpdatePurchaseRequestDto, { title: 'Solo cambia el título' }),
     );
 
-    const result = await service.updatePurchaseRequest('pr-partial-001', body, actor);
+    const result = await service.updatePurchaseRequest(syntheticId('pr-partial-001'), body, actor);
 
     expect(result.title).toBe('Solo cambia el título');
     expect(result.neededByDate).toBe(neededByDate);
@@ -910,7 +952,7 @@ describe('PurchasingService', () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-bad-001',
+        id: syntheticId('pr-bad-001'),
         tenantId: 'tenant-001',
         status: PurchaseRequestStatus.APPROVED,
       }),
@@ -926,10 +968,11 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
-      service.updatePurchaseRequest('pr-bad-001', { title: 'No debe pasar' }, actor),
+      service.updatePurchaseRequest(syntheticId('pr-bad-001'), { title: 'No debe pasar' }, actor),
     ).rejects.toThrow('La solicitud no admite edición en su estado actual.');
     expect(manager.save).not.toHaveBeenCalled();
   });
@@ -938,7 +981,7 @@ describe('PurchasingService', () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-quoted-001',
+        id: syntheticId('pr-quoted-001'),
         tenantId: 'tenant-001',
         status: PurchaseRequestStatus.PENDING_QUOTES,
       }),
@@ -954,20 +997,27 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
-      service.updatePurchaseRequest('pr-quoted-001', { title: 'No debe pasar' }, actor),
+      service.updatePurchaseRequest(
+        syntheticId('pr-quoted-001'),
+        { title: 'No debe pasar' },
+        actor,
+      ),
     ).rejects.toThrow('cotizaciones');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('approves purchase order from PENDING_APPROVAL', async () => {
     const orderRecord = {
-      id: 'po-pend-001',
+      id: syntheticId('po-pend-001'),
       tenantId: 'tenant-001',
       orderNumber: 'PO-000050',
       status: PurchaseOrderStatus.PENDING_APPROVAL,
+      partyRefId: syntheticId('party-001'),
+      createdByUserId: 'creator-001',
       approvedByUserId: null as string | null,
       updatedAt: new Date(),
     };
@@ -984,9 +1034,10 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    const result = await service.approvePurchaseOrder('po-pend-001', actor);
+    const result = await service.approvePurchaseOrder(syntheticId('po-pend-001'), actor);
 
     expect(result.status).toBe(PurchaseOrderStatus.APPROVED);
     expect(result.approvedByUserId).toBe(actor.sub);
@@ -996,7 +1047,7 @@ describe('PurchasingService', () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'po-already-001',
+        id: syntheticId('po-already-001'),
         tenantId: 'tenant-001',
         orderNumber: 'PO-000051',
         status: PurchaseOrderStatus.APPROVED,
@@ -1011,17 +1062,18 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    await expect(service.approvePurchaseOrder('po-already-001', actor)).rejects.toThrow(
-      'Pendiente de aprobación',
-    );
+    await expect(
+      service.approvePurchaseOrder(syntheticId('po-already-001'), actor),
+    ).rejects.toThrow('Pendiente de aprobación');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('cancels purchase order from APPROVED with reason and actor', async () => {
     const orderRecord = {
-      id: 'po-cancel-001',
+      id: syntheticId('po-cancel-001'),
       tenantId: 'tenant-001',
       orderNumber: 'PO-000060',
       status: PurchaseOrderStatus.APPROVED,
@@ -1030,6 +1082,7 @@ describe('PurchasingService', () => {
       updatedAt: new Date(),
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(orderRecord),
       createQueryBuilder: jest.fn().mockReturnValue({
@@ -1047,10 +1100,11 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.cancelPurchaseOrder(
-      'po-cancel-001',
+      syntheticId('po-cancel-001'),
       { reason: 'Proveedor no disponible' },
       actor,
     );
@@ -1062,9 +1116,9 @@ describe('PurchasingService', () => {
 
   it('cancel reverts derived state: line to AWARDED and request to APPROVED when nothing live remains', async () => {
     const orderRecord = {
-      id: 'po-cancel-100',
+      id: syntheticId('po-cancel-100'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       orderNumber: 'PO-000100',
       status: PurchaseOrderStatus.APPROVED,
       cancellationReason: null as string | null,
@@ -1072,16 +1126,20 @@ describe('PurchasingService', () => {
       updatedAt: new Date(),
     };
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.CONVERTED_TO_PO,
     };
     const lineRecord = {
-      id: 'line-1',
+      id: syntheticId('line-1'),
       tenantId: 'tenant-001',
+      quantityRequested: '1.00',
       lineStatus: PurchaseRequestLineStatus.ORDERED,
     };
     const manager = {
+      // La línea tiene su adjudicación: a ella vuelve.
+      count: jest.fn().mockResolvedValue(1),
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation((entity, criteria) => {
         if (entity === PurchaseOrder) {
@@ -1091,20 +1149,21 @@ describe('PurchasingService', () => {
           return Promise.resolve(requestRecord);
         }
         if (entity === PurchaseRequestLine) {
-          return Promise.resolve(criteria.where.id === 'line-1' ? lineRecord : null);
+          return Promise.resolve(criteria.where.id === syntheticId('line-1') ? lineRecord : null);
         }
         return Promise.resolve(null);
       }),
       find: jest.fn().mockImplementation((entity, criteria) => {
         if (entity === PurchaseOrderLine) {
           // Orden cancelada → su línea; línea de solicitud → órdenes vivas que la cubren.
-          if (criteria.where.purchaseOrderId === 'po-cancel-100') {
+          if (criteria.where.purchaseOrderId === syntheticId('po-cancel-100')) {
             return Promise.resolve([
               {
-                id: 'pol-1',
-                purchaseOrderId: 'po-cancel-100',
-                purchaseRequestLineId: 'line-1',
+                id: syntheticId('pol-1'),
+                purchaseOrderId: syntheticId('po-cancel-100'),
+                purchaseRequestLineId: syntheticId('line-1'),
                 quantity: '1.00',
+                receivedQuantity: '0.00',
               },
             ]);
           }
@@ -1136,10 +1195,11 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.cancelPurchaseOrder(
-      'po-cancel-100',
+      syntheticId('po-cancel-100'),
       { reason: 'Proveedor no disponible' },
       actor,
     );
@@ -1153,9 +1213,9 @@ describe('PurchasingService', () => {
 
   it('cancel keeps line ORDERED and request CONVERTED when another live order covers the award', async () => {
     const orderRecord = {
-      id: 'po-cancel-101',
+      id: syntheticId('po-cancel-101'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       orderNumber: 'PO-000101',
       status: PurchaseOrderStatus.APPROVED,
       cancellationReason: null as string | null,
@@ -1163,16 +1223,18 @@ describe('PurchasingService', () => {
       updatedAt: new Date(),
     };
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.CONVERTED_TO_PO,
     };
     const lineRecord = {
-      id: 'line-1',
+      id: syntheticId('line-1'),
       tenantId: 'tenant-001',
+      quantityRequested: '1.00',
       lineStatus: PurchaseRequestLineStatus.ORDERED,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation((entity, criteria) => {
         if (entity === PurchaseOrder) {
@@ -1182,29 +1244,31 @@ describe('PurchasingService', () => {
           return Promise.resolve(requestRecord);
         }
         if (entity === PurchaseRequestLine) {
-          return Promise.resolve(criteria.where.id === 'line-1' ? lineRecord : null);
+          return Promise.resolve(criteria.where.id === syntheticId('line-1') ? lineRecord : null);
         }
         return Promise.resolve(null);
       }),
       find: jest.fn().mockImplementation((entity, criteria) => {
         if (entity === PurchaseOrderLine) {
-          if (criteria.where.purchaseOrderId === 'po-cancel-101') {
+          if (criteria.where.purchaseOrderId === syntheticId('po-cancel-101')) {
             return Promise.resolve([
               {
-                id: 'pol-1',
-                purchaseOrderId: 'po-cancel-101',
-                purchaseRequestLineId: 'line-1',
+                id: syntheticId('pol-1'),
+                purchaseOrderId: syntheticId('po-cancel-101'),
+                purchaseRequestLineId: syntheticId('line-1'),
                 quantity: '1.00',
+                receivedQuantity: '0.00',
               },
             ]);
           }
           // Otra orden viva sigue cubriendo la línea completa.
           return Promise.resolve([
             {
-              id: 'pol-2',
-              purchaseOrderId: 'po-live-1',
-              purchaseRequestLineId: 'line-1',
+              id: syntheticId('pol-2'),
+              purchaseOrderId: syntheticId('po-live-1'),
+              purchaseRequestLineId: syntheticId('line-1'),
               quantity: '1.00',
+              receivedQuantity: '0.00',
             },
           ]);
         }
@@ -1214,9 +1278,9 @@ describe('PurchasingService', () => {
         if (entity === PurchaseOrder) {
           return Promise.resolve([
             {
-              id: 'po-live-1',
+              id: syntheticId('po-live-1'),
               tenantId: 'tenant-001',
-              purchaseRequestId: 'pr-001',
+              purchaseRequestId: syntheticId('pr-001'),
               status: PurchaseOrderStatus.APPROVED,
             },
           ]);
@@ -1241,9 +1305,10 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    await service.cancelPurchaseOrder('po-cancel-101', { reason: 'Duplicada' }, actor);
+    await service.cancelPurchaseOrder(syntheticId('po-cancel-101'), { reason: 'Duplicada' }, actor);
 
     expect(lineRecord.lineStatus).toBe(PurchaseRequestLineStatus.ORDERED);
     expect(requestRecord.status).toBe(PurchaseRequestStatus.CONVERTED_TO_PO);
@@ -1253,9 +1318,9 @@ describe('PurchasingService', () => {
 
   it('cancel never degrades received lines', async () => {
     const orderRecord = {
-      id: 'po-cancel-102',
+      id: syntheticId('po-cancel-102'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       orderNumber: 'PO-000102',
       status: PurchaseOrderStatus.APPROVED,
       cancellationReason: null as string | null,
@@ -1263,16 +1328,18 @@ describe('PurchasingService', () => {
       updatedAt: new Date(),
     };
     const requestRecord = {
-      id: 'pr-001',
+      id: syntheticId('pr-001'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.CONVERTED_TO_PO,
     };
     const receivedLine = {
-      id: 'line-1',
+      id: syntheticId('line-1'),
       tenantId: 'tenant-001',
+      quantityRequested: '1.00',
       lineStatus: PurchaseRequestLineStatus.PARTIALLY_RECEIVED,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation((entity, criteria) => {
         if (entity === PurchaseOrder) {
@@ -1282,19 +1349,20 @@ describe('PurchasingService', () => {
           return Promise.resolve(requestRecord);
         }
         if (entity === PurchaseRequestLine) {
-          return Promise.resolve(criteria.where.id === 'line-1' ? receivedLine : null);
+          return Promise.resolve(criteria.where.id === syntheticId('line-1') ? receivedLine : null);
         }
         return Promise.resolve(null);
       }),
       find: jest.fn().mockImplementation((entity, criteria) => {
         if (entity === PurchaseOrderLine) {
-          if (criteria.where.purchaseOrderId === 'po-cancel-102') {
+          if (criteria.where.purchaseOrderId === syntheticId('po-cancel-102')) {
             return Promise.resolve([
               {
-                id: 'pol-1',
-                purchaseOrderId: 'po-cancel-102',
-                purchaseRequestLineId: 'line-1',
+                id: syntheticId('pol-1'),
+                purchaseOrderId: syntheticId('po-cancel-102'),
+                purchaseRequestLineId: syntheticId('line-1'),
                 quantity: '1.00',
+                receivedQuantity: '0.00',
               },
             ]);
           }
@@ -1326,9 +1394,14 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    await service.cancelPurchaseOrder('po-cancel-102', { reason: 'Sin efecto' }, actor);
+    await service.cancelPurchaseOrder(
+      syntheticId('po-cancel-102'),
+      { reason: 'Sin efecto' },
+      actor,
+    );
 
     expect(receivedLine.lineStatus).toBe(PurchaseRequestLineStatus.PARTIALLY_RECEIVED);
     // La línea sigue en grupo «ordenada/recibida»: la solicitud sigue convertida.
@@ -1339,9 +1412,10 @@ describe('PurchasingService', () => {
 
   it('blocks cancelPurchaseOrder when order has received items', async () => {
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'po-recv-001',
+        id: syntheticId('po-recv-001'),
         tenantId: 'tenant-001',
         orderNumber: 'PO-000061',
         status: PurchaseOrderStatus.APPROVED,
@@ -1361,19 +1435,21 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
-      service.cancelPurchaseOrder('po-recv-001', { reason: 'Sin efecto' }, actor),
+      service.cancelPurchaseOrder(syntheticId('po-recv-001'), { reason: 'Sin efecto' }, actor),
     ).rejects.toThrow('mercancía recibida');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('blocks cancelPurchaseOrder when order is CLOSED', async () => {
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'po-closed-001',
+        id: syntheticId('po-closed-001'),
         tenantId: 'tenant-001',
         orderNumber: 'PO-000062',
         status: PurchaseOrderStatus.CLOSED,
@@ -1393,17 +1469,18 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
-      service.cancelPurchaseOrder('po-closed-001', { reason: 'No aplica' }, actor),
+      service.cancelPurchaseOrder(syntheticId('po-closed-001'), { reason: 'No aplica' }, actor),
     ).rejects.toThrow('no está en un estado que permita cancelarla');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('closes purchase order from FULLY_RECEIVED status', async () => {
     const orderRecord = {
-      id: 'po-fully-001',
+      id: syntheticId('po-fully-001'),
       tenantId: 'tenant-001',
       orderNumber: 'PO-000070',
       status: PurchaseOrderStatus.FULLY_RECEIVED,
@@ -1423,19 +1500,20 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    const result = await service.closePurchaseOrder('po-fully-001', actor);
+    const result = await service.closePurchaseOrder(syntheticId('po-fully-001'), {}, actor);
 
     expect(result.status).toBe(PurchaseOrderStatus.CLOSED);
     expect(result.closedByUserId).toBe(actor.sub);
   });
 
-  it('blocks closePurchaseOrder when order is not FULLY_RECEIVED', async () => {
+  it('blocks closePurchaseOrder without a reason when there is balance to receive', async () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'po-partial-001',
+        id: syntheticId('po-partial-001'),
         tenantId: 'tenant-001',
         orderNumber: 'PO-000071',
         status: PurchaseOrderStatus.PARTIALLY_RECEIVED,
@@ -1450,11 +1528,12 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
-    await expect(service.closePurchaseOrder('po-partial-001', actor)).rejects.toThrow(
-      'completamente recibida',
-    );
+    await expect(
+      service.closePurchaseOrder(syntheticId('po-partial-001'), {}, actor),
+    ).rejects.toThrow('Indica el motivo');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
@@ -1462,7 +1541,7 @@ describe('PurchasingService', () => {
     const manager = {
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-004',
+        id: syntheticId('pr-004'),
         tenantId: 'tenant-001',
         status: PurchaseRequestStatus.DRAFT,
       }),
@@ -1478,22 +1557,28 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn(), cancelActiveForRequest } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
-      service.rejectPurchaseRequest('pr-004', { reason: 'Motivo suficientemente largo' }, actor),
+      service.rejectPurchaseRequest(
+        syntheticId('pr-004'),
+        { reason: 'Motivo suficientemente largo' },
+        actor,
+      ),
     ).rejects.toThrow('La solicitud no está en un estado que permita rechazarla.');
     expect(cancelActiveForRequest).not.toHaveBeenCalled();
   });
 
   it('transitions DRAFT to PENDING_APPROVAL when registering a manual quote', async () => {
     const requestRecord = {
-      id: 'pr-quote-draft',
+      id: syntheticId('pr-quote-draft'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -1504,7 +1589,7 @@ describe('PurchasingService', () => {
       }),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => ({
-        id: 'quote-001',
+        id: syntheticId('quote-001'),
         ...payload,
       })),
     };
@@ -1516,12 +1601,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await service.addSupplierQuote(
-      'pr-quote-draft',
+      syntheticId('pr-quote-draft'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-DRAFT-001',
         amount: 120000,
         currency: 'cop',
@@ -1533,7 +1619,7 @@ describe('PurchasingService', () => {
     expect(manager.save).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        id: 'pr-quote-draft',
+        id: syntheticId('pr-quote-draft'),
         status: PurchaseRequestStatus.PENDING_APPROVAL,
       }),
     );
@@ -1541,12 +1627,13 @@ describe('PurchasingService', () => {
 
   it('blocks manual quote when an active RFQ exists (C1)', async () => {
     const requestRecord = {
-      id: 'pr-quote-rfq',
+      id: syntheticId('pr-quote-rfq'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -1560,7 +1647,7 @@ describe('PurchasingService', () => {
       }),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => ({
-        id: 'quote-002',
+        id: syntheticId('quote-002'),
         ...payload,
       })),
     };
@@ -1572,13 +1659,14 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
       service.addSupplierQuote(
-        'pr-quote-rfq',
+        syntheticId('pr-quote-rfq'),
         {
-          partyRefId: 'party-001',
+          partyRefId: syntheticId('party-001'),
           quoteNumber: 'Q-RFQ-001',
           amount: 150000,
           currency: 'cop',
@@ -1591,12 +1679,13 @@ describe('PurchasingService', () => {
 
   it('transitions PENDING_QUOTES to PENDING_APPROVAL on manual quote without RFQ', async () => {
     const requestRecord = {
-      id: 'pr-quote-pending',
+      id: syntheticId('pr-quote-pending'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.PENDING_QUOTES,
       notes: null as string | null,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -1607,7 +1696,7 @@ describe('PurchasingService', () => {
       }),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => ({
-        id: 'quote-003',
+        id: syntheticId('quote-003'),
         ...payload,
       })),
     };
@@ -1619,12 +1708,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await service.addSupplierQuote(
-      'pr-quote-pending',
+      syntheticId('pr-quote-pending'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-PQ-001',
         amount: 180000,
         currency: 'cop',
@@ -1637,7 +1727,7 @@ describe('PurchasingService', () => {
 
   it('persists quote lines and derives amount when the request has lines', async () => {
     const requestRecord = {
-      id: 'pr-quote-lines',
+      id: syntheticId('pr-quote-lines'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
@@ -1649,6 +1739,7 @@ describe('PurchasingService', () => {
     const savedQuotes: unknown[] = [];
     const savedLines: unknown[] = [];
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([prLine]),
@@ -1664,7 +1755,7 @@ describe('PurchasingService', () => {
           savedLines.push(...withIds);
           return withIds;
         }
-        const saved = { id: 'quote-lines-001', ...payload };
+        const saved = { id: syntheticId('quote-lines-001'), ...payload };
         savedQuotes.push(saved);
         return saved;
       }),
@@ -1677,12 +1768,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.addSupplierQuote(
-      'pr-quote-lines',
+      syntheticId('pr-quote-lines'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-LINES-001',
         currency: 'COP',
         lines: [{ purchaseRequestLineId: prLine.id, unitCost: 1500 }],
@@ -1706,7 +1798,7 @@ describe('PurchasingService', () => {
 
   it('persists shippingCost without altering product amount (CA-19-01)', async () => {
     const requestRecord = {
-      id: 'pr-quote-ship',
+      id: syntheticId('pr-quote-ship'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
@@ -1717,6 +1809,7 @@ describe('PurchasingService', () => {
     };
     const savedQuotes: unknown[] = [];
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([prLine]),
@@ -1730,7 +1823,7 @@ describe('PurchasingService', () => {
         if (Array.isArray(payload)) {
           return payload.map((row, index) => ({ id: `ql-${index + 1}`, ...row }));
         }
-        const saved = { id: 'quote-ship-001', ...payload };
+        const saved = { id: syntheticId('quote-ship-001'), ...payload };
         savedQuotes.push(saved);
         return saved;
       }),
@@ -1743,12 +1836,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await service.addSupplierQuote(
-      'pr-quote-ship',
+      syntheticId('pr-quote-ship'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-SHIP-001',
         currency: 'COP',
         shippingCost: 25000,
@@ -1764,12 +1858,13 @@ describe('PurchasingService', () => {
 
   it('rejects quote lines that do not belong to the purchase request (CA-18-03)', async () => {
     const requestRecord = {
-      id: 'pr-quote-foreign',
+      id: syntheticId('pr-quote-foreign'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest
@@ -1793,13 +1888,14 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
       service.addSupplierQuote(
-        'pr-quote-foreign',
+        syntheticId('pr-quote-foreign'),
         {
-          partyRefId: 'party-001',
+          partyRefId: syntheticId('party-001'),
           quoteNumber: 'Q-FOREIGN',
           currency: 'COP',
           lines: [
@@ -1817,7 +1913,7 @@ describe('PurchasingService', () => {
 
   it('persiste payableAmount y taxes calculados (CA-25-04)', async () => {
     const requestRecord = {
-      id: 'pr-quote-tax',
+      id: syntheticId('pr-quote-tax'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
@@ -1825,6 +1921,7 @@ describe('PurchasingService', () => {
     const savedQuotes: unknown[] = [];
     const savedTaxes: unknown[] = [];
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -1839,7 +1936,7 @@ describe('PurchasingService', () => {
           savedTaxes.push(...payload);
           return payload.map((row, index) => ({ id: `tax-${index + 1}`, ...row }));
         }
-        const saved = { id: 'quote-tax-001', ...payload };
+        const saved = { id: syntheticId('quote-tax-001'), ...payload };
         savedQuotes.push(saved);
         return saved;
       }),
@@ -1914,12 +2011,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       catalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.addSupplierQuote(
-      'pr-quote-tax',
+      syntheticId('pr-quote-tax'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-TAX-001',
         amount: 100,
         currency: 'COP',
@@ -1950,12 +2048,13 @@ describe('PurchasingService', () => {
 
   it('rechaza código inactivo o fuera de PURCHASE con 400', async () => {
     const requestRecord = {
-      id: 'pr-quote-bad-tax',
+      id: syntheticId('pr-quote-bad-tax'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -1975,13 +2074,14 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
       service.addSupplierQuote(
-        'pr-quote-bad-tax',
+        syntheticId('pr-quote-bad-tax'),
         {
-          partyRefId: 'party-001',
+          partyRefId: syntheticId('party-001'),
           quoteNumber: 'Q-BAD',
           amount: 100,
           currency: 'COP',
@@ -1995,13 +2095,14 @@ describe('PurchasingService', () => {
 
   it('legacy sin taxes persiste payableAmount = amount + shipping', async () => {
     const requestRecord = {
-      id: 'pr-quote-legacy',
+      id: syntheticId('pr-quote-legacy'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const savedQuotes: unknown[] = [];
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -2012,7 +2113,7 @@ describe('PurchasingService', () => {
       }),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => {
-        const saved = { id: 'quote-legacy-001', ...payload };
+        const saved = { id: syntheticId('quote-legacy-001'), ...payload };
         savedQuotes.push(saved);
         return saved;
       }),
@@ -2025,12 +2126,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     const result = await service.addSupplierQuote(
-      'pr-quote-legacy',
+      syntheticId('pr-quote-legacy'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-LEGACY',
         amount: 2000,
         shippingCost: 250,
@@ -2051,13 +2153,14 @@ describe('PurchasingService', () => {
 
   it('el flete al transportador no entra al neto del proveedor', async () => {
     const requestRecord = {
-      id: 'pr-quote-carrier',
+      id: syntheticId('pr-quote-carrier'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const savedQuotes: unknown[] = [];
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -2068,7 +2171,7 @@ describe('PurchasingService', () => {
       }),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => {
-        const saved = { id: 'quote-carrier-001', ...payload };
+        const saved = { id: syntheticId('quote-carrier-001'), ...payload };
         savedQuotes.push(saved);
         return saved;
       }),
@@ -2081,12 +2184,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await service.addSupplierQuote(
-      'pr-quote-carrier',
+      syntheticId('pr-quote-carrier'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-CARRIER',
         amount: 2000,
         shippingCost: 250,
@@ -2108,13 +2212,14 @@ describe('PurchasingService', () => {
 
   it('envío gratis fuerza shippingCost 0 aunque el cliente envíe un monto', async () => {
     const requestRecord = {
-      id: 'pr-quote-free',
+      id: syntheticId('pr-quote-free'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.DRAFT,
       notes: null as string | null,
     };
     const savedQuotes: unknown[] = [];
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(requestRecord),
       find: jest.fn().mockResolvedValue([]),
@@ -2125,7 +2230,7 @@ describe('PurchasingService', () => {
       }),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => {
-        const saved = { id: 'quote-free-001', ...payload };
+        const saved = { id: syntheticId('quote-free-001'), ...payload };
         savedQuotes.push(saved);
         return saved;
       }),
@@ -2138,12 +2243,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await service.addSupplierQuote(
-      'pr-quote-free',
+      syntheticId('pr-quote-free'),
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-FREE',
         amount: 2000,
         shippingCost: 99,
@@ -2170,16 +2276,16 @@ describe('PurchasingService', () => {
     requestLines?: Array<Record<string, unknown>>;
   }) {
     const requestRecord = {
-      id: 'pr-update',
+      id: syntheticId('pr-update'),
       tenantId: 'tenant-001',
       status: options.requestStatus ?? PurchaseRequestStatus.PENDING_APPROVAL,
       notes: null as string | null,
     };
     const quoteRecord = {
-      id: 'quote-001',
+      id: syntheticId('quote-001'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-update',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-update'),
+      partyRefId: syntheticId('party-001'),
       quoteNumber: 'Q-OLD',
       amount: '1000.00',
       shippingCost: '100.00',
@@ -2245,6 +2351,7 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     return { service, manager, quoteRecord, savedQuotes, savedTaxes, deleted };
@@ -2254,8 +2361,8 @@ describe('PurchasingService', () => {
     const { service, manager, savedQuotes, deleted } = createUpdateQuoteHarness({});
 
     const result = await service.updateSupplierQuote(
-      'pr-update',
-      'quote-001',
+      syntheticId('pr-update'),
+      syntheticId('quote-001'),
       {
         quoteNumber: 'Q-NEW',
         amount: 2000,
@@ -2277,11 +2384,11 @@ describe('PurchasingService', () => {
     expect(result.payableAmount).toBe('2250.00');
     expect(manager.delete).toHaveBeenCalledWith(SupplierQuoteLine, {
       tenantId: 'tenant-001',
-      supplierQuoteId: 'quote-001',
+      supplierQuoteId: syntheticId('quote-001'),
     });
     expect(manager.delete).toHaveBeenCalledWith(SupplierQuoteTax, {
       tenantId: 'tenant-001',
-      supplierQuoteId: 'quote-001',
+      supplierQuoteId: syntheticId('quote-001'),
     });
     expect(deleted).toHaveLength(2);
   });
@@ -2293,8 +2400,8 @@ describe('PurchasingService', () => {
     });
 
     await service.updateSupplierQuote(
-      'pr-update',
-      'quote-001',
+      syntheticId('pr-update'),
+      syntheticId('quote-001'),
       {
         quoteNumber: 'Q-RFQ',
         amount: 800,
@@ -2315,8 +2422,8 @@ describe('PurchasingService', () => {
 
     await expect(
       service.updateSupplierQuote(
-        'pr-update',
-        'quote-001',
+        syntheticId('pr-update'),
+        syntheticId('quote-001'),
         { quoteNumber: 'Q-NEW', amount: 2000, currency: 'COP' },
         actor,
       ),
@@ -2332,8 +2439,8 @@ describe('PurchasingService', () => {
 
     await expect(
       service.updateSupplierQuote(
-        'pr-update',
-        'quote-001',
+        syntheticId('pr-update'),
+        syntheticId('quote-001'),
         { quoteNumber: 'Q-NEW', amount: 2000, currency: 'COP' },
         actor,
       ),
@@ -2343,13 +2450,13 @@ describe('PurchasingService', () => {
 
   it('rechaza corregir una cotización ya adjudicada', async () => {
     const { service, manager } = createUpdateQuoteHarness({
-      award: { id: 'award-001', supplierQuoteId: 'quote-001' },
+      award: { id: 'award-001', supplierQuoteId: syntheticId('quote-001') },
     });
 
     await expect(
       service.updateSupplierQuote(
-        'pr-update',
-        'quote-001',
+        syntheticId('pr-update'),
+        syntheticId('quote-001'),
         { quoteNumber: 'Q-NEW', amount: 2000, currency: 'COP' },
         actor,
       ),
@@ -2359,7 +2466,7 @@ describe('PurchasingService', () => {
 
   it('responde 404 si la cotización no pertenece a la solicitud', async () => {
     const requestRecord = {
-      id: 'pr-update',
+      id: syntheticId('pr-update'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.PENDING_APPROVAL,
       notes: null as string | null,
@@ -2383,12 +2490,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
 
     await expect(
       service.updateSupplierQuote(
-        'pr-update',
-        'quote-missing',
+        syntheticId('pr-update'),
+        syntheticId('quote-missing'),
         { quoteNumber: 'Q-NEW', amount: 2000, currency: 'COP' },
         actor,
       ),
@@ -2418,6 +2526,7 @@ describe('PurchasingService', () => {
     const orderLines: Array<Record<string, unknown>> = [];
 
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest
         .fn()
         .mockImplementation(async (work: (m: unknown) => unknown) => work(manager)),
@@ -2540,12 +2649,13 @@ describe('PurchasingService', () => {
       { applyQuoteToInvitation: jest.fn() } as unknown as RfqService,
       supplierProfileServiceMock,
       emptyTaxCatalogPort,
+      supplierPartyPortMock,
     );
   }
 
   it('R1: orden batch parcial deja la solicitud en APPROVED; al cubrir las 4 líneas queda CONVERTED_TO_PO', async () => {
     const requestRecord = {
-      id: 'pr-r1',
+      id: syntheticId('pr-r1'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.APPROVED,
       neededByDate: null as string | null,
@@ -2553,35 +2663,40 @@ describe('PurchasingService', () => {
     const makeLine = (id: string) => ({
       id,
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-r1',
-      inventoryItemId: `item-${id}`,
+      purchaseRequestId: syntheticId('pr-r1'),
+      inventoryItemId: syntheticId(`item-${id}`),
       quantityRequested: '2.00',
       lineStatus: PurchaseRequestLineStatus.AWARDED,
     });
-    const lines = [makeLine('line-1'), makeLine('line-2'), makeLine('line-3'), makeLine('line-4')];
+    const lines = [
+      makeLine(syntheticId('line-1')),
+      makeLine(syntheticId('line-2')),
+      makeLine(syntheticId('line-3')),
+      makeLine(syntheticId('line-4')),
+    ];
     const awards = [
       {
         id: 'award-1',
-        purchaseRequestLineId: 'line-1',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-1'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '2.00',
       },
       {
         id: 'award-2',
-        purchaseRequestLineId: 'line-2',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-2'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '2.00',
       },
       {
         id: 'award-3',
-        purchaseRequestLineId: 'line-3',
-        awardedPartyRefId: 'party-002',
+        purchaseRequestLineId: syntheticId('line-3'),
+        awardedPartyRefId: syntheticId('party-002'),
         awardedQuantity: '2.00',
       },
       {
         id: 'award-4',
-        purchaseRequestLineId: 'line-4',
-        awardedPartyRefId: 'party-002',
+        purchaseRequestLineId: syntheticId('line-4'),
+        awardedPartyRefId: syntheticId('party-002'),
         awardedQuantity: '2.00',
       },
     ].map((award) => ({ tenantId: 'tenant-001', ...award }));
@@ -2592,21 +2707,21 @@ describe('PurchasingService', () => {
     // Primera tanda: solo las 2 líneas del proveedor 001.
     const first = await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-r1',
+        purchaseRequestId: syntheticId('pr-r1'),
         status: PurchaseOrderStatus.APPROVED,
         orders: [
           {
-            partyRefId: 'party-001',
+            partyRefId: syntheticId('party-001'),
             lines: [
               {
-                purchaseRequestLineId: 'line-1',
-                itemId: 'item-line-1',
+                purchaseRequestLineId: syntheticId('line-1'),
+                itemId: syntheticId(`item-${syntheticId('line-1')}`),
                 quantity: 2,
                 unitCost: 100,
               },
               {
-                purchaseRequestLineId: 'line-2',
-                itemId: 'item-line-2',
+                purchaseRequestLineId: syntheticId('line-2'),
+                itemId: syntheticId(`item-${syntheticId('line-2')}`),
                 quantity: 2,
                 unitCost: 100,
               },
@@ -2630,21 +2745,21 @@ describe('PurchasingService', () => {
     // Segunda tanda: las 2 líneas restantes del proveedor 002.
     const second = await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-r1',
+        purchaseRequestId: syntheticId('pr-r1'),
         status: PurchaseOrderStatus.APPROVED,
         orders: [
           {
-            partyRefId: 'party-002',
+            partyRefId: syntheticId('party-002'),
             lines: [
               {
-                purchaseRequestLineId: 'line-3',
-                itemId: 'item-line-3',
+                purchaseRequestLineId: syntheticId('line-3'),
+                itemId: syntheticId(`item-${syntheticId('line-3')}`),
                 quantity: 2,
                 unitCost: 100,
               },
               {
-                purchaseRequestLineId: 'line-4',
-                itemId: 'item-line-4',
+                purchaseRequestLineId: syntheticId('line-4'),
+                itemId: syntheticId(`item-${syntheticId('line-4')}`),
                 quantity: 2,
                 unitCost: 100,
               },
@@ -2661,16 +2776,16 @@ describe('PurchasingService', () => {
 
   it('R2: rechaza con código ORDER_EXCEEDS_AWARD cuando las órdenes acumuladas superan lo adjudicado', async () => {
     const requestRecord = {
-      id: 'pr-r2',
+      id: syntheticId('pr-r2'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.APPROVED,
       neededByDate: null as string | null,
     };
     const lineOne = {
-      id: 'line-1',
+      id: syntheticId('line-1'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-r2',
-      inventoryItemId: 'item-1',
+      purchaseRequestId: syntheticId('pr-r2'),
+      inventoryItemId: syntheticId('item-1'),
       quantityRequested: '2.00',
       lineStatus: PurchaseRequestLineStatus.AWARDED,
     };
@@ -2678,8 +2793,8 @@ describe('PurchasingService', () => {
       {
         id: 'award-1',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-1',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-1'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '2.00',
       },
     ];
@@ -2690,10 +2805,17 @@ describe('PurchasingService', () => {
     // Primera orden parcial legítima: 1.5 de 2.00 adjudicadas.
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-r2',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-r2'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
-        lines: [{ purchaseRequestLineId: 'line-1', itemId: 'item-1', quantity: 1.5, unitCost: 50 }],
+        lines: [
+          {
+            purchaseRequestLineId: syntheticId('line-1'),
+            itemId: syntheticId('item-1'),
+            quantity: 1.5,
+            unitCost: 50,
+          },
+        ],
       },
       actor,
     );
@@ -2702,10 +2824,17 @@ describe('PurchasingService', () => {
     await expect(
       service.createPurchaseOrderFromRequest(
         {
-          purchaseRequestId: 'pr-r2',
-          partyRefId: 'party-001',
+          purchaseRequestId: syntheticId('pr-r2'),
+          partyRefId: syntheticId('party-001'),
           status: PurchaseOrderStatus.APPROVED,
-          lines: [{ purchaseRequestLineId: 'line-1', itemId: 'item-1', quantity: 1, unitCost: 50 }],
+          lines: [
+            {
+              purchaseRequestLineId: syntheticId('line-1'),
+              itemId: syntheticId('item-1'),
+              quantity: 1,
+              unitCost: 50,
+            },
+          ],
         },
         actor,
       ),
@@ -2714,18 +2843,131 @@ describe('PurchasingService', () => {
     expect(requestRecord.status).toBe(PurchaseRequestStatus.APPROVED);
   });
 
+  describe('orden manual: liga con la solicitud y tope', () => {
+    const awardTo = (party: string, awardedQuantity: string) => ({
+      id: `award-${party}`,
+      tenantId: 'tenant-001',
+      purchaseRequestLineId: syntheticId('line-1'),
+      awardedPartyRefId: syntheticId(party),
+      awardedQuantity,
+    });
+    const arrange = (awards: Array<Record<string, unknown>> = [], itemIds = ['item-1']) => {
+      const request = {
+        id: syntheticId('pr-m'),
+        tenantId: 'tenant-001',
+        requestType: PurchaseRequestType.PROJECT,
+        status: PurchaseRequestStatus.APPROVED,
+        neededByDate: null as string | null,
+      };
+      const lines = itemIds.map((itemId, index) => ({
+        id: syntheticId(`line-${index + 1}`),
+        tenantId: 'tenant-001',
+        purchaseRequestId: request.id,
+        inventoryItemId: syntheticId(itemId),
+        quantityRequested: '5.00',
+        lineStatus: PurchaseRequestLineStatus.OPEN,
+      }));
+      const harness = createOrderingHarness({ request, lines, awards });
+      const service = createRegressionService(harness.manager);
+      const order = (
+        quantity: number,
+        { party = 'party-001', item = 'item-1', unitCost = 50 as number | null } = {},
+      ) =>
+        service.createPurchaseOrderFromRequest(
+          {
+            purchaseRequestId: request.id,
+            partyRefId: syntheticId(party),
+            status: PurchaseOrderStatus.APPROVED,
+            lines: [{ itemId: syntheticId(item), quantity, unitCost: unitCost ?? undefined }],
+          },
+          actor,
+        );
+      return { ...harness, service, request, lines, order };
+    };
+
+    it('sin id liga la única línea del producto, con el costo indicado y por aprobar', async () => {
+      const { order, orderLines, lines } = arrange();
+      await expect(order(5)).resolves.toMatchObject({
+        status: PurchaseOrderStatus.PENDING_APPROVAL,
+        approvedByUserId: null,
+      });
+      expect(orderLines).toEqual([
+        expect.objectContaining({ purchaseRequestLineId: lines[0]!.id, unitCost: '50.00' }),
+      ]);
+      expect(lines[0]!.lineStatus).toBe(PurchaseRequestLineStatus.ORDERED);
+    });
+
+    it('sin costo se rechaza', async () => {
+      const { order } = arrange();
+      await expect(order(5, { unitCost: null })).rejects.toThrow('indica el costo unitario');
+    });
+
+    it('sin id y con el producto en dos líneas, lo exige', async () => {
+      const { order } = arrange([], ['item-1', 'item-1']);
+      await expect(order(1)).rejects.toMatchObject({ response: { code: 'REQUEST_LINE_REQUIRED' } });
+    });
+
+    it('sin adjudicación, el tope suma lo ordenado a todos los proveedores', async () => {
+      const { order } = arrange();
+      await order(3);
+      await expect(order(2.01, { party: 'party-002' })).rejects.toMatchObject({
+        response: { code: 'ORDER_EXCEEDS_REQUEST' },
+      });
+      await order(2, { party: 'party-002' });
+    });
+
+    it('con adjudicación rige la adjudicación', async () => {
+      const { order } = arrange([awardTo('party-001', '3.00')]);
+      await expect(order(1, { party: 'party-002' })).rejects.toThrow(
+        'La línea seleccionada no tiene adjudicación para el proveedor indicado.',
+      );
+      await expect(order(4)).rejects.toMatchObject({ response: { code: 'ORDER_EXCEEDS_AWARD' } });
+    });
+
+    it('un producto ajeno a la solicitud entra sin línea', async () => {
+      const { order, orderLines, lines, manager } = arrange();
+      manager.count!.mockResolvedValue(1);
+      await order(50, { item: 'item-otro' });
+      expect(orderLines).toEqual([expect.objectContaining({ purchaseRequestLineId: null })]);
+      expect(lines[0]!.lineStatus).toBe(PurchaseRequestLineStatus.OPEN);
+    });
+
+    it('adjudicar después descuenta lo ordenado a otro proveedor', async () => {
+      const { order, service, request, lines } = arrange();
+      await order(2);
+      const award = (awardedQuantity: string) =>
+        service.createLineAwards(
+          request.id,
+          {
+            awards: [
+              {
+                purchaseRequestLineId: lines[0]!.id,
+                awardedPartyRefId: syntheticId('party-002'),
+                awardedQuantity,
+              },
+            ],
+          },
+          actor,
+        );
+      await expect(award('4.00')).rejects.toMatchObject({
+        response: { code: 'AWARD_EXCEEDS_REQUEST' },
+      });
+      await expect(award('3.00')).resolves.toMatchObject({ awards: [expect.anything()] });
+    });
+  });
+
   it('R3: orden parcial deja la línea en AWARDED; al completar la cantidad adjudicada queda ORDERED', async () => {
     const requestRecord = {
-      id: 'pr-r3',
+      id: syntheticId('pr-r3'),
       tenantId: 'tenant-001',
       status: PurchaseRequestStatus.APPROVED,
       neededByDate: null as string | null,
     };
     const lineOne = {
-      id: 'line-1',
+      id: syntheticId('line-1'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-r3',
-      inventoryItemId: 'item-1',
+      purchaseRequestId: syntheticId('pr-r3'),
+      inventoryItemId: syntheticId('item-1'),
       quantityRequested: '2.00',
       lineStatus: PurchaseRequestLineStatus.AWARDED,
     };
@@ -2733,8 +2975,8 @@ describe('PurchasingService', () => {
       {
         id: 'award-1',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-1',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-1'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '2.00',
       },
     ];
@@ -2744,10 +2986,17 @@ describe('PurchasingService', () => {
 
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-r3',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-r3'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
-        lines: [{ purchaseRequestLineId: 'line-1', itemId: 'item-1', quantity: 1, unitCost: 50 }],
+        lines: [
+          {
+            purchaseRequestLineId: syntheticId('line-1'),
+            itemId: syntheticId('item-1'),
+            quantity: 1,
+            unitCost: 50,
+          },
+        ],
       },
       actor,
     );
@@ -2758,10 +3007,17 @@ describe('PurchasingService', () => {
 
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-r3',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-r3'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
-        lines: [{ purchaseRequestLineId: 'line-1', itemId: 'item-1', quantity: 1, unitCost: 50 }],
+        lines: [
+          {
+            purchaseRequestLineId: syntheticId('line-1'),
+            itemId: syntheticId('item-1'),
+            quantity: 1,
+            unitCost: 50,
+          },
+        ],
       },
       actor,
     );
@@ -2791,20 +3047,27 @@ describe('PurchasingService', () => {
       id,
       tenantId: 'tenant-001',
       purchaseRequestId,
-      inventoryItemId: `item-${id}`,
+      inventoryItemId: syntheticId(`item-${id}`),
       quantityRequested: '4.00',
       lineStatus,
     };
   }
 
   it('CA-304: cotización de otra solicitud responde 400 AWARD_QUOTE_MISMATCH', async () => {
-    const request = createAwardTestRequest('pr-304a', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-304a', 'pr-304a', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-304a'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-304a'),
+      syntheticId('pr-304a'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const quote = {
-      id: 'quote-otra',
+      id: syntheticId('quote-otra'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-otra',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-otra'),
+      partyRefId: syntheticId('party-001'),
       currency: 'COP',
     };
     const awards: Array<Record<string, unknown>> = [];
@@ -2813,14 +3076,14 @@ describe('PurchasingService', () => {
 
     const error = await service
       .createLineAwards(
-        'pr-304a',
+        syntheticId('pr-304a'),
         {
           awards: [
             {
-              purchaseRequestLineId: 'line-304a',
-              awardedPartyRefId: 'party-001',
+              purchaseRequestLineId: syntheticId('line-304a'),
+              awardedPartyRefId: syntheticId('party-001'),
               awardedQuantity: '2.00',
-              supplierQuoteId: 'quote-otra',
+              supplierQuoteId: syntheticId('quote-otra'),
             },
           ],
         },
@@ -2834,13 +3097,20 @@ describe('PurchasingService', () => {
   });
 
   it('CA-304: cotización de otro proveedor responde 400 AWARD_SUPPLIER_MISMATCH', async () => {
-    const request = createAwardTestRequest('pr-304b', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-304b', 'pr-304b', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-304b'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-304b'),
+      syntheticId('pr-304b'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const quote = {
-      id: 'quote-304b',
+      id: syntheticId('quote-304b'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-304b',
-      partyRefId: 'party-999',
+      purchaseRequestId: syntheticId('pr-304b'),
+      partyRefId: syntheticId('party-999'),
       currency: 'COP',
     };
     const awards: Array<Record<string, unknown>> = [];
@@ -2849,14 +3119,14 @@ describe('PurchasingService', () => {
 
     const error = await service
       .createLineAwards(
-        'pr-304b',
+        syntheticId('pr-304b'),
         {
           awards: [
             {
-              purchaseRequestLineId: 'line-304b',
-              awardedPartyRefId: 'party-001',
+              purchaseRequestLineId: syntheticId('line-304b'),
+              awardedPartyRefId: syntheticId('party-001'),
               awardedQuantity: '2.00',
-              supplierQuoteId: 'quote-304b',
+              supplierQuoteId: syntheticId('quote-304b'),
             },
           ],
         },
@@ -2870,13 +3140,20 @@ describe('PurchasingService', () => {
   });
 
   it('CA-304: cotización sin línea para el producto responde 400 AWARD_QUOTE_LINE_MISSING', async () => {
-    const request = createAwardTestRequest('pr-304c', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-304c', 'pr-304c', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-304c'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-304c'),
+      syntheticId('pr-304c'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const quote = {
-      id: 'quote-304c',
+      id: syntheticId('quote-304c'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-304c',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-304c'),
+      partyRefId: syntheticId('party-001'),
       currency: 'COP',
     };
     const awards: Array<Record<string, unknown>> = [];
@@ -2886,14 +3163,14 @@ describe('PurchasingService', () => {
 
     const error = await service
       .createLineAwards(
-        'pr-304c',
+        syntheticId('pr-304c'),
         {
           awards: [
             {
-              purchaseRequestLineId: 'line-304c',
-              awardedPartyRefId: 'party-001',
+              purchaseRequestLineId: syntheticId('line-304c'),
+              awardedPartyRefId: syntheticId('party-001'),
               awardedQuantity: '2.00',
-              supplierQuoteId: 'quote-304c',
+              supplierQuoteId: syntheticId('quote-304c'),
             },
           ],
         },
@@ -2907,14 +3184,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-303: proveedor distinto sobre línea adjudicada en no-PROJECT responde 409 AWARD_PARTY_CONFLICT', async () => {
-    const request = createAwardTestRequest('pr-303', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-303', 'pr-303', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-303'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-303'),
+      syntheticId('pr-303'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-303',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-303',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-303'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
       },
     ];
@@ -2923,12 +3207,12 @@ describe('PurchasingService', () => {
 
     const error = await service
       .createLineAwards(
-        'pr-303',
+        syntheticId('pr-303'),
         {
           awards: [
             {
-              purchaseRequestLineId: 'line-303',
-              awardedPartyRefId: 'party-002',
+              purchaseRequestLineId: syntheticId('line-303'),
+              awardedPartyRefId: syntheticId('party-002'),
               awardedQuantity: '2.00',
             },
           ],
@@ -2941,18 +3225,22 @@ describe('PurchasingService', () => {
     expect(error.getStatus()).toBe(409);
     expect(error.getResponse()).toMatchObject({ code: 'AWARD_PARTY_CONFLICT' });
     expect(awards).toHaveLength(1);
-    expect(awards[0]?.awardedPartyRefId).toBe('party-001');
+    expect(awards[0]?.awardedPartyRefId).toBe(syntheticId('party-001'));
   });
 
   it('CA-303: en PROJECT un proveedor distinto con cantidad restante es legítimo', async () => {
-    const request = createAwardTestRequest('pr-303b', PurchaseRequestType.PROJECT);
-    const line = createAwardTestLine('line-303b', 'pr-303b', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(syntheticId('pr-303b'), PurchaseRequestType.PROJECT);
+    const line = createAwardTestLine(
+      syntheticId('line-303b'),
+      syntheticId('pr-303b'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-303b',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-303b',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-303b'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '2.00',
       },
     ];
@@ -2960,12 +3248,12 @@ describe('PurchasingService', () => {
     const service = createRegressionService(manager);
 
     const result = await service.createLineAwards(
-      'pr-303b',
+      syntheticId('pr-303b'),
       {
         awards: [
           {
-            purchaseRequestLineId: 'line-303b',
-            awardedPartyRefId: 'party-002',
+            purchaseRequestLineId: syntheticId('line-303b'),
+            awardedPartyRefId: syntheticId('party-002'),
             awardedQuantity: '2.00',
           },
         ],
@@ -2975,7 +3263,10 @@ describe('PurchasingService', () => {
 
     expect(result.awards).toHaveLength(1);
     expect(result.awards[0]).toEqual(
-      expect.objectContaining({ awardedPartyRefId: 'party-002', awardedQuantity: '2.00' }),
+      expect.objectContaining({
+        awardedPartyRefId: syntheticId('party-002'),
+        awardedQuantity: '2.00',
+      }),
     );
     expect(result.coverage).toBe(PurchaseRequestAwardCoverage.FULLY_AWARDED);
     expect(awards).toHaveLength(2);
@@ -2984,26 +3275,33 @@ describe('PurchasingService', () => {
   });
 
   it('CA-306: reenviar el mismo payload es un NO-OP idempotente (un solo award)', async () => {
-    const request = createAwardTestRequest('pr-306', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-306', 'pr-306', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-306'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-306'),
+      syntheticId('pr-306'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const awards: Array<Record<string, unknown>> = [];
     const { manager } = createOrderingHarness({ request, lines: [line], awards });
     const service = createRegressionService(manager);
     const payload = {
       awards: [
         {
-          purchaseRequestLineId: 'line-306',
-          awardedPartyRefId: 'party-001',
+          purchaseRequestLineId: syntheticId('line-306'),
+          awardedPartyRefId: syntheticId('party-001'),
           awardedQuantity: '4.00',
         },
       ],
     };
 
-    const first = await service.createLineAwards('pr-306', payload, actor);
+    const first = await service.createLineAwards(syntheticId('pr-306'), payload, actor);
     expect(first.awards).toHaveLength(1);
     expect(first.coverage).toBe(PurchaseRequestAwardCoverage.FULLY_AWARDED);
 
-    const second = await service.createLineAwards('pr-306', payload, actor);
+    const second = await service.createLineAwards(syntheticId('pr-306'), payload, actor);
 
     expect(second.awards).toHaveLength(1);
     expect(second.awards[0]?.id).toBe(first.awards[0]?.id);
@@ -3012,19 +3310,26 @@ describe('PurchasingService', () => {
   });
 
   it('CA-306: misma cantidad y cotización con notas distintas actualiza solo las notas', async () => {
-    const request = createAwardTestRequest('pr-306b', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-306b', 'pr-306b', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-306b'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-306b'),
+      syntheticId('pr-306b'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const awards: Array<Record<string, unknown>> = [];
     const { manager } = createOrderingHarness({ request, lines: [line], awards });
     const service = createRegressionService(manager);
 
     await service.createLineAwards(
-      'pr-306b',
+      syntheticId('pr-306b'),
       {
         awards: [
           {
-            purchaseRequestLineId: 'line-306b',
-            awardedPartyRefId: 'party-001',
+            purchaseRequestLineId: syntheticId('line-306b'),
+            awardedPartyRefId: syntheticId('party-001'),
             awardedQuantity: '4.00',
             awardNotes: 'Nota original',
           },
@@ -3034,12 +3339,12 @@ describe('PurchasingService', () => {
     );
 
     const second = await service.createLineAwards(
-      'pr-306b',
+      syntheticId('pr-306b'),
       {
         awards: [
           {
-            purchaseRequestLineId: 'line-306b',
-            awardedPartyRefId: 'party-001',
+            purchaseRequestLineId: syntheticId('line-306b'),
+            awardedPartyRefId: syntheticId('party-001'),
             awardedQuantity: '4.00',
             awardNotes: 'Nota corregida',
           },
@@ -3055,21 +3360,28 @@ describe('PurchasingService', () => {
   });
 
   it('CA-307: revoca sin orden viva y con cotizaciones reabre la línea en PENDING_QUOTE', async () => {
-    const request = createAwardTestRequest('pr-307a', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-307a', 'pr-307a', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-307a'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-307a'),
+      syntheticId('pr-307a'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-307a',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-307a',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-307a'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
       },
     ];
     const { manager } = createOrderingHarness({ request, lines: [line], awards, quoteCount: 2 });
     const service = createRegressionService(manager);
 
-    const result = await service.revokeLineAward('pr-307a', 'award-307a', actor);
+    const result = await service.revokeLineAward(syntheticId('pr-307a'), 'award-307a', actor);
 
     expect(result).toEqual({
       awardId: 'award-307a',
@@ -3081,14 +3393,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-307: sin cotizaciones la línea reabre en OPEN aunque solo haya órdenes canceladas', async () => {
-    const request = createAwardTestRequest('pr-307b', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-307b', 'pr-307b', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-307b'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-307b'),
+      syntheticId('pr-307b'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-307b',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-307b',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-307b'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
       },
     ];
@@ -3100,22 +3419,22 @@ describe('PurchasingService', () => {
     });
     // Una orden CANCELLED no es orden viva: no bloquea la revocación.
     orders.push({
-      id: 'po-cancelled',
+      id: syntheticId('po-cancelled'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-307b',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-307b'),
+      partyRefId: syntheticId('party-001'),
       status: PurchaseOrderStatus.CANCELLED,
     });
     orderLines.push({
-      id: 'pol-cancelled',
+      id: syntheticId('pol-cancelled'),
       tenantId: 'tenant-001',
-      purchaseOrderId: 'po-cancelled',
-      purchaseRequestLineId: 'line-307b',
+      purchaseOrderId: syntheticId('po-cancelled'),
+      purchaseRequestLineId: syntheticId('line-307b'),
       quantity: '2.00',
     });
     const service = createRegressionService(manager);
 
-    const result = await service.revokeLineAward('pr-307b', 'award-307b', actor);
+    const result = await service.revokeLineAward(syntheticId('pr-307b'), 'award-307b', actor);
 
     expect(result).toEqual({
       awardId: 'award-307b',
@@ -3126,14 +3445,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-307: con orden de compra viva responde 409 AWARD_ALREADY_ORDERED y no borra', async () => {
-    const request = createAwardTestRequest('pr-307c', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-307c', 'pr-307c', PurchaseRequestLineStatus.ORDERED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-307c'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-307c'),
+      syntheticId('pr-307c'),
+      PurchaseRequestLineStatus.ORDERED,
+    );
     const awards = [
       {
         id: 'award-307c',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-307c',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-307c'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
       },
     ];
@@ -3143,23 +3469,23 @@ describe('PurchasingService', () => {
       awards,
     });
     orders.push({
-      id: 'po-live',
+      id: syntheticId('po-live'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-307c',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-307c'),
+      partyRefId: syntheticId('party-001'),
       status: PurchaseOrderStatus.APPROVED,
     });
     orderLines.push({
-      id: 'pol-live',
+      id: syntheticId('pol-live'),
       tenantId: 'tenant-001',
-      purchaseOrderId: 'po-live',
-      purchaseRequestLineId: 'line-307c',
+      purchaseOrderId: syntheticId('po-live'),
+      purchaseRequestLineId: syntheticId('line-307c'),
       quantity: '1.00',
     });
     const service = createRegressionService(manager);
 
     const error = await service
-      .revokeLineAward('pr-307c', 'award-307c', actor)
+      .revokeLineAward(syntheticId('pr-307c'), 'award-307c', actor)
       .catch((caught) => caught);
 
     expect(error).toBeInstanceOf(ConflictException);
@@ -3170,28 +3496,32 @@ describe('PurchasingService', () => {
   });
 
   it('CA-307: revocar un award de reparto PROJECT conserva la línea AWARDED si quedan otros awards', async () => {
-    const request = createAwardTestRequest('pr-307d', PurchaseRequestType.PROJECT);
-    const line = createAwardTestLine('line-307d', 'pr-307d', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(syntheticId('pr-307d'), PurchaseRequestType.PROJECT);
+    const line = createAwardTestLine(
+      syntheticId('line-307d'),
+      syntheticId('pr-307d'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-307d-1',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-307d',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-307d'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '2.00',
       },
       {
         id: 'award-307d-2',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-307d',
-        awardedPartyRefId: 'party-002',
+        purchaseRequestLineId: syntheticId('line-307d'),
+        awardedPartyRefId: syntheticId('party-002'),
         awardedQuantity: '2.00',
       },
     ];
     const { manager } = createOrderingHarness({ request, lines: [line], awards });
     const service = createRegressionService(manager);
 
-    const result = await service.revokeLineAward('pr-307d', 'award-307d-1', actor);
+    const result = await service.revokeLineAward(syntheticId('pr-307d'), 'award-307d-1', actor);
 
     expect(result).toEqual({
       awardId: 'award-307d-1',
@@ -3203,14 +3533,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-308: el costo congelado del award prevalece y se aplica a la línea de la OC', async () => {
-    const request = createAwardTestRequest('pr-308a', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-308a', 'pr-308a', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-308a'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-308a'),
+      syntheticId('pr-308a'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-308a',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-308a',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-308a'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
         supplierQuoteId: null,
         unitCost: '150.00',
@@ -3222,13 +3559,13 @@ describe('PurchasingService', () => {
 
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-308a',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-308a'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
         lines: [
           {
-            purchaseRequestLineId: 'line-308a',
-            itemId: 'item-line-308a',
+            purchaseRequestLineId: syntheticId('line-308a'),
+            itemId: syntheticId(`item-${syntheticId('line-308a')}`),
             quantity: 2,
             unitCost: 150,
           },
@@ -3241,16 +3578,23 @@ describe('PurchasingService', () => {
   });
 
   it('CA-308: sin snapshot el costo deriva de la línea de cotización del award', async () => {
-    const request = createAwardTestRequest('pr-308b', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-308b', 'pr-308b', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-308b'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-308b'),
+      syntheticId('pr-308b'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-308b',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-308b',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-308b'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
-        supplierQuoteId: 'quote-308b',
+        supplierQuoteId: syntheticId('quote-308b'),
         unitCost: null,
         currency: null,
       },
@@ -3258,8 +3602,8 @@ describe('PurchasingService', () => {
     const quoteLine = {
       id: 'ql-308b',
       tenantId: 'tenant-001',
-      supplierQuoteId: 'quote-308b',
-      purchaseRequestLineId: 'line-308b',
+      supplierQuoteId: syntheticId('quote-308b'),
+      purchaseRequestLineId: syntheticId('line-308b'),
       unitCost: '77.50',
       lineAmount: '310.00',
     };
@@ -3273,13 +3617,13 @@ describe('PurchasingService', () => {
 
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-308b',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-308b'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
         lines: [
           {
-            purchaseRequestLineId: 'line-308b',
-            itemId: 'item-line-308b',
+            purchaseRequestLineId: syntheticId('line-308b'),
+            itemId: syntheticId(`item-${syntheticId('line-308b')}`),
             quantity: 2,
             unitCost: 77.5,
           },
@@ -3292,14 +3636,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-308: divergencia del cliente mayor a un céntimo responde 400 UNIT_COST_MISMATCH', async () => {
-    const request = createAwardTestRequest('pr-308c', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-308c', 'pr-308c', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-308c'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-308c'),
+      syntheticId('pr-308c'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-308c',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-308c',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-308c'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
         supplierQuoteId: null,
         unitCost: '150.00',
@@ -3312,13 +3663,13 @@ describe('PurchasingService', () => {
     const error = await service
       .createPurchaseOrderFromRequest(
         {
-          purchaseRequestId: 'pr-308c',
-          partyRefId: 'party-001',
+          purchaseRequestId: syntheticId('pr-308c'),
+          partyRefId: syntheticId('party-001'),
           status: PurchaseOrderStatus.APPROVED,
           lines: [
             {
-              purchaseRequestLineId: 'line-308c',
-              itemId: 'item-line-308c',
+              purchaseRequestLineId: syntheticId('line-308c'),
+              itemId: syntheticId(`item-${syntheticId('line-308c')}`),
               quantity: 1,
               unitCost: 151,
             },
@@ -3334,14 +3685,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-308: la escotilla sin cotización acepta el costo que envía el cliente', async () => {
-    const request = createAwardTestRequest('pr-308d', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-308d', 'pr-308d', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-308d'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-308d'),
+      syntheticId('pr-308d'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-308d',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-308d',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-308d'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
         supplierQuoteId: null,
         unitCost: null,
@@ -3353,13 +3711,13 @@ describe('PurchasingService', () => {
 
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-308d',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-308d'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
         lines: [
           {
-            purchaseRequestLineId: 'line-308d',
-            itemId: 'item-line-308d',
+            purchaseRequestLineId: syntheticId('line-308d'),
+            itemId: syntheticId(`item-${syntheticId('line-308d')}`),
             quantity: 1,
             unitCost: 80,
           },
@@ -3372,14 +3730,21 @@ describe('PurchasingService', () => {
   });
 
   it('CA-308: sin costo congelado, sin cotización y sin valor del cliente no crea línea con costo 0', async () => {
-    const request = createAwardTestRequest('pr-308e', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-308e', 'pr-308e', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-308e'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-308e'),
+      syntheticId('pr-308e'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-308e',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-308e',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-308e'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
         supplierQuoteId: null,
         unitCost: null,
@@ -3392,10 +3757,16 @@ describe('PurchasingService', () => {
     await expect(
       service.createPurchaseOrderFromRequest(
         {
-          purchaseRequestId: 'pr-308e',
-          partyRefId: 'party-001',
+          purchaseRequestId: syntheticId('pr-308e'),
+          partyRefId: syntheticId('party-001'),
           status: PurchaseOrderStatus.APPROVED,
-          lines: [{ purchaseRequestLineId: 'line-308e', itemId: 'item-line-308e', quantity: 1 }],
+          lines: [
+            {
+              purchaseRequestLineId: syntheticId('line-308e'),
+              itemId: syntheticId(`item-${syntheticId('line-308e')}`),
+              quantity: 1,
+            },
+          ],
         },
         actor,
       ),
@@ -3404,19 +3775,26 @@ describe('PurchasingService', () => {
   });
 
   it('adenda §12.5: la escotilla congela el costo aportado como snapshot del award', async () => {
-    const request = createAwardTestRequest('pr-309', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-309', 'pr-309', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-309'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-309'),
+      syntheticId('pr-309'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const awards: Array<Record<string, unknown>> = [];
     const { manager } = createOrderingHarness({ request, lines: [line], awards });
     const service = createRegressionService(manager);
 
     const result = await service.createLineAwards(
-      'pr-309',
+      syntheticId('pr-309'),
       {
         awards: [
           {
-            purchaseRequestLineId: 'line-309',
-            awardedPartyRefId: 'party-001',
+            purchaseRequestLineId: syntheticId('line-309'),
+            awardedPartyRefId: syntheticId('party-001'),
             awardedQuantity: '4.00',
             unitCost: '150.00',
           },
@@ -3434,20 +3812,31 @@ describe('PurchasingService', () => {
   });
 
   it('adenda §12.5: reenvío de escotilla con costo corregido actualiza el snapshot (no es no-op)', async () => {
-    const request = createAwardTestRequest('pr-309b', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-309b', 'pr-309b', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-309b'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-309b'),
+      syntheticId('pr-309b'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const awards: Array<Record<string, unknown>> = [];
     const { manager } = createOrderingHarness({ request, lines: [line], awards });
     const service = createRegressionService(manager);
     const base = {
-      purchaseRequestLineId: 'line-309b',
-      awardedPartyRefId: 'party-001',
+      purchaseRequestLineId: syntheticId('line-309b'),
+      awardedPartyRefId: syntheticId('party-001'),
       awardedQuantity: '4.00',
     };
 
-    await service.createLineAwards('pr-309b', { awards: [{ ...base, unitCost: '150.00' }] }, actor);
+    await service.createLineAwards(
+      syntheticId('pr-309b'),
+      { awards: [{ ...base, unitCost: '150.00' }] },
+      actor,
+    );
     const second = await service.createLineAwards(
-      'pr-309b',
+      syntheticId('pr-309b'),
       { awards: [{ ...base, unitCost: '160.00' }] },
       actor,
     );
@@ -3458,20 +3847,27 @@ describe('PurchasingService', () => {
   });
 
   it('adenda §12.5: award con cotización y costo del cliente divergente responde 400 UNIT_COST_MISMATCH', async () => {
-    const request = createAwardTestRequest('pr-309c', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-309c', 'pr-309c', PurchaseRequestLineStatus.OPEN);
+    const request = createAwardTestRequest(
+      syntheticId('pr-309c'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-309c'),
+      syntheticId('pr-309c'),
+      PurchaseRequestLineStatus.OPEN,
+    );
     const quote = {
-      id: 'quote-309c',
+      id: syntheticId('quote-309c'),
       tenantId: 'tenant-001',
-      purchaseRequestId: 'pr-309c',
-      partyRefId: 'party-001',
+      purchaseRequestId: syntheticId('pr-309c'),
+      partyRefId: syntheticId('party-001'),
       currency: 'COP',
     };
     const quoteLine = {
       id: 'ql-309c',
       tenantId: 'tenant-001',
-      supplierQuoteId: 'quote-309c',
-      purchaseRequestLineId: 'line-309c',
+      supplierQuoteId: syntheticId('quote-309c'),
+      purchaseRequestLineId: syntheticId('line-309c'),
       unitCost: '77.50',
       lineAmount: '310.00',
     };
@@ -3486,13 +3882,13 @@ describe('PurchasingService', () => {
 
     const error = await service
       .createLineAwards(
-        'pr-309c',
+        syntheticId('pr-309c'),
         {
           awards: [
             {
-              purchaseRequestLineId: 'line-309c',
-              supplierQuoteId: 'quote-309c',
-              awardedPartyRefId: 'party-001',
+              purchaseRequestLineId: syntheticId('line-309c'),
+              supplierQuoteId: syntheticId('quote-309c'),
+              awardedPartyRefId: syntheticId('party-001'),
               awardedQuantity: '4.00',
               unitCost: '80.00',
             },
@@ -3507,14 +3903,21 @@ describe('PurchasingService', () => {
   });
 
   it('adenda §12.5: la orden desde un award de escotilla usa el snapshot sin exigir costo del cliente', async () => {
-    const request = createAwardTestRequest('pr-309d', PurchaseRequestType.REPLENISHMENT);
-    const line = createAwardTestLine('line-309d', 'pr-309d', PurchaseRequestLineStatus.AWARDED);
+    const request = createAwardTestRequest(
+      syntheticId('pr-309d'),
+      PurchaseRequestType.REPLENISHMENT,
+    );
+    const line = createAwardTestLine(
+      syntheticId('line-309d'),
+      syntheticId('pr-309d'),
+      PurchaseRequestLineStatus.AWARDED,
+    );
     const awards = [
       {
         id: 'award-309d',
         tenantId: 'tenant-001',
-        purchaseRequestLineId: 'line-309d',
-        awardedPartyRefId: 'party-001',
+        purchaseRequestLineId: syntheticId('line-309d'),
+        awardedPartyRefId: syntheticId('party-001'),
         awardedQuantity: '4.00',
         supplierQuoteId: null,
         unitCost: '150.00',
@@ -3526,10 +3929,16 @@ describe('PurchasingService', () => {
 
     await service.createPurchaseOrderFromRequest(
       {
-        purchaseRequestId: 'pr-309d',
-        partyRefId: 'party-001',
+        purchaseRequestId: syntheticId('pr-309d'),
+        partyRefId: syntheticId('party-001'),
         status: PurchaseOrderStatus.APPROVED,
-        lines: [{ purchaseRequestLineId: 'line-309d', itemId: 'item-line-309d', quantity: 2 }],
+        lines: [
+          {
+            purchaseRequestLineId: syntheticId('line-309d'),
+            itemId: syntheticId(`item-${syntheticId('line-309d')}`),
+            quantity: 2,
+          },
+        ],
       },
       actor,
     );
@@ -3546,7 +3955,7 @@ describe('PurchasingQueryService', () => {
   it('returns request detail with lines, quotes and awards scoped by line ids', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-001',
+        id: syntheticId('pr-001'),
         tenantId: 'tenant-001',
         requestNumber: 'PR-000010',
         requestType: PurchaseRequestType.REPLENISHMENT,
@@ -3563,18 +3972,18 @@ describe('PurchasingQueryService', () => {
         .fn()
         .mockResolvedValueOnce([
           {
-            id: 'line-001',
+            id: syntheticId('line-001'),
             tenantId: 'tenant-001',
-            purchaseRequestId: 'pr-001',
-            inventoryItemId: 'item-001',
+            purchaseRequestId: syntheticId('pr-001'),
+            inventoryItemId: syntheticId('item-001'),
           },
         ])
         .mockResolvedValueOnce([
           {
-            id: 'quote-001',
+            id: syntheticId('quote-001'),
             tenantId: 'tenant-001',
-            purchaseRequestId: 'pr-001',
-            partyRefId: 'party-001',
+            purchaseRequestId: syntheticId('pr-001'),
+            partyRefId: syntheticId('party-001'),
             amount: '100000',
           },
         ])
@@ -3583,8 +3992,8 @@ describe('PurchasingQueryService', () => {
           {
             id: 'award-001',
             tenantId: 'tenant-001',
-            purchaseRequestLineId: 'line-001',
-            awardedPartyRefId: 'party-001',
+            purchaseRequestLineId: syntheticId('line-001'),
+            awardedPartyRefId: syntheticId('party-001'),
           },
         ])
         .mockResolvedValueOnce([])
@@ -3604,9 +4013,9 @@ describe('PurchasingQueryService', () => {
       emptyTaxCatalogPort,
     );
 
-    const result = await service.getRequestDetail('pr-001');
+    const result = await service.getRequestDetail(syntheticId('pr-001'));
 
-    expect(result.request.id).toBe('pr-001');
+    expect(result.request.id).toBe(syntheticId('pr-001'));
     expect(result.lines).toHaveLength(1);
     expect(result.quotes).toHaveLength(1);
     expect(result.quotes[0]?.lines).toEqual([]);
@@ -3631,7 +4040,7 @@ describe('PurchasingQueryService', () => {
   it('estimatedAmount de aprobación no incluye IVA (CA-25-09)', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-policy',
+        id: syntheticId('pr-policy'),
         tenantId: 'tenant-001',
         requestNumber: 'PR-000099',
         requestType: PurchaseRequestType.REPLENISHMENT,
@@ -3649,9 +4058,9 @@ describe('PurchasingQueryService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
           {
-            id: 'quote-iva',
+            id: syntheticId('quote-iva'),
             tenantId: 'tenant-001',
-            purchaseRequestId: 'pr-policy',
+            purchaseRequestId: syntheticId('pr-policy'),
             amount: '490000',
             shippingCost: '0',
             payableAmount: '583100.00',
@@ -3675,7 +4084,7 @@ describe('PurchasingQueryService', () => {
       emptyTaxCatalogPort,
     );
 
-    const result = await service.getRequestDetail('pr-policy');
+    const result = await service.getRequestDetail(syntheticId('pr-policy'));
 
     expect(result.estimatedAmount).toBe(490000);
     expect(result.approvalPolicy.approvalLevel).toBe('BUYER');
@@ -3685,7 +4094,7 @@ describe('PurchasingQueryService', () => {
   it('CA-25-11: GET detail expone presets PURCHASE del catálogo', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-presets',
+        id: syntheticId('pr-presets'),
         tenantId: 'tenant-001',
         requestNumber: 'PR-000025',
         requestType: PurchaseRequestType.REPLENISHMENT,
@@ -3739,7 +4148,7 @@ describe('PurchasingQueryService', () => {
       catalogPort,
     );
 
-    const result = await service.getRequestDetail('pr-presets');
+    const result = await service.getRequestDetail(syntheticId('pr-presets'));
 
     expect(catalogPort.listByContext).toHaveBeenCalledWith(TaxContext.PURCHASE);
     expect(result.purchaseTaxPresets).toEqual(
@@ -3763,7 +4172,7 @@ describe('PurchasingQueryService', () => {
   it('enriches RFQ invitations with supplier displayName', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue({
-        id: 'pr-010',
+        id: syntheticId('pr-010'),
         tenantId: 'tenant-001',
         requestNumber: 'PR-000020',
         requestType: PurchaseRequestType.REPLENISHMENT,
@@ -3777,7 +4186,7 @@ describe('PurchasingQueryService', () => {
         getOne: jest.fn().mockResolvedValue({
           id: 'rfq-001',
           tenantId: 'tenant-001',
-          purchaseRequestId: 'pr-010',
+          purchaseRequestId: syntheticId('pr-010'),
           status: 'SENT',
         }),
       }),
@@ -3791,7 +4200,7 @@ describe('PurchasingQueryService', () => {
             id: 'inv-001',
             tenantId: 'tenant-001',
             rfqId: 'rfq-001',
-            partyRefId: 'party-001',
+            partyRefId: syntheticId('party-001'),
             status: 'INVITED',
           },
         ]),
@@ -3801,9 +4210,9 @@ describe('PurchasingQueryService', () => {
       getSupplierSummariesBatch: jest.fn().mockResolvedValue(
         new Map([
           [
-            'party-001',
+            syntheticId('party-001'),
             {
-              partyRefId: 'party-001',
+              partyRefId: syntheticId('party-001'),
               displayName: 'Proveedor Andino',
               primaryContact: null,
               phone: null,
@@ -3825,24 +4234,27 @@ describe('PurchasingQueryService', () => {
       emptyTaxCatalogPort,
     );
 
-    const result = await service.getRequestDetail('pr-010');
+    const result = await service.getRequestDetail(syntheticId('pr-010'));
 
     expect(result.rfq).not.toBeNull();
     expect(result.rfq?.invitations).toEqual([
       expect.objectContaining({
         id: 'inv-001',
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         displayName: 'Proveedor Andino',
       }),
     ]);
-    expect(supplierPartyPort.getSupplierSummariesBatch).toHaveBeenCalledWith(['party-001']);
+    expect(supplierPartyPort.getSupplierSummariesBatch).toHaveBeenCalledWith([
+      syntheticId('party-001'),
+    ]);
     expect(manager.find).toHaveBeenCalledTimes(4);
   });
 
   it('returns provider summary through the supplier port', async () => {
     const supplierPartyPort: jest.Mocked<SupplierPartyPort> = {
+      hasSupplierRole: jest.fn().mockResolvedValue(true),
       getSupplierSummary: jest.fn().mockResolvedValue({
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         displayName: 'Proveedor Norte',
         primaryContact: 'Mesa comercial',
         phone: '3000000000',
@@ -3861,10 +4273,10 @@ describe('PurchasingQueryService', () => {
       emptyTaxCatalogPort,
     );
 
-    const result = await service.getProviderSummary('party-001');
+    const result = await service.getProviderSummary(syntheticId('party-001'));
 
     expect(result.displayName).toBe('Proveedor Norte');
-    expect(supplierPartyPort.getSupplierSummary).toHaveBeenCalledWith('party-001');
+    expect(supplierPartyPort.getSupplierSummary).toHaveBeenCalledWith(syntheticId('party-001'));
   });
 
   it('searches suppliers through the supplier port', async () => {
@@ -3874,7 +4286,7 @@ describe('PurchasingQueryService', () => {
       searchSuppliers: jest.fn().mockResolvedValue({
         data: [
           {
-            partyRefId: 'party-001',
+            partyRefId: syntheticId('party-001'),
             displayName: 'Proveedor Norte',
             status: PartyStatus.ACTIVE,
           },
@@ -3903,7 +4315,7 @@ describe('PurchasingQueryService', () => {
     );
     expect(result.data[0]).toEqual(
       expect.objectContaining({
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         displayName: 'Proveedor Norte',
       }),
     );
@@ -3918,21 +4330,24 @@ describe('GoodsReceiptService', () => {
 
   it('records only received quantities and flags shortages', async () => {
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       createQueryBuilder: jest.fn().mockReturnValue(createNumberQueryBuilder('GR-000005')),
       find: jest.fn().mockResolvedValue([
         {
-          id: 'pol-001',
+          id: syntheticId('pol-001'),
           tenantId: 'tenant-001',
-          purchaseOrderId: 'po-001',
-          itemId: 'item-001',
+          purchaseOrderId: syntheticId('po-001'),
+          itemId: syntheticId('item-001'),
           quantity: '5.00',
           receivedQuantity: '0.00',
           unitCost: '100.00',
         },
       ]),
+      // El mismo doble responde por la bodega activa y por el producto.
       findOne: jest.fn().mockResolvedValue({
-        id: 'item-001',
+        status: StockLocationStatus.ACTIVE,
+        id: syntheticId('item-001'),
         tenantId: 'tenant-001',
         trackingMode: InventoryTrackingMode.CONSUMABLE,
         usefulLifeMonths: null,
@@ -3953,7 +4368,7 @@ describe('GoodsReceiptService', () => {
 
     const purchasingServiceMock = {
       requirePurchaseOrder: jest.fn().mockResolvedValue({
-        id: 'po-001',
+        id: syntheticId('po-001'),
         tenantId: 'tenant-001',
         orderNumber: 'PO-000042',
         status: PurchaseOrderStatus.APPROVED,
@@ -3962,7 +4377,7 @@ describe('GoodsReceiptService', () => {
     const stockLedgerServiceMock = {
       recordMovementWithManager: jest.fn().mockResolvedValue({
         movement: { id: 'mov-001', origin: StockMovementOrigin.PURCHASE_RECEIPT },
-        lines: [{ id: 'line-001' }],
+        lines: [{ id: syntheticId('line-001') }],
         created: true,
       }),
     };
@@ -3986,14 +4401,14 @@ describe('GoodsReceiptService', () => {
     );
 
     const result = await service.receivePurchaseOrder(
-      'po-001',
+      syntheticId('po-001'),
       {
-        destinationLocationId: 'loc-001',
+        destinationLocationId: syntheticId('loc-001'),
         receivedAt: '2026-06-25T13:00:00.000Z',
         lines: [
           {
-            purchaseOrderLineId: 'pol-001',
-            itemId: 'item-001',
+            purchaseOrderLineId: syntheticId('pol-001'),
+            itemId: syntheticId('item-001'),
             quantityReceived: 3,
             quantityShortage: 2,
             quantityDamaged: 0,
@@ -4028,21 +4443,24 @@ describe('GoodsReceiptService', () => {
 
   it('rejects duplicate serials on receipt', async () => {
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       createQueryBuilder: jest.fn().mockReturnValue(createNumberQueryBuilder(null)),
       find: jest.fn().mockResolvedValue([
         {
-          id: 'pol-001',
+          id: syntheticId('pol-001'),
           tenantId: 'tenant-001',
-          purchaseOrderId: 'po-001',
-          itemId: 'item-001',
+          purchaseOrderId: syntheticId('po-001'),
+          itemId: syntheticId('item-001'),
           quantity: '2.00',
           receivedQuantity: '0.00',
           unitCost: '100.00',
         },
       ]),
+      // El mismo doble responde por la bodega activa y por el producto.
       findOne: jest.fn().mockResolvedValue({
-        id: 'item-001',
+        status: StockLocationStatus.ACTIVE,
+        id: syntheticId('item-001'),
         tenantId: 'tenant-001',
         trackingMode: InventoryTrackingMode.SERIALIZED,
         usefulLifeMonths: 24,
@@ -4052,7 +4470,7 @@ describe('GoodsReceiptService', () => {
     };
     const purchasingServiceMock = {
       requirePurchaseOrder: jest.fn().mockResolvedValue({
-        id: 'po-001',
+        id: syntheticId('po-001'),
         tenantId: 'tenant-001',
         orderNumber: 'PO-000042',
         status: PurchaseOrderStatus.APPROVED,
@@ -4082,14 +4500,14 @@ describe('GoodsReceiptService', () => {
 
     await expect(
       service.receivePurchaseOrder(
-        'po-001',
+        syntheticId('po-001'),
         {
-          destinationLocationId: 'loc-001',
+          destinationLocationId: syntheticId('loc-001'),
           status: GoodsReceiptStatus.COMPLETED,
           lines: [
             {
-              purchaseOrderLineId: 'pol-001',
-              itemId: 'item-001',
+              purchaseOrderLineId: syntheticId('pol-001'),
+              itemId: syntheticId('item-001'),
               quantityReceived: 2,
               quantityShortage: 0,
               quantityDamaged: 0,

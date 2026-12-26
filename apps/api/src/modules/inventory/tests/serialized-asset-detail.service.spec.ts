@@ -169,7 +169,7 @@ describe('SerializedAssetService.getById composition', () => {
       work({ manager } as never),
     );
 
-    const result = await service.getById(ASSET_ID);
+    const result = await service.getById(ASSET_ID, undefined, false, true);
 
     expect(result.serialNumber).toBe('SN-001');
     expect(result.item).toEqual({
@@ -243,7 +243,7 @@ describe('SerializedAssetService.getById composition', () => {
       work({ manager } as never),
     );
 
-    const result = await service.getById(ASSET_ID);
+    const result = await service.getById(ASSET_ID, undefined, false, true);
 
     expect(result.purchaseOrigin).toEqual({
       purchaseOrderId: PO_ID,
@@ -344,7 +344,7 @@ describe('SerializedAssetService.getById composition', () => {
       work({ manager } as never),
     );
 
-    const result = await service.getById(ASSET_ID);
+    const result = await service.getById(ASSET_ID, undefined, false, true);
 
     expect(result.purchaseOrigin).toBeNull();
   });
@@ -378,7 +378,7 @@ describe('SerializedAssetService.getById composition', () => {
       work({ manager } as never),
     );
 
-    const result = await service.getById(ASSET_ID);
+    const result = await service.getById(ASSET_ID, undefined, false, true);
 
     expect(result.usefulLife.status).toBe('vigente');
     expect(result.usefulLife.monthsTotal).toBe(36);
@@ -409,7 +409,7 @@ describe('SerializedAssetService.getById composition', () => {
       work({ manager } as never),
     );
 
-    const result = await service.getById(ASSET_ID);
+    const result = await service.getById(ASSET_ID, undefined, false, true);
 
     expect(result.purchaseOrigin).toBeNull();
     expect(result.currentLocation).toBeNull();
@@ -417,11 +417,10 @@ describe('SerializedAssetService.getById composition', () => {
     expect(result.lifecycle).toEqual({ data: [], total: 0, page: 1, limit: 20 });
     expect(result.movements).toEqual({ data: [], total: 0, page: 1, limit: 20 });
     expect(result.loans).toEqual({ data: [], total: 0 });
-    expect(stockMovementQueryService.list).toHaveBeenCalledWith({
-      serializedAssetId: ASSET_ID,
-      page: 1,
-      limit: 20,
-    });
+    expect(stockMovementQueryService.list).toHaveBeenCalledWith(
+      { serializedAssetId: ASSET_ID, page: 1, limit: 20 },
+      true,
+    );
   });
 
   it('forwards pagination params to lifecycle and movements sections', async () => {
@@ -449,11 +448,10 @@ describe('SerializedAssetService.getById composition', () => {
     });
 
     expect(assetLifecycleService.listPaginatedForAsset).toHaveBeenCalledWith(ASSET_ID, 2, 10);
-    expect(stockMovementQueryService.list).toHaveBeenCalledWith({
-      serializedAssetId: ASSET_ID,
-      page: 3,
-      limit: 5,
-    });
+    expect(stockMovementQueryService.list).toHaveBeenCalledWith(
+      { serializedAssetId: ASSET_ID, page: 3, limit: 5 },
+      false,
+    );
   });
 
   it('composes loans section from asset loan service', async () => {
@@ -486,7 +484,7 @@ describe('SerializedAssetService.getById composition', () => {
       work({ manager } as never),
     );
 
-    const result = await service.getById(ASSET_ID);
+    const result = await service.getById(ASSET_ID, undefined, false, true);
 
     expect(assetLoanService.listForAsset).toHaveBeenCalledWith(manager, 'tenant-001', ASSET_ID);
     expect(result.loans).toEqual({ data: [loanRecord], total: 1 });

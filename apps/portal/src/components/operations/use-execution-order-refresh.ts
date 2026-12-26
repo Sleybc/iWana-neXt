@@ -191,6 +191,8 @@ export function useExecutionOrderRefresh(context: ExecutionOrderRefreshAdapter) 
         if (ticket.resource === 'itemUsage') {
           current.setItemUsageError(mapOperationsError(result.reason));
         } else {
+          // Sin lectura nueva la lista puede estar incompleta: el cierre debe saberlo.
+          if (ticket.resource === 'evidence') current.setEvidenceState('unavailable');
           failures.push(ticket.resource);
           reasons.push(result.reason);
         }

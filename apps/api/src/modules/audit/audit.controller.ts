@@ -5,6 +5,7 @@ import { AuditQueryService } from './audit-query.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
 import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { SkipAudit } from './decorators/skip-audit.decorator';
@@ -54,15 +55,20 @@ export class AuditController {
     summary: 'Consultar audit log del tenant con filtros y paginacion cursor-based',
     description:
       'Filtros: action, entityType, entityId, userId, fromDate, toDate (ISO 8601), group, part. Paginación cursor-based. ' +
-      'AUDITOR: solo lectura del listado (sin export).',
+      'AUDITOR: solo lectura del listado (sin export). Sin `inventory.costs.read`, los costos de ' +
+      'inventario se omiten de `oldValue`, `newValue` y `changedFields`, también en registros ' +
+      'anteriores; los precios de compra se ven además con `inventory.purchasing.read`.',
   })
   @ApiResponse({
     status: 200,
     description: 'Lista de entradas de audit.',
     type: AuditLogListResponseDto,
   })
-  async findAll(@Query() dto: ListAuditLogsDto): Promise<AuditLogListResponseDto> {
-    return this.auditQueryService.query(dto);
+  async findAll(
+    @Query() dto: ListAuditLogsDto,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
+  ): Promise<AuditLogListResponseDto> {
+    return this.auditQueryService.query(dto, permissions);
   }
 
   @Get('summary')

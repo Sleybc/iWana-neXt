@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
   PurchaseOrder,
+  PurchaseOrderLine,
   PurchaseRequest,
   PurchaseRequestLine,
   PurchaseRequestLineAward,
@@ -35,12 +36,13 @@ import {
 import { type SupplierQuoteTaxApiSnapshot } from '../utils/quote-tax-calc';
 import { resolvePurchaseRequestFulfillment } from '../utils/purchase-request-fulfillment';
 import { resolveAwardCoverage } from '../utils/purchase-request-award-coverage';
+import { resolvePurchaseRequestEstimate } from '../utils/purchase-request-estimate';
 import {
   ListPurchaseRequestsQueryInput,
   ListPurchaseRequestsQuerySchema,
   SearchSuppliersQueryInput,
 } from '../dto';
-import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { SupplierPartyPort, type SupplierPartySummary } from '../ports/supplier-party.port';
 import {
   assertExclusivePageCursor,
   buildCursorMeta,
@@ -53,6 +55,7 @@ import {
 import { clampPage } from '../../../common/pagination/clamp-page';
 import type { ListResponse } from '@iwana/shared';
 import { PurchasingPolicyService } from './purchasing-policy.service';
+import { ACTIVE_RFQ_STATUSES } from './rfq.service';
 
 function toNumeric(value: string | number | null | undefined): number {
   if (typeof value === 'number') {
@@ -134,16 +137,16 @@ function toDateOnlyString(value: string | Date | null | undefined): string | nul
  * y de cobertura de adjudicación. Ninguno se persiste (ver
  * `resolvePurchaseRequestFulfillment` y `resolveAwardCoverage`).
  */
-export type PurchaseRequestListRow = PurchaseRequest & {
+interface RequestFulfillment {
   fulfillmentStatus: PurchaseRequestFulfillmentStatus;
-  awardCoverage: PurchaseRequestAwardCoverage;
-};
+  /** Alguna orden se cerró con cantidades sin recibir. */
+  closedWithShortage: boolean;
+}
 
-const ACTIVE_RFQ_STATUSES = [
-  PurchaseRfqStatus.DRAFT,
-  PurchaseRfqStatus.SENT,
-  PurchaseRfqStatus.RECEIVING,
-];
+export type PurchaseRequestListRow = PurchaseRequest &
+  RequestFulfillment & {
+    awardCoverage: PurchaseRequestAwardCoverage;
+  };
 
 type WhereClause = [sql: string, params?: Record<string, unknown>];
 
@@ -241,7 +244,7 @@ export class PurchasingQueryService {
     manager: EntityManager,
     tenantId: string,
     requestIds: readonly string[],
-  ): Promise<Map<string, PurchaseRequestFulfillmentStatus>> {
+  ): Promise<Map<string, RequestFulfillment>> {
     if (requestIds.length === 0) {
       return new Map();
     }
@@ -250,22 +253,36 @@ export class PurchasingQueryService {
       .createQueryBuilder(PurchaseOrder, 'po')
       .select('po.purchase_request_id', 'purchaseRequestId')
       .addSelect('po.status', 'status')
+      .addSelect(
+        `BOOL_OR(po.status = 'CLOSED' AND EXISTS (
+           SELECT 1 FROM purchase_order_lines pol
+            WHERE pol.tenant_id = po.tenant_id AND pol.purchase_order_id = po.id
+              AND pol.received_quantity < pol.quantity))`,
+        'closedWithShortage',
+      )
       .where('po.tenant_id = :tenantId', { tenantId })
       .andWhere('po.purchase_request_id IN (:...requestIds)', { requestIds })
       .groupBy('po.purchase_request_id')
       .addGroupBy('po.status')
-      .getRawMany<{ purchaseRequestId: string; status: PurchaseOrderStatus }>();
+      .getRawMany<{
+        purchaseRequestId: string;
+        status: PurchaseOrderStatus;
+        closedWithShortage: boolean;
+      }>();
 
-    const statusesByRequestId = new Map<string, PurchaseOrderStatus[]>();
+    const rowsByRequestId = new Map<string, typeof rows>();
     for (const row of rows) {
-      const bucket = statusesByRequestId.get(row.purchaseRequestId) ?? [];
-      bucket.push(row.status);
-      statusesByRequestId.set(row.purchaseRequestId, bucket);
+      const bucket = rowsByRequestId.get(row.purchaseRequestId) ?? [];
+      bucket.push(row);
+      rowsByRequestId.set(row.purchaseRequestId, bucket);
     }
 
-    const fulfillmentByRequestId = new Map<string, PurchaseRequestFulfillmentStatus>();
-    for (const [requestId, statuses] of statusesByRequestId) {
-      fulfillmentByRequestId.set(requestId, resolvePurchaseRequestFulfillment(statuses));
+    const fulfillmentByRequestId = new Map<string, RequestFulfillment>();
+    for (const [requestId, orders] of rowsByRequestId) {
+      fulfillmentByRequestId.set(requestId, {
+        fulfillmentStatus: resolvePurchaseRequestFulfillment(orders.map((order) => order.status)),
+        closedWithShortage: orders.some((order) => order.closedWithShortage),
+      });
     }
 
     return fulfillmentByRequestId;
@@ -340,8 +357,10 @@ export class PurchasingQueryService {
 
     return requests.map((request) =>
       Object.assign(request, {
-        fulfillmentStatus:
-          fulfillmentByRequestId.get(request.id) ?? PurchaseRequestFulfillmentStatus.NOT_ORDERED,
+        ...(fulfillmentByRequestId.get(request.id) ?? {
+          fulfillmentStatus: PurchaseRequestFulfillmentStatus.NOT_ORDERED,
+          closedWithShortage: false,
+        }),
         awardCoverage:
           coverageByRequestId.get(request.id) ?? PurchaseRequestAwardCoverage.NOT_AWARDED,
       }),
@@ -477,7 +496,7 @@ export class PurchasingQueryService {
     const purchaseTaxPresets = catalog.map(mapPurchaseTaxPreset);
     const catalogByCode = new Map(catalog.map((entry) => [entry.code, entry]));
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const detail = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const request = await qr.manager.findOne(PurchaseRequest, {
         where: { id: purchaseRequestId, tenantId },
       });
@@ -514,6 +533,16 @@ export class PurchasingQueryService {
             order: { createdAt: 'ASC' },
           })
         : Promise.resolve([] as PurchaseRequestLineAward[]));
+      const orderLines = await (orders.length
+        ? qr.manager.find(PurchaseOrderLine, {
+            where: { tenantId, purchaseOrderId: In(orders.map((order) => order.id)) },
+          })
+        : Promise.resolve([] as PurchaseOrderLine[]));
+      const livePartyByOrderId = new Map(
+        orders
+          .filter((order) => order.status !== PurchaseOrderStatus.CANCELLED)
+          .map((order) => [order.id, order.partyRefId]),
+      );
       const quoteLines = await (quoteIds.length
         ? qr.manager.find(SupplierQuoteLine, {
             where: { tenantId, supplierQuoteId: In(quoteIds) },
@@ -548,10 +577,7 @@ export class PurchasingQueryService {
         payableAmount: resolveQuotePayableAmount(quote),
       }));
 
-      const estimatedAmount = quotesWithLines.reduce(
-        (total, quote) => total + toNumeric(quote.amount) + toNumeric(quote.shippingCost),
-        0,
-      );
+      const estimatedAmount = resolvePurchaseRequestEstimate(quotes, awards, quoteLines);
       const approvalPolicy = this.purchasingPolicyService.evaluateApproval({
         requestType: request.requestType,
         estimatedAmount,
@@ -568,26 +594,48 @@ export class PurchasingQueryService {
           })
         : [];
 
-      const partyRefIds = [...new Set(rfqInvitations.map((invitation) => invitation.partyRefId))];
-      const supplierSummaries =
-        partyRefIds.length > 0
-          ? await this.supplierPartyPort.getSupplierSummariesBatch(partyRefIds)
-          : new Map();
-
       const requestNeededBy = toDateOnlyString(request.neededByDate);
+      const closedOrderIds = new Set(
+        orders
+          .filter((order) => order.status === PurchaseOrderStatus.CLOSED)
+          .map((order) => order.id),
+      );
 
       // Mismos ejes derivados que el listado, resueltos con los datos ya
       // cargados de esta solicitud (sin consultas extra).
       const requestWithAxes: PurchaseRequestListRow = Object.assign(request, {
         fulfillmentStatus: resolvePurchaseRequestFulfillment(orders.map((order) => order.status)),
+        closedWithShortage: orderLines.some(
+          (line) =>
+            closedOrderIds.has(line.purchaseOrderId) &&
+            toNumeric(line.receivedQuantity) < toNumeric(line.quantity),
+        ),
         awardCoverage: resolveAwardCoverage(lines),
       });
 
+      const orderedQuantity = (requestLineId: string, partyRefId?: string) =>
+        orderLines
+          .filter((line) => {
+            const liveParty = livePartyByOrderId.get(line.purchaseOrderId);
+            return (
+              line.purchaseRequestLineId === requestLineId &&
+              liveParty !== undefined &&
+              (partyRefId === undefined || liveParty === partyRefId)
+            );
+          })
+          .reduce((total, line) => total + toNumeric(line.quantity), 0)
+          .toFixed(2);
+
       return {
         request: requestWithAxes,
-        lines,
+        // Lo mismo que cuenta el tope al ordenar: con o sin adjudicación, de cualquier proveedor.
+        lines: lines.map((line) => ({ ...line, orderedQuantity: orderedQuantity(line.id) })),
         quotes: quotesWithLines,
-        awards,
+        // La línea repartida sigue abierta: sin esto se volvería a ofrecer lo ya ordenado.
+        awards: awards.map((award) => ({
+          ...award,
+          orderedQuantity: orderedQuantity(award.purchaseRequestLineId, award.awardedPartyRefId),
+        })),
         orders: orders.map((order) => ({
           ...order,
           expectedDeliveryDate: toDateOnlyString(order.expectedDeliveryDate) ?? requestNeededBy,
@@ -596,17 +644,29 @@ export class PurchasingQueryService {
         approvalPolicy,
         purchaseTaxPresets,
         awardCoverage: requestWithAxes.awardCoverage,
-        rfq: activeRfq
-          ? {
-              rfq: activeRfq,
-              invitations: rfqInvitations.map((invitation) => ({
-                ...invitation,
-                displayName: supplierSummaries.get(invitation.partyRefId)?.displayName ?? null,
-              })),
-            }
-          : null,
+        rfq: activeRfq ? { rfq: activeRfq, invitations: rfqInvitations } : null,
       };
     });
+
+    const invitations = detail.rfq?.invitations ?? [];
+    const partyRefIds = [...new Set(invitations.map((invitation) => invitation.partyRefId))];
+    const supplierSummaries =
+      partyRefIds.length > 0
+        ? await this.supplierPartyPort.getSupplierSummariesBatch(partyRefIds)
+        : new Map<string, SupplierPartySummary>();
+
+    return {
+      ...detail,
+      rfq: detail.rfq
+        ? {
+            ...detail.rfq,
+            invitations: invitations.map((invitation) => ({
+              ...invitation,
+              displayName: supplierSummaries.get(invitation.partyRefId)?.displayName ?? null,
+            })),
+          }
+        : null,
+    };
   }
 
   async listTaxPresets() {
@@ -615,7 +675,10 @@ export class PurchasingQueryService {
   }
 
   async getProviderSummary(partyRefId: string) {
-    const summary = await this.supplierPartyPort.getSupplierSummary(partyRefId);
+    // La ficha lleva datos de contacto: solo de quien es o fue proveedor, no de cualquier tercero.
+    const summary = (await this.supplierPartyPort.hasSupplierRole(partyRefId))
+      ? await this.supplierPartyPort.getSupplierSummary(partyRefId)
+      : null;
 
     if (!summary) {
       throw new NotFoundException('Proveedor no encontrado.');

@@ -13,7 +13,7 @@ export const STOCK_LOCATION_TYPE_CODE_PREFIXES: Record<StockLocationType, string
   [StockLocationType.INTERNAL_CONSUMPTION]: 'INT',
 };
 
-const LOCATION_CODE_PATTERN = /^([A-Z]{2,3})-(\d{3})$/;
+const LOCATION_CODE_PATTERN = /^([A-Z]{2,3})-(\d{3,})$/;
 
 export function getStockLocationTypeCodePrefix(type: StockLocationType): string {
   return STOCK_LOCATION_TYPE_CODE_PREFIXES[type];

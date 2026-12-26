@@ -7,6 +7,7 @@ import {
   INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
   INVENTORY_ESTIMATED_VALUE_LABEL,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 import { MetricCard } from '@iwana/ui';
 
 interface InventoryDashboardProps {
@@ -64,30 +65,36 @@ export function InventoryDashboard({
   isLoading = false,
   onShowBelowMinimum,
 }: InventoryDashboardProps) {
+  const canReadCosts = useCanReadInventoryCosts();
+  const isShown = (label: string) => canReadCosts || label !== LABELS.value;
+  const labels = Object.values(LABELS).filter(isShown);
+
   return (
     <div
       role="group"
       aria-label="Indicadores del inventario"
       aria-busy={isLoading}
-      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      className={`grid gap-4 ${canReadCosts ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3'}`}
     >
       {isLoading
-        ? Object.values(LABELS).map((label) => (
+        ? labels.map((label) => (
             <MetricCard key={label} state="loading" label={label} value={null} />
           ))
         : summary?.stockIndicators
-          ? buildIndicators(summary).map((item) => (
-              <MetricCard
-                key={item.label}
-                label={item.label}
-                value={item.value}
-                description={item.description}
-                {...(item.label === LABELS.belowMinimum && onShowBelowMinimum
-                  ? { onActivate: onShowBelowMinimum }
-                  : {})}
-              />
-            ))
-          : Object.values(LABELS).map((label) => (
+          ? buildIndicators(summary)
+              .filter((item) => isShown(item.label))
+              .map((item) => (
+                <MetricCard
+                  key={item.label}
+                  label={item.label}
+                  value={item.value}
+                  description={item.description}
+                  {...(item.label === LABELS.belowMinimum && onShowBelowMinimum
+                    ? { onActivate: onShowBelowMinimum }
+                    : {})}
+                />
+              ))
+          : labels.map((label) => (
               <MetricCard key={label} label={label} value={null} description="Sin lectura" />
             ))}
     </div>

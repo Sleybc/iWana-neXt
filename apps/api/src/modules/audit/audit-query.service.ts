@@ -10,8 +10,9 @@ import {
   resolveAuditHistoryRange,
   summarizeAuditHistory,
 } from './audit-history.query';
-import type { AuditHistorySummary } from '@iwana/shared';
+import type { AccessPermissionKey, AuditHistorySummary } from '@iwana/shared';
 import type { AuditLogsSummaryQueryDto, ListAuditLogsDto } from './dto/audit-history.dto';
+import { hideInventoryCosts } from './audit-inventory-costs.policy';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
 import { splitChangedFields } from './audit-changed-fields.storage';
 import { AuditLogListResponseDto, AuditLogResponseDto } from './dto/audit-log-response.dto';
@@ -52,8 +53,13 @@ export class AuditQueryService {
    *
    * Estrategia cursor (DEF-3): el cursor codifica `{ d: createdAt ISO, i: id }`.
    * Predicado común `dateIdDescCursorWhere`, ordenado por created_at DESC, id DESC.
+   *
+   * `permissions`: los de quien consulta; sin ellos no salen costos de inventario.
    */
-  async query(dto: ListAuditLogsDto): Promise<AuditLogListResponseDto> {
+  async query(
+    dto: ListAuditLogsDto,
+    permissions?: readonly AccessPermissionKey[],
+  ): Promise<AuditLogListResponseDto> {
     const { schemaName } = TenantContext.getOrThrow();
     const limit = dto.limit ?? 50;
 
@@ -93,7 +99,7 @@ export class AuditQueryService {
       );
 
       return {
-        data: items.map((entry) => this.toResponseDto(entry, actors)),
+        data: items.map((entry) => this.toResponseDto(entry, actors, permissions)),
         nextCursor,
         total,
       };
@@ -219,6 +225,7 @@ export class AuditQueryService {
   private toResponseDto(
     entry: AuditLog,
     actors: Map<string, AuditLogResponseDto['actor']>,
+    permissions: readonly AccessPermissionKey[] | undefined,
   ): AuditLogResponseDto {
     const actor = entry.userId
       ? (actors.get(entry.userId) ?? this.auditActorResolver.unknownActor(entry.userId))
@@ -233,8 +240,14 @@ export class AuditQueryService {
       action: entry.action,
       entityType: entry.entityType,
       entityId: entry.entityId,
-      oldValue: sanitizeAuditPayload(entry.oldValue),
-      ...splitChangedFields(sanitizeAuditPayload(entry.newValue)),
+      ...hideInventoryCosts(
+        entry.entityType,
+        {
+          oldValue: sanitizeAuditPayload(entry.oldValue),
+          ...splitChangedFields(sanitizeAuditPayload(entry.newValue)),
+        },
+        permissions,
+      ),
       ipAddress: entry.ipAddress,
       userAgent: entry.userAgent,
       requestId: entry.requestId,

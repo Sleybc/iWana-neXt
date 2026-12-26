@@ -281,8 +281,9 @@ describe('useExecutionOrderRefresh — refresco selectivo por mutación (R4, CA-
       expect(context.setDetail).not.toHaveBeenCalled();
       expect(context.setEvidence).not.toHaveBeenCalled();
       expect(context.setEvidenceMeta).not.toHaveBeenCalled();
-      // El estado de la evidencia no cambia: no se degrada a «no disponible» ni a «cargando».
-      expect(context.setEvidenceState).not.toHaveBeenCalled();
+      // Se conserva la lista, pero queda dicho que no se pudo leer: el cierre no puede afirmar
+      // que falta una firma.
+      expect(context.setEvidenceState).toHaveBeenCalledWith('unavailable');
       expect(context.setError).toHaveBeenCalledTimes(1);
       expect(context.setError).toHaveBeenCalledWith(
         'No pudimos actualizar el detalle de la orden y el historial de evidencias. Lo que ves puede no estar al día.',

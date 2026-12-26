@@ -5,7 +5,14 @@
  * puede pasar importes por `parseFloat`.
  */
 
-import { decimalStringToCents, formatCentsAsDecimal2, parseDecimalCents } from './decimal-cents';
+import {
+  decimalStringToCents,
+  formatCentsAsDecimal2,
+  parseDecimalCents,
+  parseTypedNumber,
+  typedNumberError,
+  UNREADABLE_NUMBER_MESSAGE,
+} from './decimal-cents';
 
 describe('parseDecimalCents', () => {
   it('convierte cadenas decimales de 2 posiciones de forma exacta', () => {
@@ -60,5 +67,19 @@ describe('formatCentsAsDecimal2', () => {
     for (const value of values) {
       expect(formatCentsAsDecimal2(decimalStringToCents(value))).toBe(value);
     }
+  });
+});
+
+describe('parseTypedNumber', () => {
+  it('lee coma o punto con dos decimales y deja el vacío en 0', () => {
+    expect(parseTypedNumber('1,5')).toBe(1.5);
+    expect(parseTypedNumber('1000')).toBe(1000);
+    expect(parseTypedNumber('  ')).toBe(0);
+    expect(typedNumberError('')).toBeUndefined();
+  });
+
+  it('no adivina los miles: «1.000» no es 1', () => {
+    expect(parseTypedNumber('1.000')).toBeNaN();
+    expect(typedNumberError('1.000')).toBe(UNREADABLE_NUMBER_MESSAGE);
   });
 });

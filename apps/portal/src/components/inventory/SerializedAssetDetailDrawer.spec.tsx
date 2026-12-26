@@ -1,14 +1,23 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { Button } from '@iwana/ui';
 import {
   AssetLifecycleEventType,
   InventoryResponsibleType,
   SerializedAssetStatus,
+  StockBalanceCondition,
   StockLocationType,
   StockMovementOrigin,
 } from '@iwana/shared';
 import { buildAssetDetail } from './serialized-asset-detail.fixture';
 import { SerializedAssetDetailDrawer } from './SerializedAssetDetailDrawer';
 import { formatInventoryOpaqueRef } from './inventory-labels';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 describe('SerializedAssetDetailDrawer · ficha 360 Fase 05A', () => {
   it('renderiza las siete secciones con datos compuestos', () => {
@@ -37,9 +46,9 @@ describe('SerializedAssetDetailDrawer · ficha 360 Fase 05A', () => {
   });
 
   it.each([
-    [SerializedAssetStatus.IN_TESTING, 'Terminar pruebas'],
-    [SerializedAssetStatus.IN_REPAIR, 'Terminar reparación'],
-  ])('en %s ofrece «%s» solo si puede cerrarla', (currentStatus, name) => {
+    [SerializedAssetStatus.IN_TESTING, 'Terminar pruebas', 'testing'],
+    [SerializedAssetStatus.IN_REPAIR, 'Terminar reparación', 'repair'],
+  ])('en %s ofrece «%s» solo si puede cerrarla', (currentStatus, name, action) => {
     const onFinishReview = jest.fn();
     const detail = buildAssetDetail({ currentStatus });
     const { rerender } = render(
@@ -57,7 +66,7 @@ describe('SerializedAssetDetailDrawer · ficha 360 Fase 05A', () => {
     );
     fireEvent.click(screen.getByRole('button', { name }));
 
-    expect(onFinishReview).toHaveBeenCalledWith(detail);
+    expect(onFinishReview).toHaveBeenCalledWith(detail, action);
     expect(screen.getAllByRole('button', { name: /^Terminar/ })).toHaveLength(1);
   });
 
@@ -338,5 +347,192 @@ describe('SerializedAssetDetailDrawer · ficha 360 Fase 05A', () => {
       within(loansSection).getByText(formatInventoryOpaqueRef('contract', contractRefId)),
     ).toBeInTheDocument();
     expect(within(loansSection).getByText('Abierto')).toBeInTheDocument();
+  });
+});
+
+describe('SerializedAssetDetailDrawer · sin permiso de costos', () => {
+  it('no muestra el costo de compra ni la columna de costo en movimientos', () => {
+    setCanReadCosts(false);
+    render(
+      <SerializedAssetDetailDrawer
+        open
+        detail={buildAssetDetail()}
+        onClose={jest.fn()}
+        onOpenKardex={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('MOV-0001')).toBeInTheDocument();
+    expect(screen.queryByText('Costo unitario')).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$|Sin costo/)).not.toBeInTheDocument();
+    const movements = screen.getByRole('table', { name: 'Movimientos del activo' });
+    expect(within(movements).getAllByRole('columnheader')).toHaveLength(4);
+    expect(within(movements).getAllByRole('cell')).toHaveLength(4);
+  });
+});
+
+describe('SerializedAssetDetailDrawer · condición y envío a reparación', () => {
+  const sendName = 'Enviar a reparación';
+  const drawer = (
+    overrides: Parameters<typeof buildAssetDetail>[0],
+    onFinishReview?: jest.Mock,
+  ) => (
+    <SerializedAssetDetailDrawer
+      open
+      detail={buildAssetDetail(overrides)}
+      onClose={jest.fn()}
+      {...(onFinishReview ? { onFinishReview } : {})}
+    />
+  );
+
+  it.each([
+    [StockBalanceCondition.NEW, 'Nuevo'],
+    [StockBalanceCondition.REFURBISHED, 'Reacondicionado'],
+    [StockBalanceCondition.DAMAGED, 'Dañado'],
+    [null, 'Sin registrar'],
+  ])('muestra la condición %s como «%s»', (condition, label) => {
+    render(drawer({ condition }));
+
+    const header = screen.getByTestId('asset-detail-section-header');
+    expect(within(header).getByText('Condición').closest('div')).toHaveTextContent(label);
+  });
+
+  it.each(
+    [SerializedAssetStatus.AVAILABLE, SerializedAssetStatus.AVAILABLE_REFURBISHED].flatMap(
+      (currentStatus) =>
+        [
+          StockBalanceCondition.DAMAGED,
+          StockBalanceCondition.NEW,
+          StockBalanceCondition.REFURBISHED,
+          null,
+        ].map((condition) => [currentStatus, condition] as const),
+    ),
+  )('en %s con condición %s ofrece enviarlo a reparación', (currentStatus, condition) => {
+    const onFinishReview = jest.fn();
+    render(drawer({ currentStatus, condition }, onFinishReview));
+
+    fireEvent.click(screen.getByRole('button', { name: sendName }));
+
+    expect(onFinishReview).toHaveBeenCalledWith(
+      expect.objectContaining({ currentStatus }),
+      'sendToRepair',
+    );
+  });
+
+  it('solo en un equipo dañado es la acción principal de la ficha', () => {
+    const variantClass = (condition: StockBalanceCondition | null) => {
+      const { unmount } = render(
+        drawer({ currentStatus: SerializedAssetStatus.AVAILABLE, condition }, jest.fn()),
+      );
+      const { className } = screen.getByRole('button', { name: sendName });
+      unmount();
+      return className;
+    };
+    const reference = (variant: 'primary' | 'secondary') => {
+      const { unmount } = render(
+        <Button type="button" className="mt-3" variant={variant}>
+          {variant}
+        </Button>,
+      );
+      const { className } = screen.getByRole('button', { name: variant });
+      unmount();
+      return className;
+    };
+
+    expect(variantClass(StockBalanceCondition.DAMAGED)).toBe(reference('primary'));
+    expect(variantClass(StockBalanceCondition.NEW)).toBe(reference('secondary'));
+    expect(variantClass(null)).toBe(reference('secondary'));
+  });
+
+  it.each([
+    ['sin permiso para gestionar', SerializedAssetStatus.AVAILABLE, false],
+    ['instalado', SerializedAssetStatus.INSTALLED_COMODATO, true],
+  ])('no lo ofrece: %s', (_reason, currentStatus, canManage) => {
+    render(
+      drawer(
+        { currentStatus, condition: StockBalanceCondition.DAMAGED },
+        canManage ? jest.fn() : undefined,
+      ),
+    );
+
+    expect(screen.queryByRole('button', { name: sendName })).not.toBeInTheDocument();
+  });
+});
+
+describe('SerializedAssetDetailDrawer · cantidad de un traslado', () => {
+  it('muestra la unidad movida y no la suma de salida y entrada', () => {
+    const line = (id: string, quantity: string) => ({
+      id,
+      itemId: 'item-001',
+      itemName: 'ONT WiFi 6',
+      itemSku: 'ONT-001',
+      locationId: id,
+      locationName: id,
+      lotId: null,
+      lotNumber: null,
+      serializedAssetId: 'asset-001',
+      quantity,
+      unitCost: null,
+    });
+    render(
+      <SerializedAssetDetailDrawer
+        open
+        detail={buildAssetDetail({
+          movements: {
+            data: [
+              {
+                id: 'mov-1',
+                movementNumber: 'MOV-0007',
+                origin: StockMovementOrigin.TRANSFER,
+                originContext: 'TRANSFER',
+                originRefId: null,
+                adjustmentReason: null,
+                notes: null,
+                actorUserId: null,
+                isReversal: false,
+                createdAt: '2026-02-01T10:00:00.000Z',
+                lines: [line('out', '-1'), line('in', '1')],
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 10,
+          },
+        })}
+        onClose={jest.fn()}
+      />,
+    );
+
+    const row = within(screen.getByRole('table', { name: 'Movimientos del activo' })).getByRole(
+      'row',
+      { name: /MOV-0007/ },
+    );
+    expect(within(row).getByRole('cell', { name: '1' })).toBeInTheDocument();
+    expect(within(row).queryByRole('cell', { name: '0' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SerializedAssetDetailDrawer · baja de un equipo en tránsito', () => {
+  const name = 'Registrar pérdida o robo';
+
+  it.each([
+    [SerializedAssetStatus.IN_TRANSIT, 1],
+    [SerializedAssetStatus.AVAILABLE, 0],
+  ])('en %s ofrece la baja %i veces', (currentStatus, times) => {
+    const onWriteOff = jest.fn();
+    render(
+      <SerializedAssetDetailDrawer
+        open
+        detail={buildAssetDetail({ currentStatus, currentLocation: null })}
+        onClose={jest.fn()}
+        onWriteOffInTransit={onWriteOff}
+      />,
+    );
+
+    expect(screen.queryAllByRole('button', { name })).toHaveLength(times);
+    if (times) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(onWriteOff).toHaveBeenCalledWith(expect.objectContaining({ currentStatus }));
+    }
   });
 });

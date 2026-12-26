@@ -5,7 +5,15 @@ import type {
   PurchaseRequestLineRecord,
   SupplierQuoteRecord,
 } from '@/lib/api-client';
-import { Button, Card, CardContent, DescriptionItem, DescriptionList } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
+} from '@iwana/ui';
 import {
   formatInventoryDateOnly,
   formatInventoryMoney,
@@ -92,15 +100,25 @@ export function QuoteComparisonPanel({
     );
   }
 
-  const orderedQuotes = [...quotes].sort(
-    (a, b) => resolveQuoteOfferTotal(a) - resolveQuoteOfferTotal(b),
-  );
+  // Sin tasa de cambio, los valores de monedas distintas no se comparan: ni se ordenan.
+  const currencies = [...new Set(quotes.map((quote) => quote.currency))].sort();
+  const currencyMixed = currencies.length > 1;
+  const orderedQuotes = currencyMixed
+    ? quotes
+    : [...quotes].sort((a, b) => resolveQuoteOfferTotal(a) - resolveQuoteOfferTotal(b));
 
   return (
     <div className="space-y-3">
       <p className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
         {QUOTE_TAX_NO_INVOICE_COPY}
       </p>
+      {currencyMixed ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            {`Hay cotizaciones en monedas distintas (${currencies.join(' y ')}): no se ordenan por precio ni se indica cuál es la más barata.`}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {orderedQuotes.map((quote) => {
         const shipping = toNumeric(quote.shippingCost);
         const products = toNumeric(quote.amount);
@@ -123,16 +141,16 @@ export function QuoteComparisonPanel({
                 </div>
                 <div className="text-right">
                   <p className="text-lg font-semibold tabular-nums text-iwana-primary dark:text-white/90">
-                    {formatInventoryMoney(payable)}
+                    {formatInventoryMoney(payable, quote.currency)}
                   </p>
                   <p className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                    Neto a pagar
+                    {currencyMixed ? `Neto a pagar en ${quote.currency}` : 'Neto a pagar'}
                   </p>
                 </div>
               </div>
               <DescriptionList>
                 <DescriptionItem label="Base" numeric>
-                  {formatInventoryMoney(products)}
+                  {formatInventoryMoney(products, quote.currency)}
                 </DescriptionItem>
                 {activeTaxes.map((tax) => {
                   const effect = tax.effect ?? inferQuoteTaxEffect(tax.code);
@@ -144,17 +162,17 @@ export function QuoteComparisonPanel({
                       numeric
                     >
                       {effect === 'ADD'
-                        ? formatInventoryMoney(tax.taxAmount)
-                        : `− ${formatInventoryMoney(tax.taxAmount)}`}
+                        ? formatInventoryMoney(tax.taxAmount, quote.currency)
+                        : `− ${formatInventoryMoney(tax.taxAmount, quote.currency)}`}
                     </DescriptionItem>
                   );
                 })}
                 <DescriptionItem label="Envío" numeric>
-                  {getQuoteShippingVisibleLabel(arrangement, shipping)}
+                  {getQuoteShippingVisibleLabel(arrangement, shipping, quote.currency)}
                 </DescriptionItem>
                 {arrangement === QuoteShippingArrangement.PAY_CARRIER && shipping > 0 ? (
                   <DescriptionItem label="Total de la oferta" numeric>
-                    {formatInventoryMoney(offerTotal)}
+                    {formatInventoryMoney(offerTotal, quote.currency)}
                   </DescriptionItem>
                 ) : null}
               </DescriptionList>
@@ -174,11 +192,11 @@ export function QuoteComparisonPanel({
                           ) : null}
                           Cantidad {line.quantity} · Costo unitario{' '}
                           <span className="tabular-nums">
-                            {formatInventoryMoney(line.unitCost)}
+                            {formatInventoryMoney(line.unitCost, quote.currency)}
                           </span>
                         </span>
                         <span className="font-medium tabular-nums text-iwana-primary dark:text-white/90">
-                          {formatInventoryMoney(line.lineAmount)}
+                          {formatInventoryMoney(line.lineAmount, quote.currency)}
                         </span>
                       </li>
                     );

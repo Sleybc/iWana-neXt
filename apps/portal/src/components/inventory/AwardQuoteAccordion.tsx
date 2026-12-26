@@ -2,6 +2,7 @@
 
 import { Badge, Button, Checkbox, SectionAccordion, cn } from '@iwana/ui';
 import type { AwardMatrixQuoteColumn, AwardMatrixRow } from '@iwana/shared';
+import { getInventoryUnitOfMeasureLabelForQuantity } from '@iwana/shared';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
 import { decimalStringToCents, formatCentsAsDecimal2 } from './decimal-cents';
 
@@ -130,7 +131,11 @@ export function AwardQuoteAccordion({
                                 {productLabel}
                               </span>
                               <span className="block text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                                {formatInventoryQuantity(row.quantityRequested)} {row.unitOfMeasure}
+                                {formatInventoryQuantity(row.quantityRequested)}{' '}
+                                {getInventoryUnitOfMeasureLabelForQuantity(
+                                  Number(row.quantityRequested),
+                                  row.unitOfMeasure,
+                                )}
                                 {quoteLine
                                   ? ` · ${formatInventoryMoney(quoteLine.unitCost, column.currency)} / u.`
                                   : null}

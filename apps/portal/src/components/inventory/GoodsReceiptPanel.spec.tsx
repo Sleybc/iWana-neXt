@@ -336,7 +336,6 @@ describe('GoodsReceiptPanel', () => {
       expect.objectContaining({
         destinationLocationId: 'loc-1',
         receivedAt: expectedReceivedAt,
-        status: GoodsReceiptStatus.COMPLETED,
         lines: [
           expect.objectContaining({
             purchaseOrderLineId: 'pol-1',
@@ -559,5 +558,287 @@ describe('GoodsReceiptPanel · F4 captura por código de barras (CA-F4-05)', () 
     expect(
       await screen.findByText('Ningún producto del catálogo usa ese código.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('GoodsReceiptPanel · captura de la recepción', () => {
+  const twoLines = [
+    { ...orderLines[0]!, id: 'pol-2', itemId: 'item-2' },
+    { ...orderLines[0]!, id: 'pol-1' },
+  ];
+  const twoItems = [
+    { ...(consumableItems as unknown as object[])[0]!, id: 'item-1' },
+    { ...(consumableItems as unknown as object[])[0]!, id: 'item-2', sku: 'FIB-200' },
+  ] as never;
+
+  function renderPanel(props: Partial<Parameters<typeof GoodsReceiptPanel>[0]> = {}): {
+    onSubmit: jest.Mock;
+    rerender: (next: Partial<Parameters<typeof GoodsReceiptPanel>[0]>) => void;
+  } {
+    const onSubmit = jest.fn().mockResolvedValue(true);
+    const base = {
+      order,
+      orderLines: twoLines,
+      items: twoItems,
+      locations,
+      isSubmitting: false,
+      error: null,
+      lastReceipt: null,
+      onSubmit,
+      ...props,
+    };
+    const view = render(<GoodsReceiptPanel {...base} />);
+    return {
+      onSubmit,
+      rerender: (next) => view.rerender(<GoodsReceiptPanel {...base} {...next} />),
+    };
+  }
+
+  const quantities = () => screen.getAllByLabelText('Cantidad a recibir');
+  const submit = () => screen.getByRole('button', { name: 'Registrar recepción' });
+  const chooseDestination = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Ubicación destino' }));
+
+  it('D1: una línea en 0 o vacía no se envía', async () => {
+    const { onSubmit } = renderPanel();
+    chooseDestination();
+
+    fireEvent.change(quantities()[0]!, { target: { value: '' } });
+    await userEvent.click(submit());
+
+    expect(onSubmit.mock.calls[0]![0].lines).toEqual([
+      expect.objectContaining({ purchaseOrderLineId: 'pol-1', quantityReceived: 5 }),
+    ]);
+  });
+
+  it('D1: sin ninguna cantidad avisa y no registra', () => {
+    renderPanel();
+    chooseDestination();
+
+    fireEvent.change(quantities()[0]!, { target: { value: '0' } });
+    fireEvent.change(quantities()[1]!, { target: { value: '' } });
+
+    expect(submit()).toBeDisabled();
+    expect(
+      screen.getByText('Indica la cantidad de al menos una línea para registrar la recepción.'),
+    ).toBeInTheDocument();
+  });
+
+  it.each(['2.345', '-1', '1e1', '1.000'])('no admite la cantidad «%s»', (value) => {
+    renderPanel();
+    chooseDestination();
+
+    fireEvent.change(quantities()[0]!, { target: { value } });
+
+    expect(submit()).toBeDisabled();
+    expect(
+      screen.getByText('Escribe una cantidad válida, con máximo dos decimales.'),
+    ).toBeInTheDocument();
+  });
+
+  it('envía las líneas en un orden fijo para que un reintento sea idéntico', async () => {
+    const { onSubmit } = renderPanel();
+    chooseDestination();
+
+    await userEvent.click(submit());
+
+    expect(
+      onSubmit.mock.calls[0]![0].lines.map(
+        (line: { purchaseOrderLineId: string }) => line.purchaseOrderLineId,
+      ),
+    ).toEqual(['pol-1', 'pol-2']);
+  });
+
+  it('D7: conserva lo escrito cuando la orden se vuelve a entregar sin cambios', () => {
+    const { rerender } = renderPanel();
+    fireEvent.change(quantities()[0]!, { target: { value: '2' } });
+
+    rerender({ order: { ...order }, orderLines: twoLines.map((line) => ({ ...line })) });
+
+    expect(quantities()[0]).toHaveValue(2);
+    // El pendiente es el de la orden, no lo que se está escribiendo.
+    expect(screen.getAllByText('Pendiente: 5')).toHaveLength(2);
+  });
+
+  it('D7: vuelve a lo pendiente cuando la orden ya registró algo', () => {
+    const { rerender } = renderPanel();
+    fireEvent.change(quantities()[0]!, { target: { value: '2' } });
+
+    rerender({
+      orderLines: twoLines.map((line) => ({ ...line, receivedQuantity: '1' })),
+    });
+
+    expect(quantities()[0]).toHaveValue(4);
+  });
+
+  it('propone el pendiente exacto, sin colas de coma flotante', () => {
+    renderPanel({
+      orderLines: [{ ...orderLines[0]!, quantity: '2.30', receivedQuantity: '2.00' }],
+    });
+
+    expect(quantities()[0]).toHaveValue(0.3);
+  });
+
+  it('D10: tras guardar vacía las cantidades para no registrar lo mismo dos veces', async () => {
+    renderPanel();
+    chooseDestination();
+
+    await userEvent.click(submit());
+
+    expect(quantities()[0]).toHaveValue(null);
+    expect(submit()).toBeDisabled();
+  });
+
+  it('D10: si el registro falla conserva lo escrito', async () => {
+    renderPanel({ onSubmit: jest.fn().mockResolvedValue(false) });
+    chooseDestination();
+    fireEvent.change(quantities()[0]!, { target: { value: '2' } });
+
+    await userEvent.click(submit());
+
+    expect(quantities()[0]).toHaveValue(2);
+  });
+
+  describe('novedades de la recepción (RF-CMP-10)', () => {
+    const reportIssue = (index: number) =>
+      fireEvent.click(screen.getAllByRole('button', { name: 'Reportar novedad' })[index]!);
+
+    it('la recepción normal no muestra campos de novedad ni envía cantidades en cero', async () => {
+      const { onSubmit } = renderPanel();
+      chooseDestination();
+
+      expect(screen.queryByLabelText('Cantidad faltante')).not.toBeInTheDocument();
+      await userEvent.click(submit());
+
+      expect(onSubmit.mock.calls[0]![0].lines[0]).not.toHaveProperty('quantityShortage');
+      expect(onSubmit.mock.calls[0]![0].lines[0]).not.toHaveProperty('quantityDamaged');
+    });
+
+    it('acepta recibido 0 con novedad, sin lote ni seriales, y omite la línea sin nada', async () => {
+      const { onSubmit } = renderPanel({ items });
+      chooseDestination();
+      fireEvent.change(quantities()[1]!, { target: { value: '0' } });
+      reportIssue(0);
+      fireEvent.change(quantities()[0]!, { target: { value: '0' } });
+      fireEvent.change(screen.getByLabelText('Cantidad faltante'), { target: { value: '2' } });
+      fireEvent.change(screen.getByLabelText('Cantidad dañada'), { target: { value: '1.5' } });
+
+      expect(
+        screen.getByText(
+          'Lo faltante y lo dañado no entra a existencias y sigue pendiente de entrega.',
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(submit());
+
+      expect(onSubmit.mock.calls[0]![0].lines).toEqual([
+        {
+          purchaseOrderLineId: 'pol-2',
+          itemId: 'item-2',
+          quantityReceived: 0,
+          quantityShortage: 2,
+          quantityDamaged: 1.5,
+          lotNumber: null,
+          serialNumbers: [],
+        },
+      ]);
+    });
+
+    it('no deja que la suma supere lo pendiente', () => {
+      renderPanel();
+      chooseDestination();
+      reportIssue(0);
+      fireEvent.change(screen.getByLabelText('Cantidad dañada'), { target: { value: '1' } });
+
+      expect(submit()).toBeDisabled();
+      expect(
+        screen.getByText(
+          'La suma de lo recibido, lo faltante y lo dañado no puede superar lo pendiente.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('quitar la novedad descarta lo escrito', async () => {
+      const { onSubmit } = renderPanel();
+      chooseDestination();
+      reportIssue(0);
+      fireEvent.change(screen.getByLabelText('Cantidad faltante'), { target: { value: '1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Quitar novedad' }));
+
+      await userEvent.click(submit());
+
+      expect(onSubmit.mock.calls[0]![0].lines[0]).not.toHaveProperty('quantityShortage');
+    });
+
+    it('anuncia una recepción sin ingreso a existencias', () => {
+      renderPanel({
+        lastReceipt: {
+          receipt: {
+            purchaseOrderId: 'po-1',
+            receiptNumber: 'GR-000002',
+            receivedAt: '2026-07-17T05:00:00.000Z',
+          },
+          movement: null,
+          lines: [],
+        } as never,
+      });
+
+      expect(screen.getByText('Recepción GR-000002 registrada')).toBeInTheDocument();
+      expect(screen.getByText(/No entró mercancía a existencias/)).toBeInTheDocument();
+    });
+
+    it('muestra lo faltante y lo dañado ya reportado en cada línea', () => {
+      renderPanel({
+        orderLines: [{ ...orderLines[0]!, shortageQuantity: '2.00', damagedQuantity: '0.00' }],
+      });
+
+      expect(screen.getByText('Reportado antes: faltante 2.')).toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    PurchaseOrderStatus.CLOSED,
+    PurchaseOrderStatus.CANCELLED,
+    PurchaseOrderStatus.PENDING_APPROVAL,
+  ])('no ofrece recibir una orden en estado %s', (status) => {
+    renderPanel({ order: { ...order, status } });
+
+    expect(screen.getByText('Esta orden no admite recepciones')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registrar recepción' })).not.toBeInTheDocument();
+  });
+
+  it('si la orden no cargó muestra el error y permite reintentar, sin darla por recibida', () => {
+    const onSelectOrder = jest.fn();
+    renderPanel({ orderLines: [], loadError: 'Sin conexión', onSelectOrder });
+
+    expect(screen.getByText('No fue posible cargar la orden')).toBeInTheDocument();
+    expect(screen.getByText('Sin conexión')).toBeInTheDocument();
+    expect(screen.queryByText('Orden completamente recibida')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(onSelectOrder).toHaveBeenCalledWith('po-1');
+  });
+
+  it('D10: no pide un estado que el servidor calcula solo', () => {
+    renderPanel();
+
+    expect(screen.queryByRole('combobox', { name: 'Estado' })).not.toBeInTheDocument();
+  });
+
+  it('D10: una recepción guardada no se anuncia como fallida si solo falló la recarga', () => {
+    renderPanel({
+      error: 'No se pudo actualizar la vista.',
+      lastReceipt: {
+        receipt: {
+          purchaseOrderId: 'po-1',
+          receiptNumber: 'GR-000001',
+          receivedAt: '2026-07-17T05:00:00.000Z',
+        },
+        movement: { movementNumber: 'MOV-000001' },
+        lines: [],
+      } as never,
+    });
+
+    expect(screen.getByText('La recepción quedó guardada')).toBeInTheDocument();
+    expect(screen.queryByText('No fue posible registrar la recepción')).not.toBeInTheDocument();
   });
 });

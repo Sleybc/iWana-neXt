@@ -16,6 +16,7 @@ import { SupplierPartyPort, SupplierPartyPortAdapter } from '../ports/supplier-p
 import { TenantContactPort } from '../ports/tenant-contact.port';
 import { TenantContactPortAdapter } from '../ports/tenant-contact.adapter';
 import { PurchasingController } from '../purchasing.controller';
+import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
 import { TenantService } from '../../tenant/tenant.service';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -147,6 +148,10 @@ describe('InventoryModule', () => {
         {
           provide: TenantService,
           useValue: { findOne: jest.fn() },
+        },
+        {
+          provide: SettingsPriorityTenantReadPort,
+          useValue: { getSnapshot: jest.fn() },
         },
         {
           provide: TenantContactPort,

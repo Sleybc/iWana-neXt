@@ -1,5 +1,9 @@
 import PDFDocument from 'pdfkit';
-import { BILLING_INVOICE_STATUS_LABELS, renderBillingDocumentPdf } from './billing-documents.pdf';
+import {
+  BILLING_INVOICE_NOT_DIAN_LEGEND,
+  BILLING_INVOICE_STATUS_LABELS,
+  renderBillingDocumentPdf,
+} from './billing-documents.pdf';
 
 describe('BR-2.11 PDF de facturación', () => {
   it('incluye número, periodo, líneas, IVA, total, leyenda y pagina sin desbordar', async () => {
@@ -178,7 +182,7 @@ describe('BR-2.11 PDF de facturación', () => {
             position: 1,
             description: 'Cable drop',
             quantity: '60.00',
-            unitOfMeasure: 'M',
+            unitOfMeasure: 'METER',
             unitReferenceValue: '1500.00',
             referenceValue: '90000.00',
             valueSource: 'PRECIO_COMERCIAL',
@@ -221,17 +225,169 @@ describe('BR-2.11 PDF de facturación', () => {
       'Valor real de la instalación (informativo, no se cobra)',
       'Orden de trabajo: OT-0001',
       'Cable drop',
-      '60.00 M',
-      'Router WiFi (en comodato)',
+      '60 metros',
+      '1 unidad',
+      '$ 1.500,00',
+      'Router WiFi\nEn comodato',
       'Seriales: SN-ROUTER-1',
-      'Sin valor',
-      'Valor real de la instalación: 270000.00',
-      'Valor cobrado por la instalación: 119000.00',
-      '1 ítem(s) sin valor de referencia no suman.',
+      'Valor no disponible',
+      'Valor real de la instalación: $ 90.000,00',
+      'Valor cobrado por la instalación: $ 119.000,00',
+      '2 ítem(s) sin valor disponible no suman.',
       'Los equipos en comodato se entregan en préstamo y se devuelven.',
       'Total: 119000.00',
     ])
       expect(contents).toContain(value);
+    // El costo promedio de inventario nunca va en el PDF: puede llegar al cliente.
+    expect(contents).not.toMatch(/180\.?000/u);
+    expect(contents).not.toMatch(/METER|UNIT|UND|Sin valor/u);
+    text.mockRestore();
+  });
+
+  it('un nombre largo de la instalación pasa a otra línea completo y no pisa la fila siguiente', async () => {
+    const text = jest.spyOn(PDFDocument.prototype, 'text');
+    const longName = 'Cable de fibra óptica drop para exteriores con mensajero de acero '.repeat(3);
+    const item = (position: number, description: string) => ({
+      executionOrderNumber: 'OT-0003',
+      position,
+      description,
+      quantity: '12.50',
+      unitOfMeasure: 'METER',
+      unitReferenceValue: '1500.00',
+      referenceValue: '18750.00',
+      valueSource: 'PRECIO_COMERCIAL',
+      isLoan: true,
+      serialNumbers: [],
+    });
+    await renderBillingDocumentPdf({
+      id: 'fixture-8',
+      number: 'FE-000012',
+      dueDate: '2026-11-28',
+      status: 'EMITIDO',
+      subtotal: '100000.00',
+      taxTotal: '19000.00',
+      total: '119000.00',
+      buyerSnapshot: null,
+      issuerSnapshot: null,
+      lines: [],
+      installationBreakdown: {
+        executionOrders: [
+          { executionOrderNumber: 'OT-0003', closedAt: '2026-11-13T15:00:00.000Z' },
+        ],
+        items: [item(1, longName), item(2, 'Conector')],
+        realValue: '37500.00',
+        chargedValue: '119000.00',
+        itemsWithoutValue: 0,
+        serialsProtected: false,
+      },
+    } as never);
+    const cells = (text.mock.calls as unknown[][]).map(([value, x, y]) => ({ value, x, y }));
+    text.mockRestore();
+    const long = cells.find(({ value }) => value === `${longName}\nEn comodato`);
+    const next = cells.find(({ value }) => value === 'Conector\nEn comodato');
+    const quantities = cells.filter(({ value }) => value === '12,5 metros');
+    expect(quantities.map(({ y }) => y)).toEqual([long?.y, next?.y]);
+    expect(new Set(quantities.map(({ x }) => x)).size).toBe(1);
+    // Cinco líneas o más de 9 pt en la primera fila.
+    expect(Number(next?.y) - Number(long?.y)).toBeGreaterThan(45);
+  });
+
+  // Con 10, la leyenda final caía sola en otra página sin encabezado.
+  it.each([10, 60])(
+    'un desglose de %i ítems repite encabezado, leyenda y títulos de columna en cada página',
+    async (count) => {
+      const text = jest.spyOn(PDFDocument.prototype, 'text');
+      const addPage = jest.spyOn(PDFDocument.prototype, 'addPage');
+      await renderBillingDocumentPdf({
+        id: 'fixture-9',
+        number: 'FE-000013',
+        dueDate: '2026-11-28',
+        status: 'EMITIDO',
+        subtotal: '100000.00',
+        taxTotal: '19000.00',
+        total: '119000.00',
+        buyerSnapshot: null,
+        issuerSnapshot: null,
+        lines: [],
+        installationBreakdown: {
+          executionOrders: [
+            { executionOrderNumber: 'OT-0004', closedAt: '2026-11-13T15:00:00.000Z' },
+          ],
+          items: Array.from({ length: count }, (_, index) => ({
+            executionOrderNumber: 'OT-0004',
+            position: index + 1,
+            description: 'Equipo',
+            quantity: '1.00',
+            unitOfMeasure: 'UNIT',
+            unitReferenceValue: index ? '10.00' : null,
+            referenceValue: index ? '10.00' : null,
+            valueSource: index ? 'PRECIO_COMERCIAL' : 'SIN_VALOR',
+            isLoan: true,
+            serialNumbers: index % 3 ? [] : ['SN-1'],
+          })),
+          realValue: '590.00',
+          chargedValue: '119000.00',
+          itemsWithoutValue: 1,
+          serialsProtected: false,
+        },
+      } as never);
+      const values = text.mock.calls.map((args) => String(args[0]));
+      // Incluye la primera: el constructor también la abre con `addPage`.
+      const pages = addPage.mock.calls.length;
+      text.mockRestore();
+      addPage.mockRestore();
+      expect(pages).toBeGreaterThan(1);
+      // La última página puede llevar solo los totales, sin filas que titular.
+      expect(values.filter((value) => value === 'Material o equipo').length).toBeGreaterThanOrEqual(
+        pages - 1,
+      );
+      expect(values.filter((value) => value === BILLING_INVOICE_NOT_DIAN_LEGEND)).toHaveLength(
+        pages,
+      );
+    },
+  );
+
+  it('si ningún ítem tiene valor, omite el valor real y la nota de lo que no suma', async () => {
+    const text = jest.spyOn(PDFDocument.prototype, 'text');
+    await renderBillingDocumentPdf({
+      id: 'fixture-7',
+      number: 'FE-000011',
+      dueDate: '2026-11-28',
+      status: 'EMITIDO',
+      subtotal: '100000.00',
+      taxTotal: '19000.00',
+      total: '119000.00',
+      buyerSnapshot: null,
+      issuerSnapshot: null,
+      lines: [],
+      installationBreakdown: {
+        executionOrders: [
+          { executionOrderNumber: 'OT-0002', closedAt: '2026-11-13T15:00:00.000Z' },
+        ],
+        items: [
+          {
+            executionOrderNumber: 'OT-0002',
+            position: 1,
+            description: 'Router WiFi',
+            quantity: '1.00',
+            unitOfMeasure: 'UND',
+            unitReferenceValue: '180000.00',
+            referenceValue: '180000.00',
+            valueSource: 'COSTO_PROMEDIO',
+            isLoan: false,
+            serialNumbers: [],
+          },
+        ],
+        realValue: '180000.00',
+        chargedValue: '119000.00',
+        itemsWithoutValue: 0,
+        serialsProtected: false,
+      },
+    } as never);
+    const contents = text.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(contents).not.toContain('Valor real de la instalación:');
+    expect(contents).toContain('Valor cobrado por la instalación: $ 119.000,00');
+    expect(contents).not.toContain('no suman');
     text.mockRestore();
   });
 

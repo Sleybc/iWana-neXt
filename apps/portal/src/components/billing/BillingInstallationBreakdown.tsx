@@ -25,8 +25,8 @@ function formatQuantity(quantity: string): string {
 
 function itemsWithoutValueNote(count: number): string {
   return count === 1
-    ? '1 ítem no tiene valor de referencia y no suma en el valor real.'
-    : `${count} ítems no tienen valor de referencia y no suman en el valor real.`;
+    ? '1 ítem no tiene un valor disponible y no suma en el valor real.'
+    : `${count} ítems no tienen un valor disponible y no suman en el valor real.`;
 }
 
 /**
@@ -39,6 +39,9 @@ export function BillingInstallationBreakdown({
   breakdown: BillingDocumentInstallationBreakdown;
 }) {
   const headingId = useId();
+  // Sin ningún ítem valorado, la suma es 0 pero no es el valor de la instalación.
+  const noItemHasValue =
+    breakdown.items.length > 0 && breakdown.items.every((item) => item.referenceValue == null);
   const orders = breakdown.executionOrders
     .map(
       (order) =>
@@ -92,7 +95,9 @@ export function BillingInstallationBreakdown({
             <dl>
               <dt className="font-medium">Valor real</dt>
               <dd className="tabular-nums text-base font-semibold">
-                {formatBillingMoney(breakdown.realValue)}
+                {noItemHasValue
+                  ? INSTALLATION_VALUE_SOURCES.SIN_VALOR
+                  : formatBillingMoney(breakdown.realValue)}
               </dd>
             </dl>
           </CardContent>
@@ -115,8 +120,8 @@ export function BillingInstallationBreakdown({
       ) : null}
       {breakdown.items.some((item) => item.isLoan) ? (
         <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-          Los equipos en comodato suman su valor de referencia, pero se devuelven al terminar el
-          servicio.
+          Los equipos en comodato se devuelven al terminar el servicio; si tienen valor disponible,
+          suman en el valor real.
         </p>
       ) : null}
       {breakdown.serialsProtected ? (

@@ -149,4 +149,24 @@ describe('InventoryAssetPicker', () => {
     expect(listAssetsMock.mock.calls[0]![0]).toEqual({ ...scope, limit: 100, page: 1 });
     expect(searchAssetsMock).not.toHaveBeenCalled();
   });
+
+  it('sin pedirlo no excluye lo dañado: la baja lo admite', async () => {
+    render(
+      <InventoryAssetPicker
+        id="picker-serial"
+        value={null}
+        minChars={0}
+        itemId="item-1"
+        locationId="loc-1"
+        onChange={jest.fn()}
+      />,
+    );
+
+    await userEvent.setup().click(screen.getByRole('combobox'));
+
+    await waitFor(() => expect(listAssetsMock).toHaveBeenCalled());
+    for (const [params] of listAssetsMock.mock.calls) {
+      expect(params).not.toHaveProperty('excludeDamaged');
+    }
+  });
 });

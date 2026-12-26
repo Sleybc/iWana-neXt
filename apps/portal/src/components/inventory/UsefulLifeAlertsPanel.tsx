@@ -39,6 +39,7 @@ import {
   getUsefulLifeStatusLabel,
   USEFUL_LIFE_STATUS_LABELS,
 } from './inventory-labels';
+import { useLatestRequest } from './use-latest-request';
 
 export type UsefulLifeAlertStatusFilter = UsefulLifeAlertStatus | 'all';
 
@@ -107,6 +108,8 @@ function UsefulLifeAlertsPanelInner({
   const [error, setError] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
 
+  const listRequest = useLatestRequest();
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -117,12 +120,15 @@ function UsefulLifeAlertsPanelInner({
       }
       setError(null);
 
+      const load = listRequest.begin();
+
       try {
         const response = await inventoryApi.listUsefulLifeAlerts({
           ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
           page,
           pageSize,
         });
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(
           {
             page: response.page,
@@ -154,17 +160,20 @@ function UsefulLifeAlertsPanelInner({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setError(mapInventoryError(loadError));
         if (!soft) {
           setAlerts([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [page, pageSize, setQuery, statusFilter],
+    [listRequest, page, pageSize, setQuery, statusFilter],
   );
 
   useEffect(() => {

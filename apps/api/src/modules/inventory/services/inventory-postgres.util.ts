@@ -27,6 +27,31 @@ export interface QueryableManager {
 }
 
 /**
+ * Escritura que puede chocar con un único y a la que le sigue más trabajo: tras un 23505 la
+ * transacción queda abortada (25P02) hasta volver a un punto de guardado.
+ */
+export async function saveWithinSavepoint<T>(
+  manager: Partial<QueryableManager>,
+  save: () => Promise<T>,
+): Promise<T> {
+  if (typeof manager.query !== 'function') {
+    return save();
+  }
+
+  await manager.query('SAVEPOINT unique_attempt');
+  try {
+    const saved = await save();
+    await manager.query('RELEASE SAVEPOINT unique_attempt');
+    return saved;
+  } catch (error) {
+    if (isPostgresUniqueViolation(error)) {
+      await manager.query('ROLLBACK TO SAVEPOINT unique_attempt');
+    }
+    throw error;
+  }
+}
+
+/**
  * Serializa una sección crítica por clave lógica dentro de la transacción actual.
  * El lock es `xact`: PostgreSQL lo libera al hacer COMMIT o ROLLBACK.
  */
@@ -35,6 +60,14 @@ export async function acquireTransactionAdvisoryLock(
   lockKey: string,
 ): Promise<void> {
   await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [lockKey]);
+}
+
+/** Las ubicaciones de una empresa se crean una tras otra: la tabla no tiene único de código ni de sitio. */
+export async function acquireLocationCodeLock(
+  manager: QueryableManager,
+  tenantId: string,
+): Promise<void> {
+  await acquireTransactionAdvisoryLock(manager, `stock-location-code:${tenantId}`);
 }
 
 export async function acquireIdempotencyTransactionLock(

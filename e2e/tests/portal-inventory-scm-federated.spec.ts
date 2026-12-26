@@ -274,6 +274,7 @@ async function mockInventoryApis(page: import('@playwright/test').Page) {
             'inventory.stock.manage',
             'inventory.purchasing.read',
             'inventory.purchasing.manage',
+            'inventory.costs.read',
             'settings.read',
           ],
           recoveryPermissions: [],

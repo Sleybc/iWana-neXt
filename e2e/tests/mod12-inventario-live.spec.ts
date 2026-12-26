@@ -2,8 +2,12 @@
  * MOD12 Inventario con la pantalla, la API, el worker y la base reales (sin red simulada).
  *
  * Recorre compra con lotes y seriales, salida a técnico, instalación por orden de trabajo,
- * devolución en tránsito y en pruebas, traslados, ventas, bajas, rechazos y las cifras de Vista
- * general y Existencias. Después de cada paso compara saldos por lote, equipos, comodatos y Kardex.
+ * devolución en tránsito y en pruebas, traslados, ventas, bajas, rechazos, compra incompleta,
+ * conteo parcial, costos ocultos, material y equipo dañados, orden sin cotización, reparación de un
+ * equipo sano, devolución de lo dañado por orden de trabajo, repetidos, costos del historial, activo
+ * fijo por orden de trabajo, pérdida en tránsito, bajas repetidas, reverso de una devolución, producto
+ * sin control de inventario, orden de compra manual por partes, agenda con horario de sede y las cifras de
+ * Vista general y Existencias. Después de cada paso compara saldos por lote, equipos, comodatos y Kardex.
  *
  * Solo para un entorno efímero (Compose E2E): lee la base con `docker exec` y crea datos sintéticos.
  * Ejecutar con `--config e2e/playwright.inventory-live.config.ts`. Variables:
@@ -15,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
+import { JPG } from './helpers/cierre-venta-live';
 import { chooseSelectOption } from './helpers/select-option';
 
 const PORTAL = process.env.INV_LIVE_PORTAL_URL ?? '';
@@ -23,6 +28,8 @@ const SLUG = process.env.INV_LIVE_TENANT_SLUG ?? '';
 const ADMIN_EMAIL = process.env.INV_LIVE_ADMIN_EMAIL ?? '';
 const ADMIN_PASSWORD = process.env.INV_LIVE_ADMIN_PASSWORD ?? '';
 const DB_CONTAINER = process.env.INV_LIVE_DB_CONTAINER ?? '';
+/** Solo para el paso 60: se pausa para que un consumo quede sin confirmar. */
+const WORKER_CONTAINER = process.env.INV_LIVE_WORKER_CONTAINER ?? '';
 
 const missingEnv = Object.entries({
   INV_LIVE_PORTAL_URL: PORTAL,
@@ -190,7 +197,9 @@ function balances(): Record<string, number> {
   );
   const result: Record<string, number> = {};
   for (const [item, location, lot, condition, onHand, reserved, tracking] of rows) {
-    const suffix = tracking === 'CONSUMABLE' ? `:${lot!.replace(`-${run}`, '')}` : '';
+    // Sin número de lote, la recepción pone el suyo (`LOT-GR-…`): se lee como sin lote.
+    const lotName = lot!.startsWith('LOT-GR-') ? '-' : lot!.replace(`-${run}`, '');
+    const suffix = tracking === 'CONSUMABLE' ? `:${lotName}` : '';
     const state = condition === 'NEW' ? '' : `/${condition}`;
     const key = `${nameOf(itemIds, item!)}@${nameOf(locationIds, location!) ?? location}${suffix}${state}`;
     result[key] = (result[key] ?? 0) + Number(onHand);
@@ -321,12 +330,20 @@ function newMovements(): string[] {
   return [...grouped].map(([key, lines]) => `${key} [${lines.join('; ')}]`);
 }
 
-const results: Array<{ step: string; ok: boolean; detail: string }> = [];
+const results: Array<{ step: string; ok: boolean; detail: string; omitted?: boolean }> = [];
 const log: string[] = [];
 const note = (line: string) => {
   log.push(line);
   console.log(line);
 };
+
+/** Un paso que no se puede comprobar aquí: sale como omitido en el informe y en el resumen. */
+async function omitStep(name: string, detail: string): Promise<void> {
+  note(`\n=== ${name}\nOMITIDO: ${detail}`);
+  test.info().annotations.push({ type: 'omitido', description: `${name}: ${detail}` });
+  results.push({ step: name, ok: false, omitted: true, detail });
+  await test.step.skip(name, () => undefined);
+}
 
 /** Un paso que falla se anota y el recorrido sigue. */
 async function step(name: string, body: () => Promise<void>, snapshot = true): Promise<void> {
@@ -400,6 +417,38 @@ async function createAccount(label: string, role: string, profileName: string): 
   return { id: String(user.id), ...account };
 }
 
+/** Quien solicita una compra no la aprueba: cada empresa tiene su segunda persona. */
+const approvers = new Map<string, Account>();
+async function secondPerson(): Promise<Account> {
+  let account = approvers.get(tenant.slug);
+  if (!account) {
+    account = await createAccount(`aprobador${approvers.size}`, 'ADMIN', 'Administrador general');
+    approvers.set(tenant.slug, account);
+  }
+  return account;
+}
+
+/** Cotización con precio para cada línea: la orden que sale de ella nace aprobada. */
+async function quoteRequest(
+  requestId: string,
+  partyRefId: string,
+  lines: Array<{ purchaseRequestLineId: string; unitCost: number }>,
+): Promise<string> {
+  const quote = await ok('POST', `/purchasing/requests/${requestId}/quotes`, {
+    partyRefId,
+    quoteNumber: `COT-${randomUUID().slice(0, 8)}`,
+    currency: 'COP',
+    lines,
+  });
+  return String(quote.id);
+}
+
+async function approveRequest(requestId: string): Promise<void> {
+  const other = await secondPerson();
+  const token = await tokenFor(other.email, other.password);
+  await ok('POST', `/purchasing/requests/${requestId}/approve`, {}, token);
+}
+
 async function signIn(page: Page, email: string, secret: string): Promise<void> {
   await page.goto(`${PORTAL}/auth/login`);
   const company = page.getByRole('textbox', { name: /^Empresa/ });
@@ -413,26 +462,46 @@ async function signIn(page: Page, email: string, secret: string): Promise<void> 
 /** Navega a Inventario y deja registro de las peticiones repetidas o que seguían en curso. */
 async function section(page: Page, tab: string): Promise<void> {
   const pending = new Map<Request, number>();
+  const startedAt = new Map<Request, number>();
   const sent = new Map<string, number>();
   const label = (request: Request) => {
     const url = new URL(request.url());
     return `${request.method()} ${url.pathname}${url.search}`;
   };
+  let active = Date.now();
   const start = (request: Request) => {
-    pending.set(request, Date.now());
+    active = Date.now();
+    pending.set(request, active);
+    startedAt.set(request, active);
     if (request.url().includes('/api/')) {
       sent.set(label(request), (sent.get(label(request)) ?? 0) + 1);
     }
   };
-  const end = (request: Request) => void pending.delete(request);
+  const end = (request: Request) => {
+    active = Date.now();
+    pending.delete(request);
+    // La misma consulta pedida antes queda reemplazada: a veces no llega el final de la primera.
+    const ended = label(request);
+    for (const [other, at] of pending) {
+      if (label(other) === ended && at <= (startedAt.get(request) ?? 0)) pending.delete(other);
+    }
+  };
   const repeated = () => [...sent].filter(([, times]) => times > 1);
   const began = Date.now();
+  // `networkidle` puede no llegar nunca: Playwright a veces no recibe el final de las peticiones que
+  // la pantalla anterior dejó a medias. Se cuentan solo las de la página nueva.
+  await page.goto(`${PORTAL}/dashboard/inventory${tab ? `?tab=${tab}` : ''}`, {
+    waitUntil: 'commit',
+  });
   page.on('request', start);
   page.on('requestfinished', end);
   page.on('requestfailed', end);
   try {
-    await page.goto(`${PORTAL}/dashboard/inventory${tab ? `?tab=${tab}` : ''}`);
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
+    while (pending.size > 0 || Date.now() - active < 500) {
+      if (Date.now() - began > 20_000) throw new Error(`«${tab}» no terminó de cargar en 20 s`);
+      await page.waitForTimeout(50);
+    }
     if (tab === 'issues') {
       note(
         `navegación a Salidas: ${Date.now() - began} ms, ${[...sent.values()].reduce((sum, n) => sum + n, 0)} peticiones a la API, repetidas ${JSON.stringify(repeated())}`,
@@ -561,7 +630,7 @@ async function issueAndDispatch(
   destination: string,
   itemName: string,
   serial: string,
-): Promise<void> {
+): Promise<{ issueId: string; sent: Dict }> {
   await section(page, 'issues');
   await page.getByRole('button', { name: 'Crear salida' }).first().click();
   await pick(page, page.locator('#issue-source'), source);
@@ -593,6 +662,7 @@ async function issueAndDispatch(
     `/inventory/issues/${issue.data.id}/dispatch`,
   );
   expect.soft(dispatched.status).toBeLessThan(300);
+  return { issueId: String(issue.data.id), sent: dispatched.sent };
 }
 
 test.describe('MOD12 Inventario contra la API real', () => {
@@ -608,7 +678,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
     page.setDefaultTimeout(20_000);
 
     await asTenant(NEW, async () => {
-      const emptyTitle = 'No hay productos activos en la categoría «Equipos de cliente».';
+      const renamed = `Equipos en casa ${run}`;
+      // El técnico lee el nombre actual de la categoría, no el de fábrica.
+      const emptyTitle = `No hay productos activos en la categoría «${renamed}».`;
       const errorTitle = 'No pudimos cargar los equipos y materiales de tu custodia.';
       const actionName = /^Registrar equipos instalados en el sitio del cliente/;
       const regionName = 'Registrar equipos instalados en el sitio del cliente';
@@ -656,8 +728,13 @@ test.describe('MOD12 Inventario contra la API real', () => {
             );
           const nameField = drawer.getByRole('textbox', { name: /^Nombre/ });
           await expect.soft(nameField).toBeEditable();
+          await expect.soft(drawer.getByRole('combobox', { name: /^Estado/ })).toBeDisabled();
+          await expect
+            .soft(drawer)
+            .toContainText(
+              'Las órdenes de instalación usan esta categoría, por eso no se puede desactivar.',
+            );
           await page.screenshot({ path: test.info().outputPath('categoria-codigo-fijo.png') });
-          const renamed = `Equipos en casa ${run}`;
           await nameField.fill(renamed);
           const [saved] = await Promise.all([
             page.waitForResponse(
@@ -685,8 +762,10 @@ test.describe('MOD12 Inventario contra la API real', () => {
             expect.soft(categories()[0]![1], `código tras ${JSON.stringify(body)}`).toBe('CPE');
           }
           const off = await raw('PATCH', path, await admin(), { status: 'INACTIVE' });
-          note(`API PATCH estado inactivo: HTTP ${off.status} -> ${categories()[0]![3]}`);
-          await ok('PATCH', path, { status: 'ACTIVE' });
+          note(`API PATCH estado inactivo: HTTP ${off.status} ${off.message}`);
+          expect.soft(off.status).toBe(409);
+          expect.soft(off.message).toContain('Esta categoría no se puede desactivar');
+          expect.soft(categories()[0]![3]).toBe('ACTIVE');
         },
         false,
       );
@@ -794,9 +873,6 @@ test.describe('MOD12 Inventario contra la API real', () => {
               await context.close();
             }
           }
-          note(
-            `nombre de la categoría mientras el técnico lee «Equipos de cliente»: ${categories()[0]![2]}`,
-          );
           await ok('PATCH', `/inventory/categories/${categoryId}`, { name: 'Equipos de cliente' });
         },
         false,
@@ -870,14 +946,17 @@ test.describe('MOD12 Inventario contra la API real', () => {
           const detail = request.lines
             ? request
             : await ok('GET', `/purchasing/requests/${request.id}`);
-          await ok('POST', `/purchasing/requests/${request.id}/approve`, {});
+          const supplierQuoteId = await quoteRequest(request.id, supplierRef, [
+            { purchaseRequestLineId: detail.lines[0].id, unitCost: 100000 },
+          ]);
+          await approveRequest(request.id);
           await ok('POST', `/purchasing/requests/${request.id}/awards`, {
             awards: [
               {
                 purchaseRequestLineId: detail.lines[0].id,
+                supplierQuoteId,
                 awardedPartyRefId: supplierRef,
                 awardedQuantity: '1',
-                unitCost: '100000',
               },
             ],
           });
@@ -986,7 +1065,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
     page.setDefaultTimeout(20_000);
 
     const tech = await createAccount('tecnico', 'TECHNICIAN', 'Acceso estándar Técnico');
-    const approver = await createAccount('aprobador', 'ADMIN', 'Administrador general');
+    const approver = await secondPerson();
 
     // --- Catálogo, proveedor y ubicaciones (por API) ---
     const category = await ok('POST', '/inventory/categories', {
@@ -1006,11 +1085,21 @@ test.describe('MOD12 Inventario contra la API real', () => {
       DIR: `Fuente ${run}`,
       REV: `Repetidor ${run}`,
       REP: `Sectorial ${run}`,
+      REA: `Latiguillo ${run}`,
+      TRA: `Terminal ${run}`,
+      DUP: `Grapa ${run}`,
     };
     async function createItem(
       key: keyof typeof names,
       name = names[key],
-      levels: { minimumStock?: number; reorderPoint?: number; categoryId?: string } = {},
+      extra: {
+        minimumStock?: number;
+        reorderPoint?: number;
+        categoryId?: string;
+        trackingMode?: string;
+        unitOfMeasure?: string;
+        inventoryControlled?: boolean;
+      } = {},
     ) {
       const serialized = key !== 'MAT';
       const item = await ok('POST', '/inventory/items', {
@@ -1024,9 +1113,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
         unitOfMeasure: 'UNIT',
         baseCost: serialized ? 100000 : 1000,
         minimumStock: 1,
-        ...levels,
         purchasable: true,
         inventoryControlled: true,
+        ...extra,
       });
       return String(item.id);
     }
@@ -1071,11 +1160,21 @@ test.describe('MOD12 Inventario contra la API real', () => {
       expiryDate?: string;
       condition?: string;
     };
-    /** Solicitud, adjudicación y orden de compra, sin recibir. */
+    /**
+     * Solicitud, adjudicación y orden de compra, sin recibir. Con cotización nace aprobada; sin
+     * ella espera a otra persona.
+     */
     async function orderFor(
       entries: PurchaseEntry[],
       partyRefId: string,
       title = `Compra sintética ${run}`,
+      {
+        beforeApproval,
+        quoted = true,
+      }: {
+        beforeApproval?: (requestId: string) => Promise<void>;
+        quoted?: boolean;
+      } = {},
     ) {
       const totals = new Map<string, { quantity: number; unitCost: string }>();
       for (const entry of entries) {
@@ -1100,13 +1199,25 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const detail = request.lines
         ? request
         : await ok('GET', `/purchasing/requests/${request.id}`);
-      await ok('POST', `/purchasing/requests/${request.id}/approve`, {});
+      await beforeApproval?.(request.id);
+      const costOf = (line: Dict) => totals.get(line.inventoryItemId)!.unitCost;
+      const supplierQuoteId = quoted
+        ? await quoteRequest(
+            request.id,
+            partyRefId,
+            detail.lines.map((line: Dict) => ({
+              purchaseRequestLineId: line.id,
+              unitCost: Number(costOf(line)),
+            })),
+          )
+        : null;
+      await approveRequest(request.id);
       await ok('POST', `/purchasing/requests/${request.id}/awards`, {
         awards: detail.lines.map((line: Dict) => ({
           purchaseRequestLineId: line.id,
           awardedPartyRefId: partyRefId,
           awardedQuantity: String(Number(line.quantityRequested)),
-          unitCost: totals.get(line.inventoryItemId)!.unitCost,
+          ...(supplierQuoteId ? { supplierQuoteId } : { unitCost: costOf(line) }),
         })),
       });
       const order = await ok('POST', '/purchasing/orders', {
@@ -1118,6 +1229,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
           quantity: Number(line.quantityRequested),
         })),
       });
+      expect(order.status, 'estado inicial de la orden').toBe(
+        quoted ? 'APPROVED' : 'PENDING_APPROVAL',
+      );
       return order.lines ? order : await ok('GET', `/purchasing/orders/${order.id}`);
     }
 
@@ -1390,7 +1504,8 @@ test.describe('MOD12 Inventario contra la API real', () => {
       targetStatus: 'IN_TRANSIT' | 'IN_TESTING',
       itemKey: keyof typeof names = 'SER',
       sourceKey = 'CLI',
-      serial: string = serials.s1,
+      serial: string | null = serials.s1,
+      quantity?: string,
     ) {
       await section(page, 'movements');
       const panel = returnPanel();
@@ -1407,7 +1522,8 @@ test.describe('MOD12 Inventario contra la API real', () => {
         page.locator('#return-destination, #return-destination-location').first(),
         code('B1'),
       );
-      await panel.getByRole('textbox', { name: /^Serial/ }).fill(serial);
+      if (serial) await panel.getByRole('textbox', { name: /^Serial/ }).fill(serial);
+      if (quantity) await panel.getByRole('spinbutton', { name: /^Cantidad/ }).fill(quantity);
       if (targetStatus === 'IN_TESTING') {
         await chooseSelectOption(page, panel, /Estado del activo/, /pruebas/i);
       }
@@ -1779,7 +1895,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       for (const figure of [
         `${material.onHand} unidades`,
         `${material.available} disponibles`,
-        `${material.reserved} comprometida`,
+        `${material.reserved} reservada`,
         `${material.unavailable} no disponibles`,
       ]) {
         expect.soft(text).toContain(figure);
@@ -3078,7 +3194,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         CUAR: { onHand: 1, reserved: 0, available: 0, unavailable: 1 },
       });
 
-      const figures = ['2 disponibles', '1 comprometida', '2 no disponibles'];
+      const figures = ['2 disponibles', '1 reservada', '2 no disponibles'];
       const rowText = await existencesRow('PRU');
       for (const figure of ['5 unidades', ...figures, 'Bajo mínimo']) {
         expect.soft(rowText, `Existencias: ${figure}`).toContain(figure);
@@ -3119,6 +3235,10 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const cells = (await suggestion.locator('td').allInnerTexts()).map((c) => c.trim());
       note(`pantalla Reposición: ${cells.slice(1, 7).join(' | ')}`);
       expect.soft(cells[3], 'disponible en Reposición').toBe('2');
+      // Sin stock objetivo se repone hasta el punto de reorden: 5 menos 2 disponibles.
+      const suggested = suggestion.getByRole('spinbutton', { name: /^Cantidad sugerida para / });
+      expect.soft(Number(await suggested.inputValue()), 'cantidad sugerida').toBe(3);
+      await page.screenshot({ path: test.info().outputPath('reposicion.png') });
 
       const perOrigin = [await pickable('B1'), await pickable('B2')];
       expect.soft(perOrigin, 'disponible por origen en Salidas').toEqual([1, 1]);
@@ -3220,7 +3340,8 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const shownLines = await lines.locator('tbody tr').evaluateAll((list) =>
         list.map((row) => {
           const cells = Array.from(row.querySelectorAll('td'), (cell) => cell.innerText.trim());
-          return `${cells[0]}|${cells[1]}`;
+          // Bajo el nombre va el lote y la condición de la línea.
+          return `${cells[0]}|${cells[1]!.split('\n')[0]}`;
         }),
       );
       expect
@@ -3655,7 +3776,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       },
     );
 
-    await step('36. Dos personas: la segunda pantalla recibe el aviso y se recarga', async () => {
+    await step('36. Fichas desactualizadas: «Funciona» avisa y «Reparar» sí entra', async () => {
       await toTechnician('REP', z2);
       await returnToTesting('REP', 'TEC', z2);
       const context = await browser.newContext();
@@ -3668,6 +3789,10 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await expect(
           sheetOf(second).getByRole('button', { name: 'Terminar pruebas' }),
         ).toBeVisible();
+        const third = await context.newPage();
+        third.setDefaultTimeout(20_000);
+        await section(third, 'assets');
+        await openSheet(third, z2);
         const before = events(z2).length;
 
         await section(page, 'assets');
@@ -3678,8 +3803,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
 
         await sheetOf(second).getByRole('button', { name: 'Terminar pruebas' }).click();
         const stale = finish(second, 'Terminar pruebas');
-        await stale.repair.check();
-        await stale.notes.fill('Intento desde una pantalla vieja');
+        await stale.works.check();
         const reply = await send(second, stale.confirm, z2, 'finish-testing');
         expect.soft(reply.status).toBe(409);
         await expect
@@ -3695,10 +3819,22 @@ test.describe('MOD12 Inventario contra la API real', () => {
           .toHaveCount(0);
         await second.keyboard.press('Escape');
         await expect.soft(assetRowLocator(second, z2)).toContainText('Disponible reacondicionado');
-        note(`eventos ${z2}: ${JSON.stringify(events(z2))}`);
         expect.soft(events(z2).length, 'un solo evento').toBe(before + 1);
         expect.soft(events(z2).filter((e) => e.includes(' IN_TESTING->'))).toHaveLength(1);
         expect.soft(equipment(z2).status).toBe('AVAILABLE_REFURBISHED');
+
+        // Un equipo disponible también puede ir a reparación: la ficha vieja no lo impide.
+        await sheetOf(third).getByRole('button', { name: 'Terminar pruebas' }).click();
+        const late = finish(third, 'Terminar pruebas');
+        await late.repair.check();
+        await late.notes.fill('Falla vista desde una pantalla vieja');
+        expect.soft((await send(third, late.confirm, z2, 'finish-testing')).status).toBe(200);
+        await expect.soft(late.dialog).toBeHidden();
+        await expect.soft(sheetOf(third)).toContainText('En reparación');
+        note(`eventos ${z2}: ${JSON.stringify(events(z2))}`);
+        expect.soft(events(z2).length, 'un evento más').toBe(before + 2);
+        expect.soft(equipment(z2).status).toBe('IN_REPAIR');
+        await ok('POST', `/inventory/assets/${equipment(z2).id}/finish-repair`, {});
       } finally {
         await context.close();
       }
@@ -4074,9 +4210,2384 @@ test.describe('MOD12 Inventario contra la API real', () => {
       expect.soft(figures.total).toEqual({ onHand: 4, reserved: 0, available: 3, unavailable: 1 });
     });
 
+    await step('41. Compra incompleta: faltante, misma clave y cierre con motivo', async () => {
+      itemIds.set('INC', await createItem('MAT', `Insumo incompleto ${run}`));
+      const order = await orderFor(
+        [{ itemId: item('INC'), quantity: 10, unitCost: '1000' }],
+        supplierRef,
+        `Compra incompleta ${run}`,
+        {
+          beforeApproval: async (requestId) => {
+            const requestPath = `/purchasing/requests/${requestId}`;
+            const own = await raw('POST', `${requestPath}/approve`, await admin(), {});
+            note(`quien solicita aprueba: HTTP ${own.status} ${own.message}`);
+            expect.soft(own.status, 'quien solicita no aprueba').toBe(400);
+            expect.soft(own.message).toContain('El aprobador no puede ser el mismo usuario');
+
+            const editorToken = await tokenFor(approver.email, approver.password);
+            await ok('PATCH', requestPath, { priority: 'HIGH' }, editorToken);
+            const editor = await raw('POST', `${requestPath}/approve`, editorToken, {});
+            note(`quien editó aprueba: HTTP ${editor.status} ${editor.message}`);
+            expect.soft(editor.status, 'quien editó no aprueba').toBe(400);
+            expect.soft(editor.message).toContain('último usuario que editó');
+            // La última edición vuelve a ser de quien solicita: ya la puede aprobar la otra persona.
+            await ok('PATCH', requestPath, { priority: 'NORMAL' });
+          },
+        },
+      );
+      const path = `/purchasing/orders/${order.id}/receipts`;
+      const body = {
+        destinationLocationId: loc('B1'),
+        idempotencyKey: `recepcion-${run}`,
+        lines: [
+          {
+            purchaseOrderLineId: order.lines[0].id,
+            itemId: item('INC'),
+            quantityReceived: 6,
+            quantityShortage: 1,
+          },
+        ],
+      };
+      const otherCost = structuredClone(body) as Dict;
+      otherCost.lines[0].unitCost = 999;
+      const mismatch = await raw('POST', path, await admin(), otherCost);
+      expect.soft([mismatch.status, mismatch.code]).toEqual([400, 'UNIT_COST_MISMATCH']);
+      const received = await ok('POST', path, body);
+      const repeated = await ok('POST', path, body);
+      expect.soft(repeated.receipt.id, 'la misma clave no repite').toBe(received.receipt.id);
+      const changed = structuredClone(body);
+      changed.lines[0]!.quantityReceived = 2;
+      expect.soft((await raw('POST', path, await admin(), changed)).status).toBe(409);
+      expect.soft(balances()['INC@B1:-'], 'entra solo lo recibido, una vez').toBe(6);
+
+      const detail = () => ok('GET', `/purchasing/orders/${order.id}`);
+      const partial = await detail();
+      expect.soft(partial.status).toBe('PARTIALLY_RECEIVED');
+      expect.soft(partial.lines[0]).toMatchObject({
+        receivedQuantity: '6.00',
+        shortageQuantity: '1.00',
+      });
+
+      const close = `/purchasing/orders/${order.id}/close`;
+      const bare = await raw('POST', close, await admin(), {});
+      expect.soft(bare.status, 'incompleta sin motivo').toBe(400);
+      expect.soft((await detail()).status).toBe('PARTIALLY_RECEIVED');
+      await ok('POST', close, { reason: 'El proveedor no entregará el resto' });
+      expect.soft(await detail()).toMatchObject({
+        status: 'CLOSED',
+        closeReason: 'El proveedor no entregará el resto',
+      });
+      expect.soft(balances()['INC@B1:-']).toBe(6);
+
+      const requestId = db(
+        `SELECT purchase_request_id FROM purchase_orders WHERE id = '${order.id}'`,
+      )[0]![0];
+      expect
+        .soft((await ok('GET', `/purchasing/requests/${requestId}`)).request)
+        .toMatchObject({ fulfillmentStatus: 'RECEIVED', closedWithShortage: true });
+      await section(page, 'purchasing');
+      const row = page
+        .getByRole('table', { name: 'Solicitudes de compra' })
+        .getByRole('row')
+        .filter({ hasText: `Compra incompleta ${run}` });
+      await expect.soft(row).toContainText('Cerrada con faltantes');
+      await page.screenshot({ path: test.info().outputPath('compra-con-faltantes.png') });
+      await row.getByRole('button').first().click();
+      const drawer = page.getByRole('dialog').last();
+      await expect.soft(drawer).toContainText('La orden se cerró con faltantes.');
+      await page.screenshot({ path: test.info().outputPath('compra-con-faltantes-ficha.png') });
+    });
+
+    await step('42. Conteo parcial: lo no contado conserva su existencia', async () => {
+      const place = await ok('POST', '/inventory/locations', {
+        code: `CNT-${run}`,
+        name: `CNT ${run}`,
+        type: 'MAIN_WAREHOUSE',
+      });
+      locationIds.set('CNT', String(place.id));
+      itemIds.set('CNTA', await createItem('MAT', `Insumo contado ${run}`));
+      itemIds.set('CNTB', await createItem('MAT', `Insumo sin contar ${run}`));
+      await purchase(
+        [
+          { itemId: item('CNTA'), quantity: 5, unitCost: '1000' },
+          { itemId: item('CNTB'), quantity: 8, unitCost: '1000' },
+        ],
+        loc('CNT'),
+        supplierRef,
+      );
+
+      const count = await ok('POST', '/inventory/counts', { locationId: loc('CNT') });
+      const lineOf = (lines: Dict[], key: string) =>
+        lines.find((line) => line.itemId === item(key))!;
+      const saved = await ok('PATCH', `/inventory/counts/${count.id}`, {
+        lines: [
+          { id: lineOf(count.lines, 'CNTA').id, countedQty: 3 },
+          { id: lineOf(count.lines, 'CNTB').id, countedQty: null },
+        ],
+      });
+      expect.soft(lineOf(saved.lines, 'CNTB').countedQty, 'sin contar no es cero').toBeNull();
+      await ok('POST', `/inventory/counts/${count.id}/close`, {});
+      expect.soft(balances()['CNTA@CNT:-'], 'contado').toBe(3);
+      expect.soft(balances()['CNTB@CNT:-'], 'no contado').toBe(8);
+    });
+
+    await step('43. Sin permiso de costos: ni la API ni la pantalla los muestran', async () => {
+      const profileName = `Solo existencias ${run}`;
+      await ok('POST', '/access-control/profiles', {
+        name: profileName,
+        description: 'Consulta sintética de existencias sin costos.',
+        baseRoleConstraint: 'AUDITOR',
+        purpose: 'Perfil sintético de prueba E2E para verificar que los costos no se muestran.',
+        permissionKeys: ['inventory.stock.read'],
+      });
+      const viewer = await createAccount('sincostos', 'AUDITOR', profileName);
+      const token = await tokenFor(viewer.email, viewer.password);
+      const effective = JSON.stringify(
+        await ok('GET', '/access-control/me/effective-permissions', undefined, token),
+      );
+      expect.soft(effective).toContain('inventory.stock.read');
+      expect.soft(effective).not.toContain('inventory.costs.read');
+
+      const hidden = {
+        baseCost: null,
+        standardCost: null,
+        averageCost: null,
+        lastPurchaseCost: null,
+      };
+      const path = `/inventory/items/${item('INC')}`;
+      expect.soft((await ok('GET', path)).averageCost, 'control: el costo existe').not.toBeNull();
+      expect.soft(await ok('GET', path, undefined, token)).toMatchObject(hidden);
+      expect
+        .soft((await ok('GET', '/inventory/dashboard', undefined, token)).estimatedTotalValue)
+        .toBeNull();
+
+      const context = await browser.newContext();
+      const screen = await context.newPage();
+      screen.setDefaultTimeout(20_000);
+      try {
+        const noAmounts = async (where: string) =>
+          expect.soft(await screen.locator('main').innerText(), where).not.toMatch(/\$\s*\d/);
+        await signIn(screen, viewer.email, viewer.password);
+        await section(screen, '');
+        const indicators = screen.getByRole('group', { name: 'Indicadores del inventario' });
+        await expect(indicators).toContainText('Productos con existencia');
+        await expect.soft(indicators).not.toContainText('Valor estimado de inventario');
+        await noAmounts('Resumen');
+
+        await section(screen, 'catalog');
+        await screen.getByRole('tab', { name: 'Productos' }).click();
+        const open = screen.getByRole('button', { name: /^Abrir producto / }).first();
+        await expect(open).toBeVisible();
+        await expect
+          .soft(screen.getByRole('columnheader', { name: 'Costo promedio' }))
+          .toHaveCount(0);
+        await noAmounts('Catálogo');
+
+        await open.click();
+        const sheet = screen.getByRole('dialog', { name: 'Editar producto' });
+        await expect(sheet.getByRole('group', { name: 'Datos del producto' })).toBeVisible();
+        await expect.soft(sheet.getByRole('group', { name: 'Costos' })).toHaveCount(0);
+        await expect.soft(sheet.getByLabel(/^Costo (base|estándar)/)).toHaveCount(0);
+        await screen.screenshot({ path: test.info().outputPath('ficha-sin-costos.png') });
+      } finally {
+        await context.close();
+      }
+    });
+
+    /** Lote que la recepción creó para un producto comprado sin número de lote. */
+    const lotOf = (key: string) =>
+      db(`SELECT id FROM stock_lots WHERE item_id = '${item(key)}' ORDER BY created_at`)[0]![0];
+
+    await step('44. Lo dañado no se entrega hasta repararse: material y equipo', async () => {
+      const deliver = (lines: Dict[]) => ({
+        type: 'TECHNICIAN_CUSTODY',
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        idempotencyKey: `salida-${randomUUID()}`,
+        lines,
+      });
+      const rejected = async (lines: Dict[], message: string, label: string) => {
+        const before = snapshot();
+        const reply = await raw('POST', '/inventory/issues', await admin(), deliver(lines));
+        note(`${label}: HTTP ${reply.status} ${reply.message}`);
+        expect.soft(reply.status, label).toBe(400);
+        expect.soft(reply.message, label).toContain(message);
+        expect.soft(snapshot(), `${label}: nada se mueve`).toEqual(before);
+      };
+
+      // Material sin serial: el ajuste por daño pasa unidades de nuevo a dañado.
+      const material = `Insumo dañado ${run}`;
+      itemIds.set('DMT', await createItem('MAT', material));
+      await purchase(
+        [{ itemId: item('DMT'), quantity: 5, unitCost: '1000' }],
+        loc('B1'),
+        supplierRef,
+      );
+      for (const [condition, quantityDelta] of [
+        ['NEW', -3],
+        ['DAMAGED', 3],
+      ] as const) {
+        await ok('POST', '/inventory/adjustments', {
+          itemId: item('DMT'),
+          lotId: lotOf('DMT'),
+          locationId: loc('B1'),
+          condition,
+          quantityDelta,
+          reason: 'DAMAGE',
+          idempotencyKey: `dano-${condition}-${run}`,
+        });
+      }
+      expect.soft(balances()).toMatchObject({ 'DMT@B1:-': 2, 'DMT@B1:-/DAMAGED': 3 });
+      await rejected(
+        [{ itemId: item('DMT'), requestedQty: 1, lotId: lotOf('DMT'), condition: 'DAMAGED' }],
+        'Este material está dañado',
+        'salida de material dañado',
+      );
+
+      // Trasladar: lo nuevo admite técnicos y cuadrillas; lo dañado, solo bodegas.
+      const crew = await ok('POST', '/inventory/locations', {
+        code: `CDR-${run}`,
+        name: `Cuadrilla ${run}`,
+        type: 'MOBILE_CREW',
+        responsibleRefId: approver.id,
+      });
+      note(`cuadrilla de prueba: ${crew.id}`);
+      await section(page, 'stock');
+      await page.getByLabel('Buscar existencias').fill(material);
+      await page.getByRole('button', { name: `Trasladar ${material}` }).click();
+      const moving = page.getByRole('dialog', { name: 'Trasladar existencias' });
+      await chooseSelectOption(page, moving, /^Origen/, new RegExp(code('B1')));
+      const destinations = async () => {
+        await moving.getByRole('combobox', { name: /^Destino/ }).click();
+        const options = await page.getByRole('option').allInnerTexts();
+        await page.keyboard.press('Escape');
+        return options.join(' | ').replace(/\s+/g, ' ');
+      };
+      const forNew = await destinations();
+      expect.soft(forNew, 'lo nuevo sí va a un técnico').toContain(code('TEC'));
+      expect.soft(forNew, 'lo nuevo sí va a una cuadrilla').toContain(`CDR-${run}`);
+      await chooseSelectOption(page, moving, /^Condición/, /^Dañado/);
+      const forDamaged = await destinations();
+      note(`destinos de lo nuevo: ${forNew}`);
+      note(`destinos de lo dañado: ${forDamaged}`);
+      expect.soft(forDamaged).toContain(code('B2'));
+      expect.soft(forDamaged, 'lo dañado no va a un técnico').not.toContain(code('TEC'));
+      expect.soft(forDamaged, 'lo dañado no va a una cuadrilla').not.toContain(`CDR-${run}`);
+      const damagedHint = moving
+        .getByText('El material dañado no se entrega a técnicos ni cuadrillas.')
+        .first();
+      await expect.soft(damagedHint).toBeVisible();
+      await shoot(page, 'traslado-danado', damagedHint);
+      // Con el técnico ya elegido, no se puede pasar a lo dañado.
+      await chooseSelectOption(page, moving, /^Condición/, /^Nuevo/);
+      await chooseSelectOption(page, moving, /^Destino/, new RegExp(code('TEC')));
+      await expect
+        .soft(moving.getByRole('combobox', { name: /^Condición/ }))
+        .toContainText(/Nuevo/);
+
+      await section(page, 'stock');
+      await page.getByLabel('Buscar existencias').fill(material);
+      await page.getByRole('button', { name: `Más acciones de ${material}` }).click();
+      await page.getByRole('menuitem', { name: 'Ver detalle' }).click();
+      const sheet = page.getByRole('dialog', { name: material });
+      await sheet.getByRole('button', { name: `Pasar a reacondicionado en B1 ${run}` }).click();
+      const dialog = page.getByRole('dialog', { name: 'Pasar a reacondicionado' });
+      const confirm = dialog.getByRole('button', {
+        name: 'Pasar a reacondicionado',
+        exact: true,
+      });
+      await dialog.getByRole('textbox', { name: /^Motivo/ }).fill('Se cambió el conector');
+      await dialog.getByLabel(/^Cantidad/).fill('4');
+      await expect.soft(confirm, 'no supera lo dañado').toBeDisabled();
+      await dialog.getByLabel(/^Cantidad/).fill('3');
+      const refurbished = await submit(page, confirm, '/inventory/refurbishments');
+      expect.soft(refurbished.status).toBe(201);
+      await expect.soft(sheet.getByText(/^Material reacondicionado: /)).toBeVisible();
+      expect.soft(balances()).toMatchObject({ 'DMT@B1:-': 2, 'DMT@B1:-/REFURBISHED': 3 });
+      expect.soft(balances()['DMT@B1:-/DAMAGED']).toBeUndefined();
+
+      const same = await raw('POST', '/inventory/refurbishments', await admin(), refurbished.sent);
+      expect.soft(same.data?.created, 'la misma clave no repite').toBe(false);
+      const changed = await raw('POST', '/inventory/refurbishments', await admin(), {
+        ...refurbished.sent,
+        quantity: 1,
+      });
+      expect.soft(changed.status, 'misma clave, otros datos').toBe(409);
+      expect.soft(balances()['DMT@B1:-/REFURBISHED']).toBe(3);
+
+      const issue = await ok(
+        'POST',
+        '/inventory/issues',
+        deliver([
+          { itemId: item('DMT'), requestedQty: 3, lotId: lotOf('DMT'), condition: 'REFURBISHED' },
+        ]),
+      );
+      await ok('POST', `/inventory/issues/${issue.id}/dispatch`, { handoffMethod: 'ACTA' });
+      expect.soft(balances()).toMatchObject({ 'DMT@B1:-': 2, 'DMT@TEC:-/REFURBISHED': 3 });
+
+      // Equipo con serial: la recepción como dañado es el camino que lo marca (devolución no).
+      const equipmentName = `Equipo dañado ${run}`;
+      itemIds.set('DSE', await createItem('DAN', equipmentName));
+      const [good, broken] = [serialOf('E01'), serialOf('E02')];
+      await purchase(
+        [
+          { itemId: item('DSE'), quantity: 1, serialNumbers: [good] },
+          { itemId: item('DSE'), quantity: 1, serialNumbers: [broken], condition: 'DAMAGED' },
+        ],
+        loc('B1'),
+        supplierRef,
+      );
+      await rejected(
+        [{ itemId: item('DSE'), requestedQty: 1, serializedAssetIds: [assetRow(broken).id] }],
+        'está dañado',
+        'salida de equipo dañado',
+      );
+
+      await section(page, 'issues');
+      await page.getByRole('button', { name: 'Crear salida' }).first().click();
+      await pick(page, page.locator('#issue-source'), code('B1'));
+      await pick(page, page.locator('#issue-destination'), code('TEC'));
+      await page.locator('#issue-catalog-search').fill(equipmentName);
+      await page
+        .getByRole('button', { name: new RegExp(equipmentName) })
+        .first()
+        .click();
+      const peek = page.getByRole('dialog').last();
+      await peek.getByRole('combobox', { name: /Seriales/ }).click();
+      await expect.soft(peek.getByRole('option'), 'solo el bueno').toHaveText([new RegExp(good)]);
+
+      // El estado es «Disponible»: el aviso evita que se lea como entregable.
+      await section(page, 'stock');
+      await page.getByLabel('Buscar existencias').fill(equipmentName);
+      await page.getByRole('button', { name: `Desglose de ${equipmentName}` }).click();
+      const serialRow = (serial: string) =>
+        page.locator('main').getByRole('listitem').filter({ hasText: serial });
+      await expect.soft(serialRow(broken)).toContainText('Dañado');
+      await expect.soft(serialRow(good)).not.toContainText('Dañado');
+      await serialRow(broken).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath('desglose-danado.png') });
+
+      await section(page, 'assets');
+      await expect.soft(assetRowLocator(page, broken)).toContainText('Dañado');
+      await expect.soft(assetRowLocator(page, good)).not.toContainText('Dañado');
+      await page.screenshot({ path: test.info().outputPath('activos-danado.png') });
+      await openSheet(page, broken);
+      await expect.soft(sheetOf(page).getByText('Dañado').first()).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath('activo-danado-ficha.png') });
+      await sheetOf(page).getByRole('button', { name: 'Enviar a reparación' }).click();
+      const toRepair = page.getByRole('dialog', { name: 'Enviar a reparación' });
+      await toRepair.getByRole('textbox', { name: /Qué falla/ }).fill('No enciende');
+      const sent = await send(
+        page,
+        toRepair.getByRole('button', { name: 'Enviar a reparación', exact: true }),
+        broken,
+        'finish-testing',
+      );
+      expect.soft(sent.status).toBe(200);
+      expect.soft(where(broken)).toBe('IN_REPAIR@B1');
+      await sheetOf(page).getByRole('button', { name: 'Terminar reparación' }).click();
+      const repair = finish(page, 'Terminar reparación');
+      expect.soft((await send(page, repair.confirm, broken, 'finish-repair')).status).toBe(200);
+      expect.soft(where(broken)).toBe('AVAILABLE_REFURBISHED@B1');
+      await expect.soft(assetRowLocator(page, broken)).not.toContainText('Dañado');
+      expect.soft(balances()).toMatchObject({ 'DSE@B1': 1, 'DSE@B1/REFURBISHED': 1 });
+      expect.soft(balances()['DSE@B1/DAMAGED']).toBeUndefined();
+
+      await issueAndDispatch(page, code('B1'), code('TEC'), equipmentName, broken);
+      expect.soft(where(broken)).toBe('ASSIGNED_TO_TECHNICIAN@TEC');
+    });
+
+    await step('45. Orden sin cotización: queda pendiente y la aprueba otra persona', async () => {
+      itemIds.set('SCO', await createItem('MAT', `Abrazadera ${run}`));
+      const title = `Compra sin cotización ${run}`;
+      const order = await orderFor(
+        [{ itemId: item('SCO'), quantity: 4, unitCost: '1500' }],
+        supplierRef,
+        title,
+        { quoted: false },
+      );
+      const path = `/purchasing/orders/${order.id}`;
+      const status = () => db(`SELECT status FROM purchase_orders WHERE id = '${order.id}'`)[0]![0];
+      const receipt = {
+        destinationLocationId: loc('B1'),
+        idempotencyKey: `recepcion-sin-cotizar-${run}`,
+        lines: [
+          { purchaseOrderLineId: order.lines[0].id, itemId: item('SCO'), quantityReceived: 4 },
+        ],
+      };
+      const early = await raw('POST', `${path}/receipts`, await admin(), receipt);
+      note(`recibir una orden pendiente: HTTP ${early.status} ${early.message}`);
+      expect.soft(early.status, 'pendiente no se recibe').toBe(400);
+      const own = await raw('POST', `${path}/approve`, await admin(), {});
+      note(`quien creó la orden aprueba: HTTP ${own.status} ${own.message}`);
+      expect.soft(own.status).toBe(400);
+      expect.soft(own.message).toContain('El aprobador no puede ser el mismo usuario que creó');
+
+      const approverToken = await tokenFor(approver.email, approver.password);
+      for (const blocked of ['BLOCKED', 'INACTIVE']) {
+        await ok('POST', `/purchasing/suppliers/${supplierRef}/status`, { status: blocked });
+        const reply = await raw('POST', `${path}/approve`, approverToken, {});
+        note(`aprobar con proveedor ${blocked}: HTTP ${reply.status} ${reply.message}`);
+        expect.soft(reply.status, blocked).toBe(400);
+        expect.soft(status(), blocked).toBe('PENDING_APPROVAL');
+      }
+      await ok('POST', `/purchasing/suppliers/${supplierRef}/status`, { status: 'ACTIVE' });
+      expect.soft(balances()['SCO@B1:-']).toBeUndefined();
+
+      const openOrders = async (scope: Page) => {
+        await section(scope, 'purchasing');
+        await scope
+          .getByRole('table', { name: 'Solicitudes de compra' })
+          .getByRole('row')
+          .filter({ hasText: title })
+          .getByRole('button')
+          .first()
+          .click();
+        const drawer = scope.getByRole('dialog').last();
+        const pending = drawer.getByText('Pendiente de aprobación').first();
+        const ordersTab = drawer.getByRole('tab', { name: /Órdenes/ });
+        await expect(pending.or(ordersTab).first()).toBeVisible();
+        if (!(await pending.isVisible())) await ordersTab.click();
+        await expect(pending).toBeVisible();
+        return drawer;
+      };
+      const approveButton = { name: 'Aprobar orden' } as const;
+      const mine = await openOrders(page);
+      await expect.soft(mine).toContainText('No puedes aprobar una orden que creaste tú mismo.');
+      await expect.soft(mine.getByRole('button', approveButton)).toHaveCount(0);
+      await page.screenshot({ path: test.info().outputPath('orden-pendiente-creador.png') });
+
+      const context = await browser.newContext();
+      const second = await context.newPage();
+      second.setDefaultTimeout(20_000);
+      try {
+        await signIn(second, approver.email, approver.password);
+        const drawer = await openOrders(second);
+        const approved = await submit(
+          second,
+          drawer.getByRole('button', approveButton),
+          `${path}/approve`,
+        );
+        expect.soft(approved.status).toBeLessThan(300);
+        await expect.soft(drawer.getByRole('button', approveButton)).toHaveCount(0);
+        await second.screenshot({ path: test.info().outputPath('orden-aprobada.png') });
+      } finally {
+        await context.close();
+      }
+      expect.soft(status()).toBe('APPROVED');
+      await ok('POST', `${path}/receipts`, receipt);
+      expect.soft(balances()['SCO@B1:-']).toBe(4);
+      expect
+        .soft(Number((await ok('GET', `/inventory/items/${item('SCO')}`)).averageCost))
+        .toBe(1500);
+    });
+
+    await step('46. Equipo sano a reparación: no se entrega hasta terminarla', async () => {
+      const equipmentName = `Equipo sano ${run}`;
+      const serial = serialOf('S01');
+      itemIds.set('SAN', await createItem('DAN', equipmentName));
+      await purchase(
+        [{ itemId: item('SAN'), quantity: 1, serialNumbers: [serial] }],
+        loc('B1'),
+        supplierRef,
+      );
+      const id = equipment(serial).id;
+      const issue = {
+        type: 'TECHNICIAN_CUSTODY',
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        lines: [
+          { itemId: item('SAN'), requestedQty: 1, serializedAssetIds: [id], lotId: lotOf('SAN') },
+        ],
+      };
+
+      const draft = await ok('POST', '/inventory/issues', {
+        ...issue,
+        idempotencyKey: `reserva-${run}`,
+      });
+      const reserved = await raw('POST', `/inventory/assets/${id}/finish-testing`, await admin(), {
+        outcome: 'NEEDS_REPAIR',
+        notes: 'Está en una salida sin despachar',
+      });
+      note(`reparar un equipo reservado: HTTP ${reserved.status} ${reserved.message}`);
+      expect.soft([400, 409], 'reservado no va a reparación').toContain(reserved.status);
+      expect.soft(where(serial)).toBe('AVAILABLE@B1');
+      await ok('POST', `/inventory/issues/${draft.id}/cancel`, { reason: 'Prueba sintética' });
+
+      await section(page, 'assets');
+      await openSheet(page, serial);
+      await sheetOf(page).getByRole('button', { name: 'Enviar a reparación' }).click();
+      const toRepair = page.getByRole('dialog', { name: 'Enviar a reparación' });
+      await toRepair.getByRole('textbox', { name: /Qué falla/ }).fill('Se reinicia sola');
+      const confirm = toRepair.getByRole('button', { name: 'Enviar a reparación', exact: true });
+      expect.soft((await send(page, confirm, serial, 'finish-testing')).status).toBe(200);
+      expect.soft(where(serial)).toBe('IN_REPAIR@B1');
+      expect.soft(planning(item('SAN')).total).toMatchObject({ onHand: 1, available: 0 });
+
+      const before = snapshot();
+      const delivered = await raw('POST', '/inventory/issues', await admin(), {
+        ...issue,
+        idempotencyKey: `salida-${randomUUID()}`,
+      });
+      const handed = await raw('POST', '/inventory/transfers', await admin(), {
+        itemId: item('SAN'),
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        quantity: 1,
+        serialNumber: serial,
+        handoffReference: `ACTA-${run}`,
+      });
+      note(
+        `entregar en reparación: salida ${delivered.status} ${delivered.message}; traslado ${handed.status} ${handed.message}`,
+      );
+      expect.soft([delivered.status, handed.status], 'no se entrega').toEqual([400, 400]);
+      expect.soft(snapshot(), 'nada se mueve').toEqual(before);
+
+      await sheetOf(page).getByRole('button', { name: 'Terminar reparación' }).click();
+      const repair = finish(page, 'Terminar reparación');
+      expect.soft((await send(page, repair.confirm, serial, 'finish-repair')).status).toBe(200);
+      expect.soft(where(serial)).toBe('AVAILABLE_REFURBISHED@B1');
+      expect.soft(planning(item('SAN')).total).toMatchObject({ onHand: 1, available: 1 });
+      await issueAndDispatch(page, code('B1'), code('TEC'), equipmentName, serial);
+      expect.soft(where(serial)).toBe('ASSIGNED_TO_TECHNICIAN@TEC');
+    });
+
+    /** Orden iniciada por el técnico: registra usos y pide reversos, y espera a la cola real. */
+    async function startWorkOrder(source: number | { orderId: string; subscriberId: string }) {
+      const { orderId, subscriberId } =
+        typeof source === 'number' ? await createInstallOrder(source) : source;
+      const techToken = await tokenFor(tech.email, tech.password);
+      const path = `/tasks/execution-orders/${orderId}`;
+      const headers = async () => ({
+        'if-match': String((await ok('GET', path, undefined, techToken)).version),
+        'idempotency-key': randomUUID(),
+      });
+      await ok('POST', `${path}/start`, { note: 'Inicio sintético' }, techToken, await headers());
+      const settled = async (read: () => Promise<Dict> | Dict, field: string) => {
+        let row: Dict = {};
+        await expect
+          .poll(async () => (row = await read())[field] ?? 'PENDING', {
+            timeout: 90_000,
+            intervals: [2_000],
+          })
+          .not.toBe('PENDING');
+        return row;
+      };
+      const usages = async () =>
+        (await ok('GET', `${path}/item-usage`, undefined, techToken)).data as Dict[];
+      return {
+        orderId,
+        subscriberId,
+        usages,
+        settledUsage: (find: (usage: Dict) => boolean) =>
+          settled(async () => (await usages()).find(find) ?? {}, 'movementStatus'),
+        async use(
+          key: string,
+          action: string,
+          finalDisposition: string,
+          quantity: number,
+          serialNumber?: string,
+        ) {
+          const created = await ok(
+            'POST',
+            `${path}/item-usage`,
+            {
+              itemId: item(key),
+              quantity,
+              technicianCustodyId: tech.id,
+              action,
+              finalDisposition,
+              ...(serialNumber ? { serialNumber } : {}),
+            },
+            techToken,
+            await headers(),
+          );
+          const usageId = String(created.usage?.id ?? created.id);
+          const usage = await settled(
+            async () => (await usages()).find((entry) => entry.id === usageId) ?? {},
+            'movementStatus',
+          );
+          note(
+            `orden de trabajo ${action} ${finalDisposition} x${quantity}: ${usage.movementStatus} ${JSON.stringify(usage)}`,
+          );
+          return usage;
+        },
+        /** Reverso pedido por supervisión: su estado final y el motivo si se rechaza. */
+        async reverse(usageId: string) {
+          await ok(
+            'POST',
+            `${path}/item-usage/${usageId}/reversal`,
+            { reason: 'Reverso sintético' },
+            undefined,
+            await headers(),
+          );
+          const row = await settled(() => {
+            const [status, reason] = db(
+              `SELECT status, COALESCE(rejection_reason_code, '-')
+                 FROM execution_order_item_usage_reversals WHERE item_usage_id = '${usageId}'
+                ORDER BY requested_at DESC LIMIT 1`,
+            )[0]!;
+            return { status, reason };
+          }, 'status');
+          note(`reverso: ${row.status} ${row.reason}`);
+          return [row.status, row.reason];
+        },
+        /** Foto o firma por el camino real; el archivo lo analiza el worker. */
+        async evidence(evidenceType: 'PHOTO' | 'SIGNATURE', requirementKey: string) {
+          const form = new FormData();
+          form.append('file', new Blob([JPG], { type: 'image/jpeg' }), 'evidencia.jpg');
+          const upload = await fetch(`${API}${path}/evidence-assets`, {
+            method: 'POST',
+            headers: {
+              'x-tenant-slug': tenant.slug,
+              'x-requested-with': 'XMLHttpRequest',
+              authorization: `Bearer ${techToken}`,
+              ...(await headers()),
+            },
+            body: form,
+          });
+          expect(upload.status, `carga de ${requirementKey}`).toBe(202);
+          const uploaded = (await upload.json()) as Dict;
+          const { mediaAssetId } = uploaded.data ?? uploaded;
+          await expect
+            .poll(
+              async () =>
+                (
+                  await raw(
+                    'POST',
+                    `${path}/evidence`,
+                    techToken,
+                    {
+                      mediaAssetId,
+                      evidenceType,
+                      requirementKey,
+                      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                      capturedAt: new Date().toISOString(),
+                    },
+                    await headers(),
+                  )
+                ).status,
+              // Las rutas de evidencia admiten 10 peticiones por minuto.
+              { timeout: 90_000, intervals: [10_000] },
+            )
+            .toBeLessThan(300);
+        },
+        requirement: async (key: string) =>
+          ((await ok('GET', path, undefined, techToken)).completion.requirements as Dict[]).find(
+            (entry) => entry.requirementId === key,
+          )?.satisfied,
+        read: () => ok('GET', path, undefined, techToken),
+      };
+    }
+
+    /** Orden de una sede que supervisa el administrador: sin sede nadie puede pedir reversos. */
+    async function dispatchSupervisedOrder() {
+      const adminId = db(`SELECT id FROM users WHERE email = '${tenant.email}'`)[0]![0]!;
+      const profile = await ok('POST', '/access-control/profiles', {
+        name: `Supervisa órdenes ${run}`,
+        permissionKeys: ['operations.execution_orders.supervise'],
+        purpose: 'Prueba sintética de supervisión en sede',
+      });
+      const current = db(
+        `SELECT profile_id FROM user_access_profiles WHERE user_id = '${adminId}'`,
+      ).flat();
+      await ok('PUT', `/access-control/users/${adminId}/profiles`, {
+        profileIds: [...current, profile.id],
+      });
+      const site = await ok('POST', '/organization/sites', {
+        name: `Base técnica ${run}`,
+        code: `BT-${run}`,
+        siteType: 'TECH_BASE',
+        latitude: 4.6486,
+        longitude: -74.0651,
+        contactName: 'Mesa sintética',
+        contactPhone: '3000000000',
+      });
+      await ok('PUT', `/organization/sites/${site.id}/responsibilities`, {
+        responsibilities: [{ userId: adminId, responsibility: 'FIELD_OPERATIONS' }],
+      });
+      const subscriberId = randomUUID();
+      const order = await ok(
+        'POST',
+        '/tasks/execution-orders/dispatch',
+        {
+          originContext: 'MANUAL',
+          workType: 'INSTALLATION',
+          organizationSiteId: site.id,
+          customerDisplayLabel: 'Cliente sintético',
+          workSummary: 'Prueba sintética',
+          subscriberId,
+        },
+        undefined,
+        { 'idempotency-key': randomUUID() },
+      );
+      const orderId = String(order.id ?? order.executionOrder?.id);
+      await ok(
+        'POST',
+        `/tasks/execution-orders/${orderId}/assign`,
+        { assigneeType: 'TECHNICIAN', assigneeId: tech.id },
+        undefined,
+        {
+          'if-match': String((await ok('GET', `/tasks/execution-orders/${orderId}`)).version),
+          'idempotency-key': randomUUID(),
+        },
+      );
+      return { orderId, subscriberId };
+    }
+
+    /** Capturas a 390 y 1440 px del mismo estado de la pantalla. */
+    async function shoot(scope: Page, name: string, focus?: Locator) {
+      const original = scope.viewportSize();
+      for (const [width, height] of [
+        [390, 844],
+        [1440, 900],
+      ] as const) {
+        await scope.setViewportSize({ width, height });
+        // El menú lateral se anima al cambiar de ancho.
+        await scope.waitForTimeout(600);
+        await focus?.scrollIntoViewIfNeeded().catch(() => undefined);
+        await scope.screenshot({ path: test.info().outputPath(`nuevo-${name}-${width}.png`) });
+      }
+      if (original) await scope.setViewportSize(original);
+    }
+
+    /** Textos que, ya desplazados a la vista, quedan debajo de otra cosa. */
+    const coveredTexts = (scope: Locator) =>
+      scope.evaluate((root) => {
+        const covered: string[] = [];
+        for (const node of root.querySelectorAll<HTMLElement>('*')) {
+          const own = [...node.childNodes].some(
+            (child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim(),
+          );
+          if (!own || !node.checkVisibility()) continue;
+          node.scrollIntoView({ block: 'center' });
+          const box = node.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1) continue;
+          const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          if (top && !node.contains(top) && !top.contains(node)) covered.push(node.innerText);
+        }
+        return covered;
+      });
+
+    await step('47. Lo dañado en custodia: la orden de trabajo solo lo devuelve', async () => {
+      const name = `Conector ${run}`;
+      const { id: categoryId } = await installationCategory();
+      itemIds.set('DOT', await createItem('MAT', name, { categoryId }));
+      await purchase(
+        [{ itemId: item('DOT'), quantity: 3, unitCost: '1000' }],
+        loc('B1'),
+        supplierRef,
+      );
+      await ok('POST', '/inventory/transfers', {
+        itemId: item('DOT'),
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        quantity: 3,
+        handoffReference: `ACTA-${run}`,
+      });
+      for (const [condition, quantityDelta] of [
+        ['NEW', -2],
+        ['DAMAGED', 2],
+      ] as const) {
+        await ok('POST', '/inventory/adjustments', {
+          itemId: item('DOT'),
+          lotId: lotOf('DOT'),
+          locationId: loc('TEC'),
+          condition,
+          quantityDelta,
+          reason: 'DAMAGE',
+          idempotencyKey: `dano-ot-${condition}-${run}`,
+        });
+      }
+      const stock = () =>
+        Object.fromEntries(Object.entries(balances()).filter(([key]) => key.startsWith('DOT@')));
+      expect.soft(stock()).toEqual({ 'DOT@TEC:-': 1, 'DOT@TEC:-/DAMAGED': 2 });
+
+      const { orderId, use: useItem } = await startWorkOrder(9);
+      const use = (action: string, finalDisposition: string, quantity: number) =>
+        useItem('DOT', action, finalDisposition, quantity);
+
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const screen = await context.newPage();
+      screen.setDefaultTimeout(20_000);
+      try {
+        await signIn(screen, tech.email, tech.password);
+        await screen.goto(`${PORTAL}/dashboard/operations?executionOrderId=${orderId}`);
+        await screen
+          .getByRole('button', { name: /^Registrar equipos instalados en el sitio del cliente/ })
+          .click();
+        const region = screen.getByRole('region', {
+          name: 'Registrar equipos instalados en el sitio del cliente',
+        });
+        await expect.soft(region).toContainText('Dañado: devuélvelo a bodega para repararlo');
+        await region.scrollIntoViewIfNeeded();
+        await screen.screenshot({
+          path: test.info().outputPath('tecnico-material-danado-390.png'),
+          fullPage: true,
+        });
+      } finally {
+        await context.close();
+      }
+
+      const consumed = await use('CONSUME', 'INTERNAL_CONSUMPTION', 2);
+      expect.soft(consumed.movementStatus, 'lo dañado no se consume').toBe('REJECTED');
+      expect.soft(stock()).toEqual({ 'DOT@TEC:-': 1, 'DOT@TEC:-/DAMAGED': 2 });
+
+      // Vuelve a la bodega principal más antigua: el paso 25 reescribe las fechas de creación.
+      const main = nameOf(
+        locationIds,
+        db(
+          `SELECT id FROM stock_locations WHERE type = 'MAIN_WAREHOUSE'
+            ORDER BY created_at LIMIT 1`,
+        )[0]![0]!,
+      );
+      // Sale primero lo utilizable y conserva su condición al llegar.
+      const returned = await use('RETURN', 'RETURNED_TO_WAREHOUSE', 2);
+      expect.soft(returned.movementStatus).toBe('CONFIRMED');
+      expect
+        .soft(stock())
+        .toEqual({ 'DOT@TEC:-/DAMAGED': 1, [`DOT@${main}:-`]: 1, [`DOT@${main}:-/DAMAGED`]: 1 });
+      const rest = await use('RETURN', 'RETURNED_TO_WAREHOUSE', 1);
+      expect.soft(rest.movementStatus).toBe('CONFIRMED');
+      expect.soft(stock()).toEqual({ [`DOT@${main}:-`]: 1, [`DOT@${main}:-/DAMAGED`]: 2 });
+    });
+
+    await step('48. SKU automático repetido se desempata; los demás repetidos avisan', async () => {
+      const name = `Tornillo galvanizado ${run}`;
+      const created: string[] = [];
+      for (let i = 0; i < 3; i += 1) created.push(await createItem('MAT', name));
+      const skus = created.map(
+        (id) => db(`SELECT sku FROM inventory_items WHERE id = '${id}'`)[0]![0]!,
+      );
+      note(`SKU: ${skus.join(', ')}`);
+      expect.soft(skus.slice(1)).toEqual([`${skus[0]}-001`, `${skus[0]}-002`]);
+
+      const product = (extra: Dict) => ({
+        name: `Producto repetido ${run}`,
+        categoryId: category.id,
+        category: 'CPE',
+        trackingMode: 'CONSUMABLE',
+        itemKind: 'STOCK',
+        unitOfMeasure: 'UNIT',
+        ...extra,
+      });
+      const barcode = { barcode: `CB-${run}`, barcodeType: 'CODE128' };
+      await ok('POST', '/inventory/items', product({ sku: `MANUAL-${run}`, ...barcode }));
+      const categoryCode = db(
+        `SELECT code FROM inventory_categories WHERE id = '${category.id}'`,
+      )[0]![0];
+      for (const [label, path, body, message] of [
+        ['código de barras', '/inventory/items', product(barcode), 'El código de barras'],
+        [
+          'SKU manual',
+          '/inventory/items',
+          product({ sku: `MANUAL-${run}` }),
+          'Ya existe un producto con ese SKU.',
+        ],
+        [
+          'categoría',
+          '/inventory/categories',
+          { code: categoryCode, codePrefix: 'ZQ9', name: `Categoría repetida ${run}` },
+          'Ya existe una categoría con ese código.',
+        ],
+        [
+          'bodega',
+          '/inventory/locations',
+          { code: code('B1'), name: `Bodega repetida ${run}`, type: 'MAIN_WAREHOUSE' },
+          'Ya existe una ubicación con ese código',
+        ],
+        [
+          'bodega móvil',
+          '/inventory/locations',
+          { name: `Móvil repetida ${run}`, type: 'MOBILE_TECHNICIAN', responsibleRefId: tech.id },
+          'Ya existe una bodega móvil activa para ese responsable',
+        ],
+      ] as const) {
+        const reply = await raw('POST', path, await admin(), body);
+        note(`${label} repetido: HTTP ${reply.status} ${reply.message}`);
+        expect.soft(reply.status, label).toBe(409);
+        expect.soft(reply.message, label).toContain(message);
+      }
+    });
+
+    await step('49. Historial de auditoría: los costos solo con su permiso', async () => {
+      const reader = async (label: string, permissionKeys: string[]) => {
+        const name = `Auditoría ${label} ${run}`;
+        await ok('POST', '/access-control/profiles', {
+          name,
+          description: 'Consulta sintética del historial.',
+          baseRoleConstraint: 'AUDITOR',
+          purpose: 'Perfil sintético de prueba E2E para verificar los costos en el historial.',
+          permissionKeys,
+        });
+        const account = await createAccount(`audita-${label}`, 'AUDITOR', name);
+        return tokenFor(account.email, account.password);
+      };
+      const withCosts = await reader('concostos', ['audit.logs.read', 'inventory.costs.read']);
+      const withoutCosts = await reader('sincostos', ['audit.logs.read']);
+      const COSTS =
+        /"(baseCost|standardCost|averageCost|lastPurchaseCost|unitCost|shippingCost|lineAmount|baseAmount|taxAmount|payableAmount)"/g;
+      // Fin fijo: las dos lecturas ven las mismas filas aunque el historial siga creciendo.
+      const until = new Date().toISOString();
+      for (const entityType of ['Inventory', 'Purchasing']) {
+        const read = async (token: string) => {
+          const reply = await ok(
+            'GET',
+            `/audit-logs?entityType=${entityType}&toDate=${until}&limit=100`,
+            undefined,
+            token,
+          );
+          const rows = (Array.isArray(reply) ? reply : reply.data) as Dict[];
+          return {
+            ids: rows.map((row) => row.id),
+            costs: JSON.stringify(rows).match(COSTS)?.length ?? 0,
+          };
+        };
+        const [full, restricted] = [await read(withCosts), await read(withoutCosts)];
+        note(
+          `historial ${entityType}: ${full.ids.length} registros, campos de costo ${full.costs} con permiso y ${restricted.costs} sin él`,
+        );
+        expect.soft(restricted.ids, `${entityType}: mismos registros`).toEqual(full.ids);
+        expect.soft(full.costs, `${entityType}: con permiso`).toBeGreaterThan(0);
+        expect.soft(restricted.costs, `${entityType}: sin permiso`).toBe(0);
+      }
+    });
+
+    /** Existencias de un producto, con su condición. */
+    const stockOf = (key: string) =>
+      Object.fromEntries(Object.entries(balances()).filter(([name]) => name.startsWith(`${key}@`)));
+
+    await step('50. Orden de trabajo: el activo fijo se consume por serial', async () => {
+      const { id: categoryId } = await installationCategory();
+      const name = `Antena fija ${run}`;
+      const serial = serialOf('AF1');
+      itemIds.set(
+        'FIJ',
+        await createItem('SER', name, { categoryId, trackingMode: 'FIXED_ASSET' }),
+      );
+      await purchase(
+        [{ itemId: item('FIJ'), quantity: 1, serialNumbers: [serial] }],
+        loc('B1'),
+        supplierRef,
+      );
+      await ok('POST', '/inventory/transfers', {
+        itemId: item('FIJ'),
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        quantity: 1,
+        serialNumber: serial,
+        handoffReference: `ACTA-${run}`,
+      });
+      // Sin serial, inventario lo rechaza: el requisito sigue pendiente en la misma orden.
+      const order = await startWorkOrder(11);
+      const before = snapshot();
+      const bare = await order.use('FIJ', 'INSTALL', 'INSTALLED_AT_CUSTOMER', 1);
+      expect
+        .soft([bare.movementStatus, bare.rejectionReasonCode])
+        .toEqual(['REJECTED', 'SERIAL_NOT_IN_CUSTODY']);
+      expect.soft(snapshot(), 'sin serial no se mueve nada').toEqual(before);
+      expect.soft(await order.requirement('installed-equipment')).toBe(false);
+      await order.evidence('PHOTO', 'service-test');
+      await order.evidence('PHOTO', 'work-photo');
+      await order.evidence('SIGNATURE', 'CUSTOMER_SIGNATURE');
+
+      const rejected = await startWorkOrder(19);
+      const refused = await rejected.use('FIJ', 'INSTALL', 'INSTALLED_AT_CUSTOMER', 1);
+      expect.soft(refused.movementStatus).toBe('REJECTED');
+
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const screen = await context.newPage();
+      screen.setDefaultTimeout(20_000);
+      const open = (orderId: string) =>
+        screen.goto(`${PORTAL}/dashboard/operations?executionOrderId=${orderId}`);
+      const register = screen.getByRole('button', {
+        name: /^Registrar equipos instalados en el sitio del cliente/,
+      });
+      const reason = screen
+        .getByText('El equipo que registraste no figura en tu inventario asignado.')
+        .first();
+      try {
+        await signIn(screen, tech.email, tech.password);
+        await open(order.orderId);
+        await expect(register, 'el rechazo no quita el registro').toBeVisible();
+        await expect.soft(reason, 'motivo del rechazo').toBeVisible();
+        await expect.soft(screen.getByText('Rechazado', { exact: true }).first()).toBeVisible();
+        await shoot(screen, 'consumo-rechazado', reason);
+        await register.click();
+        const region = screen.getByRole('region', {
+          name: 'Registrar equipos instalados en el sitio del cliente',
+        });
+        const radio = region.getByRole('radio', { name: new RegExp(serial) });
+        await expect(radio).toBeVisible();
+        await expect
+          .soft(region.getByRole('spinbutton', { name: new RegExp(name) }), 'no va por cantidad')
+          .toHaveCount(0);
+        await radio.click();
+        await shoot(screen, 'activo-fijo-orden', radio);
+        const sent = await submit(
+          screen,
+          region.getByRole('button', { name: 'Registrar equipo' }),
+          `/tasks/execution-orders/${order.orderId}/item-usage`,
+        );
+        expect.soft(sent.status).toBeLessThan(300);
+        expect.soft(sent.sent).toMatchObject({ serialNumber: serial, quantity: 1 });
+        const usage = await order.settledUsage((entry) => entry.serial === serial);
+        expect.soft(usage.movementStatus).toBe('CONFIRMED');
+        expect.soft(await order.requirement('installed-equipment')).toBe(true);
+
+        // La misma orden, con un rechazo y un consumo bueno, se cierra.
+        await open(order.orderId);
+        await screen.getByRole('textbox', { name: /^Resumen de cierre/ }).fill('Equipo instalado');
+        await chooseSelectOption(screen, screen, /^Referencia de evidencia/, /^Firma del cliente/);
+        await chooseSelectOption(screen, screen, /^Forma de aceptación/, 'Firma');
+        await screen.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+        const confirm = screen.getByRole('button', { name: 'Confirmar cierre' });
+        await shoot(screen, 'cerrar-orden-con-rechazo', confirm);
+        const closed = await submit(
+          screen,
+          confirm,
+          `/tasks/execution-orders/${order.orderId}/close`,
+        );
+        expect.soft(closed.status).toBeLessThan(300);
+        expect.soft(await order.read()).toMatchObject({ status: 'COMPLETED', result: 'EXECUTED' });
+
+        // Con solo un consumo rechazado no hay nada instalado: cierra sin pedir firma.
+        await open(rejected.orderId);
+        await expect.soft(reason).toBeVisible();
+        const acceptance = screen.getByRole('group', { name: /^Aceptación del cliente/ });
+        await expect(acceptance).toBeVisible();
+        await chooseSelectOption(screen, screen.getByRole('dialog'), /^Resultado/, 'No ejecutada');
+        await expect.soft(acceptance, 'no pide firma').toHaveCount(0);
+        await screen
+          .getByRole('radio')
+          .and(screen.locator('[name="eo-non-realization-cause"]'))
+          .first()
+          .waitFor({ state: 'attached' });
+        const causes = await ok('GET', '/wfm/non-realization-causes');
+        const cause = ((Array.isArray(causes) ? causes : causes.data) as Dict[]).find(
+          (entry) => !entry.requiresEvidence,
+        )!;
+        await screen
+          .getByRole('radio', { name: new RegExp(`^${cause.label}`) })
+          .first()
+          .check({ force: true });
+        await screen.getByRole('textbox', { name: /^Resumen de cierre/ }).fill('No se instaló');
+        await screen.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+        await shoot(screen, 'cerrar-no-ejecutada', confirm);
+        const notDone = await submit(
+          screen,
+          confirm,
+          `/tasks/execution-orders/${rejected.orderId}/close`,
+        );
+        expect.soft(notDone.status).toBeLessThan(300);
+        expect.soft(notDone.sent.customerAcceptance).toBeUndefined();
+        expect.soft((await rejected.read()).result).toBe('NOT_EXECUTED');
+      } finally {
+        await context.close();
+      }
+      expect.soft(equipment(serial)).toMatchObject({
+        status: 'INSTALLED_COMODATO',
+        subscriber: order.subscriberId,
+      });
+      expect.soft(stockOf('FIJ')['FIJ@TEC']).toBeUndefined();
+      expect.soft(Object.values(stockOf('FIJ'))).toEqual([1]);
+      expect.soft(loansOf(serial)).toEqual([{ subscriber: order.subscriberId, state: 'abierto' }]);
+    });
+
+    await step('51. Dañado, reacondicionado y luego vendido, devuelto e instalado', async () => {
+      const { id: categoryId } = await installationCategory();
+      itemIds.set('REA', await createItem('MAT', names.REA, { categoryId }));
+      await purchase(
+        [{ itemId: item('REA'), quantity: 5, unitCost: '1000' }],
+        loc('B1'),
+        supplierRef,
+      );
+      for (const [condition, quantityDelta] of [
+        ['NEW', -4],
+        ['DAMAGED', 4],
+      ] as const) {
+        await ok('POST', '/inventory/adjustments', {
+          itemId: item('REA'),
+          lotId: lotOf('REA'),
+          locationId: loc('B1'),
+          condition,
+          quantityDelta,
+          reason: 'DAMAGE',
+          idempotencyKey: `dano-rea-${condition}-${run}`,
+        });
+      }
+      expect.soft(stockOf('REA')).toEqual({ 'REA@B1:-': 1, 'REA@B1:-/DAMAGED': 4 });
+
+      await section(page, 'stock');
+      await page.getByLabel('Buscar existencias').fill(names.REA);
+      await page.getByRole('button', { name: `Más acciones de ${names.REA}` }).click();
+      await page.getByRole('menuitem', { name: 'Ver detalle' }).click();
+      const sheet = page.getByRole('dialog', { name: names.REA });
+      await sheet.getByRole('button', { name: `Pasar a reacondicionado en B1 ${run}` }).click();
+      const dialog = page.getByRole('dialog', { name: 'Pasar a reacondicionado' });
+      await dialog.getByRole('textbox', { name: /^Motivo/ }).fill('Se cambió el conector');
+      await dialog.getByLabel(/^Cantidad/).fill('3');
+      await shoot(page, 'pasar-a-reacondicionado');
+      const refurbished = await submit(
+        page,
+        dialog.getByRole('button', { name: 'Pasar a reacondicionado', exact: true }),
+        '/inventory/refurbishments',
+      );
+      expect.soft(refurbished.status).toBe(201);
+      expect.soft(stockOf('REA')).toEqual({
+        'REA@B1:-': 1,
+        'REA@B1:-/REFURBISHED': 3,
+        'REA@B1:-/DAMAGED': 1,
+      });
+
+      // Se vende primero lo nuevo y después lo reacondicionado; lo dañado, nunca.
+      await fillSale('REA', 'B1', '2');
+      expect
+        .soft((await submit(page, saleButton(), '/inventory/movements/sale')).status)
+        .toBeLessThan(300);
+      const afterSale = { 'REA@B1:-/REFURBISHED': 2, 'REA@B1:-/DAMAGED': 1 };
+      expect.soft(stockOf('REA'), 'tras vender 2').toEqual(afterSale);
+      await fillSale('REA', 'B1', '3');
+      const tooMany = await submit(page, saleButton(), '/inventory/movements/sale');
+      expect.soft(tooMany.status, 'lo dañado no alcanza para vender').toBeGreaterThanOrEqual(400);
+      await shoot(page, 'venta-sin-disponible', saleButton());
+      expect.soft(stockOf('REA')).toEqual(afterSale);
+
+      const moved = await transfer(names.REA, { quantity: '2' }, 'B1', 'TEC');
+      expect.soft(moved.status).toBeLessThan(300);
+      expect.soft(stockOf('REA'), 'tras entregar 2 al técnico').toEqual({
+        'REA@TEC:-/REFURBISHED': 2,
+        'REA@B1:-/DAMAGED': 1,
+      });
+      const form = await fillReturn('IN_TRANSIT', 'REA', 'TEC', null, '1');
+      expect.soft((await submit(page, form.button, '/inventory/returns')).status).toBeLessThan(300);
+      expect.soft(stockOf('REA'), 'tras devolver 1').toEqual({
+        'REA@TEC:-/REFURBISHED': 1,
+        'REA@B1:-/REFURBISHED': 1,
+        'REA@B1:-/DAMAGED': 1,
+      });
+
+      const order = await startWorkOrder(13);
+      const used = await order.use('REA', 'INSTALL', 'INSTALLED_AT_CUSTOMER', 1);
+      expect.soft(used.movementStatus).toBe('CONFIRMED');
+      const site = db(
+        `SELECT id FROM stock_locations WHERE type = 'CUSTOMER_SITE'
+            AND responsible_ref_id = '${order.subscriberId}'`,
+      )[0]![0]!;
+      locationIds.set('CLI-REA', site);
+      expect.soft(stockOf('REA'), 'tras instalar 1').toEqual({
+        'REA@CLI-REA:-/REFURBISHED': 1,
+        'REA@B1:-/REFURBISHED': 1,
+        'REA@B1:-/DAMAGED': 1,
+      });
+    });
+
+    await step('52. Equipo perdido en tránsito: baja sin bodega y Kardex', async () => {
+      const { id: categoryId } = await installationCategory();
+      itemIds.set('TRA', await createItem('SER', names.TRA, { categoryId }));
+      const serial = serialOf('T01');
+      await purchase(
+        [{ itemId: item('TRA'), quantity: 1, serialNumbers: [serial] }],
+        loc('B1'),
+        supplierRef,
+      );
+      await toTechnician('TRA', serial);
+      await installByWorkOrder('TRA', serial, 'CLI-TRA', 15);
+      const back = await fillReturn('IN_TRANSIT', 'TRA', 'CLI-TRA', serial);
+      expect((await submit(page, back.button, '/inventory/returns')).status).toBeLessThan(300);
+      expect(where(serial)).toBe('IN_TRANSIT@-');
+
+      await section(page, 'assets');
+      await openSheet(page, serial);
+      const offer = sheetOf(page).getByRole('button', { name: 'Registrar pérdida o robo' });
+      await shoot(page, 'equipo-en-transito', offer);
+      await offer.click();
+      const panel = page.getByTestId('write-offs-panel');
+      const inTransit = panel.getByText('Está en tránsito: ya salió de su bodega.');
+      await expect(inTransit).toBeVisible();
+      await expect.soft(panel.getByRole('combobox', { name: 'Ubicación' })).toHaveCount(0);
+      await expect.soft(page.locator('#write-off-asset')).toHaveValue(new RegExp(serial));
+      await shoot(page, 'baja-en-transito', inTransit);
+      const before = { balances: balances(), loans: loans() };
+      const request = await submit(
+        page,
+        panel.getByRole('button', { name: 'Solicitar baja' }),
+        '/inventory/write-offs',
+      );
+      expect(request.status).toBeLessThan(300);
+      expect.soft(request.sent.locationId ?? null, 'sin bodega').toBeNull();
+      const row = () => page.getByTestId(`write-off-pending-row-${request.data.id}`);
+      await expect.soft(row()).toContainText('En tránsito');
+
+      const again = {
+        serializedAssetId: equipment(serial).id,
+        itemId: item('TRA'),
+        quantity: 1,
+        reason: 'STOLEN',
+      };
+      const second = await raw('POST', '/inventory/write-offs', await admin(), again);
+      note(`segunda baja del mismo equipo: HTTP ${second.status} ${second.message}`);
+      expect.soft(second.status).toBe(409);
+      const damaged = await raw('POST', '/inventory/write-offs', await admin(), {
+        ...again,
+        reason: 'DAMAGED',
+      });
+      note(`baja por daño en tránsito: HTTP ${damaged.status} ${damaged.message}`);
+      expect.soft(damaged.status).toBeGreaterThanOrEqual(400);
+      const own = await raw(
+        'POST',
+        `/inventory/write-offs/${request.data.id}/approve`,
+        await admin(),
+        {},
+      );
+      note(`quien la pidió la aprueba: HTTP ${own.status} ${own.message}`);
+      expect.soft(own.status).toBeGreaterThanOrEqual(400);
+      expect.soft(where(serial), 'sigue en tránsito').toBe('IN_TRANSIT@-');
+
+      expect.soft((await approveAsSecondUser(request.data.id)).status).toBeLessThan(300);
+      expect.soft({ balances: balances(), loans: loans() }, 'saldos iguales').toEqual(before);
+      expect.soft(where(serial)).toBe('LOST@-');
+      const late = await raw('POST', '/inventory/write-offs', await admin(), again);
+      note(`baja de un equipo ya perdido: HTTP ${late.status} ${late.message}`);
+      expect.soft(late.status).toBeGreaterThanOrEqual(400);
+
+      // Kardex del equipo: la baja figura sin mover saldo y el filtro se conserva.
+      await section(page, 'assets');
+      await openSheet(page, serial);
+      await sheetOf(page).getByTestId('asset-detail-open-kardex').click();
+      const chip = page.getByText(`Equipo: ${serial}`);
+      await expect(chip).toBeVisible();
+      const movementsOf = db(
+        `SELECT DISTINCT m.movement_number FROM stock_movements m
+           LEFT JOIN stock_movement_lines l ON l.movement_id = m.id
+           LEFT JOIN asset_lifecycle_events e ON e.stock_movement_id = m.id
+          WHERE '${equipment(serial).id}' IN (l.serialized_asset_id::text, e.serialized_asset_id::text)`,
+      ).flat();
+      const listed = async () =>
+        [...new Set((await page.locator('main').innerText()).match(/MOV-\d+/g) ?? [])].sort();
+      await expect.poll(listed).toEqual([...movementsOf].sort());
+      const writeOffRow = page.getByRole('row').filter({ hasText: 'Baja' });
+      await writeOffRow.getByRole('button', { name: 'Expandir líneas' }).click();
+      const unchanged = page.getByText(/Sin cambio de saldo/).first();
+      await expect.soft(unchanged).toBeVisible();
+      await shoot(page, 'kardex-sin-cambio-de-saldo', unchanged);
+      await page.reload();
+      await expect.soft(chip, 'tras recargar').toBeVisible();
+      await expect.poll(listed).toEqual([...movementsOf].sort());
+      // Al agregar otro filtro sigue el del equipo: solo queda su baja.
+      await page.getByRole('combobox', { name: 'Origen' }).click();
+      await page.getByRole('option', { name: 'Baja', exact: true }).click();
+      await expect.poll(async () => (await listed()).length).toBe(1);
+      await expect.soft(chip, 'con otro filtro').toBeVisible();
+    });
+
+    await step('53. Dos bajas iguales de material: aviso en la fila y al aprobar', async () => {
+      const warning = 'Hay otra baja pendiente igual. Revisa que no sea la misma.';
+      itemIds.set('DUP', await createItem('MAT', names.DUP));
+      await purchase(
+        [{ itemId: item('DUP'), quantity: 6, unitCost: '1000' }],
+        loc('B1'),
+        supplierRef,
+      );
+      const ids: string[] = [];
+      for (let i = 0; i < 2; i += 1) {
+        const request = await requestWriteOff({
+          itemKey: 'DUP',
+          locationKey: 'B1',
+          quantity: '2',
+          reason: /P[eé]rdida/i,
+        });
+        expect.soft(request.status, 'se avisa, no se bloquea').toBeLessThan(300);
+        ids.push(String(request.data.id));
+      }
+      expect.soft(new Set(ids).size).toBe(2);
+      expect.soft(stockOf('DUP')).toEqual({ 'DUP@B1:-': 6 });
+
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const second = await context.newPage();
+      second.setDefaultTimeout(20_000);
+      try {
+        await signIn(second, approver.email, approver.password);
+        await section(second, 'writeoffs');
+        const row = (id: string) => second.getByTestId(`write-off-pending-row-${id}`);
+        for (const id of ids) await expect.soft(row(id)).toContainText(warning);
+        await shoot(second, 'bajas-iguales', second.getByText(warning).first());
+        const dialog = second.getByRole('alertdialog').or(second.getByRole('dialog'));
+        const open = () => row(ids[0]!).getByRole('button', { name: 'Aprobar' }).click();
+        await open();
+        await expect(dialog).toContainText(warning);
+        await shoot(second, 'aprobar-baja-igual');
+        await dialog.getByRole('button', { name: 'Cancelar' }).click();
+        expect.soft(stockOf('DUP'), 'cancelar no aprueba').toEqual({ 'DUP@B1:-': 6 });
+        await open();
+        const approved = await submit(
+          second,
+          dialog.getByRole('button', { name: 'Aprobar' }),
+          `/inventory/write-offs/${ids[0]}/approve`,
+        );
+        expect.soft(approved.status).toBeLessThan(300);
+        expect.soft(stockOf('DUP'), 'un solo descuento').toEqual({ 'DUP@B1:-': 4 });
+        await section(second, 'writeoffs');
+        await expect(row(ids[1]!)).toBeVisible();
+        await expect.soft(row(ids[1]!), 'ya no hay otra igual').not.toContainText(warning);
+      } finally {
+        await context.close();
+      }
+    });
+
+    await step('54. Reverso de una devolución con el equipo reservado en una salida', async () => {
+      const { id: categoryId } = await installationCategory();
+      const serial = serialOf('RV1');
+      itemIds.set('RVD', await createItem('SER', `Equipo devuelto ${run}`, { categoryId }));
+      await purchase(
+        [{ itemId: item('RVD'), quantity: 1, serialNumbers: [serial] }],
+        loc('B1'),
+        supplierRef,
+      );
+      await ok('POST', '/inventory/transfers', {
+        itemId: item('RVD'),
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        quantity: 1,
+        serialNumber: serial,
+        handoffReference: `ACTA-${run}`,
+      });
+      const order = await startWorkOrder(await dispatchSupervisedOrder());
+      const returned = await order.use('RVD', 'RETURN', 'RETURNED_TO_WAREHOUSE', 1, serial);
+      expect(returned.movementStatus).toBe('CONFIRMED');
+      expect(where(serial)).toMatch(/^AVAILABLE@/);
+      const warehouseId = db(
+        `SELECT current_location_id FROM serialized_assets WHERE serial_number = '${serial}'`,
+      )[0]![0]!;
+      const issue = await ok('POST', '/inventory/issues', {
+        type: 'TECHNICIAN_CUSTODY',
+        sourceLocationId: warehouseId,
+        destinationLocationId: loc('TEC'),
+        idempotencyKey: `reserva-reverso-${run}`,
+        lines: [
+          {
+            itemId: item('RVD'),
+            requestedQty: 1,
+            serializedAssetIds: [equipment(serial).id],
+            lotId: lotOf('RVD'),
+          },
+        ],
+      });
+      const before = snapshot();
+      expect
+        .soft(await order.reverse(String(returned.id)), 'reservado no se revierte')
+        .toEqual(['REJECTED', 'REVERSAL_ASSET_MOVED']);
+      expect.soft(snapshot(), 'nada se mueve').toEqual(before);
+      await ok('POST', `/inventory/issues/${issue.id}/cancel`, { reason: 'Prueba sintética' });
+      expect
+        .soft(await order.reverse(String(returned.id)), 'cancelada la salida, pasa')
+        .toEqual(['CONFIRMED', '-']);
+      expect.soft(where(serial)).toBe('ASSIGNED_TO_TECHNICIAN@TEC');
+      expect.soft(stockOf('RVD')).toEqual({ 'RVD@TEC': 1 });
+    });
+
+    await step('55. Producto sin control de inventario: Existencias y Reposición', async () => {
+      const loose = `Servicio de corte ${run}`;
+      const controlled = `Precinto ${run}`;
+      const levels = { minimumStock: 5, reorderPoint: 5 };
+      itemIds.set('SIN', await createItem('MAT', loose, { ...levels, inventoryControlled: false }));
+      itemIds.set('CON', await createItem('MAT', controlled, levels));
+      // Sin existencias no figura; con 2, por debajo de su mínimo, se lista sin alerta.
+      await purchase(
+        [{ itemId: item('SIN'), quantity: 2, unitCost: '1000' }],
+        loc('B1'),
+        supplierRef,
+      );
+      await section(page, 'stock');
+      const search = page.getByLabel('Buscar existencias');
+      await search.fill(loose);
+      const row = page.getByRole('row').filter({ hasText: loose });
+      await expect.soft(row).toContainText('Sin control de inventario');
+      await expect.soft(row).not.toContainText(/Bajo mínimo|Agotado|Por reponer|Suficiente/i);
+      await shoot(page, 'sin-control-de-inventario');
+
+      await section(page, 'stock&stock.view=replenishment');
+      const body = page.locator('main');
+      await expect(body.getByText(controlled).first()).toBeVisible();
+      await expect.soft(body.getByText(loose), 'ausente de Reposición').toHaveCount(0);
+      const reply = await ok('GET', '/inventory/replenishment/suggestions');
+      const ids = ((Array.isArray(reply) ? reply : reply.data) as Dict[]).map((r) => r.itemId);
+      expect.soft([ids.includes(item('CON')), ids.includes(item('SIN'))]).toEqual([true, false]);
+      const low = await ok('GET', '/inventory/items?belowMinimum=true&limit=100');
+      expect.soft((low.data as Dict[]).map((r) => r.id)).not.toContain(item('SIN'));
+    });
+
+    await step('56. Orden de compra manual, «Por recibir» y unidades en español', async () => {
+      // Seis productos más nuevos lo sacan de los primeros del catálogo.
+      const name = `Zuncho ${run}`;
+      itemIds.set(
+        'ZUN',
+        await createItem('MAT', name, {
+          unitOfMeasure: 'METER',
+          minimumStock: 50,
+          reorderPoint: 50,
+        }),
+      );
+      for (let i = 1; i <= 6; i += 1) await createItem('MAT', `Relleno ${i} ${run}`);
+      const title = `Compra manual ${run}`;
+      const requestZip = async (requestTitle: string, quantityRequested: number) => {
+        const request = await ok('POST', '/purchasing/requests', {
+          title: requestTitle,
+          requestType: 'PROJECT',
+          requestingArea: 'Pruebas',
+          justification: 'Compra sintética para la orden manual',
+          neededByDate: dayFromNow(20),
+          lines: [
+            {
+              sourceKind: 'INVENTORY_ITEM',
+              inventoryItemId: item('ZUN'),
+              quantityRequested,
+              unitOfMeasure: 'METER',
+            },
+          ],
+        });
+        const id = String(request.id ?? request.request?.id);
+        const detail = await ok('GET', `/purchasing/requests/${id}`);
+        await quoteRequest(id, supplierRef, [
+          { purchaseRequestLineId: detail.lines[0].id, unitCost: 700 },
+        ]);
+        await approveRequest(id);
+        return { id, lineId: String(detail.lines[0].id) };
+      };
+      const { id: requestId, lineId } = await requestZip(title, 3);
+      const stateOf = (id: string) =>
+        db(
+          `SELECT r.status, l.line_status FROM purchase_requests r
+             JOIN purchase_request_lines l ON l.purchase_request_id = r.id WHERE r.id = '${id}'`,
+        )[0];
+      /** Lo que Reposición da por pedido del producto. */
+      const pendingPurchase = async () => {
+        const reply = await ok('GET', '/inventory/replenishment/suggestions');
+        const row = ((Array.isArray(reply) ? reply : reply.data) as Dict[]).find(
+          (entry) => entry.itemId === item('ZUN'),
+        );
+        return Number(row?.pendingPurchase);
+      };
+      const kpi = page.locator('main').getByRole('button', { name: /Recepción\s+Por recibir/ });
+      const toReceive = async () => {
+        await section(page, 'purchasing');
+        await expect(kpi).toContainText(/\d/);
+        return Number((await kpi.innerText()).match(/\d+/)![0]);
+      };
+
+      const openRequest = async (requestTitle = title) => {
+        await section(page, 'purchasing');
+        await page
+          .getByRole('table', { name: 'Solicitudes de compra' })
+          .getByRole('row')
+          .filter({ hasText: requestTitle })
+          .getByRole('button')
+          .first()
+          .click();
+        return page.getByRole('dialog', { name: 'Trabajar solicitud' });
+      };
+      /** Las unidades se leen en español en todas las pestañas de la solicitud. */
+      const checkUnits = async (moment: string) => {
+        const workbench = page.getByRole('dialog', { name: 'Trabajar solicitud' });
+        const phases = workbench
+          .getByRole('navigation', { name: 'Fase del flujo' })
+          .getByRole('button');
+        await expect(phases.first()).toBeVisible();
+        const spanish: string[] = [];
+        for (const phase of await phases.all()) {
+          if (!(await phase.isEnabled())) continue;
+          await phase.click();
+          for (const tab of await workbench.getByRole('tab').all()) {
+            await tab.click();
+            await page.waitForLoadState('networkidle');
+            const label = `${await phase.innerText()} › ${await tab.innerText()}`;
+            const text = (await workbench.innerText()).replace(/\s+/g, ' ');
+            const raws =
+              text.match(/\b(METER|KILOMETER|UNIT|UND|ROLL|BOX|PACK|LITER|KILOGRAM)\b/g) ?? [];
+            const shown = /\b3([.,]0+)? metros\b/i.test(text);
+            if (shown) {
+              spanish.push(label);
+              if (moment === 'aprobada') await shoot(page, `compra-unidades-${spanish.length}`);
+            }
+            note(
+              `unidades, ${moment}, «${label}»: ${raws.join(', ') || (shown ? '3 metros' : '-')}`,
+            );
+            expect.soft(raws, `${moment}: ${label}`).toEqual([]);
+          }
+        }
+        expect.soft(spanish.length, `${moment}: alguna pestaña dice «3 metros»`).toBeGreaterThan(0);
+      };
+      const waiting = await toReceive();
+      const workbench = await openRequest();
+      await expect(workbench).toBeVisible();
+      await checkUnits('aprobada');
+      await workbench.getByRole('button', { name: 'Abastecer' }).click();
+      await workbench.getByRole('tab', { name: 'Órdenes' }).click();
+
+      await workbench.getByRole('button', { name: 'Generar orden de compra' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Orden de compra' });
+      await pick(
+        page,
+        dialog.getByRole('combobox', { name: /^Proveedor/ }),
+        `Proveedor sintético ${run}`,
+      );
+      const field = dialog.locator('[id^="purchase-order-item-"]').first();
+      const quantity = dialog.getByRole('spinbutton', { name: 'Cantidad' });
+      const unitCost = dialog.getByRole('spinbutton', { name: 'Costo unitario' });
+      const generate = dialog.getByRole('button', { name: 'Generar orden de compra' });
+      const first = await ok('GET', '/inventory/items?limit=6');
+      expect.soft((first.data as Dict[]).map((row) => row.id)).not.toContain(item('ZUN'));
+      await expect.soft(field, 'propone el producto pedido').toHaveValue(new RegExp(name));
+      await expect.soft(quantity, 'propone lo que falta').toHaveValue('3');
+      await unitCost.fill('700');
+      await expect.soft(dialog).toContainText('La orden quedará pendiente de aprobación');
+      await shoot(page, 'orden-manual', field);
+      const created = await submit(page, generate, '/purchasing/orders');
+      expect(created.status).toBeLessThan(300);
+      const orderRows = (id: string) =>
+        db(
+          `SELECT o.id, o.status, l.item_id, l.purchase_request_line_id, l.quantity::float
+             FROM purchase_orders o JOIN purchase_order_lines l ON l.purchase_order_id = o.id
+            WHERE o.purchase_request_id = '${id}' ORDER BY o.created_at`,
+        );
+      const [orderId, ...order] = orderRows(requestId)[0]!;
+      expect.soft(order).toEqual(['PENDING_APPROVAL', item('ZUN'), lineId, '3']);
+      await expect.soft(dialog).toContainText('Quedó pendiente de aprobación');
+      await expect.soft(dialog.getByRole('button', { name: 'Ir a recepciones' })).toHaveCount(0);
+
+      const approverToken = await tokenFor(approver.email, approver.password);
+      const approveOrder = (id: string) =>
+        ok('POST', `/purchasing/orders/${id}/approve`, {}, approverToken);
+      await approveOrder(orderId!);
+      expect.soft(stateOf(requestId)).toEqual(['CONVERTED_TO_PO', 'ORDERED']);
+      expect.soft(await pendingPurchase(), 'Reposición: solicitud y orden, una vez').toBe(3);
+      expect.soft(await toReceive(), '«Por recibir» cuenta la solicitud').toBe(waiting + 1);
+      await kpi.click();
+      const receiving = page.getByRole('dialog', { name: 'Trabajar solicitud' });
+      const list = page.getByRole('table', { name: 'Solicitudes de compra' });
+      await expect(receiving.or(list).first()).toBeVisible();
+      if (!(await receiving.isVisible())) {
+        await list.getByRole('row').filter({ hasText: title }).getByRole('button').first().click();
+      }
+      await receiving.getByRole('tab', { name: 'Recepciones' }).click();
+      const receive = receiving.getByRole('button', { name: 'Registrar recepción' });
+      await expect(receive).toBeVisible();
+      await expect.soft(receiving.getByText(/La mercancía ya fue recibida/)).toHaveCount(0);
+      await pick(page, page.locator('#goods-receipt-destination'), code('B1'));
+      await shoot(page, 'por-recibir');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(600);
+      expect.soft(await coveredTexts(receiving), 'nada tapado a 390 px').toEqual([]);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const received = await submit(page, receive, `/purchasing/orders/${orderId}/receipts`);
+      expect.soft(received.status).toBeLessThan(300);
+      expect.soft(stateOf(requestId)![1]).toBe('RECEIVED');
+      expect.soft(stockOf('ZUN')).toEqual({ 'ZUN@B1:-': 3 });
+      expect.soft(await toReceive(), 'recibida ya no espera').toBe(waiting);
+      const finished = await openRequest();
+      await expect.soft(finished).toContainText('El flujo de esta solicitud está cerrado');
+      await expect.soft(finished.getByRole('button', { name: /^Generar/ })).toHaveCount(0);
+      await shoot(page, 'solicitud-cerrada');
+      await checkUnits('con orden');
+
+      // Por partes: cada orden propone lo que falta y el servidor no deja pasarse.
+      const parts = `Compra por partes ${run}`;
+      const { id: partsId } = await requestZip(parts, 10);
+      expect.soft(await pendingPurchase(), 'Reposición: solo la solicitud').toBe(10);
+      const openOrderForm = async (proposed: string) => {
+        const drawer = await openRequest(parts);
+        await drawer.getByRole('button', { name: 'Abastecer' }).click();
+        await drawer.getByRole('tab', { name: 'Órdenes' }).click();
+        await drawer.getByRole('button', { name: 'Generar orden de compra' }).first().click();
+        await expect.soft(quantity, 'propone lo que falta').toHaveValue(proposed);
+        await pick(
+          page,
+          dialog.getByRole('combobox', { name: /^Proveedor/ }),
+          `Proveedor sintético ${run}`,
+        );
+        await unitCost.fill('700');
+      };
+      await openOrderForm('10');
+      await quantity.fill('6');
+      expect.soft((await submit(page, generate, '/purchasing/orders')).status).toBeLessThan(300);
+      const [partial] = orderRows(partsId);
+      const generated = dialog.getByText(/^Orden de compra .*generada$/);
+      await expect(generated).toBeVisible();
+      await expect.soft(generate, 'ya generada: no se reenvía').toHaveCount(0);
+      await expect.soft(quantity, 'el formulario ya no está').toHaveCount(0);
+      await shoot(page, 'orden-parcial-generada', generated);
+      expect.soft(orderRows(partsId)).toHaveLength(1);
+      await approveOrder(partial![0]!);
+      expect.soft(stateOf(partsId)![0], 'aún falta por ordenar').toBe('APPROVED');
+      expect.soft(await pendingPurchase(), 'Reposición: orden parcial y resto').toBe(10);
+
+      await openOrderForm('4');
+      await quantity.fill('6');
+      await dialog.getByRole('textbox', { name: 'Notas' }).fill('Segunda entrega');
+      const exceeded = await submit(page, generate, '/purchasing/orders');
+      expect.soft([exceeded.status, exceeded.data.code]).toEqual([400, 'ORDER_EXCEEDS_REQUEST']);
+      const refusal = dialog.getByText(
+        'La cantidad supera lo que falta por ordenar de este producto en la solicitud.',
+      );
+      await expect(refusal).toBeVisible();
+      await expect.soft(quantity).toHaveValue('6');
+      await expect.soft(unitCost).toHaveValue('700');
+      await expect.soft(field).toHaveValue(new RegExp(name));
+      await expect
+        .soft(dialog.getByRole('textbox', { name: 'Notas' }))
+        .toHaveValue('Segunda entrega');
+      await expect
+        .soft(dialog.getByRole('combobox', { name: /^Proveedor/ }))
+        .toHaveValue(new RegExp(run));
+      await shoot(page, 'orden-supera-lo-pedido', refusal);
+      expect.soft(orderRows(partsId)).toHaveLength(1);
+
+      await ok('POST', `/purchasing/orders/${partial![0]}/cancel`, { reason: 'Prueba sintética' });
+      expect.soft(stateOf(partsId)![0]).toBe('APPROVED');
+      expect.soft(await pendingPurchase(), 'Reposición: la cancelada no cuenta').toBe(10);
+      await openOrderForm('10');
+      expect.soft((await submit(page, generate, '/purchasing/orders')).status).toBeLessThan(300);
+      const whole = orderRows(partsId).at(-1)!;
+      expect.soft(whole[4]).toBe('10');
+      await approveOrder(whole[0]!);
+      expect.soft(stateOf(partsId)).toEqual(['CONVERTED_TO_PO', 'ORDERED']);
+      expect.soft(await pendingPurchase()).toBe(10);
+    });
+
+    await step('57. Agenda con sede: horario propio, de la empresa y cierre especial', async () => {
+      const site = async (label: string) =>
+        String(
+          (
+            await ok('POST', '/organization/sites', {
+              name: `Sede ${label} ${run}`,
+              code: `${label.slice(0, 2).toUpperCase()}-${run}`,
+              siteType: 'TECH_BASE',
+              latitude: 4.6486,
+              longitude: -74.0651,
+              contactName: 'Mesa sintética',
+              contactPhone: '3000000000',
+            })
+          ).id,
+        );
+      await openBusinessHours();
+      const own = await site('norte');
+      const plain = await site('sur');
+      // Tres semanas de un mismo día: abierta, cierre especial y la visita de la pantalla.
+      const openDay = dayFromNow(45);
+      const closedDay = dayFromNow(46);
+      const closureDay = dayFromNow(52);
+      const screenDay = dayFromNow(59);
+      const weekday = new Date(`${openDay}T12:00:00Z`)
+        .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
+        .toUpperCase();
+      await ok('PUT', `/organization/sites/${own}/business-hours`, {
+        businessHours: [{ weekday, isOpen: true, opensAt: '08:00', closesAt: '12:00' }],
+      });
+      await ok('POST', '/organization/business-hours/exceptions', {
+        organizationSiteId: own,
+        exceptionDate: closureDay,
+        isOpen: false,
+        name: `Mantenimiento ${run}`,
+      });
+      const resolve = async (dateLocal: string, organizationSiteId?: string) => {
+        const reply = await ok('POST', '/wfm/operating-window/resolve', {
+          dateLocal,
+          ...(organizationSiteId ? { organizationSiteId } : {}),
+        });
+        note(`horario ${dateLocal}: ${JSON.stringify(reply)}`);
+        return [reply.source, reply.status, reply.startTime?.slice(0, 5) ?? null];
+      };
+      expect.soft(await resolve(openDay, own)).toEqual(['SITE_HOURS', 'OPEN', '08:00']);
+      expect.soft(await resolve(closedDay, own)).toEqual(['SITE_HOURS', 'CLOSED', null]);
+      expect.soft(await resolve(closureDay, own)).toEqual(['HOLIDAY_BLACKOUT', 'CLOSED', null]);
+      expect.soft(await resolve(openDay, plain)).toEqual(['COMPANY_HOURS', 'OPEN', '00:00']);
+      expect.soft(await resolve(closureDay, plain)).toEqual(['COMPANY_HOURS', 'OPEN', '00:00']);
+
+      const visit = async (day: string, hour: string, organizationSiteId: string) => {
+        const start = new Date(`${day}T${hour}:00-05:00`);
+        const reply = await raw('POST', '/wfm/events', await admin(), {
+          type: 'INSTALLATION',
+          title: `Visita con sede ${run}`,
+          scheduledStartAt: start.toISOString(),
+          scheduledEndAt: new Date(start.getTime() + 3_600_000).toISOString(),
+          assignedUserId: tech.id,
+          address: 'Dirección sintética 1',
+          municipality: 'Bogotá',
+          sector: 'Centro',
+          subscriberId: randomUUID(),
+          organizationSiteId,
+          workOrder: {
+            type: 'INSTALLATION',
+            priority: 'NORMAL',
+            sourceContext: 'MANUAL',
+            summary: 'Instalación sintética',
+          },
+        });
+        note(`visita ${day} ${hour}: HTTP ${reply.status} ${reply.code} ${reply.message}`);
+        if (reply.status === 400) {
+          expect
+            .soft(reply.message)
+            .toContain('La instalación debe quedar dentro del horario operativo configurado.');
+        }
+        return reply.status;
+      };
+      expect.soft(await visit(openDay, '09:00', own), 'sede abierta').toBe(201);
+      expect.soft(await visit(openDay, '15:00', own), 'fuera del horario de la sede').toBe(400);
+      expect.soft(await visit(closedDay, '09:00', own), 'sede cerrada').toBe(400);
+      expect.soft(await visit(closureDay, '09:00', own), 'cierre especial').toBe(400);
+      expect.soft(await visit(closureDay, '18:00', plain), 'horario de la empresa').toBe(201);
+
+      const ask = async (label: string, day: string) => {
+        const title = `${label} ${run}`;
+        const request = await ok('POST', '/wfm/visit-requests', {
+          originContext: 'MANUAL',
+          originLabel: title,
+          workType: 'INSTALLATION',
+          title,
+          organizationSiteId: own,
+          requestedWindowStartAt: `${day}T08:00:00-05:00`,
+          requestedWindowEndAt: `${day}T18:00:00-05:00`,
+          address: 'Dirección sintética 1',
+          municipality: 'Bogotá',
+          sector: 'Centro',
+          latitude: 4.711,
+          longitude: -74.072,
+          subscriberId: randomUUID(),
+        });
+        await page.goto(`${PORTAL}/dashboard/scheduling/pending-visits`);
+        await page
+          .getByRole('row')
+          .filter({ hasText: title })
+          .getByRole('button', { name: /^Abrir despacho/ })
+          .click();
+        await page.getByRole('link', { name: 'Abrir en agenda' }).click();
+        await page.getByRole('button', { name: /Prefiero agendar manualmente/ }).click();
+        await chooseSelectOption(page, page, 'Técnico', new RegExp(`tecnico ${run}`));
+        return String(request.id);
+      };
+      await ask('Sede cerrada', closedDay);
+      const closedNotice = page.getByText('Fecha cerrada para agendar');
+      await expect.soft(closedNotice).toBeVisible();
+      await expect
+        .soft(page.getByText('La sede operativa está cerrada para la fecha consultada.').first())
+        .toBeVisible();
+      await shoot(page, 'agenda-sede-cerrada', closedNotice);
+
+      const requestId = await ask('Sede abierta', screenDay);
+      const panel = page.locator('#visit-request-manual-schedule-panel');
+      const hours = panel.getByRole('button', { name: /^\d{1,2}:\d{2}/ });
+      await expect(hours.first()).toBeVisible();
+      note(`horas propuestas: ${(await hours.allInnerTexts()).join(' ')}`);
+      await hours.first().click();
+      await shoot(page, 'agenda-sede-abierta', hours.first());
+      await panel.getByRole('button', { name: 'Revisar agenda manual' }).click();
+      const scheduled = await submit(
+        page,
+        page.getByRole('dialog').getByRole('button', { name: 'Confirmar agenda' }),
+        `/wfm/visit-requests/${requestId}/schedule`,
+      );
+      expect.soft(scheduled.status).toBeLessThan(300);
+      const event = await ok('GET', `/wfm/events/${scheduled.data.scheduleEventId}`);
+      expect.soft(event.organizationSiteId).toBe(own);
+      expect
+        .soft(new Date(event.scheduledStartAt).toISOString())
+        .toBe(new Date(`${screenDay}T08:00:00-05:00`).toISOString());
+
+      // Reagendar una visita de la sede: el aviso nombra el horario de la sede.
+      const supportDay = dayFromNow(66);
+      const supportTitle = `Soporte de sede ${run}`;
+      const support = await ok('POST', '/wfm/visit-requests', {
+        originContext: 'MANUAL',
+        originLabel: supportTitle,
+        workType: 'SUPPORT',
+        title: supportTitle,
+        organizationSiteId: own,
+        address: 'Dirección sintética 1',
+        municipality: 'Bogotá',
+        sector: 'Centro',
+        latitude: 4.711,
+        longitude: -74.072,
+      });
+      await ok('POST', `/wfm/visit-requests/${support.id}/schedule`, {
+        scheduledStartAt: new Date(`${supportDay}T09:00:00-05:00`).toISOString(),
+        scheduledEndAt: new Date(`${supportDay}T10:00:00-05:00`).toISOString(),
+        assignedUserId: tech.id,
+        createWorkOrder: false,
+      });
+      await page.goto(`${PORTAL}/dashboard/scheduling/agenda?view=day&fromDate=${supportDay}`);
+      await page.getByRole('radio', { name: 'Lista', exact: true }).click();
+      await page.getByRole('button', { name: `Más acciones de ${supportTitle}` }).click();
+      await page.getByRole('menuitem', { name: 'Reagendar', exact: true }).click();
+      const moveVisit = page.getByRole('dialog', { name: 'Reagendar visita' });
+      await chooseSelectOption(page, moveVisit, 'Hora de llegada', '15:00');
+      const outside = moveVisit.getByText(/Queda fuera del horario de/);
+      await expect(outside).toBeVisible();
+      note(`aviso al reagendar: ${await outside.innerText()}`);
+      await expect
+        .soft(outside)
+        .toContainText('Queda fuera del horario de la sede (08:00 a 12:00).');
+      await shoot(page, 'reagendar-horario-de-sede', outside);
+
+      await page.goto(`${PORTAL}/dashboard/settings/calendar`);
+      await chooseSelectOption(page, page, 'Sede', new RegExp(`Sede norte ${run}`));
+      const active = page.getByText('Horario propio activo');
+      await expect.soft(active).toBeVisible();
+      await shoot(page, 'horario-de-sede', active);
+    });
+
+    await step('58. Compra de mostrador: material y equipo en una misma factura', async () => {
+      const material = `Tornillo ${run}`;
+      const equipment = `Decodificador ${run}`;
+      itemIds.set('TOR', await createItem('MAT', material));
+      itemIds.set('MOS', await createItem('SER', equipment));
+      const supplierName = `Proveedor sintético ${run}`;
+      const invoice = `MOS-${run}`;
+      const bought = [serialOf('CM1'), serialOf('CM2')];
+      const path = '/inventory/counter-purchases';
+      const before = snapshot();
+      const register = page.getByRole('button', { name: 'Registrar ingreso directo' });
+      const field = (name: string) => page.getByLabel(name, { exact: true });
+
+      await section(page, 'purchasing');
+      await page.getByRole('button', { name: 'Ingreso directo' }).click();
+      await expect(page.getByText('Compra de mostrador').first()).toBeVisible();
+      await pick(page, page.locator('#counter-purchase-supplier'), supplierName);
+      await page.locator('#counter-purchase-invoice').fill(invoice);
+      await pick(page, page.locator('#counter-purchase-destination'), code('B1'));
+      for (const name of [material, equipment]) {
+        await pick(page, page.locator('#counter-purchase-product-search'), name);
+        // Al agregar, el foco pasa a la cantidad: se espera para no escribir en otro campo.
+        await expect(field(`Cantidad de ${name}`)).toBeFocused();
+      }
+      await field(`Cantidad de ${material}`).fill('12');
+      await field(`Costo unitario (sin impuestos) de ${material}`).fill('750.50');
+      await field(`Cantidad de ${equipment}`).fill('2');
+      await field(`Costo unitario (sin impuestos) de ${equipment}`).fill('85000');
+      await field(`Seriales de ${equipment}`).fill(bought[0]!);
+      await register.click();
+      await expect
+        .soft(page.getByText(`En «${equipment}» se esperaban 2 seriales; hay 1.`))
+        .toBeVisible();
+      expect.soft(snapshot(), 'faltan seriales: no se envía').toEqual(before);
+      await field(`Seriales de ${equipment}`).fill(bought.join(', '));
+      const summary = (
+        await page.getByRole('complementary', { name: 'Resumen del ingreso' }).innerText()
+      ).replace(/\s+/g, ' ');
+      note(`resumen de la compra: ${summary}`);
+      // 12 × 750,50 + 2 × 85.000 = 179.006; más IVA del 19 % = 213.017,14.
+      expect.soft(summary).toMatch(/179\.006/);
+      expect.soft(summary).toMatch(/213\.017,14/);
+      await shoot(page, 'compra-de-mostrador', field(`Cantidad de ${material}`));
+
+      // La respuesta se pierde: el segundo intento encuentra la compra ya registrada.
+      const lost = await loseNextReply(page, path);
+      await register.click();
+      await expect.poll(() => lost.sent() !== null).toBe(true);
+      await expect(register).toBeEnabled();
+      const retry = await submit(page, register, path);
+      expect.soft(retry.status).toBeLessThan(300);
+      const number = String(retry.data.movement.movementNumber);
+      expect
+        .soft(number, 'el reintento devuelve el mismo movimiento')
+        .toBe(lost.data().movement?.movementNumber);
+      await expect.soft(page.getByText(`Se creó el movimiento ${number}`)).toBeVisible();
+      await shoot(page, 'compra-de-mostrador-registrada', page.getByText('Ingreso registrado'));
+
+      const lot = (line: number) => `CP-MOS-${String(line).padStart(2, '0')}`;
+      expect.soft(snapshot(), 'una sola entrada con sus saldos y seriales').toEqual({
+        ...before,
+        movements: before.movements + 1,
+        balances: { ...before.balances, [`TOR@B1:${lot(1)}`]: 12, 'MOS@B1': 2 },
+        assets: { ...before.assets, CM1: 'AVAILABLE@B1', CM2: 'AVAILABLE@B1' },
+      });
+      const linesOf = (movement: string) =>
+        db(
+          `SELECT l.item_id, l.location_id, COALESCE(s.lot_number, '-'), COALESCE(a.serial_number, '-'),
+                  l.quantity, l.unit_cost, m.origin
+             FROM stock_movements m JOIN stock_movement_lines l ON l.movement_id = m.id
+             LEFT JOIN stock_lots s ON s.id = l.lot_id
+             LEFT JOIN serialized_assets a ON a.id = l.serialized_asset_id
+            WHERE m.movement_number = '${movement}' ORDER BY 3, 4`,
+        ).map(([itemId, location, lotNumber, serial, quantity, cost, origin]) =>
+          [
+            nameOf(itemIds, itemId!),
+            nameOf(locationIds, location!),
+            lotNumber!.replace(`-${run}`, ''),
+            serial,
+            Number(quantity),
+            cost === '' ? null : Number(cost),
+            origin,
+          ].join(' '),
+        );
+      expect
+        .soft(linesOf(number), 'Kardex de la compra')
+        .toEqual([
+          `TOR B1 ${lot(1)} - 12 750.5 COUNTER_PURCHASE`,
+          `MOS B1 ${lot(2)} ${bought[0]} 1 85000 COUNTER_PURCHASE`,
+          `MOS B1 ${lot(2)} ${bought[1]} 1 85000 COUNTER_PURCHASE`,
+        ]);
+
+      // La misma clave repite el resultado; con otros datos se rechaza.
+      const keyed = {
+        partyRefId: supplierRef,
+        invoiceNumber: `${invoice}-B`,
+        destinationLocationId: loc('B1'),
+        idempotencyKey: `mostrador-${run}`,
+        lines: [{ itemId: item('TOR'), quantityReceived: 3, unitCost: 800 }],
+      };
+      const first = await raw('POST', path, await admin(), keyed);
+      const again = await raw('POST', path, await admin(), keyed);
+      expect.soft([first.status, again.status]).toEqual([201, 201]);
+      expect.soft(again.data.movement.id).toBe(first.data.movement.id);
+      const other = await raw('POST', path, await admin(), {
+        ...keyed,
+        lines: [{ itemId: item('TOR'), quantityReceived: 4, unitCost: 800 }],
+      });
+      note(`misma clave, otra cantidad: HTTP ${other.status} ${other.message}`);
+      expect.soft(other.status).toBe(409);
+      const settled = snapshot();
+      expect.soft(settled.movements).toBe(before.movements + 2);
+      expect
+        .soft(Object.entries(settled.balances).filter(([key]) => key.startsWith('TOR@')))
+        .toEqual(
+          expect.arrayContaining([
+            [`TOR@B1:${lot(1)}`, 12],
+            ['TOR@B1:CP-MOS-B-01', 3],
+          ]),
+        );
+
+      // Proveedor bloqueado con el formulario ya abierto: se rechaza y no se pierde lo escrito.
+      await page.getByRole('button', { name: 'Registrar otro ingreso' }).click();
+      await pick(page, page.locator('#counter-purchase-supplier'), supplierName);
+      await page.locator('#counter-purchase-invoice').fill(`${invoice}-C`);
+      await pick(page, page.locator('#counter-purchase-destination'), code('B1'));
+      await pick(page, page.locator('#counter-purchase-product-search'), material);
+      await expect(field(`Cantidad de ${material}`)).toBeFocused();
+      await field(`Costo unitario (sin impuestos) de ${material}`).fill('750');
+      try {
+        for (const [status, label] of [
+          ['INACTIVE', 'inactivo'],
+          ['BLOCKED', 'bloqueado'],
+        ]) {
+          await ok('POST', `/purchasing/suppliers/${supplierRef}/status`, { status });
+          const refused = await submit(page, register, path);
+          expect.soft(refused.status, status).toBe(400);
+          await expect
+            .soft(
+              page.getByText(
+                `El proveedor está ${label} y no puede usarse en nuevas operaciones de compra.`,
+              ),
+            )
+            .toBeVisible();
+        }
+        await expect
+          .soft(page.locator('#counter-purchase-invoice'), 'conserva lo escrito')
+          .toHaveValue(`${invoice}-C`);
+        await expect.soft(field(`Cantidad de ${material}`)).toHaveValue('1');
+        await shoot(
+          page,
+          'compra-de-mostrador-proveedor-bloqueado',
+          page.getByText('No fue posible registrar el ingreso'),
+        );
+        expect.soft(snapshot(), 'bloqueado: no se mueve nada').toEqual(settled);
+      } finally {
+        await ok('POST', `/purchasing/suppliers/${supplierRef}/status`, { status: 'ACTIVE' });
+      }
+
+      await section(page, 'stock&stock.view=kardex');
+      await page.getByPlaceholder('Número de movimiento').fill(number);
+      const row = page.getByText(number).locator('visible=true').first();
+      await expect(row).toBeVisible();
+      await expect.soft(page.locator('main')).toContainText('Compra de mostrador');
+      await shoot(page, 'compra-de-mostrador-kardex', row);
+    });
+
+    await step('59. Consumo interno desde una salida: material y equipo', async () => {
+      const labels = { TOR: `Tornillo ${run}`, MOS: `Decodificador ${run}` };
+      const costCenter = `CC-${run}`;
+      const reason = `Uso en taller ${run}`;
+      const before = snapshot();
+      const errorLine = page.getByText('Indica el centro de costo.', { exact: true });
+      await section(page, 'issues');
+      await page.getByRole('button', { name: 'Crear salida' }).first().click();
+      await chooseSelectOption(page, page, /^Tipo/, 'Consumo interno');
+      await pick(page, page.locator('#issue-source'), code('B1'));
+      await expect.soft(page.locator('#issue-destination'), 'no pide destino').toHaveCount(0);
+      for (const key of ['TOR', 'MOS'] as const) {
+        await page.locator('#issue-catalog-search').fill(labels[key]);
+        await page
+          .getByRole('button', { name: new RegExp(labels[key]) })
+          .first()
+          .click();
+        const peek = page.getByRole('dialog').last();
+        if (key === 'MOS') {
+          await pick(page, peek.getByRole('combobox', { name: /Seriales/ }), serialOf('CM1'));
+          await page.keyboard.press('Escape');
+        } else {
+          if (await peek.getByRole('combobox', { name: /Lote/ }).count()) {
+            await chooseSelectOption(page, peek, /Lote/, new RegExp(`CP-MOS-${run}-01`));
+          }
+          await peek
+            .getByRole('spinbutton', { name: /Cantidad/ })
+            .or(peek.getByLabel(/^Cantidad/))
+            .first()
+            .fill('5');
+        }
+        await peek.getByRole('button', { name: 'Agregar al borrador' }).click();
+      }
+      const create = page.getByRole('button', { name: 'Crear salida' }).last();
+      await create.click();
+      await expect.soft(errorLine).toBeVisible();
+      expect.soft(snapshot(), 'sin centro de costo no se envía').toEqual(before);
+      await page.getByLabel('Centro de costo').fill(costCenter);
+      await page.getByLabel('Motivo', { exact: true }).fill(reason);
+      await shoot(page, 'consumo-interno', page.getByLabel('Centro de costo'));
+      const issue = await submit(page, create, '/inventory/issues');
+      expect.soft(issue.status).toBeLessThan(300);
+      expect.soft(issue.sent).toMatchObject({ type: 'INTERNAL_CONSUMPTION', costCenter, reason });
+
+      await section(page, 'issues');
+      await page
+        .getByRole('row')
+        .filter({ hasText: new RegExp(String(issue.data.id).slice(0, 8), 'i') })
+        .getByRole('button', { name: 'Despachar' })
+        .click();
+      const path = `/inventory/issues/${issue.data.id}/dispatch`;
+      const dispatched = await submit(
+        page,
+        page.getByRole('button', { name: 'Confirmar despacho' }),
+        path,
+      );
+      expect.soft(dispatched.status).toBeLessThan(300);
+      const expected = {
+        ...before,
+        movements: before.movements + 1,
+        balances: { ...before.balances, 'TOR@B1:CP-MOS-01': 7, 'MOS@B1': 1 },
+        assets: { ...before.assets, CM1: 'INTERNAL_CONSUMED@-' },
+      };
+      expect.soft(snapshot(), 'sale de bodega sin pasar a otra ubicación').toEqual(expected);
+      const repeated = await raw('POST', path, await admin(), dispatched.sent ?? {});
+      note(`segundo despacho: HTTP ${repeated.status} ${repeated.message}`);
+      expect.soft(snapshot(), 'repetir el despacho no descuenta dos veces').toEqual(expected);
+      const kardex = db(
+        `SELECT DISTINCT m.movement_number, m.origin, m.origin_ref_id, m.notes
+           FROM stock_movements m JOIN stock_movement_lines l ON l.movement_id = m.id
+          WHERE l.item_id = '${item('MOS')}' AND m.origin = 'INTERNAL_CONSUMPTION'`,
+      );
+      note(`Kardex del consumo interno: ${JSON.stringify(kardex)}`);
+      expect.soft(kardex).toHaveLength(1);
+      expect
+        .soft(
+          db(`SELECT cost_center, reason FROM stock_issues WHERE id = '${issue.data.id}'`)[0],
+          'la salida guarda el centro de costo y el motivo',
+        )
+        .toEqual([costCenter, reason]);
+      expect.soft(kardex[0]?.[2]).toBe(costCenter);
+      expect.soft(kardex[0]?.[3], 'el movimiento lleva solo el motivo').toBe(reason);
+
+      /** «Razón» de un movimiento en la tabla y en la tarjeta de 390 px. */
+      const kardexReason = async (movement: string, expected: string, shot: string) => {
+        await section(page, 'stock&stock.view=kardex');
+        await page.getByPlaceholder('Número de movimiento').fill(movement);
+        const main = page.locator('main');
+        await expect(main.getByText('1–1 de 1 movimiento')).toBeVisible();
+        const row = main.getByRole('row').filter({ hasText: movement });
+        await expect.soft(row.getByRole('cell').nth(3), 'Razón en la tabla').toHaveText(expected);
+        await shoot(page, shot, main.getByText(movement).locator('visible=true').first());
+        const original = page.viewportSize()!;
+        await page.setViewportSize({ width: 390, height: 844 });
+        const value = main
+          .getByText('Razón', { exact: true })
+          .locator('visible=true')
+          .locator('xpath=following-sibling::*[1]');
+        await expect.soft(value, 'Razón a 390 px').toHaveText(expected);
+        expect.soft(await main.innerText(), 'sin el código de la entrega').not.toMatch(/\bACTA\b/);
+        await page.setViewportSize(original);
+      };
+      await kardexReason(kardex[0]![0]!, reason, 'consumo-interno-kardex');
+
+      await section(page, 'issues');
+      await page
+        .getByRole('row')
+        .filter({ hasText: new RegExp(String(issue.data.id).slice(0, 8), 'i') })
+        .getByRole('button', { name: 'Ver detalle' })
+        .click();
+      const detail = page.getByRole('dialog').last();
+      await expect.soft(detail.getByText(reason).first(), 'motivo en el detalle').toBeVisible();
+      await expect.soft(detail.getByText(costCenter).first()).toBeVisible();
+      await shoot(page, 'consumo-interno-detalle', detail.getByText(reason).first());
+
+      // Entregar a un técnico usa la misma acta, que no es el motivo del movimiento.
+      const handed = await issueAndDispatch(
+        page,
+        code('B1'),
+        code('TEC'),
+        labels.MOS,
+        serialOf('CM2'),
+      );
+      expect.soft(handed.sent).toMatchObject({ handoffMethod: 'ACTA' });
+      const [delivery] = db(
+        `SELECT m.movement_number, m.origin, COALESCE(m.notes, '(vacío)')
+           FROM stock_movements m JOIN stock_movement_lines l ON l.movement_id = m.id
+          WHERE l.item_id = '${item('MOS')}' AND m.origin = 'TRANSFER'
+          ORDER BY m.created_at DESC LIMIT 1`,
+      );
+      note(`Kardex de la entrega a técnico: ${JSON.stringify(delivery)}`);
+      expect.soft(delivery?.[2], 'la entrega no guarda el código del acta').toBe('(vacío)');
+      await kardexReason(delivery![0]!, '—', 'entrega-tecnico-kardex');
+    });
+
+    const unconfirmed = '60. Cerrar la orden con material que Inventario aún no confirma';
+    const closeUnconfirmed = async () => {
+      expect(WORKER_CONTAINER, 'solo se pausa el worker del entorno E2E').toMatch(/_e2e$/);
+      const worker = (action: 'pause' | 'unpause') =>
+        execFileSync('docker', [action, WORKER_CONTAINER], { encoding: 'utf8' });
+      const { id: categoryId } = await installationCategory();
+      const name = `Convertidor ${run}`;
+      itemIds.set('CNF', await createItem('SER', name, { categoryId }));
+      const [first, second, elsewhere] = [serialOf('CF1'), serialOf('CF2'), serialOf('CF3')];
+      await purchase(
+        [
+          {
+            itemId: item('CNF'),
+            quantity: 3,
+            serialNumbers: [first, second, elsewhere],
+          },
+        ],
+        loc('B1'),
+        supplierRef,
+      );
+      for (const serialNumber of [first, second]) {
+        await ok('POST', '/inventory/transfers', {
+          itemId: item('CNF'),
+          sourceLocationId: loc('B1'),
+          destinationLocationId: loc('TEC'),
+          quantity: 1,
+          serialNumber,
+          handoffReference: `ACTA-${run}`,
+        });
+      }
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const screen = await context.newPage();
+      screen.setDefaultTimeout(20_000);
+      const closing = screen.getByRole('region', { name: 'Cierre' });
+      const warning = closing.getByText('Inventario aún no confirma este material');
+      const summary = screen.getByRole('textbox', { name: /^Resumen de cierre/ });
+      const refresh = closing.getByRole('button', { name: 'Actualizar estado' });
+      const register = screen.getByRole('button', {
+        name: /^Registrar equipos instalados en el sitio del cliente/,
+      });
+      const tokenOfTech = () => tokenFor(tech.email, tech.password);
+      /** Registra el equipo con el worker detenido: queda «Pendiente». */
+      const registerPending = async (order: { orderId: string }, serialNumber: string) => {
+        const path = `/tasks/execution-orders/${order.orderId}`;
+        const token = await tokenOfTech();
+        await ok(
+          'POST',
+          `${path}/item-usage`,
+          {
+            itemId: item('CNF'),
+            quantity: 1,
+            technicianCustodyId: tech.id,
+            action: 'INSTALL',
+            finalDisposition: 'INSTALLED_AT_CUSTOMER',
+            serialNumber,
+          },
+          token,
+          {
+            'if-match': String((await ok('GET', path, undefined, token)).version),
+            'idempotency-key': randomUUID(),
+          },
+        );
+      };
+      const open = async (order: { orderId: string }, serialNumber: string) => {
+        await screen.goto(`${PORTAL}/dashboard/operations?executionOrderId=${order.orderId}`);
+        await expect(warning).toBeVisible();
+        await summary.fill('Equipo instalado');
+        await expect
+          .soft(closing.getByText(`${name} · serial ${serialNumber}`), 'producto y serial')
+          .toBeVisible();
+      };
+      const orders = [];
+      for (const daysAhead of [73, 80, 87]) {
+        orders.push(await startWorkOrder(daysAhead));
+      }
+      const [confirmed, refused, closed] = orders as [
+        (typeof orders)[number],
+        (typeof orders)[number],
+        (typeof orders)[number],
+      ];
+      try {
+        await signIn(screen, tech.email, tech.password);
+
+        // Se confirma: «Actualizar estado» quita el aviso y conserva lo escrito.
+        worker('pause');
+        try {
+          await registerPending(confirmed, first);
+          await open(confirmed, first);
+          await refresh.click();
+          await screen.waitForTimeout(1_500);
+          await expect.soft(warning, 'sigue pendiente').toBeVisible();
+          await shoot(screen, 'cierre-sin-confirmar', warning);
+        } finally {
+          worker('unpause');
+        }
+        const good = await confirmed.settledUsage((entry) => entry.serial === first);
+        expect.soft(good.movementStatus).toBe('CONFIRMED');
+        await refresh.click();
+        await expect.soft(warning, 'confirmado: sin aviso').toHaveCount(0);
+        await expect.soft(summary, 'conserva lo escrito').toHaveValue('Equipo instalado');
+        await shoot(screen, 'cierre-confirmado', summary);
+
+        // Se rechaza: sale el motivo y vuelve el requisito.
+        worker('pause');
+        try {
+          await registerPending(refused, elsewhere);
+          await open(refused, elsewhere);
+          await expect.soft(register, 'pendiente: ya se registró').toHaveCount(0);
+        } finally {
+          worker('unpause');
+        }
+        const bad = await refused.settledUsage((entry) => entry.serial === elsewhere);
+        note(`rechazo tras el aviso: ${bad.movementStatus} ${bad.rejectionReasonCode}`);
+        expect.soft(bad.movementStatus).toBe('REJECTED');
+        await refresh.click();
+        await expect.soft(warning).toHaveCount(0);
+        const reason = screen
+          .getByText('El equipo que registraste no figura en tu inventario asignado.')
+          .first();
+        await expect.soft(reason).toBeVisible();
+        await expect.soft(register, 'vuelve el requisito').toBeVisible();
+        await expect.soft(summary).toHaveValue('Equipo instalado');
+        expect.soft(await refused.requirement('installed-equipment')).toBe(false);
+        await shoot(screen, 'cierre-rechazado', reason);
+
+        // Con el aviso visible, cerrar responde bien.
+        await closed.evidence('PHOTO', 'service-test');
+        await closed.evidence('PHOTO', 'work-photo');
+        await closed.evidence('SIGNATURE', 'CUSTOMER_SIGNATURE');
+        // Cargar y consultar evidencias comparten un cupo de 10 por minuto y persona.
+        await screen.waitForTimeout(61_000);
+        worker('pause');
+        try {
+          await registerPending(closed, second);
+          await open(closed, second);
+          await chooseSelectOption(
+            screen,
+            screen,
+            /^Referencia de evidencia/,
+            /^Firma del cliente/,
+          );
+          await chooseSelectOption(screen, screen, /^Forma de aceptación/, 'Firma');
+          await closing.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+          await expect.soft(warning, 'el aviso sigue al confirmar').toBeVisible();
+          await shoot(screen, 'cierre-con-aviso', warning);
+          const reply = await submit(
+            screen,
+            screen.getByRole('button', { name: 'Confirmar cierre' }),
+            `/tasks/execution-orders/${closed.orderId}/close`,
+          );
+          expect.soft(reply.status).toBeLessThan(300);
+          expect
+            .soft(await closed.read())
+            .toMatchObject({ status: 'COMPLETED', result: 'EXECUTED' });
+        } finally {
+          worker('unpause');
+        }
+        const late = await closed.settledUsage((entry) => entry.serial === second);
+        expect.soft(late.movementStatus, 'se confirma después de cerrar').toBe('CONFIRMED');
+        expect.soft(equipment(second).status).toMatch(/^INSTALLED/);
+      } finally {
+        await context.close();
+      }
+    };
+    if (WORKER_CONTAINER) await step(unconfirmed, closeUnconfirmed);
+    else await omitStep(unconfirmed, 'falta INV_LIVE_WORKER_CONTAINER');
+
+    await step('61. Cerrar la orden cuando no se pudieron leer las evidencias', async () => {
+      const { id: categoryId } = await installationCategory();
+      const serial = serialOf('EV1');
+      itemIds.set('EVI', await createItem('SER', `Receptor ${run}`, { categoryId }));
+      await purchase(
+        [{ itemId: item('EVI'), quantity: 1, serialNumbers: [serial] }],
+        loc('B1'),
+        supplierRef,
+      );
+      await ok('POST', '/inventory/transfers', {
+        itemId: item('EVI'),
+        sourceLocationId: loc('B1'),
+        destinationLocationId: loc('TEC'),
+        quantity: 1,
+        serialNumber: serial,
+        handoffReference: `ACTA-${run}`,
+      });
+      const order = await startWorkOrder(94);
+      await order.use('EVI', 'INSTALL', 'INSTALLED_AT_CUSTOMER', 1, serial);
+      await order.evidence('PHOTO', 'service-test');
+      await order.evidence('PHOTO', 'work-photo');
+      await order.evidence('SIGNATURE', 'CUSTOMER_SIGNATURE');
+
+      const token = await tokenFor(tech.email, tech.password);
+      const path = `/tasks/execution-orders/${order.orderId}`;
+      /** Agota el cupo real de evidencias (10 por minuto y persona). */
+      const exhaust = async () => {
+        let status = 200;
+        for (let read = 0; read < 12 && status !== 429; read += 1) {
+          status = (await raw('GET', `${path}/evidences`, token)).status;
+        }
+        expect(status, 'cupo de evidencias agotado').toBe(429);
+      };
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const screen = await context.newPage();
+      screen.setDefaultTimeout(20_000);
+      const closing = screen.getByRole('region', { name: 'Cierre' });
+      const unread = closing.getByText('No pudimos leer las evidencias');
+      const missing = closing.getByText(/^No hay una firma de cliente disponible/);
+      const signature = closing.getByRole('combobox', { name: /^Referencia de evidencia/ });
+      const summary = closing.getByRole('textbox', { name: /^Resumen de cierre/ });
+      const retry = closing.getByRole('button', { name: 'Reintentar' });
+      try {
+        await signIn(screen, tech.email, tech.password);
+        await exhaust();
+        await screen.goto(`${PORTAL}/dashboard/operations?executionOrderId=${order.orderId}`);
+        await expect(unread).toBeVisible();
+        await expect.soft(missing, 'no dice que falta la firma').toHaveCount(0);
+        await expect.soft(signature).toBeDisabled();
+        await summary.fill('Equipo instalado');
+        await shoot(screen, 'cierre-evidencias-sin-leer', unread);
+
+        // Con el cupo todavía agotado, reintentar mantiene el aviso y lo escrito.
+        const failed = screen.waitForResponse((reply) => reply.url().includes(`${path}/evidences`));
+        await retry.click();
+        expect.soft((await failed).status(), 'reintento inmediato').toBe(429);
+        await expect.soft(unread).toBeVisible();
+        await expect.soft(summary).toHaveValue('Equipo instalado');
+
+        await screen.waitForTimeout(61_000);
+        await retry.click();
+        await expect.soft(unread, 'al recuperarse no queda aviso').toHaveCount(0);
+        await expect(signature, 'vuelve la firma').toBeEnabled();
+        await expect.soft(summary, 'conserva lo escrito').toHaveValue('Equipo instalado');
+        await chooseSelectOption(screen, closing, /^Referencia de evidencia/, /^Firma del cliente/);
+        await chooseSelectOption(screen, closing, /^Forma de aceptación/, 'Firma');
+        await shoot(screen, 'cierre-evidencias-recuperadas', signature);
+        await closing.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+        const reply = await submit(
+          screen,
+          closing.getByRole('button', { name: 'Confirmar cierre' }),
+          `${path}/close`,
+        );
+        expect.soft(reply.status).toBeLessThan(300);
+        expect.soft(await order.read()).toMatchObject({ status: 'COMPLETED', result: 'EXECUTED' });
+      } finally {
+        await context.close();
+      }
+    });
+
     note('\n=== Resumen');
     for (const entry of results) {
-      note(`${entry.ok ? 'OK   ' : 'FALLA'} ${entry.step}${entry.ok ? '' : ` :: ${entry.detail}`}`);
+      const state = entry.omitted ? 'OMITE' : entry.ok ? 'OK   ' : 'FALLA';
+      note(`${state} ${entry.step}${entry.ok ? '' : ` :: ${entry.detail}`}`);
     }
     await test.info().attach('recorrido.log', { body: log.join('\n'), contentType: 'text/plain' });
   });

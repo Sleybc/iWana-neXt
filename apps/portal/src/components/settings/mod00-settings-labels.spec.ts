@@ -7,6 +7,7 @@ describe('getAccessModuleLabel', () => {
     ['media', 'Archivos'],
     ['parties', 'Terceros'],
     ['network', 'Red'],
+    ['search', 'Búsqueda global'],
     ['privacy', 'Datos personales'],
     ['portal', 'Búsqueda global'],
     ['organization', 'Sedes y horarios'],

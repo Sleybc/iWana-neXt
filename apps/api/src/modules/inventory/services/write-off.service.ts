@@ -63,6 +63,8 @@ export interface WriteOffDetail extends InventoryWriteOff {
   item: WriteOffItemSummary | null;
   serializedAsset: WriteOffAssetSummary | null;
   movement: WriteOffMovementSummary | null;
+  /** Otra baja pendiente del mismo material: producto, ubicación, cantidad y motivo iguales. */
+  possibleDuplicate: boolean;
 }
 
 export interface WriteOffApproveResult {
@@ -138,25 +140,65 @@ export class WriteOffService {
       notes: writeOff.notes,
       idempotencyKey:
         writeOff.idempotencyKey?.trim() ??
-        `writeoff-doc:${writeOff.id}:${writeOff.reason}:${writeOff.locationId}`,
+        `writeoff-doc:${writeOff.id}:${writeOff.reason}:${writeOff.locationId ?? 'transito'}`,
     };
+  }
+
+  /** Bajas de material con otra pendiente igual, en una sola consulta por página. */
+  private async findPossibleDuplicates(
+    manager: EntityManager,
+    tenantId: string,
+    writeOffs: InventoryWriteOff[],
+  ): Promise<Set<string>> {
+    const ids = writeOffs
+      .filter(
+        (row) =>
+          !row.serializedAssetId && row.itemId && row.status === WriteOffStatus.PENDING_APPROVAL,
+      )
+      .map((row) => row.id);
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const rows = await manager
+      .createQueryBuilder(InventoryWriteOff, 'pending')
+      .select('pending.id')
+      .where('pending.tenant_id = :tenantId AND pending.id IN (:...ids)', { tenantId, ids })
+      .andWhere(
+        `EXISTS (
+           SELECT 1 FROM inventory_write_offs other
+            WHERE other.tenant_id = pending.tenant_id
+              AND other.id <> pending.id
+              AND other.status = pending.status
+              AND other.serialized_asset_id IS NULL
+              AND other.item_id = pending.item_id
+              AND other.location_id = pending.location_id
+              AND other.quantity = pending.quantity
+              AND other.reason = pending.reason)`,
+      )
+      .getMany();
+    return new Set(rows.map((row) => row.id));
   }
 
   private async enrichWriteOff(
     manager: EntityManager,
     tenantId: string,
     writeOff: InventoryWriteOff,
+    possibleDuplicates?: Set<string>,
   ): Promise<WriteOffDetail> {
-    const location = await manager.findOne(StockLocation, {
-      where: { id: writeOff.locationId, tenantId },
-    });
-    const item = await (writeOff.itemId
-      ? manager.findOne(InventoryItem, { where: { id: writeOff.itemId, tenantId } })
+    const duplicates =
+      possibleDuplicates ?? (await this.findPossibleDuplicates(manager, tenantId, [writeOff]));
+    const location = await (writeOff.locationId
+      ? manager.findOne(StockLocation, { where: { id: writeOff.locationId, tenantId } })
       : Promise.resolve(null));
     const serializedAsset = await (writeOff.serializedAssetId
       ? manager.findOne(SerializedAsset, {
           where: { id: writeOff.serializedAssetId, tenantId },
         })
+      : Promise.resolve(null));
+    // Las bajas antiguas no guardaron el producto: es el del equipo.
+    const itemId = writeOff.itemId ?? serializedAsset?.inventoryItemId;
+    const item = await (itemId
+      ? manager.findOne(InventoryItem, { where: { id: itemId, tenantId } })
       : Promise.resolve(null));
     const movement = await (writeOff.stockMovementId
       ? manager.findOne(StockMovement, { where: { id: writeOff.stockMovementId, tenantId } })
@@ -191,6 +233,7 @@ export class WriteOffService {
             movementNumber: movement.movementNumber,
           }
         : null,
+      possibleDuplicate: duplicates.has(writeOff.id),
     };
   }
 
@@ -217,11 +260,12 @@ export class WriteOffService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = WriteOffAssetSchema.parse(input);
 
-    if (!validated.locationId) {
+    if (!validated.locationId && !validated.serializedAssetId) {
       throw new BadRequestException('La solicitud de baja requiere bodega origen.');
     }
 
-    const locationId = validated.locationId;
+    // Sin ubicación solo se admite un equipo en tránsito: lo comprueba el ledger.
+    const locationId = validated.locationId ?? null;
     const quantity = validated.serializedAssetId ? 1 : validated.quantity;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
@@ -252,11 +296,10 @@ export class WriteOffService {
           }
         }
 
-        const location = await manager.findOne(StockLocation, {
-          where: { id: locationId, tenantId },
-        });
-
-        if (!location) {
+        if (
+          locationId &&
+          !(await manager.findOne(StockLocation, { where: { id: locationId, tenantId } }))
+        ) {
           throw new NotFoundException('La bodega indicada no existe.');
         }
 
@@ -314,7 +357,13 @@ export class WriteOffService {
       }
 
       if (validated.itemId) {
-        qb.andWhere('writeOff.item_id = :itemId', { itemId: validated.itemId });
+        // Las bajas antiguas no guardaron el producto: es el del equipo.
+        qb.andWhere(
+          `(writeOff.item_id = :itemId OR (writeOff.item_id IS NULL AND writeOff.serialized_asset_id IN (
+             SELECT asset.id FROM serialized_assets asset
+              WHERE asset.tenant_id = :tenantId AND asset.inventory_item_id = :itemId)))`,
+          { itemId: validated.itemId },
+        );
       }
 
       if (validated.serializedAssetId) {
@@ -344,9 +393,10 @@ export class WriteOffService {
         .take(limit)
         .getMany();
 
+      const duplicates = await this.findPossibleDuplicates(qr.manager, tenantId, writeOffs);
       const data: WriteOffDetail[] = [];
       for (const writeOff of writeOffs) {
-        data.push(await this.enrichWriteOff(qr.manager, tenantId, writeOff));
+        data.push(await this.enrichWriteOff(qr.manager, tenantId, writeOff, duplicates));
       }
 
       return {

@@ -1,4 +1,3 @@
-import { PurchaseOrderStatus, PurchaseRequestLineStatus } from '@iwana/shared';
 import type {
   CreatePurchaseOrderDto,
   PurchaseOrderBatchOrderInput,
@@ -8,6 +7,7 @@ import type {
   SupplierQuoteLineRecord,
   SupplierQuoteRecord,
 } from '@/lib/api-client';
+import { decimalStringToCents } from './decimal-cents';
 
 export interface AwardOrderPreviewLine {
   purchaseRequestLineId: string;
@@ -76,25 +76,6 @@ function resolveLineItemId(line: PurchaseRequestLineRecord | undefined): string 
 }
 
 /**
- * Líneas con ciclo de orden ya cubierto: el servidor marcó ORDERED (o
- * recepción posterior) y existe una orden viva del proveedor en el detalle.
- * Mismo criterio que `award-matrix.ts` (paridad con `resolveAwardCoverage` y
- * `ORDER_TERMINAL_LINE_STATUSES` del backend): viva = no cancelada. Las
- * órdenes canceladas no consumen adjudicación y la línea se vuelve a ofertar.
- */
-const ORDERED_LINE_STATUSES: ReadonlySet<PurchaseRequestLineStatus> = new Set([
-  PurchaseRequestLineStatus.ORDERED,
-  PurchaseRequestLineStatus.PARTIALLY_RECEIVED,
-  PurchaseRequestLineStatus.RECEIVED,
-]);
-
-function hasLiveOrderForParty(detail: PurchaseRequestDetailRecord, partyRefId: string): boolean {
-  return detail.orders.some(
-    (order) => order.status !== PurchaseOrderStatus.CANCELLED && order.partyRefId === partyRefId,
-  );
-}
-
-/**
  * Agrupa awards por proveedor y construye el preview / payload batch `orders[]`.
  */
 export function buildOrdersFromAwards(
@@ -120,15 +101,11 @@ export function buildOrdersFromAwards(
       continue;
     }
 
-    // Segunda tanda (DEF-AWD-002): lo ya ordenado y cubierto por una orden
-    // viva no se re-oferta; re-emitirlo haría que el servidor responda 400
-    // ORDER_EXCEEDS_AWARD (tope de `createSingleOrder`). Sin orden viva (p.
-    // ej. todo cancelado) la línea se vuelve a ofertar.
-    if (
-      requestLine &&
-      ORDERED_LINE_STATUSES.has(requestLine.lineStatus) &&
-      hasLiveOrderForParty(detail, award.awardedPartyRefId)
-    ) {
+    // Solo lo adjudicado que falta: el servidor rechaza ordenar más (ORDER_EXCEEDS_AWARD).
+    const pendingCents =
+      decimalStringToCents(award.awardedQuantity) -
+      decimalStringToCents(award.orderedQuantity ?? '0');
+    if (pendingCents <= 0) {
       continue;
     }
 
@@ -161,7 +138,7 @@ export function buildOrdersFromAwards(
     const previewLine: AwardOrderPreviewLine = {
       purchaseRequestLineId: award.purchaseRequestLineId,
       itemId,
-      quantity: toNumeric(award.awardedQuantity),
+      quantity: pendingCents / 100,
       unitCost,
       unitCostSource,
       currency: findQuoteCurrency(detail.quotes, award),

@@ -95,4 +95,16 @@ describe('SupplierQuoteLinesEditor', () => {
       buildQuoteLinesPayload({ 'line-1': '1500', 'line-2': '', 'line-x': '9' }, lines),
     ).toEqual([{ purchaseRequestLineId: 'line-1', unitCost: 1500 }]);
   });
+
+  it('muestra la unidad traducida y conserva las propias de la empresa', () => {
+    const lines = [
+      buildLine({ id: 'line-1', quantityRequested: '40', unitOfMeasure: 'METER' }),
+      buildLine({ id: 'line-2', quantityRequested: '3', unitOfMeasure: 'Carrete' }),
+    ];
+    render(<SupplierQuoteLinesEditor requestLines={lines} value={{}} onChange={jest.fn()} />);
+
+    expect(screen.getByText('metros')).toBeInTheDocument();
+    expect(screen.getByText('Carrete')).toBeInTheDocument();
+    expect(screen.queryByText('METER')).not.toBeInTheDocument();
+  });
 });

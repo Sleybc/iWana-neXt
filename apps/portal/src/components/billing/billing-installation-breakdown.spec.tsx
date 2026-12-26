@@ -101,7 +101,7 @@ describe('BillingInstallationBreakdown (spec MOD14 2026-11-13 R3, R4)', () => {
     expect(within(rows[1]!).getByText('Serial: SN-ABC-123')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('Unidad')).toBeInTheDocument();
     expect(within(rows[1]!).getAllByText(money('180000'))).toHaveLength(2);
-    expect(within(rows[2]!).getByText('Sin valor de referencia')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Valor no disponible')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('—')).toBeInTheDocument();
 
     expect(within(section).getByText('Valor real').nextSibling).toHaveTextContent(money('252000'));
@@ -109,9 +109,37 @@ describe('BillingInstallationBreakdown (spec MOD14 2026-11-13 R3, R4)', () => {
       money('119000'),
     );
     expect(
-      within(section).getByText('1 ítem no tiene valor de referencia y no suma en el valor real.'),
+      within(section).getByText('1 ítem no tiene un valor disponible y no suma en el valor real.'),
     ).toBeInTheDocument();
-    expect(within(section).getByText(/equipos en comodato/u)).toBeInTheDocument();
+    expect(
+      within(section).getByText(
+        'Los equipos en comodato se devuelven al terminar el servicio; si tienen valor disponible, suman en el valor real.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('cuenta en plural los ítems sin valor disponible', () => {
+    render(<BillingInstallationBreakdown breakdown={{ ...BREAKDOWN, itemsWithoutValue: 2 }} />);
+    expect(
+      screen.getByText('2 ítems no tienen un valor disponible y no suman en el valor real.'),
+    ).toBeInTheDocument();
+  });
+
+  it('sin ningún ítem con valor no presenta un valor real de $ 0', () => {
+    const items = BREAKDOWN.items.map((item) => ({
+      ...item,
+      unitReferenceValue: null,
+      referenceValue: null,
+      valueSource: 'SIN_VALOR' as const,
+    }));
+    render(
+      <BillingInstallationBreakdown
+        breakdown={{ ...BREAKDOWN, items, realValue: '0.00', itemsWithoutValue: 3 }}
+      />,
+    );
+
+    expect(screen.getByText('Valor real').nextSibling).toHaveTextContent('Valor no disponible');
+    expect(screen.queryByText(money('0'))).not.toBeInTheDocument();
   });
 
   it('oculta los seriales si están protegidos y lo explica', () => {

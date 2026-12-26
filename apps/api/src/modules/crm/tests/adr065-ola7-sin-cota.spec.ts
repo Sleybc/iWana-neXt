@@ -12,6 +12,7 @@ import { PlanCatalogReadPort } from '../../crm/ports/plan-catalog-read.port';
 import { ContractsService } from '../../crm/contracts/contracts.service';
 import { SubscriberFiscalCompletenessService } from '../../crm/subscribers/subscriber-fiscal-completeness.service';
 import { SubscriberLifecycleService } from '../../crm/subscribers/subscriber-lifecycle.service';
+import { SupplierPartyPort } from '../../inventory/ports/supplier-party.port';
 import { PurchasingService } from '../../inventory/services/purchasing.service';
 import { PurchasingPolicyService } from '../../inventory/services/purchasing-policy.service';
 import { RfqService } from '../../inventory/services/rfq.service';
@@ -166,6 +167,7 @@ describe('ADR-065 Ola 7 — endpoints sin cota', () => {
         { provide: PurchasingPolicyService, useValue: {} },
         { provide: RfqService, useValue: {} },
         { provide: SupplierProfileService, useValue: {} },
+        { provide: SupplierPartyPort, useValue: {} },
         {
           provide: TaxCatalogReadPort,
           useValue: { listByContext: jest.fn().mockResolvedValue([]) },

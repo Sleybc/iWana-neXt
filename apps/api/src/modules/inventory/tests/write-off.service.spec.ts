@@ -384,6 +384,20 @@ describe('WriteOffService', () => {
     await expect(service.getById(WRITE_OFF_ID)).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('una baja antigua sin producto muestra el de su equipo', async () => {
+    const { manager } = buildManager({ writeOff: buildPendingWriteOff({ itemId: null }) });
+    (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
+      work({ manager }),
+    );
+
+    const result = await createService().getById(WRITE_OFF_ID);
+
+    expect(result.item).toEqual({ id: ITEM_ID, sku: 'ONT-001', name: 'ONT GPON' });
+    expect(manager.findOne).toHaveBeenCalledWith(InventoryItem, {
+      where: { id: ITEM_ID, tenantId: 'tenant-001' },
+    });
+  });
+
   it('list filtra por tenant en query builder', async () => {
     const writeOff = buildPendingWriteOff();
     const qb = {

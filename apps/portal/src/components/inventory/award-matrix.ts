@@ -2,10 +2,10 @@
  * Lógica pura de la matriz de adjudicación productos × cotizaciones
  * (MOD12 Compras, Fase 30, track FE-1).
  *
- * SIN React ni JSX: solo tipos y funciones puras. Las siete funciones del
+ * SIN React ni JSX: solo tipos y funciones puras. Las seis funciones del
  * contrato de componente congelado (spec §5.3) viven aquí:
  *
- *   buildAwardMatrix · toggleCell · assignQuoteColumn · moveAwardToQuote ·
+ *   buildAwardMatrix · toggleCell · assignQuoteColumn ·
  *   summarizeBySupplier · validateMatrixSelection · toCreateAwardsDto
  *
  * Los tipos de salida (`AwardMatrixRow`, `AwardMatrixQuoteColumn`,
@@ -50,13 +50,18 @@ import type {
   SupplierQuoteRecord,
 } from '@/lib/api-client';
 import { getSupplierDisplayLabel } from './inventory-labels';
-import { decimalStringToCents, formatCentsAsDecimal2, parseDecimalCents } from './decimal-cents';
+import {
+  decimalStringToCents,
+  formatCentsAsDecimal2,
+  parseDecimalCents,
+  parseTypedCents,
+} from './decimal-cents';
+import { formatInventoryQuantity } from './inventory-labels';
 
 /**
  * Adjudicación persistida que bloquea una fila de la matriz. Datos de lógica
- * (no de render): el render vive en `AwardMatrixRow`; esto permite a
- * `moveAwardToQuote` saber QUÉ award revocar y a la barra saber qué filas
- * siguen pendientes.
+ * (no de render): el render vive en `AwardMatrixRow`; esto permite saber QUÉ
+ * award revocar y a la barra qué filas siguen pendientes.
  */
 export interface AwardMatrixRowLock {
   /** Id del award vigente (el que el panel revoca en el flujo de re-adjudicación). */
@@ -68,11 +73,17 @@ export interface AwardMatrixRowLock {
   awardedQuoteId?: string;
   /** Cantidad total adjudicada (suma de awards, decimal 2). */
   awardedQuantity: string;
-  /**
-   * La línea está repartida entre varios awards (solo posible en PROJECT):
-   * `moveAwardToQuote` NO aplica porque no es decidible cuál award revocar.
-   */
+  /** La línea está repartida entre varios awards (solo posible en PROJECT). */
   splitAcrossAwards: boolean;
+}
+
+export interface AwardMatrixRegisteredAward {
+  awardId: string;
+  lineId: string;
+  partyRefId: string;
+  quantity: string;
+  /** Con orden viva no se revoca; el servidor sigue siendo la autoridad. */
+  ordered: boolean;
 }
 
 /**
@@ -86,12 +97,8 @@ export interface AwardMatrixState {
   selections: Record<string, string>;
   /** Override de cantidad (cadena cruda del input) para solicitudes PROJECT. */
   quantityByLine: Record<string, string>;
-  /**
-   * Awards persistidos marcados para revocar en el siguiente submit
-   * (lineId → awardId), producidos por `moveAwardToQuote`: el flujo de
-   * re-adjudicación es revocar + readjudicar (spec §6.5).
-   */
-  pendingRevokes: Record<string, string>;
+  /** Adjudicaciones de las líneas en parte o repartidas: se ven y se revocan una a una. */
+  registeredAwards: AwardMatrixRegisteredAward[];
   locks: Record<string, AwardMatrixRowLock>;
   /** Las cotizaciones NO comparten moneda: sin chip «Más barato» ni orden por precio (§6.3). */
   currencyMixed: boolean;
@@ -143,15 +150,6 @@ const EXCLUDED_LINE_STATUSES: ReadonlySet<PurchaseRequestLineStatus> = new Set([
   PurchaseRequestLineStatus.CANCELLED,
   PurchaseRequestLineStatus.REJECTED,
 ]);
-
-function parseQuantity(value: string): number {
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatDecimal2(value: number): string {
-  return (Math.round(value * 100) / 100).toFixed(2);
-}
 
 /**
  * Regla vigente de `AwardLinesPanel` preservada ÍNTEGRA (spec §6.3): sin
@@ -221,6 +219,23 @@ function hasLiveOrder(
   );
 }
 
+function sumAwardedCents(awards: PurchaseRequestLineAwardRecord[]): number {
+  return awards.reduce((sum, award) => sum + decimalStringToCents(award.awardedQuantity), 0);
+}
+
+/** Lo ya adjudicado en una línea sin bloquear (solo proyectos la dejan en parte). */
+function registeredCents(state: AwardMatrixState, lineId: string, partyRefId?: string): number {
+  if (state.locks[lineId] !== undefined) {
+    return 0;
+  }
+  return state.registeredAwards
+    .filter(
+      (award) =>
+        award.lineId === lineId && (partyRefId === undefined || award.partyRefId === partyRefId),
+    )
+    .reduce((sum, award) => sum + decimalStringToCents(award.quantity), 0);
+}
+
 function buildRowLock(
   line: PurchaseRequestLineRecord,
   lineAwards: PurchaseRequestLineAwardRecord[],
@@ -230,10 +245,7 @@ function buildRowLock(
   // Suma EXACTA en céntimos: la acumulación flotante de cantidades introducía
   // drift binario que el epsilon de la comparación solo compensaba a medias.
   const requestedCents = decimalStringToCents(line.quantityRequested);
-  const awardedCents = lineAwards.reduce(
-    (sum, award) => sum + decimalStringToCents(award.awardedQuantity),
-    0,
-  );
+  const awardedCents = sumAwardedCents(lineAwards);
 
   // Paridad con `isLineFullyAwarded` del panel actual: con records se compara
   // suma adjudicada contra solicitada en céntimos (exacta, sin epsilon); sin
@@ -398,13 +410,39 @@ export function buildAwardMatrix(
     awardsByLineId.set(award.purchaseRequestLineId, bucket);
   }
 
+  const registeredAwards: AwardMatrixRegisteredAward[] = [];
+  const pendingByLine: Record<string, string> = {};
+
   for (const line of detail.lines) {
     if (!line.inventoryItemId || EXCLUDED_LINE_STATUSES.has(line.lineStatus)) {
       continue;
     }
-    const lock = buildRowLock(line, awardsByLineId.get(line.id) ?? [], detail, columnIds);
+    const lineAwards = awardsByLineId.get(line.id) ?? [];
+    const lock = buildRowLock(line, lineAwards, detail, columnIds);
     if (lock) {
       locks[line.id] = lock;
+      if (!lock.splitAcrossAwards) {
+        continue;
+      }
+    } else if (
+      lineAwards.length > 0 &&
+      detail.request.requestType === PurchaseRequestType.PROJECT
+    ) {
+      // En parte: se propone lo que falta, no lo pedido.
+      pendingByLine[line.id] = formatCentsAsDecimal2(
+        decimalStringToCents(line.quantityRequested) - sumAwardedCents(lineAwards),
+      );
+    }
+    for (const award of lineAwards) {
+      registeredAwards.push({
+        awardId: award.id,
+        lineId: line.id,
+        partyRefId: award.awardedPartyRefId,
+        quantity: award.awardedQuantity,
+        ordered:
+          ORDERED_LINE_STATUSES.has(line.lineStatus) &&
+          hasLiveOrder(detail, award.awardedPartyRefId),
+      });
     }
   }
 
@@ -412,7 +450,7 @@ export function buildAwardMatrix(
     columns,
     locks,
     selections: {} as Record<string, string>,
-    quantityByLine: {} as Record<string, string>,
+    quantityByLine: pendingByLine,
     currencyMixed: !quotesShareCurrency(detail.quotes),
   };
 
@@ -421,7 +459,7 @@ export function buildAwardMatrix(
     columns,
     selections: base.selections,
     quantityByLine: base.quantityByLine,
-    pendingRevokes: {},
+    registeredAwards,
     locks,
     currencyMixed: base.currencyMixed,
     requestType: detail.request.requestType,
@@ -448,31 +486,20 @@ export function buildAwardMatrix(
  */
 function finalizeState(
   state: AwardMatrixState,
-  patch: Partial<
-    Pick<AwardMatrixState, 'selections' | 'quantityByLine' | 'pendingRevokes' | 'locks'>
-  >,
+  patch: Partial<Pick<AwardMatrixState, 'selections' | 'quantityByLine'>>,
 ): AwardMatrixState {
   const selections = patch.selections ?? state.selections;
   const quantityByLine = patch.quantityByLine ?? state.quantityByLine;
-  const pendingRevokes = patch.pendingRevokes ?? state.pendingRevokes;
-  const locks = patch.locks ?? state.locks;
 
   const rows = state.rows.map((row) => {
-    const lock = locks[row.purchaseRequestLineId];
+    const lock = state.locks[row.purchaseRequestLineId];
     const effectiveQuantity =
       lock != null
         ? lock.awardedQuantity
         : (quantityByLine[row.purchaseRequestLineId] ?? row.quantityRequested);
 
-    // Las claves de adjudicación se COMPONEN desde el lock en vez de heredarse
-    // del spread y borrarse después: sin lock no deben existir (`moveAwardToQuote`
-    // desbloquea la fila y el spread conservaría el proveedor revocado), y
-    // `delete` sobre un objeto recién creado fuerza a V8 a degradarlo a modo
-    // diccionario en un camino que corre por cada fila y cada interacción.
-    const { awardedPartyRefId: _ignoredParty, awardedQuoteId: _ignoredQuote, ...baseRow } = row;
-
     return {
-      ...baseRow,
+      ...row,
       awardedQuantity: effectiveQuantity,
       cells: computeCells({
         lineId: row.purchaseRequestLineId,
@@ -486,7 +513,7 @@ function finalizeState(
     };
   });
 
-  return { ...state, rows, selections, quantityByLine, pendingRevokes, locks };
+  return { ...state, rows, selections, quantityByLine };
 }
 
 /**
@@ -494,8 +521,6 @@ function finalizeState(
  * OTRA cotización la MUEVE, nunca duplica (spec §6.1, CA-UX-02). Toggle sobre
  * la celda ya seleccionada deselecciona. Las filas `adjudicado`/`ordenado` son
  * inmutables (CA-UX-06) y las celdas `sin-cotizar` no seleccionables.
- * Con `pendingRevokes` activo para la línea, deseleccionar cancela el
- * movimiento pendiente (se conserva el award persistido).
  */
 export function toggleCell(
   state: AwardMatrixState,
@@ -515,9 +540,7 @@ export function toggleCell(
   const selections = { ...state.selections };
   if (selections[lineId] === quoteId) {
     delete selections[lineId];
-    const pendingRevokes = { ...state.pendingRevokes };
-    delete pendingRevokes[lineId];
-    return finalizeState(state, { selections, pendingRevokes });
+    return finalizeState(state, { selections });
   }
 
   selections[lineId] = quoteId;
@@ -544,7 +567,6 @@ export function assignQuoteColumn(state: AwardMatrixState, quoteId: string): Awa
   }
 
   const selections = { ...state.selections };
-  const pendingRevokes = { ...state.pendingRevokes };
   let changed = false;
 
   for (const row of state.rows) {
@@ -554,7 +576,6 @@ export function assignQuoteColumn(state: AwardMatrixState, quoteId: string): Awa
     }
     if (selections[lineId] === quoteId) {
       delete selections[lineId];
-      delete pendingRevokes[lineId];
       changed = true;
       continue;
     }
@@ -565,51 +586,7 @@ export function assignQuoteColumn(state: AwardMatrixState, quoteId: string): Awa
     changed = true;
   }
 
-  return changed ? finalizeState(state, { selections, pendingRevokes }) : state;
-}
-
-/**
- * Mueve una adjudicación PERSISTIDA a otra cotización: desbloquea la fila,
- * marca la nueva celda y deja el award en `pendingRevokes` para que el
- * siguiente submit ejecute revocar + readjudicar conservando el par
- * award → línea (spec §6.5).
- *
- * NO aplica (devuelve el estado sin cambios) cuando:
- * - la fila está `ordenado` (bloqueo duro, CA-UX-06);
- * - la línea no tiene adjudicación persistida (usar `toggleCell`);
- * - la línea está repartida entre varios awards (PROJECT: no es decidible
- *   cuál revocar; el reparto se gestiona editando cantidades/escotilla);
- * - no hay `awardId` que revocar o el destino no cubre la línea
- *   (`sin-cotizar` — el servidor respondería `AWARD_QUOTE_LINE_MISSING`).
- */
-export function moveAwardToQuote(
-  state: AwardMatrixState,
-  lineId: string,
-  quoteId: string,
-): AwardMatrixState {
-  if (!state.canEdit) {
-    return state;
-  }
-
-  const lock = state.locks[lineId];
-  if (!lock || lock.ordered || lock.splitAcrossAwards || !lock.awardId) {
-    return state;
-  }
-  if (lock.awardedQuoteId === quoteId) {
-    return state;
-  }
-
-  const column = state.columns.find((entry) => entry.quoteId === quoteId);
-  if (!column || !column.lines[lineId]) {
-    return state;
-  }
-
-  const locks = { ...state.locks };
-  delete locks[lineId];
-  const selections = { ...state.selections, [lineId]: quoteId };
-  const pendingRevokes = { ...state.pendingRevokes, [lineId]: lock.awardId };
-
-  return finalizeState(state, { locks, selections, pendingRevokes });
+  return changed ? finalizeState(state, { selections }) : state;
 }
 
 /**
@@ -783,15 +760,25 @@ export function validateMatrixSelection(state: AwardMatrixState): AwardMatrixVal
       if (state.selections[row.purchaseRequestLineId] === undefined) {
         continue;
       }
-      const quantity = parseQuantity(
-        state.quantityByLine[row.purchaseRequestLineId] ?? row.quantityRequested,
-      );
-      const requested = parseQuantity(row.quantityRequested);
-      if (quantity <= 0 || quantity > requested + 1e-9) {
+      const typed = state.quantityByLine[row.purchaseRequestLineId] ?? row.quantityRequested;
+      const cents = typed.trim() ? parseTypedCents(typed) : 0;
+      if (cents === null) {
         issues.push({
           code: 'INVALID_QUANTITY',
-          message: `La cantidad de ${row.itemName || 'la línea'} debe ser mayor que cero y no superar la solicitada (${row.quantityRequested}).`,
+          message: `La cantidad de ${row.itemName || 'la línea'} no se entiende: escríbela sin separador de miles y con máximo dos decimales.`,
         });
+      } else {
+        const registered = registeredCents(state, row.purchaseRequestLineId);
+        const pending = decimalStringToCents(row.quantityRequested) - registered;
+        if (cents <= 0 || cents > pending) {
+          const limit = registered
+            ? `lo pendiente (${formatInventoryQuantity(formatCentsAsDecimal2(pending))})`
+            : `la solicitada (${row.quantityRequested})`;
+          issues.push({
+            code: 'INVALID_QUANTITY',
+            message: `La cantidad de ${row.itemName || 'la línea'} debe ser mayor que cero y no superar ${limit}.`,
+          });
+        }
       }
     }
   }
@@ -834,7 +821,13 @@ export function toCreateAwardsDto(state: AwardMatrixState): CreateAwardsRequest 
       purchaseRequestLineId: row.purchaseRequestLineId,
       supplierQuoteId: quoteId,
       awardedPartyRefId: column.supplierPartyRefId,
-      awardedQuantity: formatDecimal2(parseQuantity(rawQuantity)),
+      // El servidor reemplaza la cantidad del mismo proveedor: se envía su total.
+      awardedQuantity: formatCentsAsDecimal2(
+        (parseTypedCents(rawQuantity) ?? 0) +
+          (state.requestType === PurchaseRequestType.PROJECT
+            ? registeredCents(state, row.purchaseRequestLineId, column.supplierPartyRefId)
+            : 0),
+      ),
     });
   });
 

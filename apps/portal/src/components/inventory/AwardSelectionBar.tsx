@@ -35,6 +35,8 @@ export interface AwardSelectionBarProps {
    * valor aplica el mensaje de selección vacía.
    */
   emptySelectionNotice?: string | undefined;
+  /** Algo marcado que no se puede enviar (p. ej. cantidad ilegible): bloquea y lo explica. */
+  blockingNotice?: string | undefined;
 }
 
 function formatSupplierPill(summary: AwardSupplierSummary): string {
@@ -54,6 +56,7 @@ export function AwardSelectionBar({
   onSubmit,
   onSaveOnly,
   emptySelectionNotice,
+  blockingNotice,
 }: AwardSelectionBarProps) {
   const reasonId = useId();
   const awardedCount = totalCount - pendingCount;
@@ -61,8 +64,8 @@ export function AwardSelectionBar({
   const orderCount = summaries.length;
   const orderWord = orderCount === 1 ? 'orden' : 'órdenes';
   const pendingWord = pendingCount === 1 ? 'pendiente' : 'pendientes';
-  const controlsDisabled = !hasSelection || submitting;
-  const reasonText = emptySelectionNotice ?? AWARD_EMPTY_SELECTION_MESSAGE;
+  const controlsDisabled = !hasSelection || submitting || Boolean(blockingNotice);
+  const reasonText = blockingNotice ?? emptySelectionNotice ?? AWARD_EMPTY_SELECTION_MESSAGE;
 
   return (
     <Card variant="soft" density="compact" className="mt-3">

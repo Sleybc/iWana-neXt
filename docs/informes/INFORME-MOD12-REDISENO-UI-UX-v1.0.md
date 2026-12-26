@@ -1,6 +1,6 @@
 # INFORME — MOD12 Rediseño UI/UX de Inventario
 
-**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Estado:** En curso; bloque construido con G6 GO (§2), en commits locales sin publicar; cierre del módulo NO GO (§5) · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-26 · **Estado:** G6 GO para cerrar el módulo (§2), con los límites de §4; sin publicar ni desplegar, G6.5 pendiente · **Emitido por:** AI-EM-ARCH
 **Definición:** [contrato visual](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.21 y lámina `docs/prototipo/prototipo_lenguaje_visual_unico.html` (`#inventario`)
 
 ## 1. Entregado
@@ -50,7 +50,7 @@
 
 - «Funciona» deja el equipo «Disponible reacondicionado» y listo para otro cliente. «Enviar a reparación» exige decir qué falla. «Terminar reparación» lo devuelve a disponible. No mueven existencias.
 - El historial guarda estado, nota, fecha y autor; la ficha no muestra el autor de ningún evento. Al quedar disponible se borran el cliente y el contrato anteriores.
-- 409 si el estado ya cambió, hay una baja pendiente o un comodato activo. Una baja y un cierre simultáneos no quedan los dos.
+- 409 si el estado ya cambió, hay una baja pendiente o un comodato activo. Una baja y un cierre simultáneos no quedan los dos. Excepción: si «funciona» y «necesita reparación» coinciden, el equipo queda en reparación y el historial guarda los dos pasos, porque un equipo disponible que falla también va a reparación.
 - «En reparación» tampoco cuenta como disponible. La baja de un reacondicionado descuenta primero el saldo nuevo.
 - Las acciones están en la ficha y en la fila de Activos, que estrena el filtro «Estado».
 - `RadioCardGroup` y `CheckboxCard` (`@iwana/ui`): en modo oscuro lo marcado y lo no marcado se veían invertidos. Corregido y revisado en los componentes aislados, no dentro del diálogo.
@@ -58,12 +58,37 @@
 **Instalación en una empresa nueva** (MOD11, autorizado por el dueño): la plantilla de instalación exige la categoría `CPE` y nadie la creaba, así que el técnico no podía registrar el equipo ni veía por qué.
 
 - La migración tenant 245 crea «Equipos de cliente» en toda empresa que no la tenga, también en el alta; si existe, no la toca. Es reversible mientras no tenga productos. Los productos de otras categorías no se mueven.
-- Su código no se puede cambiar (409); nombre, descripción, orden y estado sí.
+- Su código no se puede cambiar ni la categoría desactivar (409); nombre, descripción y orden sí. Una que ya esté inactiva se puede reactivar.
 - El panel del técnico muestra siempre carga, error con «Reintentar» o qué falta y a quién pedirlo.
 
-**Despliegue:** la migración 245 se aplica con `pnpm db:migrate:all`, junto con la 244. La migración tenant 244 (`stock_issues`: dos columnas opcionales y un índice único parcial, reversible) se aplica **antes** de arrancar la API nueva; sin ella falla la creación de salidas. No está aplicada en desarrollo ni en el estable. API, worker y portal se publican juntos: un worker anterior crea empresas sin la 244, y con la API anterior, Trasladar ofrecería material que el servidor rechaza.
+**Despliegue:** en §5, «Instalación». Nada de este módulo está aplicado en desarrollo ni en el estable.
 
 ## 2. Evidencia
+
+### Cierre del módulo (2026-12-26)
+
+Verificado en una copia aparte: `75c4f89f` más los cambios de Inventario y de Agenda, sin caché de Turbo. Cero fallos.
+
+| Prueba                                                     | Resultado                                                                              |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Typecheck, lint y build de todo el repo                    | 8 de 8, 8 de 8 y 7 de 7                                                                |
+| API, unitarias                                             | 803 suites; 12403 pasan y 11 omitidas                                                  |
+| Portal, unitarias                                          | 583 suites; 8075 pasan y 1 omitida                                                     |
+| `@iwana/ui`, web, worker, base de datos y `@iwana/shared`  | 1609, 549, 379, 498 y 1123                                                             |
+| API, integración con PostgreSQL de los módulos tocados     | 85 de 87 suites; 1271 pasan y 6 omitidas; 5 de ellas, corridas aparte con Redis, pasan |
+| Migraciones 244 a 251 (aplicar, revertir, aplicar) y orden | 19 de 19 y 6 de 6                                                                      |
+| `test:tooling`                                             | 412 pasan y 2 omitidas                                                                 |
+| Cobertura de `inventory/services`                          | 83,05 % de líneas y 64,26 % de ramas                                                   |
+
+Repetido sobre `061a936f` (Configuración) con los mismos cambios: typecheck y build completos; lint, sin errores, de portal, `@iwana/ui` y `@iwana/shared`; portal 590 suites, 8176 pasan y 1 omitida; `@iwana/ui` 1615; `@iwana/shared` 1123; API, solo configuración y arquitectura, 33.
+
+Migraciones 243 → 251 sobre una base con datos: saldos, Kardex y costos idénticos.
+
+**Reservas de cobertura:** siete servicios siguen bajo 80 % de líneas; el menor es `stock-ledger`, con 58,5 % en unitarias. La medida no suma las pruebas de integración.
+
+**Recorrido real:** el archivo tiene 66 pasos. La última corrida completa pasó 64 de 65; falló el 59 por un defecto del producto, ya corregido. Después pasaron los 11 pasos afectados (2, 3, 4, 44, 46, 50 y 57 a 61). La versión final no se ha corrido de una sola vez.
+
+### Construcción del bloque visual (2026-12-24 y 2026-12-25)
 
 Conteos informados por los roles que construyeron cada bloque. Los E2E usan respuestas simuladas.
 
@@ -99,47 +124,45 @@ El orquestador revisó Vista general y Existencias en pantalla a 1440 px claro y
 | Migraciones 244 y 245                                                                                  | 8                                                     |
 | E2E `portal-inventory-` y consola de OT R3                                                             | 143 de 143                                            |
 
-Los fallos que quedan se repiten en 3d2e645c sin este bloque: `log-error-safety` por `party-titular-access.service.ts:218`; `network-execution-event.wiring` (2, SQLSTATE 42501 en la base local); `privacy-channel-capture`, y `jest-context-mocks-stable` por `ConsentsPanel.spec.tsx`. Los dos últimos tienen corrección sin commit en otra sesión. Hay que resolverlos antes de publicar.
+Los fallos que quedan se repiten en 3d2e645c sin este bloque: `log-error-safety` por `party-titular-access.service.ts:218`; `network-execution-event.wiring` (2, SQLSTATE 42501 en la base local); `privacy-channel-capture`, y `jest-context-mocks-stable` por `ConsentsPanel.spec.tsx`. En la verificación de cierre las unitarias ya pasan. `network-execution-event.wiring` no entró en ella: su fallo es de permisos de la base local.
 
 ## 3. Diferencias con §3.21
 
-Pendientes de veredicto de `ds-owner`.
+Aprobadas por `ds-owner` el 2026-12-26; el contrato 2.66 las recoge en §3.21.
 
-- La fila muestra «N disponibles · M comprometidas · K no disponibles»: sin esas cifras no se entiende «Bajo mínimo».
+- La fila muestra «N disponibles · M reservadas · K no disponibles»: sin esas cifras no se entiende «Bajo mínimo».
 - El nivel «Sin existencia» pasa a «Sin disponible»: puede haber unidades instaladas y ninguna para usar.
 - Se conserva «Valor estimado de inventario» (ADR-059).
 - Al trasladar desde una fila el producto queda fijo. En móvil, las acciones están en «Más acciones».
 - No se construyeron «Registrar ingreso», «Exportar», la insignia de 20 días ni la selección en bloque.
-- La ficha ya no muestra lote ni condición. Los costos no aparecen en lo nuevo: falta un permiso propio.
+- La ficha del producto muestra lote y condición; los costos aparecen solo con `inventory.costs.read`.
+- El traslado y la ficha del serial se abren en `Dialog lg`; el filtro de ubicación es un `Select` y las acciones de la fila van en un menú.
+- Tampoco se construyeron el traslado en dos pasos con varias líneas y «Deshacer», ni «Costo unitario» en tabla, tarjeta y desglose.
 
 ## 4. Pendiente
 
-**Decide el dueño:** (1) cómo dar de baja material sin serial recibido como dañado: hoy falla o descuenta lo nuevo; (2) si Salidas puede entregar equipos dañados: hoy los cuenta como disponibles y los despacha al elegir la condición «Dañado» (comprobado); (3) «Sin control de inventario» no se aplica en ninguna regla; esos productos salen en Existencias y en las sugerencias de compra.
+**Por comprobar en los datos de cada empresa** (consultas al final de esta sección, sin ejecutar)
 
-**Técnico, sin corregir**
+- Equipos con serial que no coinciden con las existencias: no hay operación para regularizarlos; la baja y el reingreso registran un costo que no ocurrió. Construirla solo si la consulta encuentra casos.
+- Devoluciones y ventas que respondieron éxito sin mover nada, y bajas completadas sin descuento por una clave repetida.
+- Órdenes de compra manuales anteriores: no están ligadas a su línea de solicitud y no cuentan en el tope; en esas solicitudes aún se puede pedir de más.
 
-- **Pérdida «En tránsito»:** no se puede registrar, porque la baja exige ubicación.
-- **Órdenes de trabajo:** aceptan un producto con serial sin indicarlo (baja la custodia y el equipo sigue asignado al técnico) y, al parecer, el serial de otro producto. Visto en el código. Corregirlo exige revisar cómo ve el rechazo quien cierra la orden (MOD11).
-- **Existencias en condición distinta de «nuevo»:** salen por traslado y, si son equipos, por baja. Venta, consumo y devolución descuentan el saldo nuevo: un equipo recibido como reacondicionado no se puede vender (comprobado).
-- **Existencias con serial sin equipo registrado, o con el equipo en otro sitio:** no hay operación para regularizarlas. La baja y el reingreso registran un costo que no ocurrió.
-- Bajas completadas sin descuento por una clave repetida: pudieron quedar en datos anteriores. No se han buscado.
-- Bajas pendientes: la tabla carga solo las primeras 50.
-- Bajas: recargar la página tras perder la respuesta podría duplicar la solicitud, porque la clave vive en memoria. No probado.
-- Crear una salida no bloquea el equipo: si coincide con una venta, puede quedar abierta y el despacho la rechaza. Ajustes, conteos y devoluciones no miran las reservas.
-- Bajas: los equipos sin ubicación («En tránsito») no se pueden dar de baja.
-- Movimientos: el error sale debajo de los dos formularios y puede quedar fuera de la vista. Al recibir un equipo en tránsito se sigue pidiendo la bodega de origen, que ya no se usa.
-- Concurrencia: equipos con serial, órdenes de trabajo, salidas y recepciones bloquean los saldos en el orden de sus líneas y pueden interbloquearse con el reparto por lotes. Dos movimientos simultáneos podrían calcular el mismo número y uno fallaría. Visto en el código.
-- Ficha de un equipo: un traslado mostraría cantidad «0», porque suma la salida y la entrada. Ficha de un producto: repite «Costo unitario» por cada lote.
-- Despacho de salida: dos envíos simultáneos pueden chocar. Compra de mostrador: el bloqueo no incluye la empresa y no compara los datos.
-- Un reacondicionado que va a un técnico y vuelve sin instalarse queda «Disponible» y pierde la marca. Visto en el código.
-- La categoría «Equipos de cliente» se puede desactivar: ya no admite productos nuevos. Efecto en la instalación sin probar.
-- Reservar al crear una salida baja el disponible sin emitir la alerta de stock bajo, y al despachar ya no se detecta el cruce. Visto en el código, no probado.
-- Kardex pierde el filtro por equipo tras la primera carga.
-- Reposición no excluye servicios.
-- Compras: el selector de una línea manual de la orden solo ofrece los 6 productos de la vista previa.
+**Límites conocidos, sin corregir**
+
+- Movimientos: recibir un equipo en tránsito pide la bodega de origen, que ya no se usa.
+- Reservar al crear una salida baja el disponible sin emitir la alerta de stock bajo. Los servicios con control de inventario siguen en esas alertas.
+- Compras: con monedas mixtas, el monto estimado suma sin convertir. «Por recibir» no incluye una solicitud ordenada en parte. Si se cancela una orden manual mientras vive otra adjudicada de la misma línea, esa cantidad no se puede volver a pedir. La compra de mostrador solo exige `inventory.stock.manage`. Solo se guarda la última persona que editó.
+- Conteos: la fecha límite de la ronda no se aplica.
+- Baja en tránsito de un equipo ya recibido: el mensaje dice «Resuélvela» y solo se puede rechazar.
+- Kardex y salidas: los sitios de cliente se ven como «Sitio 8c2ca3ab» y las salidas sin número. Mostrar el nombre exige decidir sobre datos personales.
+- El Kardex no muestra la condición de cada línea.
+- Los eventos de inventario se emiten antes de confirmar la transacción.
 - Falta un índice `(tenant_id, inventory_item_id)` en `serialized_assets`.
-- `/inventory/dashboard` devuelve el valor de inventario a quien solo tiene lectura de existencias.
-- «Por recibir», en Compras, solo abre la solicitud si está en la página cargada.
+- La cola de consumo admite 2 decimales y el contrato no lo dice; hoy ningún productor manda más.
+- `consumeTechnicianCustody` y `recordExecutionOrderMovement` no validan el serial, pero nadie los llama.
+- OT cerrada con un consumo pendiente que luego se rechaza: sigue cerrada y queda «Conciliación divergente». Es la regla de ADR-068, punto 10.
+
+**Fuera de Inventario:** en el PDF de factura, «Detalle» y los totales siguen sin formato ni alineación (Facturación). La agenda ignora aperturas especiales y eventualidades ([H-1](INFORME-R1-R41-PLATFORM-OPS-v1.0.md)).
 
 **Devoluciones perdidas en el estable:** la auditoría guarda la respuesta de cada registro. Por empresa, dentro de su schema y sin ejecutar todavía (con `'SALE'` sirve para ventas):
 
@@ -198,104 +221,122 @@ SELECT i.sku, l.code AS ubicacion, e.registrados, coalesce(b.existencias, 0) AS 
  ORDER BY i.sku, l.code, a.serial_number;
 ```
 
-**Atajos:** un reintento no detecta un cambio que afecte solo al destino de un retiro «En tránsito», al origen de una recepción desde tránsito o al motivo de un consumo con notas, porque no se guardan. El reintento de un traslado no compara la condición, porque el Kardex no la guarda; compararla exige una migración. «Trasladar de vuelta» ofrece hasta 100 productos por técnico; si se supera, usar un buscador acotado al origen.
+**Atajos:** un reintento no detecta un cambio que afecte solo al destino de un retiro «En tránsito», al origen de una recepción desde tránsito o al motivo de un consumo con notas, porque no se guardan. «Trasladar de vuelta» ofrece hasta 100 productos por técnico; si se supera, usar un buscador acotado al origen.
 
-**Siguiente:** Compras (§3.39) y una lámina para Salidas, Movimientos, Bajas y Activos.
-
-No verificado: consumo interno y compra de mostrador con la API real, lector de pantalla y pantalla táctil.
+**No verificado:** lector de pantalla y pantalla táctil.
 
 ## 5. Auditoría de cierre (2026-12-25)
 
-Ocho revisores independientes leyeron el módulo completo sin modificarlo ni ejecutar pruebas. **Resultado: NO GO para cerrar MOD12.** «Leído» indica que AI-EM-ARCH confirmó la causa en el código; «Reportado», que solo consta en el informe del revisor. Ningún escenario se ha reproducido en ejecución: cada corrección empieza por una prueba que lo reproduzca.
+Ocho revisores independientes leyeron el módulo completo. El contraste final del 2026-12-26, punto por punto contra el código, encontró corregidas todas las faltas de los bloques A a G; de C13 queda la suma de monedas mixtas (§4). Cada corrección se encargó con una prueba que fallara antes.
 
 **Código sobrescrito:** los merges de ADR-120 y el rediseño no pisaron nada. El commit `9ea24f99` (2026-07-27) cambió listas por buscadores y perdió tres reglas: A5, B2 y B13.
 
 ### Bloque A — Existencias (API)
 
-| Id  | Grav. | Falla                                                                                                                                          | Corrección                                                               | Estado                              |
-| --- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------- |
-| A1  | P0    | Cerrar o guardar un conteo envía 0 en las líneas sin contar y el cierre las ajusta a cero                                                      | Enviar solo lo contado, no precargar lo esperado y avisar cuántas faltan | Leído                               |
-| A2  | P1    | Despachar sin serial, editar y cancelar una salida no bloquean su fila: la reserva puede liberarse dos veces                                   | Bloqueo de la fila en las tres acciones                                  | Leído                               |
-| A3  | P1    | `POST /inventory/movements/execution-order` permite marcar «Perdido» sin la aprobación de una baja                                             | Retirar la ruta; enmendar el PRD que la declara                          | Leído                               |
-| A4  | P1    | El reverso de una OT sin saldo no se rechaza con motivo de negocio                                                                             | Rechazo con motivo y su fila en la matriz MOD11↔MOD12                    | Leído; efecto en la cola, reportado |
-| A5  | P1    | El ajuste manual admite activos fijos y descuadra el equipo                                                                                    | `SERIALIZED_TRACKING_MODES`, también en el reverso                       | Leído                               |
-| A6  | P1    | La OT solo consume material `NEW`: rechaza el reacondicionado entregado al técnico                                                             | Asignar entre condiciones utilizables y conservar la condición           | Leído                               |
-| A7  | P1    | «Hasta» del Kardex excluye el día elegido                                                                                                      | Límites de día en la zona de la empresa                                  | Leído                               |
-| A8  | P2    | Un conteo admite dos veces el mismo producto, lote y condición                                                                                 | Rechazar la repetida                                                     | Leído                               |
-| A9  | P2    | Salidas admite más de dos decimales; un equipo consumido sigue en las alertas de vida útil; una baja antigua sin producto no muestra su nombre | Validación, lista única de estados finales y producto tomado del equipo  | Reportado                           |
-| A10 | P2    | La 244 agrega dos columnas de texto sin clasificar en el manifiesto de supresión: rojo seguro en CI                                            | Clasificarlas como excluidas y subir el contador a 855                   | Corregido el 2026-12-25             |
+| Id  | Grav. | Falla                                                                                                                                          | Corrección                                                               |
+| --- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A1  | P0    | Cerrar o guardar un conteo envía 0 en las líneas sin contar y el cierre las ajusta a cero                                                      | Enviar solo lo contado, no precargar lo esperado y avisar cuántas faltan |
+| A2  | P1    | Despachar sin serial, editar y cancelar una salida no bloquean su fila: la reserva puede liberarse dos veces                                   | Bloqueo de la fila en las tres acciones                                  |
+| A3  | P1    | `POST /inventory/movements/execution-order` permite marcar «Perdido» sin la aprobación de una baja                                             | Retirar la ruta; enmendar el PRD que la declara                          |
+| A4  | P1    | El reverso de una OT sin saldo no se rechaza con motivo de negocio                                                                             | Rechazo con motivo y su fila en la matriz MOD11↔MOD12                    |
+| A5  | P1    | El ajuste manual admite activos fijos y descuadra el equipo                                                                                    | `SERIALIZED_TRACKING_MODES`, también en el reverso                       |
+| A6  | P1    | La OT solo consume material `NEW`: rechaza el reacondicionado entregado al técnico                                                             | Asignar entre condiciones utilizables y conservar la condición           |
+| A7  | P1    | «Hasta» del Kardex excluye el día elegido                                                                                                      | Límites de día en la zona de la empresa                                  |
+| A8  | P2    | Un conteo admite dos veces el mismo producto, lote y condición                                                                                 | Rechazar la repetida                                                     |
+| A9  | P2    | Salidas admite más de dos decimales; un equipo consumido sigue en las alertas de vida útil; una baja antigua sin producto no muestra su nombre | Validación, lista única de estados finales y producto tomado del equipo  |
+| A10 | P2    | La 244 agrega dos columnas de texto sin clasificar en el manifiesto de supresión: rojo seguro en CI                                            | Clasificarlas como excluidas                                             |
 
 ### Bloque B — Pantallas de existencias
 
-| Id  | Grav. | Falla                                                                                    | Estado                       |
-| --- | ----- | ---------------------------------------------------------------------------------------- | ---------------------------- |
-| B1  | P1    | Rechazar una baja envía `rejectionNotes`; la API espera `notes`                          | Leído                        |
-| B2  | P1    | «Ajustar» desde la fila deja vacío el producto que se va a ajustar                       | Leído                        |
-| B3  | P1    | El detalle de un producto conserva la página del anterior                                | Leído                        |
-| B4  | P1    | Al volver a una sección, los campos se ven vacíos y conservan su valor                   | Reportado                    |
-| B5  | P1    | Siete listas no descartan respuestas viejas                                              | Reportado                    |
-| B6  | P1    | El conteo no muestra lote ni condición y sus tarjetas cuentan solo lo cargado            | Reportado                    |
-| B7  | P2    | Acciones visibles sin permiso, en existencias y compras                                  | Reportado por tres revisores |
-| B8  | P2    | Errores de una acción aparecen en otra sección; un ajuste repetido se anuncia como nuevo | Reportado                    |
-| B9  | P2    | La ficha perdió el desglose por lote y condición que exige RF-08: reponerlo              | Reportado                    |
-| B13 | P2    | Salidas ofrece ubicaciones que la API rechaza                                            | Reportado                    |
+| Id  | Grav. | Falla                                                                                    |
+| --- | ----- | ---------------------------------------------------------------------------------------- |
+| B1  | P1    | Rechazar una baja envía `rejectionNotes`; la API espera `notes`                          |
+| B2  | P1    | «Ajustar» desde la fila deja vacío el producto que se va a ajustar                       |
+| B3  | P1    | El detalle de un producto conserva la página del anterior                                |
+| B4  | P1    | Al volver a una sección, los campos se ven vacíos y conservan su valor                   |
+| B5  | P1    | Siete listas no descartan respuestas viejas                                              |
+| B6  | P1    | El conteo no muestra lote ni condición y sus tarjetas cuentan solo lo cargado            |
+| B7  | P2    | Acciones visibles sin permiso, en existencias y compras                                  |
+| B8  | P2    | Errores de una acción aparecen en otra sección; un ajuste repetido se anuncia como nuevo |
+| B9  | P2    | La ficha perdió el desglose por lote y condición que exige RF-08: reponerlo              |
+| B13 | P2    | Salidas ofrece ubicaciones que la API rechaza                                            |
 
 ### Bloque C — Compras (API)
 
-| Id  | Grav. | Falla                                                                                                                                                                                     | Estado                            |
-| --- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| C1  | P0    | Recibir una orden no la bloquea ni tiene clave de reintento: puede ingresar dos veces                                                                                                     | Leído                             |
-| C2  | P1    | La reposición pide en unidad base y la orden lee unidad de compra                                                                                                                         | Leído                             |
-| C3  | P1    | Lo pendiente de compra se cuenta mal en órdenes parciales y sin aprobar                                                                                                                   | Reportado                         |
-| C4  | P1    | 2,30 pedido y 2,00 recibido: rechaza los 0,30 restantes                                                                                                                                   | Leído                             |
-| C5  | P1    | Solicitud repartida entre dos proveedores: la primera orden cierra la solicitud                                                                                                           | Leído                             |
-| C6  | P1    | Una orden con entrega incompleta definitiva no se puede cerrar                                                                                                                            | Leído                             |
-| C7  | P1    | Se cancela una solicitud con una orden viva                                                                                                                                               | Leído                             |
-| C8  | P1    | La orden no exige el producto aprobado en la línea                                                                                                                                        | Leído                             |
-| C9  | P1    | La compra de mostrador acepta un proveedor bloqueado o inexistente                                                                                                                        | Leído                             |
-| C10 | P1    | La búsqueda de proveedores usa solo las primeras coincidencias                                                                                                                            | Leído; tope de 20, reportado      |
-| C11 | P1    | Se puede borrar un producto que está en una solicitud                                                                                                                                     | Leído                             |
-| C12 | P1    | Faltantes y dañados al recibir no se guardan (RF-CMP-10)                                                                                                                                  | Reportado                         |
-| C13 | P1    | «Monto estimado» suma las ofertas de todos los proveedores                                                                                                                                | Reportado por dos revisores       |
-| C14 | P2    | Cotizar o readjudicar fuera de estado; más de dos decimales; números repetidos; id inválido termina en 500; cambio de unidad base con saldo; consultas a Parties dentro de la transacción | Reportado                         |
-| C15 | P2    | El contacto del proveedor queda en auditoría y la ficha muestra terceros que no son proveedores                                                                                           | Reportado; origen del dato, leído |
+| Id  | Grav. | Falla                                                                                                                                                                                     |
+| --- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | P0    | Recibir una orden no la bloquea ni tiene clave de reintento: puede ingresar dos veces                                                                                                     |
+| C2  | P1    | La reposición pide en unidad base y la orden lee unidad de compra                                                                                                                         |
+| C3  | P1    | Lo pendiente de compra se cuenta mal en órdenes parciales y sin aprobar                                                                                                                   |
+| C4  | P1    | 2,30 pedido y 2,00 recibido: rechaza los 0,30 restantes                                                                                                                                   |
+| C5  | P1    | Solicitud repartida entre dos proveedores: la primera orden cierra la solicitud                                                                                                           |
+| C6  | P1    | Una orden con entrega incompleta definitiva no se puede cerrar                                                                                                                            |
+| C7  | P1    | Se cancela una solicitud con una orden viva                                                                                                                                               |
+| C8  | P1    | La orden no exige el producto aprobado en la línea                                                                                                                                        |
+| C9  | P1    | La compra de mostrador acepta un proveedor bloqueado o inexistente                                                                                                                        |
+| C10 | P1    | La búsqueda de proveedores usa solo las primeras coincidencias                                                                                                                            |
+| C11 | P1    | Se puede borrar un producto que está en una solicitud                                                                                                                                     |
+| C12 | P1    | Faltantes y dañados al recibir no se guardan (RF-CMP-10)                                                                                                                                  |
+| C13 | P1    | «Monto estimado» suma las ofertas de todos los proveedores                                                                                                                                |
+| C14 | P2    | Cotizar o readjudicar fuera de estado; más de dos decimales; números repetidos; id inválido termina en 500; cambio de unidad base con saldo; consultas a Parties dentro de la transacción |
+| C15 | P2    | El contacto del proveedor queda en auditoría y la ficha muestra terceros que no son proveedores                                                                                           |
 
 ### Bloque D — Pantallas de compras
 
-| Id  | Grav. | Falla                                                                                                                                                                                                          | Estado         |
-| --- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| D1  | P1    | No se puede recibir una orden si una línea no llegó                                                                                                                                                            | Leído          |
-| D2  | P1    | Mostrador pide un serial por caja y la API uno por unidad                                                                                                                                                      | Leído          |
-| D3  | P1    | «Adjudicar y continuar» avanza aunque falle                                                                                                                                                                    | Leído          |
-| D4  | P1    | Cotización y orden manuales se pueden enviar dos veces                                                                                                                                                         | Leído          |
-| D5  | P1    | La comparación ignora la moneda                                                                                                                                                                                | Leído          |
-| D6  | P1    | En proyectos, «2,5» se adjudica como 2 y «1.000» como 1                                                                                                                                                        | Leído          |
-| D7  | P1    | Al recibir, lo escrito vuelve a lo pedido                                                                                                                                                                      | Leído en parte |
-| D8  | P1    | Una solicitud puede verse bajo la selección de otra                                                                                                                                                            | Reportado      |
-| D9  | P1    | La adjudicación parcial no se ve ni se puede revocar                                                                                                                                                           | Reportado      |
-| D10 | P2    | Una recepción guardada se muestra como fallida; se pierden borradores y mensajes; costo editable que siempre se rechaza; estado de recepción sin efecto; vista previa de impuestos con 1 centavo de diferencia | Reportado      |
+| Id  | Grav. | Falla                                                                                                                                                                                                          |
+| --- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | P1    | No se puede recibir una orden si una línea no llegó                                                                                                                                                            |
+| D2  | P1    | Mostrador pide un serial por caja y la API uno por unidad                                                                                                                                                      |
+| D3  | P1    | «Adjudicar y continuar» avanza aunque falle                                                                                                                                                                    |
+| D4  | P1    | Cotización y orden manuales se pueden enviar dos veces                                                                                                                                                         |
+| D5  | P1    | La comparación ignora la moneda                                                                                                                                                                                |
+| D6  | P1    | En proyectos, «2,5» se adjudica como 2 y «1.000» como 1                                                                                                                                                        |
+| D7  | P1    | Al recibir, lo escrito vuelve a lo pedido                                                                                                                                                                      |
+| D8  | P1    | Una solicitud puede verse bajo la selección de otra                                                                                                                                                            |
+| D9  | P1    | La adjudicación parcial no se ve ni se puede revocar                                                                                                                                                           |
+| D10 | P2    | Una recepción guardada se muestra como fallida; se pierden borradores y mensajes; costo editable que siempre se rechaza; estado de recepción sin efecto; vista previa de impuestos con 1 centavo de diferencia |
 
 ### Bloque E — Dañados en Salidas
 
-Decisión del dueño (2026-12-25): Salidas deja de contar y de entregar unidades dañadas hasta que se reparen. El equipo no guarda su condición y desde «Disponible» no se llega a «En reparación», así que el bloque incluye:
-
-1. Migración: condición en `serialized_assets`.
-2. Excluir `DAMAGED` de disponible, selección, reserva y despacho, y del traslado con acta a técnico, cuadrilla o cliente.
-3. Enviar a reparación un equipo dañado y dejarlo utilizable al terminar.
-4. Recuperar material sin serial reparado con una sola acción.
-5. Un borrador que ya reservó dañado no se despacha; editarlo o cancelarlo libera la reserva.
-
-Siguen permitidos: baja, traslado a cuarentena o reparación, regreso a bodega, devolución, conteo y ajuste.
+Decisión del dueño (2026-12-25), regla en [ADR-055](../adrs/ADR-055-Reservas-Efectivas-Disponible-Comprometido.md) punto 10. Construido con la migración 250 (condición por equipo), el envío a reparación desde «Disponible» y la recuperación de material sin serial. Una salida que ya reservó dañado no se despacha: editarla o cancelarla libera la reserva.
 
 ### Bloque F — Limpieza y pruebas
 
-- Borrar el código sin uso y unificar las copias que ya divergen: seriales esperados, impuestos, estados finales y mensajes de error.
-- Pruebas con PostgreSQL para conteo, ajuste manual y compra de mostrador, que no tienen.
-- Quitar la aserción vacía de `InventoryClient.spec.tsx:1218`, reponer la de «Ocupación parcial» y actualizar RF-WO-09.
-- Despliegue: repetir `pnpm db:migrate:all` al reactivar una empresa que estaba suspendida.
+- Se borró el código sin uso y se unificaron las copias que divergían: seriales esperados, impuestos, estados finales y mensajes de error.
+- Conteo, ajuste manual y compra de mostrador tienen pruebas con PostgreSQL.
+- Se quitó la aserción vacía de «Por recibir» y la repone una prueba de integración; RF-WO-09 está al día.
 
-### Orden y decisiones
+### Bloque G — Costos y aprobación de compras
 
-Orden: commits de lo ya construido (hecho) → A y B → E → C y D → F → recorrido real completo → GO.
+Decisiones del dueño (2026-12-25). Reglas en [PRD de existencias](../prds/PRD-MOD12-INVENTARIO-EXISTENCIAS-v1.0.md) y [PRD de compras](../prds/PRD-MOD12-COMPRAS-WORKSPACE-HIBRIDO-v1.0.md), adendas de esa fecha.
 
-Decisiones del dueño pendientes: si una misma persona puede solicitar, aprobar, ordenar y recibir una compra; quién ve costos (hoy, cualquiera con consulta de existencias, incluidos los técnicos).
+| Id  | Regla                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | Los costos se ven solo con `inventory.costs.read`, también (2026-12-26) en auditoría y en el desglose de la factura de instalación; el PDF no los muestra nunca |
+| G2  | Quien solicita una compra no la aprueba; quien crea una orden pendiente de aprobación tampoco                                                                   |
+
+### Encontrado por los recorridos y revisiones posteriores
+
+| Falla                                                                                    | Corrección                                                                       |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Un consumo rechazado contaba como equipo instalado y dejaba la OT sin salida             | Rechazado o revertido no cuenta en requisitos, firma ni cierre no ejecutado      |
+| La orden de compra manual no quedaba ligada a la solicitud: 3 pedidos, 6 ordenados       | Se liga a su línea y su tope es lo que falta (ADR-087, precisión del 2026-12-26) |
+| Un consumo de OT sin serial, o de un equipo reacondicionado, se aceptaba o rechazaba mal | El serial es obligatorio y se reparte entre condiciones utilizables              |
+| Pérdida en tránsito sin forma de registrarse; bajas repetidas sin aviso                  | RF-WO-11 y RF-WO-12, migración 251                                               |
+| Productos «sin control de inventario» en sugerencias de compra                           | Salen de Reposición y de los niveles; decisión del dueño                         |
+| El motivo del consumo interno no llegaba al Kardex                                       | Se guarda y se muestra; los movimientos anteriores no se modifican               |
+| Una OT se cerraba con material sin confirmar y sin aviso                                 | Aviso que no bloquea; decisión del dueño (2026-12-26)                            |
+| Con la lectura de evidencias fallida, el cierre afirmaba que no había firma              | Conserva la última lista y ofrece reintentar                                     |
+
+### Instalación
+
+1. Ejecutar antes la consulta de equipos registrados de más (§4) y revisar los casos.
+2. Detener API, worker y portal. La versión anterior no puede escribir entre la migración y el arranque: consumiría la cola sin las reglas de condición.
+3. `pnpm db:migrate:all`: migraciones tenant 244 a 251. La 250 bloquea `serialized_assets` mientras rellena la condición.
+4. Publicar API, worker y portal juntos.
+5. Revisar los conteos que quedaron abiertos y guardados a medias, y las solicitudes en metros de productos que se compran por rollo.
+6. Una empresa con un solo usuario de compras necesita otro para aprobar.
+7. La 249 da `inventory.costs.read` al administrador y a todo perfil que ya tenga `inventory.purchasing.read`. Los demás dejan de ver costos: asignarlo a quien lo necesite.
+8. Al reactivar una empresa suspendida, repetir `pnpm db:migrate:all`.
+
+Revertir la 248 descarta el motivo de cierre, quién creó cada orden, los faltantes y dañados y la protección de reintentos; las órdenes pendientes vuelven a tener a su creador como aprobador. Revertir la 250 descarta la condición de los equipos; la 249 exige `IWANA_ALLOW_DESTRUCTIVE_TENANT_DOWN=true`; la 251 se detiene si hay una baja en tránsito sin última ubicación.

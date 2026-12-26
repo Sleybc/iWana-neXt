@@ -183,7 +183,7 @@ describe('StockBalanceService', () => {
           delta: 0,
           reservedDelta: -3,
         }),
-      ).rejects.toThrow(/liberar más reserva/);
+      ).rejects.toThrow(/liberar más de lo reservado/);
     });
 
     it('rechaza dejar existencia por debajo de lo reservado', async () => {
@@ -202,7 +202,7 @@ describe('StockBalanceService', () => {
           delta: -5,
           reservedDelta: 0,
         }),
-      ).rejects.toThrow(/por debajo de lo comprometido/);
+      ).rejects.toThrow(/por debajo de lo reservado/);
     });
   });
 
@@ -230,7 +230,7 @@ describe('StockBalanceService', () => {
         reserved: 8,
         available: 4,
       });
-      expect(formatInsufficientAvailableMessage(12, 8)).toContain('comprometidos');
+      expect(formatInsufficientAvailableMessage(12, 8)).toContain('reservados');
     });
 
     it('mantiene la búsqueda estricta por lote', async () => {
@@ -250,24 +250,6 @@ describe('StockBalanceService', () => {
           lotId: 'lot-a',
         }),
       ).resolves.toEqual({ onHand: 5, reserved: 1, available: 4 });
-    });
-
-    it('agrega el disponible de todos los lotes y del saldo sin lote', async () => {
-      const manager = {
-        find: jest.fn().mockResolvedValue([
-          { lotId: 'lot-a', quantityOnHand: '5.00', quantityReserved: '1.00' },
-          { lotId: 'lot-b', quantityOnHand: '7.00', quantityReserved: '2.00' },
-          { lotId: null, quantityOnHand: '3.00', quantityReserved: '1.00' },
-        ]),
-      } as unknown as EntityManager;
-      const service = new StockBalanceService({} as DataSource);
-
-      await expect(
-        service.getAvailabilityAcrossLotsWithManager(manager, 'tenant-001', {
-          itemId: 'item-001',
-          locationId: 'loc-001',
-        }),
-      ).resolves.toEqual({ onHand: 15, reserved: 4, available: 11 });
     });
 
     it('ordena los lotes por FEFO, FIFO y deja el saldo sin lote al final', async () => {

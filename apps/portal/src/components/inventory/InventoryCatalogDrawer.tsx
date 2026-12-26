@@ -108,6 +108,7 @@ import {
   INVENTORY_STANDARD_COST_LABEL,
   INVENTORY_UNIT_OF_MEASURE_OPTIONS,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 
 export interface CatalogFormState {
   sku: string;
@@ -218,8 +219,8 @@ function formFromItem(item: InventoryItemRecord): CatalogFormState {
     supplierSku: item.supplierSku ?? '',
     purchaseUnitOfMeasure: item.purchaseUnitOfMeasure ?? '',
     purchaseToBaseUomFactor: item.purchaseToBaseUomFactor ?? '',
-    baseCost: item.baseCost,
-    standardCost: item.standardCost,
+    baseCost: item.baseCost ?? '',
+    standardCost: item.standardCost ?? '',
     minimumOrderQty: item.minimumOrderQty ?? '',
     orderMultiple: item.orderMultiple ?? '',
     leadTimeDays: item.leadTimeDays == null ? '' : String(item.leadTimeDays),
@@ -233,13 +234,18 @@ function formFromItem(item: InventoryItemRecord): CatalogFormState {
   };
 }
 
+/** «1.000» no se adivina; el servidor hidrata con 2, 4 o 5 decimales, que no se confunden. */
+const looksLikeThousands = (value: string) => /^[1-9]\d{0,2}([.,]\d{3})+$/.test(value.trim());
+const THOUSANDS_MESSAGE = 'Escribe el número sin separador de miles.';
+const catalogNumber = (value: string) => (looksLikeThousands(value) ? Number.NaN : Number(value));
+
 /** Numérico crudo del input → número finito o null (vacío o inválido). */
 function parseCatalogDecimalInput(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) {
     return null;
   }
-  const numeric = Number(trimmed);
+  const numeric = catalogNumber(trimmed);
   return Number.isFinite(numeric) ? numeric : null;
 }
 
@@ -271,6 +277,9 @@ function validateCatalogNumericField(key: CatalogNumericFieldKey, rawValue: stri
   const trimmed = rawValue.trim();
   if (!trimmed) {
     return null;
+  }
+  if (looksLikeThousands(trimmed)) {
+    return THOUSANDS_MESSAGE;
   }
   const numeric = Number(trimmed);
   switch (key) {
@@ -397,7 +406,9 @@ function validateCatalogPurchaseUom(
   if (purchaseCode) {
     const factor = parseCatalogDecimalInput(form.purchaseToBaseUomFactor);
     if (factor === null || factor <= 0) {
-      errors.purchaseToBaseUomFactor = INVENTORY_CATALOG_PURCHASE_FACTOR_ERROR;
+      errors.purchaseToBaseUomFactor = looksLikeThousands(form.purchaseToBaseUomFactor)
+        ? THOUSANDS_MESSAGE
+        : INVENTORY_CATALOG_PURCHASE_FACTOR_ERROR;
     }
   }
 
@@ -461,6 +472,8 @@ interface InventoryCatalogDrawerProps {
   preferredSupplierName: string | null;
   isSubmitting: boolean;
   error: string | null;
+  /** Sin `inventory.stock.manage` la ficha solo se consulta. */
+  canManage?: boolean;
   /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
@@ -479,11 +492,13 @@ export function InventoryCatalogDrawer({
   preferredSupplierName,
   isSubmitting,
   error,
+  canManage = true,
   returnFocusFallbackRef,
   onClose,
   onUpdate,
 }: InventoryCatalogDrawerProps) {
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const canReadCosts = useCanReadInventoryCosts();
   const [form, setForm] = useState<CatalogFormState>(defaultFormState);
   const [baselineForm, setBaselineForm] = useState<CatalogFormState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CatalogFieldErrorKey, string>>>({});
@@ -564,6 +579,13 @@ export function InventoryCatalogDrawer({
       return;
     }
     const payload = buildPayload(form);
+    // Sin la clave los costos no viajan (la API responde 403), y un costo que llegó en `null` y
+    // sigue vacío tampoco: enviarlo lo guardaría como 0.
+    for (const key of ['baseCost', 'standardCost'] as const) {
+      if (!canReadCosts || (item[key] === null && !form[key].trim())) {
+        delete payload[key];
+      }
+    }
     await onUpdate(item.id, payload);
   }
 
@@ -720,14 +742,16 @@ export function InventoryCatalogDrawer({
             >
               Cancelar
             </Button>
-            <Button
-              type="button"
-              loading={isSubmitting}
-              disabled={!canSubmit}
-              onClick={() => void handleSubmit()}
-            >
-              Guardar cambios
-            </Button>
+            {canManage ? (
+              <Button
+                type="button"
+                loading={isSubmitting}
+                disabled={!canSubmit}
+                onClick={() => void handleSubmit()}
+              >
+                Guardar cambios
+              </Button>
+            ) : null}
           </div>
         }
       >
@@ -749,22 +773,24 @@ export function InventoryCatalogDrawer({
             <InventoryMetaItem label="Estado" value={getInventoryItemStatusLabel(form.status)} />
           </dl>
 
-          <FormPageSection title="Costos" description={INVENTORY_CATALOG_COSTS_SECTION_HELP_TEXT}>
-            <dl className="grid gap-3 sm:grid-cols-2 md:col-span-2 xl:grid-cols-3">
-              <InventoryMetaItem
-                label={INVENTORY_AVERAGE_COST_LABEL}
-                value={formatInventoryCostOrNone(item.averageCost)}
-              />
-              <InventoryMetaItem
-                label={INVENTORY_LAST_PURCHASE_COST_LABEL}
-                value={formatInventoryCostOrNone(item.lastPurchaseCost)}
-              />
-              <InventoryMetaItem
-                label={INVENTORY_STANDARD_COST_LABEL}
-                value={formatInventoryCostOrNone(item.standardCost)}
-              />
-            </dl>
-          </FormPageSection>
+          {canReadCosts ? (
+            <FormPageSection title="Costos" description={INVENTORY_CATALOG_COSTS_SECTION_HELP_TEXT}>
+              <dl className="grid gap-3 sm:grid-cols-2 md:col-span-2 xl:grid-cols-3">
+                <InventoryMetaItem
+                  label={INVENTORY_AVERAGE_COST_LABEL}
+                  value={formatInventoryCostOrNone(item.averageCost)}
+                />
+                <InventoryMetaItem
+                  label={INVENTORY_LAST_PURCHASE_COST_LABEL}
+                  value={formatInventoryCostOrNone(item.lastPurchaseCost)}
+                />
+                <InventoryMetaItem
+                  label={INVENTORY_STANDARD_COST_LABEL}
+                  value={formatInventoryCostOrNone(item.standardCost)}
+                />
+              </dl>
+            </FormPageSection>
+          ) : null}
 
           <FormPageSection
             title="Datos del producto"
@@ -969,24 +995,28 @@ export function InventoryCatalogDrawer({
               helperText={INVENTORY_CATALOG_PURCHASE_FACTOR_HELP_TEXT}
               error={fieldErrors.purchaseToBaseUomFactor}
             />
-            <Input
-              label={INVENTORY_CATALOG_BASE_COST_LABEL}
-              value={form.baseCost}
-              inputMode="decimal"
-              onChange={(e) => updateForm('baseCost', e.target.value)}
-              onBlur={() => handleNumericBlur('baseCost')}
-              helperText={INVENTORY_CATALOG_BASE_COST_HELP_TEXT}
-              error={fieldErrors.baseCost}
-            />
-            <Input
-              label={INVENTORY_STANDARD_COST_LABEL}
-              value={form.standardCost}
-              inputMode="decimal"
-              onChange={(e) => updateForm('standardCost', e.target.value)}
-              onBlur={() => handleNumericBlur('standardCost')}
-              helperText={INVENTORY_CATALOG_STANDARD_COST_HELP_TEXT}
-              error={fieldErrors.standardCost}
-            />
+            {canReadCosts ? (
+              <>
+                <Input
+                  label={INVENTORY_CATALOG_BASE_COST_LABEL}
+                  value={form.baseCost}
+                  inputMode="decimal"
+                  onChange={(e) => updateForm('baseCost', e.target.value)}
+                  onBlur={() => handleNumericBlur('baseCost')}
+                  helperText={INVENTORY_CATALOG_BASE_COST_HELP_TEXT}
+                  error={fieldErrors.baseCost}
+                />
+                <Input
+                  label={INVENTORY_STANDARD_COST_LABEL}
+                  value={form.standardCost}
+                  inputMode="decimal"
+                  onChange={(e) => updateForm('standardCost', e.target.value)}
+                  onBlur={() => handleNumericBlur('standardCost')}
+                  helperText={INVENTORY_CATALOG_STANDARD_COST_HELP_TEXT}
+                  error={fieldErrors.standardCost}
+                />
+              </>
+            ) : null}
             <Input
               label={INVENTORY_CATALOG_MINIMUM_ORDER_QTY_LABEL}
               value={form.minimumOrderQty}

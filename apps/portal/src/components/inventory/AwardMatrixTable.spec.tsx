@@ -259,4 +259,30 @@ describe('AwardMatrixTable', () => {
     const { container } = renderTable({ onRevokeRequest: jest.fn() }, detail);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it.each([
+    ['40', 'METER', '40 metros'],
+    ['1', 'METER', '1 metro'],
+    ['40', 'Carrete', '40 Carrete'],
+  ])('muestra la cantidad %s en %s como «%s»', (quantity, unit, expected) => {
+    const detail = buildAwardTestDetail();
+    detail.lines.forEach((line) => {
+      line.quantityRequested = quantity;
+      line.unitOfMeasure = unit;
+    });
+    renderTable({}, detail);
+
+    expect(screen.getAllByText(expected).length).toBeGreaterThan(0);
+  });
+
+  it('traduce la unidad de la cantidad adjudicada', () => {
+    const detail = buildAwardTestDetail();
+    detail.lines.forEach((line) => {
+      line.quantityRequested = '40';
+      line.unitOfMeasure = 'METER';
+    });
+    renderTable({ canEdit: false }, detail);
+
+    expect(screen.queryByText(/METER/)).not.toBeInTheDocument();
+  });
 });

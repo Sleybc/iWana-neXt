@@ -8,6 +8,8 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
+  GoodsReceiptLine,
+  InventoryItem,
   PurchaseOrder,
   PurchaseOrderLine,
   PurchaseRequest,
@@ -36,6 +38,10 @@ import {
 } from '@iwana/shared';
 import { TaxCatalogReadPort } from '../../taxation/ports/tax-catalog-read.port';
 import {
+  SUPPLIER_WITHOUT_ACTIVE_ROLE_MESSAGE,
+  SupplierPartyPort,
+} from '../ports/supplier-party.port';
+import {
   computeQuoteTaxes,
   formatTaxRate,
   QuoteTaxCalcError,
@@ -46,10 +52,8 @@ import {
 import { buildPageMeta, clampLimit } from '../../../common/pagination';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import { generateSequentialNumber } from '../utils/sequential-number';
-import {
-  resolveAwardCoverage,
-  resolvePurchaseRequestConversion,
-} from '../utils/purchase-request-award-coverage';
+import { resolveAwardCoverage } from '../utils/purchase-request-award-coverage';
+import { resolvePurchaseRequestEstimate } from '../utils/purchase-request-estimate';
 import {
   AddSupplierQuoteInput,
   AddSupplierQuoteSchema,
@@ -61,6 +65,8 @@ import {
   CancelPurchaseOrderSchema,
   CancelPurchaseRequestInput,
   CancelPurchaseRequestSchema,
+  ClosePurchaseOrderInput,
+  ClosePurchaseOrderSchema,
   CreatePurchaseRequestAwardsInput,
   CreatePurchaseRequestAwardsSchema,
   CreatePurchaseOrderInput,
@@ -75,12 +81,20 @@ import {
   UpdatePurchaseRequestSchema,
 } from '../dto';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { syncPurchaseRequestWithOrders, unawardedLineStatus } from './purchase-request-sync';
 import { PurchasingPolicyService } from './purchasing-policy.service';
-import { RfqService } from './rfq.service';
+import { ACTIVE_RFQ_STATUSES, RfqService } from './rfq.service';
 import { SupplierProfileService } from './supplier-profile.service';
 
 export interface PurchaseOrderDetail extends PurchaseOrder {
-  lines: PurchaseOrderLine[];
+  lines: Array<
+    PurchaseOrderLine & {
+      /** Suma de lo reportado como faltante en todas las recepciones de la línea. */
+      shortageQuantity: string;
+      /** Suma de lo reportado como dañado en todas las recepciones de la línea. */
+      damagedQuantity: string;
+    }
+  >;
 }
 
 export interface PurchaseOrderBatchResult {
@@ -111,19 +125,24 @@ function toNumeric(value: string | number | null | undefined): number {
 }
 
 /** Cantidad en centavos: comparación exacta de decimales sin deriva flotante. */
-function toCents(value: number): number {
+export function toCents(value: number): number {
   return Math.round(value * 100);
 }
 
-/**
- * Estados de línea que ya reflejan una orden viva (o mercancía recibida):
- * marcar ORDERED no debe degradarlos ni re-triugarlos.
- */
-const ORDER_TERMINAL_LINE_STATUSES: ReadonlySet<PurchaseRequestLineStatus> = new Set([
-  PurchaseRequestLineStatus.ORDERED,
-  PurchaseRequestLineStatus.PARTIALLY_RECEIVED,
-  PurchaseRequestLineStatus.RECEIVED,
-]);
+/** Hasta la aprobación: después, cambiar precios cambiaría lo que otra persona aprobó. */
+const QUOTABLE_REQUEST_STATUSES: readonly PurchaseRequestStatus[] = [
+  PurchaseRequestStatus.DRAFT,
+  PurchaseRequestStatus.PENDING_QUOTES,
+  PurchaseRequestStatus.PENDING_APPROVAL,
+];
+
+/** Órdenes que aún pueden aprobarse o recibir mercancía. */
+const UNFINISHED_ORDER_STATUSES: readonly PurchaseOrderStatus[] = [
+  PurchaseOrderStatus.DRAFT,
+  PurchaseOrderStatus.PENDING_APPROVAL,
+  PurchaseOrderStatus.APPROVED,
+  PurchaseOrderStatus.PARTIALLY_RECEIVED,
+];
 
 /** Estados de línea que aún admiten recibir la marca AWARDED. */
 const AWARD_ELIGIBLE_LINE_STATUSES: ReadonlySet<PurchaseRequestLineStatus> = new Set([
@@ -154,6 +173,37 @@ function toAwardRecord(award: PurchaseRequestLineAward): PurchaseRequestLineAwar
   return record;
 }
 
+/** Todo producto que está en la solicitud se ordena contra su línea, aunque el cliente no la diga. */
+function linkToRequestLines<
+  T extends { itemId: string; purchaseRequestLineId?: string | null | undefined },
+>(lines: T[], requestLines: PurchaseRequestLine[]): T[] {
+  const linked = lines.map((line) => {
+    if (line.purchaseRequestLineId) return line;
+    const matches = requestLines.filter(
+      (requestLine) => requestLine.inventoryItemId === line.itemId.toLowerCase(),
+    );
+    if (matches.length > 1) {
+      throw new BadRequestException({
+        code: 'REQUEST_LINE_REQUIRED',
+        message:
+          'El producto está en varias líneas de la solicitud. Indica a cuál corresponde la orden.',
+      });
+    }
+    return matches[0] ? { ...line, purchaseRequestLineId: matches[0].id } : line;
+  });
+
+  // El DTO solo ve los ids que mandó el cliente; el tope se calcula una vez por línea.
+  const ids = linked.flatMap(({ purchaseRequestLineId }) =>
+    purchaseRequestLineId ? [purchaseRequestLineId.toLowerCase()] : [],
+  );
+  if (new Set(ids).size !== ids.length) {
+    throw new BadRequestException(
+      'Hay líneas duplicadas para la misma línea de solicitud dentro de la orden.',
+    );
+  }
+  return linked;
+}
+
 @Injectable()
 export class PurchasingService {
   constructor(
@@ -162,6 +212,7 @@ export class PurchasingService {
     private readonly rfqService: RfqService,
     private readonly supplierProfileService: SupplierProfileService,
     @Inject(TaxCatalogReadPort) private readonly taxCatalogPort: TaxCatalogReadPort,
+    private readonly supplierPartyPort: SupplierPartyPort,
   ) {}
 
   async createPurchaseRequest(
@@ -173,6 +224,11 @@ export class PurchasingService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
+        await this.assertItemsExist(
+          manager,
+          tenantId,
+          validated.lines.map((line) => line.inventoryItemId),
+        );
         const requestNumber = await generateSequentialNumber(manager, {
           entity: PurchaseRequest,
           alias: 'request',
@@ -272,6 +328,18 @@ export class PurchasingService {
         order: { createdAt: 'ASC' },
       });
 
+      const receiptLines = lines.length
+        ? await qr.manager.find(GoodsReceiptLine, {
+            where: { tenantId, purchaseOrderLineId: In(lines.map((line) => line.id)) },
+          })
+        : [];
+      const reported = (lineId: string, field: 'quantityShortage' | 'quantityDamaged') =>
+        toQuantity(
+          receiptLines
+            .filter((receiptLine) => receiptLine.purchaseOrderLineId === lineId)
+            .reduce((total, receiptLine) => total + toNumeric(receiptLine[field]), 0),
+        );
+
       let expectedDeliveryDate: string | null = order.expectedDeliveryDate ?? null;
       if (!expectedDeliveryDate && order.purchaseRequestId) {
         const request = await qr.manager.findOne(PurchaseRequest, {
@@ -284,8 +352,163 @@ export class PurchasingService {
         expectedDeliveryDate = expectedDeliveryDate.slice(0, 10);
       }
 
-      return { ...order, expectedDeliveryDate, lines };
+      return {
+        ...order,
+        expectedDeliveryDate,
+        lines: lines.map((line) => ({
+          ...line,
+          shortageQuantity: reported(line.id, 'quantityShortage'),
+          damagedQuantity: reported(line.id, 'quantityDamaged'),
+        })),
+      };
     });
+  }
+
+  /** Líneas, flete y tributos de una oferta; vale igual al registrarla y al corregirla. */
+  private async priceSupplierQuote(
+    manager: EntityManager,
+    tenantId: string,
+    purchaseRequestId: string,
+    validated: Pick<
+      ReturnType<typeof UpdateSupplierQuoteSchema.parse>,
+      'amount' | 'lines' | 'shippingArrangement' | 'shippingCost' | 'taxes'
+    >,
+    catalog: Awaited<ReturnType<TaxCatalogReadPort['listByContext']>>,
+  ) {
+    const requestLines = await manager.find(PurchaseRequestLine, {
+      where: { tenantId, purchaseRequestId },
+    });
+    const requestLineById = new Map(requestLines.map((line) => [line.id, line]));
+
+    let quoteAmount = validated.amount;
+    let quoteLinesToPersist: Array<{
+      purchaseRequestLineId: string;
+      quantity: string;
+      unitCost: string;
+      lineAmount: string;
+    }> = [];
+
+    if (requestLines.length > 0) {
+      if (!validated.lines?.length) {
+        throw new BadRequestException(
+          'La solicitud tiene líneas: registra al menos un precio unitario por producto.',
+        );
+      }
+
+      const seenLineIds = new Set<string>();
+      let amountTotal = 0;
+
+      for (const lineInput of validated.lines) {
+        if (seenLineIds.has(lineInput.purchaseRequestLineId)) {
+          throw new BadRequestException('Hay líneas de cotización duplicadas.');
+        }
+        seenLineIds.add(lineInput.purchaseRequestLineId);
+
+        const requestLine = requestLineById.get(lineInput.purchaseRequestLineId);
+        if (!requestLine) {
+          throw new BadRequestException(
+            'Una o más líneas de cotización no pertenecen a esta solicitud.',
+          );
+        }
+
+        const quantity = toNumeric(requestLine.quantityRequested);
+        if (!(quantity > 0)) {
+          throw new BadRequestException('La cantidad de una línea de solicitud no es válida.');
+        }
+
+        const lineAmount = quantity * lineInput.unitCost;
+        amountTotal += lineAmount;
+        quoteLinesToPersist.push({
+          purchaseRequestLineId: lineInput.purchaseRequestLineId,
+          quantity: toQuantity(quantity),
+          unitCost: lineInput.unitCost.toFixed(2),
+          lineAmount: lineAmount.toFixed(2),
+        });
+      }
+
+      quoteAmount = amountTotal;
+    } else if (quoteAmount === undefined) {
+      throw new BadRequestException('Indica el monto total de la cotización.');
+    }
+
+    const shippingArrangement =
+      validated.shippingArrangement ?? QuoteShippingArrangement.ON_INVOICE;
+    const shippingCost =
+      shippingArrangement === QuoteShippingArrangement.FREE
+        ? 0
+        : Number(validated.shippingCost.toFixed(2));
+    const shippingInPayable =
+      shippingArrangement === QuoteShippingArrangement.ON_INVOICE ? shippingCost : 0;
+    let taxComputation: QuoteTaxCalcResult;
+    try {
+      taxComputation = computeQuoteTaxes({
+        amount: Number(quoteAmount.toFixed(2)),
+        shippingCost: shippingInPayable,
+        taxes: validated.taxes ?? [],
+        catalog,
+      });
+    } catch (error) {
+      if (error instanceof QuoteTaxCalcError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
+
+    return {
+      quoteAmount,
+      quoteLinesToPersist,
+      shippingArrangement,
+      shippingCost,
+      taxComputation,
+    };
+  }
+
+  private async saveSupplierQuoteDetail(
+    manager: EntityManager,
+    tenantId: string,
+    supplierQuoteId: string,
+    quoteLinesToPersist: Array<
+      Pick<SupplierQuoteLine, 'purchaseRequestLineId' | 'quantity' | 'unitCost' | 'lineAmount'>
+    >,
+    taxes: QuoteTaxCalcResult['taxes'],
+  ): Promise<SupplierQuoteLine[]> {
+    const lines =
+      quoteLinesToPersist.length > 0
+        ? await manager.save(
+            SupplierQuoteLine,
+            quoteLinesToPersist.map((line) =>
+              manager.create(SupplierQuoteLine, {
+                tenantId,
+                supplierQuoteId,
+                purchaseRequestLineId: line.purchaseRequestLineId,
+                quantity: line.quantity,
+                unitCost: line.unitCost,
+                lineAmount: line.lineAmount,
+              }),
+            ),
+          )
+        : [];
+
+    if (taxes.length > 0) {
+      await manager.save(
+        SupplierQuoteTax,
+        taxes.map((taxLine) =>
+          manager.create(SupplierQuoteTax, {
+            tenantId,
+            supplierQuoteId,
+            taxCode: taxLine.taxCode,
+            taxCategory: taxLine.taxCategory,
+            effect: taxLine.effect,
+            rate: formatTaxRate(taxLine.rate),
+            baseAmount: taxLine.baseAmount.toFixed(2),
+            taxAmount: taxLine.taxAmount.toFixed(2),
+            taxDefinitionId: taxLine.taxDefinitionId,
+          }),
+        ),
+      );
+    }
+
+    return lines;
   }
 
   async addSupplierQuote(
@@ -296,95 +519,26 @@ export class PurchasingService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = AddSupplierQuoteSchema.parse(input);
     const catalog = await this.taxCatalogPort.listByContext(TaxContext.PURCHASE);
+    const activeSuppliers = await this.supplierPartyPort.filterActiveSupplierRefs([
+      validated.partyRefId,
+    ]);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
         const request = await this.requirePurchaseRequest(manager, tenantId, purchaseRequestId);
-
-        await this.supplierProfileService.assertNotBlockedForPurchasing(
-          manager,
-          tenantId,
-          validated.partyRefId,
-        );
-
-        const requestLines = await manager.find(PurchaseRequestLine, {
-          where: { tenantId, purchaseRequestId },
-        });
-        const requestLineById = new Map(requestLines.map((line) => [line.id, line]));
-
-        let quoteAmount = validated.amount;
-        let quoteLinesToPersist: Array<{
-          purchaseRequestLineId: string;
-          quantity: string;
-          unitCost: string;
-          lineAmount: string;
-        }> = [];
-
-        if (requestLines.length > 0) {
-          if (!validated.lines?.length) {
-            throw new BadRequestException(
-              'La solicitud tiene líneas: registra al menos un precio unitario por producto.',
-            );
-          }
-
-          const seenLineIds = new Set<string>();
-          let amountTotal = 0;
-
-          for (const lineInput of validated.lines) {
-            if (seenLineIds.has(lineInput.purchaseRequestLineId)) {
-              throw new BadRequestException('Hay líneas de cotización duplicadas.');
-            }
-            seenLineIds.add(lineInput.purchaseRequestLineId);
-
-            const requestLine = requestLineById.get(lineInput.purchaseRequestLineId);
-            if (!requestLine) {
-              throw new BadRequestException(
-                'Una o más líneas de cotización no pertenecen a esta solicitud.',
-              );
-            }
-
-            const quantity = toNumeric(requestLine.quantityRequested);
-            if (!(quantity > 0)) {
-              throw new BadRequestException('La cantidad de una línea de solicitud no es válida.');
-            }
-
-            const lineAmount = quantity * lineInput.unitCost;
-            amountTotal += lineAmount;
-            quoteLinesToPersist.push({
-              purchaseRequestLineId: lineInput.purchaseRequestLineId,
-              quantity: toQuantity(quantity),
-              unitCost: lineInput.unitCost.toFixed(2),
-              lineAmount: lineAmount.toFixed(2),
-            });
-          }
-
-          quoteAmount = amountTotal;
-        } else if (quoteAmount === undefined) {
-          throw new BadRequestException('Indica el monto total de la cotización.');
+        if (!QUOTABLE_REQUEST_STATUSES.includes(request.status)) {
+          throw new BadRequestException('Esta solicitud ya no admite cotizaciones nuevas.');
         }
 
-        const shippingArrangement =
-          validated.shippingArrangement ?? QuoteShippingArrangement.ON_INVOICE;
-        const shippingCost =
-          shippingArrangement === QuoteShippingArrangement.FREE
-            ? 0
-            : Number(validated.shippingCost.toFixed(2));
-        const shippingInPayable =
-          shippingArrangement === QuoteShippingArrangement.ON_INVOICE ? shippingCost : 0;
-        let taxComputation: QuoteTaxCalcResult;
-        try {
-          taxComputation = computeQuoteTaxes({
-            amount: Number(quoteAmount.toFixed(2)),
-            shippingCost: shippingInPayable,
-            taxes: validated.taxes ?? [],
-            catalog,
-          });
-        } catch (error) {
-          if (error instanceof QuoteTaxCalcError) {
-            throw new BadRequestException(error.message);
-          }
-          throw error;
-        }
+        await this.assertUsableSupplier(manager, tenantId, validated.partyRefId, activeSuppliers);
+
+        const {
+          quoteAmount,
+          quoteLinesToPersist,
+          shippingArrangement,
+          shippingCost,
+          taxComputation,
+        } = await this.priceSupplierQuote(manager, tenantId, purchaseRequestId, validated, catalog);
 
         const quote = await manager.save(
           SupplierQuote,
@@ -403,41 +557,13 @@ export class PurchasingService {
           }),
         );
 
-        const lines =
-          quoteLinesToPersist.length > 0
-            ? await manager.save(
-                SupplierQuoteLine,
-                quoteLinesToPersist.map((line) =>
-                  manager.create(SupplierQuoteLine, {
-                    tenantId,
-                    supplierQuoteId: quote.id,
-                    purchaseRequestLineId: line.purchaseRequestLineId,
-                    quantity: line.quantity,
-                    unitCost: line.unitCost,
-                    lineAmount: line.lineAmount,
-                  }),
-                ),
-              )
-            : [];
-
-        if (taxComputation.taxes.length > 0) {
-          await manager.save(
-            SupplierQuoteTax,
-            taxComputation.taxes.map((taxLine) =>
-              manager.create(SupplierQuoteTax, {
-                tenantId,
-                supplierQuoteId: quote.id,
-                taxCode: taxLine.taxCode,
-                taxCategory: taxLine.taxCategory,
-                effect: taxLine.effect,
-                rate: formatTaxRate(taxLine.rate),
-                baseAmount: taxLine.baseAmount.toFixed(2),
-                taxAmount: taxLine.taxAmount.toFixed(2),
-                taxDefinitionId: taxLine.taxDefinitionId,
-              }),
-            ),
-          );
-        }
+        const lines = await this.saveSupplierQuoteDetail(
+          manager,
+          tenantId,
+          quote.id,
+          quoteLinesToPersist,
+          taxComputation.taxes,
+        );
 
         if (validated.rfqInvitationId) {
           await this.rfqService.applyQuoteToInvitation(manager, tenantId, {
@@ -453,13 +579,7 @@ export class PurchasingService {
             .andWhere('rfq.purchase_request_id = :purchaseRequestId', {
               purchaseRequestId,
             })
-            .andWhere('rfq.status IN (:...statuses)', {
-              statuses: [
-                PurchaseRfqStatus.DRAFT,
-                PurchaseRfqStatus.SENT,
-                PurchaseRfqStatus.RECEIVING,
-              ],
-            })
+            .andWhere('rfq.status IN (:...statuses)', { statuses: ACTIVE_RFQ_STATUSES })
             .getOne();
 
           if (activeRfq) {
@@ -499,17 +619,18 @@ export class PurchasingService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateSupplierQuoteSchema.parse(input);
     const catalog = await this.taxCatalogPort.listByContext(TaxContext.PURCHASE);
+    // El proveedor de una cotización no cambia: se lee antes porque Parties abre su propia conexión.
+    const quoted = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.manager.findOne(SupplierQuote, { where: { id: quoteId, tenantId, purchaseRequestId } }),
+    );
+    const activeSuppliers = await this.supplierPartyPort.filterActiveSupplierRefs(
+      quoted ? [quoted.partyRefId] : [],
+    );
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
         const request = await this.requirePurchaseRequest(manager, tenantId, purchaseRequestId);
-        if (
-          ![
-            PurchaseRequestStatus.DRAFT,
-            PurchaseRequestStatus.PENDING_QUOTES,
-            PurchaseRequestStatus.PENDING_APPROVAL,
-          ].includes(request.status)
-        ) {
+        if (!QUOTABLE_REQUEST_STATUSES.includes(request.status)) {
           throw new BadRequestException('Esta solicitud ya no admite correcciones de cotización.');
         }
 
@@ -519,6 +640,7 @@ export class PurchasingService {
         if (!quote) {
           throw new NotFoundException('La cotización no existe en esta solicitud.');
         }
+        await this.assertUsableSupplier(manager, tenantId, quote.partyRefId, activeSuppliers);
 
         const awardUsingQuote = await manager.findOne(PurchaseRequestLineAward, {
           where: { tenantId, supplierQuoteId: quote.id },
@@ -536,84 +658,13 @@ export class PurchasingService {
           }
         }
 
-        const requestLines = await manager.find(PurchaseRequestLine, {
-          where: { tenantId, purchaseRequestId },
-        });
-        const requestLineById = new Map(requestLines.map((line) => [line.id, line]));
-
-        let quoteAmount = validated.amount;
-        let quoteLinesToPersist: Array<{
-          purchaseRequestLineId: string;
-          quantity: string;
-          unitCost: string;
-          lineAmount: string;
-        }> = [];
-
-        if (requestLines.length > 0) {
-          if (!validated.lines?.length) {
-            throw new BadRequestException(
-              'La solicitud tiene líneas: registra al menos un precio unitario por producto.',
-            );
-          }
-
-          const seenLineIds = new Set<string>();
-          let amountTotal = 0;
-
-          for (const lineInput of validated.lines) {
-            if (seenLineIds.has(lineInput.purchaseRequestLineId)) {
-              throw new BadRequestException('Hay líneas de cotización duplicadas.');
-            }
-            seenLineIds.add(lineInput.purchaseRequestLineId);
-
-            const requestLine = requestLineById.get(lineInput.purchaseRequestLineId);
-            if (!requestLine) {
-              throw new BadRequestException(
-                'Una o más líneas de cotización no pertenecen a esta solicitud.',
-              );
-            }
-
-            const quantity = toNumeric(requestLine.quantityRequested);
-            if (!(quantity > 0)) {
-              throw new BadRequestException('La cantidad de una línea de solicitud no es válida.');
-            }
-
-            const lineAmount = quantity * lineInput.unitCost;
-            amountTotal += lineAmount;
-            quoteLinesToPersist.push({
-              purchaseRequestLineId: lineInput.purchaseRequestLineId,
-              quantity: toQuantity(quantity),
-              unitCost: lineInput.unitCost.toFixed(2),
-              lineAmount: lineAmount.toFixed(2),
-            });
-          }
-
-          quoteAmount = amountTotal;
-        } else if (quoteAmount === undefined) {
-          throw new BadRequestException('Indica el monto total de la cotización.');
-        }
-
-        const shippingArrangement =
-          validated.shippingArrangement ?? QuoteShippingArrangement.ON_INVOICE;
-        const shippingCost =
-          shippingArrangement === QuoteShippingArrangement.FREE
-            ? 0
-            : Number(validated.shippingCost.toFixed(2));
-        const shippingInPayable =
-          shippingArrangement === QuoteShippingArrangement.ON_INVOICE ? shippingCost : 0;
-        let taxComputation: QuoteTaxCalcResult;
-        try {
-          taxComputation = computeQuoteTaxes({
-            amount: Number(quoteAmount.toFixed(2)),
-            shippingCost: shippingInPayable,
-            taxes: validated.taxes ?? [],
-            catalog,
-          });
-        } catch (error) {
-          if (error instanceof QuoteTaxCalcError) {
-            throw new BadRequestException(error.message);
-          }
-          throw error;
-        }
+        const {
+          quoteAmount,
+          quoteLinesToPersist,
+          shippingArrangement,
+          shippingCost,
+          taxComputation,
+        } = await this.priceSupplierQuote(manager, tenantId, purchaseRequestId, validated, catalog);
 
         quote.quoteNumber = validated.quoteNumber;
         quote.amount = quoteAmount.toFixed(2);
@@ -628,41 +679,13 @@ export class PurchasingService {
         await manager.delete(SupplierQuoteLine, { tenantId, supplierQuoteId: quote.id });
         await manager.delete(SupplierQuoteTax, { tenantId, supplierQuoteId: quote.id });
 
-        const lines =
-          quoteLinesToPersist.length > 0
-            ? await manager.save(
-                SupplierQuoteLine,
-                quoteLinesToPersist.map((line) =>
-                  manager.create(SupplierQuoteLine, {
-                    tenantId,
-                    supplierQuoteId: quote.id,
-                    purchaseRequestLineId: line.purchaseRequestLineId,
-                    quantity: line.quantity,
-                    unitCost: line.unitCost,
-                    lineAmount: line.lineAmount,
-                  }),
-                ),
-              )
-            : [];
-
-        if (taxComputation.taxes.length > 0) {
-          await manager.save(
-            SupplierQuoteTax,
-            taxComputation.taxes.map((taxLine) =>
-              manager.create(SupplierQuoteTax, {
-                tenantId,
-                supplierQuoteId: quote.id,
-                taxCode: taxLine.taxCode,
-                taxCategory: taxLine.taxCategory,
-                effect: taxLine.effect,
-                rate: formatTaxRate(taxLine.rate),
-                baseAmount: taxLine.baseAmount.toFixed(2),
-                taxAmount: taxLine.taxAmount.toFixed(2),
-                taxDefinitionId: taxLine.taxDefinitionId,
-              }),
-            ),
-          );
-        }
+        const lines = await this.saveSupplierQuoteDetail(
+          manager,
+          tenantId,
+          quote.id,
+          quoteLinesToPersist,
+          taxComputation.taxes,
+        );
 
         void actor;
         return {
@@ -689,10 +712,8 @@ export class PurchasingService {
         const quotes = await manager.find(SupplierQuote, {
           where: { tenantId, purchaseRequestId },
         });
-        const estimatedAmount = quotes.reduce(
-          (total, quote) => total + toNumeric(quote.amount) + toNumeric(quote.shippingCost),
-          0,
-        );
+        // Solo una solicitud aprobada se adjudica: aquí todavía no hay adjudicaciones.
+        const estimatedAmount = resolvePurchaseRequestEstimate(quotes);
         const policyDecision = this.purchasingPolicyService.evaluateApproval({
           requestType: request.requestType,
           estimatedAmount,
@@ -712,6 +733,18 @@ export class PurchasingService {
           throw new BadRequestException('La solicitud no está en un estado aprobable.');
         }
 
+        if (request.requestedByUserId === actor.sub) {
+          throw new BadRequestException(
+            'El aprobador no puede ser el mismo usuario que solicitó la compra.',
+          );
+        }
+
+        if (request.lastEditedByUserId === actor.sub) {
+          throw new BadRequestException(
+            'El aprobador no puede ser el último usuario que editó la solicitud.',
+          );
+        }
+
         if (!policyDecision.canApprove) {
           throw new BadRequestException(
             policyDecision.blockingReason ?? 'La solicitud no cumple la política de aprobación.',
@@ -723,7 +756,6 @@ export class PurchasingService {
         request.exceptionReason = validated.exceptionReason ?? request.exceptionReason;
         request.approvedByUserId = actor.sub;
         request.updatedAt = new Date();
-        request.requestedByUserId = request.requestedByUserId ?? actor.sub;
         return manager.save(PurchaseRequest, request);
       }),
     );
@@ -787,6 +819,17 @@ export class PurchasingService {
           throw new BadRequestException(options.notAllowedMessage);
         }
 
+        const unfinishedOrders = await manager.count(PurchaseOrder, {
+          where: { tenantId, purchaseRequestId, status: In([...UNFINISHED_ORDER_STATUSES]) },
+        });
+        if (unfinishedOrders > 0) {
+          throw new ConflictException({
+            code: 'REQUEST_HAS_LIVE_ORDERS',
+            message:
+              'La solicitud tiene órdenes de compra sin terminar. Cancélalas o ciérralas antes de cancelar la solicitud.',
+          });
+        }
+
         await this.rfqService.cancelActiveForRequest(manager, tenantId, purchaseRequestId, actor);
 
         const lines = await manager.find(PurchaseRequestLine, {
@@ -847,6 +890,9 @@ export class PurchasingService {
   ): Promise<CreateAwardsResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreatePurchaseRequestAwardsSchema.parse(input);
+    const activeSuppliers = await this.supplierPartyPort.filterActiveSupplierRefs(
+      validated.awards.map((award) => award.awardedPartyRefId),
+    );
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
@@ -930,29 +976,66 @@ export class PurchasingService {
             continue;
           }
 
+          if (samePartyAward) {
+            await this.assertAwardNotOrdered(
+              manager,
+              tenantId,
+              purchaseRequestId,
+              samePartyAward,
+              'cambiar',
+            );
+          }
+
           // Política de tope/parcialidad. Al re-adjudicar el award del mismo
           // proveedor se excluye del acumulado para no doble-contar su
-          // cantidad previa (la nueva cantidad lo REEMPLAZA, no se suma).
-          const otherAwardedQuantity = lineAwards
-            .filter(
-              (existingAward) => existingAward.awardedPartyRefId !== awardInput.awardedPartyRefId,
-            )
-            .reduce((total, existingAward) => total + toNumeric(existingAward.awardedQuantity), 0);
+          // cantidad previa (la nueva cantidad lo REEMPLAZA, no se suma). Lo
+          // ordenado a otro proveedor sin adjudicación también está tomado.
+          const takenByParty = await this.getLiveOrderedByParty(
+            manager,
+            tenantId,
+            purchaseRequestId,
+            line.id,
+          );
+          const awardedByOthers = lineAwards.filter(
+            (existingAward) => existingAward.awardedPartyRefId !== awardInput.awardedPartyRefId,
+          );
+          for (const existingAward of awardedByOthers) {
+            const partyRefId = existingAward.awardedPartyRefId;
+            takenByParty.set(
+              partyRefId,
+              Math.max(takenByParty.get(partyRefId) ?? 0, toNumeric(existingAward.awardedQuantity)),
+            );
+          }
+          takenByParty.delete(awardInput.awardedPartyRefId);
+          const takenByOthers = [...takenByParty.values()].reduce((sum, value) => sum + value, 0);
+          const requestedQuantity = toNumeric(line.quantityRequested);
+          const newAwardedQuantity = toNumeric(awardInput.awardedQuantity);
+          if (
+            takenByParty.size > awardedByOthers.length &&
+            toCents(takenByOthers + newAwardedQuantity) > toCents(requestedQuantity)
+          ) {
+            throw new BadRequestException({
+              code: 'AWARD_EXCEEDS_REQUEST',
+              message:
+                'La adjudicación y lo que ya está en órdenes de compra superan la cantidad solicitada en la línea.',
+            });
+          }
           const blockingReason = this.purchasingPolicyService.validateLineAward({
             requestType: request.requestType,
-            requestedQuantity: toNumeric(line.quantityRequested),
-            existingAwardedQuantity: otherAwardedQuantity,
-            newAwardedQuantity: toNumeric(awardInput.awardedQuantity),
+            requestedQuantity,
+            existingAwardedQuantity: takenByOthers,
+            newAwardedQuantity,
           });
 
           if (blockingReason) {
             throw new BadRequestException(blockingReason);
           }
 
-          await this.supplierProfileService.assertNotBlockedForPurchasing(
+          await this.assertUsableSupplier(
             manager,
             tenantId,
             awardInput.awardedPartyRefId,
+            activeSuppliers,
           );
 
           // Snapshot económico (ADR-087, propuesto; adenda del informe de fase
@@ -1119,20 +1202,7 @@ export class PurchasingService {
           throw new NotFoundException('La adjudicación no pertenece a esta solicitud de compra.');
         }
 
-        const liveOrderedQuantity = await this.getLiveOrderedQuantity(
-          manager,
-          tenantId,
-          purchaseRequestId,
-          award.awardedPartyRefId,
-          line.id,
-        );
-        if (toCents(liveOrderedQuantity) > 0) {
-          throw new ConflictException({
-            code: 'AWARD_ALREADY_ORDERED',
-            message:
-              'La adjudicación tiene una orden de compra viva para este producto y proveedor: no se puede revocar.',
-          });
-        }
+        await this.assertAwardNotOrdered(manager, tenantId, purchaseRequestId, award, 'revocar');
 
         await manager.delete(PurchaseRequestLineAward, { id: award.id, tenantId });
 
@@ -1148,13 +1218,7 @@ export class PurchasingService {
           where: { tenantId, purchaseRequestLineId: line.id },
         });
         if (remainingAwards.length === 0 && line.lineStatus === PurchaseRequestLineStatus.AWARDED) {
-          const quoteCount = await manager.count(SupplierQuote, {
-            where: { tenantId, purchaseRequestId },
-          });
-          line.lineStatus =
-            quoteCount > 0
-              ? PurchaseRequestLineStatus.PENDING_QUOTE
-              : PurchaseRequestLineStatus.OPEN;
+          line.lineStatus = await unawardedLineStatus(manager, tenantId, purchaseRequestId);
           await manager.save(PurchaseRequestLine, line);
         }
 
@@ -1170,6 +1234,27 @@ export class PurchasingService {
         };
       }),
     );
+  }
+
+  private async assertAwardNotOrdered(
+    manager: EntityManager,
+    tenantId: string,
+    purchaseRequestId: string,
+    award: PurchaseRequestLineAward,
+    action: 'cambiar' | 'revocar',
+  ): Promise<void> {
+    const orderedByParty = await this.getLiveOrderedByParty(
+      manager,
+      tenantId,
+      purchaseRequestId,
+      award.purchaseRequestLineId,
+    );
+    if (toCents(orderedByParty.get(award.awardedPartyRefId) ?? 0) > 0) {
+      throw new ConflictException({
+        code: 'AWARD_ALREADY_ORDERED',
+        message: `La adjudicación tiene una orden de compra viva para este producto y proveedor: no se puede ${action}.`,
+      });
+    }
   }
 
   async updatePurchaseRequest(
@@ -1224,10 +1309,16 @@ export class PurchasingService {
         // sus propiedades, así que `in` siempre es cierto); `null` sí borra.
         if (validated.neededByDate !== undefined) request.neededByDate = validated.neededByDate;
         if (validated.notes !== undefined) request.notes = validated.notes;
+        request.lastEditedByUserId = actor.sub;
         request.updatedAt = new Date();
         await manager.save(PurchaseRequest, request);
 
         if (validated.lines) {
+          await this.assertItemsExist(
+            manager,
+            tenantId,
+            validated.lines.map((line) => line.inventoryItemId),
+          );
           if (existingLines.length > 0) {
             await manager.remove(PurchaseRequestLine, existingLines);
           }
@@ -1250,7 +1341,6 @@ export class PurchasingService {
           }
         }
 
-        void actor;
         return request;
       }),
     );
@@ -1258,16 +1348,39 @@ export class PurchasingService {
 
   async approvePurchaseOrder(purchaseOrderId: string, actor: JwtPayload): Promise<PurchaseOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    // El proveedor de una orden no cambia: se lee antes porque Parties abre su propia conexión.
+    const { partyRefId } = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      this.requirePurchaseOrder(qr.manager, tenantId, purchaseOrderId),
+    );
+    const activeSuppliers = await this.supplierPartyPort.filterActiveSupplierRefs([partyRefId]);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
-        const order = await this.requirePurchaseOrder(manager, tenantId, purchaseOrderId);
+        const order = await this.requirePurchaseOrder(manager, tenantId, purchaseOrderId, {
+          lock: true,
+        });
 
         if (order.status !== PurchaseOrderStatus.PENDING_APPROVAL) {
           throw new BadRequestException(
             'La orden de compra debe estar en estado "Pendiente de aprobación" para ser aprobada.',
           );
         }
+
+        // Antes de guardar al creador, una orden pendiente lo llevaba como aprobador.
+        const creatorId = order.createdByUserId ?? order.approvedByUserId;
+        if (!creatorId) {
+          throw new BadRequestException(
+            'No quedó registrado quién creó esta orden, así que no se puede aprobar. ' +
+              'Cancélala y créala de nuevo.',
+          );
+        }
+        if (creatorId === actor.sub) {
+          throw new BadRequestException(
+            'El aprobador no puede ser el mismo usuario que creó la orden de compra.',
+          );
+        }
+
+        await this.assertUsableSupplier(manager, tenantId, order.partyRefId, activeSuppliers);
 
         order.status = PurchaseOrderStatus.APPROVED;
         order.approvedByUserId = actor.sub;
@@ -1287,7 +1400,9 @@ export class PurchasingService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
-        const order = await this.requirePurchaseOrder(manager, tenantId, purchaseOrderId);
+        const order = await this.requirePurchaseOrder(manager, tenantId, purchaseOrderId, {
+          lock: true,
+        });
 
         const cancellableStatuses: PurchaseOrderStatus[] = [
           PurchaseOrderStatus.DRAFT,
@@ -1319,29 +1434,15 @@ export class PurchasingService {
         order.updatedAt = new Date();
         const saved = await manager.save(PurchaseOrder, order);
 
-        // La cancelación es el espejo de la creación (ADR-087 D3 extendido):
-        // los derivados deben volver a reflejar las órdenes vivas, igual que
-        // `syncRequestConversionAfterOrders` los avanza al crear.
-        await this.revertDerivedStateAfterOrderCancellation(manager, tenantId, saved);
+        await this.syncRequestOfOrder(manager, tenantId, saved);
 
         return saved;
       }),
     );
   }
 
-  /**
-   * Revierte el estado derivado tras cancelar una orden (ADR-087 D3
-   * extendido, 2026-09-12). Reglas:
-   * 1. Líneas: solo degrada `ORDERED` → `AWARDED`, y solo cuando las órdenes
-   *    vivas restantes ya no cubren lo adjudicado (paridad con el tope de
-   *    creación y con el marcado `completesAward`). Nunca toca
-   *    `PARTIALLY_RECEIVED`/`RECEIVED`: la mercancía entró y no retrocede.
-   * 2. Solicitud: sale de `CONVERTED_TO_PO` → `APPROVED` solo cuando ya no
-   *    toda línea elegible está ordenada/recibida (mismo criterio BE-1 de
-   *    Fase 30: una cancelación no la vara en «convertida» si quedó trabajo
-   *    pendiente). Cualquier otro estado no se toca.
-   */
-  private async revertDerivedStateAfterOrderCancellation(
+  /** Orden y luego solicitud: el mismo orden de bloqueo que la recepción. */
+  private async syncRequestOfOrder(
     manager: EntityManager,
     tenantId: string,
     order: PurchaseOrder,
@@ -1350,67 +1451,53 @@ export class PurchasingService {
       return;
     }
     const request = await this.requirePurchaseRequest(manager, tenantId, order.purchaseRequestId);
-
     const orderLines = await manager.find(PurchaseOrderLine, {
       where: { tenantId, purchaseOrderId: order.id },
     });
-    const affectedLineIds = new Set<string>();
-    for (const orderLine of orderLines) {
-      if (orderLine.purchaseRequestLineId) {
-        affectedLineIds.add(orderLine.purchaseRequestLineId);
-      }
-    }
-
-    for (const lineId of affectedLineIds) {
-      const line = await this.requirePurchaseRequestLine(manager, tenantId, lineId);
-      if (line.lineStatus !== PurchaseRequestLineStatus.ORDERED) {
-        continue;
-      }
-      const lineAwards = await manager.find(PurchaseRequestLineAward, {
-        where: { tenantId, purchaseRequestLineId: lineId },
-      });
-      const awardedCents = lineAwards.reduce(
-        (total, award) => total + toCents(toNumeric(award.awardedQuantity)),
-        0,
-      );
-      const liveCents = toCents(
-        await this.getLiveOrderedQuantityForLine(manager, tenantId, request.id, lineId),
-      );
-      if (awardedCents > 0 && liveCents >= awardedCents) {
-        continue;
-      }
-      line.lineStatus = PurchaseRequestLineStatus.AWARDED;
-      await manager.save(PurchaseRequestLine, line);
-    }
-
-    if (request.status === PurchaseRequestStatus.CONVERTED_TO_PO) {
-      const lines = await manager.find(PurchaseRequestLine, {
-        where: { tenantId, purchaseRequestId: request.id },
-      });
-      if (!resolvePurchaseRequestConversion(lines)) {
-        request.status = PurchaseRequestStatus.APPROVED;
-        await manager.save(PurchaseRequest, request);
-      }
-    }
+    await syncPurchaseRequestWithOrders(
+      manager,
+      tenantId,
+      request,
+      orderLines.map((line) => line.purchaseRequestLineId),
+    );
   }
 
-  async closePurchaseOrder(purchaseOrderId: string, actor: JwtPayload): Promise<PurchaseOrder> {
+  async closePurchaseOrder(
+    purchaseOrderId: string,
+    input: ClosePurchaseOrderInput,
+    actor: JwtPayload,
+  ): Promise<PurchaseOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const { reason } = ClosePurchaseOrderSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
-        const order = await this.requirePurchaseOrder(manager, tenantId, purchaseOrderId);
+        const order = await this.requirePurchaseOrder(manager, tenantId, purchaseOrderId, {
+          lock: true,
+        });
 
-        if (order.status !== PurchaseOrderStatus.FULLY_RECEIVED) {
+        if (
+          ![PurchaseOrderStatus.FULLY_RECEIVED, PurchaseOrderStatus.PARTIALLY_RECEIVED].includes(
+            order.status,
+          )
+        ) {
           throw new BadRequestException(
-            'Solo se puede cerrar una orden de compra completamente recibida.',
+            'Solo se puede cerrar una orden de compra con mercancía recibida.',
+          );
+        }
+        if (order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED && !reason) {
+          throw new BadRequestException(
+            'Indica el motivo para cerrar la orden con cantidades sin recibir.',
           );
         }
 
         order.status = PurchaseOrderStatus.CLOSED;
+        order.closeReason = reason ?? null;
         order.closedByUserId = actor.sub;
         order.updatedAt = new Date();
-        return manager.save(PurchaseOrder, order);
+        const saved = await manager.save(PurchaseOrder, order);
+        await this.syncRequestOfOrder(manager, tenantId, saved);
+        return saved;
       }),
     );
   }
@@ -1421,6 +1508,11 @@ export class PurchasingService {
   ): Promise<PurchaseOrder | PurchaseOrderBatchResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreatePurchaseOrderSchema.parse(input);
+    const activeSuppliers = await this.supplierPartyPort.filterActiveSupplierRefs(
+      validated.orders?.length
+        ? validated.orders.map((order) => order.partyRefId)
+        : [validated.partyRefId!],
+    );
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
@@ -1452,16 +1544,16 @@ export class PurchasingService {
                 lines: orderInput.lines,
                 status: validated.status,
               },
+              activeSuppliers,
               actor,
             );
             orders.push(order);
           }
 
-          await this.syncRequestConversionAfterOrders(manager, tenantId, request);
           return { orders };
         }
 
-        const order = await this.createSingleOrder(
+        return this.createSingleOrder(
           manager,
           tenantId,
           request,
@@ -1472,47 +1564,22 @@ export class PurchasingService {
             lines: validated.lines ?? [],
             status: validated.status,
           },
+          activeSuppliers,
           actor,
         );
-
-        await this.syncRequestConversionAfterOrders(manager, tenantId, request);
-
-        return order;
       }),
     );
-  }
-
-  /**
-   * Decide el estado de la solicitud tras crear orden(es), dentro de la misma
-   * transacción: solo cuando TODAS sus líneas vivas quedaron ordenadas (o ya
-   * recibidas) se marca `CONVERTED_TO_PO` (ADR-087 propuesto, D3). En caso
-   * contrario la solicitud PERMANECE en `APPROVED` — una orden parcial no debe
-   * vararla en «convertida» para siempre (defecto corregido en Fase 30 BE-1).
-   */
-  private async syncRequestConversionAfterOrders(
-    manager: EntityManager,
-    tenantId: string,
-    request: PurchaseRequest,
-  ): Promise<void> {
-    const lines = await manager.find(PurchaseRequestLine, {
-      where: { tenantId, purchaseRequestId: request.id },
-    });
-
-    if (!resolvePurchaseRequestConversion(lines)) {
-      return;
-    }
-
-    request.status = PurchaseRequestStatus.CONVERTED_TO_PO;
-    await manager.save(PurchaseRequest, request);
   }
 
   async requirePurchaseOrder(
     manager: EntityManager,
     tenantId: string,
     purchaseOrderId: string,
+    options: { lock?: boolean } = {},
   ): Promise<PurchaseOrder> {
     const order = await manager.findOne(PurchaseOrder, {
       where: { id: purchaseOrderId, tenantId },
+      ...(options.lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     if (!order) {
       throw new NotFoundException('Orden de compra no encontrada.');
@@ -1537,37 +1604,26 @@ export class PurchasingService {
         unitCost?: number | undefined;
       }>;
     },
+    activeSuppliers: ReadonlySet<string>,
     actor: JwtPayload,
   ): Promise<PurchaseOrder> {
-    await this.supplierProfileService.assertNotBlockedForPurchasing(
-      manager,
-      tenantId,
-      input.partyRefId,
-    );
-
-    const orderNumber = await generateSequentialNumber(manager, {
-      entity: PurchaseOrder,
-      alias: 'purchaseOrder',
-      columnName: 'order_number',
-      prefix: 'PO-',
-      tenantId,
-    });
-
-    const order = await manager.save(
-      PurchaseOrder,
-      manager.create(PurchaseOrder, {
-        tenantId,
-        orderNumber,
-        purchaseRequestId: request.id,
-        partyRefId: input.partyRefId,
-        status: input.status ?? PurchaseOrderStatus.APPROVED,
-        expectedDeliveryDate: input.expectedDeliveryDate ?? null,
-        approvedByUserId: actor.sub,
-        notes: input.notes ?? null,
+    await this.assertUsableSupplier(manager, tenantId, input.partyRefId, activeSuppliers);
+    const lines = linkToRequestLines(
+      input.lines,
+      await manager.find(PurchaseRequestLine, {
+        where: { tenantId, purchaseRequestId: request.id },
       }),
     );
+    // La línea que viene de la solicitud ya exige el producto de esa línea.
+    await this.assertItemsExist(
+      manager,
+      tenantId,
+      lines.filter((line) => !line.purchaseRequestLineId).map((line) => line.itemId),
+    );
 
-    for (const line of input.lines) {
+    let status = input.status;
+    const unitCosts: string[] = [];
+    for (const line of lines) {
       let award: PurchaseRequestLineAward | null = null;
 
       if (line.purchaseRequestLineId) {
@@ -1588,59 +1644,93 @@ export class PurchasingService {
           );
         }
 
+        if (requestLine.inventoryItemId !== line.itemId.toLowerCase()) {
+          throw new BadRequestException(
+            'El producto de la orden no es el de su línea de solicitud.',
+          );
+        }
+
         const lineAwards = await manager.find(PurchaseRequestLineAward, {
           where: { tenantId, purchaseRequestLineId: requestLine.id },
         });
-        const matchingAwards = lineAwards.filter(
-          (existingAward) => existingAward.awardedPartyRefId === input.partyRefId,
-        );
+        // UNIQUE (tenant, línea, proveedor): hay a lo sumo un award por
+        // proveedor y línea; es la fuente del costo y del tope.
+        award =
+          lineAwards.find(
+            (existingAward) => existingAward.awardedPartyRefId === input.partyRefId,
+          ) ?? null;
 
-        if (matchingAwards.length === 0) {
+        if (!award && lineAwards.length > 0) {
           throw new BadRequestException(
             'La línea seleccionada no tiene adjudicación para el proveedor indicado.',
           );
         }
-        // UNIQUE (tenant, línea, proveedor): hay a lo sumo un award por
-        // proveedor y línea; es la fuente del costo y del tope.
-        award = matchingAwards[0] ?? null;
 
         // Tope de conversión a OC (ADR-087 propuesto): lo ya ordenado y vivo
-        // para (línea, proveedor) más esta orden no puede superar lo
-        // adjudicado. Comparación en centavos para evitar deriva de coma
-        // flotante entre decimales.
-        const awardedQuantity = matchingAwards.reduce(
-          (total, currentAward) => total + toNumeric(currentAward.awardedQuantity),
-          0,
-        );
-        const alreadyOrderedQuantity = await this.getLiveOrderedQuantity(
+        // más esta orden no puede superar lo adjudicado al proveedor o, sin
+        // ninguna adjudicación, lo solicitado entre todos los proveedores.
+        // Comparación en centavos para evitar deriva de coma flotante.
+        const orderedByParty = await this.getLiveOrderedByParty(
           manager,
           tenantId,
           request.id,
-          input.partyRefId,
           requestLine.id,
         );
-        const totalOrderedCents = toCents(alreadyOrderedQuantity + line.quantity);
-
-        if (totalOrderedCents > toCents(awardedQuantity)) {
-          throw new BadRequestException({
-            code: 'ORDER_EXCEEDS_AWARD',
-            message:
-              'La cantidad de la orden supera la cantidad adjudicada a este proveedor para la línea.',
-          });
-        }
-
-        // ORDERED solo al cubrir la adjudicación completa: una orden parcial
-        // deja la línea en AWARDED para permitir seguir convirtiendo (reparto
-        // PROJECT). No se degrada un ORDERED previo ni estados posteriores.
-        const completesAward = totalOrderedCents >= toCents(awardedQuantity);
-        if (completesAward && !ORDER_TERMINAL_LINE_STATUSES.has(requestLine.lineStatus)) {
-          requestLine.lineStatus = PurchaseRequestLineStatus.ORDERED;
-          await manager.save(PurchaseRequestLine, requestLine);
+        if (award) {
+          const ordered = orderedByParty.get(input.partyRefId) ?? 0;
+          if (toCents(ordered + line.quantity) > toCents(toNumeric(award.awardedQuantity))) {
+            throw new BadRequestException({
+              code: 'ORDER_EXCEEDS_AWARD',
+              message:
+                'La cantidad de la orden supera la cantidad adjudicada a este proveedor para la línea.',
+            });
+          }
+        } else {
+          const ordered = [...orderedByParty.values()].reduce((total, value) => total + value, 0);
+          if (
+            toCents(ordered + line.quantity) > toCents(toNumeric(requestLine.quantityRequested))
+          ) {
+            throw new BadRequestException({
+              code: 'ORDER_EXCEEDS_REQUEST',
+              message:
+                'La cantidad supera lo que falta por ordenar de este producto en la solicitud.',
+            });
+          }
         }
       }
 
       const unitCost = await this.resolveOrderLineUnitCost(manager, tenantId, line, award);
+      unitCosts.push(unitCost);
 
+      // Quien aprobó la solicitud solo vio sus cotizaciones: lo demás no lo ha visto nadie más.
+      if (!(await this.matchesQuote(manager, tenantId, request.id, award, unitCost))) {
+        status = PurchaseOrderStatus.PENDING_APPROVAL;
+      }
+    }
+
+    const orderNumber = await generateSequentialNumber(manager, {
+      entity: PurchaseOrder,
+      alias: 'purchaseOrder',
+      columnName: 'order_number',
+      prefix: 'PO-',
+      tenantId,
+    });
+    const order = await manager.save(
+      PurchaseOrder,
+      manager.create(PurchaseOrder, {
+        tenantId,
+        orderNumber,
+        purchaseRequestId: request.id,
+        partyRefId: input.partyRefId,
+        status,
+        expectedDeliveryDate: input.expectedDeliveryDate ?? null,
+        createdByUserId: actor.sub,
+        approvedByUserId: status === PurchaseOrderStatus.APPROVED ? request.approvedByUserId : null,
+        notes: input.notes ?? null,
+      }),
+    );
+
+    for (const [index, line] of lines.entries()) {
       await manager.save(
         PurchaseOrderLine,
         manager.create(PurchaseOrderLine, {
@@ -1649,13 +1739,47 @@ export class PurchasingService {
           itemId: line.itemId,
           purchaseRequestLineId: line.purchaseRequestLineId ?? null,
           quantity: toQuantity(line.quantity),
-          unitCost,
+          unitCost: unitCosts[index]!,
           receivedQuantity: '0.00',
         }),
       );
     }
 
+    await syncPurchaseRequestWithOrders(
+      manager,
+      tenantId,
+      request,
+      lines.map((line) => line.purchaseRequestLineId ?? null),
+    );
     return order;
+  }
+
+  /** La adjudicación viene de una cotización de esta solicitud, con su proveedor y su precio. */
+  private async matchesQuote(
+    manager: EntityManager,
+    tenantId: string,
+    purchaseRequestId: string,
+    award: PurchaseRequestLineAward | null,
+    unitCost: string,
+  ): Promise<boolean> {
+    if (!award?.supplierQuoteId) {
+      return false;
+    }
+    const quote = await manager.findOne(SupplierQuote, {
+      where: { id: award.supplierQuoteId, tenantId, purchaseRequestId },
+    });
+    const quoteLine = await manager.findOne(SupplierQuoteLine, {
+      where: {
+        tenantId,
+        supplierQuoteId: award.supplierQuoteId,
+        purchaseRequestLineId: award.purchaseRequestLineId,
+      },
+    });
+    return (
+      quote?.partyRefId === award.awardedPartyRefId &&
+      quoteLine != null &&
+      toCents(toNumeric(quoteLine.unitCost)) === toCents(toNumeric(unitCost))
+    );
   }
 
   /**
@@ -1729,75 +1853,71 @@ export class PurchasingService {
     return toQuantity(serverUnitCost);
   }
 
-  /**
-   * Cantidad ya ordenada y viva para (línea de solicitud, proveedor): suma de
-   * las líneas de OC de esa solicitud cuyo proveedor coincide y cuya orden no
-   * está cancelada — las órdenes canceladas no consumen adjudicación.
-   */
-  private async getLiveOrderedQuantity(
+  /** Cantidad de una línea de solicitud en órdenes no canceladas, por proveedor. */
+  private async getLiveOrderedByParty(
     manager: EntityManager,
     tenantId: string,
     purchaseRequestId: string,
+    purchaseRequestLineId: string,
+  ): Promise<Map<string, number>> {
+    const orderedByParty = new Map<string, number>();
+    const requestOrders = await manager.find(PurchaseOrder, {
+      where: { tenantId, purchaseRequestId },
+    });
+    const partyByLiveOrder = new Map(
+      requestOrders
+        .filter((order) => order.status !== PurchaseOrderStatus.CANCELLED)
+        .map((order) => [order.id, order.partyRefId]),
+    );
+    if (partyByLiveOrder.size === 0) {
+      return orderedByParty;
+    }
+
+    const orderLines = await manager.find(PurchaseOrderLine, {
+      where: { tenantId, purchaseRequestLineId },
+    });
+    for (const { purchaseOrderId, quantity } of orderLines) {
+      const partyRefId = partyByLiveOrder.get(purchaseOrderId);
+      if (partyRefId) {
+        orderedByParty.set(partyRefId, (orderedByParty.get(partyRefId) ?? 0) + toNumeric(quantity));
+      }
+    }
+    return orderedByParty;
+  }
+
+  /**
+   * El proveedor existe, tiene rol activo y no está bloqueado. Parties abre su propia conexión:
+   * `activeSuppliers` se consulta antes de la transacción y se exige dentro.
+   */
+  private async assertUsableSupplier(
+    manager: EntityManager,
+    tenantId: string,
     partyRefId: string,
-    purchaseRequestLineId: string,
-  ): Promise<number> {
-    const requestOrders = await manager.find(PurchaseOrder, {
-      where: { tenantId, purchaseRequestId },
-    });
-    const liveOrderIds = requestOrders
-      .filter(
-        (order) =>
-          order.partyRefId === partyRefId && order.status !== PurchaseOrderStatus.CANCELLED,
-      )
-      .map((order) => order.id);
-
-    if (liveOrderIds.length === 0) {
-      return 0;
+    activeSuppliers: ReadonlySet<string>,
+  ): Promise<void> {
+    if (!activeSuppliers.has(partyRefId)) {
+      throw new BadRequestException(SUPPLIER_WITHOUT_ACTIVE_ROLE_MESSAGE);
     }
+    await this.supplierProfileService.assertNotBlockedForPurchasing(manager, tenantId, partyRefId);
+  }
 
-    const liveOrderIdSet = new Set(liveOrderIds);
-    const orderLines = await manager.find(PurchaseOrderLine, {
-      where: { tenantId, purchaseRequestLineId },
-    });
-
-    return orderLines
-      .filter((orderLine) => liveOrderIdSet.has(orderLine.purchaseOrderId))
-      .reduce((total, orderLine) => total + toNumeric(orderLine.quantity), 0);
+  private async assertItemsExist(
+    manager: EntityManager,
+    tenantId: string,
+    itemIds: Array<string | null | undefined>,
+  ): Promise<void> {
+    const ids = [...new Set(itemIds.flatMap((itemId) => (itemId ? [itemId.toLowerCase()] : [])))];
+    if (ids.length === 0) return;
+    const found = await manager.count(InventoryItem, { where: { tenantId, id: In(ids) } });
+    if (found !== ids.length) {
+      throw new BadRequestException('Uno o más productos no existen en el inventario.');
+    }
   }
 
   /**
-   * Cantidad viva ordenada para una línea de solicitud a través de TODOS los
-   * proveedores: misma regla de `getLiveOrderedQuantity` sin el filtro de
-   * proveedor. La usa la reversión post-cancelación para decidir si la línea
-   * sigue cubierta por órdenes vivas (reparto entre proveedores incluido).
+   * Bloquea la solicitud: aprobar, cotizar, adjudicar, ordenar y cancelar deciden sobre su estado,
+   * y cada uno debe ver lo que dejó el anterior.
    */
-  private async getLiveOrderedQuantityForLine(
-    manager: EntityManager,
-    tenantId: string,
-    purchaseRequestId: string,
-    purchaseRequestLineId: string,
-  ): Promise<number> {
-    const requestOrders = await manager.find(PurchaseOrder, {
-      where: { tenantId, purchaseRequestId },
-    });
-    const liveOrderIds = requestOrders
-      .filter((order) => order.status !== PurchaseOrderStatus.CANCELLED)
-      .map((order) => order.id);
-
-    if (liveOrderIds.length === 0) {
-      return 0;
-    }
-
-    const liveOrderIdSet = new Set(liveOrderIds);
-    const orderLines = await manager.find(PurchaseOrderLine, {
-      where: { tenantId, purchaseRequestLineId },
-    });
-
-    return orderLines
-      .filter((orderLine) => liveOrderIdSet.has(orderLine.purchaseOrderId))
-      .reduce((total, orderLine) => total + toNumeric(orderLine.quantity), 0);
-  }
-
   private async requirePurchaseRequest(
     manager: EntityManager,
     tenantId: string,
@@ -1805,6 +1925,7 @@ export class PurchasingService {
   ): Promise<PurchaseRequest> {
     const request = await manager.findOne(PurchaseRequest, {
       where: { id: purchaseRequestId, tenantId },
+      lock: { mode: 'pessimistic_write' },
     });
 
     if (!request) {

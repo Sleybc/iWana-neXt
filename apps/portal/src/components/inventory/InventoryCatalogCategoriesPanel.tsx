@@ -19,7 +19,7 @@ interface InventoryCatalogCategoriesPanelProps {
   onSearchChange: (search: string) => void;
   isLoading: boolean;
   isRefreshing?: boolean;
-  onCreateCategory: () => void;
+  onCreateCategory?: () => void;
   onRowClick: (category: InventoryCategoryRecord) => void;
   createAction?: ReactNode;
 }
@@ -41,11 +41,13 @@ export function InventoryCatalogCategoriesPanel({
   const resultCount = categories.length;
   const hasSearch = Boolean(search.trim());
 
-  const emptyAction = createAction ?? (
-    <Button type="button" onClick={onCreateCategory}>
-      Nueva categoría
-    </Button>
-  );
+  const emptyAction =
+    createAction ??
+    (onCreateCategory ? (
+      <Button type="button" onClick={onCreateCategory}>
+        Nueva categoría
+      </Button>
+    ) : undefined);
 
   if (isLoading && totalCount === 0 && resultCount === 0) {
     return <InventoryCatalogProductsSkeleton />;

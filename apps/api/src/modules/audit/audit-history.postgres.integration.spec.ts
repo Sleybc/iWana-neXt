@@ -21,6 +21,7 @@ import {
   TenantContext,
 } from '@iwana/db';
 import {
+  AccessPermissionKey,
   AUDIT_HISTORY_GROUPS,
   AUDIT_HISTORY_PARTS,
   AuditAction,
@@ -440,6 +441,67 @@ describeWithDb('Historial por empresa por tarjetas, PostgreSQL real', () => {
     expect((await scoped(own).summary(query)).total).toBe(CURRENT.length);
     const foreign = new Set(theirs.data.map((entry) => entry.id));
     expect(mine.data.some((entry) => foreign.has(entry.id))).toBe(false);
+  });
+
+  it('los registros guardados con costos se leen sin ellos si falta el permiso, y no cambian', async () => {
+    const COST = '73.19';
+    const line = { movementId: randomUUID(), quantity: '2.00', unitCost: COST };
+    const taxes = [{ code: 'IVA', baseAmount: COST, taxAmount: COST }];
+    const rows: Array<[string, Json, Json]> = [
+      ['Inventory', { averageCost: COST }, { name: 'x', averageCost: COST, standardCost: COST }],
+      ['Inventory', null, { lines: [line], taxes, payableAmount: COST }],
+      ['Inventory', null, { movementResult: { lines: [line] } }],
+      ['Purchasing', null, { amount: COST, lines: [{ unitCost: COST, lineAmount: COST }], taxes }],
+      ['Purchasing', null, { receipt: { receiptNumber: 'REC-1' }, lines: [line] }],
+      [
+        'BillingDocuments',
+        null,
+        {
+          installationBreakdown: {
+            items: [
+              { valueSource: 'COSTO_PROMEDIO', unitReferenceValue: COST, referenceValue: COST },
+            ],
+            realValue: COST,
+          },
+        },
+      ],
+      ['Plans', null, { amount: COST, unitCost: COST }],
+    ];
+    const entityId = randomUUID();
+    const stored = () =>
+      runInTenantSchema(dataSource, own.schemaName, (qr) =>
+        qr.query(
+          `SELECT id, old_value, new_value FROM audit_logs WHERE entity_id = $1 ORDER BY id`,
+          [entityId],
+        ),
+      );
+    await runInTenantSchema(dataSource, own.schemaName, async (qr) => {
+      for (const [entityType, old, next] of rows) {
+        await qr.query(
+          `INSERT INTO audit_logs
+             (id, tenant_id, action, entity_type, entity_id, old_value, new_value, created_at)
+           VALUES ($1, $2, 'CREATE', $3, $4, $5, $6, '2020-01-01T00:00:00Z')`,
+          [randomUUID(), own.tenantId, entityType, entityId, old, next],
+        );
+      }
+    });
+    const before = await stored();
+    const read = async (permissions?: AccessPermissionKey[]) => {
+      const { data } = await TenantContext.run(own, () => service.query({ entityId }, permissions));
+      expect(data).toHaveLength(rows.length);
+      return data.filter((entry) => JSON.stringify(entry).includes(COST));
+    };
+
+    expect((await read()).map((entry) => entry.entityType)).toEqual(['Plans']);
+    const purchasing = await read([AccessPermissionKey.INVENTORY_PURCHASING_READ]);
+    expect(purchasing.map((entry) => entry.entityType).sort()).toEqual(['Plans', 'Purchasing']);
+    expect(purchasing.some((entry) => entry.newValue?.['receipt'])).toBe(false);
+    expect(await read([AccessPermissionKey.INVENTORY_COSTS_READ])).toHaveLength(rows.length);
+
+    const exported = await scoped(own).exportCsv({ entityId });
+    expect(exported.rowCount).toBe(rows.length);
+    expect(exported.csv).not.toContain(COST);
+    expect(await stored()).toEqual(before);
   });
 });
 

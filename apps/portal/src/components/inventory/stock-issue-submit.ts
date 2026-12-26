@@ -7,6 +7,7 @@ import type {
 import { showDestinationForIssueType } from './stock-issue-form-utils';
 import { isSerializedInventoryItem, isSerializedTrackingMode } from './stock-issue-line-utils';
 import { getStockIssueLineIdentityKey, resolveLineSerializedAssetIds } from './stock-issue-draft';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
 
 export interface StockIssueSubmitLineInput {
   /** Id de la línea del borrador; alimenta el foco al primer inválido y el error inline. */
@@ -208,12 +209,13 @@ export function validateStockIssueDraftLines(
       return;
     }
 
-    const requestedQty = Number.parseFloat(line.requestedQty);
+    const requestedQty = parseTypedNumber(line.requestedQty);
     if (!Number.isFinite(requestedQty) || requestedQty <= 0) {
       errors.push({
         lineIndex: index,
         controlId: controlIdForLine(line, index, 'qty'),
-        message: 'Cada línea debe tener una cantidad mayor a cero.',
+        message:
+          typedNumberError(line.requestedQty) ?? 'Cada línea debe tener una cantidad mayor a cero.',
       });
       return;
     }
@@ -254,7 +256,7 @@ function mapValidatedLines(
 
     mappedLines.push({
       itemId,
-      requestedQty: Number.parseFloat(line.requestedQty),
+      requestedQty: parseTypedNumber(line.requestedQty),
       condition: line.condition,
       ...(lotId ? { lotId } : {}),
       // Grupo v2 del contrato; el singular de transición deja de enviarse.

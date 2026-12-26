@@ -9,6 +9,7 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  StockBalanceCondition,
   StockLocationStatus,
   StockLocationType,
   type ExecutorCustodyResponse,
@@ -18,9 +19,7 @@ import {
 } from '@iwana/shared';
 import { ListExecutorCustodyQueryInput, ListExecutorCustodyQuerySchema } from '../dto';
 import { clampPage } from '../../../common/pagination/clamp-page';
-
-/** Tamaño de página por defecto del endpoint agregado de custodia (contrato v1). */
-export const EXECUTOR_CUSTODY_DEFAULT_LIMIT = 25;
+import { findDamagedAssets } from './damaged-stock.util';
 
 const MOBILE_CUSTODY_TYPES = [StockLocationType.MOBILE_TECHNICIAN, StockLocationType.MOBILE_CREW];
 
@@ -69,6 +68,7 @@ export class ExecutorCustodyService {
       const assetsTotal = await qr.manager.count(SerializedAsset, {
         where: { tenantId, currentLocationId: location.id },
       });
+      const damaged = await findDamagedAssets(qr.manager, tenantId, assets);
       const balancesPage = await this.listBalancesPage(qr, tenantId, location.id, offset, limit);
 
       return {
@@ -83,7 +83,12 @@ export class ExecutorCustodyService {
           responsibleRefId: location.responsibleRefId,
         },
         assets: {
-          items: assets.map((asset) => this.toAssetRecord(asset)),
+          items: assets.map((asset) =>
+            this.toAssetRecord(
+              asset,
+              damaged.has(asset.id) ? StockBalanceCondition.DAMAGED : asset.condition,
+            ),
+          ),
           meta: this.buildMeta(assetsTotal, page, limit),
         },
         balances: {
@@ -147,7 +152,10 @@ export class ExecutorCustodyService {
     };
   }
 
-  private toAssetRecord(asset: SerializedAsset): SerializedAssetRecord {
+  private toAssetRecord(
+    asset: SerializedAsset,
+    condition: StockBalanceCondition | null,
+  ): SerializedAssetRecord {
     return {
       id: asset.id,
       tenantId: asset.tenantId,
@@ -158,6 +166,7 @@ export class ExecutorCustodyService {
       normalizedMacAddress: asset.normalizedMacAddress,
       assetTag: asset.assetTag,
       currentStatus: asset.currentStatus,
+      condition,
       currentLocationId: asset.currentLocationId,
       currentResponsibleType: asset.currentResponsibleType,
       currentResponsibleRefId: asset.currentResponsibleRefId,

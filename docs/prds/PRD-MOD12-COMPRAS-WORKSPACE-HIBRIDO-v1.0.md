@@ -80,6 +80,17 @@ El objetivo de este PRD es convertir Compras en una mesa operativa usable sin sa
 | RF-CMP-12 | Exponer trazabilidad desde solicitud hasta recepcion por cabecera y por linea. | MVP |
 | RF-CMP-13 | Preparar estructura de proveedor para evolucion futura a evaluacion y scoring. | Fase 2 |
 
+### Adenda 2026-12-25 — la compra la aprueba otra persona (RF-CMP-07)
+
+Decisión del dueño, con la misma regla que ya rige las bajas:
+
+- Quien solicita una compra no puede aprobarla, aunque administre la empresa. La API lo rechaza con 400, como en las bajas, y la pantalla lo explica en lugar de ofrecer la acción.
+- Una orden creada como «Pendiente de aprobación» la aprueba alguien distinto de quien la creó. La que nace de una solicitud aprobada por otra persona no pide una segunda aprobación.
+- Lo que no pasó por esa aprobación no se cuela en la orden: si lleva una línea que no viene de la solicitud, nace «Pendiente de aprobación». Una solicitud ya aprobada no admite cotizaciones nuevas.
+- Solicitar, ordenar y recibir sí puede hacerlo una misma persona. Lo ya aprobado antes de la regla conserva su validez.
+- Una empresa con un solo usuario de compras necesita un segundo usuario con `inventory.purchasing.manage`.
+- La compra de mostrador no tiene aprobación y queda fuera de esta regla.
+
 ### Adenda 2026-09-11 — eje de selección de RF-CMP-06 y RF-CMP-08 (Fase 30)
 
 Esta adenda **precisa** dos requisitos aprobados; no los modifica ni amplía su alcance. Emitida por

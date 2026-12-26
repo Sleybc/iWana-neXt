@@ -106,6 +106,61 @@ describe('AssetsWorkspace ADR-065 lista', () => {
     expect(onOpenAssetDetail).toHaveBeenCalledWith('asset-001');
   });
 
+  it('distingue un equipo reacondicionado de uno nuevo', async () => {
+    listAssetsMock.mockResolvedValue({
+      data: [
+        buildAsset({ currentStatus: 'AVAILABLE', condition: 'REFURBISHED' } as never),
+        buildAsset({ id: 'asset-002', currentStatus: 'AVAILABLE', condition: 'NEW' } as never),
+      ],
+      meta: {
+        total: 2,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        hasMore: false,
+        mode: 'page',
+        nextCursor: null,
+        capabilities: { randomAccess: true, sortableFields: [] },
+      },
+    });
+    render(<AssetsWorkspace onOpenAssetDetail={jest.fn()} />);
+
+    const refurbished = await screen.findByTestId('asset-row-asset-001');
+    expect(within(refurbished).getByText('Reacondicionado')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('asset-row-asset-002')).queryByText('Reacondicionado'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('dice que un equipo disponible está dañado, en tabla y en móvil', async () => {
+    listAssetsMock.mockResolvedValue({
+      data: [
+        buildAsset({ currentStatus: 'AVAILABLE', condition: 'DAMAGED' } as never),
+        buildAsset({ id: 'asset-002', currentStatus: 'AVAILABLE', condition: 'NEW' } as never),
+      ],
+      meta: {
+        total: 2,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        hasMore: false,
+        mode: 'page',
+        nextCursor: null,
+        capabilities: { randomAccess: true, sortableFields: [] },
+      },
+    });
+    render(<AssetsWorkspace onOpenAssetDetail={jest.fn()} />);
+
+    const damaged = await screen.findByTestId('asset-row-asset-001');
+    expect(within(damaged).getByText('Disponible')).toBeInTheDocument();
+    expect(within(damaged).getByText('Dañado')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('asset-row-asset-002')).queryByText('Dañado'),
+    ).not.toBeInTheDocument();
+    const mobile = screen.getByRole('list', { name: 'Activos con serial' });
+    expect(within(mobile).getAllByText('Dañado')).toHaveLength(1);
+  });
+
   it('ADR-065: reemplaza página (conjuntos disjuntos, sin Cargar más)', async () => {
     const user = userEvent.setup();
     const page1 = Array.from({ length: 20 }, (_, i) =>

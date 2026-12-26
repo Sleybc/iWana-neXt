@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import {
   BILLING_BLOCKED_BUYER_DISPLAY_NAME,
+  getInventoryUnitOfMeasureLabelForQuantity,
   type BillingDocumentInstallationBreakdown,
   type BillingDocumentResponse,
   type BillingDocumentStatus,
@@ -11,6 +12,8 @@ import {
   registerBrandFonts,
   PDF_FONT,
 } from '../../../common/pdf/pdf-branding';
+import { withoutInventoryCosts } from '../installation/billing-installation-breakdown.read';
+import { formatLedgerMoney } from '../statement/billing-statement-ledger.pdf';
 
 const PAGE_TITLE = 'Factura';
 
@@ -33,23 +36,71 @@ function drawInvoiceHeader(pdf: PDFKit.PDFDocument): void {
   pdf.moveDown(0.5);
 }
 
-function ensureRoom(pdf: PDFKit.PDFDocument, height: number): void {
-  if (pdf.y + height > pdf.page.height - pdf.page.margins.bottom) {
-    pdf.addPage();
-    drawInvoiceHeader(pdf);
-    pdf.font(PDF_FONT.regular).fontSize(9);
-  }
+/** `true` si hubo que pasar a otra página. */
+function ensureRoom(pdf: PDFKit.PDFDocument, height: number): boolean {
+  if (pdf.y + height <= pdf.page.height - pdf.page.margins.bottom) return false;
+  pdf.addPage();
+  drawInvoiceHeader(pdf);
+  pdf.font(PDF_FONT.regular).fontSize(9);
+  return true;
 }
+
+/** Columnas de valores del desglose; la descripción ocupa el resto del ancho. */
+const INSTALLATION_VALUE_WIDTH = 88;
+const INSTALLATION_COLUMN_GAP = 8;
+
+type InstallationRow = [string, string, string, string];
+
+const INSTALLATION_COLUMN_TITLES: InstallationRow = [
+  'Material o equipo',
+  'Cantidad',
+  'Valor unitario',
+  'Valor total',
+];
+
+/** Fila con las columnas alineadas; la descripción baja de línea y define el alto. */
+function drawInstallationRow(pdf: PDFKit.PDFDocument, left: number, row: InstallationRow): void {
+  const [description, ...values] = row;
+  const right = pdf.page.width - pdf.page.margins.right;
+  const valuesLeft = right - values.length * INSTALLATION_VALUE_WIDTH;
+  const width = valuesLeft - left;
+  if (ensureRoom(pdf, pdf.heightOfString(description, { width }))) {
+    drawInstallationRow(pdf, left, INSTALLATION_COLUMN_TITLES);
+    pdf.moveDown(0.3);
+  }
+  const top = pdf.y;
+  values.forEach((value, index) => {
+    pdf.text(value, valuesLeft + index * INSTALLATION_VALUE_WIDTH + INSTALLATION_COLUMN_GAP, top, {
+      width: INSTALLATION_VALUE_WIDTH - INSTALLATION_COLUMN_GAP,
+      align: 'right',
+    });
+  });
+  pdf.text(description, left, top, { width });
+}
+
+/** «60 metros», «1 unidad»; «UND» es la unidad de respaldo del cálculo. */
+function installationQuantity(quantity: string, code: string): string {
+  const amount = Number(quantity);
+  const unit = getInventoryUnitOfMeasureLabelForQuantity(
+    amount,
+    code === 'UND' || !code ? 'UNIT' : code,
+  );
+  return `${amount.toLocaleString('es-CO', { maximumFractionDigits: 2 })} ${unit}`;
+}
+
+const installationMoney = (value: string | null): string =>
+  value === null ? 'Valor no disponible' : formatLedgerMoney(value);
 
 /**
  * Valor real de la instalación (spec MOD14 2026-11-13 R3, R4): informativo, fuera de los totales.
- * Los equipos en comodato se marcan «en comodato»; sus seriales solo si la vista los entregó.
+ * Los equipos en comodato se marcan «En comodato»; sus seriales solo si la vista los entregó.
  */
 function drawInstallationBreakdown(
   pdf: PDFKit.PDFDocument,
   breakdown: BillingDocumentInstallationBreakdown,
 ): void {
   ensureRoom(pdf, 80);
+  const left = pdf.x;
   pdf.moveDown();
   pdf.font(PDF_FONT.regular).fontSize(12);
   pdf.text('Valor real de la instalación (informativo, no se cobra)');
@@ -57,26 +108,36 @@ function drawInstallationBreakdown(
   const orders = breakdown.executionOrders.map((order) => order.executionOrderNumber).join(', ');
   if (orders) pdf.text(`Orden de trabajo: ${orders}`);
   pdf.moveDown(0.3);
-  pdf.text('Material o equipo                 Cantidad     V. unitario     V. total');
+  drawInstallationRow(pdf, left, INSTALLATION_COLUMN_TITLES);
   for (const item of breakdown.items) {
-    ensureRoom(pdf, 30);
-    const label = `${item.description}${item.isLoan ? ' (en comodato)' : ''}`;
-    const quantity = `${item.quantity} ${item.unitOfMeasure}`;
-    pdf.text(
-      `${label.slice(0, 32).padEnd(33)} ${quantity.slice(0, 12).padStart(12)} ${(
-        item.unitReferenceValue ?? 'Sin valor'
-      ).padStart(14)} ${(item.referenceValue ?? 'Sin valor').padStart(12)}`,
-    );
-    if (item.isLoan && label.length > 32) pdf.text('  En comodato');
-    if (item.serialNumbers.length) pdf.text(`  Seriales: ${item.serialNumbers.join(', ')}`);
+    pdf.moveDown(0.3);
+    drawInstallationRow(pdf, left, [
+      [
+        item.description,
+        ...(item.isLoan ? ['En comodato'] : []),
+        ...(item.serialNumbers.length ? [`Seriales: ${item.serialNumbers.join(', ')}`] : []),
+      ].join('\n'),
+      installationQuantity(item.quantity, item.unitOfMeasure),
+      installationMoney(item.unitReferenceValue),
+      installationMoney(item.referenceValue),
+    ]);
   }
-  ensureRoom(pdf, 50);
+  // Totales, notas y la leyenda final: sin sitio, pdfkit saltaría solo y sin encabezado.
+  ensureRoom(pdf, 100);
   pdf.moveDown(0.5);
-  pdf.fontSize(10).text(`Valor real de la instalación: ${breakdown.realValue}`, { align: 'right' });
-  pdf.text(`Valor cobrado por la instalación: ${breakdown.chargedValue}`, { align: 'right' });
+  pdf.fontSize(10);
+  // Sin ningún ítem valorado, un 0.00 se leería como que la instalación no vale nada.
+  const hasRealValue = breakdown.items.some((item) => item.referenceValue !== null);
+  if (hasRealValue)
+    pdf.text(`Valor real de la instalación: ${formatLedgerMoney(breakdown.realValue)}`, {
+      align: 'right',
+    });
+  pdf.text(`Valor cobrado por la instalación: ${formatLedgerMoney(breakdown.chargedValue)}`, {
+    align: 'right',
+  });
   pdf.fontSize(8);
-  if (breakdown.itemsWithoutValue > 0)
-    pdf.text(`${breakdown.itemsWithoutValue} ítem(s) sin valor de referencia no suman.`);
+  if (hasRealValue && breakdown.itemsWithoutValue > 0)
+    pdf.text(`${breakdown.itemsWithoutValue} ítem(s) sin valor disponible no suman.`);
   if (breakdown.items.some((item) => item.isLoan))
     pdf.text('Los equipos en comodato se entregan en préstamo y se devuelven.');
 }
@@ -152,8 +213,9 @@ export async function renderBillingDocumentPdf(
   pdf.fontSize(10).text(`Subtotal: ${document.subtotal}`, { align: 'right' });
   pdf.text(`IVA: ${document.taxTotal}`, { align: 'right' });
   pdf.fontSize(12).text(`Total: ${document.total}`, { align: 'right' });
+  // El PDF puede llegar al cliente: nunca lleva costos, tenga el permiso o no quien lo genera.
   if (document.installationBreakdown)
-    drawInstallationBreakdown(pdf, document.installationBreakdown);
+    drawInstallationBreakdown(pdf, withoutInventoryCosts(document.installationBreakdown));
   pdf.moveDown(2);
   pdf.fontSize(9).text(`${BILLING_INVOICE_NOT_DIAN_LEGEND}.`, { align: 'center' });
   drawBrandFooter(pdf, document.number ?? document.id);

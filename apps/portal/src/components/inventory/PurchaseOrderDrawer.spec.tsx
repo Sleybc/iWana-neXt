@@ -1,14 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
+import { PurchaseOrderStatus, PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
 import type { PurchaseRequestDetailRecord } from '@/lib/api-client';
-import { purchasingApi } from '@/lib/api-client';
+import { inventoryApi, purchasingApi } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { PurchaseOrderDrawer } from './PurchaseOrderDrawer';
+import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
 jest.mock('./SupplierPicker', () => ({
-  SupplierPicker: () => <div>SupplierPicker</div>,
+  SupplierPicker: ({ onChange }: { onChange: (id: string, name: string) => void }) => (
+    <button type="button" onClick={() => onChange('party-a', 'Proveedor A')}>
+      SupplierPicker
+    </button>
+  ),
 }));
 
 jest.mock('@/lib/blob-download', () => ({
@@ -161,6 +166,16 @@ function buildDetail(): PurchaseRequestDetailRecord {
   };
 }
 
+/** El producto se busca en el servidor: se escribe y se elige el resultado. */
+async function pickCable(user: ReturnType<typeof userEvent.setup>) {
+  jest.spyOn(inventoryApi, 'searchItemsForPicker').mockResolvedValue({
+    data: [{ id: 'item-a', label: 'Cable', sublabel: 'SKU-A' }],
+    total: 1,
+  } as never);
+  await user.type(screen.getByRole('combobox', { name: 'Producto' }), 'Cable');
+  await user.click(await screen.findByRole('option', { name: /Cable/ }));
+}
+
 describe('PurchaseOrderDrawer', () => {
   it('muestra preview batch y envía orders[] (CA-20-01/06)', async () => {
     const user = userEvent.setup();
@@ -228,6 +243,39 @@ describe('PurchaseOrderDrawer', () => {
     );
     expect(onOrderCreated).not.toHaveBeenCalled();
     expect(await screen.findByText(/2 órdenes de compra generadas/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Generar \d/ })).not.toBeInTheDocument();
+  });
+
+  it('D10: el costo ya adjudicado no se edita; solo el que falta', () => {
+    const detail = buildDetail();
+    // «line-b» queda sin cotización ni costo congelado: es la única que se captura.
+    detail.quotes = [detail.quotes[0]!];
+    detail.awards = [detail.awards[0]!, { ...detail.awards[1]!, supplierQuoteId: null }];
+
+    render(
+      <PurchaseOrderDrawer
+        open
+        request={detail.request}
+        detail={detail}
+        items={[]}
+        latestOrder={null}
+        createError={null}
+        isSubmittingOrder={false}
+        onClose={jest.fn()}
+        onCreateOrder={jest.fn()}
+      />,
+    );
+
+    const [awarded, missing] = screen.getAllByLabelText('Costo unitario');
+    expect(awarded).toHaveAttribute('readonly');
+    expect(missing).not.toHaveAttribute('readonly');
+    fireEvent.change(missing!, { target: { value: '500' } });
+    expect(missing).not.toHaveAttribute('readonly');
+
+    fireEvent.change(missing!, { target: { value: '1.000' } });
+    expect(missing).toHaveValue(1);
+    expect(screen.getByText(UNREADABLE_NUMBER_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Generar 2 órdenes/ })).toBeDisabled();
   });
 
   it('tras generar ofrece la descarga del PDF de la orden única (Fase 31)', async () => {
@@ -402,5 +450,244 @@ describe('PurchaseOrderDrawer — guarda del velo (§3.16, req. 5)', () => {
     expect(screen.getAllByLabelText('Producto')).toHaveLength(2);
     pressVeil();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('PurchaseOrderDrawer — un solo envío a la vez (D4)', () => {
+  const pending = () => jest.fn(() => new Promise<void>(() => undefined));
+
+  function renderDrawer(onCreateOrder: jest.Mock, detail?: PurchaseRequestDetailRecord) {
+    render(
+      <PurchaseOrderDrawer
+        open
+        request={buildDetail().request}
+        {...(detail ? { detail } : {})}
+        items={[{ id: 'item-a', sku: 'SKU-A', name: 'Cable' } as never]}
+        latestOrder={null}
+        createError={null}
+        isSubmittingOrder={false}
+        onClose={jest.fn()}
+        onCreateOrder={onCreateOrder}
+      />,
+    );
+  }
+
+  it('la orden manual no se puede enviar dos veces', async () => {
+    const user = userEvent.setup();
+    const onCreateOrder = pending();
+    renderDrawer(onCreateOrder);
+
+    await user.click(screen.getByRole('button', { name: 'SupplierPicker' }));
+    await pickCable(user);
+    const submit = screen.getByRole('button', { name: 'Generar orden de compra' });
+    await user.click(submit);
+    await user.click(submit);
+
+    expect(onCreateOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('las órdenes desde adjudicación no se pueden enviar dos veces', async () => {
+    const user = userEvent.setup();
+    const onCreateOrder = pending();
+    renderDrawer(onCreateOrder, buildDetail());
+
+    const submit = screen.getByRole('button', { name: /Generar 2 órdenes/ });
+    await user.click(submit);
+    await user.click(submit);
+
+    expect(onCreateOrder).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PurchaseOrderDrawer — orden fuera de la adjudicación', () => {
+  const warning = 'La orden quedará pendiente de aprobación';
+
+  function renderDrawer(onCreateOrder: jest.Mock, detail?: PurchaseRequestDetailRecord) {
+    render(
+      <PurchaseOrderDrawer
+        open
+        request={buildDetail().request}
+        {...(detail ? { detail } : {})}
+        items={[{ id: 'item-a', sku: 'SKU-A', name: 'Cable' } as never]}
+        latestOrder={null}
+        createError={null}
+        isSubmittingOrder={false}
+        onClose={jest.fn()}
+        onCreateOrder={onCreateOrder}
+      />,
+    );
+  }
+
+  it('lo avisa antes de crearla y el éxito refleja el estado que devuelve el servidor', async () => {
+    const user = userEvent.setup();
+    const onCreateOrder = jest
+      .fn()
+      .mockResolvedValue([
+        { id: 'po-9', orderNumber: 'PO-000009', status: PurchaseOrderStatus.PENDING_APPROVAL },
+      ]);
+    renderDrawer(onCreateOrder);
+
+    expect(screen.getByText(warning)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'SupplierPicker' }));
+    await pickCable(user);
+    await user.click(screen.getByRole('button', { name: 'Generar orden de compra' }));
+
+    expect(
+      await screen.findByText(
+        'Quedó pendiente de aprobación: otra persona debe aprobarla antes de recibir mercancía.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ir a recepciones' })).not.toBeInTheDocument();
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  });
+
+  it('«1.000» no se lee como 1: lo señala y no deja crear la orden', async () => {
+    const user = userEvent.setup();
+    renderDrawer(jest.fn());
+    await user.click(screen.getByRole('button', { name: 'SupplierPicker' }));
+    await pickCable(user);
+
+    fireEvent.change(screen.getByLabelText('Cantidad'), { target: { value: '1.000' } });
+
+    expect(screen.getByText(UNREADABLE_NUMBER_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generar orden de compra' })).toBeDisabled();
+  });
+
+  it('desde adjudicaciones no avisa y ofrece ir a recepciones', async () => {
+    const user = userEvent.setup();
+    const onCreateOrder = jest
+      .fn()
+      .mockResolvedValue([{ id: 'po-1', status: PurchaseOrderStatus.APPROVED }]);
+    renderDrawer(onCreateOrder, buildDetail());
+
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Generar 2 órdenes/ }));
+
+    expect(await screen.findByRole('button', { name: 'Ir a recepciones' })).toBeInTheDocument();
+  });
+});
+
+describe('PurchaseOrderDrawer · orden manual', () => {
+  it('busca el producto en el servidor, no solo entre los que ya están en pantalla', () => {
+    const detail = buildDetail();
+    render(
+      <PurchaseOrderDrawer
+        open
+        request={detail.request}
+        items={[]}
+        latestOrder={null}
+        createError={null}
+        isSubmittingOrder={false}
+        onClose={jest.fn()}
+        onCreateOrder={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Producto' })).toHaveAttribute(
+      'placeholder',
+      'Buscar producto por nombre o SKU',
+    );
+  });
+});
+
+describe('PurchaseOrderDrawer · orden manual desde la solicitud', () => {
+  const base = buildDetail();
+  const detail: PurchaseRequestDetailRecord = {
+    ...base,
+    quotes: [],
+    awards: [],
+    lines: [
+      { ...base.lines[0]!, quantityRequested: '7.00', lineStatus: 'OPEN' as never },
+      { ...base.lines[1]!, lineStatus: 'ORDERED' as never },
+    ],
+  };
+
+  function renderManual(
+    onCreateOrder = jest.fn().mockResolvedValue([]),
+    createError?: string,
+    lines = detail.lines,
+  ) {
+    render(
+      <PurchaseOrderDrawer
+        open
+        request={detail.request}
+        detail={{ ...detail, lines }}
+        items={[{ id: 'item-a', sku: 'SKU-A', name: 'Cable' } as never]}
+        latestOrder={null}
+        createError={createError ?? null}
+        isSubmittingOrder={false}
+        onClose={jest.fn()}
+        onCreateOrder={onCreateOrder}
+      />,
+    );
+    return onCreateOrder;
+  }
+
+  async function send(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'SupplierPicker' }));
+    await user.click(screen.getByRole('button', { name: 'Generar orden de compra' }));
+  }
+
+  it('precarga lo que falta por ordenar y envía la línea de la solicitud', async () => {
+    const user = userEvent.setup();
+    const onCreateOrder = renderManual();
+
+    expect(screen.getAllByLabelText('Cantidad')).toHaveLength(1);
+    expect(screen.getByLabelText('Cantidad')).toHaveValue(7);
+    await send(user);
+
+    expect(onCreateOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lines: [{ itemId: 'item-a', purchaseRequestLineId: 'line-a', quantity: 7, unitCost: 0 }],
+      }),
+    );
+  });
+
+  it('con un producto ajeno a la solicitud la línea va sin ella', async () => {
+    const user = userEvent.setup();
+    const onCreateOrder = renderManual();
+    jest.spyOn(inventoryApi, 'searchItemsForPicker').mockResolvedValue({
+      data: [{ id: 'item-z', label: 'Antena', sublabel: 'SKU-Z' }],
+      total: 1,
+    } as never);
+
+    await user.clear(screen.getByRole('combobox', { name: 'Producto' }));
+    await user.type(screen.getByRole('combobox', { name: 'Producto' }), 'Antena');
+    await user.click(await screen.findByRole('option', { name: /Antena/ }));
+    await send(user);
+
+    expect(onCreateOrder.mock.calls[0]![0].lines).toEqual([
+      { itemId: 'item-z', quantity: 7, unitCost: 0 },
+    ]);
+  });
+
+  it('propone lo solicitado menos lo ordenado y omite la línea sin nada por ordenar', () => {
+    renderManual(jest.fn(), undefined, [
+      { ...detail.lines[0]!, orderedQuantity: '4.50' },
+      { ...detail.lines[1]!, lineStatus: 'OPEN' as never, orderedQuantity: '1.00' },
+    ]);
+
+    expect(screen.getAllByLabelText('Cantidad')).toHaveLength(1);
+    expect(screen.getByLabelText('Cantidad')).toHaveValue(2.5);
+  });
+
+  it('tras generar deja solo el resultado: no se puede reenviar lo mismo', async () => {
+    renderManual(jest.fn().mockResolvedValue([{ id: 'po-1', status: 'PENDING_APPROVAL' }]));
+    await send(userEvent.setup());
+
+    expect(await screen.findByText(/Orden de compra generada/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Generar orden de compra' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agregar/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Cantidad')).not.toBeInTheDocument();
+  });
+
+  it('el rechazo del servidor se ve en el formulario sin perder lo escrito', () => {
+    renderManual(jest.fn(), 'La cantidad de la orden supera lo solicitado.');
+
+    expect(screen.getByText('La cantidad de la orden supera lo solicitado.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Cantidad')).toHaveValue(7);
   });
 });

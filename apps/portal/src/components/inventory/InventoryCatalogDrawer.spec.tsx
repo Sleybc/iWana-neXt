@@ -29,6 +29,13 @@ import {
   INVENTORY_NO_COST_LABEL,
   INVENTORY_STANDARD_COST_LABEL,
 } from './inventory-labels';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const item: InventoryItemRecord = {
   id: 'item-1',
@@ -223,6 +230,27 @@ describe('InventoryCatalogDrawer · F1 encabezado y secciones', () => {
     expect(screen.getByText(/Junto con el factor de conversión determina/)).toBeInTheDocument();
     expect(screen.getByText(/Cuántas unidades base trae una unidad de compra/)).toBeInTheDocument();
   });
+
+  it.each(['Factor de conversión a unidad base', 'Stock mínimo'])(
+    '«1.000» en «%s» no se guarda como 1',
+    async (label) => {
+      const user = userEvent.setup();
+      const { onUpdate } = renderDrawer({
+        item: {
+          ...item,
+          purchaseUnitOfMeasure: 'BOX',
+          purchaseToBaseUomFactor: '100.0000',
+          baseCost: '1500.00000',
+          minimumStock: '10.00',
+        },
+      });
+
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '1.000' } });
+      await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      expect(onUpdate).not.toHaveBeenCalled();
+    },
+  );
 
   it('F5a: la unidad base se elige del catálogo canónico y persiste su código', async () => {
     const user = userEvent.setup();
@@ -966,5 +994,62 @@ describe('InventoryCatalogDrawer · guarda del velo y capas (ola 5)', () => {
 
     expect(screen.getByRole('button', { name: 'Cerrar Editar producto' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Nombre')).toHaveFocus());
+  });
+});
+
+describe('InventoryCatalogDrawer · permiso de costos (adenda 2026-12-25)', () => {
+  const COST_KEYS = ['baseCost', 'standardCost', 'lastPurchaseCost', 'averageCost'] as const;
+  const withoutCosts: InventoryItemRecord = {
+    ...item,
+    baseCost: null,
+    standardCost: null,
+    lastPurchaseCost: null,
+    averageCost: null,
+  };
+
+  async function save() {
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Guardar cambios' }));
+  }
+
+  it('sin la clave no muestra los campos de costo ni los envía', async () => {
+    setCanReadCosts(false);
+    const { onUpdate } = renderDrawer({ item: withoutCosts, supplierOptions: [] });
+
+    for (const label of [
+      INVENTORY_AVERAGE_COST_LABEL,
+      INVENTORY_LAST_PURCHASE_COST_LABEL,
+      INVENTORY_STANDARD_COST_LABEL,
+      'Costo base',
+      INVENTORY_CATALOG_COSTS_SECTION_HELP_TEXT,
+    ]) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(INVENTORY_NO_COST_LABEL)).not.toBeInTheDocument();
+
+    await save();
+
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    const payload = onUpdate.mock.calls[0]![1];
+    for (const key of COST_KEYS) {
+      expect(payload).not.toHaveProperty(key);
+    }
+  });
+
+  it('con la clave, un costo que llegó en null y no se escribió no viaja como 0', async () => {
+    const { onUpdate } = renderDrawer({ item: withoutCosts, supplierOptions: [] });
+
+    expect(screen.getByLabelText('Costo base')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Costo estándar'), { target: { value: '900' } });
+    await save();
+
+    const payload = onUpdate.mock.calls[0]![1];
+    expect(payload).not.toHaveProperty('baseCost');
+    expect(payload).toHaveProperty('standardCost', 900);
+  });
+
+  it('sin permiso de gestión no ofrece guardar', () => {
+    renderDrawer({ canManage: false });
+
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
   });
 });

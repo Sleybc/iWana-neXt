@@ -201,6 +201,8 @@ export enum AccessPermissionKey {
   INVENTORY_STOCK_MANAGE = 'inventory.stock.manage',
   /** Ajustar existencias, cerrar conteos y aprobar o rechazar bajas (ADR-120 ola 3, D-1). */
   INVENTORY_STOCK_ADJUST = 'inventory.stock.adjust',
+  /** Ver y escribir costos de inventario; sin él la API los entrega en null (PRD MOD12, adenda 2026-12-25). */
+  INVENTORY_COSTS_READ = 'inventory.costs.read',
   INVENTORY_PURCHASING_READ = 'inventory.purchasing.read',
   INVENTORY_PURCHASING_MANAGE = 'inventory.purchasing.manage',
   BILLING_PAYMENTS_READ = 'billing.payments.read',

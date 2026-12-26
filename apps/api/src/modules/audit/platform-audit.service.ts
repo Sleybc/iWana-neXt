@@ -12,6 +12,7 @@ import type {
   EntityLifecycleMonth,
   EntityStatusEvent,
 } from './interfaces/entity-lifecycle.interface';
+import { hideInventoryCosts } from './audit-inventory-costs.policy';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
 import { splitChangedFields, storedNewValue } from './audit-changed-fields.storage';
 import { AuditEntryInput } from './interfaces/audit-entry.interface';
@@ -412,8 +413,15 @@ export class PlatformAuditService {
       entityType: entry.entityType,
       entityId: entry.entityId,
       // Defensa en profundidad: re-sanitizar en lectura por registros legacy pre-política.
-      oldValue: sanitizeAuditPayload(entry.oldValue),
-      ...splitChangedFields(sanitizeAuditPayload(entry.newValue)),
+      // La plataforma no tiene permisos de empresa: nunca ve costos de inventario.
+      ...hideInventoryCosts(
+        entry.entityType,
+        {
+          oldValue: sanitizeAuditPayload(entry.oldValue),
+          ...splitChangedFields(sanitizeAuditPayload(entry.newValue)),
+        },
+        undefined,
+      ),
       ipAddress: entry.ipAddress,
       userAgent: entry.userAgent,
       requestId: entry.requestId,

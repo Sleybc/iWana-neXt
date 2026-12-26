@@ -170,7 +170,7 @@ describe('SerializedAssetService.listUsefulLifeAlerts', () => {
     expect(result.data[0]?.status).toBe('vencida');
   });
 
-  it('excluye estados terminales WRITTEN_OFF, LOST y SOLD (CA-H6-04)', async () => {
+  it('excluye los estados finales, también el equipo consumido (CA-H6-04)', async () => {
     const { manager, qb } = buildManager([], 0);
     runInTenantSchemaMock.mockImplementation(async (_ds, _schema, work) =>
       work({ manager } as never),
@@ -180,9 +180,10 @@ describe('SerializedAssetService.listUsefulLifeAlerts', () => {
 
     expect(qb.andWhere).toHaveBeenCalledWith('asset.current_status NOT IN (:...terminalStatuses)', {
       terminalStatuses: [
+        SerializedAssetStatus.SOLD,
+        SerializedAssetStatus.INTERNAL_CONSUMED,
         SerializedAssetStatus.WRITTEN_OFF,
         SerializedAssetStatus.LOST,
-        SerializedAssetStatus.SOLD,
       ],
     });
   });

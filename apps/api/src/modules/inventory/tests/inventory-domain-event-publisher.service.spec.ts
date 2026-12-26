@@ -255,6 +255,7 @@ describe('InventoryDomainEventPublisher.captureItemSnapshots', () => {
               id: 'item-1',
               sku: 'SKU-001',
               purchasable: true,
+              inventoryControlled: true,
               status: InventoryItemStatus.ACTIVE,
               minimumStock: '8.00',
               reorderPoint: '0.00',

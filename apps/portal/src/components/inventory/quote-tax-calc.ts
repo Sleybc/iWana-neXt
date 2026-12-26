@@ -95,18 +95,13 @@ export function inferQuoteTaxEffect(code: string): QuoteTaxEffect {
   return 'WITHHOLD';
 }
 
-/** HALF_UP a 2 decimales con centavos enteros. */
+/** HALF_UP a centavos, igual que el servidor (`roundHalfUpToCents` de la API). */
 export function roundHalfUpToCents(value: number): number {
-  if (!Number.isFinite(value)) {
+  const rounded = Number(`${Math.round(Number(`${Math.abs(value)}e2`))}e-2`);
+  if (!Number.isFinite(rounded)) {
     return 0;
   }
-  const sign = value < 0 ? -1 : 1;
-  const abs = Math.abs(value);
-  const scaledRounded = Math.round(abs * 10000);
-  const remainder = scaledRounded % 100;
-  const cents = Math.trunc(scaledRounded / 100);
-  const roundedCents = remainder >= 50 ? cents + 1 : cents;
-  return (sign * roundedCents) / 100;
+  return value < 0 ? -rounded : rounded;
 }
 
 export function parseQuoteTaxRate(raw: string): number | null {
@@ -200,8 +195,9 @@ export function computeQuoteTaxPreview(input: {
   shippingCost: number;
   taxes: QuoteTaxState;
 }): QuoteTaxPreview {
-  const amount = Number.isFinite(input.amount) ? input.amount : 0;
-  const shippingCost = Number.isFinite(input.shippingCost) ? input.shippingCost : 0;
+  // El servidor calcula sobre importes ya en centavos.
+  const amount = roundHalfUpToCents(input.amount);
+  const shippingCost = roundHalfUpToCents(input.shippingCost);
   const valid = areQuoteTaxesValid(input.taxes);
   const lines: QuoteTaxPreviewLine[] = [];
 

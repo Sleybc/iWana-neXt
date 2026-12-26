@@ -22,6 +22,11 @@ import {
 import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { QuoteComparisonPanel } from './QuoteComparisonPanel';
 
+const SELF_BLOCK_REASONS = {
+  requested: 'No puedes aprobar una solicitud que creaste tú mismo: debe hacerlo otra persona.',
+  edited: 'No puedes aprobar una solicitud que editaste por última vez: debe hacerlo otra persona.',
+};
+
 interface ApprovalDecisionPanelProps {
   detail: PurchaseRequestDetailRecord;
   exceptionReason: string;
@@ -30,6 +35,8 @@ interface ApprovalDecisionPanelProps {
   onApprovalNotesChange: (value: string) => void;
   approveError?: string | null;
   canApproveNow: boolean;
+  /** La persona conectada solicitó o editó la compra: se explica en vez de ofrecer la acción. */
+  selfBlock?: keyof typeof SELF_BLOCK_REASONS | null;
   supplierLabels?: Record<string, string>;
 }
 
@@ -50,6 +57,7 @@ export function ApprovalDecisionPanel({
   onApprovalNotesChange,
   approveError,
   canApproveNow,
+  selfBlock = null,
   supplierLabels,
 }: ApprovalDecisionPanelProps) {
   const { request, approvalPolicy, quotes, estimatedAmount } = detail;
@@ -101,7 +109,13 @@ export function ApprovalDecisionPanel({
         </Card>
       ) : null}
 
-      {!terminal && !canApproveNow ? (
+      {!terminal && selfBlock ? (
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {SELF_BLOCK_REASONS[selfBlock]}
+        </p>
+      ) : null}
+
+      {!terminal && !selfBlock && !canApproveNow ? (
         <EmptyState
           variant="block"
           title="Aún no puedes aprobar"

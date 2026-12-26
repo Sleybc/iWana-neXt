@@ -45,6 +45,7 @@ import {
   ApiError,
   type AddSupplierQuoteDto,
   type CancelPurchaseOrderDto,
+  type ClosePurchaseOrderDto,
   type CancelPurchaseRequestDto,
   type UpdatePurchaseRequestDto,
   type UpdateSupplierQuoteDto,
@@ -127,8 +128,8 @@ import { LowStockList } from './LowStockList';
 
 import { StockIssuesWorkspace } from './StockIssuesWorkspace';
 import { StockCountsWorkspace } from './StockCountsWorkspace';
-import { MovementsWorkspace } from './MovementsWorkspace';
-import { WriteOffsPanel } from './WriteOffsPanel';
+import { MovementsWorkspace, type ReturnFormState, type SaleFormState } from './MovementsWorkspace';
+import { WriteOffsPanel, type WriteOffRequestFormState } from './WriteOffsPanel';
 import {
   buildTakenCodePrefixSet,
   isValidCategoryCodePrefix,
@@ -155,6 +156,7 @@ import {
 } from './inventory-nav';
 import {
   EMPTY_INVENTORY_LIST_META,
+  loadListView,
   INVENTORY_LIST_PAGE_SIZE,
   INVENTORY_SOFT_CAP_PAGE_SIZE,
   drainInventoryBalances,
@@ -164,6 +166,7 @@ import {
 } from './inventory-list-pagination';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
 import { trackEvent } from '@/lib/analytics';
+import { parseTypedNumber } from './decimal-cents';
 
 /** Estados de «Activos a vigilar», en el formato de lista de `GET /inventory/assets`. */
 const MONITORED_ASSET_STATUSES = [
@@ -219,6 +222,8 @@ const SERIAL_NOT_FOUND_MESSAGE =
 function mapInventoryError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión de nuevo para continuar.';
+    // El servidor explica qué permiso falta y cómo seguir sin él.
+    if (error.code === 'INVENTORY_COSTS_FORBIDDEN') return error.message;
     if (error.status === 403) return 'No tienes permisos para operar Inventario.';
     if (error.status === 404 && error.message !== SERIAL_NOT_FOUND_MESSAGE) {
       return 'El recurso solicitado ya no está disponible.';
@@ -374,6 +379,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [latestQuoteAmount, setLatestQuoteAmount] = useState<string | null>(null);
   const [latestOrder, setLatestOrder] = useState<PurchaseOrderRecord | null>(null);
   const [latestOrderLines, setLatestOrderLines] = useState<PurchaseOrderLineRecord[]>([]);
+  const [orderLoadError, setOrderLoadError] = useState<string | null>(null);
   const [latestReceipt, setLatestReceipt] = useState<GoodsReceiptResultRecord | null>(null);
   const [latestCounterPurchase, setLatestCounterPurchase] =
     useState<StockMovementResultRecord | null>(null);
@@ -394,7 +400,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [isSubmittingCounterPurchase, setIsSubmittingCounterPurchase] = useState(false);
   const [isSubmittingMovement, setIsSubmittingMovement] = useState(false);
   const [isSubmittingWriteOff, setIsSubmittingWriteOff] = useState(false);
-  const [saleForm, setSaleForm] = useState({
+  const [saleForm, setSaleForm] = useState<SaleFormState>({
     itemId: '',
     locationId: '',
     quantity: '1',
@@ -402,7 +408,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     serialNumber: '',
     notes: '',
   });
-  const [returnForm, setReturnForm] = useState({
+  const [returnForm, setReturnForm] = useState<ReturnFormState>({
     itemId: '',
     sourceLocationId: '',
     destinationLocationId: '',
@@ -411,7 +417,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     targetStatus: SerializedAssetStatus.IN_TRANSIT,
     notes: '',
   });
-  const [writeOffForm, setWriteOffForm] = useState({
+  const [writeOffForm, setWriteOffForm] = useState<WriteOffRequestFormState>({
     itemId: '',
     serializedAssetId: '',
     locationId: '',
@@ -419,7 +425,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     reason: WriteOffReason.DAMAGED,
     notes: '',
   });
-  const [movementError, setMovementError] = useState<string | null>(null);
+  const [movementError, setMovementError] = useState<{
+    form: 'sale' | 'return';
+    message: string;
+  } | null>(null);
   const saleSerialControl = useSerialControl(saleForm.itemId);
   const returnSerialControl = useSerialControl(returnForm.itemId);
   const writeOffSerialControl = useSerialControl(writeOffForm.itemId);
@@ -429,6 +438,8 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const [writeOffError, setWriteOffError] = useState<string | null>(null);
   const [writeOffSuccess, setWriteOffSuccess] = useState<string | null>(null);
   const [pendingWriteOffs, setPendingWriteOffs] = useState<InventoryWriteOffRecord[]>([]);
+  const [pendingWriteOffsMeta, setPendingWriteOffsMeta] =
+    useState<InventoryListMeta>(EMPTY_INVENTORY_LIST_META);
   const [writeOffHistoryRevision, setWriteOffHistoryRevision] = useState(0);
   const [purchaseListRevision, setPurchaseListRevision] = useState(0);
   const [issuesListRevision, setIssuesListRevision] = useState(0);
@@ -779,19 +790,28 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     [loadBootstrap],
   );
 
+  // Páginas de pendientes ya pedidas: al aprobar o actualizar se vuelven a leer las mismas.
+  const pendingWriteOffsPageRef = useRef(1);
   const loadPendingWriteOffs = useCallback(async () => {
     setIsLoadingPendingWriteOffs(true);
     setPendingWriteOffsError(null);
     try {
-      const response = await inventoryApi.writeOffs.list({
-        status: WriteOffStatus.PENDING_APPROVAL,
-        page: 1,
-        limit: INVENTORY_SOFT_CAP_PAGE_SIZE,
-      });
+      const response = await loadListView(
+        (page) =>
+          inventoryApi.writeOffs.list({
+            status: WriteOffStatus.PENDING_APPROVAL,
+            page,
+            limit: INVENTORY_SOFT_CAP_PAGE_SIZE,
+          }),
+        pendingWriteOffsPageRef.current,
+        INVENTORY_SOFT_CAP_PAGE_SIZE,
+      );
       setPendingWriteOffs(response.data);
+      setPendingWriteOffsMeta(response.meta);
     } catch (loadError) {
       setPendingWriteOffsError(mapInventoryError(loadError));
       setPendingWriteOffs([]);
+      setPendingWriteOffsMeta(EMPTY_INVENTORY_LIST_META);
     } finally {
       setIsLoadingPendingWriteOffs(false);
     }
@@ -1416,7 +1436,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
   }
 
-  async function openCatalogItemDetail(item: InventoryItemRecord) {
+  async function openCatalogItemDetail(item: Pick<InventoryItemRecord, 'id'>) {
     const detailLoad = itemDetailRequest.begin();
     setCatalogSubmitError(null);
     try {
@@ -1643,9 +1663,29 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     [closeAssetDetail, handleTabChange],
   );
 
+  /** Abre Bajas con el equipo perdido en tránsito ya elegido. */
+  function openInTransitWriteOff(asset: SerializedAssetDetailRecord) {
+    closeAssetDetail();
+    setWriteOffError(null);
+    setWriteOffSuccess(null);
+    setWriteOffForm({
+      itemId: asset.inventoryItemId,
+      itemLabel: asset.item ? `${asset.item.sku} · ${asset.item.name}` : null,
+      serializedAssetId: asset.id,
+      assetLabel: asset.serialNumber ?? asset.assetTag ?? 'sin serial',
+      locationId: '',
+      quantity: '1',
+      reason: WriteOffReason.LOST,
+      notes: '',
+    });
+    handleTabChange('writeoffs');
+  }
+
   /** Desde la ficha llega con la ubicación; desde la fila, el diálogo la consulta. */
-  function openAssetReview(asset: SerializedAssetRecord | SerializedAssetDetailRecord) {
-    const action = getAssetReviewAction(asset.currentStatus);
+  function openAssetReview(
+    asset: SerializedAssetRecord | SerializedAssetDetailRecord,
+    action = getAssetReviewAction(asset.currentStatus),
+  ) {
     if (!action) return;
     setReviewTarget({
       assetId: asset.id,
@@ -1684,8 +1724,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       const quote = await purchasingApi.addQuote(requestId, payload);
       setLatestQuoteAmount(quote.amount);
       await loadData(true);
+      return true;
     } catch (submitError) {
       setQuoteError(mapInventoryError(submitError));
+      return false;
     } finally {
       setIsSubmittingQuote(false);
     }
@@ -1742,8 +1784,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     try {
       await purchasingApi.createAwards(requestId, mapContractAwardsToApiDto(awards));
       await loadData(true);
+      return true;
     } catch (submitError) {
       setAwardsError(mapInventoryError(submitError));
+      return false;
     } finally {
       setIsSubmittingAwards(false);
     }
@@ -1836,11 +1880,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
   }
 
-  async function handleCloseOrder(orderId: string) {
+  async function handleCloseOrder(orderId: string, payload?: ClosePurchaseOrderDto) {
     setIsSubmittingCloseOrder(true);
     setCloseOrderError(null);
     try {
-      await purchasingApi.closeOrder(orderId);
+      await purchasingApi.closeOrder(orderId, payload);
       await loadData(true);
     } catch (submitError) {
       setCloseOrderError(mapInventoryError(submitError));
@@ -1852,13 +1896,15 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const loadOrderDetail = useCallback(
     async (orderId: string) => {
       const detailLoad = orderDetailRequest.begin();
+      setOrderLoadError(null);
       try {
         const detail = await purchasingApi.getOrder(orderId);
         if (!detailLoad.isCurrent()) return;
         setLatestOrder(detail);
         setLatestOrderLines(detail.lines);
-      } catch {
+      } catch (loadError) {
         if (!detailLoad.isCurrent()) return;
+        setOrderLoadError(mapInventoryError(loadError));
         setLatestOrder(null);
         setLatestOrderLines([]);
       }
@@ -1891,8 +1937,9 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         }
 
         await loadOrderDetail(receivable.id);
-      } catch {
+      } catch (loadError) {
         if (!detailLoad.isCurrent()) return;
+        setOrderLoadError(mapInventoryError(loadError));
         setLatestOrder(null);
         setLatestOrderLines([]);
       }
@@ -1955,21 +2002,32 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
   }
 
+  /** `true` si la recepción quedó guardada, aunque después falle la recarga. */
   async function handleReceiveOrder(purchaseOrderId: string, payload: ReceivePurchaseOrderDto) {
     const detailLoad = orderDetailRequest.begin();
     setIsSubmittingReceipt(true);
     setReceiptError(null);
+    setLatestReceipt(null);
     try {
-      const receipt = await purchasingApi.receiveOrder(purchaseOrderId, payload);
-      setLatestReceipt(receipt);
-      const detail = await purchasingApi.getOrder(purchaseOrderId);
-      if (detailLoad.isCurrent()) {
-        setLatestOrder(detail);
-        setLatestOrderLines(detail.lines);
+      try {
+        setLatestReceipt(await purchasingApi.receiveOrder(purchaseOrderId, payload));
+      } catch (submitError) {
+        setReceiptError(mapInventoryError(submitError));
+        return false;
       }
-      await loadData(true);
-    } catch (submitError) {
-      setReceiptError(mapInventoryError(submitError));
+      try {
+        const detail = await purchasingApi.getOrder(purchaseOrderId);
+        if (detailLoad.isCurrent()) {
+          setLatestOrder(detail);
+          setLatestOrderLines(detail.lines);
+        }
+        await loadData(true);
+      } catch {
+        setReceiptError(
+          'La vista no se pudo actualizar. Cierra la solicitud y vuelve a abrirla antes de registrar otra recepción.',
+        );
+      }
+      return true;
     } finally {
       setIsSubmittingReceipt(false);
     }
@@ -1984,7 +2042,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       await loadData(true);
     } catch (submitError) {
       setCounterPurchaseError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
     } finally {
       setIsSubmittingCounterPurchase(false);
     }
@@ -2004,16 +2061,16 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     await loadData(true);
   }
 
+  // Salidas y Conteos muestran sus propios errores: `error` es el aviso de carga de toda la pantalla
+  // y, escrito aquí, seguiría visible en las otras secciones.
   async function handleDispatchIssue(issueId: string, payload: DispatchStockIssueDto) {
     setMovementNotice(null);
-    setError(null);
     try {
       const result = await inventoryApi.dispatchIssue(issueId, payload);
       setMovementNotice('Salida despachada y registrada en el historial.');
       await loadData(true);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
@@ -2023,41 +2080,35 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
   async function handleUpdateIssue(issueId: string, payload: UpdateStockIssueDto) {
     setMovementNotice(null);
-    setError(null);
     try {
       await inventoryApi.updateIssue(issueId, payload);
       setMovementNotice('Salida actualizada.');
       await loadData(true);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
   async function handleCancelIssue(issueId: string) {
     setMovementNotice(null);
-    setError(null);
     try {
       await inventoryApi.cancelIssue(issueId);
       setMovementNotice('Salida cancelada.');
       await loadData(true);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
   async function handleCreateCount(payload: CreateStockCountDto): Promise<StockCountDetailRecord> {
     setMovementNotice(null);
-    setError(null);
     try {
       const created = await inventoryApi.createCount(payload);
       setMovementNotice(`Conteo ${created.countNumber} creado.`);
       await loadData(true);
       return created;
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
@@ -2065,38 +2116,32 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     countId: string,
     payload: UpdateStockCountDto,
   ): Promise<StockCountDetailRecord> {
-    setError(null);
     try {
       return await inventoryApi.updateCount(countId, payload);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
   async function handleCloseCount(countId: string) {
     setMovementNotice(null);
-    setError(null);
     try {
       await inventoryApi.closeCount(countId);
       setMovementNotice('Conteo cerrado y ajuste aplicado al inventario.');
       await loadData(true);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
   async function handleCancelCount(countId: string) {
     setMovementNotice(null);
-    setError(null);
     try {
       await inventoryApi.cancelCount(countId);
       setMovementNotice('Conteo cancelado.');
       await loadData(true);
     } catch (submitError) {
-      setError(mapInventoryError(submitError));
-      throw submitError instanceof Error ? submitError : new Error(mapInventoryError(submitError));
+      throw new Error(mapInventoryError(submitError));
     }
   }
 
@@ -2133,12 +2178,14 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   }
 
   async function submitMovement<T extends object>({
+    form,
     attempt,
     payload,
     register,
     notices,
     resetForm,
   }: {
+    form: 'sale' | 'return';
     attempt: ReturnType<typeof createMovementAttempt>;
     payload: T;
     register: (dto: T & { idempotencyKey: string }) => Promise<StockMovementResultRecord>;
@@ -2162,7 +2209,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       await loadData(true);
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.status === 409) attempt.conflict();
-      setMovementError(mapInventoryError(submitError));
+      setMovementError({ form, message: mapInventoryError(submitError) });
     } finally {
       attempt.inFlight = false;
       setIsSubmittingMovement(false);
@@ -2171,6 +2218,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
   function handleSale() {
     return submitMovement({
+      form: 'sale',
       attempt: saleAttempt,
       payload: {
         itemId: saleForm.itemId,
@@ -2200,6 +2248,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       returnForm.quantity,
     );
     return submitMovement({
+      form: 'return',
       attempt: returnAttempt,
       payload: {
         itemId: returnForm.itemId,
@@ -2241,7 +2290,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       itemId: writeOffForm.itemId || null,
       serializedAssetId,
       locationId: writeOffForm.locationId || null,
-      quantity: serializedAssetId ? 1 : Number(writeOffForm.quantity || '0'),
+      quantity: serializedAssetId ? 1 : parseTypedNumber(writeOffForm.quantity),
       reason: writeOffForm.reason,
       notes: writeOffForm.notes.trim() || null,
     };
@@ -2297,13 +2346,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     }
   }
 
-  async function handleRejectWriteOff(writeOffId: string, rejectionNotes?: string | null) {
+  async function handleRejectWriteOff(writeOffId: string, notes?: string | null) {
     setProcessingWriteOffId(writeOffId);
     setWriteOffActionError(null);
     try {
-      await inventoryApi.writeOffs.reject(writeOffId, {
-        rejectionNotes: rejectionNotes ?? null,
-      });
+      await inventoryApi.writeOffs.reject(writeOffId, { notes: notes ?? null });
       setMovementNotice('Solicitud de baja rechazada.');
       await loadWriteOffs();
     } catch (submitError) {
@@ -2532,9 +2579,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     >
                       Actualizar
                     </Button>
-                    <Button type="button" variant="primary" onClick={openCreateProductDialog}>
-                      Nuevo producto
-                    </Button>
+                    {canManageStock ? (
+                      <Button type="button" variant="primary" onClick={openCreateProductDialog}>
+                        Nuevo producto
+                      </Button>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
@@ -2546,9 +2595,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     >
                       Actualizar
                     </Button>
-                    <Button type="button" variant="primary" onClick={() => openCategoryDrawer()}>
-                      Nueva categoría
-                    </Button>
+                    {canManageStock ? (
+                      <Button type="button" variant="primary" onClick={() => openCategoryDrawer()}>
+                        Nueva categoría
+                      </Button>
+                    ) : null}
                   </div>
                 )
               }
@@ -2595,15 +2646,23 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     isRefreshing={isRefreshingCatalog}
                     onFiltersChange={setCatalogFilters}
                     onClearFilters={() => setCatalogFilters(EMPTY_CATALOG_FILTERS)}
-                    onCreateProduct={openCreateProductDialog}
                     onRowClick={(item) => void openCatalogItemDetail(item)}
-                    onDelete={handleDeleteCatalogItem}
                     deletingItemId={deletingCatalogItemId}
-                    createAction={
-                      <Button type="button" variant="primary" onClick={openCreateProductDialog}>
-                        Nuevo producto
-                      </Button>
-                    }
+                    {...(canManageStock
+                      ? {
+                          onCreateProduct: openCreateProductDialog,
+                          onDelete: handleDeleteCatalogItem,
+                          createAction: (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              onClick={openCreateProductDialog}
+                            >
+                              Nuevo producto
+                            </Button>
+                          ),
+                        }
+                      : {})}
                   />
                 </TabsContent>
 
@@ -2627,13 +2686,21 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     onSearchChange={setCategoriesSearch}
                     isLoading={isLoadingCategories}
                     isRefreshing={isRefreshingCategories}
-                    onCreateCategory={() => openCategoryDrawer()}
                     onRowClick={(category) => void openCategoryDetail(category)}
-                    createAction={
-                      <Button type="button" variant="primary" onClick={() => openCategoryDrawer()}>
-                        Nueva categoría
-                      </Button>
-                    }
+                    {...(canManageStock
+                      ? {
+                          onCreateCategory: () => openCategoryDrawer(),
+                          createAction: (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              onClick={() => openCategoryDrawer()}
+                            >
+                              Nueva categoría
+                            </Button>
+                          ),
+                        }
+                      : {})}
                   />
                 </TabsContent>
               </Tabs>
@@ -2653,6 +2720,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               </Alert>
             ) : null}
             <PurchaseWorkspace
+              {...(user?.id ? { currentUserId: user.id } : {})}
               items={items}
               catalogOptions={catalogOptions}
               supplierLabels={supplierLabels}
@@ -2660,6 +2728,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               locations={locations}
               latestOrder={latestOrder}
               latestOrderLines={latestOrderLines}
+              orderLoadError={orderLoadError}
               latestReceipt={latestReceipt}
               listRevision={purchaseListRevision}
               isSubmittingRequest={isSubmittingRequest}
@@ -2704,7 +2773,8 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               onApproveOrder={handleApproveOrder}
               onCancelOrder={handleCancelOrder}
               onCloseOrder={handleCloseOrder}
-              onCounterPurchase={handleCounterPurchase}
+              canManage={canManagePurchasing}
+              {...(canManageStock ? { onCounterPurchase: handleCounterPurchase } : {})}
               onDismissCounterPurchaseSuccess={() => {
                 setLatestCounterPurchase(null);
                 setCounterPurchaseError(null);
@@ -2740,13 +2810,16 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   >
                     Actualizar
                   </Button>
-                  <Button type="button" variant="primary" onClick={() => openSupplierDrawer()}>
-                    Nuevo proveedor
-                  </Button>
+                  {canManagePurchasing ? (
+                    <Button type="button" variant="primary" onClick={() => openSupplierDrawer()}>
+                      Nuevo proveedor
+                    </Button>
+                  ) : null}
                 </div>
               }
             >
               <SuppliersPanel
+                canManage={canManagePurchasing}
                 listRevision={suppliersListRevision}
                 onCreate={() => openSupplierDrawer()}
                 onRowClick={(supplier) => void openSupplierDetail(supplier)}
@@ -2786,6 +2859,14 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                 setPendingComposerPrefill(values);
                 handleTabChange('purchasing');
               }}
+              {...(canManageStock
+                ? {
+                    onEditItem: (itemId: string) => {
+                      handleTabChange('catalog');
+                      void openCatalogItemDetail({ id: itemId });
+                    },
+                  }
+                : {})}
             />
           </TabsContent>
 
@@ -2820,12 +2901,16 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                 balancesHasMore={inventoryHasMore(balancesMeta)}
                 isLoadingMoreBalances={isLoadingMoreBalances}
                 onLoadMoreBalances={() => void loadMoreBalances()}
-                onCreateLocation={openLocationCreateDialog}
-                onEditLocation={(location) => {
-                  setLocationEditItem(location);
-                  setLocationSubmitError(null);
-                  setLocationDialogOpen(true);
-                }}
+                {...(canManageStock
+                  ? {
+                      onCreateLocation: openLocationCreateDialog,
+                      onEditLocation: (location: StockLocationRecord) => {
+                        setLocationEditItem(location);
+                        setLocationSubmitError(null);
+                        setLocationDialogOpen(true);
+                      },
+                    }
+                  : {})}
               />
             </Panel>
           </TabsContent>
@@ -2837,6 +2922,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             className="space-y-6"
           >
             <StockIssuesWorkspace
+              canManage={canManageStock}
               items={items}
               assets={assets}
               locations={locations}
@@ -2863,6 +2949,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             <StockCountsWorkspace
               locations={locations}
               categories={categories}
+              canManage={canManageStock}
               canClose={canAdjustStock}
               listRevision={countsListRevision}
               error={error}
@@ -2904,6 +2991,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             className="space-y-6"
           >
             <MovementsWorkspace
+              canManage={canManageStock}
               saleForm={saleForm}
               onSaleFormChange={setSaleForm}
               returnForm={returnForm}
@@ -2924,7 +3012,14 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             className="space-y-6"
           >
             <WriteOffsPanel
+              canRequest={canManageStock}
               pending={pendingWriteOffs}
+              pendingTotal={pendingWriteOffsMeta.total}
+              pendingHasMore={inventoryHasMore(pendingWriteOffsMeta)}
+              onLoadMorePending={() => {
+                pendingWriteOffsPageRef.current += 1;
+                void loadPendingWriteOffs();
+              }}
               requestForm={writeOffForm}
               serialControl={writeOffSerialControl}
               onRequestFormChange={setWriteOffForm}
@@ -2952,7 +3047,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       ) : null}
 
       <StockLocationFormDialog
-        open={locationDialogOpen}
+        open={locationDialogOpen && canManageStock}
         location={locationEditItem}
         existingLocations={locations}
         operationalUsers={tenantUsers}
@@ -2975,7 +3070,9 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         onLoadMoreLifecycle={() => void assetDetail.loadMoreLifecycle()}
         onLoadMoreMovements={() => void assetDetail.loadMoreMovements()}
         onOpenKardex={handleOpenAssetKardex}
-        {...(canManageStock ? { onFinishReview: openAssetReview } : {})}
+        {...(canManageStock
+          ? { onFinishReview: openAssetReview, onWriteOffInTransit: openInTransitWriteOff }
+          : {})}
       />
 
       {reviewTarget ? (
@@ -2994,7 +3091,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       ) : null}
 
       <InventoryCreateProductDialog
-        open={createProductOpen}
+        open={createProductOpen && canManageStock}
         returnFocusFallbackRef={catalogTitleRef}
         categories={categories}
         isSubmitting={isSubmittingCatalogItem}
@@ -3084,6 +3181,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       {catalogEditItem ? (
         <InventoryCatalogDrawer
           open={catalogDrawerOpen}
+          canManage={canManageStock}
           returnFocusFallbackRef={catalogTitleRef}
           item={catalogEditItem}
           categories={categories}
@@ -3110,6 +3208,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
       <InventoryCategoryDrawer
         open={categoryDrawerOpen}
+        canManage={canManageStock}
         category={categoryEditItem}
         existingCategories={categories}
         isSubmitting={isSubmittingCategory}
@@ -3124,6 +3223,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       />
 
       <SupplierFormDrawer
+        canManage={canManagePurchasing}
         open={supplierDrawerOpen}
         returnFocusFallbackRef={suppliersTitleRef}
         supplier={supplierEditItem}

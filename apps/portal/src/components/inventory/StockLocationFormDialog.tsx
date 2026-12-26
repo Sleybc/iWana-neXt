@@ -26,6 +26,7 @@ import type {
 import { buildInternalUserLabel, mapUsersToSelectOptions } from '@/lib/portal-user-options';
 import { getStockLocationStatusLabel, getStockLocationTypeLabel } from './inventory-labels';
 import { resolveNextStockLocationCode } from './inventory-location-code';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
 
 const MOBILE_LOCATION_TYPES = new Set<StockLocationType>([
   StockLocationType.MOBILE_TECHNICIAN,
@@ -129,7 +130,8 @@ export function StockLocationFormDialog({
       return true;
     }
 
-    if (values.maxCapacity.trim() && Number(values.maxCapacity) < 0) {
+    // `NaN >= 0` es falso: lo ilegible también bloquea.
+    if (!(parseTypedNumber(values.maxCapacity) >= 0)) {
       return true;
     }
 
@@ -148,7 +150,9 @@ export function StockLocationFormDialog({
 
   async function handleSubmit() {
     const normalizedResponsible = values.responsibleRefId.trim() || null;
-    const normalizedCapacity = values.maxCapacity.trim() ? Number(values.maxCapacity) : null;
+    const normalizedCapacity = values.maxCapacity.trim()
+      ? parseTypedNumber(values.maxCapacity)
+      : null;
 
     if (isEditing && location) {
       await onUpdate(location.id, {
@@ -279,6 +283,7 @@ export function StockLocationFormDialog({
                 min="0"
                 step="0.01"
                 value={values.maxCapacity}
+                error={typedNumberError(values.maxCapacity)}
                 onChange={(event) =>
                   setValues((current) => ({ ...current, maxCapacity: event.target.value }))
                 }

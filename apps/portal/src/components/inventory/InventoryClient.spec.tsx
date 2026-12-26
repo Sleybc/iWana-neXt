@@ -41,7 +41,6 @@ import { INVENTORY_NAV_GROUPS } from './inventory-nav';
 import {
   CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE,
   formatInventoryCurrency,
-  getInventoryItemCategoryLabel,
   getPurchaseRequestStatusLabel,
   getWriteOffReasonLabel,
 } from './inventory-labels';
@@ -449,6 +448,26 @@ function mockResolvedPermissions(permissions: AccessPermissionKey[]) {
   });
 }
 
+/** Alta y edición en existencias exigen `inventory.stock.manage`; sin ajuste ni compras. */
+function mockStockOperatorPermissions() {
+  mockResolvedPermissions([
+    AccessPermissionKey.INVENTORY_STOCK_READ,
+    AccessPermissionKey.INVENTORY_STOCK_MANAGE,
+    AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    // Quien lee compras recibe los costos (adenda 2026-12-25).
+    AccessPermissionKey.INVENTORY_COSTS_READ,
+  ]);
+}
+
+/** Crear, resolver y adjudicar compras exige `inventory.purchasing.manage` (B7). */
+function mockPurchasingPermissions() {
+  mockResolvedPermissions([
+    AccessPermissionKey.INVENTORY_STOCK_READ,
+    AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
+  ]);
+}
+
 function openCatalogProductsTab() {
   fireEvent.click(screen.getByRole('button', { name: 'Catálogo' }));
   fireEvent.click(screen.getByRole('tab', { name: 'Productos' }));
@@ -472,7 +491,7 @@ describe('InventoryClient', () => {
       logout: jest.fn(),
       refreshProfile: jest.fn(),
     });
-    mockDegradedPermissions();
+    mockStockOperatorPermissions();
     inventoryApiMock.createItem.mockClear();
     inventoryApiMock.dashboard.mockResolvedValue({
       itemsCount: 3,
@@ -1103,7 +1122,6 @@ describe('InventoryClient', () => {
   });
 
   it('expone etiquetas amigables para enums del módulo', () => {
-    expect(getInventoryItemCategoryLabel(InventoryItemCategory.CPE)).toBe('Equipos de cliente');
     expect(getPurchaseRequestStatusLabel(PurchaseRequestStatus.PENDING_QUOTES)).toBe(
       'Pendiente de cotizaciones',
     );
@@ -1164,7 +1182,7 @@ describe('InventoryClient', () => {
     expect(screen.queryByText('Productos con existencia')).not.toBeInTheDocument();
   });
 
-  it('lee una solicitud ya recibida como cerrada y no la cuenta en «Por recibir»', async () => {
+  it('lee una solicitud ya recibida como cerrada', async () => {
     purchasingApiMock.listRequests.mockResolvedValue({
       data: [
         {
@@ -1213,9 +1231,6 @@ describe('InventoryClient', () => {
     expect(
       within(row as HTMLElement).queryByText('Convertida en orden de compra'),
     ).not.toBeInTheDocument();
-
-    const pendingReceiptCard = screen.getByRole('button', { name: /Por recibir/i });
-    expect(within(pendingReceiptCard).getByText('0')).toBeInTheDocument();
   });
 
   it('«Activos a vigilar» pide los tres estados al servidor y usa su total', async () => {
@@ -1530,6 +1545,7 @@ describe('InventoryClient', () => {
   });
 
   it('permite crear una solicitud con lineas desde el compositor', async () => {
+    mockPurchasingPermissions();
     const user = userEvent.setup();
     render(<InventoryClient />);
 
@@ -1581,6 +1597,7 @@ describe('InventoryClient', () => {
   }, 15000);
 
   it('switches from tray mode to create mode without keeping the tray visible', async () => {
+    mockPurchasingPermissions();
     const user = userEvent.setup();
     mockMatchMedia(true);
     render(<InventoryClient />);
@@ -1602,6 +1619,7 @@ describe('InventoryClient', () => {
   });
 
   it('returns to tray mode without resetting active filters', async () => {
+    mockPurchasingPermissions();
     const user = userEvent.setup();
     mockMatchMedia(true);
     render(<InventoryClient />);
@@ -1624,6 +1642,7 @@ describe('InventoryClient', () => {
   });
 
   it('keeps create mode open when request creation fails', async () => {
+    mockPurchasingPermissions();
     mockMatchMedia(true);
     purchasingApiMock.createRequest.mockRejectedValueOnce(
       new ApiError(500, 'PURCHASE_REQUEST_CREATE_FAILED', 'No se pudo crear la solicitud.'),
@@ -1667,6 +1686,7 @@ describe('InventoryClient', () => {
   }, 10000);
 
   it('shows a two-step create flow on mobile instead of a long dialog', async () => {
+    mockPurchasingPermissions();
     mockMatchMedia(false);
     render(<InventoryClient />);
 
@@ -1705,6 +1725,7 @@ describe('InventoryClient', () => {
   });
 
   it('permite rechazar una solicitud pendiente desde el workbench', async () => {
+    mockPurchasingPermissions();
     purchasingApiMock.rejectRequest.mockResolvedValue({
       id: 'pr-1',
       tenantId: 'tenant-1',
@@ -1764,6 +1785,7 @@ describe('InventoryClient', () => {
   });
 
   it('adjudica líneas desde el workbench cuando la solicitud está aprobada', async () => {
+    mockPurchasingPermissions();
     purchasingApiMock.getRequestDetail.mockResolvedValue({
       request: {
         id: 'pr-1',
@@ -1881,6 +1903,7 @@ describe('InventoryClient', () => {
   });
 
   it('revoca una adjudicación con confirmación y refresca el detalle', async () => {
+    mockPurchasingPermissions();
     const user = userEvent.setup();
     purchasingApiMock.getRequestDetail.mockResolvedValue({
       request: {
@@ -2675,6 +2698,22 @@ describe('InventoryClient', () => {
         expect(mockProps.purchasing.latestOrder?.id).toBe('c');
       });
 
+      it('si la orden no carga lo informa y lo olvida al volver a pedirla', async () => {
+        await start();
+        await openTab('Compras');
+        const calls = hold(purchasingApi.getOrder);
+        await settle(() => {
+          void mockProps.purchasing.onSelectOrder('a');
+        });
+        await settle(() => calls[0]!.reject(new ApiError(500, 'ERROR', 'Sin conexión')));
+        expect(mockProps.purchasing.orderLoadError).toBe('Sin conexión');
+
+        await settle(() => {
+          void mockProps.purchasing.onSelectOrder('a');
+        });
+        expect(mockProps.purchasing.orderLoadError).toBeNull();
+      });
+
       it.each(['con orden', 'sin orden', 'con fallo'])(
         'la orden de una solicitud anterior no pisa la actual (%s)',
         async (outcome) => {
@@ -2739,7 +2778,7 @@ describe('InventoryClient', () => {
         await settle(() => mockProps.categoryDrawer.onClose());
 
         await settle(() => [a, b].forEach((row) => mockProps.categories.onRowClick(row!)));
-        await settle(() => mockProps.categories.onCreateCategory());
+        await settle(() => mockProps.categories.onCreateCategory!());
         await settle(() => calls[2]!.resolve(a!));
         await settle(() => calls[3]!.reject(new Error('fallo viejo')));
         expect(mockProps.categoryDrawer.open).toBe(true);
@@ -2913,6 +2952,32 @@ describe('InventoryClient', () => {
         }),
       );
     });
+  });
+
+  it('muestra el mensaje del servidor cuando no puede registrar costos', async () => {
+    const message =
+      'No tienes permiso para registrar costos de inventario. Guarda el producto sin los campos de costo.';
+    inventoryApiMock.createItem.mockRejectedValueOnce(
+      new ApiError(403, 'INVENTORY_COSTS_FORBIDDEN', message),
+    );
+
+    render(<InventoryClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+    });
+
+    openCatalogProductsTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Nuevo producto' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), {
+      target: { value: 'Router WiFi 7' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear producto' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.queryByText('No tienes permisos para operar Inventario.'),
+    ).not.toBeInTheDocument();
   });
 
   it('muestra el error de creación de producto dentro del alta rápida', async () => {
@@ -3164,6 +3229,109 @@ describe('InventoryClient', () => {
     });
   });
 
+  it('B1: al rechazar una baja envía el motivo en `notes`, el campo que lee la API', async () => {
+    const user = userEvent.setup();
+    mockResolvedPermissions([
+      AccessPermissionKey.INVENTORY_STOCK_READ,
+      AccessPermissionKey.INVENTORY_STOCK_ADJUST,
+    ]);
+    render(<InventoryClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
+    const row = await screen.findByTestId('write-off-pending-row-wo-1');
+
+    await user.click(within(row).getByRole('button', { name: 'Rechazar' }));
+    await user.type(
+      within(row).getByRole('textbox', { name: 'Motivo del rechazo' }),
+      'Falta el soporte del daño',
+    );
+    await user.click(within(row).getByRole('button', { name: 'Confirmar rechazo' }));
+
+    await waitFor(() => {
+      expect(inventoryApiMock.writeOffs.reject).toHaveBeenCalledWith('wo-1', {
+        notes: 'Falta el soporte del daño',
+      });
+    });
+  });
+
+  it.each([
+    ['se guarda pero la recarga falla', false, true, /La vista no se pudo actualizar/],
+    ['no se guarda', true, false, /Sin conexión/],
+  ])(
+    'D10: la recepción que %s se informa como lo que pasó',
+    async (_case, receiveFails, saved, message) => {
+      const user = userEvent.setup();
+      const receipt = { receipt: { purchaseOrderId: 'po-1' }, movement: null, lines: [] };
+      const original = purchasingApiMock.getOrder.getMockImplementation();
+      if (receiveFails) {
+        purchasingApiMock.receiveOrder.mockRejectedValueOnce(
+          new ApiError(500, 'ERROR', 'Sin conexión'),
+        );
+      } else {
+        purchasingApiMock.receiveOrder.mockResolvedValueOnce(receipt as never);
+        purchasingApiMock.getOrder.mockRejectedValue(new ApiError(500, 'ERROR', 'Caída'));
+      }
+      render(<InventoryClient />);
+      await user.click(screen.getByRole('button', { name: 'Compras' }));
+      await screen.findByText('Listado de solicitudes');
+
+      let result: boolean | undefined;
+      await act(async () => {
+        result = await mockProps.purchasing.onReceiveOrder('po-1', {
+          destinationLocationId: 'loc-1',
+          lines: [],
+        });
+      });
+
+      expect(result).toBe(saved);
+      expect(mockProps.purchasing.receiptError).toMatch(message);
+      expect(mockProps.purchasing.latestReceipt).toEqual(saved ? receipt : null);
+      purchasingApiMock.getOrder.mockImplementation(original!);
+    },
+  );
+
+  it('D3: una adjudicación que falla se informa como no guardada', async () => {
+    const user = userEvent.setup();
+    purchasingApiMock.createAwards.mockRejectedValueOnce(
+      new ApiError(400, 'ERROR', 'La cantidad supera lo solicitado.'),
+    );
+    render(<InventoryClient />);
+    await user.click(screen.getByRole('button', { name: 'Compras' }));
+    await screen.findByText('Listado de solicitudes');
+
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await mockProps.purchasing.onCreateAwards('pr-1', []);
+    });
+
+    expect(result).toBe(false);
+    expect(mockProps.purchasing.awardsError).toBe('La cantidad supera lo solicitado.');
+    // Sin la persona conectada, la pantalla ofrecería aprobar la compra propia.
+    expect(mockProps.purchasing.currentUserId).toBe('user-admin');
+  });
+
+  it('B7: sin inventory.purchasing.manage no ofrece crear solicitudes ni proveedores', async () => {
+    const user = userEvent.setup();
+    mockResolvedPermissions([
+      AccessPermissionKey.INVENTORY_STOCK_READ,
+      AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    ]);
+    render(<InventoryClient />);
+
+    await user.click(screen.getByRole('button', { name: 'Compras' }));
+    expect(await screen.findByText('Listado de solicitudes')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nueva solicitud' })).not.toBeInTheDocument();
+    // La compra de mostrador exige `inventory.stock.manage`.
+    expect(screen.queryByRole('button', { name: /mostrador/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Proveedores' }));
+    expect(await screen.findByRole('button', { name: 'Actualizar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nuevo proveedor' })).not.toBeInTheDocument();
+  });
+
   // CA-H6-03 / ADR-120 D-1: aprobar bajas depende de `inventory.stock.adjust`, no de la categoría.
   it.each([UserRole.ADMIN, UserRole.NOC] as const)(
     'muestra Aprobar y Rechazar con inventory.stock.adjust (%s) (CA-H6-03)',
@@ -3260,7 +3428,11 @@ describe('InventoryClient', () => {
         logout: jest.fn(),
         refreshProfile: jest.fn(),
       });
-      mockResolvedPermissions([AccessPermissionKey.INVENTORY_STOCK_READ]);
+      // Solicitar exige `inventory.stock.manage`; aprobar, `inventory.stock.adjust`.
+      mockResolvedPermissions([
+        AccessPermissionKey.INVENTORY_STOCK_READ,
+        AccessPermissionKey.INVENTORY_STOCK_MANAGE,
+      ]);
 
       render(<InventoryClient />);
 
@@ -3715,4 +3887,67 @@ describe('InventoryClient — nombres accesibles de tabpanels exteriores (a11y)'
     // Existencias repite el nombre en su vista interior: el exterior es el primero del documento.
     expect((await screen.findAllByRole('tabpanel', { name: label }))[0]).toBeInTheDocument();
   });
+});
+
+describe('sin permiso para gestionar existencias', () => {
+  const views: Array<[string, string]> = [
+    ['catalog', 'Nueva categoría'],
+    ['locations', 'Crear bodega'],
+    ['issues', 'Crear salida'],
+    ['counts', 'Nuevo conteo'],
+    ['movements', 'Registrar venta'],
+    ['writeoffs', 'Solicitar baja'],
+  ];
+
+  function renderTab(tab: string, permissions: AccessPermissionKey[]) {
+    searchParamsMock = new URLSearchParams(`tab=${tab}`);
+    mockResolvedPermissions(permissions);
+    render(<InventoryClient initialTab={tab} />);
+  }
+
+  beforeEach(() => {
+    mockMatchMedia(true);
+    pathnameMock = '/dashboard/inventory';
+    useAuthMock.mockReturnValue({
+      user: buildAuthUser(),
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    inventoryApiMock.listItems.mockResolvedValue({
+      data: [buildCatalogItem()],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+  });
+
+  it.each(views)('con permiso, la vista %s ofrece «%s»', async (tab, action) => {
+    renderTab(tab, [
+      AccessPermissionKey.INVENTORY_STOCK_READ,
+      AccessPermissionKey.INVENTORY_STOCK_MANAGE,
+    ]);
+
+    expect((await screen.findAllByRole('button', { name: action })).length).toBeGreaterThan(0);
+  });
+
+  it.each(views)('solo con lectura, la vista %s no ofrece «%s»', async (tab, action) => {
+    renderTab(tab, [AccessPermissionKey.INVENTORY_STOCK_READ]);
+
+    await screen.findAllByRole('tabpanel');
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    'en Productos, el alta y la baja siguen el permiso (%s)',
+    async (manage) => {
+      renderTab('catalog', [
+        AccessPermissionKey.INVENTORY_STOCK_READ,
+        ...(manage ? [AccessPermissionKey.INVENTORY_STOCK_MANAGE] : []),
+      ]);
+      fireEvent.click(await screen.findByRole('tab', { name: 'Productos' }));
+      await screen.findAllByText('ONT WiFi 6');
+
+      expect(screen.queryAllByRole('button', { name: 'Nuevo producto' }).length > 0).toBe(manage);
+      expect(screen.queryAllByRole('button', { name: /Eliminar/ }).length > 0).toBe(manage);
+    },
+  );
 });

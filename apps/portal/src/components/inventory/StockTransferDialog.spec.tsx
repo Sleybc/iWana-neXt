@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   InventoryItemKind,
@@ -14,6 +14,7 @@ import type {
 } from '@/lib/api-client';
 import { STOCK_COMMITTED_NEXT_STEP_TEXT } from './inventory-labels';
 import { StockTransferDialog } from './StockTransferDialog';
+import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
 function makeLocation(overrides: Partial<StockLocationRecord> = {}): StockLocationRecord {
   return {
@@ -321,9 +322,34 @@ describe('StockTransferDialog', () => {
     expect(screen.getByRole('option', { name: 'BOD-01 · Bodega principal' })).toBeInTheDocument();
   });
 
+  it('dice «reservado» al explicar lo que no se puede trasladar', () => {
+    fixedProduct(lots(['3.00', '1.00']), twoWarehouses);
+    expect(
+      screen.getByText('Lo reservado por salidas pendientes no se puede trasladar.'),
+    ).toBeInTheDocument();
+  });
+
+  it('sin origen libre lo explica con la palabra «reservado»', () => {
+    render(
+      <StockTransferDialog
+        open
+        items={[makeItem()]}
+        locations={twoWarehouses}
+        balances={lots(['1.00', '1.00'])}
+        preset={{ itemId: 'item-001' }}
+        productField={<span>Cable drop</span>}
+        isSubmitting={false}
+        error={null}
+        onClose={jest.fn()}
+        onSubmit={jest.fn()}
+      />,
+    );
+    expect(screen.getByText(/está reservado, en sitio del cliente/)).toBeInTheDocument();
+  });
+
   it.each([
-    ['sin nada comprometido', '0.00', false],
-    ['con material comprometido', '1.00', true],
+    ['sin nada reservado', '0.00', false],
+    ['con material reservado', '1.00', true],
   ])('al superar el disponible %s', async (_case, reserved, mentionsIssues) => {
     const user = userEvent.setup();
     fixedProduct(lots(['2.00', reserved], ['3.00', '0.00']), twoWarehouses);
@@ -332,5 +358,101 @@ describe('StockTransferDialog', () => {
 
     const warning = screen.getByText(/Ajusta la cantidad o elige otro origen/);
     expect(warning.textContent?.includes(STOCK_COMMITTED_NEXT_STEP_TEXT)).toBe(mentionsIssues);
+  });
+});
+
+describe('StockTransferDialog · separador de miles', () => {
+  it('rechaza «1.000» y no deja registrar el traslado', async () => {
+    const user = userEvent.setup();
+    const onSubmit = jest.fn();
+    render(
+      <StockTransferDialog
+        open
+        items={[makeItem()]}
+        locations={[makeLocation(), makeLocation({ id: 'loc-002', code: 'BOD-02' })]}
+        balances={[makeBalance({ quantityOnHand: '5000.00', quantityReserved: '0.00' })]}
+        preset={{ itemId: 'item-001', sourceLocationId: 'loc-001' }}
+        productField={<span>Cable drop</span>}
+        isSubmitting={false}
+        error={null}
+        onClose={jest.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Destino' }));
+    await user.click(screen.getByRole('option', { name: 'BOD-02 · Bodega principal' }));
+    await user.type(screen.getByLabelText(/Acta o evidencia/), 'ACTA-1');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Cantidad' }), {
+      target: { value: '1.000' },
+    });
+
+    expect(screen.getByText(UNREADABLE_NUMBER_MESSAGE)).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Registrar traslado' });
+    await user.click(submit);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('StockTransferDialog · material dañado', () => {
+  const locations = [
+    makeLocation(),
+    makeLocation({ id: 'loc-002', code: 'BOD-02', name: 'Bodega auxiliar' }),
+    makeLocation({
+      id: 'loc-tec',
+      code: 'TEC-01',
+      name: 'Técnico de campo',
+      type: StockLocationType.MOBILE_TECHNICIAN,
+      responsibleRefId: 'user-1',
+    }),
+  ];
+  const damaged = makeBalance({ condition: StockBalanceCondition.DAMAGED, quantityReserved: '0' });
+  const fresh = makeBalance({ id: 'bal-002', quantityReserved: '0' });
+
+  function renderRoute(balances: StockBalanceRecord[], destinationLocationId?: string) {
+    render(
+      <StockTransferDialog
+        open
+        items={[makeItem()]}
+        locations={locations}
+        balances={balances}
+        preset={{ itemId: 'item-001', sourceLocationId: 'loc-001', destinationLocationId }}
+        isSubmitting={false}
+        error={null}
+        onClose={jest.fn()}
+        onSubmit={jest.fn()}
+      />,
+    );
+  }
+
+  const field = (name: RegExp) => screen.getByRole('combobox', { name });
+
+  it('con condición dañada solo ofrece destinos que la admiten', async () => {
+    const user = userEvent.setup();
+    renderRoute([damaged]);
+
+    await user.click(field(/Destino/));
+
+    expect(screen.getByRole('option', { name: /BOD-02/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /TEC-01/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/no se entrega a técnicos ni cuadrillas/)).toBeInTheDocument();
+  });
+
+  it('con destino técnico no ofrece la condición dañada', async () => {
+    const user = userEvent.setup();
+    renderRoute([fresh, damaged]);
+    await user.click(field(/Destino/));
+    await user.click(screen.getByRole('option', { name: /TEC-01/ }));
+
+    await user.click(field(/Condición/));
+
+    expect(screen.getByRole('option', { name: 'Nuevo' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Dañado' })).not.toBeInTheDocument();
+  });
+
+  it('limpia el destino que ya venía elegido y lo dice en el campo', () => {
+    renderRoute([damaged], 'loc-tec');
+
+    expect(field(/Destino/)).not.toHaveTextContent('TEC-01');
+    expect(field(/Destino/)).toHaveAccessibleDescription(/Quitamos el destino/);
   });
 });

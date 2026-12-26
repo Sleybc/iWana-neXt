@@ -27,7 +27,7 @@ export interface PurchaseRequestFilters {
 /** Campos mínimos para razonar sobre el abastecimiento de una solicitud. */
 export type PurchaseRequestFulfillmentSource = Pick<
   PurchaseRequestRecord,
-  'status' | 'fulfillmentStatus'
+  'status' | 'fulfillmentStatus' | 'closedWithShortage'
 >;
 
 /**
@@ -150,34 +150,6 @@ export function resolveActiveKpiPreset(filters: PurchaseRequestFilters): Purchas
   if (filters.priority === PurchaseRequestPriority.URGENT) return 'urgent';
 
   return null;
-}
-
-export function filterPurchaseRequests(
-  requests: PurchaseRequestRecord[],
-  filters: PurchaseRequestFilters,
-): PurchaseRequestRecord[] {
-  return requests.filter((request) => {
-    if (filters.requestType && request.requestType !== filters.requestType) return false;
-    if (filters.kpiPreset === 'pendingQuotes' && !isPendingQuoteStatus(request.status)) {
-      return false;
-    }
-    if (
-      filters.status &&
-      filters.kpiPreset !== 'pendingQuotes' &&
-      request.status !== filters.status
-    ) {
-      return false;
-    }
-    if (filters.priority && request.priority !== filters.priority) return false;
-    if (filters.kpiPreset === 'overdue' && !isPurchaseRequestOverdue(request)) return false;
-    if (filters.search) {
-      const needle = filters.search.trim().toLowerCase();
-      const haystack =
-        `${request.requestNumber} ${request.title} ${request.requestingArea ?? ''}`.toLowerCase();
-      if (!haystack.includes(needle)) return false;
-    }
-    return true;
-  });
 }
 
 export function hasActivePurchaseFilters(filters: PurchaseRequestFilters): boolean {

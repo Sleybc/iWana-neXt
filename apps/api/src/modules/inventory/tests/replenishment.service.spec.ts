@@ -159,7 +159,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '8.00', quantityReserved: '2.00' }],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
@@ -185,7 +185,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '8.00', quantityReserved: '2.00' }],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result[0]?.criticality).toBe('below-minimum');
   });
@@ -197,7 +197,7 @@ describe('ReplenishmentService', () => {
       poLines: [{ itemId: 'item-001', quantity: '20.00', receivedQuantity: '5.00' }],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result).toHaveLength(0);
   });
@@ -220,7 +220,7 @@ describe('ReplenishmentService', () => {
       ],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
@@ -242,7 +242,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '10.00', quantityReserved: '0.00' }],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result[0]?.suggestedQty).toBe('25.00');
   });
@@ -259,7 +259,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '5.00', quantityReserved: '0.00' }],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     // max(45-5, 0) = 40 ya múltiplo; caso no múltiplo:
     expect(result[0]?.suggestedQty).toBe('40.00');
@@ -275,7 +275,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '5.00', quantityReserved: '0.00' }],
     });
 
-    const rounded = await service.listSuggestions();
+    const rounded = await service.listSuggestions(false, true);
     // max(48-5, 0) = 43 → ceil to 50
     expect(rounded[0]?.suggestedQty).toBe('50.00');
   });
@@ -294,7 +294,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '0.00', quantityReserved: '0.00' }],
     });
 
-    const zeroCost = await service.listSuggestions();
+    const zeroCost = await service.listSuggestions(false, true);
     expect(zeroCost[0]).toMatchObject({
       estimatedUnitCost: null,
       estimatedLineValue: null,
@@ -314,7 +314,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '0.00', quantityReserved: '0.00' }],
     });
 
-    const standardFallback = await service.listSuggestions();
+    const standardFallback = await service.listSuggestions(false, true);
     expect(standardFallback[0]).toMatchObject({
       estimatedUnitCost: '12.50',
       estimatedLineValue: '250.00',
@@ -334,7 +334,7 @@ describe('ReplenishmentService', () => {
       balances: [{ itemId: 'item-001', quantityOnHand: '0.00', quantityReserved: '0.00' }],
     });
 
-    const avgPriority = await service.listSuggestions();
+    const avgPriority = await service.listSuggestions(false, true);
     expect(avgPriority[0]).toMatchObject({
       estimatedUnitCost: '22.00',
       estimatedLineValue: '440.00',
@@ -384,7 +384,7 @@ describe('ReplenishmentService', () => {
       ]),
     );
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(supplierPartyPort.getSupplierSummariesBatch).toHaveBeenCalledTimes(1);
     expect(supplierPartyPort.getSupplierSummariesBatch).toHaveBeenCalledWith(['party-001']);
@@ -475,7 +475,7 @@ describe('ReplenishmentService', () => {
       poLines: [{ itemId: 'item-out', quantity: '5.00', receivedQuantity: '0.00' }],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result.map((row) => row.itemId)).toEqual([
       'item-out-worse',
@@ -503,7 +503,7 @@ describe('ReplenishmentService', () => {
       ],
     });
 
-    const result = await service.listSuggestions();
+    const result = await service.listSuggestions(false, true);
 
     expect(result).toHaveLength(1);
     expect(result[0]?.itemId).toBe('item-ok');
@@ -511,7 +511,12 @@ describe('ReplenishmentService', () => {
       'CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0',
     );
     expect(qb.andWhere).toHaveBeenCalledWith('po.status IN (:...statuses)', {
-      statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
+      statuses: [
+        PurchaseOrderStatus.DRAFT,
+        PurchaseOrderStatus.PENDING_APPROVAL,
+        PurchaseOrderStatus.APPROVED,
+        PurchaseOrderStatus.PARTIALLY_RECEIVED,
+      ],
     });
   });
 });

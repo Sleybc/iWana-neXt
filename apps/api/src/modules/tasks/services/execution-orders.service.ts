@@ -898,8 +898,14 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         // Proyección explícita (MOD11 T1 B1, trampa §3): `finalDisposition`
         // debe viajar al contexto del evaluador; sin ella el predicado de
         // disposición sería siempre falso y el requisito quedaría
-        // permanentemente pendiente (defecto invertido).
-        .select(['usage.id', 'usage.itemId', 'usage.finalDisposition', 'usage.requirementKey'])
+        // permanentemente pendiente (defecto invertido). `movementStatus` descarta lo rechazado.
+        .select([
+          'usage.id',
+          'usage.itemId',
+          'usage.finalDisposition',
+          'usage.requirementKey',
+          'usage.movementStatus',
+        ])
         .where('usage.execution_order_id = :executionOrderId', { executionOrderId })
         .andWhere('usage.tenant_id = :tenantId', { tenantId })
         .getMany();
@@ -933,7 +939,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         })),
         itemUsages: await this.buildMaterialEvaluationUsages(
           snapshot,
-          await this.excludeConfirmedReversals(qr.manager, tenantId, executionOrderId, itemUsages),
+          await this.selectEffectiveItemUsages(qr.manager, tenantId, executionOrderId, itemUsages),
         ),
         // A4-bis (spec §2.1): el contexto se completa con todo lo persistido.
         // `fieldData` y `measurements` no tienen fuente persistida —deuda activa
@@ -2688,7 +2694,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
           .where('u.execution_order_id = :executionOrderId', { executionOrderId: id })
           .andWhere('u.tenant_id = :tenantId', { tenantId })
           .getMany();
-        itemUsagesForEvaluation = await this.excludeConfirmedReversals(
+        itemUsagesForEvaluation = await this.selectEffectiveItemUsages(
           qr.manager,
           tenantId,
           id,
@@ -2726,7 +2732,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
             .where('u.execution_order_id = :executionOrderId', { executionOrderId: id })
             .andWhere('u.tenant_id = :tenantId', { tenantId })
             .getMany();
-          itemUsagesForEvaluation = await this.excludeConfirmedReversals(
+          itemUsagesForEvaluation = await this.selectEffectiveItemUsages(
             qr.manager,
             tenantId,
             id,
@@ -2769,7 +2775,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         .andWhere('usage.tenant_id = :tenantId', { tenantId })
         .orderBy('usage.created_at', 'ASC')
         .getMany();
-      const itemUsage = await this.excludeConfirmedReversals(
+      const itemUsage = await this.selectEffectiveItemUsages(
         qr.manager,
         tenantId,
         id,
@@ -4493,7 +4499,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     };
   }
 
-  private async excludeConfirmedReversals(
+  /** Material usado de verdad: ni lo que Inventario rechazó ni lo que ya se reversó. */
+  private async selectEffectiveItemUsages(
     manager: EntityManager,
     tenantId: string,
     executionOrderId: string,
@@ -4509,7 +4516,9 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       [tenantId, executionOrderId],
     )) as Array<{ item_usage_id: string }>;
     const reversedUsageIds = new Set(reversals.map((reversal) => reversal.item_usage_id));
-    return usages.filter((usage) => !reversedUsageIds.has(usage.id));
+    return usages.filter(
+      (usage) => usage.movementStatus !== 'REJECTED' && !reversedUsageIds.has(usage.id),
+    );
   }
 
   private async requireOrder(

@@ -74,7 +74,8 @@ export interface StockIssueDetailDrawerProps {
   onClose: () => void;
   onEdit?: (issue: StockIssueDetailRecord) => void;
   onCancel?: (issueId: string) => Promise<void>;
-  onDispatch: (id: string, dto: DispatchStockIssueDto) => Promise<void>;
+  /** Sin él no se ofrece despachar. */
+  onDispatch?: (id: string, dto: DispatchStockIssueDto) => Promise<void>;
 }
 
 export function StockIssueDetailDrawer({
@@ -90,6 +91,7 @@ export function StockIssueDetailDrawer({
 }: StockIssueDetailDrawerProps) {
   const { confirm, confirmation } = usePortalConfirmation();
   const detailTitleRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const [handoffMethod, setHandoffMethod] = useState('ACTA');
   const [handoffNotes, setHandoffNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export function StockIssueDetailDrawer({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
 
-  const canDispatch = Boolean(issue && DISPATCHABLE_STATUSES.has(issue.status));
+  const canDispatch = Boolean(issue && DISPATCHABLE_STATUSES.has(issue.status) && onDispatch);
   const canEdit = Boolean(issue && issue.status === StockIssueStatus.REQUESTED && onEdit);
   const canCancel = Boolean(issue && CANCELLABLE_STATUSES.has(issue.status) && onCancel);
   const isBusy = isSubmitting || isCancelling;
@@ -110,6 +112,11 @@ export function StockIssueDetailDrawer({
     setIsSubmitting(false);
     setIsCancelling(false);
   }, [issue?.id]);
+
+  // El aviso está arriba y los botones abajo: sin traerlo, un rechazo pasa inadvertido.
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   const header = useMemo(() => {
     if (!issue) return null;
@@ -170,7 +177,7 @@ export function StockIssueDetailDrawer({
     setDispatchSuccess(false);
     setIsSubmitting(true);
     try {
-      await onDispatch(issue.id, {
+      await onDispatch?.(issue.id, {
         handoffMethod: handoffMethod.trim(),
         handoffNotes: handoffNotes.trim() || null,
         handoffAttachments: [],
@@ -283,10 +290,12 @@ export function StockIssueDetailDrawer({
 
         <DialogBody className="space-y-5">
           {error ? (
-            <Alert variant="error">
-              <AlertTitle>No fue posible completar la acción</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <div ref={errorRef} tabIndex={-1} className="focus:outline-none">
+              <Alert variant="error">
+                <AlertTitle>No fue posible completar la acción</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            </div>
           ) : null}
 
           {dispatchSuccess ? (
@@ -332,6 +341,14 @@ export function StockIssueDetailDrawer({
                       {formatInventoryDateTime(issue.createdAt)}
                     </DescriptionItem>
                     <DescriptionItem label="Movimiento">{header.movementLabel}</DescriptionItem>
+                    {issue.costCenter ? (
+                      <DescriptionItem label="Centro de costo">{issue.costCenter}</DescriptionItem>
+                    ) : null}
+                    {issue.reason ? (
+                      <DescriptionItem label="Motivo" wide>
+                        {issue.reason}
+                      </DescriptionItem>
+                    ) : null}
                     {header.handoffLabel ? (
                       <DescriptionItem label="Método de entrega" wide>
                         {header.handoffLabel}

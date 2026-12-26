@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ExecutionOrderResult, InventoryDisposition } from '@iwana/shared';
+import { ExecutionOrderResult } from '@iwana/shared';
 import type {
   ExecutionOrderEvidence,
   ExecutionOrderItemUsage,
@@ -8,6 +8,7 @@ import type {
 import type { CloseExecutionOrderDto, NonRealizationCause } from '@/lib/api-client';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatTaskDateTime } from './operations-labels';
+import { isEffectiveCustomerInstall } from './execution-order-item-usage';
 
 // B0 — estado del formulario de cierre. Vive en un hook que monta el shell para
 // que el borrador sobreviva a los refrescos de la orden (el cuerpo del drawer se
@@ -41,9 +42,7 @@ function closureRequiresCustomerAcceptance(
     ExecutionOrderResult.EXECUTED,
     ExecutionOrderResult.EXECUTED_WITH_OBSERVATIONS,
   ].includes(result);
-  const materialInstalledAtCustomer = itemUsage.some(
-    (usage) => usage.finalDisposition === InventoryDisposition.INSTALLED_AT_CUSTOMER,
-  );
+  const materialInstalledAtCustomer = itemUsage.some(isEffectiveCustomerInstall);
 
   return (
     templateRequiresCustomerAcceptance(template) ||

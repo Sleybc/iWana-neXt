@@ -13,10 +13,14 @@ import {
   TableHeader,
   TableRow,
 } from '@iwana/ui';
-import { PurchaseRequestLineSourceKind } from '@iwana/shared';
+import {
+  PurchaseRequestLineSourceKind,
+  getInventoryUnitOfMeasureLabelForQuantity,
+} from '@iwana/shared';
 import type { PurchaseDraftLine } from './purchase-request-draft';
 import { getPurchaseRequestLineSourceLabel } from './inventory-labels';
 import { PurchaseBulkEditBar } from './PurchaseBulkEditBar';
+import { typedNumberError } from './decimal-cents';
 
 interface PurchaseDraftLinesTableProps {
   lines: PurchaseDraftLine[];
@@ -116,10 +120,14 @@ export function PurchaseDraftLinesTable({
                       aria-label={`Cantidad ${line.productLabel}`}
                       containerClassName="w-20"
                       value={line.quantityRequested}
+                      error={typedNumberError(line.quantityRequested)}
                       onChange={(event) => onQuantityChange(line.id, event.target.value)}
                     />
                     <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                      {line.unitOfMeasure}
+                      {getInventoryUnitOfMeasureLabelForQuantity(
+                        Number(line.quantityRequested),
+                        line.unitOfMeasure,
+                      )}
                     </span>
                   </div>
                 </TableCell>

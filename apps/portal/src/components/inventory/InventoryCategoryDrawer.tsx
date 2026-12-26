@@ -84,6 +84,8 @@ interface InventoryCategoryDrawerProps {
   existingCategories?: InventoryCategoryRecord[];
   isSubmitting: boolean;
   error: string | null;
+  /** Sin `inventory.stock.manage` la categoría solo se consulta. */
+  canManage?: boolean;
   onClose: () => void;
   onCreate: (payload: CreateInventoryCategoryDto) => Promise<void>;
   onUpdate: (id: string, payload: UpdateInventoryCategoryDto) => Promise<void>;
@@ -95,6 +97,7 @@ export function InventoryCategoryDrawer({
   existingCategories = [],
   isSubmitting,
   error,
+  canManage = true,
   onClose,
   onCreate,
   onUpdate,
@@ -349,7 +352,8 @@ export function InventoryCategoryDrawer({
               <Alert variant="info">
                 <AlertTitle>Categoría en uso</AlertTitle>
                 <AlertDescription>
-                  Esta categoría tiene productos asociados. Solo puedes editarla o inactivarla.
+                  Esta categoría tiene productos asociados. Solo puedes editarla
+                  {usedByInstallations ? '.' : ' o inactivarla.'}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -397,6 +401,13 @@ export function InventoryCategoryDrawer({
             <Select
               label="Estado"
               value={form.status}
+              {...(usedByInstallations && category?.status === InventoryCategoryStatus.ACTIVE
+                ? {
+                    disabled: true,
+                    helperText:
+                      'Las órdenes de instalación usan esta categoría, por eso no se puede desactivar.',
+                  }
+                : {})}
               options={Object.values(InventoryCategoryStatus).map((value) => ({
                 value,
                 label: getInventoryCategoryStatusLabel(value),
@@ -428,9 +439,11 @@ export function InventoryCategoryDrawer({
             >
               Cancelar
             </Button>
-            <Button type="button" loading={isSubmitting} onClick={() => void handleSubmit()}>
-              {isEditing ? 'Guardar cambios' : 'Crear categoría'}
-            </Button>
+            {canManage ? (
+              <Button type="button" loading={isSubmitting} onClick={() => void handleSubmit()}>
+                {isEditing ? 'Guardar cambios' : 'Crear categoría'}
+              </Button>
+            ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>

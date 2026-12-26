@@ -177,3 +177,15 @@ describe('SupplierFormDrawer — guarda del velo (§3.16, req. 5)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('SupplierFormDrawer — sin inventory.purchasing.manage (B7)', () => {
+  it('muestra la ficha en consulta: sin guardar ni cambiar el estado', async () => {
+    renderDrawer({ canManage: false });
+
+    await screen.findByRole('dialog', { name: 'Ficha del proveedor' });
+    expect(screen.getByLabelText('Notas')).toBeDisabled();
+    for (const name of ['Guardar cambios', 'Activar', 'Inactivar', 'Bloquear']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+});

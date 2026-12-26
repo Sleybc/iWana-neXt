@@ -11,8 +11,8 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
-  StockBalanceCondition,
   type ListResponse,
+  type StockBalanceCondition,
   type StockIssuePickableAvailability,
   type StockIssuePickableItem,
   type StockIssuePickableLot,
@@ -35,15 +35,10 @@ import {
   deductHeldUnits,
   heldAssetSql,
   heldDeductionSql,
+  USABLE_CONDITIONS,
   usableConditionSql,
 } from './planning-availability';
-
-/** Orden canónico de condiciones en `availability[]` (CA-S1-03). */
-const CONDITION_ORDER: StockBalanceCondition[] = [
-  StockBalanceCondition.NEW,
-  StockBalanceCondition.REFURBISHED,
-  StockBalanceCondition.DAMAGED,
-];
+import { damagedAssetSql } from './damaged-stock.util';
 
 interface ItemAggregateRaw {
   itemId: string;
@@ -78,14 +73,10 @@ interface HeldCountRaw {
   units: string;
 }
 
-/** Disponible del producto en la bodega: saldo menos los equipos retenidos, con su tope. */
-const AVAILABLE_SQL =
-  'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric) - ' +
-  heldDeductionSql(
-    'MAX(held.units)',
-    'COALESCE(SUM(balance.quantity_on_hand::numeric - balance.quantity_reserved::numeric) ' +
-      `FILTER (WHERE ${usableConditionSql('balance')}), 0)`,
-  );
+const UNRESERVED_SQL =
+  'SUM(balance.quantity_on_hand::numeric) - SUM(balance.quantity_reserved::numeric)';
+/** Disponible del producto en la bodega: saldo utilizable menos los equipos retenidos, con su tope. */
+const AVAILABLE_SQL = `${UNRESERVED_SQL} - ${heldDeductionSql('MAX(held.units)', UNRESERVED_SQL)}`;
 
 /**
  * Listado de material elegible para una salida (MOD12 S1 · B1).
@@ -95,6 +86,7 @@ const AVAILABLE_SQL =
  * paginación es solo por `page`), y después se hidratan los lotes y seriales
  * de la página. Cada tabla del join filtra por `tenant_id`, incluidas
  * `stock_lots` (vía `find` con tenant) y la subconsulta de `serialized_assets`.
+ * Lo dañado no sale hasta repararse: no figura en ninguna cifra ni lista.
  * Sin imports cross-módulo: todo vive en MOD12.
  */
 @Injectable()
@@ -166,6 +158,7 @@ export class StockIssuePickingService {
       )
       .where('balance.tenant_id = :tenantId', { tenantId })
       .andWhere('balance.location_id = :locationId', { locationId })
+      .andWhere(usableConditionSql('balance'))
       .groupBy('item.id')
       .addGroupBy('item.name')
       // S2.1 · B2: el filtro disponible > 0 se evalúa en SQL (no en TS): los
@@ -338,6 +331,7 @@ export class StockIssuePickingService {
       .where('balance.tenant_id = :tenantId', { tenantId })
       .andWhere('balance.location_id = :locationId', { locationId })
       .andWhere('balance.item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
+      .andWhere(usableConditionSql('balance'))
       .groupBy('balance.item_id')
       .addGroupBy('balance.condition')
       .getRawMany<ConditionAggregateRaw>();
@@ -352,6 +346,7 @@ export class StockIssuePickingService {
       .andWhere('balance.location_id = :locationId', { locationId })
       .andWhere('balance.item_id IN (:...pickingItemIds)', { pickingItemIds: itemIds })
       .andWhere('balance.lot_id IS NOT NULL')
+      .andWhere(usableConditionSql('balance'))
       .groupBy('balance.item_id')
       .addGroupBy('balance.lot_id')
       .addGroupBy('balance.condition')
@@ -366,6 +361,7 @@ export class StockIssuePickingService {
       .andWhere('asset.current_status IN (:...pickingSerialStatuses)', {
         pickingSerialStatuses: SERIAL_DISPATCHABLE_STATUSES,
       })
+      .andWhere(`NOT ${damagedAssetSql('asset', ':tenantId')}`)
       .groupBy('asset.inventory_item_id')
       .getRawMany<SerialCountRaw>();
 
@@ -439,7 +435,7 @@ export class StockIssuePickingService {
           available: toQuantity(row.available),
         }))
         .sort(
-          (a, b) => CONDITION_ORDER.indexOf(a.condition) - CONDITION_ORDER.indexOf(b.condition),
+          (a, b) => USABLE_CONDITIONS.indexOf(a.condition) - USABLE_CONDITIONS.indexOf(b.condition),
         );
 
       let totalOnHand = 0;

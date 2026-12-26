@@ -576,6 +576,32 @@ describe('RfqInvitationsPanel', () => {
     }
   });
 
+  it.each([
+    PurchaseRequestStatus.APPROVED,
+    PurchaseRequestStatus.REJECTED,
+    PurchaseRequestStatus.CANCELLED,
+    PurchaseRequestStatus.CONVERTED_TO_PO,
+  ])('con la solicitud en %s no ofrece cotizar y cierra el formulario abierto', async (status) => {
+    const panel = (requestStatus: PurchaseRequestStatus) => (
+      <RfqInvitationsPanel
+        purchaseRequestId="req-1"
+        requestStatus={requestStatus}
+        rfqDetail={buildRfqDetail()}
+        onRefresh={onRefresh}
+      />
+    );
+    const { rerender } = render(panel(PurchaseRequestStatus.PENDING_QUOTES));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Registrar cotización de Proveedor Alfa' }),
+    );
+    expect(screen.getByLabelText(/Número de cotización/)).toBeInTheDocument();
+
+    rerender(panel(status));
+
+    expect(screen.queryByRole('button', { name: /Registrar cotización/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Número de cotización/)).not.toBeInTheDocument();
+  });
+
   it('CA-17-04: Guardar cotización queda deshabilitado con monto o número inválidos', async () => {
     const user = userEvent.setup();
 

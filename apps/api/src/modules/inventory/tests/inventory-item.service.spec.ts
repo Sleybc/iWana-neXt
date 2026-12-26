@@ -398,6 +398,7 @@ describe('InventoryItemService', () => {
         standardCost: 1500,
       },
       actor,
+      true,
     );
 
     expect(save).toHaveBeenCalledWith(
@@ -631,7 +632,7 @@ describe('InventoryItemService', () => {
     });
 
     await expect(service.delete('item-delete', actor)).rejects.toThrow(
-      'No se puede eliminar el producto porque tiene stock, activos o movimientos asociados.',
+      'No se puede eliminar el producto porque tiene stock, activos, movimientos, compras, salidas o conteos asociados.',
     );
   });
 

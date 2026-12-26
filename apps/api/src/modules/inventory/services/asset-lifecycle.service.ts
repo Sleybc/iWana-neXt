@@ -4,7 +4,6 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import { AssetLifecycleEvent, StockLocation, TenantContext, runInTenantSchema } from '@iwana/db';
 import { AssetLifecycleEventType, SerializedAssetStatus } from '@iwana/shared';
 import { clampPage } from '../../../common/pagination/clamp-page';
-import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { AssetLifecycleEventRecord } from '../types/serialized-asset-detail.types';
 
 interface RecordAssetLifecycleInput {
@@ -114,20 +113,6 @@ export class AssetLifecycleService {
         notes: input.notes ?? null,
         actorUserId: input.actorUserId ?? null,
         stockMovementId: input.stockMovementId ?? null,
-      }),
-    );
-  }
-
-  async recordFromActor(
-    input: Omit<RecordAssetLifecycleInput, 'actorUserId'>,
-    actor: JwtPayload,
-  ): Promise<AssetLifecycleEvent> {
-    const { schemaName } = TenantContext.getOrThrow();
-
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-      this.recordWithManager(qr.manager, {
-        ...input,
-        actorUserId: actor.sub,
       }),
     );
   }

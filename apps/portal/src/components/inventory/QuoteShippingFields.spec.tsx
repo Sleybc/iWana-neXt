@@ -35,6 +35,11 @@ describe('QuoteShippingFields', () => {
     ).toBe(false);
   });
 
+  it('no lee «1.000» como 1', () => {
+    expect(parseQuoteShippingAmount('1.000')).toBeNull();
+    expect(parseQuoteShippingAmount('1500,50')).toBe(1500.5);
+  });
+
   it('muestra las tres condiciones sin enums crudos', async () => {
     const user = userEvent.setup();
     render(<Harness />);

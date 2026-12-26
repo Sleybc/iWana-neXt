@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import {
@@ -7,8 +12,10 @@ import {
   InventoryItem,
   PurchaseOrder,
   PurchaseOrderLine,
-  PurchaseRequestLine,
+  PurchaseRequest,
   StockLot,
+  StockMovement,
+  StockMovementLine,
   TenantContext,
   runInTenantSchema,
 } from '@iwana/db';
@@ -18,16 +25,20 @@ import {
   InventoryResponsibleType,
   InventoryTrackingMode,
   PurchaseOrderStatus,
-  PurchaseRequestLineStatus,
   SerializedAssetStatus,
   StockMovementOrigin,
 } from '@iwana/shared';
 import { ReceivePurchaseOrderInput, ReceivePurchaseOrderSchema } from '../dto';
 import { resolveReceiptUomConversion } from '../utils/uom-conversion';
+import { hashRequest } from '../utils/request-hash';
 import { generateSequentialNumber } from '../utils/sequential-number';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import { PurchasingService } from './purchasing.service';
+import { syncPurchaseRequestWithOrders } from './purchase-request-sync';
+import { PurchasingService, toCents } from './purchasing.service';
 import { InventoryCostingService } from './inventory-costing.service';
+import { assertActiveDestinationWithManager } from './destination-location.util';
+import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
+import { lockPurchaseEntryWithManager } from './movement-locks.util';
 import {
   InventoryDomainEventPublisher,
   type ItemStockThresholdSnapshot,
@@ -54,6 +65,20 @@ function toNumeric(value: string): number {
   return Number.parseFloat(value);
 }
 
+const RECEIPT_ORIGIN_CONTEXT = 'purchasing.receipt';
+
+/** Huella de la petición: con su orden, sin la clave y con los seriales de cada línea sin orden. */
+function hashReceiptRequest(
+  purchaseOrderId: string,
+  { idempotencyKey: _key, lines, ...header }: ReceivePurchaseOrderInput,
+): string {
+  return hashRequest({
+    ...header,
+    purchaseOrderId,
+    lines: lines.map((line) => ({ ...line, serialNumbers: [...line.serialNumbers].sort() })),
+  });
+}
+
 @Injectable()
 export class GoodsReceiptService {
   constructor(
@@ -72,6 +97,11 @@ export class GoodsReceiptService {
   ) {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ReceivePurchaseOrderSchema.parse(input);
+    // Sin clave no se deriva ninguna: dos recepciones parciales iguales pueden ser legítimas.
+    const idempotencyKey = validated.idempotencyKey || null;
+    const creationRequestHash = idempotencyKey
+      ? hashReceiptRequest(purchaseOrderId, validated)
+      : null;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       let itemIds: string[] = [];
@@ -89,10 +119,34 @@ export class GoodsReceiptService {
       const result = await withTransaction(
         qr.manager,
         async (manager): Promise<ReceiveTxResult> => {
+          // Antes de validar: el primer intento ya pudo completar la orden y usar los seriales.
+          if (idempotencyKey) {
+            await acquireIdempotencyTransactionLock(
+              manager,
+              `goods-receipt:${tenantId}:${idempotencyKey}`,
+            );
+            const registered = await manager.findOne(GoodsReceipt, {
+              where: { tenantId, idempotencyKey },
+              select: { id: true, receiptNumber: true, creationRequestHash: true },
+            });
+            if (registered) {
+              if (registered.creationRequestHash !== creationRequestHash) {
+                throw new ConflictException(
+                  `Esta recepción ya se registró como ${registered.receiptNumber} con otros ` +
+                    'datos. Ciérrala y revisa la orden de compra antes de registrar otra.',
+                );
+              }
+              return this.loadRegistered(manager, tenantId, registered.id);
+            }
+          }
+
+          // La fila bloqueada atiende las recepciones de la orden una tras otra: la segunda lee
+          // el saldo pendiente que dejó la primera.
           const purchaseOrder = await this.purchasingService.requirePurchaseOrder(
             manager,
             tenantId,
             purchaseOrderId,
+            { lock: true },
           );
 
           if (
@@ -104,6 +158,19 @@ export class GoodsReceiptService {
               'La orden de compra no admite recepción en su estado actual.',
             );
           }
+
+          await assertActiveDestinationWithManager(
+            manager,
+            tenantId,
+            validated.destinationLocationId,
+          );
+
+          await lockPurchaseEntryWithManager(
+            manager,
+            tenantId,
+            validated.destinationLocationId,
+            validated.lines,
+          );
 
           const purchaseOrderLines = await manager.find(PurchaseOrderLine, {
             where: { tenantId, purchaseOrderId },
@@ -128,6 +195,8 @@ export class GoodsReceiptService {
               receivedAt: validated.receivedAt ? new Date(validated.receivedAt) : new Date(),
               receivedByUserId: actor.sub,
               notes: validated.notes ?? null,
+              idempotencyKey,
+              creationRequestHash,
             }),
           );
 
@@ -154,6 +223,14 @@ export class GoodsReceiptService {
               );
             }
 
+            const orderUnitCost = toNumeric(purchaseOrderLine.unitCost);
+            if (line.unitCost != null && toCents(line.unitCost) !== toCents(orderUnitCost)) {
+              throw new BadRequestException({
+                code: 'UNIT_COST_MISMATCH',
+                message: 'El costo unitario de la recepción no es el de la orden aprobada.',
+              });
+            }
+
             /**
              * Conversión compra → base (ADR-085 D3 · F5b): único punto de
              * conversión de este flujo. La línea conserva la cantidad en
@@ -162,22 +239,24 @@ export class GoodsReceiptService {
             const uomConversion = resolveReceiptUomConversion(
               inventoryItem,
               line.quantityReceived,
-              line.unitCost ?? toNumeric(purchaseOrderLine.unitCost),
+              orderUnitCost,
             );
 
-            const remainingQuantity =
-              toNumeric(purchaseOrderLine.quantity) - toNumeric(purchaseOrderLine.receivedQuantity);
+            const receivedCents = toCents(toNumeric(purchaseOrderLine.receivedQuantity));
+            const remainingCents = toCents(toNumeric(purchaseOrderLine.quantity)) - receivedCents;
 
-            const totalHandled =
-              line.quantityReceived + line.quantityShortage + line.quantityDamaged;
+            const handledCents =
+              toCents(line.quantityReceived) +
+              toCents(line.quantityShortage) +
+              toCents(line.quantityDamaged);
 
-            if (totalHandled <= 0) {
+            if (handledCents <= 0) {
               throw new BadRequestException(
                 'Cada línea de recepción debe reportar cantidad recibida, faltante o dañada.',
               );
             }
 
-            if (totalHandled > remainingQuantity) {
+            if (handledCents > remainingCents) {
               throw new BadRequestException(
                 'La novedad reportada excede el saldo pendiente de la orden de compra.',
               );
@@ -210,32 +289,37 @@ export class GoodsReceiptService {
               }
             }
 
-            if (line.quantityReceived > 0) {
-              const stockLot = await manager.save(
-                StockLot,
-                manager.create(StockLot, {
-                  tenantId,
-                  itemId: line.itemId,
-                  lotNumber: line.lotNumber?.trim() || `LOT-${receiptNumber}-${index + 1}`,
-                  expiryDate: line.expiryDate ?? null,
-                  goodsReceiptId: receipt.id,
-                }),
-              );
+            const stockLot =
+              line.quantityReceived > 0
+                ? await manager.save(
+                    StockLot,
+                    manager.create(StockLot, {
+                      tenantId,
+                      itemId: line.itemId,
+                      lotNumber: line.lotNumber?.trim() || `LOT-${receiptNumber}-${index + 1}`,
+                      expiryDate: line.expiryDate ?? null,
+                      goodsReceiptId: receipt.id,
+                    }),
+                  )
+                : null;
 
-              await manager.save(
-                GoodsReceiptLine,
-                manager.create(GoodsReceiptLine, {
-                  tenantId,
-                  goodsReceiptId: receipt.id,
-                  purchaseOrderLineId: purchaseOrderLine.id,
-                  itemId: line.itemId,
-                  quantityReceived: toQuantity(line.quantityReceived),
-                  lotId: stockLot.id,
-                }),
-              );
+            await manager.save(
+              GoodsReceiptLine,
+              manager.create(GoodsReceiptLine, {
+                tenantId,
+                goodsReceiptId: receipt.id,
+                purchaseOrderLineId: purchaseOrderLine.id,
+                itemId: line.itemId,
+                quantityReceived: toQuantity(line.quantityReceived),
+                quantityShortage: toQuantity(line.quantityShortage),
+                quantityDamaged: toQuantity(line.quantityDamaged),
+                lotId: stockLot?.id ?? null,
+              }),
+            );
 
+            if (stockLot) {
               purchaseOrderLine.receivedQuantity = toQuantity(
-                toNumeric(purchaseOrderLine.receivedQuantity) + line.quantityReceived,
+                (receivedCents + toCents(line.quantityReceived)) / 100,
               );
               await manager.save(PurchaseOrderLine, purchaseOrderLine);
 
@@ -268,7 +352,7 @@ export class GoodsReceiptService {
                     quantity: 1,
                     lotId: stockLot.id,
                     serializedAssetId: asset.id,
-                    unitCost: uomConversion.baseUnitCost ?? toNumeric(purchaseOrderLine.unitCost),
+                    unitCost: uomConversion.baseUnitCost ?? orderUnitCost,
                     condition: line.condition,
                   });
 
@@ -290,27 +374,9 @@ export class GoodsReceiptService {
                   locationId: validated.destinationLocationId,
                   quantity: uomConversion.baseQuantity,
                   lotId: stockLot.id,
-                  unitCost: uomConversion.baseUnitCost ?? toNumeric(purchaseOrderLine.unitCost),
+                  unitCost: uomConversion.baseUnitCost ?? orderUnitCost,
                   condition: line.condition,
                 });
-              }
-            }
-
-            if (purchaseOrderLine.purchaseRequestLineId) {
-              const requestLine = await manager.findOne(PurchaseRequestLine, {
-                where: { id: purchaseOrderLine.purchaseRequestLineId, tenantId },
-              });
-
-              if (requestLine) {
-                requestLine.lineStatus =
-                  toNumeric(purchaseOrderLine.receivedQuantity) >=
-                  toNumeric(purchaseOrderLine.quantity)
-                    ? PurchaseRequestLineStatus.RECEIVED
-                    : toNumeric(purchaseOrderLine.receivedQuantity) > 0
-                      ? PurchaseRequestLineStatus.PARTIALLY_RECEIVED
-                      : PurchaseRequestLineStatus.ORDERED;
-
-                await manager.save(PurchaseRequestLine, requestLine);
               }
             }
           }
@@ -340,7 +406,7 @@ export class GoodsReceiptService {
               tenantId,
               {
                 origin: StockMovementOrigin.PURCHASE_RECEIPT,
-                originContext: 'purchasing.receipt',
+                originContext: RECEIPT_ORIGIN_CONTEXT,
                 originRefId: receipt.id,
                 idempotencyKey: `receipt:${purchaseOrderId}:${receipt.id}`,
                 notes: validated.notes ?? null,
@@ -351,15 +417,36 @@ export class GoodsReceiptService {
             );
           }
 
-          purchaseOrder.status = purchaseOrderLines.every(
-            (line) => toNumeric(line.receivedQuantity) >= toNumeric(line.quantity),
-          )
-            ? PurchaseOrderStatus.FULLY_RECEIVED
-            : PurchaseOrderStatus.PARTIALLY_RECEIVED;
-          await manager.save(PurchaseOrder, purchaseOrder);
+          // Solo faltantes o dañados: no entró nada y la orden sigue como estaba.
+          if (movementLines.length > 0) {
+            purchaseOrder.status = purchaseOrderLines.every(
+              (line) => toNumeric(line.receivedQuantity) >= toNumeric(line.quantity),
+            )
+              ? PurchaseOrderStatus.FULLY_RECEIVED
+              : PurchaseOrderStatus.PARTIALLY_RECEIVED;
+            await manager.save(PurchaseOrder, purchaseOrder);
+
+            const request = purchaseOrder.purchaseRequestId
+              ? await manager.findOne(PurchaseRequest, {
+                  where: { id: purchaseOrder.purchaseRequestId, tenantId },
+                  lock: { mode: 'pessimistic_write' },
+                })
+              : null;
+            if (request) {
+              await syncPurchaseRequestWithOrders(
+                manager,
+                tenantId,
+                request,
+                purchaseOrderLines.map((line) => line.purchaseRequestLineId),
+              );
+            }
+          }
 
           receipt.status = this.resolveReceiptStatus(validated, purchaseOrderLines);
           await manager.save(GoodsReceipt, receipt);
+          // `save` deja en el objeto la clave y la huella, que no van en la respuesta.
+          delete receipt.idempotencyKey;
+          delete receipt.creationRequestHash;
 
           return {
             receipt,
@@ -393,6 +480,23 @@ export class GoodsReceiptService {
         lines: result.lines,
       };
     });
+  }
+
+  /** La recepción ya registrada con su movimiento, sin `movementResult`: no se publica de nuevo. */
+  private async loadRegistered(manager: EntityManager, tenantId: string, receiptId: string) {
+    const receipt = await manager.findOneOrFail(GoodsReceipt, {
+      where: { id: receiptId, tenantId },
+    });
+    const movement = await manager.findOne(StockMovement, {
+      where: { tenantId, originContext: RECEIPT_ORIGIN_CONTEXT, originRefId: receiptId },
+    });
+    const lines = movement
+      ? await manager.find(StockMovementLine, {
+          where: { tenantId, movementId: movement.id },
+          order: { createdAt: 'ASC' },
+        })
+      : [];
+    return { receipt, movement, lines, movementResult: null };
   }
 
   private resolveReceiptStatus(

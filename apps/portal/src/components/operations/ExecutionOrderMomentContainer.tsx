@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ExecutionOrderResult, InventoryDisposition, WfmWorkType } from '@iwana/shared';
+import { ExecutionOrderResult, WfmWorkType } from '@iwana/shared';
 import {
   Button,
   OperationalSidePeek,
@@ -24,6 +24,7 @@ import {
 } from './ExecutionOrderRequirementIndex';
 import { ExecutionOrderClosureBar } from './ExecutionOrderClosureBar';
 import { ExecutionOrderSummary } from './ExecutionOrderSummary';
+import { isEffectiveCustomerInstall } from './execution-order-item-usage';
 import type { RequirementActionDescriptor } from './execution-order-actions';
 import type { ExecutionOrderDrawerProps } from './execution-order-console-types';
 import { contractStepDisabledReason } from './execution-order-contract-signing';
@@ -156,7 +157,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
   // Requisito de material donde se registró el equipo instalado: ahí se revierte.
   const installedUsageKey = itemUsage.find(
     (usage) =>
-      usage.finalDisposition === InventoryDisposition.INSTALLED_AT_CUSTOMER &&
+      isEffectiveCustomerInstall(usage) &&
       template?.requirements.some((requirement) => requirement.key === usage.requirementKey),
   )?.requirementKey;
   const refreshAction = onRefreshDetail ? (
@@ -370,6 +371,9 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
 
           <ExecutionOrderCloseSection
             order={order}
+            itemUsage={itemUsage}
+            onRefreshDetail={onRefreshDetail}
+            evidenceUnavailable={evidenceState === 'unavailable'}
             template={template}
             form={closeForm}
             isSubmitting={isSubmitting}

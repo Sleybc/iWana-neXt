@@ -13,6 +13,13 @@ import {
   INVENTORY_AVERAGE_COST_LABEL,
   INVENTORY_NO_COST_LABEL,
 } from './inventory-labels';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const baseItem: InventoryItemRecord = {
   id: 'item-1',
@@ -110,5 +117,31 @@ describe('InventoryItemsTable · etiqueta de unidad (ADR-085 F5b)', () => {
 
     const row = screen.getByRole('row', { name: /ONT WiFi 6/i });
     expect(within(row).getByText('unidad')).toBeInTheDocument();
+  });
+});
+
+describe('InventoryItemsTable · sin permiso de costos', () => {
+  const withoutCosts = {
+    ...baseItem,
+    baseCost: null,
+    standardCost: null,
+    lastPurchaseCost: null,
+    averageCost: null,
+  };
+
+  it.each([
+    ['catálogo', true, INVENTORY_AVERAGE_COST_LABEL],
+    ['listado simple', false, 'Costo base'],
+  ])('en %s no muestra columna ni campo de costo', (_case, showCatalogColumns, label) => {
+    setCanReadCosts(false);
+    render(<InventoryItemsTable items={[withoutCosts]} showCatalogColumns={showCatalogColumns} />);
+
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(screen.queryByText(INVENTORY_NO_COST_LABEL)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$|NaN/)).not.toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Productos del catálogo' });
+    expect(within(table).getAllByRole('cell')).toHaveLength(
+      within(table).getAllByRole('columnheader').length,
+    );
   });
 });

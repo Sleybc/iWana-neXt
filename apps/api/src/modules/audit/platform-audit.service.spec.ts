@@ -348,6 +348,20 @@ describe('PlatformAuditService', () => {
       expect(row?.newValue).toEqual({ status: 'ACTIVE' });
     });
 
+    it('no devuelve costos de inventario: la plataforma no tiene ese permiso', async () => {
+      getManyMock.mockResolvedValue([
+        {
+          ...mockEntry,
+          entityType: 'Inventory',
+          newValue: { name: 'Conector', averageCost: '4.00' },
+        },
+      ]);
+
+      const [row] = (await service.query({ limit: 50 })).data;
+
+      expect(row?.newValue).toEqual({ name: 'Conector' });
+    });
+
     it('aplica filtro de action cuando se provee', async () => {
       await service.query({ limit: 50, action: AuditAction.CREATE });
       expect(qbMock.andWhere).toHaveBeenCalledWith(

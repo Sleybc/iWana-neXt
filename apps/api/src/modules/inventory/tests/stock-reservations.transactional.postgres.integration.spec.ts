@@ -39,6 +39,9 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { buildStockBalanceLocationLockKey } from '../services/stock-balance.service';
+import { acquireTransactionAdvisoryLock } from '../services/inventory-postgres.util';
+import { holdWhile } from './support/hold-while';
 
 function loadWorkspaceEnv(): void {
   if (process.env.DB_HOST && process.env.DB_PASSWORD) {
@@ -283,10 +286,6 @@ const actor: JwtPayload = {
          WHERE tenant_id = $1 AND item_id = $2 AND location_id = $3 AND lot_id IS NULL`,
           [tenantId, itemId, mainLocationId],
         );
-
-        await qr.query(`DELETE FROM stock_locations WHERE tenant_id = $1 AND code = 'EV1-BOD'`, [
-          tenantId,
-        ]);
       });
 
     await dataSource.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);
@@ -360,7 +359,7 @@ const actor: JwtPayload = {
           },
           actor,
         ),
-      ).rejects.toThrow(/comprometidos|disponible suficiente/);
+      ).rejects.toThrow(/reservados|disponible suficiente/);
 
       const stillReserved = await readAvailability();
       expect(stillReserved.reserved).toBe(5);
@@ -446,7 +445,7 @@ const actor: JwtPayload = {
             reservedDelta: 0,
           }),
         ),
-      ).rejects.toThrow(/comprometido|existencia/);
+      ).rejects.toThrow(/reservado|existencia/);
 
       await issueService.cancel(issue.id, actor);
       createdIssueIds = createdIssueIds.filter((id) => id !== issue.id);
@@ -499,4 +498,286 @@ const actor: JwtPayload = {
       });
     });
   }, 120_000);
+
+  describe('dos acciones a la vez sobre la misma salida', () => {
+    const cancel = (id: string) => () => issueService.cancel(id, actor);
+    const dispatch = (id: string) => () =>
+      issueService.dispatch(id, { handoffMethod: 'ACTA', handoffAttachments: [] }, actor);
+    const edit = (id: string) => () =>
+      issueService.update(
+        id,
+        { lines: [{ itemId, requestedQty: 3, condition: StockBalanceCondition.NEW }] },
+        actor,
+      );
+
+    /** Reserva de otra salida: sin ella, liberar dos veces chocaría con el tope en cero. */
+    const OTHER_RESERVED = 5;
+
+    async function createIssue(requestedQty: number): Promise<string> {
+      const issue = await issueService.create(
+        {
+          type: StockIssueType.SALE_DISPATCH,
+          sourceLocationId: mainLocationId,
+          originRefId: randomUUID(),
+          lines: [{ itemId, requestedQty, condition: StockBalanceCondition.NEW }],
+        },
+        actor,
+      );
+      createdIssueIds.push(issue.id);
+      return issue.id;
+    }
+
+    it.each([
+      { name: 'cancelar y cancelar', first: cancel, second: cancel, reserved: 0, moved: 0 },
+      { name: 'despachar y cancelar', first: dispatch, second: cancel, reserved: 0, moved: 2 },
+      { name: 'cancelar y despachar', first: cancel, second: dispatch, reserved: 0, moved: 0 },
+      { name: 'despachar y editar', first: dispatch, second: edit, reserved: 0, moved: 2 },
+      { name: 'cancelar y editar', first: cancel, second: edit, reserved: 0, moved: 0 },
+    ])(
+      '$name: la segunda se rechaza y la reserva se libera una vez',
+      async ({ first, second, reserved, moved }) => {
+        await TenantContext.run(
+          { tenantId, schemaName, tenantSlug: syntheticTenantSlug },
+          async () => {
+            const otherId = await createIssue(OTHER_RESERVED);
+            const id = await createIssue(2);
+            const before = await readAvailability();
+
+            const results = await holdWhile(
+              dataSource,
+              schemaName,
+              (manager) =>
+                acquireTransactionAdvisoryLock(
+                  manager,
+                  buildStockBalanceLocationLockKey({
+                    tenantId,
+                    itemId,
+                    locationId: mainLocationId,
+                    condition: StockBalanceCondition.NEW,
+                  }),
+                ),
+              [first(id), second(id)],
+            );
+            const after = await readAvailability();
+            await issueService.cancel(otherId, actor);
+
+            expect(after).toMatchObject({
+              onHand: before.onHand - moved,
+              reserved: OTHER_RESERVED + reserved,
+            });
+            expect(results).toEqual([
+              expect.objectContaining({ status: 'fulfilled' }),
+              { status: 'rejected', reason: expect.any(BadRequestException) },
+            ]);
+          },
+        );
+      },
+    );
+
+    it('editar y cancelar: la cancelación libera lo que dejó la edición', async () => {
+      await TenantContext.run(
+        { tenantId, schemaName, tenantSlug: syntheticTenantSlug },
+        async () => {
+          const otherId = await createIssue(OTHER_RESERVED);
+          const id = await createIssue(2);
+
+          const results = await holdWhile(
+            dataSource,
+            schemaName,
+            (manager) =>
+              acquireTransactionAdvisoryLock(
+                manager,
+                buildStockBalanceLocationLockKey({
+                  tenantId,
+                  itemId,
+                  locationId: mainLocationId,
+                  condition: StockBalanceCondition.NEW,
+                }),
+              ),
+            [edit(id), cancel(id)],
+          );
+          const after = await readAvailability();
+          await issueService.cancel(otherId, actor);
+
+          expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+          expect(after.reserved).toBe(OTHER_RESERVED);
+        },
+      );
+    });
+
+    it('dos salidas con los mismos productos en otro orden no se bloquean entre sí', async () => {
+      await TenantContext.run(
+        { tenantId, schemaName, tenantSlug: syntheticTenantSlug },
+        async () => {
+          const secondItemId = randomUUID();
+          await runInTenantSchema(dataSource, schemaName, async ({ manager }) => {
+            await manager.query(
+              `INSERT INTO inventory_items (id, tenant_id, sku, name, item_kind, category, category_id,
+                                            tracking_mode, unit_of_measure, status, purchasable)
+               SELECT $1, tenant_id, 'EV1-RES-002', name, item_kind, category, category_id,
+                      tracking_mode, unit_of_measure, status, purchasable
+                 FROM inventory_items WHERE id = $2`,
+              [secondItemId, itemId],
+            );
+            await manager.insert(StockBalance, {
+              tenantId,
+              itemId: secondItemId,
+              locationId: mainLocationId,
+              quantityOnHand: '10.00',
+            });
+          });
+          const issueOf = async (...itemIds: string[]) => {
+            const issue = await issueService.create(
+              {
+                type: StockIssueType.SALE_DISPATCH,
+                sourceLocationId: mainLocationId,
+                originRefId: randomUUID(),
+                lines: itemIds.map((id) => ({
+                  itemId: id,
+                  requestedQty: 1,
+                  condition: StockBalanceCondition.NEW,
+                })),
+              },
+              actor,
+            );
+            return issue.id;
+          };
+          const ids = [await issueOf(itemId, secondItemId), await issueOf(secondItemId, itemId)];
+
+          const results = await holdWhile(
+            dataSource,
+            schemaName,
+            (manager) =>
+              acquireTransactionAdvisoryLock(
+                manager,
+                buildStockBalanceLocationLockKey({
+                  tenantId,
+                  itemId,
+                  locationId: mainLocationId,
+                  condition: StockBalanceCondition.NEW,
+                }),
+              ),
+            ids.map((id) => cancel(id)),
+          );
+
+          expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+          expect((await readAvailability()).reserved).toBe(0);
+        },
+      );
+    });
+  });
+
+  describe('nota del movimiento al despachar', () => {
+    const REASON = 'Uso en taller';
+    const notesOf = async (movementId: string) =>
+      runInTenantSchema(
+        dataSource,
+        schemaName,
+        async ({ manager }) =>
+          (await manager.findOneByOrFail(StockMovement, { id: movementId, tenantId })).notes,
+      );
+    const dispatchNew = async (
+      extra: Partial<Parameters<StockIssueService['create']>[0]> & { type: StockIssueType },
+      handoffNotes?: string,
+    ) => {
+      const { id } = await issueService.create(
+        {
+          sourceLocationId: mainLocationId,
+          lines: [{ itemId, requestedQty: 1, condition: StockBalanceCondition.NEW }],
+          ...extra,
+        },
+        actor,
+      );
+      createdIssueIds.push(id);
+      const send = () =>
+        issueService.dispatch(
+          id,
+          { handoffMethod: 'ACTA', handoffNotes, handoffAttachments: [] },
+          actor,
+        );
+      return { id, send, movementId: (await send()).stockMovementId };
+    };
+    const internal = {
+      type: StockIssueType.INTERNAL_CONSUMPTION,
+      costCenter: 'Taller',
+      reason: REASON,
+    };
+    const run = (work: () => Promise<void>) =>
+      TenantContext.run({ tenantId, schemaName, tenantSlug: syntheticTenantSlug }, work);
+
+    const technicianLocationId = randomUUID();
+    const toTechnician = {
+      type: StockIssueType.TECHNICIAN_CUSTODY,
+      destinationLocationId: technicianLocationId,
+    };
+
+    beforeAll(() =>
+      runInTenantSchema(dataSource, schemaName, async ({ manager }) => {
+        await manager.query(
+          `INSERT INTO stock_locations (id, tenant_id, code, name, type, status, responsible_ref_id)
+           VALUES ($1, $2, 'EV1-TEC', 'EV1 técnico', 'MOBILE_TECHNICIAN', 'ACTIVE', $3)`,
+          [technicianLocationId, tenantId, randomUUID()],
+        );
+        await manager.update(
+          StockBalance,
+          { tenantId, itemId, locationId: mainLocationId },
+          { quantityOnHand: '20.00', quantityReserved: '0.00' },
+        );
+      }),
+    );
+
+    it('el consumo interno lleva el motivo y, si las hay, las notas de entrega', () =>
+      run(async () => {
+        expect(await notesOf((await dispatchNew(internal)).movementId)).toBe(REASON);
+        expect(await notesOf((await dispatchNew(internal, 'Recibe el jefe')).movementId)).toBe(
+          `${REASON} | Recibe el jefe`,
+        );
+      }));
+
+    it('la venta, la entrega a técnico y el traslado llevan solo las notas de entrega, nunca el código de la forma', () =>
+      run(async () => {
+        const others = [
+          { type: StockIssueType.SALE_DISPATCH, originRefId: randomUUID() },
+          toTechnician,
+          {
+            type: StockIssueType.OFFICE_REPLENISHMENT,
+            destinationLocationId: otherWarehouseId,
+          },
+        ];
+        for (const extra of others) {
+          expect(await notesOf((await dispatchNew(extra)).movementId)).toBeNull();
+          expect(await notesOf((await dispatchNew(extra, 'Entregado')).movementId)).toBe(
+            'Entregado',
+          );
+        }
+      }));
+
+    it.each([
+      ['consumo interno', 'ACTA', internal],
+      ['entrega a técnico', 'ACTA', toTechnician],
+      ['entrega a técnico', 'Acta: ACTA', toTechnician],
+    ])(
+      'repetir un despacho anterior (%s, nota «%s») devuelve el mismo movimiento sin descontar',
+      (_name, legacyNotes, extra) =>
+        run(async () => {
+          const { send, movementId } = await dispatchNew(extra);
+          await runInTenantSchema(dataSource, schemaName, ({ manager }) =>
+            manager.update(StockMovement, { id: movementId, tenantId }, { notes: legacyNotes }),
+          );
+          const { onHand } = await readAvailability();
+
+          expect((await send()).stockMovementId).toBe(movementId);
+          expect((await readAvailability()).onHand).toBe(onHand);
+        }),
+    );
+
+    it('el detalle trae el centro de costo y el motivo', () =>
+      run(async () => {
+        const { id } = await dispatchNew(internal);
+        expect(await issueService.getById(id)).toMatchObject({
+          costCenter: 'Taller',
+          reason: REASON,
+        });
+      }));
+  });
 });

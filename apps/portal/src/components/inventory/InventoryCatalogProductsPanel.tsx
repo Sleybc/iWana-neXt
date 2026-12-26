@@ -30,9 +30,10 @@ interface InventoryCatalogProductsPanelProps {
   isRefreshing?: boolean;
   onFiltersChange: (filters: CatalogFilters) => void;
   onClearFilters: () => void;
-  onCreateProduct: () => void;
+  /** Sin él (falta `inventory.stock.manage`) no se ofrece crear. */
+  onCreateProduct?: () => void;
   onRowClick: (item: InventoryItemRecord) => void;
-  onDelete: (item: InventoryItemRecord) => void;
+  onDelete?: (item: InventoryItemRecord) => void;
   deletingItemId: string | null;
   createAction?: ReactNode;
 }
@@ -59,11 +60,13 @@ export function InventoryCatalogProductsPanel({
   const resultCount = items.length;
   const hasFilters = hasActiveCatalogFilters(filters);
 
-  const emptyAction = createAction ?? (
-    <Button type="button" onClick={onCreateProduct}>
-      Nuevo producto
-    </Button>
-  );
+  const emptyAction =
+    createAction ??
+    (onCreateProduct ? (
+      <Button type="button" onClick={onCreateProduct}>
+        Nuevo producto
+      </Button>
+    ) : undefined);
 
   if (isLoading && totalCount === 0 && resultCount === 0) {
     return <InventoryCatalogProductsSkeleton />;
@@ -111,7 +114,7 @@ export function InventoryCatalogProductsPanel({
             isRefreshing={isRefreshing}
             suppressEmptyState
             onRowClick={onRowClick}
-            onDelete={onDelete}
+            {...(onDelete ? { onDelete } : {})}
             deletingItemId={deletingItemId}
           />
           <TableResultsStrip

@@ -1,5 +1,4 @@
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
-import { getInventoryItemKindLabel } from './inventory-labels';
 
 export function filterCatalogOptions(
   options: InventoryCatalogOptionRecord[],
@@ -16,20 +15,6 @@ export function filterCatalogOptions(
       option.name.toLowerCase().includes(term) ||
       (option.supplierSku?.toLowerCase().includes(term) ?? false),
   );
-}
-
-export function buildCatalogSelectOptions(options: InventoryCatalogOptionRecord[]) {
-  return [
-    { value: '', label: 'Seleccionar producto' },
-    ...options.map((option) => ({
-      value: option.id,
-      label: `${option.sku} — ${option.name} · ${option.categoryName} · ${getInventoryItemKindLabel(option.itemKind)}`,
-    })),
-  ];
-}
-
-export function resolveCatalogUnitOfMeasure(option: InventoryCatalogOptionRecord): string {
-  return option.purchaseUnitOfMeasure?.trim() || option.unitOfMeasure;
 }
 
 export function resolveCatalogSupplierPrefill(

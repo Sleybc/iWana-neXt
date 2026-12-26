@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StockBalanceCondition } from '@iwana/shared';
-import type { SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import {
   fallbackSerializedAssetLabel,
   isSerializedTrackingMode,
   resolveSingleLotIdFromLots,
+  type SerialOption,
 } from './stock-issue-line-utils';
 import { resolveLineSerializedAssetIds, type StockIssueDraftLine } from './stock-issue-draft';
 
@@ -20,7 +20,7 @@ interface StockIssueLineFormSnapshot {
 function serialItemsOf(
   line: StockIssueDraftLine | null,
   serialLabelsById: Record<string, string>,
-): SearchablePickerItem[] {
+): SerialOption[] {
   if (!line) {
     return [];
   }
@@ -28,6 +28,22 @@ function serialItemsOf(
     id,
     label: serialLabelsById[id] ?? fallbackSerializedAssetLabel(id),
   }));
+}
+
+/**
+ * Condiciones de los equipos elegidos. Los que ya venían en la línea no la traen: reservan la de la
+ * línea, y solo cuentan frente a uno que sí la trae.
+ */
+function conditionsOf(
+  serials: SerialOption[],
+  line: StockIssueDraftLine | null,
+): StockBalanceCondition[] {
+  const known = serials.flatMap((item) => (item.condition ? [item.condition] : []));
+  const previous = line ? resolveLineSerializedAssetIds(line) : [];
+  if (known.length > 0 && line && serials.some((i) => !i.condition && previous.includes(i.id))) {
+    known.push(line.condition);
+  }
+  return [...new Set(known)];
 }
 
 function initialLotIdOf(line: StockIssueDraftLine | null): string {
@@ -66,7 +82,7 @@ function snapshotOf(
 export interface StockIssueLineFormApi {
   condition: StockBalanceCondition;
   lotId: string;
-  serials: SearchablePickerItem[];
+  serials: SerialOption[];
   requestedQty: string;
   /** Cantidad efectiva: en serializados es el número de seriales elegidos. */
   effectiveQty: string;
@@ -76,7 +92,9 @@ export interface StockIssueLineFormApi {
   closeNotice: string;
   setCondition: (next: StockBalanceCondition) => void;
   setLotId: (next: string) => void;
-  setSerials: (next: SearchablePickerItem[]) => void;
+  /** Condiciones guardadas de los equipos elegidos; con una sola, la línea la usa. */
+  serialConditions: StockBalanceCondition[];
+  setSerials: (next: SerialOption[]) => void;
   setRequestedQty: (next: string) => void;
   handleBeforeClose: () => boolean;
 }
@@ -101,7 +119,7 @@ export function useStockIssueLineForm(
     line?.condition ?? StockBalanceCondition.NEW,
   );
   const [lotId, setLotId] = useState<string>(() => initialLotIdOf(line));
-  const [serials, setSerials] = useState<SearchablePickerItem[]>(() =>
+  const [serials, storeSerials] = useState<SerialOption[]>(() =>
     serialItemsOf(line, serialLabelsById),
   );
   const [requestedQty, setRequestedQty] = useState<string>(() => {
@@ -122,7 +140,7 @@ export function useStockIssueLineForm(
     setSnapshot(snapshotOf(line, serialLabelsById));
     setCondition(line?.condition ?? StockBalanceCondition.NEW);
     setLotId(initialLotIdOf(line));
-    setSerials(serialItemsOf(line, serialLabelsById));
+    storeSerials(serialItemsOf(line, serialLabelsById));
     const serialIds = line ? resolveLineSerializedAssetIds(line) : [];
     setRequestedQty(serialIds.length > 0 ? String(serialIds.length) : (line?.requestedQty ?? '1'));
     setCloseNotice('');
@@ -131,7 +149,7 @@ export function useStockIssueLineForm(
   // Re-etiquetado tardío (CA-S2.1-FE03): solo el `label` por id; la selección
   // y el orden que lleva el operador se conservan intactos.
   useEffect(() => {
-    setSerials((current) => {
+    storeSerials((current) => {
       if (current.length === 0) {
         return current;
       }
@@ -147,6 +165,22 @@ export function useStockIssueLineForm(
       return changed ? next : current;
     });
   }, [serialLabelsById]);
+
+  const serialConditions = conditionsOf(serials, line);
+
+  const setSerials = useCallback(
+    (next: SerialOption[]) => {
+      storeSerials(next);
+      const [only, ...others] = conditionsOf(next, line);
+      if (!only || others.length > 0 || only === condition) {
+        return;
+      }
+      // El saldo que reserva la salida es el de la condición del equipo, con sus lotes.
+      setCondition(only);
+      setLotId(line ? resolveSingleLotIdFromLots(line.lots, only) : '');
+    },
+    [condition, line],
+  );
 
   const serialized = line ? isSerializedTrackingMode(line.trackingMode) : false;
   const effectiveQty = serialized ? String(serials.length) : requestedQty;
@@ -201,6 +235,7 @@ export function useStockIssueLineForm(
     serialized,
     dirty,
     closeNotice,
+    serialConditions,
     setCondition,
     setLotId,
     setSerials,

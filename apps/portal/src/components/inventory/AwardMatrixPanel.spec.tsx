@@ -1,7 +1,12 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
-import { PartyStatus, PurchaseRequestLineStatus, PurchaseRequestStatus } from '@iwana/shared';
+import {
+  PartyStatus,
+  PurchaseRequestLineStatus,
+  PurchaseRequestStatus,
+  PurchaseRequestType,
+} from '@iwana/shared';
 import type { PurchaseRequestLineAwardInput } from '@iwana/shared';
 import { purchasingApi } from '@/lib/api-client';
 import { AwardMatrixPanel } from './AwardMatrixPanel';
@@ -291,6 +296,20 @@ describe('AwardMatrixPanel', () => {
     });
   });
 
+  it('D3: guardar no borra la selección, para poder reintentar si falla', async () => {
+    const user = userEvent.setup();
+    const { rerender, props } = renderPanel();
+    const radio = () => screen.getByRole('radio', { name: 'Adjudicar Producto 1 a Proveedor 1' });
+    await user.click(radio());
+
+    rerender(<AwardMatrixPanel {...props} disabled submitting />);
+    expect(radio()).toBeDisabled();
+
+    rerender(<AwardMatrixPanel {...props} />);
+    expect(radio()).toBeChecked();
+    expect(radio()).toBeEnabled();
+  });
+
   it('la escotilla exige costo unitario y persiste por el camino de costo aportado (CA-UX-10)', async () => {
     const user = userEvent.setup();
     const onDirectAward = jest.fn().mockResolvedValue(undefined);
@@ -355,6 +374,23 @@ describe('AwardMatrixPanel', () => {
       );
     });
     expect(onDirectAward.mock.calls[0]?.[0]).not.toHaveProperty('supplierQuoteId');
+  });
+
+  it('D6: la escotilla no lee «1.000» como un peso', async () => {
+    const user = userEvent.setup();
+    renderPanel({ onDirectAward: jest.fn() });
+    await user.click(screen.getByRole('button', { name: 'Acciones' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Adjudicar a proveedor sin cotización' }),
+    );
+    const dialog = within(screen.getByRole('dialog'));
+
+    // El campo numérico entrega «1.000» tal cual; tecleado en jsdom no se reproduce.
+    fireEvent.change(dialog.getByLabelText(/Costo unitario/), { target: { value: '1.000' } });
+
+    expect(
+      dialog.getByText('Escribe el costo sin separador de miles y con máximo dos decimales.'),
+    ).toBeInTheDocument();
   });
 
   it('la escotilla no arrastra el costo del intento cancelado al reabrirla', async () => {
@@ -440,5 +476,132 @@ describe('AwardMatrixPanel', () => {
     const accordion = within(container).getByText(/Proveedor 1 · COT-1/);
     expect(accordion).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('AwardMatrixPanel · adjudicación parcial (D9)', () => {
+  const projectDetail = (awards: ReturnType<typeof makeAwardTestAward>[], full = false) =>
+    buildAwardTestDetail({
+      request: { requestType: PurchaseRequestType.PROJECT },
+      lines: [
+        makeAwardTestLine('line-p1', {
+          quantityRequested: '10.00',
+          lineStatus: full
+            ? PurchaseRequestLineStatus.AWARDED
+            : PurchaseRequestLineStatus.PENDING_QUOTE,
+        }),
+      ],
+      awards,
+    });
+  const partial = () =>
+    projectDetail([makeAwardTestAward('award-1', 'line-p1', 'party-2', 'quote-2', '3.00')]);
+  const quantity = () => screen.getByLabelText('Cantidad adjudicada de Producto 1');
+  const radio = (supplier: number) =>
+    screen.getByRole('radio', { name: `Adjudicar Producto 1 a Proveedor ${supplier}` });
+
+  it('muestra lo ya adjudicado, deja revocarlo y propone lo pendiente', async () => {
+    const user = userEvent.setup();
+    const onRevokeAward = jest.fn().mockResolvedValue(true);
+    renderPanel({ onRevokeAward }, partial());
+
+    expect(screen.getByText('Producto 1: 3 unidad a Proveedor 2')).toBeInTheDocument();
+    expect(quantity()).toHaveValue('7.00');
+
+    await user.click(
+      screen.getByRole('button', { name: 'Revocar adjudicación de Producto 1 a Proveedor 2' }),
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    expect(
+      dialog.getByText(
+        'Se eliminará la adjudicación de 3 unidad de Producto 1 a Proveedor 2. Podrás volver a adjudicarlo después.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Revocar adjudicación' }));
+
+    expect(onRevokeAward).toHaveBeenCalledWith('award-1');
+  });
+
+  it.each([
+    ['a otro proveedor envía lo pendiente', 1, '7.00'],
+    // El servidor reemplaza la cantidad del mismo proveedor: se envía el total.
+    ['al mismo proveedor suma lo que ya tenía', 2, '10.00'],
+  ])('adjudicar %s', async (_case, supplier, sent) => {
+    const user = userEvent.setup();
+    const onSaveOnly = jest.fn().mockResolvedValue(undefined);
+    renderPanel({ onSaveOnly }, partial());
+
+    await user.click(radio(supplier));
+    await user.click(screen.getByRole('button', { name: 'Guardar adjudicación' }));
+
+    expect(onSaveOnly).toHaveBeenCalledWith([expect.objectContaining({ awardedQuantity: sent })]);
+  });
+
+  it.each([
+    ['8', 'La cantidad de Producto 1 debe ser mayor que cero y no superar lo pendiente (7).'],
+    [
+      // D6: ni «1» ni mil; no se adivina.
+      '1.000',
+      'La cantidad de Producto 1 no se entiende: escríbela sin separador de miles y con máximo dos decimales.',
+    ],
+  ])('con «%s» avisa y no deja guardar', async (typed, message) => {
+    const user = userEvent.setup();
+    renderPanel({ onSaveOnly: jest.fn() }, partial());
+
+    await user.click(radio(1));
+    await user.clear(quantity());
+    await user.type(quantity(), typed);
+
+    expect(screen.getByRole('button', { name: 'Guardar adjudicación' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Adjudicar y continuar' })).toBeDisabled();
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
+  it('la adjudicación sin cotización también parte de lo pendiente', async () => {
+    const user = userEvent.setup();
+    renderPanel({ onDirectAward: jest.fn() }, partial());
+
+    await user.click(screen.getByRole('button', { name: 'Acciones' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Adjudicar a proveedor sin cotización' }),
+    );
+
+    expect(within(screen.getByRole('dialog')).getByLabelText(/Cantidad adjudicada/)).toHaveValue(7);
+  });
+
+  it('un reparto completo se revoca proveedor por proveedor', () => {
+    renderPanel(
+      { onRevokeAward: jest.fn() },
+      projectDetail(
+        [
+          makeAwardTestAward('award-1', 'line-p1', 'party-1', 'quote-1', '6.00'),
+          makeAwardTestAward('award-2', 'line-p1', 'party-2', 'quote-2', '4.00'),
+        ],
+        true,
+      ),
+    );
+
+    expect(screen.getAllByRole('button', { name: /^Revocar adjudicación de/ })).toHaveLength(2);
+    expect(
+      screen.queryByRole('button', { name: 'Revocar adjudicación de Producto 1' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('la escotilla ofrece cada producto con su unidad traducida', async () => {
+    const user = userEvent.setup();
+    const detail = buildAwardTestDetail();
+    detail.lines.forEach((line) => {
+      line.quantityRequested = '40';
+      line.unitOfMeasure = 'METER';
+    });
+    renderPanel({ onDirectAward: jest.fn() }, detail);
+
+    await user.click(screen.getByRole('button', { name: 'Acciones' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Adjudicar a proveedor sin cotización' }),
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('40 metros');
+    expect(dialog).not.toHaveTextContent('METER');
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AlertDescription,
@@ -19,11 +19,10 @@ import {
   DialogTitle,
   EmptyState,
   Input,
-  Select,
   Textarea,
   useMarkTouched,
 } from '@iwana/ui';
-import { PurchaseOrderStatus } from '@iwana/shared';
+import { PurchaseOrderStatus, PurchaseRequestLineStatus } from '@iwana/shared';
 import type {
   CreatePurchaseOrderDto,
   InventoryItemRecord,
@@ -33,6 +32,7 @@ import type {
 } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
+import { InventoryItemPicker } from './InventoryItemPicker';
 import { SupplierPicker } from './SupplierPicker';
 import {
   toDateFromLocalDateValue,
@@ -51,6 +51,8 @@ import {
   previewsToCreateOrderDto,
   type AwardOrderPreview,
 } from './purchase-orders-from-awards';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
+import { isUnorderedLine, remainingToOrder } from './purchase-workbench';
 
 interface PurchaseOrderDrawerProps {
   open: boolean;
@@ -69,7 +71,10 @@ interface PurchaseOrderDrawerProps {
 
 interface PurchaseOrderLineDraft {
   id: string;
+  /** Línea de la solicitud de la que salió, si se precargó. */
+  requestLineId?: string;
   itemId: string;
+  itemLabel: string | null;
   quantity: string;
   unitCost: string;
 }
@@ -78,16 +83,14 @@ let orderLineSequence = 0;
 
 function createOrderLine(): PurchaseOrderLineDraft {
   orderLineSequence += 1;
-  return { id: `order-line-${orderLineSequence}`, itemId: '', quantity: '1', unitCost: '0' };
+  return {
+    id: `order-line-${orderLineSequence}`,
+    itemId: '',
+    itemLabel: null,
+    quantity: '1',
+    unitCost: '0',
+  };
 }
-
-const ITEM_OPTIONS = (items: InventoryItemRecord[]) => [
-  { value: '', label: 'Selecciona un producto' },
-  ...items.map((item) => ({
-    value: item.id,
-    label: `${item.sku} · ${item.name}`,
-  })),
-];
 
 function buildLineLabels(
   detail: PurchaseRequestDetailRecord,
@@ -109,6 +112,36 @@ function buildLineLabels(
     labels[line.id] = 'Línea adjudicada';
   }
   return labels;
+}
+
+/**
+ * La línea de la solicitud que atiende cada línea de la orden: la propia si conserva el producto;
+ * si no, otra libre del mismo producto. Sin ella, la línea no es de la solicitud.
+ */
+function resolveRequestLineIds(
+  lines: PurchaseOrderLineDraft[],
+  detail: PurchaseRequestDetailRecord | null,
+): (string | undefined)[] {
+  const requestLines = (detail?.lines ?? []).filter(
+    (line) =>
+      line.lineStatus !== PurchaseRequestLineStatus.CANCELLED &&
+      line.lineStatus !== PurchaseRequestLineStatus.REJECTED,
+  );
+  const own = lines.map((draft) =>
+    requestLines.find(
+      (line) => line.id === draft.requestLineId && line.inventoryItemId === draft.itemId,
+    ),
+  );
+  const used = new Set(own.map((line) => line?.id));
+  return lines.map((draft, index) => {
+    if (own[index]) return own[index].id;
+    const free = requestLines.filter(
+      (line) => line.inventoryItemId === draft.itemId && !used.has(line.id),
+    );
+    const match = free.find(isUnorderedLine) ?? free[0];
+    if (match) used.add(match.id);
+    return match?.id;
+  });
 }
 
 /** Dentro del `Dialog`: agregar una línea cambia el borrador sin despachar `input`, así que marca la capa (§3.16, req. 5). */
@@ -148,9 +181,21 @@ export function PurchaseOrderDrawer({
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<PurchaseOrderLineDraft[]>([createOrderLine()]);
   const [showOrderSuccess, setShowOrderSuccess] = useState(false);
-  const [unitCostOverrides, setUnitCostOverrides] = useState<Record<string, number>>({});
+  // El padre suelta `isSubmittingOrder` antes de terminar de recargar: se bloquea hasta el final.
+  const [isSaving, setIsSaving] = useState(false);
+  // Se guarda lo escrito: convertirlo en cada tecla leería «1.000» como 1.
+  const [unitCostTexts, setUnitCostTexts] = useState<Record<string, string>>({});
+  const unitCostOverrides = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(unitCostTexts).map(([key, text]) => [key, parseTypedNumber(text) || 0]),
+      ),
+    [unitCostTexts],
+  );
   const [createdOrderCount, setCreatedOrderCount] = useState(0);
   const [createdOrderIds, setCreatedOrderIds] = useState<string[]>([]);
+  // Estado devuelto por el servidor: fuera de la adjudicación la orden nace sin aprobar.
+  const [createdPending, setCreatedPending] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfDownloadError, setPdfDownloadError] = useState<string | null>(null);
   /**
@@ -182,7 +227,34 @@ export function PurchaseOrderDrawer({
     });
   }, [batchMode, committedPreviews, detail, items, supplierLabels, unitCostOverrides]);
 
+  // La orden manual parte de lo que la solicitud aún no tiene ordenado.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      seeded.current = false;
+      return;
+    }
+    if (seeded.current || !detail || detail.request.id !== request?.id) return;
+    seeded.current = true;
+    const pending = detail.lines.filter(isUnorderedLine).map((line) => ({
+      ...createOrderLine(),
+      requestLineId: line.id,
+      itemId: line.inventoryItemId!,
+      quantity: String(remainingToOrder(line)),
+    }));
+    if (pending.length > 0) setLines(pending);
+  }, [open, detail, request?.id]);
+
+  function resolveItemLabel(line: PurchaseOrderLineDraft): string | null {
+    if (line.itemLabel) return line.itemLabel;
+    const item = items.find((entry) => entry.id === line.itemId);
+    return item ? `${item.sku} · ${item.name}` : null;
+  }
+
   const orderJustCreated = showOrderSuccess && Boolean(request);
+  const hasUnreadableNumbers = batchMode
+    ? Object.values(unitCostTexts).some(typedNumberError)
+    : lines.some((line) => typedNumberError(line.quantity) || typedNumberError(line.unitCost));
 
   useEffect(() => {
     if (!open) {
@@ -192,9 +264,10 @@ export function PurchaseOrderDrawer({
       setNotes('');
       setLines([createOrderLine()]);
       setShowOrderSuccess(false);
-      setUnitCostOverrides({});
+      setUnitCostTexts({});
       setCreatedOrderCount(0);
       setCreatedOrderIds([]);
+      setCreatedPending(false);
       setIsDownloadingPdf(false);
       setPdfDownloadError(null);
       setCommittedPreviews(null);
@@ -219,6 +292,7 @@ export function PurchaseOrderDrawer({
       return;
     }
 
+    setIsSaving(true);
     try {
       const created =
         (await onCreateOrder(
@@ -229,10 +303,15 @@ export function PurchaseOrderDrawer({
         )) ?? [];
       setCreatedOrderCount(created.length > 0 ? created.length : previews.length);
       setCreatedOrderIds(created.map((order) => order.id));
+      setCreatedPending(
+        created.some((order) => order.status === PurchaseOrderStatus.PENDING_APPROVAL),
+      );
       setCommittedPreviews(previews);
       setShowOrderSuccess(true);
     } catch {
       // El padre deja createError; no cerrar ni navegar (CA-22-01).
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -246,6 +325,10 @@ export function PurchaseOrderDrawer({
       return;
     }
 
+    const written = lines.filter((line) => line.itemId);
+    const requestLineIds = resolveRequestLineIds(written, detail);
+
+    setIsSaving(true);
     try {
       const created =
         (await onCreateOrder({
@@ -254,19 +337,26 @@ export function PurchaseOrderDrawer({
           expectedDeliveryDate: deliveryDate,
           notes: notes.trim() || null,
           status: PurchaseOrderStatus.APPROVED,
-          lines: lines
-            .filter((line) => line.itemId)
-            .map((line) => ({
+          lines: written.map((line, index) => {
+            const purchaseRequestLineId = requestLineIds[index];
+            return {
               itemId: line.itemId,
-              quantity: Number(line.quantity || '0'),
-              unitCost: Number(line.unitCost || '0'),
-            })),
+              ...(purchaseRequestLineId ? { purchaseRequestLineId } : {}),
+              quantity: parseTypedNumber(line.quantity),
+              unitCost: parseTypedNumber(line.unitCost),
+            };
+          }),
         })) ?? [];
       setCreatedOrderCount(created.length > 0 ? created.length : 1);
       setCreatedOrderIds(created.map((order) => order.id));
+      setCreatedPending(
+        created.some((order) => order.status === PurchaseOrderStatus.PENDING_APPROVAL),
+      );
       setShowOrderSuccess(true);
     } catch {
       // El padre deja createError; no cerrar ni navegar (CA-22-01).
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -298,12 +388,13 @@ export function PurchaseOrderDrawer({
     onClose();
   }
 
-  const batchBlocked = hasMissingUnitCosts(previews);
+  const batchBlocked = hasMissingUnitCosts(previews) || hasUnreadableNumbers;
 
-  const footer = batchMode ? (
+  // Con la orden generada no queda nada que reenviar: otra orden se abre de nuevo.
+  const footer = orderJustCreated ? null : batchMode ? (
     <Button
       type="button"
-      loading={isSubmittingOrder}
+      loading={isSubmittingOrder || isSaving}
       disabled={previews.length === 0 || batchBlocked || !resolveExpectedDeliveryDateForSubmit()}
       onClick={() => void handleCreateBatchOrders()}
     >
@@ -314,10 +405,11 @@ export function PurchaseOrderDrawer({
       <AddOrderLineButton onAdd={() => setLines((current) => [...current, createOrderLine()])} />
       <Button
         type="button"
-        loading={isSubmittingOrder}
+        loading={isSubmittingOrder || isSaving}
         disabled={
           !partyRefId ||
           lines.every((line) => !line.itemId) ||
+          hasUnreadableNumbers ||
           !resolveExpectedDeliveryDateForSubmit()
         }
         onClick={() => void handleCreateOrder()}
@@ -371,14 +463,16 @@ export function PurchaseOrderDrawer({
                           {createdOrderIds.length > 1 ? 'Descargar todos (ZIP)' : 'Descargar PDF'}
                         </Button>
                       ) : null}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={handleContinueAfterSuccess}
-                      >
-                        Ir a recepciones
-                      </Button>
+                      {createdPending ? null : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleContinueAfterSuccess}
+                        >
+                          Ir a recepciones
+                        </Button>
+                      )}
                     </span>
                   }
                 >
@@ -390,8 +484,9 @@ export function PurchaseOrderDrawer({
                         : 'Orden de compra generada'}
                   </AlertTitle>
                   <AlertDescription>
-                    Descarga el PDF para enviarlo al proveedor y continúa a Recepciones para
-                    registrar la mercancía.
+                    {createdPending
+                      ? 'Quedó pendiente de aprobación: otra persona debe aprobarla antes de recibir mercancía.'
+                      : 'Descarga el PDF para enviarlo al proveedor y continúa a Recepciones para registrar la mercancía.'}
                   </AlertDescription>
                 </Alert>
                 {pdfDownloadError ? (
@@ -401,9 +496,7 @@ export function PurchaseOrderDrawer({
                   </Alert>
                 ) : null}
               </>
-            ) : null}
-
-            {batchMode ? (
+            ) : batchMode ? (
               <>
                 <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   Se generarán {previews.length} {previews.length === 1 ? 'orden' : 'órdenes'} (una
@@ -476,12 +569,20 @@ export function PurchaseOrderDrawer({
                                         type="number"
                                         min="0"
                                         step="0.01"
-                                        value={String(line.unitCost || '')}
+                                        // El costo adjudicado o cotizado lo fija el servidor.
+                                        readOnly={
+                                          line.unitCostSource === 'award' ||
+                                          line.unitCostSource === 'quote'
+                                        }
+                                        value={
+                                          unitCostTexts[overrideKey] ?? String(line.unitCost || '')
+                                        }
+                                        error={typedNumberError(unitCostTexts[overrideKey] ?? '')}
                                         onChange={(event) => {
-                                          const next = Number(event.target.value);
-                                          setUnitCostOverrides((current) => ({
+                                          const { value } = event.target;
+                                          setUnitCostTexts((current) => ({
                                             ...current,
-                                            [overrideKey]: Number.isFinite(next) ? next : 0,
+                                            [overrideKey]: value,
                                           }));
                                         }}
                                       />
@@ -548,20 +649,23 @@ export function PurchaseOrderDrawer({
                   {lines.map((line) => (
                     <Card key={line.id} density="compact">
                       <CardContent className="grid gap-3 md:grid-cols-3">
-                        <Select
+                        <InventoryItemPicker
                           id={`purchase-order-item-${line.id}`}
-                          label="Producto"
-                          value={line.itemId}
-                          onChange={(event) =>
+                          value={line.itemId || null}
+                          selectedLabel={resolveItemLabel(line)}
+                          onChange={(itemId, item) =>
                             setLines((current) =>
                               current.map((entry) =>
                                 entry.id === line.id
-                                  ? { ...entry, itemId: event.target.value }
+                                  ? {
+                                      ...entry,
+                                      itemId: itemId ?? '',
+                                      itemLabel: item?.label ?? null,
+                                    }
                                   : entry,
                               ),
                             )
                           }
-                          options={ITEM_OPTIONS(items)}
                         />
                         <Input
                           label="Cantidad"
@@ -569,6 +673,7 @@ export function PurchaseOrderDrawer({
                           min="0"
                           step="0.01"
                           value={line.quantity}
+                          error={typedNumberError(line.quantity)}
                           onChange={(event) =>
                             setLines((current) =>
                               current.map((entry) =>
@@ -585,6 +690,7 @@ export function PurchaseOrderDrawer({
                           min="0"
                           step="0.01"
                           value={line.unitCost}
+                          error={typedNumberError(line.unitCost)}
                           onChange={(event) =>
                             setLines((current) =>
                               current.map((entry) =>
@@ -599,6 +705,14 @@ export function PurchaseOrderDrawer({
                     </Card>
                   ))}
                 </div>
+
+                <Alert variant="warning">
+                  <AlertTitle>La orden quedará pendiente de aprobación</AlertTitle>
+                  <AlertDescription>
+                    Sus productos no salen de una adjudicación: otra persona debe aprobarla antes de
+                    recibir mercancía.
+                  </AlertDescription>
+                </Alert>
 
                 {createError ? (
                   <Alert variant="error">

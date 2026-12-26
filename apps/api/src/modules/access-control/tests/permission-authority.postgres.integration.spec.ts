@@ -47,6 +47,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { AccessOla2KeysSuspensions2300000000230 } from '../../../../../../packages/database/src/migrations/tenant/230_access_ola2_keys_suspensions';
+import { SeedInventoryCostsPermission2490000000249 } from '../../../../../../packages/database/src/migrations/tenant/249_seed_inventory_costs_permission';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 
 const describeWithDb =
@@ -234,6 +235,27 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
     } finally {
       await dataSource.destroy();
     }
+  });
+
+  it('la 249 deja en una empresa existente lo mismo que la siembra da a una nueva', async () => {
+    const costs = () =>
+      sql(
+        `SELECT p.name, c.module_key, c.action, c.description, c.availability, c.personal_data
+           FROM access_profile_permissions app
+           JOIN access_profiles p ON p.id = app.profile_id
+           JOIN access_permission_catalog c
+             ON c.tenant_id = app.tenant_id AND c.permission_key = app.permission_key
+          WHERE app.permission_key = 'inventory.costs.read' ORDER BY p.name`,
+      );
+    // El `beforeAll` migró sin catálogo y después sembró desde la constante: empresa nueva.
+    const newCompany = await costs();
+    expect(newCompany).toHaveLength(4);
+
+    const migration = new SeedInventoryCostsPermission2490000000249();
+    await within((qr) => migration.down(qr));
+    expect(await costs()).toEqual([]);
+    await within((qr) => migration.up(qr));
+    expect(await costs()).toEqual(newCompany);
   });
 
   it('CA-5: un TECHNICIAN nace con «Acceso estándar Técnico» y tiene sus permisos desde el alta', async () => {

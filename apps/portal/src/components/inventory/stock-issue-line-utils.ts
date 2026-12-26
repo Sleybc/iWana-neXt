@@ -20,8 +20,7 @@ export function isSerializedInventoryItem(
   item: Pick<InventoryItemRecord, 'trackingMode' | 'itemKind'>,
 ): boolean {
   return (
-    item.trackingMode === InventoryTrackingMode.SERIALIZED ||
-    item.itemKind === InventoryItemKind.SERIALIZED
+    isSerializedTrackingMode(item.trackingMode) || item.itemKind === InventoryItemKind.SERIALIZED
   );
 }
 
@@ -205,25 +204,6 @@ export function getAvailableQtyByCondition(
   return entry ? parseDecimalAmount(entry.available) : 0;
 }
 
-export function listSerializedAssetsForItemAtLocation(
-  assets: SerializedAssetRecord[],
-  itemId: string,
-  locationId: string,
-): SerializedAssetRecord[] {
-  if (!itemId || !locationId) {
-    return [];
-  }
-
-  return assets
-    .filter((asset) => asset.inventoryItemId === itemId && asset.currentLocationId === locationId)
-    .sort((left, right) =>
-      (left.serialNumber ?? left.assetTag ?? left.id).localeCompare(
-        right.serialNumber ?? right.assetTag ?? right.id,
-        'es',
-      ),
-    );
-}
-
 export function formatSerializedAssetLabel(asset: SerializedAssetRecord): string {
   if (asset.serialNumber?.trim()) {
     return asset.serialNumber.trim();
@@ -276,9 +256,15 @@ export const SERIAL_PICKER_PAGE_SIZE = 50;
 const SERIAL_SCAN_PAGE_LIMIT = 100;
 const SERIAL_SCAN_MAX_PAGES = 10;
 
-function toPickableSerialOption(asset: SerializedAssetRecord): SearchablePickerItem {
+/** Opción de serial con la condición guardada del equipo, si la tiene. */
+export interface SerialOption extends SearchablePickerItem {
+  condition?: StockBalanceCondition | null;
+}
+
+function toPickableSerialOption(asset: SerializedAssetRecord): SerialOption {
   return {
     id: asset.id,
+    condition: asset.condition,
     label: formatSerializedAssetLabel(asset),
     sublabel: getSerializedAssetStatusLabel(asset.currentStatus),
   };
@@ -309,6 +295,8 @@ export async function searchPickableSerializedAssets(input: {
   /** `null` = cualquier estado; entonces el producto o la bodega bastan para acotar. */
   statuses?: string | null | undefined;
   excludeIds?: readonly string[] | undefined;
+  /** Para entregar: lo dañado no se ofrece (ADR-055). */
+  excludeDamaged?: boolean;
   query: string;
   signal: AbortSignal;
 }): Promise<SearchablePickerSearchResult> {
@@ -320,11 +308,13 @@ export async function searchPickableSerializedAssets(input: {
     ...(scopedItemId ? { itemId: scopedItemId } : {}),
     ...(scopedLocationId ? { locationId: scopedLocationId } : {}),
     ...(status ? { status } : {}),
+    ...(input.excludeDamaged ? { excludeDamaged: true } : {}),
   };
 
   const isScoped = status ? scopedItemId && scopedLocationId : scopedItemId || scopedLocationId;
 
-  if (!isScoped) {
+  // El buscador global no sabe quitar lo dañado: para entregar siempre va por la lista.
+  if (!isScoped && !input.excludeDamaged) {
     const response = await inventoryApi.searchAssetsForPicker(
       { q: input.query },
       { signal: input.signal },

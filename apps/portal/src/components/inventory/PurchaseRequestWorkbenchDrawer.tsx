@@ -29,12 +29,14 @@ import {
   PurchaseRequestLineSourceKind,
   PurchaseRequestStatus,
   PurchaseRfqStatus,
+  getInventoryUnitOfMeasureLabelForQuantity,
 } from '@iwana/shared';
 import type { PurchaseRequestLineAwardInput as ContractAwardInput } from '@iwana/shared';
 import type {
   AddSupplierQuoteDto,
   CancelPurchaseOrderDto,
   CancelPurchaseRequestDto,
+  ClosePurchaseOrderDto,
   CreatePurchaseRequestLineDto,
   GoodsReceiptResultRecord,
   InventoryCatalogOptionRecord,
@@ -50,9 +52,11 @@ import type {
   SupplierSummaryRecord,
   UpdateSupplierQuoteDto,
 } from '@/lib/api-client';
+import { ensureIdempotencyKey } from '@/lib/idempotency-key';
 import {
   formatInventoryCurrency,
   formatInventoryDateOnly,
+  formatInventoryQuantity,
   getPurchaseOrderStatusLabel,
   getPurchaseRequestLineSourceLabel,
   getPurchaseRequestLineStatusLabel,
@@ -115,8 +119,11 @@ import {
 } from './quote-tax-calc';
 import { SupplierPicker } from './SupplierPicker';
 import { SupplierSummaryCard } from './SupplierSummaryCard';
+import { parseTypedNumber, typedNumberError, UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
 interface PurchaseRequestWorkbenchDrawerProps {
+  /** Quien solicitó o editó por última vez una compra (o creó una orden) no la aprueba. */
+  currentUserId?: string;
   /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
   returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   open: boolean;
@@ -131,6 +138,7 @@ interface PurchaseRequestWorkbenchDrawerProps {
   locations: StockLocationRecord[];
   latestOrder: PurchaseOrderRecord | null;
   latestOrderLines: PurchaseOrderLineRecord[];
+  orderLoadError?: string | null;
   latestReceipt: GoodsReceiptResultRecord | null;
   activeTab: PurchaseWorkbenchTab;
   onActiveTabChange: (tab: PurchaseWorkbenchTab) => void;
@@ -159,28 +167,31 @@ interface PurchaseRequestWorkbenchDrawerProps {
   cancelOrderError: string | null;
   closeOrderError: string | null;
   onClose: () => void;
-  onAddQuote: (payload: AddSupplierQuoteDto) => Promise<void>;
+  onAddQuote: (payload: AddSupplierQuoteDto) => Promise<boolean>;
   onUpdateQuote: (quoteId: string, payload: UpdateSupplierQuoteDto) => Promise<boolean>;
   onApprove: (payload?: { exceptionReason?: string; notes?: string }) => Promise<void>;
   /** Drafts en el modelo del contrato (cantidades string); el cliente mapea a número. */
-  onCreateAwards: (awards: ContractAwardInput[]) => Promise<void>;
+  onCreateAwards: (awards: ContractAwardInput[]) => Promise<boolean>;
   onRevokeAward: (awardId: string) => Promise<boolean>;
   onReject: (payload: RejectPurchaseRequestDto) => Promise<void>;
   onCancel: (payload: CancelPurchaseRequestDto) => Promise<void>;
   onLoadSupplier: (partyRefId: string) => void;
   onOpenOrderFlow: () => void;
-  onReceiveOrder: (purchaseOrderId: string, payload: ReceivePurchaseOrderDto) => Promise<void>;
+  /** `true` solo si la recepción quedó guardada. */
+  onReceiveOrder: (purchaseOrderId: string, payload: ReceivePurchaseOrderDto) => Promise<boolean>;
   onSelectOrder: (orderId: string) => Promise<void>;
   onRefreshDetail: () => Promise<void>;
   onEditRequest: () => void;
   onApproveOrder: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string, payload: CancelPurchaseOrderDto) => Promise<void>;
-  onCloseOrder: (orderId: string) => Promise<void>;
+  onCloseOrder: (orderId: string, dto?: ClosePurchaseOrderDto) => Promise<void>;
   /**
    * Descarga el PDF de la orden para enviarla al proveedor (Fase 31); resuelve
    * el éxito para que el drawer muestre el error sin duplicarlo.
    */
   onDownloadOrderPdf?: ((orderId: string) => Promise<boolean>) | undefined;
+  /** `inventory.purchasing.manage`: sin él la solicitud se consulta, no se cambia (B7). */
+  canManage?: boolean | undefined;
 }
 
 function isOrderReceivable(status: PurchaseOrderStatus): boolean {
@@ -294,6 +305,7 @@ export function PurchaseRequestWorkbenchDrawer({
   locations,
   latestOrder,
   latestOrderLines,
+  orderLoadError = null,
   latestReceipt,
   activeTab,
   onActiveTabChange,
@@ -331,6 +343,7 @@ export function PurchaseRequestWorkbenchDrawer({
   onCancel,
   onLoadSupplier,
   onOpenOrderFlow,
+  currentUserId,
   onReceiveOrder,
   onSelectOrder,
   onRefreshDetail,
@@ -339,6 +352,7 @@ export function PurchaseRequestWorkbenchDrawer({
   onCancelOrder,
   onCloseOrder,
   onDownloadOrderPdf,
+  canManage = true,
 }: PurchaseRequestWorkbenchDrawerProps) {
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [selectedSupplierName, setSelectedSupplierName] = useState<string | null>(null);
@@ -359,7 +373,13 @@ export function PurchaseRequestWorkbenchDrawer({
   const [focusedAwardQuoteId, setFocusedAwardQuoteId] = useState<string | null>(null);
   const [resolutionMode, setResolutionMode] = useState<'reject' | 'cancel' | null>(null);
   const [resolutionReason, setResolutionReason] = useState('');
-  const [cancelOrderMode, setCancelOrderMode] = useState<string | null>(null);
+  // El error del padre no se limpia al cambiar de solicitud: solo se muestra en la del intento.
+  const [resolutionRequestId, setResolutionRequestId] = useState<string | null>(null);
+  // Orden que se está cancelando o cerrando con motivo.
+  const [orderReasonForm, setOrderReasonForm] = useState<{
+    orderId: string;
+    action: 'cancel' | 'close';
+  } | null>(null);
   const [downloadingOrderPdfId, setDownloadingOrderPdfId] = useState<string | null>(null);
   const [orderPdfError, setOrderPdfError] = useState<string | null>(null);
 
@@ -380,12 +400,33 @@ export function PurchaseRequestWorkbenchDrawer({
       setDownloadingOrderPdfId(null);
     }
   }
-  const [cancelOrderReason, setCancelOrderReason] = useState('');
+  const [orderReason, setOrderReason] = useState('');
   const [isEditingLines, setIsEditingLines] = useState(false);
   const [linesDraft, setLinesDraft] = useState<PurchaseDraftState | null>(null);
   const [linesValidationError, setLinesValidationError] = useState<string | null>(null);
   const [discardLinesConfirmOpen, setDiscardLinesConfirmOpen] = useState(false);
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
+  // El padre suelta `isSubmittingQuote` antes de terminar de recargar: se bloquea hasta el final.
+  const [isSavingQuote, setIsSavingQuote] = useState(false);
+  // Una por orden y aquí, no en el panel: cambiar de pestaña lo desmonta. Con la misma
+  // clave la API devuelve la recepción ya registrada en vez de ingresarla otra vez.
+  const receiptKeysRef = useRef(new Map<string, { current: string | null }>());
+
+  async function handleReceiveOrder(orderId: string, payload: ReceivePurchaseOrderDto) {
+    const keyRef = receiptKeysRef.current.get(orderId) ?? { current: null };
+    receiptKeysRef.current.set(orderId, keyRef);
+    const idempotencyKey = ensureIdempotencyKey(keyRef);
+    const saved = await onReceiveOrder(orderId, { ...payload, idempotencyKey });
+    if (saved) receiptKeysRef.current.delete(orderId);
+    return saved;
+  }
+
+  // Un intento sin respuesta puede haber dejado la recepción registrada: se vuelve a leer.
+  useEffect(() => {
+    if (open) return;
+    for (const orderId of receiptKeysRef.current.keys()) void onSelectOrder(orderId);
+    receiptKeysRef.current.clear();
+  }, [open, onSelectOrder]);
 
   useEffect(() => {
     if (!open) {
@@ -402,8 +443,8 @@ export function PurchaseRequestWorkbenchDrawer({
       setAwardDrafts([]);
       setResolutionMode(null);
       setResolutionReason('');
-      setCancelOrderMode(null);
-      setCancelOrderReason('');
+      setOrderReasonForm(null);
+      setOrderReason('');
       setIsEditingLines(false);
       setLinesDraft(null);
       setLinesValidationError(null);
@@ -442,7 +483,20 @@ export function PurchaseRequestWorkbenchDrawer({
   const request = detail?.request;
   // Estado visible combinando ciclo administrativo y abastecimiento.
   const requestDisplayStatus = request ? getPurchaseRequestDisplayStatus(request) : null;
-  const nextAction = getPurchaseNextAction(detail);
+  const selfBlock = !currentUserId
+    ? null
+    : detail?.request.requestedByUserId === currentUserId
+      ? 'requested'
+      : detail?.request.lastEditedByUserId === currentUserId
+        ? 'edited'
+        : null;
+  const nextAction =
+    selfBlock && detail?.request.status === PurchaseRequestStatus.PENDING_APPROVAL
+      ? {
+          message: 'Otra persona con permiso de compras debe aprobar esta solicitud.',
+          suggestedTab: 'approval' as const,
+        }
+      : getPurchaseNextAction(detail);
   const activePhase = getPurchaseWorkbenchPhase(activeTab);
   const phaseTabs = PURCHASE_WORKBENCH_PHASE_TABS[activePhase];
   const hasActiveRfq = Boolean(
@@ -452,6 +506,7 @@ export function PurchaseRequestWorkbenchDrawer({
     ),
   );
   const canAddQuote =
+    canManage &&
     request &&
     [PurchaseRequestStatus.PENDING_QUOTES, PurchaseRequestStatus.DRAFT].includes(request.status) &&
     !hasActiveRfq;
@@ -460,6 +515,7 @@ export function PurchaseRequestWorkbenchDrawer({
     .filter((id): id is string => Boolean(id));
   const awardedQuoteIdSet = new Set(awardedQuoteIds);
   const canModifyManualQuotes = Boolean(
+    canManage &&
     request &&
     [
       PurchaseRequestStatus.DRAFT,
@@ -468,23 +524,28 @@ export function PurchaseRequestWorkbenchDrawer({
     ].includes(request.status) &&
     !hasActiveRfq,
   );
-  const showManualQuoteForm = Boolean(canAddQuote || editingQuoteId);
+  const showManualQuoteForm = Boolean(canAddQuote || (editingQuoteId && canModifyManualQuotes));
   const blockedByActiveRfq = Boolean(
+    canManage &&
     request &&
     [PurchaseRequestStatus.PENDING_QUOTES, PurchaseRequestStatus.DRAFT].includes(request.status) &&
     hasActiveRfq,
   );
   const canApprove =
+    canManage &&
+    !selfBlock &&
     request &&
     [PurchaseRequestStatus.PENDING_APPROVAL, PurchaseRequestStatus.PENDING_QUOTES].includes(
       request.status,
     );
   const canReject =
+    canManage &&
     request &&
     [PurchaseRequestStatus.PENDING_QUOTES, PurchaseRequestStatus.PENDING_APPROVAL].includes(
       request.status,
     );
   const canCancel =
+    canManage &&
     request &&
     ![
       PurchaseRequestStatus.REJECTED,
@@ -495,7 +556,7 @@ export function PurchaseRequestWorkbenchDrawer({
   const usesQuoteLines = requestLines.length > 0;
   const quoteLinesPayload = buildQuoteLinesPayload(quoteUnitCosts, requestLines);
   const quoteAmountTouched = quoteAmount.trim().length > 0;
-  const parsedQuoteAmount = quoteAmountTouched ? Number(quoteAmount) : NaN;
+  const parsedQuoteAmount = quoteAmountTouched ? parseTypedNumber(quoteAmount) : NaN;
   const quoteAmountValid = Number.isFinite(parsedQuoteAmount) && parsedQuoteAmount > 0;
   const resolvedShippingCost = resolveShippingCost(quoteShipping);
   const quoteTaxesValid = areQuoteTaxesValid(quoteTaxes);
@@ -524,8 +585,9 @@ export function PurchaseRequestWorkbenchDrawer({
   const itemLabelsById = Object.fromEntries(
     items.map((item) => [item.id, item.name?.trim() || item.sku]),
   );
-  const canCreateOrder = request?.status === PurchaseRequestStatus.APPROVED;
+  const canCreateOrder = canManage && request?.status === PurchaseRequestStatus.APPROVED;
   const canEditRequest =
+    canManage &&
     request &&
     [PurchaseRequestStatus.DRAFT, PurchaseRequestStatus.PENDING_QUOTES].includes(request.status) &&
     (detail?.quotes.length ?? 0) === 0 &&
@@ -624,22 +686,17 @@ export function PurchaseRequestWorkbenchDrawer({
       ...(quoteTaxesPayload.length > 0 ? { taxes: quoteTaxesPayload } : {}),
     };
 
-    if (editingQuoteId) {
-      const updated = await onUpdateQuote(editingQuoteId, economicPayload);
-      if (updated) {
-        resetManualQuoteForm();
+    setIsSavingQuote(true);
+    try {
+      if (editingQuoteId) {
+        if (await onUpdateQuote(editingQuoteId, economicPayload)) resetManualQuoteForm();
+      } else if (selectedSupplierId) {
+        const added = await onAddQuote({ partyRefId: selectedSupplierId, ...economicPayload });
+        if (added) resetManualQuoteForm();
       }
-      return;
+    } finally {
+      setIsSavingQuote(false);
     }
-
-    if (!selectedSupplierId) {
-      return;
-    }
-
-    await onAddQuote({
-      partyRefId: selectedSupplierId,
-      ...economicPayload,
-    });
   }
 
   // La ronda se puede abrir si no existe y la solicitud está en DRAFT o
@@ -664,12 +721,19 @@ export function PurchaseRequestWorkbenchDrawer({
   // rinde el formulario, de modo que el acordeón nunca queda vacío.
   const showRondaSection =
     Boolean(detail?.rfq) ||
-    request?.status === PurchaseRequestStatus.DRAFT ||
-    request?.status === PurchaseRequestStatus.PENDING_QUOTES;
+    (canManage &&
+      (request?.status === PurchaseRequestStatus.DRAFT ||
+        request?.status === PurchaseRequestStatus.PENDING_QUOTES));
 
   async function handleSaveLines() {
     if (!linesDraft || linesDraft.lines.length === 0) {
       setLinesValidationError('La solicitud debe tener al menos una línea.');
+      return;
+    }
+
+    // Sin esto el `|| 1` del payload convertiría lo ilegible en 1.
+    if (linesDraft.lines.some((line) => typedNumberError(line.quantityRequested))) {
+      setLinesValidationError(UNREADABLE_NUMBER_MESSAGE);
       return;
     }
 
@@ -686,8 +750,7 @@ export function PurchaseRequestWorkbenchDrawer({
     if (drafts.length === 0) {
       return;
     }
-    await onCreateAwards(drafts);
-    onOpenOrderFlow();
+    if (await onCreateAwards(drafts)) onOpenOrderFlow();
   }
 
   /** «Guardar adjudicación»: persiste el draft de la matriz sin avanzar. */
@@ -700,7 +763,8 @@ export function PurchaseRequestWorkbenchDrawer({
 
   /** Escotilla §7: adjudicación directa con costo obligatorio aportado. */
   async function handleDirectAward(draft: ContractAwardInput) {
-    await onCreateAwards([draft]);
+    // La escotilla se cierra al resolver: sin guardar, debe conservar lo escrito.
+    if (!(await onCreateAwards([draft]))) throw new Error('AWARD_NOT_SAVED');
   }
 
   /** Salto desde la comparación: abre la matriz con esa columna enfocada. */
@@ -716,7 +780,8 @@ export function PurchaseRequestWorkbenchDrawer({
                   terminal: el formulario desaparece y no se puede emitir un segundo POST. */}
         {resolutionMode && (canReject || canCancel) ? (
           <div className="space-y-3">
-            {(resolutionMode === 'reject' ? rejectError : cancelError) ? (
+            {resolutionRequestId === request.id &&
+            (resolutionMode === 'reject' ? rejectError : cancelError) ? (
               <Alert variant="error">
                 <AlertTitle>
                   {resolutionMode === 'reject' ? 'No se pudo rechazar' : 'No se pudo cancelar'}
@@ -754,6 +819,7 @@ export function PurchaseRequestWorkbenchDrawer({
                 disabled={isResolving || !resolutionReady}
                 onClick={() => {
                   const payload = { reason: resolutionReason.trim() };
+                  setResolutionRequestId(request.id);
                   if (resolutionMode === 'reject') {
                     void onReject(payload);
                   } else {
@@ -802,6 +868,7 @@ export function PurchaseRequestWorkbenchDrawer({
                     ) : null}
                     <Button
                       type="button"
+                      loading={isSavingQuote}
                       disabled={
                         isSubmittingQuote ||
                         (!editingQuoteId && !selectedSupplierId) ||
@@ -910,7 +977,13 @@ export function PurchaseRequestWorkbenchDrawer({
             <div className="space-y-4">
               {nextAction ? (
                 <Alert
-                  variant={nextAction.terminal ? 'success' : 'info'}
+                  variant={
+                    !nextAction.terminal
+                      ? 'info'
+                      : requestDisplayStatus?.variant === 'warning'
+                        ? 'warning'
+                        : 'success'
+                  }
                   action={
                     nextAction.terminal ? undefined : (
                       <Button
@@ -1082,8 +1155,12 @@ export function PurchaseRequestWorkbenchDrawer({
                                   {getLineDisplayLabel(line, items)}
                                 </p>
                                 <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                                  {line.quantityRequested} {line.unitOfMeasure} ·{' '}
-                                  {getPurchaseRequestLineStatusLabel(line.lineStatus)}
+                                  {formatInventoryQuantity(line.quantityRequested)}{' '}
+                                  {getInventoryUnitOfMeasureLabelForQuantity(
+                                    Number(line.quantityRequested),
+                                    line.unitOfMeasure,
+                                  )}{' '}
+                                  · {getPurchaseRequestLineStatusLabel(line.lineStatus)}
                                 </p>
                               </div>
                             </CardContent>
@@ -1112,6 +1189,7 @@ export function PurchaseRequestWorkbenchDrawer({
                           requestLines={detail?.lines ?? []}
                           purchaseTaxPresets={detail?.purchaseTaxPresets}
                           awardedQuoteIds={awardedQuoteIds}
+                          canManage={canManage}
                           onRefresh={onRefreshDetail}
                         />
                       ) : null}
@@ -1129,7 +1207,7 @@ export function PurchaseRequestWorkbenchDrawer({
                       supplierLabels={supplierLabels}
                       requestLines={detail?.lines ?? []}
                       items={items}
-                      onAwardQuote={handleAwardQuoteFromComparison}
+                      {...(canManage ? { onAwardQuote: handleAwardQuoteFromComparison } : {})}
                       {...(canModifyManualQuotes
                         ? {
                             onEditQuote: (quoteId: string) => {
@@ -1218,9 +1296,10 @@ export function PurchaseRequestWorkbenchDrawer({
                                 value={quoteAmount}
                                 onChange={(e) => setQuoteAmount(e.target.value)}
                                 error={
-                                  quoteAmountTouched && !quoteAmountValid
+                                  typedNumberError(quoteAmount) ??
+                                  (quoteAmountTouched && !quoteAmountValid
                                     ? 'Ingresa un monto válido mayor a cero.'
-                                    : undefined
+                                    : undefined)
                                 }
                               />
                             ) : null}
@@ -1277,6 +1356,7 @@ export function PurchaseRequestWorkbenchDrawer({
                       onApprovalNotesChange={setApprovalNotes}
                       approveError={approveError}
                       canApproveNow={Boolean(canApprove)}
+                      selfBlock={selfBlock}
                       supplierLabels={supplierLabels}
                     />
                   ) : (
@@ -1297,6 +1377,7 @@ export function PurchaseRequestWorkbenchDrawer({
                       items={items}
                       supplierLabels={supplierLabels}
                       disabled={isSubmittingAwards}
+                      readOnly={!canManage}
                       error={awardsError}
                       submitting={isSubmittingAwards}
                       onDraftsChange={setAwardDrafts}
@@ -1313,24 +1394,34 @@ export function PurchaseRequestWorkbenchDrawer({
 
                 <TabsContent value="orders" className="mt-4 space-y-3">
                   <PurchaseSectionHeader eyebrow="Órdenes" title="Órdenes de compra derivadas" />
-                  {cancelOrderMode ? (
+                  {orderReasonForm ? (
                     <Card>
                       <CardContent className="space-y-3">
+                        {orderReasonForm.action === 'close' ? (
+                          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                            Lo que no se ha recibido deja de esperarse.
+                          </p>
+                        ) : null}
                         <Textarea
-                          label="Motivo de cancelación de la orden"
+                          label={
+                            orderReasonForm.action === 'close'
+                              ? 'Motivo del cierre de la orden'
+                              : 'Motivo de cancelación de la orden'
+                          }
                           rows={3}
+                          maxLength={4000}
                           placeholder="Describe el motivo (mínimo 5 caracteres)"
-                          value={cancelOrderReason}
-                          onChange={(e) => setCancelOrderReason(e.target.value)}
+                          value={orderReason}
+                          onChange={(e) => setOrderReason(e.target.value)}
                         />
                         <div className="flex flex-wrap gap-2">
                           <Button
                             type="button"
                             variant="secondary"
-                            disabled={isSubmittingCancelOrder}
+                            disabled={isSubmittingCancelOrder || isSubmittingCloseOrder}
                             onClick={() => {
-                              setCancelOrderMode(null);
-                              setCancelOrderReason('');
+                              setOrderReasonForm(null);
+                              setOrderReason('');
                             }}
                           >
                             Volver
@@ -1338,18 +1429,26 @@ export function PurchaseRequestWorkbenchDrawer({
                           <Button
                             type="button"
                             disabled={
-                              isSubmittingCancelOrder || cancelOrderReason.trim().length < 5
+                              isSubmittingCancelOrder ||
+                              isSubmittingCloseOrder ||
+                              orderReason.trim().length < 5
                             }
-                            onClick={() =>
-                              void onCancelOrder(cancelOrderMode, {
-                                reason: cancelOrderReason.trim(),
-                              }).then(() => {
-                                setCancelOrderMode(null);
-                                setCancelOrderReason('');
-                              })
-                            }
+                            onClick={() => {
+                              const { orderId, action } = orderReasonForm;
+                              const payload = { reason: orderReason.trim() };
+                              void (
+                                action === 'close'
+                                  ? onCloseOrder(orderId, payload)
+                                  : onCancelOrder(orderId, payload)
+                              ).then(() => {
+                                setOrderReasonForm(null);
+                                setOrderReason('');
+                              });
+                            }}
                           >
-                            Confirmar cancelación
+                            {orderReasonForm.action === 'close'
+                              ? 'Confirmar cierre'
+                              : 'Confirmar cancelación'}
                           </Button>
                         </div>
                       </CardContent>
@@ -1396,6 +1495,11 @@ export function PurchaseRequestWorkbenchDrawer({
                               <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
                                 {getPurchaseOrderStatusLabel(order.status)}
                               </p>
+                              {order.closeReason ? (
+                                <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                  Motivo del cierre: {order.closeReason}
+                                </p>
+                              ) : null}
                               <div className="mt-2 flex flex-wrap gap-2">
                                 {onDownloadOrderPdf ? (
                                   <Button
@@ -1408,7 +1512,7 @@ export function PurchaseRequestWorkbenchDrawer({
                                     Descargar PDF
                                   </Button>
                                 ) : null}
-                                {isOrderReceivable(order.status) ? (
+                                {canManage && isOrderReceivable(order.status) ? (
                                   <Button
                                     type="button"
                                     size="sm"
@@ -1421,17 +1525,25 @@ export function PurchaseRequestWorkbenchDrawer({
                                     Recibir
                                   </Button>
                                 ) : null}
-                                {order.status === PurchaseOrderStatus.PENDING_APPROVAL ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={isSubmittingApproveOrder}
-                                    onClick={() => void onApproveOrder(order.id)}
-                                  >
-                                    Aprobar orden
-                                  </Button>
+                                {canManage &&
+                                order.status === PurchaseOrderStatus.PENDING_APPROVAL ? (
+                                  currentUserId && order.createdByUserId === currentUserId ? (
+                                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                      No puedes aprobar una orden que creaste tú mismo.
+                                    </p>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={isSubmittingApproveOrder}
+                                      onClick={() => void onApproveOrder(order.id)}
+                                    >
+                                      Aprobar orden
+                                    </Button>
+                                  )
                                 ) : null}
-                                {[
+                                {canManage &&
+                                [
                                   PurchaseOrderStatus.DRAFT,
                                   PurchaseOrderStatus.PENDING_APPROVAL,
                                   PurchaseOrderStatus.APPROVED,
@@ -1441,17 +1553,36 @@ export function PurchaseRequestWorkbenchDrawer({
                                     size="sm"
                                     variant="secondary"
                                     disabled={isSubmittingCancelOrder}
-                                    onClick={() => setCancelOrderMode(order.id)}
+                                    onClick={() => {
+                                      setOrderReason('');
+                                      setOrderReasonForm({ orderId: order.id, action: 'cancel' });
+                                    }}
                                   >
                                     Cancelar orden
                                   </Button>
                                 ) : null}
-                                {order.status === PurchaseOrderStatus.FULLY_RECEIVED ? (
+                                {canManage &&
+                                order.status === PurchaseOrderStatus.FULLY_RECEIVED ? (
                                   <Button
                                     type="button"
                                     size="sm"
                                     disabled={isSubmittingCloseOrder}
                                     onClick={() => void onCloseOrder(order.id)}
+                                  >
+                                    Cerrar orden
+                                  </Button>
+                                ) : null}
+                                {canManage &&
+                                order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={isSubmittingCloseOrder}
+                                    onClick={() => {
+                                      setOrderReason('');
+                                      setOrderReasonForm({ orderId: order.id, action: 'close' });
+                                    }}
                                   >
                                     Cerrar orden
                                   </Button>
@@ -1484,25 +1615,34 @@ export function PurchaseRequestWorkbenchDrawer({
                     title="Mercancía recibida"
                     description="Registra cantidades recibidas contra cada orden de compra."
                   />
-                  <GoodsReceiptPanel
-                    variant="embedded"
-                    order={orderForReceipt}
-                    orders={detail?.orders ?? []}
-                    orderLines={latestOrderLines}
-                    items={items}
-                    locations={locations}
-                    supplierLabels={supplierLabels}
-                    fallbackExpectedDeliveryDate={request?.neededByDate ?? null}
-                    isSubmitting={isSubmittingReceipt}
-                    error={receiptError}
-                    lastReceipt={latestReceipt}
-                    onSelectOrder={(orderId) => void onSelectOrder(orderId)}
-                    onSubmit={(payload) =>
-                      orderForReceipt
-                        ? onReceiveOrder(orderForReceipt.id, payload)
-                        : Promise.resolve()
-                    }
-                  />
+                  {canManage ? (
+                    <GoodsReceiptPanel
+                      variant="embedded"
+                      order={orderForReceipt}
+                      orders={detail?.orders ?? []}
+                      orderLines={latestOrderLines}
+                      loadError={orderLoadError}
+                      items={items}
+                      locations={locations}
+                      supplierLabels={supplierLabels}
+                      fallbackExpectedDeliveryDate={request?.neededByDate ?? null}
+                      isSubmitting={isSubmittingReceipt}
+                      error={receiptError}
+                      lastReceipt={latestReceipt}
+                      onSelectOrder={(orderId) => void onSelectOrder(orderId)}
+                      onSubmit={(payload) =>
+                        orderForReceipt
+                          ? handleReceiveOrder(orderForReceipt.id, payload)
+                          : Promise.resolve(false)
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      variant="block"
+                      title="Recepción no disponible"
+                      message="No tienes permisos para registrar recepciones."
+                    />
+                  )}
                 </TabsContent>
               </Tabs>
             </div>

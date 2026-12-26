@@ -24,6 +24,7 @@ import type {
   SerializedAssetRecord,
   StockBalanceRecord,
 } from '@/lib/api-client';
+import { inventoryApi } from '@/lib/api-client';
 import { ExecutionOrderDrawer } from './ExecutionOrderDrawer';
 import {
   expectNoCaptureInAnyLine,
@@ -262,6 +263,7 @@ function custodyAssetFactory(
     normalizedMacAddress: null,
     assetTag: null,
     currentStatus: SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
+    condition: null,
     currentLocationId: 'loc-mobile-001',
     currentResponsibleType: InventoryResponsibleType.TECHNICIAN,
     currentResponsibleRefId: 'tech-001',
@@ -1923,6 +1925,123 @@ describe('ExecutionOrderDrawer', () => {
   // ----------------------------------------------------
   // Responsive behavior
   // ----------------------------------------------------
+  describe('ExecutionOrderDrawer · consumo que ya no cuenta', () => {
+    const rejected = { movementStatus: 'REJECTED' as const };
+    const reversed = {
+      reversal: {
+        status: 'CONFIRMED' as const,
+        requestedAt: '2026-07-27T15:00:00.000Z',
+        rejectionReasonCode: null,
+      },
+    };
+
+    it.each([
+      ['rechazado', rejected, 0],
+      ['con reverso aplicado', reversed, 0],
+      ['pendiente', { movementStatus: 'PENDING' as const }, 1],
+    ])('un consumo %s: firma y revisión de equipos según cuente', (_name, patch, counts) => {
+      const view = renderDrawer({
+        order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
+        closeError: { code: 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT', message: 'Hay equipos.' },
+        itemUsage: itemUsageFactory().map((usage) => ({
+          ...usage,
+          requirementKey: 'req-ont-serial',
+          ...patch,
+        })),
+      });
+      const section = screen.getByRole('region', { name: 'Cierre' });
+
+      expect(
+        within(section).queryAllByRole('button', { name: 'Revisar materiales y equipos' }),
+      ).toHaveLength(counts);
+      expect(within(section).queryAllByText('(obligatoria)', { exact: false })).toHaveLength(
+        counts,
+      );
+      view.unmount();
+    });
+  });
+
+  describe('ExecutionOrderDrawer · material sin confirmar por Inventario', () => {
+    const warning = /Inventario aún no confirma/;
+    const withUsage = (patch: Partial<ExecutionOrderItemUsage>) =>
+      itemUsageFactory().map((usage) => ({
+        ...usage,
+        movementStatus: 'PENDING' as const,
+        ...patch,
+      }));
+    const closable = (itemUsage: ExecutionOrderItemUsage[], onRefreshDetail = jest.fn()) =>
+      renderDrawer({
+        order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
+        itemUsage,
+        onRefreshDetail,
+      });
+
+    beforeEach(() => {
+      jest
+        .spyOn(inventoryApi, 'getItem')
+        .mockResolvedValue({ id: 'item-001', name: 'ONT doble banda' } as never);
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('avisa qué falta, deja cerrar y actualiza el estado', async () => {
+      const onRefreshDetail = jest.fn();
+      closable(withUsage({}), onRefreshDetail);
+      const section = screen.getByRole('region', { name: 'Cierre' });
+
+      expect(within(section).getByText(warning)).toBeInTheDocument();
+      expect(within(section).getByText(/crear una de seguimiento/)).toBeInTheDocument();
+      // Abrir la OT no consulta inventario: el nombre llega al empezar a cerrar.
+      expect(inventoryApi.getItem).not.toHaveBeenCalled();
+      fireEvent.change(within(section).getByLabelText(/Resumen de cierre/), {
+        target: { value: 'Listo' },
+      });
+      expect(
+        await within(section).findByText('ONT doble banda · serial ONT-2026-001'),
+      ).toBeInTheDocument();
+      fireEvent.click(within(section).getByRole('button', { name: 'Actualizar estado' }));
+      expect(onRefreshDetail).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['confirmado', { movementStatus: 'CONFIRMED' as const }],
+      ['rechazado', { movementStatus: 'REJECTED' as const }],
+      [
+        'con reverso aplicado',
+        {
+          reversal: {
+            status: 'CONFIRMED' as const,
+            requestedAt: '2026-07-27T15:00:00.000Z',
+            rejectionReasonCode: null,
+          },
+        },
+      ],
+    ])('un consumo %s no muestra el aviso', (_name, patch) => {
+      closable(withUsage(patch));
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('ExecutionOrderDrawer · evidencias sin leer', () => {
+    it('el cierre lo dice, ofrece reintentar y no afirma que falte la firma', () => {
+      const onRefreshDetail = jest.fn();
+      renderDrawer({
+        order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
+        template: customerAcceptanceTemplateFactory(),
+        evidenceState: 'unavailable',
+        evidence: [],
+        onRefreshDetail,
+      });
+      const section = screen.getByRole('region', { name: 'Cierre' });
+
+      expect(within(section).getByText('No pudimos leer las evidencias')).toBeInTheDocument();
+      expect(within(section).queryByText(/No hay una firma de cliente/)).not.toBeInTheDocument();
+      fireEvent.click(within(section).getByRole('button', { name: 'Reintentar' }));
+      expect(onRefreshDetail).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('responsive', () => {
     it('uses wide size for the workspace', () => {
       renderDrawer();

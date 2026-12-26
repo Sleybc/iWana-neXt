@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WriteOffReason, WriteOffStatus } from '@iwana/shared';
@@ -24,6 +25,7 @@ jest.mock('@/lib/api-client', () => {
     ...actual,
     inventoryApi: {
       ...actual.inventoryApi,
+      getAsset: jest.fn(() => Promise.resolve(null)),
       writeOffs: {
         ...actual.inventoryApi.writeOffs,
         list: jest.fn(),
@@ -33,13 +35,58 @@ jest.mock('@/lib/api-client', () => {
 });
 
 jest.mock('./InventoryItemPicker', () => ({
-  InventoryItemPicker: () => <div data-testid="item-picker-stub" />,
+  InventoryItemPicker: ({
+    selectedLabel,
+    onChange,
+  }: {
+    selectedLabel?: string | null;
+    onChange: (value: string, item: { label: string }) => void;
+  }) => (
+    <div data-testid="item-picker-stub">
+      <button
+        type="button"
+        onClick={() => onChange('producto-value', { label: 'Nombre producto' })}
+      >
+        Elegir producto
+      </button>
+      <span>{selectedLabel ?? ''}</span>
+    </div>
+  ),
 }));
 jest.mock('./InventoryAssetPicker', () => ({
-  InventoryAssetPicker: () => <div data-testid="asset-picker-stub" />,
+  InventoryAssetPicker: ({
+    selectedLabel,
+    onChange,
+  }: {
+    selectedLabel?: string | null;
+    onChange: (value: string, item: { label: string }) => void;
+  }) => (
+    <div data-testid="asset-picker-stub">
+      <button type="button" onClick={() => onChange('equipo-value', { label: 'Nombre equipo' })}>
+        Elegir equipo
+      </button>
+      <span>{selectedLabel ?? ''}</span>
+    </div>
+  ),
 }));
 jest.mock('./InventoryLocationPicker', () => ({
-  InventoryLocationPicker: () => <div data-testid="location-picker-stub" />,
+  InventoryLocationPicker: ({
+    selectedLabel,
+    onChange,
+  }: {
+    selectedLabel?: string | null;
+    onChange: (value: string, item: { label: string }) => void;
+  }) => (
+    <div data-testid="location-picker-stub">
+      <button
+        type="button"
+        onClick={() => onChange('ubicacion-value', { label: 'Nombre ubicacion' })}
+      >
+        Elegir ubicacion
+      </button>
+      <span>{selectedLabel ?? ''}</span>
+    </div>
+  ),
 }));
 
 const listWriteOffsMock = inventoryApi.writeOffs.list as jest.Mock;
@@ -327,5 +374,184 @@ describe('WriteOffsPanel historial ADR-065', () => {
     await waitFor(() => expect(row('p2-0')).toBeInTheDocument());
     expect(searchParamsMock.get('writeOffHistory.page')).toBe('2');
     expect(screen.getByText('Página fuera de rango')).toBeInTheDocument();
+  });
+});
+
+/** El formulario vive fuera de la sección, que se desmonta al cambiar de una a otra. */
+function SectionHarness() {
+  const [visible, setVisible] = useState(true);
+  const [form, setForm] = useState<WriteOffRequestFormState>(emptyForm);
+  return (
+    <>
+      <button type="button" onClick={() => setVisible((current) => !current)}>
+        Cambiar de sección
+      </button>
+      {visible ? (
+        <WriteOffsPanel {...baseProps} requestForm={form} onRequestFormChange={setForm} />
+      ) : null}
+    </>
+  );
+}
+
+describe('WriteOffsPanel · al volver a la sección (B4)', () => {
+  it('los campos siguen mostrando lo elegido', async () => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    listWriteOffsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
+    const user = userEvent.setup();
+    render(<SectionHarness />);
+    for (const field of ['producto', 'ubicacion', 'equipo']) {
+      await user.click(screen.getByRole('button', { name: `Elegir ${field}` }));
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar de sección' }));
+    await user.click(screen.getByRole('button', { name: 'Cambiar de sección' }));
+
+    for (const field of ['producto', 'ubicacion', 'equipo']) {
+      expect(screen.getByText(`Nombre ${field}`)).toBeInTheDocument();
+    }
+  });
+});
+
+describe('WriteOffsPanel · pendientes paginadas', () => {
+  it('dice cuántas hay en total y deja cargar las demás', async () => {
+    const user = userEvent.setup();
+    const onLoadMorePending = jest.fn();
+    listWriteOffsMock.mockResolvedValue(listResponse([]));
+    render(
+      <WriteOffsPanel
+        {...baseProps}
+        pending={[buildWriteOff({ status: WriteOffStatus.PENDING_APPROVAL })]}
+        pendingTotal={63}
+        pendingHasMore
+        onLoadMorePending={onLoadMorePending}
+      />,
+    );
+
+    expect(screen.getByText('63 solicitudes en espera')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Cargar más' }));
+    expect(onLoadMorePending).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WriteOffsPanel · equipo en tránsito', () => {
+  const getAssetMock = inventoryApi.getAsset as jest.Mock;
+
+  function Form({ onChange }: { onChange?: (next: WriteOffRequestFormState) => void }) {
+    const [form, setForm] = useState(emptyForm);
+    return (
+      <WriteOffsPanel
+        {...baseProps}
+        requestForm={form}
+        onRequestFormChange={(next) => {
+          onChange?.(next);
+          setForm(next);
+        }}
+      />
+    );
+  }
+
+  beforeEach(() => listWriteOffsMock.mockResolvedValue(listResponse([])));
+  afterEach(() => getAssetMock.mockImplementation(() => Promise.resolve(null)));
+
+  it('no pide bodega, solo ofrece pérdida o robo y lo dice', async () => {
+    getAssetMock.mockResolvedValue({ id: 'equipo-value', currentStatus: 'IN_TRANSIT' });
+    const onChange = jest.fn();
+    const user = userEvent.setup();
+    render(<Form onChange={onChange} />);
+
+    await user.click(screen.getByRole('button', { name: 'Elegir equipo' }));
+
+    expect(await screen.findByText('Está en tránsito: ya salió de su bodega.')).toBeInTheDocument();
+    expect(screen.queryByTestId('location-picker-stub')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Motivo' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Pérdida',
+      'Hurto',
+    ]);
+    await user.keyboard('{Escape}');
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: WriteOffReason.LOST, locationId: '' }),
+    );
+    expect(screen.getByRole('button', { name: 'Solicitar baja' })).toBeEnabled();
+  });
+
+  it('con otro equipo el formulario no cambia', async () => {
+    getAssetMock.mockResolvedValue({ id: 'equipo-value', currentStatus: 'AVAILABLE' });
+    const user = userEvent.setup();
+    render(<Form />);
+
+    await user.click(screen.getByRole('button', { name: 'Elegir equipo' }));
+    await waitFor(() => expect(getAssetMock).toHaveBeenCalled());
+
+    expect(screen.getByTestId('location-picker-stub')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Solicitar baja' })).toBeDisabled();
+    await user.click(screen.getByRole('combobox', { name: 'Motivo' }));
+    expect(screen.getAllByRole('option')).toHaveLength(6);
+  });
+});
+
+describe('WriteOffsPanel · sin ubicación y posible repetida', () => {
+  const lost = buildWriteOff({
+    status: WriteOffStatus.PENDING_APPROVAL,
+    locationId: null,
+    location: null,
+    reason: WriteOffReason.LOST,
+    requestedByUserId: 'user-9',
+  });
+  const warning = 'Hay otra baja pendiente igual. Revisa que no sea la misma.';
+
+  beforeEach(() => listWriteOffsMock.mockResolvedValue(listResponse([lost])));
+
+  it('dice «En tránsito» en pendientes e historial', async () => {
+    render(<WriteOffsPanel {...baseProps} pending={[lost]} />);
+
+    const pending = screen.getByTestId('write-off-pending-row-wo-001');
+    expect(within(pending).getByText('En tránsito')).toBeInTheDocument();
+    const history = await screen.findByTestId('write-off-history-row-wo-001');
+    expect(within(history).getByText('En tránsito')).toBeInTheDocument();
+  });
+
+  it('avisa en la fila y al aprobar, sin bloquear', async () => {
+    const onApprove = jest.fn();
+    const user = userEvent.setup();
+    render(
+      <WriteOffsPanel
+        {...baseProps}
+        canApprove
+        currentUserId="user-2"
+        onApprove={onApprove}
+        pending={[{ ...lost, possibleDuplicate: true }]}
+      />,
+    );
+
+    const row = screen.getByTestId('write-off-pending-row-wo-001');
+    expect(within(row).getByText(warning)).toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Aprobar' }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(warning)).toBeInTheDocument();
+    expect(onApprove).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Aprobar' }));
+    expect(onApprove).toHaveBeenCalledWith('wo-001');
+  });
+
+  it('sin posible repetida aprueba de inmediato', async () => {
+    const onApprove = jest.fn();
+    const user = userEvent.setup();
+    render(
+      <WriteOffsPanel
+        {...baseProps}
+        canApprove
+        currentUserId="user-2"
+        onApprove={onApprove}
+        pending={[lost]}
+      />,
+    );
+
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    const row = screen.getByTestId('write-off-pending-row-wo-001');
+    await user.click(within(row).getByRole('button', { name: 'Aprobar' }));
+    expect(onApprove).toHaveBeenCalledWith('wo-001');
   });
 });

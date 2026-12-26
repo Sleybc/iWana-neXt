@@ -163,15 +163,22 @@ describe('InventoryController Fase 2 — doble guard', () => {
   });
 
   it.each([
-    ['solo stock.read', [AccessPermissionKey.INVENTORY_STOCK_READ], false],
+    ['solo stock.read', [AccessPermissionKey.INVENTORY_STOCK_READ], false, false],
     [
       'stock.read y purchasing.read',
       [AccessPermissionKey.INVENTORY_STOCK_READ, AccessPermissionKey.INVENTORY_PURCHASING_READ],
       true,
+      false,
+    ],
+    [
+      'stock.read y costs.read',
+      [AccessPermissionKey.INVENTORY_STOCK_READ, AccessPermissionKey.INVENTORY_COSTS_READ],
+      false,
+      true,
     ],
   ])(
-    'B-19: opciones de catálogo y reposición piden la identidad del proveedor persona natural según el permiso (%s)',
-    async (_name, keys, expected) => {
+    'B-19: opciones de catálogo y reposición piden la identidad del proveedor persona natural y los costos según el permiso (%s)',
+    async (_name, keys, naturalSupplier, costs) => {
       effectivePermissionsMock.getEffectivePermissionsForUser.mockResolvedValue(keys);
       await request(app.getHttpServer())
         .get('/api/v1/inventory/items/catalog/options')
@@ -184,9 +191,10 @@ describe('InventoryController Fase 2 — doble guard', () => {
       expect(inventoryItemServiceMock.listCatalogOptions).toHaveBeenCalledWith(
         expect.anything(),
         expect.anything(),
-        expected,
+        naturalSupplier,
+        costs,
       );
-      expect(replenishmentServiceMock.listSuggestions).toHaveBeenCalledWith(expected);
+      expect(replenishmentServiceMock.listSuggestions).toHaveBeenCalledWith(naturalSupplier, costs);
     },
   );
 

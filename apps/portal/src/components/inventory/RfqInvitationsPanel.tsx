@@ -67,6 +67,7 @@ import {
 import { getQuoteSaveBlockers } from './quote-form-validity';
 import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { SupplierMultiPicker, type SupplierMultiSelection } from './SupplierMultiPicker';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
 
 interface RfqInvitationsPanelProps {
   purchaseRequestId: string;
@@ -77,6 +78,8 @@ interface RfqInvitationsPanelProps {
   purchaseTaxPresets?: PurchaseTaxPresetRecord[] | undefined;
   awardedQuoteIds?: readonly string[];
   disabled?: boolean;
+  /** Sin permiso de compras: se consulta la ronda y se descargan los PDF. */
+  canManage?: boolean;
   onRefresh: () => Promise<void>;
 }
 
@@ -94,11 +97,19 @@ function canClose(status: PurchaseRfqStatus): boolean {
   return [PurchaseRfqStatus.SENT, PurchaseRfqStatus.RECEIVING].includes(status);
 }
 
+/** Las mismas que admite la API: aprobada, rechazada, cancelada o convertida no cotizan. */
+const QUOTABLE_REQUEST_STATUSES: PurchaseRequestStatus[] = [
+  PurchaseRequestStatus.DRAFT,
+  PurchaseRequestStatus.PENDING_QUOTES,
+  PurchaseRequestStatus.PENDING_APPROVAL,
+];
+
 function canRegisterQuote(
+  requestStatus: PurchaseRequestStatus,
   rfqStatus: PurchaseRfqStatus | undefined,
   invitationStatus: PurchaseRfqInvitationStatus,
 ): boolean {
-  if (!rfqStatus) {
+  if (!rfqStatus || !QUOTABLE_REQUEST_STATUSES.includes(requestStatus)) {
     return false;
   }
   return (
@@ -106,12 +117,6 @@ function canRegisterQuote(
     invitationStatus === PurchaseRfqInvitationStatus.INVITED
   );
 }
-
-const QUOTE_CORRECTION_REQUEST_STATUSES: PurchaseRequestStatus[] = [
-  PurchaseRequestStatus.DRAFT,
-  PurchaseRequestStatus.PENDING_QUOTES,
-  PurchaseRequestStatus.PENDING_APPROVAL,
-];
 
 function canModifyInvitationQuote(
   requestStatus: PurchaseRequestStatus,
@@ -123,7 +128,7 @@ function canModifyInvitationQuote(
   if (!linkedQuote || awardedQuoteIds.has(linkedQuote.id)) {
     return false;
   }
-  if (!QUOTE_CORRECTION_REQUEST_STATUSES.includes(requestStatus)) {
+  if (!QUOTABLE_REQUEST_STATUSES.includes(requestStatus)) {
     return false;
   }
   if (!rfqStatus || ![PurchaseRfqStatus.SENT, PurchaseRfqStatus.RECEIVING].includes(rfqStatus)) {
@@ -148,6 +153,7 @@ export function RfqInvitationsPanel({
   purchaseTaxPresets,
   awardedQuoteIds = [],
   disabled = false,
+  canManage = true,
   onRefresh,
 }: RfqInvitationsPanelProps) {
   const panelInstanceId = useId();
@@ -176,6 +182,7 @@ export function RfqInvitationsPanel({
   const rfqStatus = rfq?.status as PurchaseRfqStatus | undefined;
 
   const canStartRfq =
+    canManage &&
     !rfq &&
     (requestStatus === PurchaseRequestStatus.DRAFT ||
       requestStatus === PurchaseRequestStatus.PENDING_QUOTES);
@@ -202,7 +209,7 @@ export function RfqInvitationsPanel({
   const usesQuoteLines = requestLines.length > 0;
   const quoteLinesPayload = buildQuoteLinesPayload(quoteUnitCosts, requestLines);
   const quoteAmountTouched = quoteAmount.trim().length > 0;
-  const parsedQuoteAmount = Number.parseFloat(quoteAmount);
+  const parsedQuoteAmount = parseTypedNumber(quoteAmount);
   const quoteAmountValid = Number.isFinite(parsedQuoteAmount) && parsedQuoteAmount > 0;
   const resolvedShippingCost = resolveShippingCost(quoteShipping);
   const quoteTaxesValid = areQuoteTaxesValid(quoteTaxes);
@@ -471,11 +478,13 @@ export function RfqInvitationsPanel({
       <PurchaseSectionHeader
         eyebrow="Ronda de cotización"
         title="Invitar proveedores"
-        description={
-          rfq
-            ? 'Selecciona proveedores, pulsa Invitar seleccionados y luego Envía la ronda para pedir cotizaciones.'
-            : 'Selecciona proveedores y pulsa Crear e invitar para abrir la ronda con las invitaciones listas.'
-        }
+        {...(canManage
+          ? {
+              description: rfq
+                ? 'Selecciona proveedores, pulsa Invitar seleccionados y luego Envía la ronda para pedir cotizaciones.'
+                : 'Selecciona proveedores y pulsa Crear e invitar para abrir la ronda con las invitaciones listas.',
+            }
+          : {})}
       />
 
       {error ? (
@@ -573,7 +582,7 @@ export function RfqInvitationsPanel({
               </div>
             </div>
 
-            {rfqStatus && canInvite(rfqStatus) ? (
+            {canManage && rfqStatus && canInvite(rfqStatus) ? (
               <SupplierMultiPicker
                 label="Invitar proveedores"
                 value={selectedSuppliers}
@@ -583,7 +592,7 @@ export function RfqInvitationsPanel({
             ) : null}
 
             <div className="flex flex-wrap gap-2">
-              {rfqStatus && canInvite(rfqStatus) ? (
+              {canManage && rfqStatus && canInvite(rfqStatus) ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -593,7 +602,7 @@ export function RfqInvitationsPanel({
                   Invitar seleccionados
                 </Button>
               ) : null}
-              {rfqStatus && canSend(rfqStatus) ? (
+              {canManage && rfqStatus && canSend(rfqStatus) ? (
                 <Button
                   type="button"
                   disabled={sendDisabled}
@@ -603,7 +612,7 @@ export function RfqInvitationsPanel({
                   Enviar solicitud
                 </Button>
               ) : null}
-              {rfqStatus && canClose(rfqStatus) ? (
+              {canManage && rfqStatus && canClose(rfqStatus) ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -615,7 +624,7 @@ export function RfqInvitationsPanel({
               ) : null}
             </div>
 
-            {rfqStatus && canSend(rfqStatus) && sendBlockedReason ? (
+            {canManage && rfqStatus && canSend(rfqStatus) && sendBlockedReason ? (
               <p
                 id={sendBlockedReasonId}
                 className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
@@ -642,7 +651,8 @@ export function RfqInvitationsPanel({
               />
             ) : (
               <div className="space-y-3">
-                {invitations.some(
+                {canManage &&
+                invitations.some(
                   (invitation) =>
                     (invitation.status as PurchaseRfqInvitationStatus) ===
                     PurchaseRfqInvitationStatus.INVITED,
@@ -663,15 +673,20 @@ export function RfqInvitationsPanel({
                     const linkedQuote = quotes.find(
                       (quote) => quote.rfqInvitationId === invitation.id,
                     );
-                    const showRegisterQuote = canRegisterQuote(rfqStatus, invitationStatus);
-                    const showModifyQuote = canModifyInvitationQuote(
-                      requestStatus,
-                      rfqStatus,
-                      invitationStatus,
-                      linkedQuote,
-                      awardedQuoteIdSet,
-                    );
-                    const quoteFormOpen = quoteFormInvitationId === invitation.id;
+                    const showRegisterQuote =
+                      canManage && canRegisterQuote(requestStatus, rfqStatus, invitationStatus);
+                    const showModifyQuote =
+                      canManage &&
+                      canModifyInvitationQuote(
+                        requestStatus,
+                        rfqStatus,
+                        invitationStatus,
+                        linkedQuote,
+                        awardedQuoteIdSet,
+                      );
+                    const quoteFormOpen =
+                      quoteFormInvitationId === invitation.id &&
+                      (showRegisterQuote || showModifyQuote);
                     const isEditingQuote = quoteFormOpen && editingQuoteId !== null;
                     return (
                       <Card key={invitation.id} variant="soft" density="compact">
@@ -740,7 +755,8 @@ export function RfqInvitationsPanel({
                                   Modificar cotización
                                 </Button>
                               ) : null}
-                              {invitationStatus === PurchaseRfqInvitationStatus.INVITED ? (
+                              {canManage &&
+                              invitationStatus === PurchaseRfqInvitationStatus.INVITED ? (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -799,9 +815,10 @@ export function RfqInvitationsPanel({
                                   disabled={panelDisabled}
                                   onChange={(event) => setQuoteAmount(event.target.value)}
                                   error={
-                                    quoteAmountTouched && !quoteAmountValid
+                                    typedNumberError(quoteAmount) ??
+                                    (quoteAmountTouched && !quoteAmountValid
                                       ? 'Ingresa un monto válido mayor a cero.'
-                                      : undefined
+                                      : undefined)
                                   }
                                 />
                               )}

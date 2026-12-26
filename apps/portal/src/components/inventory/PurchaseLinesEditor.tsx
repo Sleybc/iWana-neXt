@@ -17,6 +17,7 @@ import {
 import { resolveCatalogSupplierLabel } from './purchase-catalog-selector';
 import { buildCatalogUnitCostMap, estimatePurchaseDraftTotal } from './purchase-draft-estimate';
 import { formatInventoryCurrency } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 import { PurchaseDraftLinesTable } from './PurchaseDraftLinesTable';
 import { PurchaseProductSearch } from './PurchaseProductSearch';
 
@@ -157,7 +158,11 @@ export function usePurchaseLinesEditorSections({
     setSelectedDraftLineIds([]);
   }
 
-  const unitCostByItemId = useMemo(() => buildCatalogUnitCostMap(catalogOptions), [catalogOptions]);
+  const canReadCosts = useCanReadInventoryCosts();
+  const unitCostByItemId = useMemo(
+    () => (canReadCosts ? buildCatalogUnitCostMap(catalogOptions) : {}),
+    [canReadCosts, catalogOptions],
+  );
   const draftEstimate = useMemo(
     () => estimatePurchaseDraftTotal(draft.lines, unitCostByItemId),
     [draft.lines, unitCostByItemId],

@@ -6,12 +6,14 @@ import {
   PurchaseRequestLineStatus,
   PurchaseRequestPriority,
   PurchaseRequestType,
+  getInventoryUnitOfMeasureLabelForQuantity,
 } from '@iwana/shared';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Badge,
+  Button,
   Card,
   Checkbox,
   DataList,
@@ -25,6 +27,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  cn,
 } from '@iwana/ui';
 import {
   ApiError,
@@ -45,12 +48,17 @@ import {
   STOCK_RESERVED_HELP_TEXT,
   formatInventoryCurrency,
   formatInventoryQuantity,
+  getMissingPurchaseFactorMessage,
   getReplenishmentCriticalityLabel,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 import { supplierNameLabel, useCanReadSupplierNames } from './supplier-name-access';
 
 interface StockReplenishmentPanelProps {
-  onGeneratePurchaseRequest: (values: PurchaseComposerInitialValues) => void;
+  /** Sin él (falta `inventory.purchasing.manage`) la reposición solo se consulta (B7). */
+  onGeneratePurchaseRequest?: ((values: PurchaseComposerInitialValues) => void) | undefined;
+  /** Sin él (falta `inventory.stock.manage`) no se ofrece completar el producto. */
+  onEditItem?: ((itemId: string) => void) | undefined;
 }
 
 function mapInventoryError(error: unknown): string {
@@ -82,6 +90,9 @@ function pluralizeCount(count: number, singular: string, plural: string): string
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
+const isOrderable = (suggestion: ReplenishmentSuggestionRecord) =>
+  suggestion.suggestedPurchaseQty !== null;
+
 /** Armado de la solicitud a partir de sugerencias; lo usa también «Pedir reposición». */
 export function buildComposerInitialValues(
   suggestions: ReplenishmentSuggestionRecord[],
@@ -100,8 +111,8 @@ export function buildComposerInitialValues(
     sourceKind: PurchaseRequestLineSourceKind.REPLENISHMENT_SUGGESTION,
     inventoryItemId: suggestion.itemId,
     freeTextDescription: `${suggestion.itemSku} - ${suggestion.itemName}`,
-    quantityRequested: quantities[suggestion.itemId] ?? suggestion.suggestedQty,
-    unitOfMeasure: suggestion.unitOfMeasure,
+    quantityRequested: quantities[suggestion.itemId] ?? suggestion.suggestedPurchaseQty ?? '',
+    unitOfMeasure: suggestion.purchaseUnitOfMeasure,
     suggestedPartyRefId: suggestion.preferredSupplier?.partyRefId ?? null,
     lineStatus: PurchaseRequestLineStatus.OPEN,
     notes: null,
@@ -139,7 +150,10 @@ export function StockReplenishmentPanel(props: StockReplenishmentPanelProps) {
   );
 }
 
-function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenishmentPanelProps) {
+function StockReplenishmentContent({
+  onGeneratePurchaseRequest,
+  onEditItem,
+}: StockReplenishmentPanelProps) {
   const zoneState = useCompanyZoneState();
   const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const [suggestions, setSuggestions] = useState<ReplenishmentSuggestionRecord[]>([]);
@@ -147,6 +161,7 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const canReadCosts = useCanReadInventoryCosts();
   const canReadSupplierNames = useCanReadSupplierNames();
 
   useEffect(() => {
@@ -160,10 +175,16 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
         if (cancelled) return;
         setSuggestions(result);
         setQuantities(
-          Object.fromEntries(result.map((row) => [row.itemId, row.suggestedQty] as const)),
+          Object.fromEntries(
+            result.map((row) => [row.itemId, row.suggestedPurchaseQty ?? ''] as const),
+          ),
         );
         setSelectedIds(
-          new Set(result.filter((row) => row.criticality === 'out').map((row) => row.itemId)),
+          new Set(
+            result
+              .filter((row) => row.criticality === 'out' && isOrderable(row))
+              .map((row) => row.itemId),
+          ),
         );
       })
       .catch((loadError: unknown) => {
@@ -180,8 +201,13 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
     };
   }, []);
 
+  const canGenerate = Boolean(onGeneratePurchaseRequest);
   const selectedCount = selectedIds.size;
-  const allSelected = suggestions.length > 0 && selectedIds.size === suggestions.length;
+  const orderableIds = useMemo(
+    () => suggestions.filter(isOrderable).map((row) => row.itemId),
+    [suggestions],
+  );
+  const allSelected = orderableIds.length > 0 && selectedIds.size === orderableIds.length;
 
   const selectedSuggestions = useMemo(
     () => suggestions.filter((row) => selectedIds.has(row.itemId)),
@@ -205,15 +231,67 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
       setSelectedIds(new Set());
       return;
     }
-    setSelectedIds(new Set(suggestions.map((row) => row.itemId)));
+    setSelectedIds(new Set(orderableIds));
   }
 
   function handleGenerate() {
-    if (selectedSuggestions.length === 0 || !timeZone) {
+    if (!onGeneratePurchaseRequest || selectedSuggestions.length === 0 || !timeZone) {
       return;
     }
     onGeneratePurchaseRequest(
       buildComposerInitialValues(selectedSuggestions, quantities, timeZone),
+    );
+  }
+
+  function renderSuggested(row: ReplenishmentSuggestionRecord, containerClassName?: string) {
+    if (!isOrderable(row)) {
+      return (
+        <div className="space-y-2">
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {getMissingPurchaseFactorMessage(row)}
+          </p>
+          {onEditItem ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-label={`Editar producto ${row.itemSku} ${row.itemName}`}
+              onClick={() => onEditItem(row.itemId)}
+            >
+              Editar producto
+            </Button>
+          ) : null}
+        </div>
+      );
+    }
+
+    const quantity = quantities[row.itemId] ?? '';
+    return (
+      <div className="space-y-1">
+        {/* En la tarjeta de 390 px la unidad baja entera: ni se parte ni recorta la cantidad. */}
+        <div className={cn('flex items-center gap-2', !containerClassName && 'flex-wrap')}>
+          <Input
+            type="number"
+            min="0"
+            step="any"
+            aria-label={`Cantidad sugerida para ${row.itemSku}`}
+            value={quantity}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setQuantities((current) => ({ ...current, [row.itemId]: nextValue }));
+            }}
+            containerClassName={containerClassName ?? 'w-28'}
+          />
+          <span className="whitespace-nowrap text-sm">
+            {getInventoryUnitOfMeasureLabelForQuantity(Number(quantity), row.purchaseUnitOfMeasure)}
+          </span>
+        </div>
+        {row.purchaseUnitOfMeasure !== row.unitOfMeasure ? (
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {`Lo sugerido equivale a ${formatInventoryQuantity(row.suggestedQty)} ${getInventoryUnitOfMeasureLabelForQuantity(Number(row.suggestedQty), row.unitOfMeasure)}.`}
+          </p>
+        ) : null}
+      </div>
     );
   }
 
@@ -251,13 +329,15 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
         <Table caption="Productos bajo el punto de reorden" className="max-md:hidden">
           <TableHeader>
             <TableRow>
-              <TableHead>
-                <Checkbox
-                  aria-label="Seleccionar todos los productos"
-                  checked={allSelected}
-                  onChange={toggleAll}
-                />
-              </TableHead>
+              {canGenerate ? (
+                <TableHead>
+                  <Checkbox
+                    aria-label="Seleccionar todos los productos"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                  />
+                </TableHead>
+              ) : null}
               <TableHead>SKU</TableHead>
               <TableHead>Producto</TableHead>
               <TableHead align="right">{STOCK_AVAILABLE_LABEL}</TableHead>
@@ -265,14 +345,13 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
               <TableHead align="right">Punto reorden</TableHead>
               <TableHead>Sugerido</TableHead>
               <TableHead>Proveedor</TableHead>
-              <TableHead align="right">Costo estimado</TableHead>
+              {canReadCosts ? <TableHead align="right">Costo estimado</TableHead> : null}
               <TableHead>Estado</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {suggestions.map((row) => {
               const selected = selectedIds.has(row.itemId);
-              const quantity = quantities[row.itemId] ?? row.suggestedQty;
               const supplierLabel = supplierNameLabel(
                 row.preferredSupplier?.displayName,
                 Boolean(row.preferredSupplier),
@@ -280,42 +359,31 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
               );
 
               return (
-                <TableRow key={row.itemId} selected={selected}>
-                  <TableCell>
-                    <Checkbox
-                      aria-label={`Seleccionar ${row.itemSku} ${row.itemName}`}
-                      checked={selected}
-                      onChange={() => toggleItem(row.itemId)}
-                    />
-                  </TableCell>
+                <TableRow key={row.itemId} selected={canGenerate && selected}>
+                  {canGenerate ? (
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Seleccionar ${row.itemSku} ${row.itemName}`}
+                        checked={selected}
+                        disabled={!isOrderable(row)}
+                        onChange={() => toggleItem(row.itemId)}
+                      />
+                    </TableCell>
+                  ) : null}
                   <TableCell>{row.itemSku}</TableCell>
                   <TableCell>{row.itemName}</TableCell>
                   <TableCell numeric>{formatInventoryQuantity(row.available)}</TableCell>
                   <TableCell numeric>{formatInventoryQuantity(row.pendingPurchase)}</TableCell>
                   <TableCell numeric>{formatInventoryQuantity(row.reorderPoint)}</TableCell>
-                  <TableCell>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="any"
-                      aria-label={`Cantidad sugerida para ${row.itemSku}`}
-                      value={quantity}
-                      onChange={(event) => {
-                        const nextValue = event.target.value;
-                        setQuantities((current) => ({
-                          ...current,
-                          [row.itemId]: nextValue,
-                        }));
-                      }}
-                      containerClassName="w-28"
-                    />
-                  </TableCell>
+                  <TableCell>{renderSuggested(row, 'w-28')}</TableCell>
                   <TableCell>{supplierLabel}</TableCell>
-                  <TableCell numeric>
-                    {row.estimatedUnitCost == null
-                      ? 'Sin costo'
-                      : formatInventoryCurrency(row.estimatedLineValue)}
-                  </TableCell>
+                  {canReadCosts ? (
+                    <TableCell numeric>
+                      {row.estimatedUnitCost == null
+                        ? 'Sin costo'
+                        : formatInventoryCurrency(row.estimatedLineValue)}
+                    </TableCell>
+                  ) : null}
                   <TableCell>
                     <Badge variant={criticalityBadgeVariant(row.criticality)}>
                       {getReplenishmentCriticalityLabel(row.criticality)}
@@ -328,16 +396,19 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
         </Table>
         <DataList
           label="Productos bajo el punto de reorden"
-          selectAll={{
-            checked: allSelected,
-            indeterminate: !allSelected && selectedIds.size > 0,
-            onChange: toggleAll,
-            label: 'Seleccionar todos los productos',
-          }}
+          {...(canGenerate
+            ? {
+                selectAll: {
+                  checked: allSelected,
+                  indeterminate: !allSelected && selectedIds.size > 0,
+                  onChange: toggleAll,
+                  label: 'Seleccionar todos los productos',
+                },
+              }
+            : {})}
         >
           {suggestions.map((row) => {
             const selected = selectedIds.has(row.itemId);
-            const quantity = quantities[row.itemId] ?? row.suggestedQty;
             const supplierLabel = supplierNameLabel(
               row.preferredSupplier?.displayName,
               Boolean(row.preferredSupplier),
@@ -347,14 +418,19 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
             return (
               <DataListItem
                 key={row.itemId}
-                selected={selected}
-                select={
-                  <Checkbox
-                    aria-label={`Seleccionar ${row.itemSku} ${row.itemName}`}
-                    checked={selected}
-                    onChange={() => toggleItem(row.itemId)}
-                  />
-                }
+                {...(canGenerate
+                  ? {
+                      selected,
+                      select: (
+                        <Checkbox
+                          aria-label={`Seleccionar ${row.itemSku} ${row.itemName}`}
+                          checked={selected}
+                          disabled={!isOrderable(row)}
+                          onChange={() => toggleItem(row.itemId)}
+                        />
+                      ),
+                    }
+                  : {})}
                 title={row.itemName}
                 subtitle={row.itemSku}
                 meta={
@@ -379,33 +455,19 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
                     numeric: true,
                   },
                   { label: 'Proveedor', value: supplierLabel },
-                  {
-                    label: 'Costo estimado',
-                    value:
-                      row.estimatedUnitCost == null
-                        ? 'Sin costo'
-                        : formatInventoryCurrency(row.estimatedLineValue),
-                    numeric: true,
-                  },
-                  {
-                    label: 'Sugerido',
-                    value: (
-                      <Input
-                        type="number"
-                        min="0"
-                        step="any"
-                        aria-label={`Cantidad sugerida para ${row.itemSku}`}
-                        value={quantity}
-                        onChange={(event) => {
-                          const nextValue = event.target.value;
-                          setQuantities((current) => ({
-                            ...current,
-                            [row.itemId]: nextValue,
-                          }));
-                        }}
-                      />
-                    ),
-                  },
+                  ...(canReadCosts
+                    ? [
+                        {
+                          label: 'Costo estimado',
+                          value:
+                            row.estimatedUnitCost == null
+                              ? 'Sin costo'
+                              : formatInventoryCurrency(row.estimatedLineValue),
+                          numeric: true,
+                        },
+                      ]
+                    : []),
+                  { label: 'Sugerido', value: renderSuggested(row) },
                 ]}
               />
             );
@@ -419,13 +481,15 @@ function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenish
 
       {zoneState.status === 'ready' ? null : <CompanyZoneStatus state={zoneState} />}
 
-      <PurchaseSelectionBar
-        disabled={!timeZone}
-        count={selectedCount}
-        resolveAddLabel={(count) => `Generar solicitud de compra (${count})`}
-        onClear={() => setSelectedIds(new Set())}
-        onAdd={handleGenerate}
-      />
+      {canGenerate ? (
+        <PurchaseSelectionBar
+          disabled={!timeZone}
+          count={selectedCount}
+          resolveAddLabel={(count) => `Generar solicitud de compra (${count})`}
+          onClear={() => setSelectedIds(new Set())}
+          onAdd={handleGenerate}
+        />
+      ) : null}
     </div>
   );
 }

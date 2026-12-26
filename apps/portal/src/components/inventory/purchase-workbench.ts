@@ -7,7 +7,7 @@ import {
   PurchaseRequestStatus,
   PurchaseRfqStatus,
 } from '@iwana/shared';
-import type { PurchaseRequestDetailRecord } from '@/lib/api-client';
+import type { PurchaseRequestDetailRecord, PurchaseRequestLineRecord } from '@/lib/api-client';
 
 export type PurchaseWorkbenchTab =
   | 'summary'
@@ -55,13 +55,6 @@ export function getPurchaseWorkbenchPhase(tab: PurchaseWorkbenchTab): PurchaseWo
     }
   }
   return 'prepare';
-}
-
-export function isPurchaseWorkbenchTabInPhase(
-  tab: PurchaseWorkbenchTab,
-  phase: PurchaseWorkbenchPhase,
-): boolean {
-  return PURCHASE_WORKBENCH_PHASE_TABS[phase].includes(tab);
 }
 
 export function getSuggestedPurchaseWorkbenchPhase(
@@ -194,15 +187,26 @@ export function normalizePurchaseWorkbenchTab(tab: string): PurchaseWorkbenchTab
   return 'summary';
 }
 
-/**
- * Líneas fuera del cálculo de cobertura: su ciclo terminó por decisión
- * administrativa (mismo criterio que `resolveAwardCoverage`, ADR-087
- * propuesto). No cuentan como pendientes.
- */
-const EXCLUDED_COVERAGE_LINE_STATUSES: ReadonlySet<PurchaseRequestLineStatus> = new Set([
-  PurchaseRequestLineStatus.CANCELLED,
-  PurchaseRequestLineStatus.REJECTED,
+/** Líneas que todavía no tienen orden que las cubra entera. */
+const UNORDERED_LINE_STATUSES: ReadonlySet<PurchaseRequestLineStatus> = new Set([
+  PurchaseRequestLineStatus.OPEN,
+  PurchaseRequestLineStatus.PENDING_QUOTE,
+  PurchaseRequestLineStatus.AWARDED,
 ]);
+
+/** Lo solicitado menos lo ya ordenado; sin ese dato, lo solicitado. */
+export function remainingToOrder(line: PurchaseRequestLineRecord): number {
+  const remaining = Number(line.quantityRequested) - Number(line.orderedQuantity ?? 0);
+  return Math.max(0, Math.round(remaining * 100) / 100);
+}
+
+export function isUnorderedLine(line: PurchaseRequestLineRecord): boolean {
+  return (
+    Boolean(line.inventoryItemId) &&
+    UNORDERED_LINE_STATUSES.has(line.lineStatus) &&
+    remainingToOrder(line) > 0
+  );
+}
 
 /** Eje de cobertura derivado: raíz del detalle, luego `request` (ambos opcionales). */
 function resolveDetailAwardCoverage(
@@ -213,23 +217,14 @@ function resolveDetailAwardCoverage(
 
 function hasPendingAwardableLines(detail: PurchaseRequestDetailRecord): boolean {
   const awardedLineIds = new Set(detail.awards.map((award) => award.purchaseRequestLineId));
-  return detail.lines.some(
-    (line) =>
-      Boolean(line.inventoryItemId) &&
-      !EXCLUDED_COVERAGE_LINE_STATUSES.has(line.lineStatus) &&
-      !awardedLineIds.has(line.id),
-  );
+  return detail.lines.some((line) => isUnorderedLine(line) && !awardedLineIds.has(line.id));
 }
 
 /** Productos elegibles aún sin adjudicar (sin award vigente, sin ciclo terminado). */
 function countPendingAwardLines(detail: PurchaseRequestDetailRecord): number {
   const awardedLineIds = new Set(detail.awards.map((award) => award.purchaseRequestLineId));
-  return detail.lines.filter(
-    (line) =>
-      Boolean(line.inventoryItemId) &&
-      !EXCLUDED_COVERAGE_LINE_STATUSES.has(line.lineStatus) &&
-      !awardedLineIds.has(line.id),
-  ).length;
+  return detail.lines.filter((line) => isUnorderedLine(line) && !awardedLineIds.has(line.id))
+    .length;
 }
 
 export function getPurchaseNextAction(
@@ -312,7 +307,12 @@ export function getPurchaseNextAction(
     };
   }
 
-  if (request.status === PurchaseRequestStatus.APPROVED) {
+  // Una orden manual puede cubrir todo sin que la solicitud haya cambiado aún de estado.
+  const nothingLeftToOrder =
+    orders.some((order) => order.status !== PurchaseOrderStatus.CANCELLED) &&
+    !detail.lines.some(isUnorderedLine);
+
+  if (request.status === PurchaseRequestStatus.APPROVED && !nothingLeftToOrder) {
     if (hasPendingAwardableLines(detail)) {
       // Con órdenes parciales ya emitidas, la guía indica cuántos productos
       // quedan por adjudicar (spec §9: `PARTIALLY_ORDERED` = «Órdenes parciales»).
@@ -337,7 +337,10 @@ export function getPurchaseNextAction(
     };
   }
 
-  if (request.status === PurchaseRequestStatus.CONVERTED_TO_PO) {
+  if (
+    request.status === PurchaseRequestStatus.CONVERTED_TO_PO ||
+    request.status === PurchaseRequestStatus.APPROVED
+  ) {
     const pendingReceipt = orders.some(
       (order) =>
         order.status === PurchaseOrderStatus.APPROVED ||
@@ -351,8 +354,18 @@ export function getPurchaseNextAction(
       };
     }
 
+    if (orders.some((order) => order.status === PurchaseOrderStatus.PENDING_APPROVAL)) {
+      return {
+        message:
+          'Hay una orden pendiente de aprobación: debe aprobarla alguien distinto de quien la creó.',
+        suggestedTab: 'orders',
+      };
+    }
+
     return {
-      message: 'La mercancía ya fue recibida. El flujo de esta solicitud está cerrado.',
+      message: request.closedWithShortage
+        ? 'La orden se cerró con faltantes. El flujo de esta solicitud está cerrado.'
+        : 'La mercancía ya fue recibida. El flujo de esta solicitud está cerrado.',
       suggestedTab: 'receipts',
       terminal: true,
     };

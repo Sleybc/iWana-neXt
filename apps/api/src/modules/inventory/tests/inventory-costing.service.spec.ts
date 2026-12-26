@@ -121,7 +121,7 @@ describe('InventoryCostingService', () => {
         InventoryItem,
         expect.objectContaining({
           where: { id: 'item-001', tenantId: 'tenant-001' },
-          lock: { mode: 'pessimistic_write' },
+          lock: { mode: 'for_no_key_update' },
         }),
       );
       expect(manager.save).toHaveBeenCalledWith(

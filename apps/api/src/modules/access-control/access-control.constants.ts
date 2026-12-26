@@ -1422,6 +1422,14 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
   {
+    permissionKey: AccessPermissionKey.INVENTORY_COSTS_READ,
+    moduleKey: 'inventory',
+    action: 'costs.read',
+    description: 'Ver costos de inventario',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
     permissionKey: AccessPermissionKey.PRIVACY_READ,
     moduleKey: 'privacy',
     action: 'read',
@@ -1974,6 +1982,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_STOCK_MANAGE,
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    AccessPermissionKey.INVENTORY_COSTS_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.NETWORK_CATALOG_READ,
@@ -2027,6 +2036,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_STOCK_MANAGE,
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    AccessPermissionKey.INVENTORY_COSTS_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.COMMERCIAL_OFFERS_READ,
@@ -2150,6 +2160,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ,
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    AccessPermissionKey.INVENTORY_COSTS_READ,
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.COMMERCIAL_OFFERS_READ,
     AccessPermissionKey.COMMERCIAL_PRICES_READ,
@@ -2242,7 +2253,7 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS` y `OLA8_236_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS`, `OLA8_236_CEILINGS` y `INVENTORY_COSTS_249_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -2287,6 +2298,8 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.NOC,
     UserRole.SUPPORT,
   ],
+  // Migración 249: quien tenía suspendida `inventory.purchasing.read` no gana los costos.
+  [AccessPermissionKey.INVENTORY_COSTS_READ]: [UserRole.AUDITOR, UserRole.NOC, UserRole.SUPPORT],
   [AccessPermissionKey.INVENTORY_STOCK_ADJUST]: [],
   [AccessPermissionKey.INVENTORY_STOCK_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
   [AccessPermissionKey.INVENTORY_STOCK_READ]: [

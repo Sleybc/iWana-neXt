@@ -70,12 +70,13 @@ export const WFM_TECHNICIAN_PERMISSIONS = [
   'wfm.planning.read',
 ] as const;
 
-/** Claves de Inventario y Compras de NOC en su plantilla estándar (ADR-120 ola 3, migración 231). */
+/** Claves de Inventario y Compras de NOC en su plantilla estándar (migraciones 231 y 249). */
 export const INVENTORY_NOC_PERMISSIONS = [
   'inventory.stock.read',
   'inventory.stock.manage',
   'inventory.purchasing.read',
   'inventory.purchasing.manage',
+  'inventory.costs.read',
 ] as const;
 
 export async function mockEffectivePermissions(

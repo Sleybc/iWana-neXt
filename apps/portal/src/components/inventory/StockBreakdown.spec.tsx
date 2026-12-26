@@ -56,7 +56,7 @@ describe('StockBreakdown', () => {
     renderBreakdown();
 
     expect(await screen.findByText('8 disponibles ·')).toBeInTheDocument();
-    expect(screen.getByText('1 comprometida')).toBeInTheDocument();
+    expect(screen.getByText('1 reservada')).toBeInTheDocument();
   });
 
   it('explica lo no disponible donde no es evidente y cuadra las cifras del total', async () => {
@@ -129,6 +129,20 @@ describe('StockBreakdown', () => {
     expect(screen.getByText('1 no disponible', { selector: 'span.block' })).toBeInTheDocument();
     expect(screen.getAllByText(/En pruebas/)).toHaveLength(1);
     expect(screen.getByText('Bodega · En reparación')).toBeInTheDocument();
+  });
+
+  it('marca el equipo dañado aunque figure disponible', async () => {
+    listAssetsMock.mockResolvedValue({
+      data: [
+        { ...asset(1), currentStatus: 'AVAILABLE', condition: 'DAMAGED' },
+        { ...asset(2), currentStatus: 'AVAILABLE', condition: 'NEW' },
+      ],
+      meta: { total: 2 },
+    });
+    renderBreakdown();
+
+    expect(await screen.findByText('SN-1')).toBeInTheDocument();
+    expect(screen.getAllByText('Dañado')).toHaveLength(1);
   });
 
   it('pide los equipos por páginas, los acumula sin repetir y enfoca el primero nuevo', async () => {

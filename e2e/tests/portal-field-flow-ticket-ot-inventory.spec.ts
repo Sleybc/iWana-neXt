@@ -58,6 +58,8 @@ function buildToken(): string {
 type JsonRecord = Record<string, unknown>;
 
 type FlowState = {
+  /** Estado con el que Inventario deja el consumo recién registrado. */
+  consumptionStatus?: 'PENDING';
   requestFieldServiceCalls: number;
   visitRequestCreateCalls: number;
   closeAttempts: number;
@@ -765,6 +767,11 @@ async function setupTask8Mocks(page: import('@playwright/test').Page, state: Flo
       return;
     }
 
+    if (pathname.endsWith(`/inventory/items/${ITEM_ID}`) && method === 'GET') {
+      await fulfillJson(route, { id: ITEM_ID, sku: 'CPE-ONT-01', name: 'ONT Huawei HG8245' });
+      return;
+    }
+
     if (pathname.endsWith('/inventory/items') && method === 'GET') {
       await fulfillJson(route, {
         data: [
@@ -820,7 +827,7 @@ async function setupTask8Mocks(page: import('@playwright/test').Page, state: Flo
         action: payload.action ?? 'INSTALL',
         finalDisposition: payload.finalDisposition ?? 'INSTALLED_AT_CUSTOMER',
         inventoryRequestId: 'inventory-request-001',
-        movementStatus: 'CONFIRMED',
+        movementStatus: state.consumptionStatus ?? 'CONFIRMED',
         createdAt: nowIso(),
       };
       state.executionOrderItemUsage.push(usage);
@@ -1131,6 +1138,53 @@ test('escenario operaciones — cierre OT con firma e inventario en sitio client
   expect(state.executionOrder.site).toEqual(
     expect.objectContaining({ id: CUSTOMER_SITE_LOCATION_ID }),
   );
+});
+
+test('avisa del material sin confirmar antes de cerrar, sin bloquear ni desbordar', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const state = createFlowState();
+  state.consumptionStatus = 'PENDING';
+  await setupTask8Mocks(page, state);
+  await seedPortalSession(page);
+  await gotoAuthedDashboard(page, `/dashboard/operations?executionOrderId=${EXECUTION_ORDER_ID}`);
+  await page.getByRole('button', { name: 'Iniciar ejecución' }).click();
+  await page
+    .getByRole('button', { name: /^Registrar equipos instalados en el sitio del cliente para / })
+    .click();
+  await page.getByRole('radio', { name: /Serial ONT-FIELD-001/ }).click();
+  await page.getByRole('button', { name: 'Registrar equipo', exact: true }).click();
+
+  const section = page.getByRole('region', { name: 'Cierre' });
+  const warning = section.getByText('Inventario aún no confirma este material');
+  await expect(warning).toBeVisible();
+  await selectComboboxOption(page, 'Referencia de evidencia', /Firma del cliente/);
+  await selectComboboxOption(page, 'Forma de aceptación', 'Firma');
+  await page.getByLabel('Resumen de cierre').fill('Instalación finalizada.');
+  await expect(section.getByText('ONT Huawei HG8245 · serial ONT-FIELD-001')).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Cerrar OT' })).toBeEnabled();
+
+  const captures = process.env.IWANA_CAPTURES;
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1500 });
+    const bounds = (await section.boundingBox())!;
+    for (const block of [
+      section.locator('fieldset'),
+      section.getByRole('status').filter({ hasText: 'Inventario aún no confirma' }),
+    ]) {
+      const box = (await block.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    }
+    if (captures) await section.screenshot({ path: `${captures}/cierre-${width}.png` });
+  }
+
+  state.executionOrderItemUsage[0]!.movementStatus = 'CONFIRMED';
+  await section.getByRole('button', { name: 'Actualizar estado' }).click();
+  await expect(section.getByText('Aceptación del cliente', { exact: false })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByLabel('Resumen de cierre')).toHaveValue('Instalación finalizada.');
 });
 
 test('agenda abre el resumen de la OT y conserva una sola CTA hacia ejecución', async ({

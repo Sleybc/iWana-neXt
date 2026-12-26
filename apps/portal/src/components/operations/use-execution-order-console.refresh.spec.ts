@@ -527,7 +527,7 @@ describe('consola de OT — refresco selectivo tras cada mutación (R4, CA-12)',
 
       expect(view.result.current.selectedExecutionOrder).toBe(orderBefore);
       expect(view.result.current.executionOrderEvidence).toEqual([`evidence-${OPEN_VERSION + 1}`]);
-      expect(view.result.current.executionOrderEvidenceState).toBe('available');
+      expect(view.result.current.executionOrderEvidenceState).toBe('unavailable');
       expect(view.result.current.executionOrderError).toBe(
         'No pudimos actualizar el detalle de la orden y el historial de evidencias. Lo que ves puede no estar al día.',
       );
@@ -541,6 +541,31 @@ describe('consola de OT — refresco selectivo tras cada mutación (R4, CA-12)',
 
       expect(view.result.current.isLoadingExecutionOrder).toBe(false);
       expect(view.result.current.selectedExecutionOrder?.id).toBe('eo-1');
+    });
+
+    it('reabrir la misma OT sin poder leer evidencias conserva la última lista', async () => {
+      const view = await mountOpen();
+      await act(async () =>
+        view.result.current.handleUploadEvidence(
+          { name: 'a.jpg', type: 'image/jpeg' } as File,
+          'work-photo',
+        ),
+      );
+      const before = view.result.current.executionOrderEvidence;
+      expect(before).not.toEqual([]);
+      jest.mocked(api.listEvidence).mockRejectedValue(new Error('429'));
+
+      await act(async () => view.result.current.retryExecutionOrder());
+
+      expect(view.result.current.executionOrderEvidence).toEqual(before);
+      expect(view.result.current.executionOrderEvidenceState).toBe('unavailable');
+
+      jest
+        .mocked(api.get)
+        .mockResolvedValueOnce({ ...view.result.current.selectedExecutionOrder!, id: 'eo-2' });
+      await act(async () => view.result.current.openExecutionOrder('eo-2'));
+
+      expect(view.result.current.executionOrderEvidence).toEqual([]);
     });
 
     it('el reintento explícito vuelve a abrir la OT completa y repara el estado', async () => {

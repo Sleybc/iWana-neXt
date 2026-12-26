@@ -25,6 +25,7 @@ import { buildPageMeta } from '../../../common/pagination';
 import { DataSource, EntityManager } from 'typeorm';
 import { computeDueAndCutoff, shiftLateDueAndCutoff } from '@iwana/shared';
 import { AuditService } from '../../audit/audit.service';
+import { canReadInventoryCosts } from '../../access-control/inventory-cost-access';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
@@ -44,6 +45,7 @@ import {
   buildDocumentInstallationBreakdown,
   hasInstallationLine,
   installationBreakdownRowsByContract,
+  withoutInventoryCosts,
   type InstallationBreakdownReadRow,
 } from '../installation/billing-installation-breakdown.read';
 
@@ -449,7 +451,11 @@ export class BillingDocumentsService {
     await this.payments.emitEvents(events);
   }
 
-  async issue(documentIds: string[], actorId: string): Promise<BillingDocumentResponse[]> {
+  async issue(
+    documentIds: string[],
+    actorId: string,
+    permissions?: readonly string[],
+  ): Promise<BillingDocumentResponse[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const rows = (await runInTenantSchema(this.dataSource, schemaName, (qr) =>
       qr.query(
@@ -476,7 +482,7 @@ export class BillingDocumentsService {
         );
     });
     await this.payments.emitEvents(events);
-    return Promise.all(documentIds.map((id) => this.findOne(id, actorId)));
+    return Promise.all(documentIds.map((id) => this.findOne(id, actorId, permissions)));
   }
 
   async issueWithinManager(
@@ -964,6 +970,8 @@ export class BillingDocumentsService {
       purpose === 'detail' && (blockedRows.length === 0 || mayReadBlocked)
         ? loadPiiAesGcmKeyPair(this.config)
         : null;
+    // Sin permisos resueltos (cola de correos, plataforma) no hay costos de inventario.
+    const canReadCosts = canReadInventoryCosts(actor.permissions);
     return rows.map((row) => {
       const isBlocked = blockedRows.some(({ id }) => id === row.id);
       const buyerProtected = isBlocked && !mayReadBlocked;
@@ -994,6 +1002,14 @@ export class BillingDocumentsService {
         vatLegalBasis: line.vat_legal_basis,
         position: line.position,
       }));
+      const breakdown =
+        purpose === 'detail'
+          ? buildDocumentInstallationBreakdown(
+              installationRows.get(row.contract_id),
+              linesByDocument.get(row.id) ?? [],
+              buyerProtected || refsBySubscriber.get(row.subscriber_id)?.anonymized === true,
+            )
+          : null;
       return BillingDocumentResponseSchema.parse({
         id: row.id,
         tenantId: row.tenant_id,
@@ -1040,11 +1056,8 @@ export class BillingDocumentsService {
         // protegido (bloqueado sin permiso) o del titular anonimizado.
         ...(purpose === 'detail'
           ? {
-              installationBreakdown: buildDocumentInstallationBreakdown(
-                installationRows.get(row.contract_id),
-                linesByDocument.get(row.id) ?? [],
-                buyerProtected || refsBySubscriber.get(row.subscriber_id)?.anonymized === true,
-              ),
+              installationBreakdown:
+                breakdown && !canReadCosts ? withoutInventoryCosts(breakdown) : breakdown,
             }
           : {}),
       });

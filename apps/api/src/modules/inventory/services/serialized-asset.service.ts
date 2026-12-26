@@ -21,6 +21,7 @@ import {
 import {
   InventoryResponsibleType,
   SerializedAssetStatus,
+  StockBalanceCondition,
   StockMovementOrigin,
   type ListResponse,
 } from '@iwana/shared';
@@ -40,6 +41,7 @@ import {
   UsefulLifeStatus,
 } from '../types/serialized-asset-detail.types';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { visibleCost } from '../utils/inventory-cost-access';
 import { visibleSupplierName } from '../utils/supplier-identity-access';
 import {
   assertExclusivePageCursor,
@@ -61,13 +63,9 @@ import {
   USEFUL_LIFE_ALERT_THRESHOLD_MONTHS,
   calculateUsefulLife,
 } from './serialized-asset-useful-life.util';
+import { damagedAssetSql, findDamagedAssets } from './damaged-stock.util';
+import { ASSET_TERMINAL_STATUSES } from './stock-issue-serial.constants';
 import { StockMovementQueryService } from './stock-movement-query.service';
-
-const USEFUL_LIFE_ALERT_TERMINAL_STATUSES: SerializedAssetStatus[] = [
-  SerializedAssetStatus.WRITTEN_OFF,
-  SerializedAssetStatus.LOST,
-  SerializedAssetStatus.SOLD,
-];
 
 interface CreateReceivedAssetInput {
   tenantId: string;
@@ -98,6 +96,8 @@ interface TransitionAssetInput {
   currentResponsibleRefId?: string | null | undefined;
   subscriberRefId?: string | null | undefined;
   contractRefId?: string | null | undefined;
+  /** Condición del saldo que lleva al equipo tras el movimiento. */
+  condition?: StockBalanceCondition | undefined;
   /** Solo el ledger de reversos puede restaurar un estado previo validado contra su evento. */
   allowExecutionOrderReversalRestore?: boolean | undefined;
 }
@@ -107,6 +107,8 @@ const ALLOWED_STATUS_TRANSITIONS: Record<SerializedAssetStatus, SerializedAssetS
   [SerializedAssetStatus.IN_RECEIVING]: [SerializedAssetStatus.AVAILABLE],
   [SerializedAssetStatus.AVAILABLE]: [
     SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
+    // El dañado o el que falla estando disponible; el ledger lo comprueba al enviarlo a reparación.
+    SerializedAssetStatus.IN_REPAIR,
     SerializedAssetStatus.SOLD,
     SerializedAssetStatus.INTERNAL_CONSUMED,
     SerializedAssetStatus.LOST,
@@ -126,6 +128,8 @@ const ALLOWED_STATUS_TRANSITIONS: Record<SerializedAssetStatus, SerializedAssetS
   [SerializedAssetStatus.IN_TRANSIT]: [
     SerializedAssetStatus.IN_TESTING,
     SerializedAssetStatus.AVAILABLE,
+    // Solo la baja aprobada por pérdida.
+    SerializedAssetStatus.LOST,
   ],
   [SerializedAssetStatus.IN_TESTING]: [
     SerializedAssetStatus.AVAILABLE_REFURBISHED,
@@ -135,6 +139,7 @@ const ALLOWED_STATUS_TRANSITIONS: Record<SerializedAssetStatus, SerializedAssetS
   ],
   [SerializedAssetStatus.AVAILABLE_REFURBISHED]: [
     SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
+    SerializedAssetStatus.IN_REPAIR,
     SerializedAssetStatus.SOLD,
     SerializedAssetStatus.INTERNAL_CONSUMED,
     SerializedAssetStatus.LOST,
@@ -216,6 +221,10 @@ export class SerializedAssetService {
         });
       }
 
+      if (validated.excludeDamaged) {
+        qb.andWhere(`NOT ${damagedAssetSql('asset', ':tenantId')}`);
+      }
+
       const total = await qb.clone().getCount();
 
       qb.orderBy('asset.updated_at', 'DESC').addOrderBy('asset.id', 'DESC');
@@ -225,6 +234,7 @@ export class SerializedAssetService {
           .skip((page - 1) * limit)
           .take(limit)
           .getMany();
+        await this.showDamagedCondition(qr.manager, tenantId, rows);
         return {
           data: rows,
           meta: buildPageMeta({
@@ -247,6 +257,7 @@ export class SerializedAssetService {
       const rows = await qb.take(limit + 1).getMany();
 
       const { data, nextCursor } = sliceDateIdDescPage(rows, limit, (row) => row.updatedAt);
+      await this.showDamagedCondition(qr.manager, tenantId, data);
       return {
         data,
         meta: buildCursorMeta({
@@ -256,6 +267,20 @@ export class SerializedAssetService {
         }),
       };
     });
+  }
+
+  /** En las lecturas, el equipo sin condición guardada que el saldo da por dañado figura así. */
+  private async showDamagedCondition(
+    manager: EntityManager,
+    tenantId: string,
+    assets: SerializedAsset[],
+  ): Promise<void> {
+    const damaged = await findDamagedAssets(manager, tenantId, assets);
+    for (const asset of assets) {
+      if (damaged.has(asset.id)) {
+        asset.condition = StockBalanceCondition.DAMAGED;
+      }
+    }
   }
 
   /**
@@ -367,7 +392,7 @@ export class SerializedAssetService {
         .andWhere('asset.purchase_date IS NOT NULL')
         .andWhere('asset.useful_life_months IS NOT NULL')
         .andWhere('asset.current_status NOT IN (:...terminalStatuses)', {
-          terminalStatuses: USEFUL_LIFE_ALERT_TERMINAL_STATUSES,
+          terminalStatuses: ASSET_TERMINAL_STATUSES,
         });
 
       if (validated.status === 'vencida') {
@@ -447,6 +472,7 @@ export class SerializedAssetService {
     id: string,
     query?: GetSerializedAssetDetailQueryInput,
     canReadNaturalSupplier = false,
+    canReadCosts = false,
   ): Promise<SerializedAssetDetailRecord> {
     const validated = GetSerializedAssetDetailQuerySchema.parse(query ?? {});
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -456,6 +482,7 @@ export class SerializedAssetService {
       if (!asset) {
         throw new NotFoundException('Activo serializado no encontrado.');
       }
+      await this.showDamagedCondition(qr.manager, tenantId, [asset]);
 
       const item = await this.resolveItemSummary(qr.manager, tenantId, asset.inventoryItemId);
       const currentLocation = await (asset.currentLocationId
@@ -466,6 +493,7 @@ export class SerializedAssetService {
         tenantId,
         asset,
         canReadNaturalSupplier,
+        canReadCosts,
       );
       const loans = await this.assetLoanService.listForAsset(qr.manager, tenantId, id);
 
@@ -489,11 +517,14 @@ export class SerializedAssetService {
         validated.lifecyclePage,
         validated.lifecycleLimit,
       ),
-      this.stockMovementQueryService.list({
-        serializedAssetId: id,
-        page: validated.movementsPage,
-        limit: validated.movementsLimit,
-      }),
+      this.stockMovementQueryService.list(
+        {
+          serializedAssetId: id,
+          page: validated.movementsPage,
+          limit: validated.movementsLimit,
+        },
+        canReadCosts,
+      ),
     ]);
 
     return {
@@ -627,6 +658,10 @@ export class SerializedAssetService {
       asset.contractRefId = input.contractRefId;
     }
 
+    if (input.condition !== undefined) {
+      asset.condition = input.condition;
+    }
+
     return manager.save(SerializedAsset, asset);
   }
 
@@ -649,6 +684,7 @@ export class SerializedAssetService {
       macAddress: asset.macAddress,
       assetTag: asset.assetTag,
       currentStatus: asset.currentStatus,
+      condition: asset.condition,
       currentLocationId: asset.currentLocationId,
       currentResponsibleType: asset.currentResponsibleType,
       currentResponsibleRefId: asset.currentResponsibleRefId,
@@ -715,6 +751,7 @@ export class SerializedAssetService {
     tenantId: string,
     asset: SerializedAsset,
     canReadNaturalSupplier: boolean,
+    canReadCosts: boolean,
   ): Promise<SerializedAssetPurchaseOrigin | null> {
     if (!asset.purchaseOrderRef) {
       return null;
@@ -772,7 +809,7 @@ export class SerializedAssetService {
       receivedAt: goodsReceipt.receivedAt,
       supplierPartyRefId: purchaseOrder.partyRefId,
       supplierDisplayName: visibleSupplierName(supplierSummary, canReadNaturalSupplier),
-      unitCost: receiptLine.unitCost,
+      unitCost: visibleCost(receiptLine.unitCost, canReadCosts),
     };
   }
 
@@ -786,7 +823,7 @@ export class SerializedAssetService {
 
     if (!ALLOWED_STATUS_TRANSITIONS[currentStatus].includes(nextStatus)) {
       throw new BadRequestException(
-        `La transición ${currentStatus} -> ${nextStatus} no está permitida para el activo.`,
+        'El estado actual de este equipo no permite la operación. Actualiza la ficha para ver su estado.',
       );
     }
   }

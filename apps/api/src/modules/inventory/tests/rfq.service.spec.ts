@@ -202,6 +202,7 @@ describe('RfqService', () => {
     });
 
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (entity, query) => {
         if (entity === PurchaseRequest) {

@@ -1,10 +1,11 @@
 # ADR-087: Cobertura de adjudicación y de conversión a OC como eje derivado, no como estado persistido
 
-**Version:** 1.0
+**Version:** 1.1
 **Estado:** Aprobado
 **Fecha:** 2026-09-11
 **Fecha aprobación:** 2026-09-11
 **Aprobado por:** CTO Humano (G1) — opción 1, eje derivado `awardCoverage`; criterio: evitar refactorización futura del enum y sus guardas
+**Precisión 1.1 (2026-12-26):** registrada por AI-EM-ARCH; pendiente de ratificación del dueño. Que otra persona apruebe la orden manual es decisión del dueño del 2026-12-25
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
 **Modulo:** MOD12 Inventario / SCM — Compras
@@ -129,6 +130,21 @@ Con esto la ruta de readjudicación existente (revocar → readjudicar → nueva
 el portal, sin endpoints ni flujo nuevo. El backfill de D4 (migración 128) no cubre el subcaso
 legado «CONVERTED_TO_PO con líneas ORDERED y todas las OC canceladas»; los datos que quedaran en él
 se reparan con corrección puntual (no existe producción con este estado).
+
+**Precisión 2026-12-26 (cierre de MOD12).** D3 y D6 no cambian; se precisa cuándo una línea está
+cubierta. Pasa a `ORDERED` cuando las órdenes no canceladas de **todos** los proveedores cubren lo
+**solicitado**, no lo adjudicado a uno: antes, la primera de dos órdenes daba la línea por atendida y
+la segunda se rechazaba. El saldo de una orden cerrada con motivo cuenta como atendido. Un solo
+cálculo sirve a crear, cancelar, cerrar y recibir: `services/purchase-request-sync.ts`.
+
+La orden manual entra en ese cálculo. Todo producto que esté en la solicitud queda ligado a su línea;
+si aparece en varias, la orden debe indicar cuál (`REQUEST_LINE_REQUIRED`). Una línea **sin**
+adjudicación admite proveedor y costo libres, nace `PENDING_APPROVAL` y no puede superar lo solicitado
+menos lo ya ordenado (`ORDER_EXCEEDS_REQUEST`); una línea **con** adjudicación conserva su tope.
+Adjudicar tampoco puede superar lo solicitado contando lo ordenado sin adjudicación
+(`AWARD_EXCEEDS_REQUEST`). Las órdenes manuales anteriores, sin línea, no se recalculan.
+También nace `PENDING_APPROVAL` la orden adjudicada sin cotización de la solicitud o con un costo
+distinto al cotizado: quien aprobó la solicitud solo vio sus cotizaciones.
 
 ---
 

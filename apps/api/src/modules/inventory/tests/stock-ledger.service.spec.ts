@@ -97,14 +97,10 @@ describe('StockLedgerService', () => {
     },
   ): T & {
     getAvailabilityWithManager: jest.Mock;
-    getAvailableQuantityWithManager: jest.Mock;
-    getAvailabilityAcrossLotsWithManager: jest.Mock;
     getLotAvailabilitiesWithManager: jest.Mock;
   } {
     return {
       getAvailabilityWithManager: jest.fn().mockResolvedValue(availability),
-      getAvailableQuantityWithManager: jest.fn().mockResolvedValue(availability.available),
-      getAvailabilityAcrossLotsWithManager: jest.fn().mockResolvedValue(availability),
       getLotAvailabilitiesWithManager: jest.fn().mockResolvedValue([
         {
           lotId: null,
@@ -125,6 +121,8 @@ describe('StockLedgerService', () => {
 
   it('rejects movements that would produce negative balances', async () => {
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(null),
       createQueryBuilder: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnThis(),
@@ -183,8 +181,13 @@ describe('StockLedgerService', () => {
       id: 'mov-001',
       tenantId: 'tenant-001',
       idempotencyKey: 'same-key',
+      origin: StockMovementOrigin.SALE,
+      originContext: 'inventory.sale',
+      originRefId: null,
     };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(existingMovement),
       find: jest.fn().mockResolvedValue([{ id: 'line-001', movementId: 'mov-001' }]),
       save: jest.fn(),
@@ -224,6 +227,8 @@ describe('StockLedgerService', () => {
 
   it('keeps ledger append-only and creates movement plus lines only once', async () => {
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(null),
       createQueryBuilder: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnThis(),
@@ -286,6 +291,8 @@ describe('StockLedgerService', () => {
     });
 
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(null),
       createQueryBuilder: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnThis(),
@@ -342,8 +349,12 @@ describe('StockLedgerService', () => {
     });
 
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest
         .fn()
+        // Búsqueda de la clave: el ajuste aún no existe.
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
           id: 'item-001',
           trackingMode: InventoryTrackingMode.CONSUMABLE,
@@ -399,6 +410,7 @@ describe('StockLedgerService', () => {
 
   it('does not assign technician custody when a serialized transfer goes to quarantine', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -494,6 +506,7 @@ describe('StockLedgerService', () => {
 
   it('rejects mobile transfers that exceed destination capacity', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -561,6 +574,7 @@ describe('StockLedgerService', () => {
 
   it('requires handoff evidence and rejects transfers that exceed the source balance', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -639,6 +653,7 @@ describe('StockLedgerService', () => {
 
   it('rejects transfer that would consume stock reserved by another issue', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -695,7 +710,7 @@ describe('StockLedgerService', () => {
         },
         actor,
       ),
-    ).rejects.toThrow(/comprometidos/);
+    ).rejects.toThrow(/reservados/);
   });
 
   it('rejects serialized transfers when the asset does not belong to the item or source location', async () => {
@@ -714,6 +729,7 @@ describe('StockLedgerService', () => {
       maxCapacity: null,
     };
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -802,6 +818,7 @@ describe('StockLedgerService', () => {
       { itemId: 'item-001', locationId: 'loc-destination', lotId: null, quantity: '1.00' },
     ];
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -814,6 +831,7 @@ describe('StockLedgerService', () => {
         })
         .mockResolvedValue(null),
       find: jest.fn().mockResolvedValue(lines),
+      count: jest.fn().mockResolvedValue(0),
       save: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
     };
@@ -873,6 +891,7 @@ describe('StockLedgerService', () => {
       { itemId: 'item-001', locationId: 'loc-warehouse', lotId: null, quantity: '2.00' },
     ];
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
       findOne: jest
         .fn()
@@ -955,6 +974,7 @@ describe('StockLedgerService', () => {
         { itemId: 'item-001', locationId: 'loc-source', lotId: null, quantity: '-2.00' },
       ];
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         query: jest.fn(),
         findOne: jest
           .fn()
@@ -1024,6 +1044,7 @@ describe('StockLedgerService', () => {
 
   it('keeps serialized returns in transit without crediting destination stock', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
       query: jest.fn().mockResolvedValue([]),
@@ -1108,6 +1129,7 @@ describe('StockLedgerService', () => {
 
   it('recordExecutionOrderMovement con INSTALLED_AT_CUSTOMER acredita CUSTOMER_SITE del suscriptor', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
       query: jest.fn().mockResolvedValue([]),
@@ -1134,6 +1156,7 @@ describe('StockLedgerService', () => {
       applyDeltaWithManager: jest.fn().mockResolvedValue(undefined),
     });
     const customerSiteLocationResolver = {
+      findActiveWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
       resolveOrCreateWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
     };
     (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
@@ -1204,6 +1227,7 @@ describe('StockLedgerService', () => {
 
   it('recordExecutionOrderMovement con RETURNED_TO_WAREHOUSE acredita MAIN_WAREHOUSE', async () => {
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockImplementation(async (_entity, options: { where?: any }) => {
         if (options?.where?.type === StockLocationType.MAIN_WAREHOUSE) {
           return {
@@ -1297,6 +1321,7 @@ describe('StockLedgerService', () => {
   it('recordExecutionOrderMovement con RETURNED_TO_TECHNICIAN_STOCK deja neto 0 en custodia móvil', async () => {
     let savedLineCount = 0;
     const manager = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
       query: jest.fn().mockResolvedValue([]),
@@ -1385,8 +1410,12 @@ describe('StockLedgerService', () => {
 
     it('records a positive adjustment with reason in originRefId', async () => {
       const manager = {
+        query: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest
           .fn()
+          // Búsqueda de la clave: el ajuste aún no existe.
+          .mockResolvedValueOnce(null)
           .mockResolvedValueOnce({
             id: 'item-001',
             trackingMode: InventoryTrackingMode.CONSUMABLE,
@@ -1451,8 +1480,12 @@ describe('StockLedgerService', () => {
 
     it('records a negative adjustment delta', async () => {
       const manager = {
+        query: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest
           .fn()
+          // Búsqueda de la clave: el ajuste aún no existe.
+          .mockResolvedValueOnce(null)
           .mockResolvedValueOnce({
             id: 'item-001',
             trackingMode: InventoryTrackingMode.CONSUMABLE,
@@ -1514,10 +1547,13 @@ describe('StockLedgerService', () => {
 
     it('rejects adjustments on serialized items', async () => {
       const manager = {
-        findOne: jest.fn().mockResolvedValue({
-          id: 'item-ser',
-          trackingMode: InventoryTrackingMode.SERIALIZED,
-        }),
+        query: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        findOne: jest.fn(async (entity) =>
+          entity === InventoryItem
+            ? { id: 'item-ser', trackingMode: InventoryTrackingMode.SERIALIZED }
+            : null,
+        ),
         transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       };
 
@@ -1558,17 +1594,24 @@ describe('StockLedgerService', () => {
         tenantId: 'tenant-001',
         idempotencyKey: 'adj-key-replay',
         origin: StockMovementOrigin.ADJUSTMENT,
+        originContext: 'inventory.adjustment',
+        originRefId: StockAdjustmentReason.CYCLE_COUNT,
+        notes: null,
       };
       const manager = {
-        findOne: jest
-          .fn()
-          .mockResolvedValueOnce({
-            id: 'item-001',
-            trackingMode: InventoryTrackingMode.CONSUMABLE,
-          })
-          .mockResolvedValueOnce({ id: 'loc-001' })
-          .mockResolvedValueOnce(existingMovement),
-        find: jest.fn().mockResolvedValue([{ id: 'line-existing', movementId: 'mov-existing' }]),
+        query: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        findOne: jest.fn().mockResolvedValueOnce(existingMovement).mockResolvedValue(null),
+        find: jest.fn().mockResolvedValue([
+          {
+            id: 'line-existing',
+            movementId: 'mov-existing',
+            itemId: 'item-001',
+            locationId: 'loc-001',
+            quantity: '1.00',
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(0),
         save: jest.fn(),
         transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       };
@@ -1632,6 +1675,7 @@ describe('StockLedgerService', () => {
         currentResponsibleRefId: technicianId,
       };
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest.fn().mockImplementation(async (entity: unknown) => {
           if (entity === InventoryItem) {
             return { id: itemId, status: InventoryItemStatus.ACTIVE };
@@ -1670,6 +1714,7 @@ describe('StockLedgerService', () => {
         }),
       };
       const customerSiteLocationResolver = {
+        findActiveWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
         resolveOrCreateWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
       };
       (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
@@ -1731,15 +1776,6 @@ describe('StockLedgerService', () => {
           expect.objectContaining({ locationId: custodyLocationId, quantity: '-1.00' }),
           expect.objectContaining({ locationId: 'loc-customer-site', quantity: '1.00' }),
         ]),
-      );
-      expect(stockBalanceService.getAvailabilityAcrossLotsWithManager).toHaveBeenCalledWith(
-        manager,
-        'tenant-001',
-        expect.objectContaining({
-          itemId,
-          locationId: custodyLocationId,
-          condition: StockBalanceCondition.NEW,
-        }),
       );
       expect(stockBalanceService.getLotAvailabilitiesWithManager).toHaveBeenCalledWith(
         manager,
@@ -1807,6 +1843,7 @@ describe('StockLedgerService', () => {
 
     it('abre comodato al instalar activo serializado en cliente desde OT', async () => {
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
         query: jest.fn().mockResolvedValue([]),
@@ -1837,6 +1874,7 @@ describe('StockLedgerService', () => {
         transitionAssetWithManager: jest.fn().mockResolvedValue(mockTransitionedAsset()),
       };
       const customerSiteLocationResolver = {
+        findActiveWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
         resolveOrCreateWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
       };
 
@@ -1885,8 +1923,12 @@ describe('StockLedgerService', () => {
         id: 'mov-existing-loan',
         tenantId: 'tenant-001',
         idempotencyKey: 'eo-idempotent',
+        origin: StockMovementOrigin.EXECUTION_ORDER,
+        originContext: 'tasks.execution-order',
+        originRefId: 'eo-loan-001',
       };
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest.fn().mockResolvedValue(existingMovement),
         find: jest.fn().mockResolvedValue([]),
         query: jest.fn().mockResolvedValue([]),
@@ -1898,6 +1940,7 @@ describe('StockLedgerService', () => {
         transitionAssetWithManager: jest.fn(),
       };
       const customerSiteLocationResolver = {
+        findActiveWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
         resolveOrCreateWithManager: jest.fn().mockResolvedValue('loc-customer-site'),
       };
 
@@ -1936,6 +1979,8 @@ describe('StockLedgerService', () => {
 
     it('cierra comodato abierto al retornar activo serializado', async () => {
       const manager = {
+        query: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
         createQueryBuilder: jest.fn().mockReturnValue({
@@ -2001,6 +2046,7 @@ describe('StockLedgerService', () => {
 
     it('cierra comodato abierto al dar de baja activo serializado', async () => {
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         query: jest.fn(),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
@@ -2045,7 +2091,9 @@ describe('StockLedgerService', () => {
         { recordWithManager: jest.fn() },
       );
 
-      await service.recordWriteOff(
+      await service.recordWriteOffWithManager(
+        manager as never,
+        'tenant-001',
         {
           itemId: 'item-001',
           locationId: 'loc-customer',
@@ -2068,6 +2116,7 @@ describe('StockLedgerService', () => {
 
     it('baja por pérdida o robo transiciona activo a LOST (B1 — resolveWriteOffAssetStatus)', async () => {
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         query: jest.fn(),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
@@ -2113,7 +2162,9 @@ describe('StockLedgerService', () => {
         { recordWithManager: jest.fn() },
       );
 
-      await service.recordWriteOff(
+      await service.recordWriteOffWithManager(
+        manager as never,
+        'tenant-001',
         {
           itemId: 'item-001',
           locationId: 'loc-customer',
@@ -2132,6 +2183,7 @@ describe('StockLedgerService', () => {
 
     it('baja por daño transiciona activo a WRITTEN_OFF (B1 — resolveWriteOffAssetStatus)', async () => {
       const manager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         query: jest.fn(),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
@@ -2177,7 +2229,9 @@ describe('StockLedgerService', () => {
         { recordWithManager: jest.fn() },
       );
 
-      await service.recordWriteOff(
+      await service.recordWriteOffWithManager(
+        manager as never,
+        'tenant-001',
         {
           itemId: 'item-001',
           locationId: 'loc-main',
@@ -2197,6 +2251,8 @@ describe('StockLedgerService', () => {
     it('retorno sin comodato abierto no falla', async () => {
       assetLoanServiceMock.closeOpenLoanWithManager.mockResolvedValue(null);
       const manager = {
+        query: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
         findOne: jest.fn().mockResolvedValue(null),
         find: jest.fn().mockResolvedValue([]),
         createQueryBuilder: jest.fn().mockReturnValue({

@@ -33,13 +33,32 @@ describe('StockLocationsPanel', () => {
     const table = within(screen.getByRole('table', { name: 'Bodegas' }));
 
     expect(table.getByText('9 / 10 (90 %)')).toBeInTheDocument();
-    expect(table.getByText('2 comprometidas')).toBeInTheDocument();
+    expect(table.getByText('2 reservadas')).toBeInTheDocument();
     fireEvent.click(table.getByRole('button', { name: 'Ver existencias de Bodega principal' }));
     fireEvent.click(table.getByRole('button', { name: 'Ver existencias de Móvil norte' }));
     expect(onViewStock.mock.calls).toEqual([['main'], ['custody']]);
     expect(
       table.queryByRole('button', { name: 'Ver existencias de Descarte' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('con existencias sin cargar avisa «Ocupación parcial» y permite cargar más (ADR-064)', () => {
+    const onLoadMoreBalances = jest.fn();
+    const view = render(
+      <StockLocationsPanel
+        locations={locations}
+        balances={balances}
+        balancesHasMore
+        onLoadMoreBalances={onLoadMoreBalances}
+      />,
+    );
+
+    expect(screen.getByText('Ocupación parcial')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más existencias' }));
+    expect(onLoadMoreBalances).toHaveBeenCalledTimes(1);
+
+    view.rerender(<StockLocationsPanel locations={locations} balances={balances} />);
+    expect(screen.queryByText('Ocupación parcial')).not.toBeInTheDocument();
   });
 
   it('conserva el filtro «Solo con material» y ofrece limpiar sin resultados', () => {

@@ -90,6 +90,15 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
           jti: 'jti-support',
           type: 'tenant',
         },
+        'Bearer approver-token': {
+          sub: 'approver-001',
+          email: 'approver@example.test',
+          role: UserRole.SUPPORT,
+          tenantId: 'tenant-001',
+          schemaName: 'tenant_001',
+          jti: 'jti-approver',
+          type: 'tenant',
+        },
         'Bearer auditor-token': {
           sub: 'auditor-001',
           email: 'auditor@example.test',
@@ -141,6 +150,8 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
   let app: INestApplication;
   const mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
   const supplierPartyPortMock: jest.Mocked<SupplierPartyPort> = {
+    hasSupplierRole: jest.fn().mockResolvedValue(true),
+    filterActiveSupplierRefs: jest.fn(async (refs: string[]) => new Set(refs)),
     getSupplierSummary: jest.fn(),
     getSupplierSummariesBatch: jest.fn(),
     searchSuppliers: jest.fn(),
@@ -230,6 +241,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
 
   function createManager() {
     return {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest
         .fn()
         .mockImplementation(async (work: (m: unknown) => Promise<unknown>) =>
@@ -270,6 +282,8 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
             (quote) => quote.purchaseRequestId === options.where.purchaseRequestId,
           ).length;
         }
+        // Los productos sintéticos de esta suite existen.
+        if (entity?.name === 'InventoryItem') return options.where.id.value.length;
         return 0;
       }),
       delete: jest.fn().mockImplementation(async (entity, criteria) => {
@@ -620,7 +634,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
 
     await request(app.getHttpServer())
       .post(`/api/v1/purchasing/requests/${requestId}/approve`)
-      .set('Authorization', 'Bearer support-token')
+      .set('Authorization', 'Bearer approver-token')
       .send({ exceptionReason: 'Urgencia operativa de prueba no aplica aquí.' })
       .expect(400);
 
@@ -645,7 +659,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
 
     await request(app.getHttpServer())
       .post(`/api/v1/purchasing/requests/${requestId}/approve`)
-      .set('Authorization', 'Bearer support-token')
+      .set('Authorization', 'Bearer approver-token')
       .send({ notes: 'Aprobada en prueba HTTP' })
       .expect(201);
 
@@ -654,7 +668,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
       .set('Authorization', 'Bearer support-token')
       .send({
         purchaseRequestId: requestId,
-        partyRefId: 'party-001',
+        partyRefId: '55555555-5555-4555-8555-555555555555',
         lines: [
           {
             itemId: '44444444-4444-4444-8444-444444444444',
@@ -668,6 +682,12 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
 
     const orderId = orderResponse.body.id as string;
     expect(orderResponse.body.orderNumber).toMatch(/^PO-/);
+    // La línea no viene de la solicitud: la orden espera otra aprobación.
+    expect(orderResponse.body).toMatchObject({
+      status: PurchaseOrderStatus.PENDING_APPROVAL,
+      createdByUserId: 'support-001',
+      approvedByUserId: null,
+    });
 
     const orderDetail = await request(app.getHttpServer())
       .get(`/api/v1/purchasing/orders/${orderId}`)
@@ -929,6 +949,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
       id: approveOrderId,
       tenantId: 'tenant-001',
       orderNumber: 'PO-000080',
+      createdByUserId: 'creator-001',
       purchaseRequestId: created.body.id as string,
       partyRefId: '55555555-5555-4555-8555-555555555555',
       status: PurchaseOrderStatus.PENDING_APPROVAL,
@@ -996,29 +1017,48 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
     expect(cancelled.body.cancelledByUserId).toBe('support-001');
   });
 
-  it('cierra una orden en FULLY_RECEIVED', async () => {
-    const closeOrderId = '22222222-2222-4222-8222-000000000082';
-    state.orders.push({
-      id: closeOrderId,
-      tenantId: 'tenant-001',
-      orderNumber: 'PO-000082',
-      purchaseRequestId: '11111111-1111-4111-8111-000000000002',
-      partyRefId: '55555555-5555-4555-8555-555555555555',
-      status: PurchaseOrderStatus.FULLY_RECEIVED,
-      cancellationReason: null,
-      cancelledByUserId: null,
-      closedByUserId: null,
-      approvedByUserId: 'support-001',
-    });
+  it.each([
+    [PurchaseOrderStatus.FULLY_RECEIVED, '22222222-2222-4222-8222-000000000082', undefined, 200],
+    [PurchaseOrderStatus.PARTIALLY_RECEIVED, '22222222-2222-4222-8222-000000000083', {}, 400],
+    [
+      PurchaseOrderStatus.PARTIALLY_RECEIVED,
+      '22222222-2222-4222-8222-000000000084',
+      { reason: 'El proveedor no enviará más' },
+      200,
+    ],
+  ])(
+    'cierra una orden en %s con el motivo que corresponda',
+    async (from, closeOrderId, body, status) => {
+      state.orders.push({
+        id: closeOrderId,
+        tenantId: 'tenant-001',
+        orderNumber: `PO-${closeOrderId.slice(-6)}`,
+        purchaseRequestId: null,
+        partyRefId: '55555555-5555-4555-8555-555555555555',
+        status: from,
+        cancellationReason: null,
+        cancelledByUserId: null,
+        closedByUserId: null,
+        approvedByUserId: 'support-001',
+      });
 
-    const closed = await request(app.getHttpServer())
-      .post(`/api/v1/purchasing/orders/${closeOrderId}/close`)
-      .set('Authorization', 'Bearer support-token')
-      .expect(200);
+      const closed = await request(app.getHttpServer())
+        .post(`/api/v1/purchasing/orders/${closeOrderId}/close`)
+        .set('Authorization', 'Bearer support-token')
+        .send(body)
+        .expect(status);
 
-    expect(closed.body.status).toBe(PurchaseOrderStatus.CLOSED);
-    expect(closed.body.closedByUserId).toBe('support-001');
-  });
+      if (status === 400) {
+        expect(closed.body.message).toBe(
+          'Indica el motivo para cerrar la orden con cantidades sin recibir.',
+        );
+        return;
+      }
+      expect(closed.body.closeReason).toBe(body ? 'El proveedor no enviará más' : null);
+      expect(closed.body.status).toBe(PurchaseOrderStatus.CLOSED);
+      expect(closed.body.closedByUserId).toBe('support-001');
+    },
+  );
 
   it('bloquea cancelación cuando la solicitud ya está convertida a OC', async () => {
     const created = await request(app.getHttpServer())

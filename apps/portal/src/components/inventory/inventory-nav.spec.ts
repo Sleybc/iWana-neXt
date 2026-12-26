@@ -1,4 +1,4 @@
-import { INVENTORY_NAV_GROUPS, filterInventoryNavGroups, isInventoryNavId } from './inventory-nav';
+import { INVENTORY_NAV_GROUPS, filterInventoryNavGroups } from './inventory-nav';
 
 describe('inventory-nav', () => {
   it('reagrupa los 11 destinos en 5 grupos por eje de responsabilidad (CA-2A-01)', () => {
@@ -44,12 +44,6 @@ describe('inventory-nav', () => {
     expect(overview?.label).toBe('Vista general');
     expect(overview?.hideLabel).toBe(true);
     expect(overview?.items.map((item) => item.id)).toEqual(['overview']);
-  });
-
-  it('reconoce ids del menú de módulo', () => {
-    expect(isInventoryNavId('overview')).toBe(true);
-    expect(isInventoryNavId('writeoffs')).toBe(true);
-    expect(isInventoryNavId('summary')).toBe(false);
   });
 
   describe('CA-GATE-06: gate por grupo Abastecimiento (v1.3, cierra D-3)', () => {

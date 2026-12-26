@@ -1,20 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EntityManager, In } from 'typeorm';
-import {
-  InventoryItem,
-  PurchaseOrder,
-  PurchaseOrderLine,
-  PurchaseRequestLine,
-  StockMovement,
-  StockMovementLine,
-} from '@iwana/db';
-import {
-  InventoryItemStatus,
-  PurchaseOrderStatus,
-  PurchaseRequestLineStatus,
-  StockMovementOrigin,
-} from '@iwana/shared';
+import { InventoryItem, StockMovement, StockMovementLine } from '@iwana/db';
+import { InventoryItemStatus, StockMovementOrigin } from '@iwana/shared';
 import {
   AssetSoldEvent,
   INVENTORY_EVENTS,
@@ -22,7 +10,7 @@ import {
   StockLowEvent,
   StockLowLevel,
 } from '../events/inventory.events';
-import { loadPlanningAvailability } from './planning-availability';
+import { loadPendingPurchase, loadPlanningAvailability } from './planning-availability';
 
 export interface ItemStockThresholdSnapshot {
   itemId: string;
@@ -99,50 +87,7 @@ export class InventoryDomainEventPublisher {
       where: { tenantId, id: In(uniqueIds) },
     });
     const availableByItem = await loadPlanningAvailability(manager, tenantId, uniqueIds);
-    const poLines = await manager
-      .createQueryBuilder(PurchaseOrderLine, 'line')
-      .innerJoin(
-        PurchaseOrder,
-        'po',
-        'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
-      )
-      .where('line.tenantId = :tenantId', { tenantId })
-      .andWhere('line.itemId IN (:...itemIds)', { itemIds: uniqueIds })
-      .andWhere('po.status IN (:...statuses)', {
-        statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
-      })
-      .andWhere('CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0')
-      .getMany();
-    const requestLines = await manager.find(PurchaseRequestLine, {
-      where: {
-        tenantId,
-        inventoryItemId: In(uniqueIds),
-        lineStatus: In([
-          PurchaseRequestLineStatus.OPEN,
-          PurchaseRequestLineStatus.PENDING_QUOTE,
-          PurchaseRequestLineStatus.AWARDED,
-        ]),
-      },
-    });
-
-    const pendingByItem = new Map<string, number>();
-    for (const line of poLines) {
-      const pending = toNumeric(line.quantity) - toNumeric(line.receivedQuantity);
-      if (pending <= 0) {
-        continue;
-      }
-      pendingByItem.set(line.itemId, (pendingByItem.get(line.itemId) ?? 0) + pending);
-    }
-
-    for (const line of requestLines) {
-      if (!line.inventoryItemId) {
-        continue;
-      }
-      pendingByItem.set(
-        line.inventoryItemId,
-        (pendingByItem.get(line.inventoryItemId) ?? 0) + toNumeric(line.quantityRequested),
-      );
-    }
+    const pendingByItem = await loadPendingPurchase(manager, tenantId, items);
 
     for (const item of items) {
       const available = availableByItem.get(item.id) ?? 0;
@@ -165,8 +110,9 @@ export class InventoryDomainEventPublisher {
         pending,
         minimumStock,
         reorderPoint,
-        belowMinimum: levels.belowMinimum,
-        belowReorder: levels.belowReorder,
+        // Sin control de inventario no hay alerta de stock bajo.
+        belowMinimum: item.inventoryControlled && levels.belowMinimum,
+        belowReorder: item.inventoryControlled && levels.belowReorder,
       });
     }
 

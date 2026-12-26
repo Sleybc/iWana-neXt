@@ -8,6 +8,9 @@ import {
   UserRole,
 } from '@iwana/shared';
 
+/** Sin repetidos, una lista no puede tener más claves que el catálogo. */
+const MAX_PERMISSION_KEYS = Object.values(AccessPermissionKey).length;
+
 function hasDuplicates<T>(values: T[]): boolean {
   return new Set(values).size !== values.length;
 }
@@ -45,7 +48,7 @@ export class CreateAccessProfileDto {
   @ApiPropertyOptional({
     enum: AccessPermissionKey,
     isArray: true,
-    maxItems: 128,
+    maxItems: MAX_PERMISSION_KEYS,
     description: 'Sin repetidos. Las claves ADMIN_ONLY se rechazan.',
   })
   permissionKeys?: AccessPermissionKey[];
@@ -161,7 +164,7 @@ export class AccessProfileResponseDto {
 
 export const replaceProfilePermissionsSchema = z
   .object({
-    permissionKeys: z.array(z.nativeEnum(AccessPermissionKey)).max(128),
+    permissionKeys: z.array(z.nativeEnum(AccessPermissionKey)).max(MAX_PERMISSION_KEYS),
   })
   .superRefine((value, ctx) => {
     if (hasDuplicates(value.permissionKeys)) {

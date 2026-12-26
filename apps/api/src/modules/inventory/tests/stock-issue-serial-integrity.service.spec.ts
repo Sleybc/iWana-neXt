@@ -108,6 +108,7 @@ function buildSerialManager(options: SerialManagerOptions = {}) {
   };
 
   const manager: any = {
+    query: jest.fn(),
     transaction: jest
       .fn()
       .mockImplementation(async (work: (m: unknown) => unknown) => work(manager)),
@@ -390,7 +391,7 @@ describe('StockIssueService integridad del grupo de seriales (MOD12 S2 · B3)', 
         ]),
         actor,
       ),
-    ).rejects.toThrow('ya está comprometido en otra salida');
+    ).rejects.toThrow('ya está reservado en otra salida');
 
     // El pre-chequeo vive en la tabla hija con el predicado de estados no terminales.
     expect(committedQb.where).toHaveBeenCalledWith('serial.tenant_id = :tenantId', {
@@ -531,7 +532,7 @@ describe('StockIssueService integridad del grupo de seriales (MOD12 S2 · B3)', 
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(BadRequestException);
-    expect((error as BadRequestException).message).toContain('ya está comprometido en otra salida');
+    expect((error as BadRequestException).message).toContain('ya está reservado en otra salida');
   });
 
   it('el update que reemplaza líneas revalida el grupo contra la bodega nueva', async () => {
@@ -544,6 +545,7 @@ describe('StockIssueService integridad del grupo de seriales (MOD12 S2 · B3)', 
       destinationLocationId: DEST_ID,
     };
     const manager: any = {
+      query: jest.fn(),
       transaction: jest
         .fn()
         .mockImplementation(async (work: (m: unknown) => unknown) => work(manager)),

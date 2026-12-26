@@ -10,6 +10,7 @@ import {
   TenantContext,
   runInTenantSchema,
 } from '@iwana/db';
+import { visibleCost } from '../utils/inventory-cost-access';
 import { resolveValuationUnitCost } from './inventory-costing.service';
 import { loadStockIndicators } from './stock-overview.service';
 
@@ -21,7 +22,7 @@ function resolveUnitCost(item: InventoryItem): number {
 export class InventoryDashboardService {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  async getSummary() {
+  async getSummary(canReadCosts = false) {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -148,7 +149,7 @@ export class InventoryDashboardService {
           categoryCodePrefix: entry.categoryCodePrefix,
           categoryName: entry.categoryName,
           totalOnHand: entry.totalOnHand,
-          estimatedValue: entry.estimatedValue,
+          estimatedValue: visibleCost(entry.estimatedValue, canReadCosts),
           uniqueItems: entry.itemIds.size,
         }))
         .sort((left, right) => right.totalOnHand - left.totalOnHand);
@@ -180,7 +181,7 @@ export class InventoryDashboardService {
         serializedAssetsCount,
         balancesCount: balances.length,
         totalOnHand,
-        estimatedTotalValue,
+        estimatedTotalValue: visibleCost(estimatedTotalValue, canReadCosts),
         balancesByLocation,
         balancesByCategory,
         serializedAssetsByStatus,

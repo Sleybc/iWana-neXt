@@ -51,6 +51,7 @@ import { StockIssuesTable } from './StockIssuesTable';
 import { StockIssuesToolbar } from './StockIssuesToolbar';
 import { useReturnFocusOnInbox } from './use-create-mode-focus';
 import { useServerSummary } from './use-server-summary';
+import { useLatestRequest } from './use-latest-request';
 
 type StockIssuesWorkspaceMode = 'inbox' | 'create' | 'edit';
 
@@ -77,6 +78,8 @@ export interface StockIssuesWorkspaceProps {
   listRevision?: number;
   isSubmitting?: boolean;
   error?: string | null;
+  /** Sin `inventory.stock.manage` las salidas solo se consultan. */
+  canManage?: boolean;
   onCreate: (dto: CreateStockIssueDto) => Promise<void>;
   onUpdate: (id: string, dto: UpdateStockIssueDto) => Promise<void>;
   onCancel: (id: string) => Promise<void>;
@@ -92,6 +95,7 @@ function StockIssuesWorkspaceInner({
   listRevision = 0,
   isSubmitting,
   error,
+  canManage = true,
   onCreate,
   onUpdate,
   onCancel,
@@ -204,6 +208,8 @@ function StockIssuesWorkspaceInner({
     reload: reloadSummary,
   } = useServerSummary(fetchIssueSummary);
 
+  const listRequest = useLatestRequest();
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -216,12 +222,15 @@ function StockIssuesWorkspaceInner({
       // atajo: se pide en toda recarga del listado, también al filtrar o paginar; separar si pesa.
       void reloadSummary();
 
+      const load = listRequest.begin();
+
       try {
         const response = await loadListView(
           (next) => inventoryApi.listIssues(buildStockIssuesListParams(filters, next, pageSize)),
           page,
           pageSize,
         );
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
           limit: pageSize,
@@ -247,17 +256,20 @@ function StockIssuesWorkspaceInner({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setListError(mapIssuesListError(loadError));
         if (!soft) {
           setIssues([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [filters, page, pageSize, reloadSummary, setQuery],
+    [listRequest, filters, page, pageSize, reloadSummary, setQuery],
   );
 
   useEffect(() => {
@@ -522,7 +534,7 @@ function StockIssuesWorkspaceInner({
     setDraftLineCount(0);
   }
 
-  const createAction = (
+  const createAction = canManage ? (
     <Button
       ref={createButtonRef}
       type="button"
@@ -533,7 +545,7 @@ function StockIssuesWorkspaceInner({
     >
       Crear salida
     </Button>
-  );
+  ) : null;
 
   function handleStatusKpiChange(status: StockIssueStatus) {
     if (filters.status === status) {
@@ -768,35 +780,43 @@ function StockIssuesWorkspaceInner({
           setDetailOpen(false);
           setDetail(null);
         }}
-        onEdit={(issue) => openEditMode(issue)}
-        onCancel={async (issueId) => {
-          setActionError(null);
-          try {
-            await onCancel(issueId);
-            setDetailOpen(false);
-            setDetail(null);
-            await loadPage({ soft: true });
-          } catch (err) {
-            setActionError(
-              err instanceof Error ? err.message : 'No fue posible cancelar la salida.',
-            );
-            throw err instanceof Error ? err : new Error('No fue posible cancelar la salida.');
-          }
-        }}
-        onDispatch={async (issueId, dto) => {
-          setActionError(null);
-          try {
-            await onDispatch(issueId, dto);
-            const refreshed = await onOpenDetail(issueId);
-            setDetail(refreshed);
-            await loadPage({ soft: true });
-          } catch (err) {
-            setActionError(
-              err instanceof Error ? err.message : 'No fue posible despachar la salida.',
-            );
-            throw err instanceof Error ? err : new Error('No fue posible despachar la salida.');
-          }
-        }}
+        {...(canManage
+          ? {
+              onEdit: (issue: StockIssueDetailRecord) => openEditMode(issue),
+              onCancel: async (issueId: string) => {
+                setActionError(null);
+                try {
+                  await onCancel(issueId);
+                  setDetailOpen(false);
+                  setDetail(null);
+                  await loadPage({ soft: true });
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : 'No fue posible cancelar la salida.',
+                  );
+                  throw err instanceof Error
+                    ? err
+                    : new Error('No fue posible cancelar la salida.');
+                }
+              },
+              onDispatch: async (issueId: string, dto: DispatchStockIssueDto) => {
+                setActionError(null);
+                try {
+                  await onDispatch(issueId, dto);
+                  const refreshed = await onOpenDetail(issueId);
+                  setDetail(refreshed);
+                  await loadPage({ soft: true });
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : 'No fue posible despachar la salida.',
+                  );
+                  throw err instanceof Error
+                    ? err
+                    : new Error('No fue posible despachar la salida.');
+                }
+              },
+            }
+          : {})}
       />
     </div>
   );

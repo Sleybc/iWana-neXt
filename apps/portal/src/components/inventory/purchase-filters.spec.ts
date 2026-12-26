@@ -6,7 +6,6 @@ import {
 } from '@iwana/shared';
 import type { PurchaseRequestRecord } from '@/lib/api-client';
 import {
-  filterPurchaseRequests,
   findFirstRequestForKpiWorkbench,
   isPurchaseRequestFullyReceived,
   isPurchaseRequestOverdue,
@@ -41,37 +40,6 @@ function buildRequest(overrides: Partial<PurchaseRequestRecord> = {}): PurchaseR
 }
 
 describe('purchase-filters', () => {
-  it('filters by KPI preset overdue', () => {
-    const requests = [
-      buildRequest({ id: 'overdue', neededByDate: '2020-01-01' }),
-      buildRequest({ id: 'ok', neededByDate: '2030-01-01' }),
-    ];
-
-    const filtered = filterPurchaseRequests(requests, kpiPresetToFilters('overdue'));
-    expect(filtered.map((request) => request.id)).toEqual(['overdue']);
-  });
-
-  it('filters by KPI preset urgent', () => {
-    const requests = [
-      buildRequest({ id: 'urgent', priority: PurchaseRequestPriority.URGENT }),
-      buildRequest({ id: 'normal', priority: PurchaseRequestPriority.NORMAL }),
-    ];
-
-    const filtered = filterPurchaseRequests(requests, kpiPresetToFilters('urgent'));
-    expect(filtered.map((request) => request.id)).toEqual(['urgent']);
-  });
-
-  it('filters pendingQuotes KPI for DRAFT and PENDING_QUOTES', () => {
-    const requests = [
-      buildRequest({ id: 'draft', status: PurchaseRequestStatus.DRAFT }),
-      buildRequest({ id: 'quotes', status: PurchaseRequestStatus.PENDING_QUOTES }),
-      buildRequest({ id: 'approval', status: PurchaseRequestStatus.PENDING_APPROVAL }),
-    ];
-
-    const filtered = filterPurchaseRequests(requests, kpiPresetToFilters('pendingQuotes'));
-    expect(filtered.map((request) => request.id)).toEqual(['draft', 'quotes']);
-  });
-
   it('resolves active KPI preset from filters', () => {
     expect(resolveActiveKpiPreset(kpiPresetToFilters('pendingQuotes'))).toBe('pendingQuotes');
     expect(resolveActiveKpiPreset({ status: PurchaseRequestStatus.APPROVED })).toBe('readyForPo');

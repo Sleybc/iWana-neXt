@@ -79,6 +79,12 @@ describe('PurchasingController Swagger', () => {
     const listOrders = document.paths['/purchasing/orders']?.get;
     expect(listOrders?.parameters?.some((p) => 'name' in p && p.name === 'page')).toBe(true);
     expect(listOrders?.parameters?.some((p) => 'name' in p && p.name === 'limit')).toBe(true);
+
+    const badOrder = document.paths['/purchasing/orders']?.post?.responses?.['400'] as {
+      description?: string;
+    };
+    expect(badOrder.description).toContain('ORDER_EXCEEDS_REQUEST');
+    expect(badOrder.description).toContain('REQUEST_LINE_REQUIRED');
   });
 
   it('documenta el eje derivado fulfillmentStatus en listado y detalle', () => {
@@ -94,6 +100,7 @@ describe('PurchasingController Swagger', () => {
 
     const getDetail = document.paths['/purchasing/requests/{id}']?.get;
     expect(getDetail?.description).toContain('fulfillmentStatus');
+    expect(getDetail?.description).toContain('lines[].orderedQuantity');
 
     const schemas = document.components?.schemas as
       | Record<string, { properties?: Record<string, unknown> }>
@@ -101,11 +108,71 @@ describe('PurchasingController Swagger', () => {
     const fulfillmentProperty = schemas?.PurchaseRequestFulfillmentDto?.properties
       ?.fulfillmentStatus as { enum?: string[]; allOf?: unknown } | undefined;
     expect(fulfillmentProperty).toBeDefined();
+    expect(schemas?.PurchaseRequestFulfillmentDto?.properties?.closedWithShortage).toMatchObject({
+      type: 'boolean',
+    });
 
     const enumSchema = schemas?.PurchaseRequestFulfillmentStatus as { enum?: string[] } | undefined;
     const documentedValues = fulfillmentProperty?.enum ?? enumSchema?.enum ?? [];
     expect(documentedValues.sort()).toEqual(
       ['NOT_ORDERED', 'PARTIALLY_RECEIVED', 'PENDING_RECEIPT', 'RECEIVED'].sort(),
+    );
+  });
+
+  it('documenta la clave de reintento de la recepción', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Purchasing Test').setVersion('1.0').build(),
+    );
+    const schemas = document.components?.schemas as Record<
+      string,
+      { properties?: Record<string, unknown>; required?: string[] }
+    >;
+
+    expect(schemas.ReceivePurchaseOrderDto?.properties?.idempotencyKey).toMatchObject({
+      maxLength: 160,
+    });
+    expect(schemas.ReceivePurchaseOrderDto?.required).not.toContain('idempotencyKey');
+  });
+
+  it('documenta aprobación por otra persona, cierre con saldo y novedades de recepción', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Purchasing Test').setVersion('1.0').build(),
+    );
+    const post = (path: string) => document.paths[`/purchasing/${path}`]?.post;
+
+    for (const path of ['requests/{id}/approve', 'orders/{id}/approve', 'orders/{id}/close']) {
+      expect(post(path)?.responses).toHaveProperty('400');
+    }
+    expect(post('requests/{id}/cancel')?.responses['409']).toMatchObject({
+      description: expect.stringContaining('REQUEST_HAS_LIVE_ORDERS'),
+    });
+    expect(post('requests/{id}/awards')?.responses['409']).toMatchObject({
+      description: expect.stringContaining('AWARD_ALREADY_ORDERED'),
+    });
+    expect(post('orders/{id}/close')?.requestBody).toMatchObject({ required: false });
+
+    const schemas = document.components?.schemas as Record<
+      string,
+      { properties?: Record<string, unknown>; required?: string[] }
+    >;
+    expect(schemas.ClosePurchaseOrderDto?.properties?.reason).toMatchObject({ minLength: 5 });
+    expect(schemas.ClosePurchaseOrderDto?.required ?? []).toEqual([]);
+    expect(schemas.ReceivePurchaseOrderLineDto?.properties?.quantityReceived).toMatchObject({
+      minimum: 0,
+    });
+  });
+
+  it('documenta monto estimado, novedades por línea, bodega y ficha de proveedor', () => {
+    const { paths } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    expect(paths['/purchasing/requests/{id}']?.get?.description).toContain('estimatedAmount');
+    expect(paths['/purchasing/orders/{id}']?.get?.description).toContain('shortageQuantity');
+    expect(Object.keys(paths['/purchasing/orders/{id}/receipts']?.post?.responses ?? {})).toEqual(
+      expect.arrayContaining(['400', '404']),
+    );
+    expect(paths['/purchasing/providers/{partyRefId}/summary']?.get?.responses).toHaveProperty(
+      '404',
     );
   });
 

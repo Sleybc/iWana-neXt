@@ -74,7 +74,7 @@ export interface StockExistencesProps {
   onTransfer: (record: StockOverviewRecord) => void;
   onViewDetail: (itemId: string) => void;
   onViewMovements: (itemId: string) => void;
-  onAdjust: (itemId: string) => void;
+  onAdjust: (record: StockOverviewRecord) => void;
   onRequestPurchase: (record: StockOverviewRecord) => void;
   onOpenAsset: (assetId: string) => void;
 }
@@ -108,6 +108,13 @@ function Quantity({ record }: { record: StockOverviewRecord }) {
 }
 
 function LevelBar({ record }: { record: StockOverviewRecord }) {
+  if (record.inventoryControlled === false) {
+    return (
+      <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        Sin control de inventario
+      </span>
+    );
+  }
   return (
     <StockLevelBar
       level={record.level}
@@ -226,7 +233,7 @@ export function StockExistences({
         Ver movimientos
       </DropdownMenuItem>
       {canAdjust && record.controlMode === 'QUANTITY' ? (
-        <DropdownMenuItem onClick={() => onAdjust(record.id)}>Ajustar</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onAdjust(record)}>Ajustar</DropdownMenuItem>
       ) : null}
       {canRequestPurchase && record.level !== 'ok' ? (
         <DropdownMenuItem onClick={() => onRequestPurchase(record)}>
@@ -445,7 +452,7 @@ export function StockExistences({
                             <span className="min-w-0">
                               <span
                                 id={`stock-name-${record.id}`}
-                                className="block truncate font-semibold"
+                                className="block whitespace-normal break-words font-semibold"
                               >
                                 {record.name}
                               </span>

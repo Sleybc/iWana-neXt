@@ -22,6 +22,7 @@ import { ApiError, inventoryApi } from '@/lib/api-client';
 import { STOCK_ADJUSTMENT_REASON_LABELS, getStockBalanceConditionLabel } from './inventory-labels';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
 
 type AdjustmentDirection = 'in' | 'out';
 
@@ -30,7 +31,8 @@ interface StockAdjustmentDialogProps {
   preselectedItemId?: string | null;
   preselectedItemLabel?: string | null;
   onClose: () => void;
-  onAdjustmentRegistered: (movementNumber: string) => void;
+  /** `repeated`: la API no registró nada porque el ajuste ya existía. */
+  onAdjustmentRegistered: (movementNumber: string, repeated: boolean) => void;
 }
 
 function mapInventoryError(error: unknown): string {
@@ -84,9 +86,11 @@ export function StockAdjustmentDialog({
   }, [open, preselectedItemId, preselectedItemLabel]);
 
   async function handleSubmit() {
-    const parsedQuantity = Number.parseFloat(quantity);
+    const parsedQuantity = parseTypedNumber(quantity);
     if (!itemId || !locationId || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
-      setError('Completa producto, bodega y una cantidad mayor que cero.');
+      setError(
+        typedNumberError(quantity) ?? 'Completa producto, bodega y una cantidad mayor que cero.',
+      );
       return;
     }
 
@@ -103,7 +107,7 @@ export function StockAdjustmentDialog({
         notes: notes.trim() || null,
         idempotencyKey,
       });
-      onAdjustmentRegistered(result.movement.movementNumber);
+      onAdjustmentRegistered(result.movement.movementNumber, result.created === false);
       onClose();
     } catch (submitError) {
       setError(mapInventoryError(submitError));

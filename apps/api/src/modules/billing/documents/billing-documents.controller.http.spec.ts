@@ -150,6 +150,7 @@ describe('BR-2.13 HTTP documentos CA-FAC-11', () => {
       .set('x-test-role', UserRole.ACCOUNTANT)
       .send({ documentIds: [id] })
       .expect(200);
+    expect(documents.issue).toHaveBeenCalledWith([id], actor, grants);
     await request(app.getHttpServer())
       .post('/api/v1/billing/documents/issue')
       .set('x-test-role', UserRole.ADMIN)

@@ -6,12 +6,7 @@ import {
   PurchaseRequestType,
 } from '@iwana/shared';
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
-import {
-  buildCatalogSelectOptions,
-  filterCatalogOptions,
-  resolveCatalogSupplierPrefill,
-  resolveCatalogUnitOfMeasure,
-} from './purchase-catalog-selector';
+import { filterCatalogOptions, resolveCatalogSupplierPrefill } from './purchase-catalog-selector';
 
 describe('purchase-catalog-selector', () => {
   const baseOption: InventoryCatalogOptionRecord = {
@@ -44,21 +39,6 @@ describe('purchase-catalog-selector', () => {
 
     expect(filterCatalogOptions(options, 'cable')).toHaveLength(1);
     expect(filterCatalogOptions(options, 'ONT WiFi')).toHaveLength(1);
-  });
-
-  it('builds rich select labels for catalog options', () => {
-    const labels = buildCatalogSelectOptions([baseOption]);
-
-    expect(labels[1]?.label).toContain('ONT-001');
-    expect(labels[1]?.label).toContain('ONT WiFi 6');
-    expect(labels[1]?.label).toContain('CPE');
-  });
-
-  it('prefers purchase unit of measure when present', () => {
-    expect(resolveCatalogUnitOfMeasure(baseOption)).toBe('caja');
-    expect(resolveCatalogUnitOfMeasure({ ...baseOption, purchaseUnitOfMeasure: null })).toBe(
-      'unidad',
-    );
   });
 
   it('prefills preferred supplier when configured', () => {

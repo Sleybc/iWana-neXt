@@ -2,6 +2,7 @@ import {
   AssetLifecycleEventType,
   InventoryResponsibleType,
   SerializedAssetStatus,
+  StockBalanceCondition,
   StockLocationType,
   StockMovementOrigin,
 } from '@iwana/shared';
@@ -21,6 +22,7 @@ export function buildAssetDetail(
     normalizedMacAddress: 'AA:BB:CC:DD:EE:01',
     assetTag: 'TAG-001',
     currentStatus: SerializedAssetStatus.AVAILABLE,
+    condition: StockBalanceCondition.NEW,
     currentLocationId: 'loc-main',
     currentResponsibleType: InventoryResponsibleType.WAREHOUSE,
     currentResponsibleRefId: 'loc-main',

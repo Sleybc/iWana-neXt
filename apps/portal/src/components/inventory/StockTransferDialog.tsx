@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
-  InventoryItemKind,
+  PLANNING_UNUSABLE_CONDITIONS,
   StockBalanceCondition,
   StockLocationType,
   STOCK_LOCATION_GROUP_BY_TYPE,
@@ -40,9 +40,10 @@ import {
   getStockBalanceConditionLabel,
 } from './inventory-labels';
 import { StockErrorMessage } from './StockErrorMessage';
-import { isSerializedTrackingMode } from './stock-issue-line-utils';
+import { isSerializedInventoryItem } from './stock-issue-line-utils';
 import { isTransferSourceType } from './stock-existences';
 import { getAvailableQtyFromBalance } from './stock-issue-balance-utils';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
 
 const MOBILE_CUSTODY_TYPES = new Set<StockLocationType>([
   StockLocationType.MOBILE_TECHNICIAN,
@@ -55,10 +56,12 @@ interface StockTransferPreset {
   destinationLocationId?: string | undefined;
 }
 
+const DAMAGED_DELIVERY_REASON = 'El material dañado no se entrega a técnicos ni cuadrillas.';
+
 const ONLY_CUSTOMER_SITE_REASON =
   'Este producto solo está en sitio del cliente y desde aquí no se traslada. Vuelve a bodega al registrar su devolución en Movimientos.';
 const NO_SOURCE_REASON =
-  'No hay material libre en bodegas, técnicos, reparación ni cuarentena: está comprometido, en sitio del cliente, desechado o en consumo interno.';
+  'No hay material libre en bodegas, técnicos, reparación ni cuarentena: está reservado, en sitio del cliente, desechado o en consumo interno.';
 
 /** Se recibe en bodegas y técnicos; reparación y cuarentena solo sirven de origen. */
 const isTransferLocation = (location: StockLocationRecord) =>
@@ -97,12 +100,6 @@ function isTransferableBalance(balance: StockBalanceRecord): boolean {
 
 /** Las cantidades tienen dos decimales: sin redondear, lotes de 0,7 y 0,1 no alcanzan para 0,8. */
 const roundQuantity = (value: number) => roundToScale(value, UOM_BASE_QUANTITY_SCALE);
-
-function isSerializedInventoryItem(item: InventoryItemRecord): boolean {
-  return (
-    isSerializedTrackingMode(item.trackingMode) || item.itemKind === InventoryItemKind.SERIALIZED
-  );
-}
 
 function formatLocationOptionLabel(
   location: StockLocationRecord,
@@ -143,6 +140,7 @@ export function StockTransferDialog({
   const [selectedDestinationCache, setSelectedDestinationCache] =
     useState<StockLocationRecord | null>(null);
   const [chosenCondition, setChosenCondition] = useState<StockBalanceCondition | null>(null);
+  const [destinationCleared, setDestinationCleared] = useState(false);
   const [quantity, setQuantity] = useState('1');
   const [serialNumber, setSerialNumber] = useState('');
   const [handoffReference, setHandoffReference] = useState('');
@@ -158,6 +156,7 @@ export function StockTransferDialog({
       setDestinationLocationId('');
       setSelectedDestinationCache(null);
       setChosenCondition(null);
+      setDestinationCleared(false);
       setQuantity('1');
       setSerialNumber('');
       setHandoffReference('');
@@ -226,22 +225,46 @@ export function StockTransferDialog({
     return fromBalances;
   }, [locations, positiveBalances, presetSourceId, selectedSourceCache, sourceLocationId]);
 
+  const sourceBalances = useMemo(
+    () => positiveBalances.filter((balance) => balance.locationId === sourceLocationId),
+    [positiveBalances, sourceLocationId],
+  );
+
+  // A un técnico o cuadrilla no se le entrega material dañado (lo rechaza el servidor).
+  const destinationType = locations.find((location) => location.id === destinationLocationId)?.type;
+  const deliversToCustody = destinationType ? MOBILE_CUSTODY_TYPES.has(destinationType) : false;
+  const allConditions = [...new Set(sourceBalances.map((balance) => balance.condition))];
+  const usableConditions = allConditions.filter(
+    (value) => !PLANNING_UNUSABLE_CONDITIONS.includes(value),
+  );
+  const conditions =
+    deliversToCustody && usableConditions.length > 0 ? usableConditions : allConditions;
+  const condition =
+    chosenCondition && conditions.includes(chosenCondition)
+      ? chosenCondition
+      : conditions.includes(StockBalanceCondition.NEW)
+        ? StockBalanceCondition.NEW
+        : (conditions[0] ?? StockBalanceCondition.NEW);
+  const isDamaged = PLANNING_UNUSABLE_CONDITIONS.includes(condition);
+
   const destinationOptions = useMemo(() => {
     const fromLocations = locations.filter(
       (location) =>
         location.id !== sourceLocationId &&
         isTransferLocation(location) &&
+        !(isDamaged && MOBILE_CUSTODY_TYPES.has(location.type)) &&
         (!MOBILE_CUSTODY_TYPES.has(location.type) || Boolean(location.responsibleRefId)),
     );
     if (
       selectedDestinationCache &&
       selectedDestinationCache.id === destinationLocationId &&
+      !(isDamaged && MOBILE_CUSTODY_TYPES.has(selectedDestinationCache.type)) &&
       !fromLocations.some((location) => location.id === selectedDestinationCache.id)
     ) {
       return [selectedDestinationCache, ...fromLocations];
     }
     return fromLocations;
-  }, [destinationLocationId, locations, selectedDestinationCache, sourceLocationId]);
+  }, [destinationLocationId, isDamaged, locations, selectedDestinationCache, sourceLocationId]);
 
   const mobileDestinationsWithoutResponsible = useMemo(
     () =>
@@ -251,18 +274,6 @@ export function StockTransferDialog({
     [locations],
   );
 
-  const sourceBalances = useMemo(
-    () => positiveBalances.filter((balance) => balance.locationId === sourceLocationId),
-    [positiveBalances, sourceLocationId],
-  );
-
-  const conditions = [...new Set(sourceBalances.map((balance) => balance.condition))];
-  const condition =
-    chosenCondition && conditions.includes(chosenCondition)
-      ? chosenCondition
-      : conditions.includes(StockBalanceCondition.NEW)
-        ? StockBalanceCondition.NEW
-        : (conditions[0] ?? StockBalanceCondition.NEW);
   // Suma todos los lotes: la API reparte el traslado entre ellos.
   const availableQuantity = roundQuantity(
     sourceBalances
@@ -291,7 +302,8 @@ export function StockTransferDialog({
     noSourceReason = onlyCustomerSite ? ONLY_CUSTOMER_SITE_REASON : NO_SOURCE_REASON;
   }
 
-  const requestedQuantity = serial ? 1 : Number(quantity || '0');
+  const requestedQuantity = serial ? 1 : parseTypedNumber(quantity);
+  const quantityError = serial ? undefined : typedNumberError(quantity);
   const selectedSource = useMemo(
     () =>
       locations.find((location) => location.id === sourceLocationId) ??
@@ -348,6 +360,15 @@ export function StockTransferDialog({
     setSelectedDestinationCache(null);
   }, [presetDestinationId, sourceLocationId]);
 
+  // El destino que ya venía elegido deja de valer si solo queda material dañado.
+  useEffect(() => {
+    if (isDamaged && deliversToCustody) {
+      setDestinationLocationId('');
+      setSelectedDestinationCache(null);
+      setDestinationCleared(true);
+    }
+  }, [deliversToCustody, isDamaged]);
+
   useEffect(() => {
     onDestinationChange?.(destinationLocationId);
   }, [destinationLocationId, onDestinationChange]);
@@ -397,6 +418,7 @@ export function StockTransferDialog({
     !sourceLocationId ||
     !destinationLocationId ||
     requestedQuantity <= 0 ||
+    Boolean(quantityError) ||
     !handoffReference.trim() ||
     missingSerial ||
     exceedsAvailable ||
@@ -458,6 +480,7 @@ export function StockTransferDialog({
                 step="0.01"
                 type="number"
                 value={quantity}
+                error={quantityError}
                 disabled={!itemId || requiresSerial || Boolean(serial)}
                 onChange={(event) => setQuantity(event.target.value)}
                 helperText={
@@ -545,20 +568,31 @@ export function StockTransferDialog({
                 onChange={(event) => {
                   const nextId = event.target.value;
                   setDestinationLocationId(nextId);
+                  setDestinationCleared(false);
                   setSelectedDestinationCache(
                     destinationOptions.find((location) => location.id === nextId) ??
                       locations.find((location) => location.id === nextId) ??
                       null,
                   );
                 }}
-                helperText="Los técnicos aparecen si tienen bodega con persona a cargo."
+                {...(destinationCleared && isDamaged && !destinationLocationId
+                  ? { error: `Quitamos el destino. ${DAMAGED_DELIVERY_REASON}` }
+                  : {})}
+                helperText={
+                  isDamaged
+                    ? DAMAGED_DELIVERY_REASON
+                    : 'Los técnicos aparecen si tienen bodega con persona a cargo.'
+                }
               />
             </div>
 
-            {conditions.length > 1 ||
-            (conditions[0] && conditions[0] !== StockBalanceCondition.NEW) ? (
+            {allConditions.length > 1 ||
+            (allConditions[0] && allConditions[0] !== StockBalanceCondition.NEW) ? (
               <Select
                 label="Condición"
+                {...(conditions.length < allConditions.length
+                  ? { helperText: DAMAGED_DELIVERY_REASON }
+                  : {})}
                 value={condition}
                 options={conditions.map((value) => ({
                   value,
@@ -659,7 +693,7 @@ export function StockTransferDialog({
                   .
                 </span>
                 <span className="block text-xs">
-                  Lo comprometido por salidas pendientes no se puede trasladar.
+                  Lo reservado por salidas pendientes no se puede trasladar.
                 </span>
                 {destinationRemainingCapacity != null ? (
                   <span className="block">

@@ -8,7 +8,6 @@ import {
   InventoryTrackingMode,
   STOCK_LOCATION_GROUP_BY_TYPE,
   STOCK_OVERVIEW_SORT_FIELDS,
-  SerializedAssetStatus,
   StockLocationStatus,
   StockLocationType,
   type CustodySummaryRecord,
@@ -24,7 +23,8 @@ import {
 } from '@iwana/shared';
 import type { ListCustodySummaryQuery, ListStockOverviewQuery } from '../dto/stock-overview.dto';
 import { buildPageMeta, clampPage, escapePickerLikePattern } from '../../../common/pagination';
-import { planningStockSql, sqlList } from './planning-availability';
+import { planningStockSql, sqlList, stockProductSql } from './planning-availability';
+import { ASSET_TERMINAL_STATUSES } from './stock-issue-serial.constants';
 
 type SqlRunner = Pick<EntityManager, 'query'>;
 
@@ -41,20 +41,16 @@ const SERIAL_TRACKING = sqlList([
 const MOBILE_TYPES = sqlList(typesInGroup('custody'));
 const WAREHOUSE_TYPES = sqlList(typesInGroup('warehouse'));
 /** Un equipo en estos estados ya no está en poder de nadie. */
-const GONE_ASSET_STATUSES = sqlList([
-  SerializedAssetStatus.SOLD,
-  SerializedAssetStatus.INTERNAL_CONSUMED,
-  SerializedAssetStatus.WRITTEN_OFF,
-  SerializedAssetStatus.LOST,
-]);
+const GONE_ASSET_STATUSES = sqlList(ASSET_TERMINAL_STATUSES);
 /** Los pares reversado/reverso se anulan: no cuentan como entrada. */
 const LIVE_MOVEMENT = 'NOT m.is_reversal AND m.reversed_by_movement_id IS NULL';
 
 /**
  * Definición única de existencia y nivel por producto, compartida por el listado y los
- * indicadores. `$1` es el tenant. Universo: productos activos que no sean servicios, más
- * cualquiera (inactivo o servicio) que tenga existencia. El nivel sale del disponible de
- * planeación (`available`); lo no utilizable va aparte en `unavailable`.
+ * indicadores. `$1` es el tenant. Universo: productos activos con control de inventario que no
+ * sean servicios, más cualquier otro que tenga existencia. El nivel sale del disponible de
+ * planeación (`available`) y es `NULL` sin control de inventario: así no entra en ningún conteo ni
+ * filtro. Lo no utilizable va aparte en `unavailable`.
  */
 function productCte(selection = 'TRUE'): string {
   return `
@@ -72,7 +68,7 @@ function productCte(selection = 'TRUE'): string {
       SELECT i.id, i.sku, i.name, i.category_id, c.name AS category_name,
              CASE WHEN i.tracking_mode IN (${SERIAL_TRACKING}) THEN 'SERIAL' ELSE 'QUANTITY' END
                AS control_mode,
-             i.unit_of_measure, i.minimum_stock, i.reorder_point,
+             i.unit_of_measure, i.minimum_stock, i.reorder_point, i.inventory_controlled,
              COALESCE(b.on_hand, 0) AS on_hand,
              COALESCE(b.reserved, 0) AS reserved,
              COALESCE(b.available, 0) AS available,
@@ -82,14 +78,12 @@ function productCte(selection = 'TRUE'): string {
         JOIN inventory_categories c ON c.tenant_id = $1 AND c.id = i.category_id
         LEFT JOIN balance b ON b.item_id = i.id
        WHERE i.tenant_id = $1
-         AND (
-           (i.status = '${InventoryItemStatus.ACTIVE}' AND i.item_kind <> '${InventoryItemKind.SERVICE}')
-           OR b.on_hand > 0
-         )
+         AND ${stockProductSql('i', 'b.on_hand')}
     ),
     product AS (
       SELECT t.*,
              CASE
+               WHEN NOT t.inventory_controlled THEN NULL
                WHEN t.available <= 0 THEN 'out'
                WHEN t.available < t.minimum_stock THEN 'below-minimum'
                WHEN t.available < t.reorder_point THEN 'below-reorder'
@@ -116,9 +110,12 @@ const URGENCY = `COALESCE(
   CASE WHEN p.available <= 0 THEN 0 END
 )`;
 
+/** Sin control de inventario no hay urgencia: al final en los dos sentidos. */
+const BY_URGENCY = `p.inventory_controlled DESC, ${URGENCY}`;
+
 /** Lista cerrada de órdenes; `selected_on_hand` es la existencia que muestra la pantalla. */
 const ORDER_BY: Record<StockOverviewSortField, Record<'asc' | 'desc', string>> = {
-  urgency: { asc: `${URGENCY} ASC NULLS LAST`, desc: `${URGENCY} DESC NULLS FIRST` },
+  urgency: { asc: `${BY_URGENCY} ASC NULLS LAST`, desc: `${BY_URGENCY} DESC NULLS FIRST` },
   name: { asc: 'LOWER(p.name) ASC', desc: 'LOWER(p.name) DESC' },
   onHand: { asc: 'p.selected_on_hand ASC', desc: 'p.selected_on_hand DESC' },
 };
@@ -138,7 +135,8 @@ interface OverviewRow {
   selectedOnHand: string;
   minimumStock: string;
   reorderPoint: string;
-  level: StockLevel;
+  level: StockLevel | null;
+  inventoryControlled: boolean;
 }
 
 interface CustodyRow {
@@ -330,7 +328,7 @@ export class StockOverviewService {
                 p.selected_on_hand::numeric(20, 2)::text AS "selectedOnHand",
                 p.minimum_stock::text AS "minimumStock",
                 p.reorder_point::text AS "reorderPoint",
-                p.level
+                p.level, p.inventory_controlled AS "inventoryControlled"
            FROM product p
           WHERE ${where}${levelWhere}
           ORDER BY ${ORDER_BY[query.sortBy][query.sortDir]}, LOWER(p.name), p.id
@@ -341,6 +339,7 @@ export class StockOverviewService {
       return {
         data: rows.map(({ categoryId, categoryName, selectedOnHand, ...row }) => ({
           ...row,
+          level: row.level ?? 'ok',
           category: { id: categoryId, name: categoryName },
           locationOnHand: selection.length > 0 ? selectedOnHand : null,
         })),

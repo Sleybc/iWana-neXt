@@ -28,6 +28,13 @@ export class GoodsReceiptLine {
   @Column({ name: 'quantity_received', type: 'numeric', precision: 12, scale: 2 })
   quantityReceived: string;
 
+  /** Novedades de la entrega: no mueven existencias ni cierran el saldo. Vacío antes de la 248. */
+  @Column({ name: 'quantity_shortage', type: 'numeric', precision: 12, scale: 2, nullable: true })
+  quantityShortage: string | null;
+
+  @Column({ name: 'quantity_damaged', type: 'numeric', precision: 12, scale: 2, nullable: true })
+  quantityDamaged: string | null;
+
   @Column({ name: 'lot_id', type: 'uuid', nullable: true })
   lotId: string | null;
 

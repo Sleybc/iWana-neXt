@@ -17,6 +17,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { INVENTORY_NOC_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
+import { initialPurchaseOrderStatus } from './helpers/purchase-order-status';
 
 const MOCK_TENANT_SLUG = 'tenant-awards-demo';
 const NOC_USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -225,7 +226,23 @@ function buildRequestDetail(state: AwardsMockState) {
     request: { ...state.purchaseRequest, awardCoverage: resolveAwardCoverage(state) },
     lines: state.purchaseRequestLines,
     quotes: state.supplierQuotes,
-    awards: state.purchaseAwards,
+    // Lo ya ordenado por adjudicación, sin órdenes canceladas: con él no se vuelve a ofrecer.
+    awards: state.purchaseAwards.map((award) => ({
+      ...award,
+      orderedQuantity: state.purchaseOrderLines
+        .filter(
+          (line) =>
+            line.purchaseRequestLineId === award.purchaseRequestLineId &&
+            state.purchaseOrders.some(
+              (order) =>
+                order.id === line.purchaseOrderId &&
+                order.partyRefId === award.awardedPartyRefId &&
+                order.status !== 'CANCELLED',
+            ),
+        )
+        .reduce((total, line) => total + Number(line.quantity ?? 0), 0)
+        .toFixed(2),
+    })),
     orders: state.purchaseOrders.filter((order) => order.purchaseRequestId === REQUEST_ID),
     estimatedAmount: quotesAmount,
     approvalPolicy: {
@@ -796,21 +813,23 @@ async function setupAwardsMocks(page: import('@playwright/test').Page, state: Aw
         }
       }
       orderInputs.forEach((orderInput, orderIndex) => {
+        const lines = (orderInput.lines as Array<Record<string, unknown>> | undefined) ?? [];
+        const status = initialPurchaseOrderStatus(state, REQUEST_ID, orderInput.partyRefId, lines);
         const order = {
           id: `po-${state.purchaseOrders.length + orderIndex + 1}`,
           tenantId: 'tenant-awards-001',
           orderNumber: `OC-${String(state.purchaseOrders.length + orderIndex + 1).padStart(4, '0')}`,
           purchaseRequestId: REQUEST_ID,
           partyRefId: orderInput.partyRefId,
-          status: 'APPROVED',
+          status,
           expectedDeliveryDate: orderInput.expectedDeliveryDate ?? null,
-          approvedByUserId: NOC_USER_ID,
+          createdByUserId: NOC_USER_ID,
+          approvedByUserId: status === 'APPROVED' ? state.purchaseRequest.approvedByUserId : null,
           notes: orderInput.notes ?? null,
           createdAt: nowIso(),
           updatedAt: nowIso(),
         };
         createdOrders.push(order);
-        const lines = (orderInput.lines as Array<Record<string, unknown>> | undefined) ?? [];
         lines.forEach((orderLine, lineIndex) => {
           state.purchaseOrderLines.push({
             id: `pol-${order.id}-${lineIndex + 1}`,
@@ -1424,5 +1443,31 @@ test.describe('Portal Inventario / Compras — Adjudicación en matriz (Fase 30)
     );
     expect(directOrderLines).toHaveLength(1);
     expect(Number(directOrderLines[0]?.unitCost)).toBe(250);
+    // Solo la orden sin cotización espera a otra persona; la cotizada nace aprobada.
+    expect(
+      state.purchaseOrders.map(({ partyRefId, status, createdByUserId, approvedByUserId }) => ({
+        partyRefId,
+        status,
+        createdByUserId,
+        approvedByUserId,
+      })),
+    ).toEqual([
+      {
+        partyRefId: PARTY_1,
+        status: 'APPROVED',
+        createdByUserId: NOC_USER_ID,
+        approvedByUserId: NOC_USER_ID,
+      },
+      {
+        partyRefId: PARTY_3,
+        status: 'PENDING_APPROVAL',
+        createdByUserId: NOC_USER_ID,
+        approvedByUserId: null,
+      },
+    ]);
+    await expect(
+      orderDrawer.getByText('otra persona debe aprobarla antes de recibir mercancía'),
+    ).toBeVisible();
+    await expect(orderDrawer.getByRole('button', { name: 'Ir a recepciones' })).toHaveCount(0);
   });
 });

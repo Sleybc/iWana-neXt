@@ -12,6 +12,9 @@ describe('StockErrorMessage', () => {
     [insufficient('10.00'), true],
     [insufficient('0.50'), true],
     [insufficient('0.00'), false],
+    ['No hay disponible suficiente: 12.00 en existencia, 2.00 reservados.', true],
+    ['No hay disponible suficiente: 12.00 en existencia, 0.00 reservados.', false],
+    ['El activo SN-0001 ya está reservado en otra salida.', true],
     ['Esta salida ya se registró con otros datos.', false],
   ])('«%s» muestra el próximo paso: %s', (message, shown) => {
     render(<StockErrorMessage message={message} />);

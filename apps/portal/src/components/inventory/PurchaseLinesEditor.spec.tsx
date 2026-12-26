@@ -5,6 +5,13 @@ import { InventoryItemCategory, InventoryItemKind } from '@iwana/shared';
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
 import { PurchaseLinesEditor } from './PurchaseLinesEditor';
 import { createEmptyPurchaseDraft, type PurchaseDraftState } from './purchase-request-draft';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const catalogOptions: InventoryCatalogOptionRecord[] = [
   {
@@ -106,5 +113,22 @@ describe('PurchaseLinesEditor', () => {
     } finally {
       requestFrame.mockRestore();
     }
+  });
+});
+
+describe('PurchaseLinesEditor · sin permiso de costos', () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])('con la clave en %s, el total estimado aparece: %s', async (canRead, visible) => {
+    setCanReadCosts(canRead);
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(screen.getByRole('combobox', { name: /Buscar producto/i }), 'patch');
+    await user.click(screen.getByRole('option', { name: /PR-0002 - Patch cord/i }));
+
+    expect(screen.getByRole('textbox', { name: /Cantidad PR-0002/i })).toBeInTheDocument();
+    expect(screen.queryAllByText(/Total estimado/).length > 0).toBe(visible);
   });
 });

@@ -58,17 +58,26 @@ const runGetCompletion = async (options: {
     assetStatus?: string | null;
   }>;
   itemUsages?: Array<{ itemId: string }>;
+  categoryCode?: string;
 }) => {
   const service = new ExecutionOrdersService(
     {} as DataSource,
-    undefined,
+    options.categoryCode
+      ? ({
+          getItemCategoryReceipt: jest.fn().mockResolvedValue({
+            categoryCode: options.categoryCode,
+          }),
+        } as never)
+      : undefined,
     undefined,
     undefined,
     undefined,
     undefined,
     new ClosureGateEvaluatorService(),
   );
+  const usagesQuery = buildQueryBuilder(options.itemUsages ?? []);
   const manager = {
+    query: jest.fn().mockResolvedValue([]),
     findOne: jest.fn().mockResolvedValue({
       id: 'eo-001',
       tenantId: 'tenant-001',
@@ -78,11 +87,11 @@ const runGetCompletion = async (options: {
       .fn()
       .mockReturnValueOnce(buildQueryBuilder(options.activities ?? []))
       .mockReturnValueOnce(buildQueryBuilder(options.evidences ?? []))
-      .mockReturnValueOnce(buildQueryBuilder(options.itemUsages ?? [])),
+      .mockReturnValueOnce(usagesQuery),
   };
   mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
   const completion = await service.getCompletion('eo-001');
-  return { completion, manager };
+  return { completion, manager, usagesQuery };
 };
 
 describe('getCompletion publica el estado por requisito (C2, CA-05)', () => {
@@ -260,6 +269,44 @@ describe('getCompletion publica el estado por requisito (C2, CA-05)', () => {
       expect.objectContaining({ requirementId: 'obs', satisfied: false }),
       expect.objectContaining({ requirementId: 'potencia', satisfied: false }),
     ]);
+  });
+});
+
+describe('getCompletion: un consumo rechazado no es material usado', () => {
+  const usage = (id: string, movementStatus: 'PENDING' | 'CONFIRMED' | 'REJECTED' | null) => ({
+    id,
+    itemId: 'item-001',
+    requirementKey: 'installed-equipment',
+    finalDisposition: 'INSTALLED_AT_CUSTOMER',
+    movementStatus,
+  });
+
+  it.each([
+    ['solo rechazado', [usage('u-1', 'REJECTED')], false],
+    ['rechazado y confirmado', [usage('u-1', 'REJECTED'), usage('u-2', 'CONFIRMED')], true],
+    ['rechazado y pendiente', [usage('u-1', 'REJECTED'), usage('u-2', 'PENDING')], true],
+    ['heredado sin estado', [usage('u-1', null)], true],
+  ])('%s', async (_name, itemUsages, satisfied) => {
+    const { completion, usagesQuery } = await runGetCompletion({
+      snapshot: [
+        {
+          key: 'installed-equipment',
+          label: 'Equipos instalados',
+          required: true,
+          kind: 'MATERIAL',
+          itemCategory: 'CPE',
+          finalDisposition: 'INSTALLED_AT_CUSTOMER',
+        },
+      ],
+      itemUsages,
+      categoryCode: 'CPE',
+    });
+
+    expect(completion.requirements).toEqual([expect.objectContaining({ satisfied })]);
+    // Sin esta columna en la proyección, la base devolvería el estado vacío y nada se descartaría.
+    expect(usagesQuery.select).toHaveBeenCalledWith(
+      expect.arrayContaining(['usage.movementStatus']),
+    );
   });
 });
 

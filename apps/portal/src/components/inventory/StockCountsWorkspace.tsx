@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AlertDescription,
@@ -33,6 +33,7 @@ import {
   type CreateStockCountDto,
   type InventoryCategoryRecord,
   type StockCountDetailRecord,
+  type StockCountLineRecord,
   type StockCountRecord,
   type StockLocationRecord,
   type UpdateStockCountDto,
@@ -44,14 +45,19 @@ import { useTableQueryState } from '@/lib/use-table-query-state';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   formatInventoryQuantity,
+  getStockBalanceConditionLabel,
   getStockCountStatusBadgeVariant,
   getStockCountStatusLabel,
 } from './inventory-labels';
-import { loadListView } from './inventory-list-pagination';
+import { drainInventoryBalances, loadListView } from './inventory-list-pagination';
 import { useLocationNames } from './use-missing-names';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
 import { resolveBarcodeToCatalogItem } from './inventory-barcode-capture';
 import { StockErrorMessage } from './StockErrorMessage';
+import { useLatestRequest } from './use-latest-request';
+import { useServerSummary } from './use-server-summary';
+import { useStockQuery } from './use-stock-query';
+import { parseTypedNumber } from './decimal-cents';
 
 function StockCountErrorAlert({ message }: { message: string }) {
   return (
@@ -68,6 +74,8 @@ export interface StockCountsWorkspaceProps {
   locations: StockLocationRecord[];
   categories: InventoryCategoryRecord[];
   canClose: boolean;
+  /** Sin `inventory.stock.manage` no se crea, edita ni cancela. */
+  canManage?: boolean;
   /** Incrementar tras mutaciones del padre. */
   listRevision?: number;
   error?: string | null;
@@ -85,6 +93,37 @@ const COUNTS_RESOURCE = { singular: 'conteo', plural: 'conteos' } as const;
 const COUNTS_NAMESPACE = 'counts';
 const COUNTS_FILTER_KEYS = ['status'] as const;
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
+const COUNT_CARDS = [
+  { status: StockCountStatus.COUNTING, label: 'En conteo' },
+  { status: StockCountStatus.CLOSED, label: 'Cerrados' },
+  { status: StockCountStatus.CANCELLED, label: 'Cancelados' },
+] as const;
+const INVALID_QUANTITY_MESSAGE = 'Escribe un número igual o mayor que cero.';
+
+// atajo: una petición de una fila por tarjeta; con un resumen de conteos en la API sería una sola.
+const fetchCountTotals = () =>
+  Promise.all(
+    COUNT_CARDS.map(async ({ status }) => {
+      const response = await inventoryApi.listCounts({ status, page: 1, limit: 1 });
+      return response.meta.total ?? null;
+    }),
+  );
+
+/** Un campo vacío es «sin contar»: ni se precarga con lo esperado ni se envía como cero. */
+function countedDraft(lines: StockCountLineRecord[]): Record<string, string> {
+  return Object.fromEntries(lines.map((line) => [line.id, line.countedQty ?? '']));
+}
+
+function closeDescription(missing: number, total: number): string {
+  if (missing === 0) return 'Al cerrar el conteo se aplicará el ajuste de inventario.';
+  const pending =
+    missing === 1
+      ? 'Falta 1 línea por contar y conservará su existencia actual.'
+      : `Faltan ${missing} líneas por contar y conservarán su existencia actual.`;
+  return missing === total
+    ? `${pending} No se ajustará ninguna existencia.`
+    : `${pending} Al cerrar el conteo se ajustarán solo las líneas contadas.`;
+}
 
 function mapCountsListError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -100,6 +139,7 @@ function StockCountsWorkspaceInner({
   locations,
   categories,
   canClose,
+  canManage = true,
   listRevision = 0,
   error,
   onCreate,
@@ -137,6 +177,7 @@ function StockCountsWorkspaceInner({
   const [notes, setNotes] = useState('');
   const [detail, setDetail] = useState<StockCountDetailRecord | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [invalidLineIds, setInvalidLineIds] = useState<ReadonlySet<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // F4 (RF-CAT-16): captura por código — ubica la línea del conteo sin búsqueda manual.
@@ -156,6 +197,36 @@ function StockCountsWorkspaceInner({
     locations,
   );
 
+  // La línea solo trae el id del lote: el número sale de los saldos de la bodega contada.
+  const lotLocationId = detail?.lines.some((line) => line.lotId) ? detail.locationId : '';
+  const lotNumbers = useStockQuery(async () => {
+    if (!lotLocationId) return null;
+    const { data } = await drainInventoryBalances((params) =>
+      inventoryApi.listBalances({ ...params, locationId: lotLocationId }),
+    );
+    return new Map(data.map((balance) => [balance.lotId, balance.lotNumber]));
+  }, lotLocationId);
+
+  /** Lo que distingue dos líneas del mismo producto. */
+  const lineVariant = ({ lotId, condition }: StockCountLineRecord) => {
+    const conditionLabel = getStockBalanceConditionLabel(condition);
+    if (!lotId) return conditionLabel;
+    const lotNumber = lotNumbers.data?.get(lotId);
+    const fallback = lotNumbers.data?.has(lotId)
+      ? 'Lote sin número'
+      : lotNumbers.loading
+        ? 'Cargando lote…'
+        : 'Lote no disponible';
+    return `${lotNumber ? `Lote ${lotNumber}` : fallback} · ${conditionLabel}`;
+  };
+
+  const listRequest = useLatestRequest();
+  const {
+    data: totals,
+    failed: totalsFailed,
+    reload: reloadTotals,
+  } = useServerSummary(fetchCountTotals);
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -165,6 +236,8 @@ function StockCountsWorkspaceInner({
         setIsLoading(true);
       }
       setListError(null);
+      void reloadTotals();
+      const load = listRequest.begin();
 
       try {
         const response = await loadListView(
@@ -177,6 +250,7 @@ function StockCountsWorkspaceInner({
           page,
           pageSize,
         );
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
           limit: pageSize,
@@ -202,17 +276,20 @@ function StockCountsWorkspaceInner({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setListError(mapCountsListError(loadError));
         if (!soft) {
           setCounts([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [page, pageSize, setQuery, statusFilter],
+    [listRequest, page, pageSize, reloadTotals, setQuery, statusFilter],
   );
 
   useEffect(() => {
@@ -245,18 +322,48 @@ function StockCountsWorkspaceInner({
   const randomAccess = meta.capabilities.randomAccess;
   const showPager = !isLoading && meta.total > 0;
   const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
-  const kpis = useMemo(() => {
-    const byStatus = {
-      [StockCountStatus.COUNTING]: 0,
-      [StockCountStatus.CLOSED]: 0,
-      [StockCountStatus.CANCELLED]: 0,
-      [StockCountStatus.OPEN]: 0,
-    };
-    for (const row of counts) {
-      byStatus[row.status] += 1;
+  function showDetail(next: StockCountDetailRecord) {
+    setDetail(next);
+    setQuantities(countedDraft(next.lines));
+    setInvalidLineIds(new Set());
+    setMode('detail');
+  }
+
+  /** El error de una vista no se arrastra a la otra. */
+  function switchMode(next: WorkspaceMode) {
+    setActionError(null);
+    setMode(next);
+  }
+
+  /**
+   * Las líneas que hay que enviar: las contadas y las que se vaciaron (vuelven a «sin contar»).
+   * `null` si algún campo tiene un valor que no es una cantidad.
+   */
+  function readCountedLines(lines: StockCountLineRecord[]) {
+    const changes: Array<{ id: string; countedQty: number | null }> = [];
+    const invalid: string[] = [];
+    for (const line of lines) {
+      const input = document.getElementById(`count-qty-${line.id}`) as HTMLInputElement | null;
+      const raw = (quantities[line.id] ?? '').trim();
+      const value = parseTypedNumber(raw);
+      // Con texto ilegible el navegador entrega vacío: sin `badInput` pasaría por «sin contar».
+      if (input?.validity.badInput || (raw !== '' && !(Number.isFinite(value) && value >= 0))) {
+        invalid.push(line.id);
+      } else if (raw !== '') {
+        changes.push({ id: line.id, countedQty: value });
+      } else if (line.countedQty != null) {
+        changes.push({ id: line.id, countedQty: null });
+      }
     }
-    return byStatus;
-  }, [counts]);
+    setInvalidLineIds(new Set(invalid));
+    if (invalid.length === 0) return changes;
+    document.getElementById(`count-qty-${invalid[0]}`)?.focus();
+    return null;
+  }
+
+  function saveLines(id: string, lines: Array<{ id: string; countedQty: number | null }>) {
+    return onUpdate(id, { lines });
+  }
 
   async function handleCreate() {
     if (!locationId) {
@@ -272,13 +379,7 @@ function StockCountsWorkspaceInner({
         categoryId: categoryId || null,
         notes: notes.trim() || null,
       });
-      setDetail(created);
-      setQuantities(
-        Object.fromEntries(
-          created.lines.map((line) => [line.id, line.countedQty ?? line.expectedQty]),
-        ),
-      );
-      setMode('detail');
+      showDetail(created);
       await onRefresh();
     } catch (createError) {
       setActionError(
@@ -293,12 +394,7 @@ function StockCountsWorkspaceInner({
     setIsSubmitting(true);
     setActionError(null);
     try {
-      const opened = await onOpenDetail(id);
-      setDetail(opened);
-      setQuantities(
-        Object.fromEntries(opened.lines.map((line) => [line.id, line.countedQty ?? ''])),
-      );
-      setMode('detail');
+      showDetail(await onOpenDetail(id));
     } catch (openError) {
       setActionError(
         openError instanceof Error ? openError.message : 'No fue posible abrir el conteo.',
@@ -334,14 +430,22 @@ function StockCountsWorkspaceInner({
       const hitLabel = result.hit.sublabel
         ? `${result.hit.sublabel} · ${result.hit.label}`
         : result.hit.label;
-      const line = detail.lines.find((entry) => entry.itemId === result.hit.itemId);
+      const matches = detail.lines.filter((entry) => entry.itemId === result.hit.itemId);
+      // Volver a leer el mismo código pasa a la línea siguiente del producto.
+      const position =
+        (matches.findIndex((entry) => entry.id === locatedLineId) + 1) % (matches.length || 1);
+      const line = matches[position];
       if (!line) {
         setLocatedLineId(null);
         setBarcodeNotice(`Ese código es de ${hitLabel}, que no está en este conteo.`);
         return;
       }
       setLocatedLineId(line.id);
-      setBarcodeNotice(`Ubicado: ${hitLabel}.`);
+      setBarcodeNotice(
+        matches.length > 1
+          ? `Ubicado: ${hitLabel}. Línea ${position + 1} de ${matches.length}; ubica de nuevo para pasar a la siguiente.`
+          : `Ubicado: ${hitLabel}.`,
+      );
       const countedInput = document.getElementById(`count-qty-${line.id}`);
       countedInput?.focus();
       try {
@@ -364,16 +468,17 @@ function StockCountsWorkspaceInner({
       return;
     }
 
+    const lines = readCountedLines(detail.lines);
+    if (!lines) return;
+    if (lines.length === 0) {
+      setActionError('Escribe al menos una cantidad contada antes de guardar.');
+      return;
+    }
+
     setIsSubmitting(true);
     setActionError(null);
     try {
-      const updated = await onUpdate(detail.id, {
-        lines: detail.lines.map((line) => ({
-          id: line.id,
-          countedQty: Number.parseFloat(quantities[line.id] || '0'),
-        })),
-      });
-      setDetail(updated);
+      setDetail(await saveLines(detail.id, lines));
       await onRefresh();
     } catch (updateError) {
       setActionError(
@@ -391,10 +496,14 @@ function StockCountsWorkspaceInner({
       return;
     }
 
+    const lines = readCountedLines(detail.lines);
+    if (!lines) return;
+    const missing = detail.lines.filter((line) => !(quantities[line.id] ?? '').trim()).length;
+
     if (
       !(await confirm({
         title: 'Cerrar conteo',
-        description: 'Al cerrar el conteo se aplicará el ajuste de inventario.',
+        description: closeDescription(missing, detail.lines.length),
         confirmLabel: 'Cerrar conteo',
         cancelLabel: 'Volver',
         confirmVariant: 'primary',
@@ -406,14 +515,9 @@ function StockCountsWorkspaceInner({
     setIsSubmitting(true);
     setActionError(null);
     try {
-      const updated = await onUpdate(detail.id, {
-        lines: detail.lines.map((line) => ({
-          id: line.id,
-          countedQty: Number.parseFloat(quantities[line.id] || '0'),
-        })),
-      });
-      setDetail(updated);
-      await onClose(updated.id);
+      // La API exige al menos una línea: sin cambios no hay nada que guardar.
+      if (canManage && lines.length > 0) setDetail(await saveLines(detail.id, lines));
+      await onClose(detail.id);
       setMode('inbox');
       setDetail(null);
       await onRefresh();
@@ -458,8 +562,9 @@ function StockCountsWorkspaceInner({
     }
   }
 
-  const editable =
+  const inProgress =
     detail?.status === StockCountStatus.COUNTING || detail?.status === StockCountStatus.OPEN;
+  const editable = inProgress && canManage;
 
   if (mode === 'create') {
     return (
@@ -467,7 +572,7 @@ function StockCountsWorkspaceInner({
         title="Nuevo conteo físico"
         description="Elige bodega y, si aplica, una categoría para congelar lo esperado."
         actions={
-          <Button type="button" variant="secondary" onClick={() => setMode('inbox')}>
+          <Button type="button" variant="secondary" onClick={() => switchMode('inbox')}>
             Volver
           </Button>
         }
@@ -513,7 +618,7 @@ function StockCountsWorkspaceInner({
         title={detail.countNumber}
         description={`${locationName(detail.locationId)} · ${getStockCountStatusLabel(detail.status)}`}
         actions={
-          <Button type="button" variant="secondary" onClick={() => setMode('inbox')}>
+          <Button type="button" variant="secondary" onClick={() => switchMode('inbox')}>
             Volver
           </Button>
         }
@@ -567,41 +672,60 @@ function StockCountsWorkspaceInner({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {detail.lines.map((line) => (
-                  <TableRow key={line.id}>
-                    <TableCell>{line.itemSku ?? '—'}</TableCell>
-                    <TableCell>{line.itemName ?? 'Producto no disponible'}</TableCell>
-                    <TableCell className="tabular-nums">
-                      {formatInventoryQuantity(line.expectedQty)}
-                    </TableCell>
-                    <TableCell>
-                      {editable ? (
-                        <Input
-                          id={`count-qty-${line.id}`}
-                          type="number"
-                          min="0"
-                          step="any"
-                          aria-label={`Cantidad contada ${line.itemSku ?? line.itemName ?? 'del producto'}`}
-                          containerClassName="w-32"
-                          value={quantities[line.id] ?? ''}
-                          onChange={(event) =>
-                            setQuantities((current) => ({
-                              ...current,
-                              [line.id]: event.target.value,
-                            }))
-                          }
-                        />
-                      ) : (
-                        <span className="tabular-nums">
-                          {line.countedQty == null ? '—' : formatInventoryQuantity(line.countedQty)}
+                {detail.lines.map((line) => {
+                  const variant = lineVariant(line);
+                  const reference = line.itemSku ?? line.itemName ?? 'del producto';
+                  // Solo si el producto se repite hace falta nombrar lote y condición en el campo.
+                  const repeated = detail.lines.some(
+                    (other) => other.id !== line.id && other.itemId === line.itemId,
+                  );
+                  return (
+                    <TableRow key={line.id}>
+                      <TableCell>{line.itemSku ?? '—'}</TableCell>
+                      <TableCell>
+                        {line.itemName ?? 'Producto no disponible'}
+                        <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {variant}
                         </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {line.variance == null ? '—' : formatInventoryQuantity(line.variance)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {formatInventoryQuantity(line.expectedQty)}
+                      </TableCell>
+                      <TableCell>
+                        {editable ? (
+                          <Input
+                            id={`count-qty-${line.id}`}
+                            type="number"
+                            min="0"
+                            step="any"
+                            aria-label={`Cantidad contada ${reference}${repeated ? ` · ${variant}` : ''}`}
+                            containerClassName="w-32"
+                            value={quantities[line.id] ?? ''}
+                            error={
+                              invalidLineIds.has(line.id) ? INVALID_QUANTITY_MESSAGE : undefined
+                            }
+                            onChange={(event) => {
+                              const { value } = event.target;
+                              setQuantities((current) => ({ ...current, [line.id]: value }));
+                              setInvalidLineIds(
+                                (current) => new Set([...current].filter((id) => id !== line.id)),
+                              );
+                            }}
+                          />
+                        ) : (
+                          <span className="tabular-nums">
+                            {line.countedQty == null
+                              ? '—'
+                              : formatInventoryQuantity(line.countedQty)}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {line.variance == null ? '—' : formatInventoryQuantity(line.variance)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </Card>
@@ -616,7 +740,7 @@ function StockCountsWorkspaceInner({
                 Guardar cantidades
               </Button>
             ) : null}
-            {editable && canClose ? (
+            {inProgress && canClose ? (
               <Button type="button" onClick={() => void handleClose()} disabled={isSubmitting}>
                 Cerrar conteo
               </Button>
@@ -641,11 +765,15 @@ function StockCountsWorkspaceInner({
     <Panel
       title="Conteos físicos"
       description="Reconcilia el saldo del sistema contra lo contado en bodega."
-      actions={
-        <Button type="button" variant="primary" onClick={() => setMode('create')}>
-          Nuevo conteo
-        </Button>
-      }
+      {...(canManage
+        ? {
+            actions: (
+              <Button type="button" variant="primary" onClick={() => switchMode('create')}>
+                Nuevo conteo
+              </Button>
+            ),
+          }
+        : {})}
     >
       <div className="space-y-4">
         {error ? <StockCountErrorAlert message={error} /> : null}
@@ -660,9 +788,15 @@ function StockCountsWorkspaceInner({
         ) : null}
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <MetricCard label="En conteo" value={kpis[StockCountStatus.COUNTING]} />
-          <MetricCard label="Cerrados" value={kpis[StockCountStatus.CLOSED]} />
-          <MetricCard label="Cancelados" value={kpis[StockCountStatus.CANCELLED]} />
+          {COUNT_CARDS.map((card, index) => (
+            <MetricCard
+              key={card.status}
+              label={card.label}
+              value={totals?.[index] ?? null}
+              state={totals ? 'idle' : totalsFailed ? 'error' : 'loading'}
+              onRetry={() => void reloadTotals()}
+            />
+          ))}
         </div>
 
         <div className="max-w-xs">
@@ -705,11 +839,11 @@ function StockCountsWorkspaceInner({
                 >
                   Limpiar filtro
                 </Button>
-              ) : (
-                <Button type="button" variant="primary" onClick={() => setMode('create')}>
+              ) : canManage ? (
+                <Button type="button" variant="primary" onClick={() => switchMode('create')}>
                   Nuevo conteo
                 </Button>
-              )
+              ) : undefined
             }
           />
         ) : (

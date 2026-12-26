@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { CreatePurchaseOrderSchema } from '../dto';
+import { syntheticId } from '../tests/support/synthetic-id';
 
 /**
  * Guarda anti-duplicados del payload de órdenes (MOD12 Compras, adenda del
@@ -15,7 +16,7 @@ describe('CreatePurchaseOrderSchema · guarda de líneas duplicadas', () => {
 
   const line = (purchaseRequestLineId: string) => ({
     purchaseRequestLineId,
-    itemId: `item-${purchaseRequestLineId}`,
+    itemId: syntheticId(`item-${purchaseRequestLineId}`),
     quantity: 1,
     unitCost: 100,
   });
@@ -40,19 +41,23 @@ describe('CreatePurchaseOrderSchema · guarda de líneas duplicadas', () => {
 
   it('rechaza dos líneas con la misma purchaseRequestLineId en modo legado', () => {
     expectRejectedWithDuplicates({
-      purchaseRequestId: 'pr-001',
-      partyRefId: 'party-a',
-      lines: [line('line-a'), line('line-a')],
+      purchaseRequestId: syntheticId('pr-001'),
+      partyRefId: syntheticId('party-a'),
+      lines: [line(syntheticId('line-a')), line(syntheticId('line-a'))],
     });
   });
 
   it('rechaza el duplicado dentro de una orden del modo batch', () => {
     expectRejectedWithDuplicates({
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       orders: [
         {
-          partyRefId: 'party-a',
-          lines: [line('line-a'), line('line-b'), line('line-a')],
+          partyRefId: syntheticId('party-a'),
+          lines: [
+            line(syntheticId('line-a')),
+            line(syntheticId('line-b')),
+            line(syntheticId('line-a')),
+          ],
         },
       ],
     });
@@ -60,15 +65,18 @@ describe('CreatePurchaseOrderSchema · guarda de líneas duplicadas', () => {
 
   it('acepta líneas distintas, líneas libres y la misma línea en órdenes distintas', () => {
     const caught = parseOrCapture({
-      purchaseRequestId: 'pr-001',
+      purchaseRequestId: syntheticId('pr-001'),
       orders: [
         {
-          partyRefId: 'party-a',
-          lines: [line('line-a'), { itemId: 'item-libre', quantity: 2, unitCost: 50 }],
+          partyRefId: syntheticId('party-a'),
+          lines: [
+            line(syntheticId('line-a')),
+            { itemId: syntheticId('item-libre'), quantity: 2, unitCost: 50 },
+          ],
         },
         {
-          partyRefId: 'party-b',
-          lines: [line('line-a')],
+          partyRefId: syntheticId('party-b'),
+          lines: [line(syntheticId('line-a'))],
         },
       ],
     });

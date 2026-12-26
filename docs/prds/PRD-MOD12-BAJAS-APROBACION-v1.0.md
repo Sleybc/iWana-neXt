@@ -80,8 +80,10 @@ Tras cerrar Activos y comodato (5A+5B), el **único hallazgo Alto abierto** de M
 | RF-WO-06 | `POST /inventory/write-offs/:id/reject` transiciona a `REJECTED`; **no** toca el ledger. | MVP |
 | RF-WO-07 | El aprobador debe ser distinto del solicitante (`400` si coincide). | MVP |
 | RF-WO-08 | Idempotencia en aprobación: reintentar approve sobre documento ya `COMPLETED` devuelve el mismo resultado sin duplicar movimiento. | MVP |
-| RF-WO-09 | Validaciones de negocio heredadas del ledger (saldo disponible, activo en estado válido, comodato) se ejecutan **en aprobación**, no en solicitud. | MVP |
+| RF-WO-09 | Validaciones de negocio heredadas del ledger (saldo disponible, activo en estado válido, comodato) se ejecutan **en aprobación** y, desde el 2026-12-25 por decisión del dueño, también **al solicitar**: una baja imposible se rechaza antes de esperar a quien aprueba. | MVP |
 | RF-WO-10 | Textos visibles en español; estados y motivos con etiquetas amigables (sin enums crudos). | MVP |
+| RF-WO-11 | Un equipo en tránsito, que ya salió de su bodega, se da de baja **sin ubicación** y solo por `LOST` o `STOLEN` (2026-12-26). La aprobación no cambia saldos y deja en el Kardex una línea de cantidad 0. Lo permite la migración 251 (`location_id` nullable, con CHECK que exige ubicación o equipo). | MVP |
+| RF-WO-12 | Un equipo con serial admite una sola baja pendiente (`409`). En material, `possibleDuplicate` avisa a quien aprueba si hay otra pendiente con el mismo producto, ubicación, cantidad y motivo; no bloquea (2026-12-26). | MVP |
 
 **Trazabilidad PRD padre:** RF-WO-01…10 cierran **RF-INV-19** (parcial → construido).
 
@@ -128,7 +130,7 @@ Añadir columnas operativas faltantes para congelar el payload hasta la aprobaci
 
 | Columna | Tipo | Notas |
 | --- | --- | --- |
-| `location_id` | UUID NOT NULL (nullable en down-migrate) | Bodega origen de la baja |
+| `location_id` | UUID NOT NULL (nullable en down-migrate; nullable desde la 251, RF-WO-11) | Bodega origen de la baja |
 | `quantity` | NUMERIC NOT NULL DEFAULT 1 | 1 forzado si hay `serialized_asset_id` |
 | `idempotency_key` | VARCHAR(160) nullable | Reutilizada al aprobar |
 | `rejected_by_user_id` | UUID nullable | Opcional MVP |

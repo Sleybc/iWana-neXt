@@ -508,3 +508,149 @@ describe('StockIssueLineSidePeek — guarda del velo (§3.16, req. 5)', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
+
+describe('StockIssueLineSidePeek · lo dañado y la condición del equipo', () => {
+  const { inventoryApi } = jest.requireMock('@/lib/api-client') as {
+    inventoryApi: { listAssets: jest.Mock };
+  };
+  const original = inventoryApi.listAssets.getMockImplementation();
+
+  const serialLine = buildLine({
+    id: 'line-serial',
+    itemId: 'item-serial',
+    productLabel: 'Router Onu Gpon',
+    unitOfMeasure: 'UNIT',
+    trackingMode: InventoryTrackingMode.SERIALIZED,
+    availableSerialCount: 2,
+    availability: [
+      {
+        condition: StockBalanceCondition.NEW,
+        quantityOnHand: '1',
+        quantityReserved: '0',
+        available: '1',
+      },
+      {
+        condition: StockBalanceCondition.REFURBISHED,
+        quantityOnHand: '1',
+        quantityReserved: '0',
+        available: '1',
+      },
+    ],
+  });
+
+  function mockAssets(conditions: Array<StockBalanceCondition | null>) {
+    inventoryApi.listAssets.mockResolvedValue({
+      data: conditions.map((condition, index) => ({
+        id: `asset-${index + 1}`,
+        tenantId: 'tenant-1',
+        inventoryItemId: 'item-serial',
+        serialNumber: `SN-00${index + 1}`,
+        assetTag: null,
+        currentStatus: SerializedAssetStatus.AVAILABLE,
+        currentLocationId: 'loc-1',
+        condition,
+      })),
+      meta: { total: conditions.length },
+    });
+  }
+
+  afterEach(() => inventoryApi.listAssets.mockImplementation(original!));
+
+  async function pick(user: ReturnType<typeof userEvent.setup>, ...serials: string[]) {
+    const input = screen.getByPlaceholderText('Buscar serial disponible');
+    await user.click(input);
+    for (const [index, serial] of serials.entries()) {
+      if (index > 0) await user.type(input, 'SN');
+      await user.click(await screen.findByRole('option', { name: new RegExp(serial) }));
+    }
+  }
+
+  it('pide solo equipos que no están dañados', async () => {
+    mockAssets([StockBalanceCondition.NEW]);
+    const user = userEvent.setup();
+    render(<StockIssueLineSidePeek {...baseProps} mode="create" line={serialLine} />);
+
+    await user.click(screen.getByPlaceholderText('Buscar serial disponible'));
+
+    await waitFor(() => {
+      expect(inventoryApi.listAssets).toHaveBeenCalledWith(
+        expect.objectContaining({ excludeDamaged: true }),
+      );
+    });
+  });
+
+  it('la línea toma la condición del equipo elegido y no deja cambiarla', async () => {
+    mockAssets([StockBalanceCondition.REFURBISHED]);
+    const user = userEvent.setup();
+    const onConfirm = jest.fn();
+    render(
+      <StockIssueLineSidePeek
+        {...baseProps}
+        mode="create"
+        onConfirm={onConfirm}
+        line={serialLine}
+      />,
+    );
+
+    await pick(user, 'SN-001');
+
+    expect(screen.getByLabelText('Condición')).toHaveTextContent('Reacondicionado');
+    expect(screen.getByLabelText('Condición')).toBeDisabled();
+    expect(screen.getByText('La define el equipo elegido.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Agregar al borrador' }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ condition: StockBalanceCondition.REFURBISHED }),
+    );
+  });
+
+  it('sin condición registrada conserva la de la línea y deja elegirla', async () => {
+    mockAssets([null]);
+    const user = userEvent.setup();
+    render(<StockIssueLineSidePeek {...baseProps} mode="create" line={serialLine} />);
+
+    await pick(user, 'SN-001');
+
+    expect(screen.getByLabelText('Condición')).toHaveTextContent('Nuevo');
+    expect(screen.getByLabelText('Condición')).toBeEnabled();
+  });
+
+  it('no mezcla equipos de condiciones distintas en una línea', async () => {
+    mockAssets([StockBalanceCondition.NEW, StockBalanceCondition.REFURBISHED]);
+    const user = userEvent.setup();
+    render(<StockIssueLineSidePeek {...baseProps} mode="create" line={serialLine} />);
+
+    await pick(user, 'SN-001', 'SN-002');
+
+    expect(
+      screen.getByText(
+        'Elegiste equipos de condiciones distintas. Deja los de una sola y agrega los demás en una línea manual.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Agregar al borrador' })).toBeDisabled();
+  });
+
+  it('al editar, los equipos ya elegidos cuentan con la condición de la línea', async () => {
+    mockAssets([StockBalanceCondition.REFURBISHED, StockBalanceCondition.NEW]);
+    const user = userEvent.setup();
+    render(
+      <StockIssueLineSidePeek
+        {...baseProps}
+        mode="edit"
+        serialLabelsById={{ 'asset-1': 'SN-001' }}
+        excludedSerializedAssetIds={['asset-1']}
+        line={{
+          ...serialLine,
+          condition: StockBalanceCondition.REFURBISHED,
+          serializedAssetId: 'asset-1',
+          serializedAssetIds: ['asset-1'],
+          requestedQty: '1',
+        }}
+      />,
+    );
+
+    await pick(user, 'SN-002');
+
+    expect(screen.getByLabelText('Condición')).toHaveTextContent('Reacondicionado');
+    expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
+  });
+});

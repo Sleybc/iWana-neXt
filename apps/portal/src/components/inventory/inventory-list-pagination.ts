@@ -17,9 +17,6 @@ export { INVENTORY_LIST_PAGE_SIZE, PICKER_SOFT_CAP };
  */
 export const INVENTORY_SOFT_CAP_PAGE_SIZE = 50;
 
-/** Soft-cap proveedores (page/limit vigente). Residual fuera de entidades inventory F4. */
-export const SUPPLIERS_SOFT_CAP_PAGE_SIZE = PICKER_SOFT_CAP;
-
 /**
  * Matriz por bodega / ocupación: drenar balances (no page++ de la tabla de ubicaciones).
  * Elección ADR-064: fetch-all-pages al montar (limit 100) con tope de seguridad;
@@ -87,25 +84,6 @@ export async function drainInventoryBalances(
     meta: lastMeta,
     truncated: true,
   };
-}
-
-/**
- * Conteo ADR-064: con hasMore → «{cargados} de {total} {recurso}»;
- * completo → «{total} {recurso}». Sin «Fin de resultados».
- */
-export function formatInventoryResultsLabel(options: {
-  loaded: number;
-  total: number;
-  hasMore: boolean;
-  singular: string;
-  plural: string;
-}): string {
-  const { loaded, total, hasMore, singular, plural } = options;
-  const resource = total === 1 ? singular : plural;
-  if (hasMore) {
-    return `${loaded} de ${total} ${resource}`;
-  }
-  return `${total} ${resource}`;
 }
 
 export function mergeById<T extends { id: string }>(previous: T[], next: T[]): T[] {

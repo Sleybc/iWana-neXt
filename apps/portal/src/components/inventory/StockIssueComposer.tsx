@@ -77,15 +77,17 @@ import { resolveLineSerializedAssetIds } from './stock-issue-draft';
 import { applySingleLotPreselectionToDraftLines } from './stock-issue-line-utils';
 import { buildDraftFromIssueDetail } from './stock-issue-draft-from-detail';
 import { StockErrorMessage } from './StockErrorMessage';
-import { showDestinationForIssueType } from './stock-issue-form-utils';
+import {
+  getDestinationCandidates,
+  getSourceCandidates,
+  showDestinationForIssueType,
+} from './stock-issue-form-utils';
 import {
   buildCreateStockIssuePayload,
   buildUpdateStockIssuePayload,
   validateStockIssueDraftLines,
 } from './stock-issue-submit';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
-
-type DestinationOptionsByType = Map<StockLocationType, StockLocationRecord[]>;
 
 /** Disponible por condición para la fila del buscador (dato, no control). */
 export interface StockIssueCatalogConditionBreakdown {
@@ -228,8 +230,6 @@ function withSingleLotPreselection(
 export interface StockIssueComposerProps {
   mode?: StockIssueComposerMode;
   editIssue?: StockIssueDetailRecord | null;
-  locations?: StockLocationRecord[];
-  destinationOptions?: DestinationOptionsByType;
   isSubmitting?: boolean;
   error?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
@@ -241,8 +241,6 @@ export interface StockIssueComposerProps {
 export function StockIssueComposer({
   mode = 'create',
   editIssue = null,
-  locations: _locations = [],
-  destinationOptions: _destinationOptions,
   isSubmitting = false,
   error = null,
   onDirtyChange,
@@ -250,8 +248,6 @@ export function StockIssueComposer({
   onSubmit,
   onUpdate,
 }: StockIssueComposerProps) {
-  void _locations;
-  void _destinationOptions;
   const isEditMode = mode === 'edit';
   const [type, setType] = useState<StockIssueType>(StockIssueType.TECHNICIAN_CUSTODY);
   const [sourceLocationId, setSourceLocationId] = useState('');
@@ -262,6 +258,14 @@ export function StockIssueComposer({
   const [originRefId, setOriginRefId] = useState('');
   const [costCenter, setCostCenter] = useState('');
   const [reason, setReason] = useState('');
+  const sourceCandidates = useCallback(
+    (all: StockLocationRecord[]) => getSourceCandidates(type, all),
+    [type],
+  );
+  const destinationCandidates = useCallback(
+    (all: StockLocationRecord[]) => getDestinationCandidates(type, all, sourceLocationId),
+    [type, sourceLocationId],
+  );
   const [catalogSearch, setCatalogSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedDraftLineIds, setSelectedDraftLineIds] = useState<string[]>([]);
@@ -483,7 +487,9 @@ export function StockIssueComposer({
     setEditInitializing(true);
     setType(editIssue.type);
     setSourceLocationId(editIssue.sourceLocationId);
+    setSourceLocationLabel(editIssue.sourceLocationName ?? null);
     setDestinationLocationId(editIssue.destinationLocationId ?? '');
+    setDestinationLocationLabel(editIssue.destinationLocationName ?? null);
     setCommercialRefId(editIssue.commercialRefId ?? '');
     setOriginRefId(editIssue.originRefId ?? '');
     setCostCenter(editIssue.costCenter ?? '');
@@ -1071,6 +1077,7 @@ export function StockIssueComposer({
           label="Origen"
           value={sourceLocationId || null}
           selectedLabel={sourceLocationLabel}
+          candidates={sourceCandidates}
           onChange={handleSourceChange}
         />
         {showDestination ? (
@@ -1079,6 +1086,7 @@ export function StockIssueComposer({
             label="Destino"
             value={destinationLocationId || null}
             selectedLabel={destinationLocationLabel}
+            candidates={destinationCandidates}
             onChange={(nextId, item) => {
               setDestinationLocationId(nextId ?? '');
               setDestinationLocationLabel(item ? item.label : null);

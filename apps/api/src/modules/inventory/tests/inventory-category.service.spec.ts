@@ -220,7 +220,7 @@ describe('InventoryCategoryService', () => {
     const existing = Object.assign(new InventoryCategory(), {
       id: 'cat-001',
       tenantId: 'tenant-001',
-      code: 'CPE',
+      code: 'FIBRA',
       codePrefix: 'CPE',
       name: 'CPE',
       status: InventoryCategoryStatus.ACTIVE,
@@ -250,15 +250,15 @@ describe('InventoryCategoryService', () => {
     );
   });
 
-  describe('código de la categoría de equipos de cliente', () => {
-    function withCategory(code: string) {
+  describe('categoría de equipos de cliente', () => {
+    function withCategory(code: string, status = InventoryCategoryStatus.ACTIVE) {
       const existing = Object.assign(new InventoryCategory(), {
         id: 'cat-001',
         tenantId: 'tenant-001',
         code,
         codePrefix: 'CPE',
         name: 'Equipos de cliente',
-        status: InventoryCategoryStatus.ACTIVE,
+        status,
         sortOrder: 0,
       });
       const save = jest.fn().mockImplementation(async (_entity, payload) => payload);
@@ -287,6 +287,36 @@ describe('InventoryCategoryService', () => {
       expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
 
+    it('rechaza con 409 desactivarla y no guarda nada', async () => {
+      const save = withCategory('CPE');
+
+      const attempt = service.update(
+        'cat-001',
+        { name: 'Otro', status: InventoryCategoryStatus.INACTIVE },
+        actor,
+      );
+
+      await expect(attempt).rejects.toThrow(ConflictException);
+      await expect(attempt).rejects.toThrow(
+        'Esta categoría no se puede desactivar: la instalación registra en ella los equipos ' +
+          'de los clientes.',
+      );
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('una que ya estaba inactiva se puede editar y reactivar', async () => {
+      withCategory('CPE', InventoryCategoryStatus.INACTIVE);
+      const { INACTIVE, ACTIVE } = InventoryCategoryStatus;
+
+      await expect(
+        service.update('cat-001', { name: 'Equipos', status: INACTIVE }, actor),
+      ).resolves.toMatchObject({ name: 'Equipos', status: INACTIVE });
+      withCategory('CPE', INACTIVE);
+      await expect(service.update('cat-001', { status: ACTIVE }, actor)).resolves.toMatchObject({
+        status: ACTIVE,
+      });
+    });
+
     it('deja editar lo demás reenviando el mismo código', async () => {
       withCategory('CPE');
 
@@ -297,7 +327,7 @@ describe('InventoryCategoryService', () => {
           name: 'Equipos en comodato',
           description: 'Nueva descripción',
           sortOrder: 3,
-          status: InventoryCategoryStatus.INACTIVE,
+          status: InventoryCategoryStatus.ACTIVE,
         },
         actor,
       );
@@ -307,7 +337,7 @@ describe('InventoryCategoryService', () => {
         name: 'Equipos en comodato',
         description: 'Nueva descripción',
         sortOrder: 3,
-        status: InventoryCategoryStatus.INACTIVE,
+        status: InventoryCategoryStatus.ACTIVE,
       });
     });
 

@@ -4,6 +4,7 @@ import {
   AssetLifecycleEventType,
   InventoryResponsibleType,
   SerializedAssetStatus,
+  StockBalanceCondition,
   StockLocationType,
   StockMovementOrigin,
 } from '@iwana/shared';
@@ -346,6 +347,16 @@ export class SerializedAssetDetailResponseDto {
   @ApiProperty({ enum: SerializedAssetStatus })
   @Allow()
   currentStatus!: SerializedAssetStatus;
+
+  @ApiProperty({
+    enum: StockBalanceCondition,
+    nullable: true,
+    description:
+      'Condición del equipo; `null` en un equipo antiguo cuyo saldo mezcla condiciones. Con ' +
+      '`DAMAGED` no sale hasta repararse.',
+  })
+  @Allow()
+  condition!: StockBalanceCondition | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   @Allow()

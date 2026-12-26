@@ -1,19 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, In } from 'typeorm';
+import { DataSource, Not } from 'typeorm';
+import { InventoryItem, TenantContext, runInTenantSchema } from '@iwana/db';
 import {
-  InventoryItem,
-  PurchaseOrder,
-  PurchaseOrderLine,
-  PurchaseRequestLine,
-  TenantContext,
-  runInTenantSchema,
-} from '@iwana/db';
-import { InventoryItemStatus, PurchaseOrderStatus, PurchaseRequestLineStatus } from '@iwana/shared';
+  InventoryItemKind,
+  InventoryItemStatus,
+  convertPurchaseQuantityToBase,
+  roundToScale,
+} from '@iwana/shared';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { visibleCost } from '../utils/inventory-cost-access';
 import { visibleSupplierName } from '../utils/supplier-identity-access';
 import { resolveValuationUnitCost } from './inventory-costing.service';
-import { loadPlanningAvailability } from './planning-availability';
+import {
+  loadPendingPurchase,
+  loadPlanningAvailability,
+  resolvePurchaseFactor,
+} from './planning-availability';
 
 export type ReplenishmentCriticality = 'out' | 'below-minimum' | 'below-reorder';
 
@@ -22,12 +25,17 @@ export interface ReplenishmentSuggestionRecord {
   itemSku: string;
   itemName: string;
   unitOfMeasure: string;
+  /** Unidad en la que se compra: la que lleva la línea de la solicitud. */
+  purchaseUnitOfMeasure: string;
   available: string;
   pendingPurchase: string;
   minimumStock: string;
   reorderPoint: string;
   targetStock: string;
+  /** En unidad base: lo que entrará al comprar `suggestedPurchaseQty`. */
   suggestedQty: string;
+  /** En unidad de compra; `null` si el producto no tiene un factor de conversión válido. */
+  suggestedPurchaseQty: string | null;
   orderMultiple: string | null;
   minimumOrderQty: string | null;
   leadTimeDays: number | null;
@@ -42,6 +50,7 @@ interface SuggestionCandidate {
   available: number;
   pending: number;
   suggestedQty: number;
+  suggestedPurchaseQty: number | null;
   unitCost: number;
   criticality: ReplenishmentCriticality;
 }
@@ -112,7 +121,10 @@ export class ReplenishmentService {
    * que compute y materialice el resultado en una tabla cacheada,
    * consultada luego vía un endpoint de listado convencional con paginación.
    */
-  async listSuggestions(canReadNaturalSupplier = false): Promise<ReplenishmentSuggestionRecord[]> {
+  async listSuggestions(
+    canReadNaturalSupplier = false,
+    canReadCosts = false,
+  ): Promise<ReplenishmentSuggestionRecord[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     const candidates = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -120,54 +132,13 @@ export class ReplenishmentService {
         where: {
           tenantId,
           purchasable: true,
+          inventoryControlled: true,
+          itemKind: Not(InventoryItemKind.SERVICE),
           status: InventoryItemStatus.ACTIVE,
         },
       });
       const availableByItem = await loadPlanningAvailability(qr.manager, tenantId);
-      const poLines = await qr.manager
-        .createQueryBuilder(PurchaseOrderLine, 'line')
-        .innerJoin(
-          PurchaseOrder,
-          'po',
-          'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
-        )
-        .where('line.tenantId = :tenantId', { tenantId })
-        .andWhere('po.status IN (:...statuses)', {
-          statuses: [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED],
-        })
-        .andWhere('CAST(line.quantity AS numeric) - CAST(line.receivedQuantity AS numeric) > 0')
-        .getMany();
-      const requestLines = await qr.manager.find(PurchaseRequestLine, {
-        where: {
-          tenantId,
-          lineStatus: In([
-            PurchaseRequestLineStatus.OPEN,
-            PurchaseRequestLineStatus.PENDING_QUOTE,
-            PurchaseRequestLineStatus.AWARDED,
-          ]),
-        },
-      });
-
-      const pendingByItem = new Map<string, number>();
-      for (const line of poLines) {
-        const pending = toNumeric(line.quantity) - toNumeric(line.receivedQuantity);
-        if (pending <= 0) {
-          continue;
-        }
-
-        pendingByItem.set(line.itemId, (pendingByItem.get(line.itemId) ?? 0) + pending);
-      }
-
-      for (const line of requestLines) {
-        if (!line.inventoryItemId) {
-          continue;
-        }
-
-        pendingByItem.set(
-          line.inventoryItemId,
-          (pendingByItem.get(line.inventoryItemId) ?? 0) + toNumeric(line.quantityRequested),
-        );
-      }
+      const pendingByItem = await loadPendingPurchase(qr.manager, tenantId, items);
 
       const result: SuggestionCandidate[] = [];
 
@@ -183,15 +154,23 @@ export class ReplenishmentService {
           continue;
         }
 
-        const targetStock = toNumeric(item.targetStock);
+        // Sin objetivo, o con uno menor, se repone al menos hasta el punto de reorden.
+        const targetStock = Math.max(toNumeric(item.targetStock), reorderPoint);
         const moq = item.minimumOrderQty == null ? 0 : toNumeric(item.minimumOrderQty);
-        let suggestedQty = Math.max(targetStock - (available + pending), moq);
-
+        const factor = resolvePurchaseFactor(item);
+        const converts = factor !== null && factor !== 1;
+        const needed = targetStock - (available + pending);
+        // El mínimo y el múltiplo están en unidad de compra: se aplican antes de volver a la base.
+        let suggestedQty = Math.max(converts ? needed / factor : needed, moq);
+        if (converts) {
+          suggestedQty = Math.ceil(roundToScale(suggestedQty, 6));
+        }
         if (item.orderMultiple != null) {
-          const multiple = toNumeric(item.orderMultiple);
-          if (multiple > 0) {
-            suggestedQty = ceilToMultiple(suggestedQty, multiple);
-          }
+          suggestedQty = ceilToMultiple(suggestedQty, toNumeric(item.orderMultiple));
+        }
+        const suggestedPurchaseQty = factor === null ? null : suggestedQty;
+        if (converts) {
+          suggestedQty = convertPurchaseQuantityToBase(suggestedQty, factor);
         }
 
         result.push({
@@ -199,6 +178,7 @@ export class ReplenishmentService {
           available,
           pending,
           suggestedQty,
+          suggestedPurchaseQty,
           unitCost: resolveUnitCost(item),
           criticality: resolveCriticality(available, toNumeric(item.minimumStock)),
         });
@@ -230,7 +210,15 @@ export class ReplenishmentService {
     const supplierSummaries = await this.supplierPartyPort.getSupplierSummariesBatch(partyRefIds);
 
     return candidates.map((candidate) => {
-      const { item, available, pending, suggestedQty, unitCost, criticality } = candidate;
+      const {
+        item,
+        available,
+        pending,
+        suggestedQty,
+        suggestedPurchaseQty,
+        unitCost,
+        criticality,
+      } = candidate;
       const estimatedLineValue = suggestedQty * unitCost;
       const preferredRefId = item.preferredSupplierRefId;
       let preferredSupplier: ReplenishmentSuggestionRecord['preferredSupplier'] = null;
@@ -248,21 +236,25 @@ export class ReplenishmentService {
         itemSku: item.sku,
         itemName: item.name,
         unitOfMeasure: item.unitOfMeasure,
+        purchaseUnitOfMeasure: item.purchaseUnitOfMeasure ?? item.unitOfMeasure,
         available: toQuantity(available),
         pendingPurchase: toQuantity(pending),
         minimumStock: toQuantity(toNumeric(item.minimumStock)),
         reorderPoint: toQuantity(toNumeric(item.reorderPoint)),
         targetStock: toQuantity(toNumeric(item.targetStock)),
         suggestedQty: toQuantity(suggestedQty),
+        suggestedPurchaseQty:
+          suggestedPurchaseQty === null ? null : toQuantity(suggestedPurchaseQty),
         orderMultiple:
           item.orderMultiple == null ? null : toQuantity(toNumeric(item.orderMultiple)),
         minimumOrderQty:
           item.minimumOrderQty == null ? null : toQuantity(toNumeric(item.minimumOrderQty)),
         leadTimeDays: item.leadTimeDays,
         preferredSupplier,
-        estimatedUnitCost: unitCost === 0 ? null : toQuantity(unitCost),
+        estimatedUnitCost: unitCost === 0 ? null : visibleCost(toQuantity(unitCost), canReadCosts),
         // D-F2-4: sin costo conocido → null en unitario y en línea (label UI «Sin costo»)
-        estimatedLineValue: unitCost === 0 ? null : toQuantity(estimatedLineValue),
+        estimatedLineValue:
+          unitCost === 0 ? null : visibleCost(toQuantity(estimatedLineValue), canReadCosts),
         criticality,
       };
     });

@@ -24,6 +24,7 @@ import {
   ASSURANCE_TICKET_PRIORITY_SERIES,
   getAssuranceTicketPriorityLabel,
 } from '@/components/assurance/assurance-labels';
+import { useCanReadInventoryCosts } from '@/components/inventory/inventory-cost-access';
 import { formatExpedienteStatus } from '@/components/crm/expedientes/expediente-ui';
 import { upcomingVisitsCount } from '@/components/scheduling/scheduling-ui';
 import type {
@@ -165,7 +166,11 @@ interface AreaContent {
   footer: string | null;
 }
 
-function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps): AreaContent {
+function resolveAreaContent(
+  id: DashboardAreaId,
+  props: DashboardAreaCardsProps,
+  canReadCosts: boolean,
+): AreaContent {
   switch (id) {
     case 'help-desk': {
       const data = props.assurance.data;
@@ -345,10 +350,18 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
         sourceId: 'inventory',
         body: (
           <>
-            <AreaLead
-              figure={formatCurrency(data?.estimatedTotalValue ?? 0)}
-              caption="valor estimado"
-            />
+            {canReadCosts ? (
+              <AreaLead
+                figure={formatCurrency(data?.estimatedTotalValue ?? 0)}
+                caption="valor estimado"
+              />
+            ) : null}
+            {/* Las barras miden unidades: sin el rótulo se leerían como el valor de arriba. */}
+            {rows.length > 0 ? (
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Existencias por categoría
+              </p>
+            ) : null}
             {rows.length > 0 ? <DashboardBars rows={rows} /> : null}
           </>
         ),
@@ -369,6 +382,7 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
  * No son indicadores: el titular es el estado del área.
  */
 export function DashboardAreaCards(props: DashboardAreaCardsProps) {
+  const canReadCosts = useCanReadInventoryCosts();
   if (props.areaIds.length === 0) return null;
 
   return (
@@ -377,7 +391,7 @@ export function DashboardAreaCards(props: DashboardAreaCardsProps) {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {props.areaIds.map((id) => {
           const health = props.health[id];
-          const content = resolveAreaContent(id, props);
+          const content = resolveAreaContent(id, props, canReadCosts);
           const { status, data } = content.source;
 
           if ((status === 'idle' || status === 'loading') && !data) {

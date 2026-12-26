@@ -280,7 +280,7 @@ test.describe('R3 consumo y custodia bajo demanda (HTTP simulado)', () => {
     });
     await expect(trigger).toBeVisible();
     // El historial del requisito se ve, la custodia disponible todavía no.
-    await expect(drawer.getByText('ONT-INSTALADA-0007')).toBeVisible();
+    await expect(drawer.getByText('ONT-INSTALADA-0007', { exact: true })).toBeVisible();
     await expect(drawer.getByText('En custodia del ejecutor')).toHaveCount(0);
     expect(mocks.inventoryCalls).toEqual([]);
     await evidence(page, 'r3-navegador-material-cerrado');

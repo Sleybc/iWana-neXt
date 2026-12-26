@@ -331,7 +331,8 @@ export class BillingDocumentsController {
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({
     description:
-      'Detalle del documento. Sin `crm.subscribers.document.read`, `buyerSnapshot.documentNumber` sale enmascarado; el PDF lo lleva completo.',
+      'Detalle del documento. Sin `crm.subscribers.document.read`, `buyerSnapshot.documentNumber` sale enmascarado; el PDF lo lleva completo. ' +
+      'Sin `inventory.costs.read`, lo valorado con el costo promedio llega como `SIN_VALOR`; en el PDF, siempre.',
     schema: DOCUMENT_DETAIL_OPENAPI_SCHEMA,
   })
   @ApiNotFoundResponse({ description: 'No se encontró la factura.' })
@@ -369,7 +370,13 @@ export class BillingDocumentsController {
   })
   async issue(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input = new ZodValidationPipe(IssueDocumentsCommandSchema).transform(body);
-    return { data: await this.documents.issue(input.documentIds, actorId(request)) };
+    return {
+      data: await this.documents.issue(
+        input.documentIds,
+        actorId(request),
+        request.effectivePermissions ?? [],
+      ),
+    };
   }
 
   @Post(':id/void')

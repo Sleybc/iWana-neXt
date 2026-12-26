@@ -16,7 +16,6 @@ import {
   InventoryItemStatus,
   InventoryCategoryStatus,
   InventoryTrackingMode,
-  SerializedAssetStatus,
   buildCompositeSku,
   getInventoryBaseUnitCostScale,
   type ListResponse,
@@ -44,10 +43,15 @@ import {
   type InventoryItemUpdatedEvent,
 } from '../events/inventory.events';
 import { SupplierPartyPort } from '../ports/supplier-party.port';
+import { assertCanWriteItemCosts, visibleCost } from '../utils/inventory-cost-access';
 import { visibleSupplierName } from '../utils/supplier-identity-access';
 import { InventoryCategoryService } from './inventory-category.service';
-import { planningStockSql } from './planning-availability';
-import { SERIAL_COMMIT_TERMINAL_STATUSES } from './stock-issue-serial.constants';
+import { saveWithinSavepoint } from './inventory-postgres.util';
+import { planningStockSql, stockProductSql } from './planning-availability';
+import {
+  ASSET_TERMINAL_STATUSES,
+  SERIAL_COMMIT_TERMINAL_STATUSES,
+} from './stock-issue-serial.constants';
 import {
   assertExclusivePageCursor,
   buildCursorMeta,
@@ -111,22 +115,10 @@ function buildBarcodeConflictMessage(barcode: string, owner: InventoryItem): str
  * Fase S2 · CA-S2-03 (copy aprobado G1, spec §A5.3): mensaje accionable que
  * dirige a regularizar con salidas o ajustes — la recepción no vacía saldo.
  */
-const TRACKING_MODE_CHANGE_BLOCKED_MESSAGE =
-  'Este producto tiene saldo en bodega o activos registrados, así que no permite cambiar su Control de material. Regulariza con salidas o ajustes y vuelve a intentarlo.';
+const changeWithStockBlockedMessage = (field: string) =>
+  `Este producto tiene saldo en bodega o activos registrados, así que no permite cambiar su ${field}. Regulariza con salidas o ajustes y vuelve a intentarlo.`;
 
-/**
- * Estados finales del activo (S2.1 · B3): un activo vendido, consumido, dado
- * de baja o perdido ya no condiciona el Control de material del producto. Los
- * demás estados (incluidos custodia, tránsito, reparación o instalado en
- * comodato) siguen bloqueando el cambio.
- */
-const SERIAL_ASSET_TERMINAL_STATUSES: SerializedAssetStatus[] = [
-  SerializedAssetStatus.SOLD,
-  SerializedAssetStatus.INTERNAL_CONSUMED,
-  SerializedAssetStatus.WRITTEN_OFF,
-  SerializedAssetStatus.LOST,
-];
-
+/** Los costos van en `null` para quien no tiene `inventory.costs.read`. */
 export interface InventoryItemResponse {
   id: string;
   tenantId: string;
@@ -142,7 +134,7 @@ export interface InventoryItemResponse {
   categoryCode: string;
   trackingMode: InventoryTrackingMode;
   unitOfMeasure: string;
-  baseCost: string;
+  baseCost: string | null;
   minimumStock: string;
   purchasable: boolean;
   inventoryControlled: boolean;
@@ -151,9 +143,9 @@ export interface InventoryItemResponse {
   supplierSku: string | null;
   purchaseUnitOfMeasure: string | null;
   purchaseToBaseUomFactor: string | null;
-  standardCost: string;
+  standardCost: string | null;
   lastPurchaseCost: string | null;
-  averageCost: string;
+  averageCost: string | null;
   reorderPoint: string;
   targetStock: string;
   minimumOrderQty: string | null;
@@ -179,7 +171,7 @@ export interface InventoryCatalogOption {
   itemKind: InventoryItemKind;
   unitOfMeasure: string;
   purchaseUnitOfMeasure: string | null;
-  standardCost: string;
+  standardCost: string | null;
   preferredSupplierRefId: string | null;
   preferredSupplierName: string | null;
   supplierSku: string | null;
@@ -196,6 +188,7 @@ function legacyCategoryFromCode(code: string): InventoryItemCategory {
 function mapItemToResponse(
   item: InventoryItem,
   category: InventoryCategory,
+  canReadCosts: boolean,
 ): InventoryItemResponse {
   return {
     id: item.id,
@@ -212,7 +205,7 @@ function mapItemToResponse(
     categoryCode: category.code,
     trackingMode: item.trackingMode,
     unitOfMeasure: item.unitOfMeasure,
-    baseCost: item.baseCost,
+    baseCost: visibleCost(item.baseCost, canReadCosts),
     minimumStock: item.minimumStock,
     purchasable: item.purchasable,
     inventoryControlled: item.inventoryControlled,
@@ -221,9 +214,9 @@ function mapItemToResponse(
     supplierSku: item.supplierSku,
     purchaseUnitOfMeasure: item.purchaseUnitOfMeasure,
     purchaseToBaseUomFactor: item.purchaseToBaseUomFactor,
-    standardCost: item.standardCost,
-    lastPurchaseCost: item.lastPurchaseCost,
-    averageCost: item.averageCost,
+    standardCost: visibleCost(item.standardCost, canReadCosts),
+    lastPurchaseCost: visibleCost(item.lastPurchaseCost, canReadCosts),
+    averageCost: visibleCost(item.averageCost, canReadCosts),
     reorderPoint: item.reorderPoint,
     targetStock: item.targetStock,
     minimumOrderQty: item.minimumOrderQty,
@@ -291,13 +284,7 @@ function mapCreateInputToEntity(
       validated.lastPurchaseCost === null || validated.lastPurchaseCost === undefined
         ? null
         : formatMoney(validated.lastPurchaseCost, 0, costScale),
-    averageCost: formatMoney(
-      validated.averageCost !== undefined && validated.averageCost !== null
-        ? validated.averageCost
-        : (validated.lastPurchaseCost ?? validated.standardCost ?? validated.baseCost ?? 0),
-      0,
-      costScale,
-    ),
+    averageCost: formatMoney(validated.averageCost, 0, costScale),
     reorderPoint: formatMoney(validated.reorderPoint),
     targetStock: formatMoney(validated.targetStock),
     minimumOrderQty:
@@ -599,7 +586,10 @@ export class InventoryItemService {
    * Orden: createdAt DESC, id DESC. `total` = conjunto filtrado; cursor aplica después del filtro.
    * `page` y `cursor` excluyentes; sin ambos = primera página keyset.
    */
-  async list(query: ListInventoryItemsQueryInput): Promise<ListResponse<InventoryItemResponse>> {
+  async list(
+    query: ListInventoryItemsQueryInput,
+    canReadCosts = false,
+  ): Promise<ListResponse<InventoryItemResponse>> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListInventoryItemsQuerySchema.parse(query);
     assertExclusivePageCursor(validated);
@@ -669,12 +659,14 @@ export class InventoryItemService {
           SELECT candidate.id
           FROM inventory_items candidate
           LEFT JOIN (
-            SELECT bal.item_id, SUM(bal.available) AS available
+            SELECT bal.item_id, SUM(bal.available) AS available, SUM(bal.on_hand) AS on_hand
             FROM (${planningStockSql(':tenantId')}) bal
             ${locationFilter}
             GROUP BY bal.item_id
           ) planning ON planning.item_id = candidate.id
           WHERE candidate.tenant_id = :tenantId
+            AND candidate.inventory_controlled
+            AND ${stockProductSql('candidate', 'planning.on_hand')}
             AND (COALESCE(planning.available, 0) <= 0
               OR COALESCE(planning.available, 0) < candidate.minimum_stock::numeric)
         )`);
@@ -716,7 +708,7 @@ export class InventoryItemService {
         throw new NotFoundException('No se pudo resolver la categoria del producto.');
       }
 
-      return mapItemToResponse(item, category);
+      return mapItemToResponse(item, category, canReadCosts);
     });
 
     if (usePage) {
@@ -789,7 +781,7 @@ export class InventoryItemService {
     });
   }
 
-  async getById(id: string): Promise<InventoryItemResponse> {
+  async getById(id: string, canReadCosts = false): Promise<InventoryItemResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     const item = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -811,15 +803,17 @@ export class InventoryItemService {
       throw new NotFoundException('No se pudo resolver la categoria del producto.');
     }
 
-    return mapItemToResponse(item, category);
+    return mapItemToResponse(item, category, canReadCosts);
   }
 
   async create(
     input: CreateInventoryItemRequest,
     actor: JwtPayload,
+    canReadCosts = false,
   ): Promise<InventoryItemResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateInventoryItemSchema.parse(input);
+    assertCanWriteItemCosts(validated, canReadCosts);
     await this.assertCommercialReferenceValid(validated.commercialReferenceId);
     const category = await this.resolveCategoryForCreate(validated);
 
@@ -845,15 +839,23 @@ export class InventoryItemService {
         });
 
         if (existing) {
-          throw new ConflictException('Ya existe un item de inventario con ese SKU.');
+          throw new ConflictException('Ya existe un producto con ese SKU.');
         }
 
         try {
-          return await qr.manager.save(
-            InventoryItem,
-            qr.manager.create(InventoryItem, mapCreateInputToEntity(tenantId, validated, category)),
+          return await saveWithinSavepoint(qr.manager, () =>
+            qr.manager.save(
+              InventoryItem,
+              qr.manager.create(
+                InventoryItem,
+                mapCreateInputToEntity(tenantId, validated, category),
+              ),
+            ),
           );
         } catch (error) {
+          if (isSkuUniqueViolation(error)) {
+            throw new ConflictException('Ya existe un producto con ese SKU.');
+          }
           if (isBarcodeUniqueViolation(error)) {
             throw await this.barcodeConflictOrFail(qr.manager, tenantId, validated.barcode!);
           }
@@ -862,15 +864,22 @@ export class InventoryItemService {
       }
 
       for (let attempt = 0; attempt < SKU_GENERATION_RETRY_LIMIT; attempt += 1) {
-        const generatedSku = this.generateSku(category.codePrefix, validated, attempt);
+        const generatedSku = await this.nextFreeSku(
+          qr.manager,
+          tenantId,
+          category.codePrefix,
+          validated,
+        );
         const inputWithSku: CreateInventoryItemInput = { ...validated, sku: generatedSku };
 
         try {
-          return await qr.manager.save(
-            InventoryItem,
-            qr.manager.create(
+          return await saveWithinSavepoint(qr.manager, () =>
+            qr.manager.save(
               InventoryItem,
-              mapCreateInputToEntity(tenantId, inputWithSku, category),
+              qr.manager.create(
+                InventoryItem,
+                mapCreateInputToEntity(tenantId, inputWithSku, category),
+              ),
             ),
           );
         } catch (error) {
@@ -881,7 +890,7 @@ export class InventoryItemService {
           }
 
           if (attempt === SKU_GENERATION_RETRY_LIMIT - 1 && isSkuUniqueViolation(error)) {
-            throw new ConflictException('No fue posible generar un SKU unico para el producto.');
+            throw new ConflictException('No fue posible generar un SKU único para el producto.');
           }
 
           if (!isSkuUniqueViolation(error)) {
@@ -890,28 +899,42 @@ export class InventoryItemService {
         }
       }
 
-      throw new ConflictException('No fue posible generar un SKU unico para el producto.');
+      throw new ConflictException('No fue posible generar un SKU único para el producto.');
     });
 
     this.emitItemCreated(item, actor);
-    return mapItemToResponse(item, category);
+    return mapItemToResponse(item, category, canReadCosts);
   }
 
-  private generateSku(
+  /** El SKU base o, si está ocupado, su primer sufijo libre. */
+  private async nextFreeSku(
+    manager: EntityManager,
+    tenantId: string,
     codePrefix: string,
     input: CreateInventoryItemInput,
-    attempt: number,
-  ): string {
-    return buildCompositeSku(
-      {
-        categoryCodePrefix: codePrefix,
-        itemKind: input.itemKind,
-        name: input.name,
-        brand: input.brand,
-        model: input.model,
-      },
-      attempt,
-    );
+  ): Promise<string> {
+    const candidate = (suffix: number) =>
+      buildCompositeSku(
+        {
+          categoryCodePrefix: codePrefix,
+          itemKind: input.itemKind,
+          name: input.name,
+          brand: input.brand,
+          model: input.model,
+        },
+        suffix,
+      );
+    const rows = await manager
+      .createQueryBuilder(InventoryItem, 'item')
+      .select('item.sku', 'sku')
+      .where('item.tenant_id = :tenantId', { tenantId })
+      .andWhere('item.sku LIKE :base', { base: `${candidate(0)}%` })
+      .getRawMany<{ sku: string }>();
+    const taken = new Set(rows.map((row) => row.sku));
+
+    let suffix = 0;
+    while (taken.has(candidate(suffix))) suffix += 1;
+    return candidate(suffix);
   }
 
   /**
@@ -930,7 +953,7 @@ export class InventoryItemService {
 
     if (!owner) {
       return new ConflictException(
-        `El código de barras ${barcode} ya está en uso por otro artículo del tenant.`,
+        `El código de barras ${barcode} ya está en uso por otro artículo.`,
       );
     }
 
@@ -941,9 +964,11 @@ export class InventoryItemService {
     id: string,
     input: UpdateInventoryItemInput,
     actor: JwtPayload,
+    canReadCosts = false,
   ): Promise<InventoryItemResponse> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateInventoryItemSchema.parse(input);
+    assertCanWriteItemCosts(validated, canReadCosts);
     await this.assertCommercialReferenceValid(validated.commercialReferenceId);
 
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -963,7 +988,15 @@ export class InventoryItemService {
         validated.trackingMode !== undefined &&
         validated.trackingMode !== existing.trackingMode
       ) {
-        await this.assertTrackingModeChangeAllowed(qr.manager, tenantId, id);
+        await this.assertChangeAllowedWithStock(qr.manager, tenantId, id, 'Control de material');
+      }
+
+      // Los saldos no se convierten: con otra unidad base, el mismo número diría otra cantidad.
+      if (
+        validated.unitOfMeasure !== undefined &&
+        validated.unitOfMeasure !== existing.unitOfMeasure
+      ) {
+        await this.assertChangeAllowedWithStock(qr.manager, tenantId, id, 'Unidad de medida');
       }
 
       const category = await this.resolveCategoryForUpdate(validated, existing);
@@ -1041,7 +1074,9 @@ export class InventoryItemService {
       Object.assign(existing, mapUpdateInputToEntity(validated, category, existing));
       let saved: InventoryItem;
       try {
-        saved = await qr.manager.save(InventoryItem, existing);
+        saved = await saveWithinSavepoint(qr.manager, () =>
+          qr.manager.save(InventoryItem, existing),
+        );
       } catch (error) {
         if (isBarcodeUniqueViolation(error) && validated.barcode) {
           throw await this.barcodeConflictOrFail(qr.manager, tenantId, validated.barcode);
@@ -1067,7 +1102,7 @@ export class InventoryItemService {
     }
 
     this.emitItemUpdated(result.saved, actor);
-    return mapItemToResponse(result.saved, result.resolvedCategory);
+    return mapItemToResponse(result.saved, result.resolvedCategory, canReadCosts);
   }
 
   async delete(id: string, actor: JwtPayload): Promise<void> {
@@ -1109,9 +1144,14 @@ export class InventoryItemService {
             SELECT 1 FROM serialized_assets WHERE tenant_id = $1 AND inventory_item_id = $2
           ) AS has_assets,
           EXISTS(SELECT 1 FROM purchase_order_lines WHERE tenant_id = $1 AND item_id = $2) AS has_po_lines,
+          EXISTS(
+            SELECT 1 FROM purchase_request_lines WHERE tenant_id = $1 AND inventory_item_id = $2
+          ) AS has_request_lines,
           EXISTS(SELECT 1 FROM stock_movement_lines WHERE tenant_id = $1 AND item_id = $2) AS has_movements,
           EXISTS(SELECT 1 FROM goods_receipt_lines WHERE tenant_id = $1 AND item_id = $2) AS has_receipts,
-          EXISTS(SELECT 1 FROM inventory_write_offs WHERE tenant_id = $1 AND item_id = $2) AS has_writeoffs
+          EXISTS(SELECT 1 FROM inventory_write_offs WHERE tenant_id = $1 AND item_id = $2) AS has_writeoffs,
+          EXISTS(SELECT 1 FROM stock_issue_lines WHERE tenant_id = $1 AND item_id = $2) AS has_issues,
+          EXISTS(SELECT 1 FROM stock_count_lines WHERE tenant_id = $1 AND item_id = $2) AS has_counts
       `,
       [tenantId, itemId],
     )) as Array<Record<string, boolean>>;
@@ -1122,22 +1162,23 @@ export class InventoryItemService {
 
     if (Object.values(flags).some(Boolean)) {
       throw new BadRequestException(
-        'No se puede eliminar el producto porque tiene stock, activos o movimientos asociados.',
+        'No se puede eliminar el producto porque tiene stock, activos, movimientos, compras, salidas o conteos asociados.',
       );
     }
   }
 
   /**
    * Fase S2 (CA-S2-03), S2.1 · B3: bloquea el cambio de Control de material
-   * cuando el ítem tiene saldo (> 0) en `stock_balances`, reserva comprometida
+   * o de unidad base cuando el ítem tiene saldo (> 0) en `stock_balances`, reserva comprometida
    * (> 0), activos NO terminales en `serialized_assets` o salidas abiertas que
    * lo referencian. Consulta parametrizada bajo `runInTenantSchema` — mismo
    * patrón de flags que `assertItemCanBeDeleted`.
    */
-  private async assertTrackingModeChangeAllowed(
+  private async assertChangeAllowedWithStock(
     manager: EntityManager,
     tenantId: string,
     itemId: string,
+    field: string,
   ): Promise<void> {
     const [flags] = (await manager.query(
       `
@@ -1162,14 +1203,14 @@ export class InventoryItemService {
               AND i.status NOT IN ($7, $8, $9)
           ) AS has_open_issues
       `,
-      [tenantId, itemId, ...SERIAL_ASSET_TERMINAL_STATUSES, ...SERIAL_COMMIT_TERMINAL_STATUSES],
+      [tenantId, itemId, ...ASSET_TERMINAL_STATUSES, ...SERIAL_COMMIT_TERMINAL_STATUSES],
     )) as Array<Record<string, boolean>>;
 
     if (
       flags &&
       (flags.has_stock || flags.has_assets || flags.has_reserved || flags.has_open_issues)
     ) {
-      throw new BadRequestException(TRACKING_MODE_CHANGE_BLOCKED_MESSAGE);
+      throw new BadRequestException(changeWithStockBlockedMessage(field));
     }
   }
 
@@ -1177,11 +1218,12 @@ export class InventoryItemService {
     query: ListCatalogOptionsQueryInput,
     actor: JwtPayload,
     canReadNaturalSupplier = false,
+    canReadCosts = false,
   ): Promise<InventoryCatalogOption[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = ListCatalogOptionsQuerySchema.parse(query);
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const items = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
         .createQueryBuilder(InventoryItem, 'item')
         .innerJoinAndSelect('item.inventoryCategory', 'category')
@@ -1215,34 +1257,35 @@ export class InventoryItemService {
         );
       }
 
-      const items = await qb.getMany();
-      const supplierNames = await this.resolveSupplierNames(
-        items.map((item) => item.preferredSupplierRefId),
-        canReadNaturalSupplier,
-      );
-
-      const options = items.map((item) => ({
-        id: item.id,
-        sku: item.sku,
-        name: item.name,
-        categoryId: item.categoryId,
-        categoryName: item.inventoryCategory.name,
-        categoryCode: item.inventoryCategory.code,
-        category: item.category,
-        itemKind: item.itemKind,
-        unitOfMeasure: item.unitOfMeasure,
-        purchaseUnitOfMeasure: item.purchaseUnitOfMeasure,
-        standardCost: item.standardCost,
-        preferredSupplierRefId: item.preferredSupplierRefId,
-        preferredSupplierName: item.preferredSupplierRefId
-          ? (supplierNames.get(item.preferredSupplierRefId) ?? null)
-          : null,
-        supplierSku: item.supplierSku,
-      }));
-
-      this.emitCatalogOptionsRequested(tenantId, actor, validated.search, options.length);
-      return options;
+      return qb.getMany();
     });
+
+    const supplierNames = await this.resolveSupplierNames(
+      items.map((item) => item.preferredSupplierRefId),
+      canReadNaturalSupplier,
+    );
+
+    const options = items.map((item) => ({
+      id: item.id,
+      sku: item.sku,
+      name: item.name,
+      categoryId: item.categoryId,
+      categoryName: item.inventoryCategory.name,
+      categoryCode: item.inventoryCategory.code,
+      category: item.category,
+      itemKind: item.itemKind,
+      unitOfMeasure: item.unitOfMeasure,
+      purchaseUnitOfMeasure: item.purchaseUnitOfMeasure,
+      standardCost: visibleCost(item.standardCost, canReadCosts),
+      preferredSupplierRefId: item.preferredSupplierRefId,
+      preferredSupplierName: item.preferredSupplierRefId
+        ? (supplierNames.get(item.preferredSupplierRefId) ?? null)
+        : null,
+      supplierSku: item.supplierSku,
+    }));
+
+    this.emitCatalogOptionsRequested(tenantId, actor, validated.search, options.length);
+    return options;
   }
 
   private async assertCommercialReferenceValid(

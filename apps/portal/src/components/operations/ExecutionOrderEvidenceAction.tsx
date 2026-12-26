@@ -332,11 +332,13 @@ export function ExecutionOrderEvidenceHistory({
               podrás intentarlo cuando el servicio esté disponible.
             </AlertDescription>
           </Alert>
-        ) : evidenceState === 'loading' ? (
+        ) : null}
+        {evidenceState === 'loading' ? (
           <div aria-busy="true" aria-label="Cargando evidencias">
             <SkeletonBlock className="h-20" />
           </div>
-        ) : requirementEvidence.length === 0 ? (
+        ) : requirementEvidence.length === 0 &&
+          evidenceState === 'unavailable' ? null : requirementEvidence.length === 0 ? (
           <EmptyState
             variant="block"
             icon={<Info />}

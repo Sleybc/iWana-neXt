@@ -257,7 +257,7 @@ describe('InventoryItemService · coherencia del maestro y bloqueo con saldo (Fa
       );
 
       expect(result.trackingMode).toBe(InventoryTrackingMode.FIXED_ASSET);
-      expect(query).toHaveBeenCalledTimes(1);
+      expect(query.mock.calls.filter(([sql]) => sql.includes('stock_balances'))).toHaveLength(1);
       expect(save).toHaveBeenCalled();
     });
 
@@ -276,7 +276,10 @@ describe('InventoryItemService · coherencia del maestro y bloqueo con saldo (Fa
         actor,
       );
 
-      expect(query).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalledWith(
+        expect.stringContaining('stock_balances'),
+        expect.anything(),
+      );
       expect(save).toHaveBeenCalled();
     });
   });

@@ -42,6 +42,10 @@ export class PurchaseOrder {
   @Column({ name: 'expected_delivery_date', type: 'date', nullable: true })
   expectedDeliveryDate: string | null;
 
+  /** Vacío en las órdenes ya aprobadas antes de registrar al creador. */
+  @Column({ name: 'created_by_user_id', type: 'uuid', nullable: true })
+  createdByUserId: string | null;
+
   @Column({ name: 'approved_by_user_id', type: 'uuid', nullable: true })
   approvedByUserId: string | null;
 
@@ -53,6 +57,10 @@ export class PurchaseOrder {
 
   @Column({ name: 'closed_by_user_id', type: 'uuid', nullable: true })
   closedByUserId: string | null;
+
+  /** Obligatorio al cerrar con cantidades sin recibir. */
+  @Column({ name: 'close_reason', type: 'text', nullable: true })
+  closeReason: string | null;
 
   @Column({ type: 'text', nullable: true })
   notes: string | null;

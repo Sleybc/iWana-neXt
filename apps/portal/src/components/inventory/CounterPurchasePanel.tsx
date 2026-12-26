@@ -19,12 +19,12 @@ import type {
   InventoryCatalogOptionRecord,
   InventoryItemRecord,
   PurchaseTaxPresetRecord,
-  StockLocationRecord,
   StockMovementResultRecord,
 } from '@/lib/api-client';
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { focusElementById, focusFirstVisibleTaxRateInput } from './line-focus';
 import { formatInventoryMoney } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 import { QuoteTaxFields } from './QuoteTaxFields';
 import {
   QUOTE_TAX_CODES,
@@ -35,6 +35,7 @@ import {
   formatQuoteTaxRate,
   getQuoteTaxVisibleLabel,
   resolveQuoteTaxDefaultRate,
+  roundHalfUpToCents,
   type QuoteTaxCode,
   type QuoteTaxState,
 } from './quote-tax-calc';
@@ -47,6 +48,20 @@ import {
   CounterPurchaseLinesTable,
   type CounterPurchaseLineDraft,
 } from './CounterPurchaseLinesTable';
+import {
+  countSerials,
+  estimateLineSubtotal,
+  isSerialTrackedItem,
+  resolveExpectedSerialCount,
+  resolveLineEquivalence,
+} from './receipt-uom';
+import {
+  decimalStringToCents,
+  parseTypedNumber,
+  typedNumberError,
+  UNREADABLE_NUMBER_MESSAGE,
+} from './decimal-cents';
+import { useItemsById } from './use-missing-names';
 import { SupplierPicker } from './SupplierPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
 
@@ -54,7 +69,6 @@ interface CounterPurchasePanelProps {
   items: InventoryItemRecord[];
   catalogOptions: InventoryCatalogOptionRecord[];
   /** @deprecated E-4: la bodega destino usa InventoryLocationPicker; prop opcional por compat. */
-  locations?: StockLocationRecord[];
   isSubmitting: boolean;
   error: string | null;
   lastResult: StockMovementResultRecord | null;
@@ -113,6 +127,7 @@ function buildLineFromCatalog(
   option: InventoryCatalogOptionRecord,
   items: InventoryItemRecord[],
   catalogOptions: InventoryCatalogOptionRecord[],
+  canReadCosts: boolean,
 ): CounterPurchaseLineDraft {
   return {
     id: createLineId(),
@@ -120,7 +135,11 @@ function buildLineFromCatalog(
     sku: option.sku,
     name: option.name,
     quantityReceived: '1',
-    unitCost: option.standardCost || '0',
+    // El catálogo guarda cinco decimales; el campo se lee con dos. Sin costo que mostrar, lo escribe la persona.
+    unitCost:
+      canReadCosts && option.standardCost
+        ? String(decimalStringToCents(option.standardCost) / 100)
+        : '',
     serialNumbers: '',
     requiresSerials: requiresSerialsForItem(items, catalogOptions, option.id),
   };
@@ -129,7 +148,6 @@ function buildLineFromCatalog(
 export function CounterPurchasePanel({
   items,
   catalogOptions,
-  locations: _locations,
   isSubmitting,
   error,
   lastResult,
@@ -143,6 +161,7 @@ export function CounterPurchasePanel({
 }: CounterPurchasePanelProps) {
   const { confirm, confirmation } = usePortalConfirmation();
   const notesId = useId();
+  const canReadCosts = useCanReadInventoryCosts();
   const [partyRefId, setPartyRefId] = useState<string | null>(null);
   const [supplierLabel, setSupplierLabel] = useState<string | null>(null);
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -209,10 +228,26 @@ export function CounterPurchasePanel({
   }, [taxPresets]);
 
   const activeLines = useMemo(
-    () =>
-      lines.filter((line) => line.itemId && Number.parseFloat(line.quantityReceived || '0') > 0),
+    () => lines.filter((line) => line.itemId && parseTypedNumber(line.quantityReceived) > 0),
     [lines],
   );
+
+  // El listado llega paginado: sin el maestro no hay factor de compra a unidad base.
+  const { records: lineItems } = useItemsById(
+    lines.map((line) => line.itemId),
+    items,
+  );
+  const lineViews = lines.map((line) => {
+    const quantity = parseTypedNumber(line.quantityReceived) || 0;
+    return {
+      ...line,
+      requiresSerials:
+        line.requiresSerials ||
+        isSerialTrackedItem(lineItems.find((item) => item.id === line.itemId)),
+      expectedSerials: resolveExpectedSerialCount(lineItems, line.itemId, quantity),
+      equivalence: resolveLineEquivalence(lineItems, line.itemId, quantity),
+    };
+  });
 
   const isDirty = useMemo(() => {
     const taxesDirty = QUOTE_TAX_CODES.some(
@@ -236,13 +271,18 @@ export function CounterPurchasePanel({
     return `${supplier} · ${invoiceNumber.trim() || 'sin factura'} · ${destinationLabel} · ${activeLines.length} línea${activeLines.length === 1 ? '' : 's'}`;
   }, [activeLines.length, destinationLocationLabel, invoiceNumber, supplierLabel]);
 
-  const estimatedTotal = useMemo(() => {
-    return activeLines.reduce((total, line) => {
-      const quantity = Number.parseFloat(line.quantityReceived || '0');
-      const unitCost = Number.parseFloat(line.unitCost || '0');
-      return total + quantity * unitCost;
-    }, 0);
-  }, [activeLines]);
+  const estimatedTotal = roundHalfUpToCents(
+    activeLines.reduce(
+      (total, line) =>
+        total +
+        estimateLineSubtotal(
+          lineItems.find((item) => item.id === line.itemId),
+          parseTypedNumber(line.quantityReceived),
+          parseTypedNumber(line.unitCost) || 0,
+        ),
+      0,
+    ),
+  );
 
   const taxPreview = useMemo(
     () => computeQuoteTaxPreview({ amount: estimatedTotal, shippingCost: 0, taxes }),
@@ -299,20 +339,17 @@ export function CounterPurchasePanel({
   function handleAddProduct(option: InventoryCatalogOptionRecord) {
     const existing = lines.find((line) => line.itemId === option.id);
     if (existing) {
-      setLines((current) =>
-        current.map((line) =>
-          line.id === existing.id
-            ? {
-                ...line,
-                quantityReceived: String(Number.parseFloat(line.quantityReceived || '0') + 1),
-              }
-            : line,
-        ),
-      );
+      const quantity = parseTypedNumber(existing.quantityReceived);
+      // Lo ilegible se deja como está: el campo ya lo señala.
+      if (!Number.isNaN(quantity)) {
+        updateLine(existing.id, {
+          quantityReceived: String(Math.round(quantity * 100 + 100) / 100),
+        });
+      }
       // Fase 27: el foco sigue al producto agregado (cantidad de la línea).
       focusElementById(`counter-line-qty-${existing.id}`);
     } else {
-      const draft = buildLineFromCatalog(option, items, catalogOptions);
+      const draft = buildLineFromCatalog(option, items, catalogOptions, canReadCosts);
       setLines((current) => [...current, draft]);
       focusElementById(`counter-line-qty-${draft.id}`);
     }
@@ -349,29 +386,41 @@ export function CounterPurchasePanel({
       return;
     }
 
+    const unreadable = lines.find(
+      (line) => typedNumberError(line.quantityReceived) || typedNumberError(line.unitCost),
+    );
+    if (unreadable) {
+      setValidationError(UNREADABLE_NUMBER_MESSAGE);
+      focusElementById(`counter-line-qty-${unreadable.id}`);
+      return;
+    }
+
     if (activeLines.length === 0) {
       setValidationError('Agrega al menos un producto con cantidad mayor a cero.');
       focusElementById('counter-purchase-product-search');
       return;
     }
 
-    const missingSerials = activeLines.find((line) => {
-      if (!line.requiresSerials) {
-        return false;
-      }
-      const expected = Math.round(Number.parseFloat(line.quantityReceived || '0'));
-      const serials = line.serialNumbers
-        .split(',')
-        .map((value) => value.trim())
-        .filter(Boolean);
-      return serials.length !== expected;
-    });
+    // Un campo vacío se enviaría como 0 sin que nadie lo escribiera.
+    const withoutCost = activeLines.find((line) => !line.unitCost.trim());
+    if (withoutCost) {
+      setValidationError(`Indica el costo unitario de «${withoutCost.name}».`);
+      focusElementById(`counter-line-cost-${withoutCost.id}`);
+      return;
+    }
 
-    if (missingSerials) {
+    const mismatch = lineViews.find(
+      (line) =>
+        line.requiresSerials &&
+        line.expectedSerials !== null &&
+        countSerials(line.serialNumbers) !== line.expectedSerials,
+    );
+
+    if (mismatch) {
       setValidationError(
-        `En «${missingSerials.name}» la cantidad de seriales debe coincidir con la cantidad recibida.`,
+        `En «${mismatch.name}» se esperaban ${mismatch.expectedSerials} seriales; hay ${countSerials(mismatch.serialNumbers)}.`,
       );
-      focusElementById(`counter-line-serials-${missingSerials.id}`);
+      focusElementById(`counter-line-serials-${mismatch.id}`);
       return;
     }
 
@@ -392,8 +441,8 @@ export function CounterPurchasePanel({
       ...(taxesPayload.length > 0 ? { taxes: taxesPayload } : {}),
       lines: activeLines.map((line) => ({
         itemId: line.itemId,
-        quantityReceived: Number.parseFloat(line.quantityReceived),
-        unitCost: Number.parseFloat(line.unitCost || '0'),
+        quantityReceived: parseTypedNumber(line.quantityReceived),
+        unitCost: parseTypedNumber(line.unitCost),
         serialNumbers: line.serialNumbers
           .split(',')
           .map((value) => value.trim())
@@ -514,7 +563,7 @@ export function CounterPurchasePanel({
                 />
               ) : (
                 <CounterPurchaseLinesTable
-                  lines={lines}
+                  lines={lineViews}
                   onQuantityChange={(lineId, value) =>
                     updateLine(lineId, { quantityReceived: value })
                   }

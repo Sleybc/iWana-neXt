@@ -10,8 +10,10 @@ import {
   TableHeader,
   TableRow,
 } from '@iwana/ui';
+import { getInventoryUnitOfMeasureLabelForQuantity } from '@iwana/shared';
 import type { PurchaseRequestLineRecord } from '@/lib/api-client';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
+import { parseTypedNumber, typedNumberError } from './decimal-cents';
 
 export type QuoteLineUnitCostMap = Record<string, string>;
 
@@ -19,13 +21,17 @@ export function buildQuoteLinesPayload(
   unitCosts: QuoteLineUnitCostMap,
   requestLines: PurchaseRequestLineRecord[],
 ): Array<{ purchaseRequestLineId: string; unitCost: number }> {
+  // Una línea ilegible invalida la oferta entera: omitirla la guardaría incompleta.
+  if (requestLines.some((line) => typedNumberError(unitCosts[line.id] ?? ''))) {
+    return [];
+  }
   const payload: Array<{ purchaseRequestLineId: string; unitCost: number }> = [];
   for (const line of requestLines) {
     const raw = unitCosts[line.id]?.trim() ?? '';
     if (!raw) {
       continue;
     }
-    const unitCost = Number.parseFloat(raw);
+    const unitCost = parseTypedNumber(raw);
     if (!Number.isFinite(unitCost) || unitCost <= 0) {
       continue;
     }
@@ -38,11 +44,13 @@ export function sumQuoteLinesTotal(
   unitCosts: QuoteLineUnitCostMap,
   requestLines: PurchaseRequestLineRecord[],
 ): number {
-  return buildQuoteLinesPayload(unitCosts, requestLines).reduce((total, entry) => {
+  const total = buildQuoteLinesPayload(unitCosts, requestLines).reduce((sum, entry) => {
     const line = requestLines.find((item) => item.id === entry.purchaseRequestLineId);
     const quantity = Number.parseFloat(line?.quantityRequested ?? '0');
-    return total + quantity * entry.unitCost;
+    return sum + quantity * entry.unitCost;
   }, 0);
+  // El servidor fija el monto con `toFixed(2)` antes de calcular los tributos.
+  return Number(total.toFixed(2));
 }
 
 function lineLabel(line: PurchaseRequestLineRecord): string {
@@ -96,7 +104,7 @@ export function SupplierQuoteLinesEditor({
           <TableBody>
             {requestLines.map((line) => {
               const unitCostRaw = value[line.id] ?? '';
-              const unitCost = Number.parseFloat(unitCostRaw);
+              const unitCost = parseTypedNumber(unitCostRaw);
               const quantity = Number.parseFloat(line.quantityRequested);
               const subtotal =
                 Number.isFinite(unitCost) && unitCost > 0 && Number.isFinite(quantity)
@@ -110,7 +118,10 @@ export function SupplierQuoteLinesEditor({
                   <TableCell>
                     <p className="font-medium">{label}</p>
                     <p className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                      {line.unitOfMeasure}
+                      {getInventoryUnitOfMeasureLabelForQuantity(
+                        Number(line.quantityRequested),
+                        line.unitOfMeasure,
+                      )}
                     </p>
                   </TableCell>
                   <TableCell>{formatInventoryQuantity(line.quantityRequested)}</TableCell>
@@ -122,6 +133,7 @@ export function SupplierQuoteLinesEditor({
                       min="0.01"
                       step="0.01"
                       value={unitCostRaw}
+                      error={typedNumberError(unitCostRaw)}
                       disabled={disabled}
                       onChange={(event) => onChange({ ...value, [line.id]: event.target.value })}
                       helperText="Sin IVA"

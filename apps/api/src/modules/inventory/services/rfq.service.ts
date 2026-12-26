@@ -42,7 +42,7 @@ export interface PurchaseRfqDetail {
   lines: PurchaseRequestLine[];
 }
 
-const ACTIVE_RFQ_STATUSES = [
+export const ACTIVE_RFQ_STATUSES = [
   PurchaseRfqStatus.DRAFT,
   PurchaseRfqStatus.SENT,
   PurchaseRfqStatus.RECEIVING,
@@ -130,6 +130,8 @@ export class RfqService {
   ): Promise<PurchaseRfqInvitation[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = InviteSuppliersSchema.parse(input);
+    // Parties abre su propia conexión: se consulta antes y se exige dentro de la transacción.
+    const activeRefs = await this.supplierPartyPort.filterActiveSupplierRefs(validated.partyRefIds);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
@@ -154,9 +156,6 @@ export class RfqService {
           validated.partyRefIds,
         );
 
-        const activeRefs = await this.supplierPartyPort.filterActiveSupplierRefs(
-          validated.partyRefIds,
-        );
         const invalidRefs = validated.partyRefIds.filter(
           (partyRefId) => !activeRefs.has(partyRefId),
         );
@@ -242,7 +241,14 @@ export class RfqService {
           throw new BadRequestException('Debes invitar al menos un proveedor antes de enviar.');
         }
 
-        const request = await this.requirePurchaseRequest(manager, tenantId, rfq.purchaseRequestId);
+        const request = await this.requirePurchaseRequest(
+          manager,
+          tenantId,
+          rfq.purchaseRequestId,
+          {
+            lock: true,
+          },
+        );
         const lines = await manager.find(PurchaseRequestLine, {
           where: { tenantId, purchaseRequestId: request.id },
         });
@@ -318,6 +324,11 @@ export class RfqService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
+        // La ronda se lee con la solicitud bloqueada: cancelarla también cancela la ronda.
+        const { purchaseRequestId } = await this.requireRfq(manager, tenantId, rfqId);
+        const request = await this.requirePurchaseRequest(manager, tenantId, purchaseRequestId, {
+          lock: true,
+        });
         const rfq = await this.requireRfq(manager, tenantId, rfqId);
 
         if (rfq.status === PurchaseRfqStatus.CLOSED) {
@@ -331,7 +342,6 @@ export class RfqService {
         const invitations = await manager.find(PurchaseRfqInvitation, {
           where: { tenantId, rfqId },
         });
-        const request = await this.requirePurchaseRequest(manager, tenantId, rfq.purchaseRequestId);
         const now = new Date();
 
         rfq.status = PurchaseRfqStatus.CLOSED;
@@ -400,6 +410,14 @@ export class RfqService {
 
     if (!invitation) {
       throw new NotFoundException('La invitación de cotización no existe.');
+    }
+
+    if (
+      ![PurchaseRfqInvitationStatus.INVITED, PurchaseRfqInvitationStatus.RESPONDED].includes(
+        invitation.status,
+      )
+    ) {
+      throw new BadRequestException('La invitación ya no admite una cotización.');
     }
 
     if (invitation.partyRefId !== input.partyRefId) {
@@ -517,9 +535,12 @@ export class RfqService {
     manager: EntityManager,
     tenantId: string,
     purchaseRequestId: string,
+    options: { lock?: boolean } = {},
   ): Promise<PurchaseRequest> {
     const request = await manager.findOne(PurchaseRequest, {
       where: { id: purchaseRequestId, tenantId },
+      // Misma fila que bloquean cotizar y aprobar: sin esto, cerrar la ronda desharía la aprobación.
+      ...(options.lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
 
     if (!request) {

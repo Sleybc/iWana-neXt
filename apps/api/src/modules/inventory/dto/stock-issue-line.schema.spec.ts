@@ -56,6 +56,19 @@ describe('StockIssueLineSchema seriales múltiples (MOD12 S2 · B1)', () => {
     expect(line?.serializedAssetIds).toEqual([ASSET_A, ASSET_B]);
   });
 
+  it('la cantidad admite hasta dos decimales', () => {
+    const parse = (requestedQty: number) =>
+      CreateStockIssueSchema.safeParse(buildCreatePayload([{ itemId: ITEM_ID, requestedQty }]));
+
+    expect(parse(0.29).success).toBe(true);
+    expect(parse(1.005).error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['lines', 0, 'requestedQty'],
+        message: 'La cantidad admite hasta dos decimales.',
+      }),
+    ]);
+  });
+
   it('rechaza serializedAssetIds vacío cuando se envía', () => {
     const result = CreateStockIssueSchema.safeParse(
       buildCreatePayload([{ itemId: ITEM_ID, requestedQty: 1, serializedAssetIds: [] }]),

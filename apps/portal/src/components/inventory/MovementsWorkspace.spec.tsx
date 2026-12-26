@@ -1,15 +1,53 @@
-import { render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SerializedAssetStatus } from '@iwana/shared';
 import { getSerializedAssetStatusLabel } from './inventory-labels';
 import { MovementsWorkspace, type ReturnFormState, type SaleFormState } from './MovementsWorkspace';
+import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
 jest.mock('./InventoryItemPicker', () => ({
-  InventoryItemPicker: ({ label }: { label?: string }) => <div>{label ?? 'Producto'}</div>,
+  InventoryItemPicker: ({
+    id,
+    label = 'Producto',
+    selectedLabel,
+    onChange,
+  }: {
+    id?: string;
+    label?: string;
+    selectedLabel?: string | null;
+    onChange: (value: string, item: { label: string }) => void;
+  }) => (
+    <div>
+      {label}
+      <button type="button" onClick={() => onChange(`${id}-value`, { label: `Nombre ${id}` })}>
+        Elegir {id}
+      </button>
+      <span data-testid={`selected-${id}`}>{selectedLabel ?? ''}</span>
+    </div>
+  ),
 }));
 
 jest.mock('./InventoryLocationPicker', () => ({
-  InventoryLocationPicker: ({ label }: { label?: string }) => <div>{label ?? 'Bodega'}</div>,
+  InventoryLocationPicker: ({
+    id,
+    label = 'Bodega',
+    selectedLabel,
+    onChange,
+  }: {
+    id?: string;
+    label?: string;
+    selectedLabel?: string | null;
+    onChange: (value: string, item: { label: string }) => void;
+  }) => (
+    <div>
+      {label}
+      <button type="button" onClick={() => onChange(`${id}-value`, { label: `Nombre ${id}` })}>
+        Elegir {id}
+      </button>
+      <span data-testid={`selected-${id}`}>{selectedLabel ?? ''}</span>
+    </div>
+  ),
 }));
 
 const defaultSaleForm: SaleFormState = {
@@ -81,6 +119,32 @@ describe('MovementsWorkspace · Fase H5', () => {
     expect(status()).not.toBeInTheDocument();
   });
 
+  it('«1.000» no se lee como 1: lo señala y no deja registrar la venta', () => {
+    render(
+      <MovementsWorkspace
+        saleForm={{
+          ...defaultSaleForm,
+          itemId: 'item-1',
+          locationId: 'loc-1',
+          commercialRefId: 'REF-1',
+          quantity: '1.000',
+        }}
+        onSaleFormChange={jest.fn()}
+        returnForm={defaultReturnForm}
+        onReturnFormChange={jest.fn()}
+        saleSerialControl="none"
+        returnSerialControl="unknown"
+        isSubmittingMovement={false}
+        movementError={null}
+        onSale={jest.fn()}
+        onReturn={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText(UNREADABLE_NUMBER_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Registrar venta' })).toBeDisabled();
+  });
+
   it('expone opciones de estado de retorno en español', async () => {
     const user = userEvent.setup();
     const onReturnFormChange = jest.fn();
@@ -123,5 +187,83 @@ describe('MovementsWorkspace · Fase H5', () => {
         targetStatus: SerializedAssetStatus.IN_TESTING,
       }),
     );
+  });
+});
+
+/** El estado de los formularios vive fuera de la sección, que se desmonta al cambiar de una a otra. */
+function SectionHarness() {
+  const [visible, setVisible] = useState(true);
+  const [saleForm, setSaleForm] = useState(defaultSaleForm);
+  const [returnForm, setReturnForm] = useState(defaultReturnForm);
+  return (
+    <>
+      <button type="button" onClick={() => setVisible((current) => !current)}>
+        Cambiar de sección
+      </button>
+      {visible ? (
+        <MovementsWorkspace
+          saleForm={saleForm}
+          onSaleFormChange={setSaleForm}
+          returnForm={returnForm}
+          onReturnFormChange={setReturnForm}
+          saleSerialControl="unknown"
+          returnSerialControl="unknown"
+          isSubmittingMovement={false}
+          movementError={null}
+          onSale={jest.fn()}
+          onReturn={jest.fn()}
+        />
+      ) : null}
+    </>
+  );
+}
+
+describe('MovementsWorkspace · al volver a la sección (B4)', () => {
+  it('los campos siguen mostrando lo elegido', async () => {
+    const user = userEvent.setup();
+    render(<SectionHarness />);
+    const fields = [
+      'sale-item',
+      'sale-location',
+      'return-item',
+      'return-source',
+      'return-destination',
+    ];
+    for (const id of fields) {
+      await user.click(screen.getByRole('button', { name: `Elegir ${id}` }));
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar de sección' }));
+    await user.click(screen.getByRole('button', { name: 'Cambiar de sección' }));
+
+    for (const id of fields) {
+      expect(screen.getByTestId(`selected-${id}`)).toHaveTextContent(`Nombre ${id}`);
+    }
+  });
+});
+
+describe('MovementsWorkspace · error en el formulario que falló', () => {
+  it.each([
+    ['sale', 'Registrar venta', 'Registrar devolución'],
+    ['return', 'Registrar devolución', 'Registrar venta'],
+  ] as const)('%s', (form, own, other) => {
+    render(
+      <MovementsWorkspace
+        saleForm={defaultSaleForm}
+        onSaleFormChange={jest.fn()}
+        returnForm={defaultReturnForm}
+        onReturnFormChange={jest.fn()}
+        saleSerialControl="unknown"
+        returnSerialControl="unknown"
+        isSubmittingMovement={false}
+        movementError={{ form, message: 'No hay disponible suficiente.' }}
+        onSale={jest.fn()}
+        onReturn={jest.fn()}
+      />,
+    );
+
+    const panel = screen.getByRole('alert').parentElement!;
+    expect(within(panel).getByRole('button', { name: own })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: other })).not.toBeInTheDocument();
   });
 });

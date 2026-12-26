@@ -3,6 +3,7 @@
 import { inventoryApi, type InventoryItemRecord } from '@/lib/api-client';
 import { isSerializedTrackingMode } from './stock-issue-line-utils';
 import { useStockQuery } from './use-stock-query';
+import { parseTypedNumber } from './decimal-cents';
 
 /** `unknown`: sin producto o sin su detalle todavía; decide la API. */
 export type SerialControl = 'required' | 'none' | 'unknown';
@@ -22,7 +23,7 @@ export function useSerialControl(itemId: string): SerialControl {
 export function serialValues(control: SerialControl, serialNumber: string, quantity: string) {
   return {
     serialNumber: control === 'none' ? null : serialNumber.trim() || null,
-    quantity: control === 'required' ? 1 : Number(quantity || '0'),
+    quantity: control === 'required' ? 1 : parseTypedNumber(quantity),
   };
 }
 

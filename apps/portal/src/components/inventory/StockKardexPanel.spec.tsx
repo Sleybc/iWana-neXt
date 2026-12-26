@@ -1,9 +1,16 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StockMovementOrigin } from '@iwana/shared';
 import { inventoryApi } from '@/lib/api-client';
 import { StockKardexPanel } from './StockKardexPanel';
 import { formatInventoryCostOrNone, INVENTORY_UNIT_COST_LABEL } from './inventory-labels';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const pushMock = jest.fn();
 const replaceMock = jest.fn();
@@ -25,6 +32,7 @@ jest.mock('@/lib/api-client', () => {
     inventoryApi: {
       ...actual.inventoryApi,
       listMovements: jest.fn(),
+      listLocations: jest.fn(),
     },
   };
 });
@@ -239,5 +247,185 @@ describe('StockKardexPanel ADR-065', () => {
         return text.includes(INVENTORY_UNIT_COST_LABEL) && text.includes(expectedCost);
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('StockKardexPanel · filtro de bodega al volver (B4)', () => {
+  it('nombra la bodega que ya viene filtrada en la URL', async () => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams('kardex.locationId=loc-1');
+    listMovementsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
+    (inventoryApi.listLocations as jest.Mock).mockResolvedValue({
+      data: [{ id: 'loc-1', name: 'Bodega central' }],
+      meta: { nextCursor: null, total: 1 },
+    });
+
+    render(<StockKardexPanel />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Bodega' })).toHaveValue('Bodega central'),
+    );
+  });
+});
+
+describe('StockKardexPanel · sin permiso de costos', () => {
+  it('las líneas no muestran costo unitario', async () => {
+    setCanReadCosts(false);
+    searchParamsMock = new URLSearchParams();
+    listMovementsMock.mockResolvedValue({
+      data: [
+        {
+          ...movementFixture('mov-cost', 'MOV-000050'),
+          lines: [
+            {
+              id: 'line-cost',
+              itemId: 'item-001',
+              itemSku: 'CAB-01',
+              locationId: 'loc-001',
+              locationName: 'Central',
+              lotId: null,
+              lotNumber: null,
+              serializedAssetId: null,
+              quantity: '5.00',
+              unitCost: '116500.00',
+            },
+          ],
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+
+    render(<StockKardexPanel />);
+    await waitFor(() => {
+      expect(within(kardexTable()).getByText('MOV-000050')).toBeInTheDocument();
+    });
+    await userEvent.setup().click(within(kardexTable()).getByLabelText('Expandir líneas'));
+
+    expect(within(kardexTable()).getByRole('listitem').textContent).toMatch(/Central · 5$/);
+    expect(screen.queryByText(new RegExp(INVENTORY_UNIT_COST_LABEL))).not.toBeInTheDocument();
+  });
+});
+
+describe('StockKardexPanel · filtro por equipo', () => {
+  const initialFilters = { serializedAssetId: 'asset-1' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams('serializedAssetId=asset-1');
+    replaceMock.mockImplementation((href: string) => {
+      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
+    });
+    listMovementsMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
+    jest
+      .spyOn(inventoryApi, 'getAsset')
+      .mockResolvedValue({ id: 'asset-1', serialNumber: 'SN-0001' } as never);
+  });
+
+  it('lo conserva al volver a leer y al cambiar otro filtro, y lo muestra', async () => {
+    const view = render(<StockKardexPanel initialFilters={initialFilters} />);
+    expect(await screen.findByText('Equipo: SN-0001')).toBeInTheDocument();
+
+    view.rerender(<StockKardexPanel initialFilters={initialFilters} />);
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-07-01' } });
+    view.rerender(<StockKardexPanel initialFilters={initialFilters} />);
+
+    await waitFor(() =>
+      expect(listMovementsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ serializedAssetId: 'asset-1', dateFrom: '2026-07-01' }),
+      ),
+    );
+  });
+
+  it.each(['Quitar filtro: Equipo: SN-0001', 'Limpiar filtros'])(
+    '«%s» pide quitarlo de la dirección',
+    async (name) => {
+      const user = userEvent.setup();
+      const onRemoveAsset = jest.fn();
+      render(<StockKardexPanel initialFilters={initialFilters} onRemoveAsset={onRemoveAsset} />);
+      await screen.findByText('Equipo: SN-0001');
+
+      await user.click(screen.getByRole('button', { name }));
+
+      expect(onRemoveAsset).toHaveBeenCalledWith(name === 'Limpiar filtros');
+    },
+  );
+});
+
+describe('StockKardexPanel · baja de un equipo en tránsito', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+  });
+
+  it('dice que la línea en cero no cambia el saldo', async () => {
+    listMovementsMock.mockResolvedValue({
+      data: [
+        {
+          ...movementFixture('mov-9', 'MOV-000009', StockMovementOrigin.WRITE_OFF),
+          lines: [
+            {
+              id: 'line-9',
+              itemId: 'item-1',
+              itemSku: 'ONT-01',
+              locationId: 'loc-1',
+              locationName: 'Central',
+              lotNumber: null,
+              serializedAssetId: 'asset-1',
+              quantity: '0.00',
+              unitCost: null,
+            },
+          ],
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+    const user = userEvent.setup();
+    render(<StockKardexPanel />);
+
+    await screen.findByRole('table', { name: 'Movimientos de inventario' });
+    await user.click(within(kardexTable()).getByRole('button', { name: 'Expandir líneas' }));
+
+    expect(within(kardexTable()).getByText(/ONT-01 · Central/)).toHaveTextContent(
+      'Sin cambio de saldo',
+    );
+  });
+});
+
+describe('StockKardexPanel · columna «Razón»', () => {
+  const withNotes = (notes: string | null, origin = StockMovementOrigin.INTERNAL_CONSUMPTION) => ({
+    data: [{ ...movementFixture('mov-010', 'MOV-000010', origin), notes }],
+    total: 1,
+    page: 1,
+    limit: 20,
+  });
+
+  async function reasonCell() {
+    render(<StockKardexPanel />);
+    const number = await waitFor(() => within(kardexTable()).getByText('MOV-000010'));
+    return number.closest('tr')!.querySelectorAll('td')[3]!;
+  }
+
+  it.each([
+    ['Reposición de oficina', 'Reposición de oficina'],
+    ['Reposición de oficina | ACTA', 'Reposición de oficina'],
+    ['ACTA | Entregado en recepción', 'Entregado en recepción'],
+    ['ACTA', '—'],
+    ['Acta: ACTA | Sin novedad', 'Sin novedad'],
+    ['Acta: AC-2026-01', 'Acta: AC-2026-01'],
+  ])('notas «%s» se leen «%s»', async (notes, shown) => {
+    listMovementsMock.mockResolvedValue(withNotes(notes));
+    expect(await reasonCell()).toHaveTextContent(shown, { normalizeWhitespace: true });
+    expect((await screen.findAllByText(shown)).length).toBeGreaterThan(0);
+  });
+
+  it('no muestra el texto interno de los movimientos de una orden de trabajo', async () => {
+    listMovementsMock.mockResolvedValue(
+      withNotes('Movimiento originado desde OT (INSTALL).', StockMovementOrigin.EXECUTION_ORDER),
+    );
+    expect(await reasonCell()).toHaveTextContent('—');
   });
 });

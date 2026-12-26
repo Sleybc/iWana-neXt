@@ -1,7 +1,7 @@
 # PRD - MOD12 Inventario / SCM
 
 **Version:** 1.1  
-**Estado:** En revision — baseline v1.0 aprobado; ampliacion OT v1.1 sujeta a ADR-068 (propuesto)  
+**Estado:** En revision — baseline v1.0 aprobado; ampliacion OT v1.1 sujeta a ADR-068 (Aprobado, 2026-07-27)  
 **Fecha:** 2026-07-27  
 **Modo activo:** Mixto  
 **Autor:** AI-EM-ARCH  
@@ -248,7 +248,6 @@ Base purchasing: `/api/v1/purchasing`
 | GET | `/inventory/assets/:id` | Ficha 360 de activo | inventory.stock.read |
 | GET | `/inventory/balances` | Consultar saldos | inventory.stock.read |
 | POST | `/inventory/transfers` | Transferir stock | inventory.stock.manage |
-| POST | `/inventory/movements/execution-order` | Confirmar movimiento desde OT | inventory.stock.manage |
 | POST | `/inventory/movements/sale` | Registrar salida por venta | inventory.stock.manage |
 | POST | `/inventory/movements/internal-consumption` | Registrar consumo interno | inventory.stock.manage |
 | POST | `/inventory/returns` | Registrar retorno | inventory.stock.manage |
@@ -355,6 +354,6 @@ MOD12 sigue siendo la unica verdad de custodia, saldo, serial y movimiento. La a
 
 `ExecutionOrderClosedV1` no origina consumo. MOD11 no escribe ledger ni comparte transacción/repositorio con MOD12.
 
-**Gate:** esta ampliacion no altera el baseline aprobado hasta que ADR-068 (propuesto) sea promovido a `Aprobado` y G4 congele los contratos.
+**Gate:** esta ampliacion no altera el baseline aprobado hasta que G4 congele los contratos. ADR-068 está aprobado desde el 2026-07-27.
 
 **Trazabilidad:** `docs/hlds/HLD-MOD12-INVENTARIO-SCM-v1.0.md`, `docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md`.

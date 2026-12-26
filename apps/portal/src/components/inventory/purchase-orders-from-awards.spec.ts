@@ -412,6 +412,24 @@ describe('purchase-orders-from-awards', () => {
     expect(() => previewsToCreateOrderDto('pr-001', previews)).toThrow(/monedas distintas/);
   });
 
+  it('propone solo lo adjudicado que falta por ordenar y omite lo ya cubierto', () => {
+    const [awardA, awardB] = buildDetail().awards;
+    const previews = buildOrdersFromAwards(
+      buildDetail({
+        awards: [
+          { ...awardA!, awardedQuantity: '10.00', orderedQuantity: '4.90' },
+          { ...awardB!, orderedQuantity: '1.00' },
+        ],
+      }),
+    );
+
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.lines).toEqual([
+      expect.objectContaining({ purchaseRequestLineId: 'line-a', quantity: 5.1 }),
+    ]);
+    expect(previews[0]?.subtotal).toBeCloseTo(40800);
+  });
+
   it('segunda tanda: excluye líneas ordenadas con orden viva y emite solo lo pendiente (DEF-AWD-002)', () => {
     const liveOrder: PurchaseOrderRecord = {
       id: 'po-1',
@@ -429,14 +447,11 @@ describe('purchase-orders-from-awards', () => {
       createdAt: '2026-07-02T00:00:00.000Z',
       updatedAt: '2026-07-02T00:00:00.000Z',
     };
+    const [awardA, awardB] = buildDetail().awards;
     const detail = buildDetail({
-      lines: [
-        {
-          ...buildDetail().lines[0]!,
-          id: 'line-a',
-          lineStatus: PurchaseRequestLineStatus.ORDERED,
-        },
-        { ...buildDetail().lines[1]!, id: 'line-b', lineStatus: PurchaseRequestLineStatus.AWARDED },
+      awards: [
+        { ...awardA!, orderedQuantity: '2.00' },
+        { ...awardB!, orderedQuantity: '0.00' },
       ],
       orders: [liveOrder],
     });
@@ -525,7 +540,7 @@ describe('purchase-orders-from-awards', () => {
       updatedAt: '2026-07-02T00:00:00.000Z',
     }));
     const detail = buildDetail({
-      lines: base.lines.map((line) => ({ ...line, lineStatus: PurchaseRequestLineStatus.ORDERED })),
+      awards: base.awards.map((award) => ({ ...award, orderedQuantity: award.awardedQuantity })),
       orders,
     });
 

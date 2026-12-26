@@ -141,6 +141,7 @@ describe('StockIssueService', () => {
       .mockImplementationOnce(async (_entity, payload) => payload);
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save,
       // MOD12 S1 · B3: la carga batch de ítems usa `find`; sin maestro no hay serial que validar.
@@ -269,6 +270,7 @@ describe('StockIssueService', () => {
 
     function baseManager(overrides: Record<string, unknown> = {}) {
       const manager = {
+        query: jest.fn(),
         transaction: jest
           .fn()
           .mockImplementation(async (work: (m: unknown) => unknown) => work(manager)),
@@ -622,6 +624,7 @@ describe('StockIssueService', () => {
 
   it('rejects WAREHOUSE_TO_WAREHOUSE when destination is another MAIN_WAREHOUSE location', async () => {
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save: jest.fn(),
       create: jest.fn((_entity, payload) => payload),
@@ -667,6 +670,7 @@ describe('StockIssueService', () => {
 
   it('rejects create with wrong destination type for OFFICE_REPLENISHMENT', async () => {
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save: jest.fn(),
       create: jest.fn((_entity, payload) => payload),
@@ -711,6 +715,7 @@ describe('StockIssueService', () => {
 
   it('rejects create when destination is CUSTOMER_SITE', async () => {
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save: jest.fn(),
       create: jest.fn((_entity, payload) => payload),
@@ -775,6 +780,7 @@ describe('StockIssueService', () => {
     ];
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save: jest.fn(),
       create: jest.fn((_entity, payload) => payload),
@@ -840,6 +846,7 @@ describe('StockIssueService', () => {
     };
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(existingIssue),
     };
@@ -859,6 +866,7 @@ describe('StockIssueService', () => {
 
   it('rejects create when source is not MAIN_WAREHOUSE', async () => {
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save: jest.fn(),
       create: jest.fn((_entity, payload) => payload),
@@ -954,6 +962,7 @@ describe('StockIssueService', () => {
     const balanceService = createStockBalanceServiceMock();
     const mirrorQb = buildMirrorUpdateQb();
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockResolvedValue(existing),
       find: jest
@@ -1032,6 +1041,7 @@ describe('StockIssueService', () => {
 
     const mirrorQb = buildMirrorUpdateQb();
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (entity, options) => {
         if (entity === StockIssue) {
@@ -1082,10 +1092,14 @@ describe('StockIssueService', () => {
         idempotencyKey: 'stock-issue:issue-001',
         sourceLocationId: 'loc-source',
         destinationLocationId: 'loc-dest',
-        handoffReference: 'ACTA',
+        handoffNotes: 'Entrega',
       }),
       expect.objectContaining({ sub: 'support-001' }),
     );
+    // La forma de entrega es un código, no la referencia de un acta.
+    expect(
+      stockLedgerServiceMock.recordStockIssueTransferWithManager.mock.calls[0]![2],
+    ).not.toHaveProperty('handoffReference');
     expect(dispatched.stockMovementId).toBe('mov-001');
     expect(manager.save).toHaveBeenCalledWith(
       StockIssue,
@@ -1129,6 +1143,7 @@ describe('StockIssueService', () => {
     ];
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (entity, options) => {
         if (entity === StockIssue) {
@@ -1206,6 +1221,7 @@ describe('StockIssueService', () => {
     };
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (entity, options) => {
         if (entity === StockIssue) return options.where.id === 'issue-002' ? issue : null;
@@ -1243,7 +1259,12 @@ describe('StockIssueService', () => {
       actor,
     );
 
-    expect(stockLedgerServiceMock.recordStockIssueSaleWithManager).toHaveBeenCalled();
+    expect(stockLedgerServiceMock.recordStockIssueSaleWithManager).toHaveBeenCalledWith(
+      expect.anything(),
+      'tenant-001',
+      expect.objectContaining({ notes: null }),
+      actor,
+    );
     expect(dispatched.stockMovementId).toBe('mov-002');
   });
 
@@ -1286,6 +1307,7 @@ describe('StockIssueService', () => {
     };
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (entity, options) => {
         if (entity === StockIssue) return options.where.id === 'issue-003' ? issue : null;
@@ -1325,7 +1347,12 @@ describe('StockIssueService', () => {
 
     expect(
       stockLedgerServiceMock.recordStockIssueInternalConsumptionWithManager,
-    ).toHaveBeenCalled();
+    ).toHaveBeenCalledWith(
+      expect.anything(),
+      'tenant-001',
+      expect.objectContaining({ notes: null }),
+      actor,
+    );
     expect(dispatched.stockMovementId).toBe('mov-003');
   });
 
@@ -1337,6 +1364,7 @@ describe('StockIssueService', () => {
       .mockImplementationOnce(async (_entity, payload) => payload);
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save,
       // MOD12 S1 · B3: la carga batch de ítems usa `find`; sin maestro no hay serial que validar.
@@ -1414,6 +1442,7 @@ describe('StockIssueService', () => {
     });
 
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       save: jest
         .fn()
@@ -1519,6 +1548,7 @@ describe('StockIssueService', () => {
       recordStockIssueInternalConsumptionWithManager: jest.fn(),
     };
     const manager = {
+      query: jest.fn(),
       transaction: jest.fn().mockImplementation(async (work) => work(manager)),
       findOne: jest.fn().mockImplementation(async (entity, options) => {
         if (entity === StockIssue) return options.where.id === 'issue-own-res' ? issue : null;

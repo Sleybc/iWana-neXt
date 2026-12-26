@@ -19,7 +19,9 @@ import {
   PurchaseRequestLine,
   SerializedAsset,
   StockBalance,
+  StockIssueLineSerial,
   StockLocation,
+  StockLot,
   StockMovement,
   StockMovementLine,
   TenantContext,
@@ -47,8 +49,13 @@ import { AssetLifecycleService } from '../services/asset-lifecycle.service';
 import { AssetLoanService } from '../services/asset-loan.service';
 import { InventoryDomainEventPublisher } from '../services/inventory-domain-event-publisher.service';
 import { SerializedAssetService } from '../services/serialized-asset.service';
-import { StockBalanceService } from '../services/stock-balance.service';
+import { acquireTransactionAdvisoryLock } from '../services/inventory-postgres.util';
+import {
+  buildStockBalanceLocationLockKey,
+  StockBalanceService,
+} from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
+import { holdWhile } from './support/hold-while';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -238,7 +245,9 @@ type Tenant = ReturnType<typeof tenant>;
         PurchaseRequestLine,
         SerializedAsset,
         StockBalance,
+        StockIssueLineSerial,
         StockLocation,
+        StockLot,
         StockMovement,
         StockMovementLine,
       ],
@@ -691,5 +700,72 @@ type Tenant = ReturnType<typeof tenant>;
     );
 
     expect(await state(tenantA, itemId)).toEqual({ customer: 3, main: 2, movements: 1 });
+  });
+
+  it('11) devolver un lote mientras otro traslada en sentido contrario no se interbloquea', async () => {
+    const { itemId } = await stock(tenantA, 1);
+    const [low, high] = [tenantA.main, tenantA.office].sort() as [string, string];
+    const lotId = randomUUID();
+    await runInTenantSchema(dataSource, tenantA.schemaName, async (qr) => {
+      await qr.query(
+        `INSERT INTO stock_lots (id, tenant_id, item_id, lot_number) VALUES ($1, $2, $3, 'L-11')`,
+        [lotId, tenantA.tenantId, itemId],
+      );
+      await qr.manager.insert(
+        StockBalance,
+        [low, high].map((locationId) => ({
+          tenantId: tenantA.tenantId,
+          itemId,
+          locationId,
+          lotId,
+          quantityOnHand: '5',
+        })),
+      );
+    });
+
+    // El traslado bloquea en orden y espera el primer saldo; la devolución sale del segundo.
+    const results = await holdWhile(
+      dataSource,
+      tenantA.schemaName,
+      (manager) =>
+        acquireTransactionAdvisoryLock(
+          manager,
+          buildStockBalanceLocationLockKey({
+            tenantId: tenantA.tenantId,
+            itemId,
+            locationId: low,
+          }),
+        ),
+      [
+        () =>
+          asTenant(tenantA, () =>
+            ledger.transfer(
+              TransferStockSchema.parse({
+                itemId,
+                lotId,
+                quantity: 1,
+                sourceLocationId: low,
+                destinationLocationId: high,
+                handoffReference: 'ACTA-011',
+              }),
+              actorOf(tenantA),
+            ),
+          ),
+        () =>
+          giveBack(tenantA, {
+            itemId,
+            lotId,
+            quantity: 2,
+            sourceLocationId: high,
+            destinationLocationId: low,
+          }),
+      ],
+    );
+
+    expect(results).toEqual([
+      expect.objectContaining({ status: 'fulfilled' }),
+      expect.objectContaining({ status: 'fulfilled' }),
+    ]);
+    expect((await state(tenantA, itemId)).main).toBe(low === tenantA.main ? 6 : 4);
   });
 });

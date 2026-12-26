@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   PurchaseRequestStatus,
@@ -33,6 +33,7 @@ jest.mock('@/lib/api-client', () => {
       listRequests: jest.fn(),
       getRequestSummary: jest.fn().mockResolvedValue({}),
       getRequestDetail: jest.fn(),
+      getProviderSummary: jest.fn(),
     },
     inventoryApi: { ...actual.inventoryApi, getItem: jest.fn() },
   };
@@ -60,7 +61,18 @@ jest.mock('./PurchaseRequestComposer', () => ({
 }));
 
 jest.mock('./PurchaseWorkspaceSummary', () => ({
-  PurchaseWorkspaceSummary: () => <div>Resumen compras</div>,
+  PurchaseWorkspaceSummary: ({
+    onKpiFilterChange,
+  }: {
+    onKpiFilterChange: (preset: 'pendingReceipt') => void;
+  }) => (
+    <div>
+      Resumen compras
+      <button type="button" onClick={() => onKpiFilterChange('pendingReceipt')}>
+        KPI por recibir
+      </button>
+    </div>
+  ),
 }));
 
 jest.mock('./PurchaseRequestsToolbar', () => ({
@@ -68,19 +80,71 @@ jest.mock('./PurchaseRequestsToolbar', () => ({
 }));
 
 jest.mock('./PurchaseRequestsTable', () => ({
-  PurchaseRequestsTable: ({ onSelectRequest }: { onSelectRequest: (id: string) => void }) => (
+  PurchaseRequestsTable: ({
+    requests,
+    onSelectRequest,
+  }: {
+    requests: Array<{ id: string; title: string }>;
+    onSelectRequest: (id: string) => void;
+  }) => (
     <>
       <div>Tabla compras</div>
+      {requests.map((request) => (
+        <p key={request.id}>{request.title}</p>
+      ))}
       <button type="button" onClick={() => onSelectRequest('req-1')}>
         Abrir solicitud
+      </button>
+      <button type="button" onClick={() => onSelectRequest('req-2')}>
+        Abrir otra solicitud
       </button>
     </>
   ),
 }));
 
 jest.mock('./PurchaseRequestWorkbenchDrawer', () => ({
-  PurchaseRequestWorkbenchDrawer: ({ items }: { items: Array<{ name: string }> }) => (
-    <p>Productos del detalle: {items.map((item) => item.name).join(', ')}</p>
+  PurchaseRequestWorkbenchDrawer: ({
+    items,
+    detail,
+    error,
+    supplierSummary,
+    onLoadSupplier,
+    isLoading,
+    onRefreshDetail,
+    onReceiveOrder,
+    onCreateAwards,
+  }: {
+    items: Array<{ name: string }>;
+    detail: { request: { id: string } } | null;
+    error: string | null;
+    supplierSummary: { displayName: string } | null;
+    onLoadSupplier: (partyRefId: string) => void;
+    isLoading: boolean;
+    onRefreshDetail: () => Promise<void>;
+    onReceiveOrder: (orderId: string, payload: unknown) => Promise<boolean>;
+    onCreateAwards: (awards: unknown[]) => Promise<boolean>;
+  }) => (
+    <>
+      <button type="button" onClick={() => void onCreateAwards([])}>
+        Adjudicar
+      </button>
+      {isLoading ? <p>Cargando detalle</p> : null}
+      <button type="button" onClick={() => void onRefreshDetail()}>
+        Actualizar detalle
+      </button>
+      <button type="button" onClick={() => void onReceiveOrder('po-1', {})}>
+        Recibir po-1
+      </button>
+      <p>Productos del detalle: {items.map((item) => item.name).join(', ')}</p>
+      <p>Detalle abierto: {detail?.request.id ?? 'ninguno'}</p>
+      {error ? <p>{error}</p> : null}
+      <p>Ficha: {supplierSummary?.displayName ?? 'ninguna'}</p>
+      {['party-1', 'party-2'].map((id) => (
+        <button key={id} type="button" onClick={() => onLoadSupplier(id)}>
+          Ver {id}
+        </button>
+      ))}
+    </>
   ),
 }));
 
@@ -201,6 +265,25 @@ describe('PurchaseWorkspace', () => {
         sort: null,
       },
     });
+  });
+
+  it('«Por recibir» abre la solicitud aunque no esté en la página cargada', async () => {
+    const empty = await listRequestsMock();
+    listRequestsMock.mockImplementation(async ({ kpiPreset }: { kpiPreset?: string }) =>
+      kpiPreset === 'pendingReceipt' ? { ...empty, data: [{ id: 'req-77' }] } : empty,
+    );
+    jest.mocked(purchasingApi.getRequestDetail).mockResolvedValue({
+      request: { id: 'req-77', status: PurchaseRequestStatus.CONVERTED_TO_PO },
+      lines: [],
+      quotes: [],
+      awards: [],
+      orders: [],
+    } as never);
+    render(<PurchaseWorkspace {...baseProps} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'KPI por recibir' }));
+
+    expect(await screen.findByText('Detalle abierto: req-77')).toBeInTheDocument();
   });
 
   it('sin acceso aleatorio, «Cargar más» suma las solicitudes en vez de sustituirlas', async () => {
@@ -334,5 +417,156 @@ describe('PurchaseWorkspace', () => {
     });
     expect(screen.getByText(prefill.title)).toBeInTheDocument();
     expect(onConsumed).toHaveBeenCalled();
+  });
+});
+
+describe('PurchaseWorkspace · solo escribe la última respuesta (D8)', () => {
+  const meta = {
+    nextCursor: null,
+    total: 1,
+    totalIsEstimate: false,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+    hasMore: false,
+    mode: 'page',
+    capabilities: { randomAccess: true, sortableFields: [] },
+    sort: null,
+  };
+  const detailOf = (id: string) => ({
+    request: { id, status: PurchaseRequestStatus.DRAFT },
+    lines: [],
+    quotes: [],
+    awards: [],
+    orders: [],
+  });
+  /** Promesa que la prueba responde cuando quiere. */
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (error: Error) => void = () => undefined;
+    const promise = new Promise<T>((ok, fail) => {
+      resolve = ok;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    Element.prototype.scrollIntoView = jest.fn();
+    listRequestsMock.mockResolvedValue({ data: [], meta });
+  });
+
+  it.each(['responde', 'falla'] as const)(
+    'la solicitud anterior que %s tarde no reemplaza a la seleccionada',
+    async (outcome) => {
+      const stale = deferred<never>();
+      jest
+        .mocked(purchasingApi.getRequestDetail)
+        .mockImplementation((id: string) =>
+          id === 'req-1' ? stale.promise : Promise.resolve(detailOf(id) as never),
+        );
+      render(<PurchaseWorkspace {...baseProps} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Abrir solicitud' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Abrir otra solicitud' }));
+      expect(await screen.findByText('Detalle abierto: req-2')).toBeInTheDocument();
+
+      await act(async () => {
+        if (outcome === 'responde') stale.resolve(detailOf('req-1') as never);
+        else stale.reject(new Error('red'));
+      });
+
+      expect(screen.getByText('Detalle abierto: req-2')).toBeInTheDocument();
+      expect(screen.queryByText('No fue posible cargar el detalle de la solicitud.')).toBeNull();
+    },
+  );
+
+  it('D10: al actualizar la misma solicitud no desmonta lo que se está trabajando', async () => {
+    const reload = deferred<never>();
+    jest
+      .mocked(purchasingApi.getRequestDetail)
+      .mockResolvedValueOnce(detailOf('req-1') as never)
+      .mockImplementationOnce(() => reload.promise);
+    render(<PurchaseWorkspace {...baseProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir solicitud' }));
+    await screen.findByText('Detalle abierto: req-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar detalle' }));
+
+    expect(screen.queryByText('Cargando detalle')).not.toBeInTheDocument();
+
+    await act(async () => reload.reject(new Error('red')));
+
+    expect(screen.getByText('Detalle abierto: req-1')).toBeInTheDocument();
+    expect(
+      screen.getByText('No fue posible cargar el detalle de la solicitud.'),
+    ).toBeInTheDocument();
+  });
+
+  it('D3: una adjudicación que no se guardó no recarga ni se da por hecha', async () => {
+    jest.mocked(purchasingApi.getRequestDetail).mockResolvedValue(detailOf('req-1') as never);
+    const onCreateAwards = jest.fn().mockResolvedValue(false);
+    render(<PurchaseWorkspace {...baseProps} onCreateAwards={onCreateAwards} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir solicitud' }));
+    await screen.findByText('Detalle abierto: req-1');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Adjudicar' })));
+
+    expect(onCreateAwards).toHaveBeenCalled();
+    expect(purchasingApi.getRequestDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('D10: una recepción que no se guardó no recarga el detalle', async () => {
+    jest.mocked(purchasingApi.getRequestDetail).mockResolvedValue(detailOf('req-1') as never);
+    const onReceiveOrder = jest.fn().mockResolvedValue(false);
+    render(<PurchaseWorkspace {...baseProps} onReceiveOrder={onReceiveOrder} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir solicitud' }));
+    await screen.findByText('Detalle abierto: req-1');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Recibir po-1' })));
+
+    expect(onReceiveOrder).toHaveBeenCalled();
+    expect(purchasingApi.getRequestDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('la ficha de un proveedor anterior no reemplaza a la del último consultado', async () => {
+    const stale = deferred<never>();
+    jest.mocked(purchasingApi.getRequestDetail).mockResolvedValue(detailOf('req-1') as never);
+    jest
+      .mocked(purchasingApi.getProviderSummary)
+      .mockImplementation((id: string) =>
+        id === 'party-1' ? stale.promise : Promise.resolve({ displayName: 'Beta' } as never),
+      );
+    render(<PurchaseWorkspace {...baseProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir solicitud' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver party-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver party-2' }));
+    expect(await screen.findByText('Ficha: Beta')).toBeInTheDocument();
+
+    await act(async () => stale.resolve({ displayName: 'Alfa' } as never));
+
+    expect(screen.getByText('Ficha: Beta')).toBeInTheDocument();
+  });
+
+  it('el listado de un filtro anterior no reemplaza al vigente', async () => {
+    const stale = deferred<never>();
+    const row = (title: string) => ({ data: [{ id: title, title }], meta });
+    listRequestsMock.mockImplementation(({ search }: { search?: string }) =>
+      search === 'a' ? stale.promise : Promise.resolve(row('vigente')),
+    );
+    searchParamsMock = new URLSearchParams('purchaseRequests.search=a');
+    const { rerender } = render(<PurchaseWorkspace {...baseProps} />);
+
+    searchParamsMock = new URLSearchParams('purchaseRequests.search=b');
+    await act(async () => rerender(<PurchaseWorkspace {...baseProps} />));
+    expect(screen.getByText('vigente')).toBeInTheDocument();
+
+    await act(async () => stale.resolve(row('obsoleta') as never));
+
+    expect(screen.queryByText('obsoleta')).not.toBeInTheDocument();
+    expect(screen.getByText('vigente')).toBeInTheDocument();
   });
 });

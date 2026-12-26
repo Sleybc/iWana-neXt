@@ -30,6 +30,7 @@ Plan congelado en el contrato, prorrateo por fecha de corte (pesos enteros, venc
 | R2 | Valor de referencia por ítem: precio vigente del producto comercial vinculado (MOD06); si no hay, costo promedio de inventario. Se congela al cerrar la OT. |
 | R3 | El primer cobro lleva, bajo la línea de instalación, el desglose informativo: materiales y equipos con cantidad y valor de referencia, mano de obra si se configura, **valor real** total y **valor cobrado** (el cargo de instalación). No cambia base, IVA ni total del documento. |
 | R4 | El PDF del documento y el portal muestran ese desglose. Equipos en comodato se marcan como «en comodato» (valor informativo, se devuelven). |
+| R4.1 | Decisión del dueño, 2026-12-26: el valor que viene del costo promedio (R2) solo se muestra en pantalla con `inventory.costs.read`; sin él, el ítem sale «Valor no disponible» y no suma en el valor real. El PDF nunca lo lleva. Lo guardado y lo cobrado no cambian. |
 | R5 | Si la OT cierra después de generar el primer cobro, el desglose se agrega al documento (borrador o emitido) sin alterar montos; idempotente por OT. |
 | R6 | Pago con retenciones: el registro de pago admite líneas de retención (tipo de los presets de Tributación: RETE_FUENTE_SERVICIOS, RETE_ICA; base, tarifa, valor, número de certificado). Valor recibido + retenciones aplica contra el saldo. |
 | R7 | Solo para titulares agentes de retención (O-23 en el RUT, D3); las tarifas sugeridas salen de Tributación y son editables. |

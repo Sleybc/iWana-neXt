@@ -107,7 +107,7 @@ describe('Controladores de facturación — ramas de actor y permisos', () => {
 
     it('emite, anula y descarta pasando el actor de la sesión', async () => {
       await controller.issue({ documentIds: [DOCUMENT] }, request as never);
-      expect(documents.issue).toHaveBeenCalledWith([DOCUMENT], ACTOR);
+      expect(documents.issue).toHaveBeenCalledWith([DOCUMENT], ACTOR, []);
 
       await controller.void(DOCUMENT, { reasonCode: 'ERROR_DE_VALOR' }, request as never);
       expect(documents.void).toHaveBeenCalledWith(DOCUMENT, 'ERROR_DE_VALOR', undefined, ACTOR);

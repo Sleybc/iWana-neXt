@@ -41,3 +41,34 @@ it('cierra pruebas y reparación en las rutas del contrato', async () => {
     ['/inventory/assets/asset-1/finish-repair', 'POST', '{}'],
   ]);
 });
+
+it('excluye lo dañado y pasa material a reacondicionado como dice el contrato', async () => {
+  const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => ({ data: [], meta: { total: 0 } }),
+  }));
+  Reflect.set(globalThis, 'fetch', fetchMock);
+  const dto = {
+    itemId: 'item-1',
+    locationId: 'loc-1',
+    quantity: 2,
+    reason: 'Se reparó',
+    idempotencyKey: 'clave-0001',
+  };
+
+  await inventoryApi.listAssets({ itemId: 'item-1', excludeDamaged: true });
+  await inventoryApi.listAssets({ itemId: 'item-1' });
+  await inventoryApi.refurbishMaterial(dto);
+
+  const calls = fetchMock.mock.calls.map(([url, init]) => [
+    String(url).replace(/^.*\/inventory/, '/inventory'),
+    init?.body,
+  ]);
+  expect(calls).toEqual([
+    ['/inventory/assets?itemId=item-1&excludeDamaged=true', undefined],
+    ['/inventory/assets?itemId=item-1', undefined],
+    ['/inventory/refurbishments', JSON.stringify(dto)],
+  ]);
+});

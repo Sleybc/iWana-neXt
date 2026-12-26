@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { Input, RadioCardGroup } from '@iwana/ui';
 import { QuoteShippingArrangement } from '@iwana/shared';
 import { formatInventoryMoney } from './inventory-labels';
+import { parseTypedNumber } from './decimal-cents';
 
 export interface QuoteShippingValue {
   arrangement: QuoteShippingArrangement;
@@ -48,7 +49,7 @@ export function parseQuoteShippingAmount(raw: string): number | null {
   if (!trimmed) {
     return 0;
   }
-  const parsed = Number.parseFloat(trimmed);
+  const parsed = parseTypedNumber(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0) {
     return null;
   }
@@ -76,6 +77,7 @@ export function shippingInSupplierPayable(arrangement: QuoteShippingArrangement)
 export function getQuoteShippingVisibleLabel(
   arrangement: QuoteShippingArrangement,
   shippingCost: number,
+  currency?: string | null,
 ): string {
   if (arrangement === QuoteShippingArrangement.FREE) {
     return 'Gratis';
@@ -83,9 +85,9 @@ export function getQuoteShippingVisibleLabel(
   if (arrangement === QuoteShippingArrangement.PAY_CARRIER) {
     return shippingCost === 0
       ? 'Lo paga al transportador'
-      : `${formatInventoryMoney(shippingCost)} al transportador`;
+      : `${formatInventoryMoney(shippingCost, currency)} al transportador`;
   }
-  return shippingCost === 0 ? 'Sin cargo de envío' : formatInventoryMoney(shippingCost);
+  return shippingCost === 0 ? 'Sin cargo de envío' : formatInventoryMoney(shippingCost, currency);
 }
 
 export function QuoteShippingFields({

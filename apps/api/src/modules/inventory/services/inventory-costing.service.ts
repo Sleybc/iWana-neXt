@@ -140,9 +140,10 @@ export class InventoryCostingService {
         buildInventoryItemCostingLockKey(tenantId, itemId),
       );
 
+      // Sin NO KEY, quien solo inserta una línea del producto (clave foránea) también esperaría.
       const item = await manager.findOne(InventoryItem, {
         where: { id: itemId, tenantId },
-        lock: { mode: 'pessimistic_write' },
+        lock: { mode: 'for_no_key_update' },
       });
 
       if (!item) {

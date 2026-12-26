@@ -128,6 +128,8 @@ describe('AccessControlService', () => {
     expect(result.version).toBe(AccessPermissionCatalogVersion.MOD00_ACCESS_V2);
     expect(result.permissions[0]?.isActive).toBe(true);
     expect(result.permissions).toEqual(catalogRows);
+    // El catálogo pasa de 100 claves: con tope, el editor de roles perdería las últimas.
+    expect(manager.find.mock.calls.at(-1)?.[1]).not.toHaveProperty('take');
   });
 
   it('should exclude inactive profiles when listing profiles', async () => {
@@ -1635,6 +1637,7 @@ describe('AccessControlService', () => {
           // Ola 3 (231): claves con techo que admite NOC.
           AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
           AccessPermissionKey.INVENTORY_PURCHASING_READ,
+          AccessPermissionKey.INVENTORY_COSTS_READ,
           AccessPermissionKey.INVENTORY_STOCK_MANAGE,
           AccessPermissionKey.INVENTORY_STOCK_READ,
           AccessPermissionKey.ORGANIZATION_SITES_READ,
@@ -1662,6 +1665,7 @@ describe('AccessControlService', () => {
           AccessPermissionKey.BILLING_PAYMENTS_READ,
           AccessPermissionKey.BILLING_PAYMENTS_REGISTER,
           AccessPermissionKey.INVENTORY_PURCHASING_READ,
+          AccessPermissionKey.INVENTORY_COSTS_READ,
           AccessPermissionKey.INVENTORY_STOCK_READ,
           ...ola4KeysFor(UserRole.AUDITOR),
         ].sort(),

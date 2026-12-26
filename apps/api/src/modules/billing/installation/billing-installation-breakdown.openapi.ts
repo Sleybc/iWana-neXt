@@ -59,7 +59,11 @@ export const INSTALLATION_BREAKDOWN_OPENAPI_SCHEMA = {
           unitOfMeasure: { type: 'string', maxLength: 32 },
           unitReferenceValue: { ...MONEY, nullable: true },
           referenceValue: { ...MONEY, nullable: true },
-          valueSource: { type: 'string', enum: [...BILLING_INSTALLATION_VALUE_SOURCES] },
+          valueSource: {
+            type: 'string',
+            enum: [...BILLING_INSTALLATION_VALUE_SOURCES],
+            description: 'COSTO_PROMEDIO solo con inventory.costs.read; sin él, SIN_VALOR.',
+          },
           isLoan: { type: 'boolean', description: 'Equipo en comodato: se devuelve.' },
           serialNumbers: {
             type: 'array',

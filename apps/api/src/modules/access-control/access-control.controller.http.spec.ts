@@ -445,6 +445,41 @@ describe('AccessControlController HTTP', () => {
       .expect(400);
   });
 
+  // El tope de claves sale del propio enum: un número fijo se quedó corto al crecer el catálogo.
+  it.each([
+    ['POST', '/api/v1/access-control/profiles', 201],
+    ['PATCH', '/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e', 200],
+    [
+      'PUT',
+      '/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e/permissions',
+      200,
+    ],
+  ] as const)('%s %s acepta todas las claves del catálogo', async (method, url, status) => {
+    const permissionKeys = Object.values(AccessPermissionKey);
+    const verb = method.toLowerCase() as 'post' | 'patch' | 'put';
+
+    await request(app.getHttpServer())
+      [verb](url)
+      .set('Authorization', 'Bearer admin-token')
+      .send(method === 'POST' ? { name: 'Rol amplio', permissionKeys } : { permissionKeys })
+      .expect(status);
+  });
+
+  it('OpenAPI: el tope de permissionKeys es el tamaño del catálogo', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Access control').setVersion('1.0').build(),
+    );
+    for (const dto of ['CreateAccessProfileDto', 'UpdateAccessProfileDto']) {
+      const schema = document.components?.schemas?.[dto] as {
+        properties: Record<string, { maxItems?: number }>;
+      };
+      expect(schema.properties['permissionKeys']?.maxItems).toBe(
+        Object.values(AccessPermissionKey).length,
+      );
+    }
+  });
+
   it('PUT /api/v1/access-control/users/:id/profiles retorna 403 sin permiso dedicado de asignacion', async () => {
     await request(app.getHttpServer())
       .put('/api/v1/access-control/users/243f5a18-4adc-4ca5-8cce-f55b70a3412e/profiles')

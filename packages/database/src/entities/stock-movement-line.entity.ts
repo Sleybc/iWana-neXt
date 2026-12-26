@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { StockBalanceCondition } from '@iwana/shared';
 
 @Index('idx_stock_movement_lines_movement', ['movementId', 'createdAt'])
 @Index('idx_stock_movement_lines_tenant_location', ['tenantId', 'locationId'])
@@ -37,6 +38,19 @@ export class StockMovementLine {
 
   @Column({ name: 'unit_cost', type: 'numeric', precision: 14, scale: 5, nullable: true })
   unitCost: string | null;
+
+  /**
+   * Condición del saldo que movió la línea; `NULL` en los movimientos anteriores a la migración
+   * 247. Solo la usan los reversos: `select: false` la deja fuera de las respuestas.
+   */
+  @Column({
+    type: 'enum',
+    enum: StockBalanceCondition,
+    enumName: 'stock_balance_condition',
+    nullable: true,
+    select: false,
+  })
+  condition?: StockBalanceCondition | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

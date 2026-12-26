@@ -64,6 +64,10 @@ export class PurchaseRequest {
   @Column({ name: 'requested_by_user_id', type: 'uuid' })
   requestedByUserId: string;
 
+  /** Tampoco aprueba. Vacío si nadie la editó después de crearla. */
+  @Column({ name: 'last_edited_by_user_id', type: 'uuid', nullable: true })
+  lastEditedByUserId: string | null;
+
   @Column({ name: 'requesting_area', type: 'varchar', length: 120, nullable: true })
   requestingArea: string | null;
 

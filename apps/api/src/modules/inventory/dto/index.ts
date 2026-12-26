@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { Allow, ValidateNested } from 'class-validator';
 import { z } from 'zod';
 import {
+  ASSET_REVIEW_NOTES_MAX_LENGTH,
   ExecutionOrderItemAction,
   GoodsReceiptStatus,
   InventoryBarcodeType,
@@ -51,7 +52,7 @@ import {
   type PurchaseRequestSummary,
   type StockIssueSummary,
 } from '@iwana/shared';
-import type { InventoryUnitOfMeasureCode } from '@iwana/shared';
+import type { InventoryUnitOfMeasureCode, RefurbishMaterialRequest } from '@iwana/shared';
 import type {
   CreateAwardsRequest,
   PurchaseRequestLineAwardInput as PurchaseRequestLineAwardContractInput,
@@ -102,14 +103,24 @@ const optionalBarcodeSchema = z.preprocess((value: unknown) => {
 }, z.string().trim().max(64).optional().nullable());
 const optionalUuidLike = (maxLength = 160) =>
   z.preprocess(emptyStringToNull, z.string().trim().min(1).max(maxLength).optional().nullable());
+const optionalUuid = z.preprocess(emptyStringToNull, z.string().guid().optional().nullable());
 const optionalDateString = z.preprocess(emptyStringToNull, z.string().date().optional().nullable());
 const positiveNumber = z.coerce.number().positive();
 const nonNegativeNumber = z.coerce.number().min(0);
 /** Los saldos guardan dos decimales: con más, el movimiento y el saldo quedarían distintos. */
-const movementQuantity = positiveNumber.refine(
-  (value) => Number(value.toFixed(2)) === value,
-  'La cantidad admite hasta dos decimales.',
+const fitsTwoDecimals = (value: number) => Number(value.toFixed(2)) === value;
+const TWO_DECIMALS_MESSAGE = 'La cantidad admite hasta dos decimales.';
+const movementQuantity = positiveNumber.refine(fitsTwoDecimals, TWO_DECIMALS_MESSAGE);
+const COST_TWO_DECIMALS_MESSAGE = 'El valor admite hasta dos decimales.';
+const purchaseCost = positiveNumber.refine(fitsTwoDecimals, COST_TWO_DECIMALS_MESSAGE);
+const nonNegativePurchaseCost = nonNegativeNumber.refine(
+  fitsTwoDecimals,
+  COST_TWO_DECIMALS_MESSAGE,
 );
+const optionalReceiptQuantity = nonNegativeNumber
+  .refine(fitsTwoDecimals, TWO_DECIMALS_MESSAGE)
+  .optional()
+  .default(0);
 
 /**
  * Pertenencia al catálogo canónico de unidades (ADR-085 D1 · F5a).
@@ -291,7 +302,8 @@ const inventoryItemMasterFields = {
   category: z.nativeEnum(InventoryItemCategory).optional(),
   trackingMode: z.nativeEnum(InventoryTrackingMode),
   unitOfMeasure: inventoryUnitOfMeasureSchema,
-  baseCost: nonNegativeNumber.default(0),
+  // Sin valor por defecto: así se distingue el costo enviado del omitido (exige `inventory.costs.read`).
+  baseCost: nonNegativeNumber.optional(),
   minimumStock: nonNegativeNumber.default(0),
   purchasable: z.boolean().optional().default(true),
   inventoryControlled: z.boolean().optional().default(true),
@@ -300,9 +312,9 @@ const inventoryItemMasterFields = {
   supplierSku: optionalTrimmedString(80),
   purchaseUnitOfMeasure: optionalInventoryUnitOfMeasureSchema,
   purchaseToBaseUomFactor: positiveNumber.optional().nullable(),
-  standardCost: nonNegativeNumber.optional().default(0),
+  standardCost: nonNegativeNumber.optional(),
   lastPurchaseCost: nonNegativeNumber.optional().nullable(),
-  averageCost: nonNegativeNumber.optional().default(0),
+  averageCost: nonNegativeNumber.optional(),
   reorderPoint: nonNegativeNumber.optional().default(0),
   targetStock: nonNegativeNumber.optional().default(0),
   minimumOrderQty: positiveNumber.optional().nullable(),
@@ -842,11 +854,11 @@ export class CreateInventoryItemDto {
   @Allow()
   targetStock?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Pedido mínimo, en la unidad de compra' })
   @Allow()
   minimumOrderQty?: number | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Múltiplo de compra, en la unidad de compra' })
   @Allow()
   orderMultiple?: number | null;
 
@@ -1107,6 +1119,7 @@ export const ListSerializedAssetsQuerySchema = z.object({
   ),
   locationId: z.string().trim().min(1).max(160).optional(),
   serialNumber: z.string().trim().min(1).max(160).optional(),
+  excludeDamaged: optionalQueryBoolean,
   ...inventoryHybridPaginationZod,
 });
 
@@ -1157,6 +1170,13 @@ export class ListSerializedAssetsQueryDto {
   @ApiPropertyOptional()
   @Allow()
   serialNumber?: string;
+
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    description: 'Con `true` omite los equipos dañados: es la lista para elegir qué sale.',
+  })
+  @Allow()
+  excludeDamaged?: string;
 
   @ApiPropertyOptional({
     minimum: 1,
@@ -1410,7 +1430,8 @@ const serializedAssetIdsSchema = z
  */
 const stockIssueRequestedQty = z.coerce
   .number({ error: 'La cantidad solicitada debe ser un número válido.' })
-  .positive({ message: 'La cantidad solicitada debe ser mayor a cero.' });
+  .positive({ message: 'La cantidad solicitada debe ser mayor a cero.' })
+  .refine(fitsTwoDecimals, TWO_DECIMALS_MESSAGE);
 
 /**
  * Línea de salida (MOD12 S2 · D2): acepta `serializedAssetIds` como grupo de
@@ -2073,7 +2094,7 @@ export class ListPurchaseRequestsQueryDto {
 
 export const ListPurchaseOrdersQuerySchema = z.object({
   status: z.nativeEnum(PurchaseOrderStatus).optional(),
-  purchaseRequestId: z.string().trim().min(1).max(160).optional(),
+  purchaseRequestId: z.string().guid().optional(),
   page: z.preprocess(
     (value) => (value === '' || value === null || value === undefined ? undefined : value),
     z.coerce.number().int().min(1).optional(),
@@ -2097,7 +2118,7 @@ export class ListPurchaseOrdersQueryDto {
   @Allow()
   status?: PurchaseOrderStatus;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ format: 'uuid' })
   @Allow()
   purchaseRequestId?: string;
 
@@ -2148,12 +2169,12 @@ export class SearchSuppliersQueryDto {
 export const PurchaseRequestLineSchema = z
   .object({
     sourceKind: z.nativeEnum(PurchaseRequestLineSourceKind),
-    inventoryItemId: optionalUuidLike(),
+    inventoryItemId: optionalUuid,
     freeTextDescription: optionalTrimmedString(500),
-    quantityRequested: positiveNumber,
+    quantityRequested: movementQuantity,
     // TODO(F5b/D2): exigir catálogo canónico ADR-085; hoy texto libre mientras el ítem exige catálogo.
     unitOfMeasure: z.string().trim().min(1).max(32),
-    suggestedPartyRefId: optionalUuidLike(),
+    suggestedPartyRefId: optionalUuid,
     notes: optionalTrimmedString(4000),
   })
   .superRefine((value, context) => {
@@ -2187,7 +2208,7 @@ export class PurchaseRequestLineDto {
   @Allow()
   sourceKind!: PurchaseRequestLineSourceKind;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ format: 'uuid' })
   @Allow()
   inventoryItemId?: string | null;
 
@@ -2203,7 +2224,7 @@ export class PurchaseRequestLineDto {
   @Allow()
   unitOfMeasure!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ format: 'uuid' })
   @Allow()
   suggestedPartyRefId?: string | null;
 
@@ -2278,7 +2299,7 @@ export class CreatePurchaseRequestDto {
 
 export const AddSupplierQuoteLineSchema = z.object({
   purchaseRequestLineId: z.string().guid(),
-  unitCost: positiveNumber,
+  unitCost: purchaseCost,
 });
 
 export const AddSupplierQuoteTaxSchema = z.object({
@@ -2289,10 +2310,10 @@ export const AddSupplierQuoteTaxSchema = z.object({
 
 export const AddSupplierQuoteSchema = z
   .object({
-    partyRefId: z.string().trim().min(1).max(160),
+    partyRefId: z.string().guid(),
     quoteNumber: z.string().trim().min(1).max(60),
-    amount: positiveNumber.optional(),
-    shippingCost: nonNegativeNumber.default(0),
+    amount: purchaseCost.optional(),
+    shippingCost: nonNegativePurchaseCost.default(0),
     shippingArrangement: z
       .nativeEnum(QuoteShippingArrangement)
       .default(QuoteShippingArrangement.ON_INVOICE),
@@ -2340,8 +2361,8 @@ export type AddSupplierQuoteTaxInput = z.infer<typeof AddSupplierQuoteTaxSchema>
 export const UpdateSupplierQuoteSchema = z
   .object({
     quoteNumber: z.string().trim().min(1).max(60),
-    amount: positiveNumber.optional(),
-    shippingCost: nonNegativeNumber.default(0),
+    amount: purchaseCost.optional(),
+    shippingCost: nonNegativePurchaseCost.default(0),
     shippingArrangement: z
       .nativeEnum(QuoteShippingArrangement)
       .default(QuoteShippingArrangement.ON_INVOICE),
@@ -2473,6 +2494,13 @@ export class PurchaseRequestFulfillmentDto {
       'si no, RECEIVED con alguna FULLY_RECEIVED o CLOSED; en cualquier otro caso NOT_ORDERED.',
   })
   fulfillmentStatus!: PurchaseRequestFulfillmentStatus;
+
+  @ApiProperty({
+    description:
+      'true si alguna orden se cerró con cantidades sin recibir. Con fulfillmentStatus RECEIVED ' +
+      'distingue «cerrada con faltantes» de «recibida del todo».',
+  })
+  closedWithShortage!: boolean;
 }
 
 /**
@@ -2496,7 +2524,7 @@ export class PurchaseRequestAwardCoverageDto {
 }
 
 export class AddSupplierQuoteDto {
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   partyRefId!: string;
 
@@ -2766,6 +2794,26 @@ export class CancelPurchaseOrderDto {
   reason!: string;
 }
 
+export const ClosePurchaseOrderSchema = z
+  .object({
+    reason: z.preprocess(emptyStringToNull, z.string().trim().min(5).max(4000).nullish()),
+  })
+  .default({ reason: null });
+
+export type ClosePurchaseOrderInput = z.input<typeof ClosePurchaseOrderSchema>;
+
+export class ClosePurchaseOrderDto {
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    minLength: 5,
+    maxLength: 4000,
+    description: 'Obligatorio si quedan cantidades sin recibir.',
+  })
+  @Allow()
+  reason?: string | null;
+}
+
 export type CancelPurchaseRequestInput = z.infer<typeof CancelPurchaseRequestSchema>;
 
 export class CancelPurchaseRequestDto {
@@ -2775,14 +2823,14 @@ export class CancelPurchaseRequestDto {
 }
 
 export const PurchaseOrderLineSchema = z.object({
-  purchaseRequestLineId: optionalUuidLike(),
-  itemId: z.string().trim().min(1).max(160),
-  quantity: positiveNumber,
+  purchaseRequestLineId: optionalUuid,
+  itemId: z.string().guid(),
+  quantity: movementQuantity,
   // MOD12 Fase 30 (spec §6.4, CA-308): el costo unitario puede omitirse cuando
   // la línea viene de una adjudicación — lo deriva el servidor desde el
   // snapshot del award o la línea de cotización. Solo la escotilla de
   // proveedor sin cotización lo exige del cliente.
-  unitCost: nonNegativeNumber.optional(),
+  unitCost: nonNegativePurchaseCost.optional(),
 });
 
 export type PurchaseOrderLineInput = z.infer<typeof PurchaseOrderLineSchema>;
@@ -2818,11 +2866,16 @@ const noDuplicateRequestLines = z
   );
 
 export class PurchaseOrderLineDto {
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Línea de la solicitud. Obligatoria si el producto está en varias; si está en una sola, el ' +
+      'servidor la liga aunque se omita.',
+  })
   @Allow()
   purchaseRequestLineId?: string | null;
 
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   itemId!: string;
 
@@ -2836,7 +2889,7 @@ export class PurchaseOrderLineDto {
 }
 
 export const PurchaseOrderBatchSchema = z.object({
-  partyRefId: z.string().trim().min(1).max(160),
+  partyRefId: z.string().guid(),
   expectedDeliveryDate: optionalDateString,
   notes: optionalTrimmedString(4000),
   lines: noDuplicateRequestLines,
@@ -2845,7 +2898,7 @@ export const PurchaseOrderBatchSchema = z.object({
 export type PurchaseOrderBatchInput = z.infer<typeof PurchaseOrderBatchSchema>;
 
 export class PurchaseOrderBatchDto {
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   partyRefId!: string;
 
@@ -2866,8 +2919,8 @@ export class PurchaseOrderBatchDto {
 
 export const CreatePurchaseOrderSchema = z
   .object({
-    purchaseRequestId: z.string().trim().min(1).max(160),
-    partyRefId: z.string().trim().min(1).max(160).optional(),
+    purchaseRequestId: z.string().guid(),
+    partyRefId: z.string().guid().optional(),
     expectedDeliveryDate: optionalDateString,
     notes: optionalTrimmedString(4000),
     lines: noDuplicateRequestLines.optional(),
@@ -2897,11 +2950,11 @@ export const CreatePurchaseOrderSchema = z
 export type CreatePurchaseOrderInput = z.infer<typeof CreatePurchaseOrderSchema>;
 
 export class CreatePurchaseOrderDto {
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   purchaseRequestId!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ format: 'uuid' })
   @Allow()
   partyRefId?: string;
 
@@ -2937,10 +2990,7 @@ export class CreatePurchaseOrderDto {
  * número, así que `z.coerce` acepta ambos y el transform emite siempre la
  * forma de salida `string` con 2 decimales.
  */
-const positiveDecimalString = z.coerce
-  .number()
-  .positive()
-  .transform((value) => value.toFixed(2));
+const positiveDecimalString = movementQuantity.transform((value) => value.toFixed(2));
 
 /**
  * Costo unitario opcional del payload de adjudicación (escotilla de proveedor
@@ -2950,9 +3000,7 @@ const positiveDecimalString = z.coerce
  */
 const optionalPositiveDecimalString = z.preprocess(
   emptyStringToNull,
-  z.coerce
-    .number()
-    .positive()
+  purchaseCost
     .nullable()
     .optional()
     .transform((value) => (value == null ? undefined : value.toFixed(2))),
@@ -2972,9 +3020,9 @@ const optionalPositiveDecimalString = z.preprocess(
  */
 export const PurchaseRequestLineAwardSchema = z
   .object({
-    purchaseRequestLineId: z.string().trim().min(1).max(160),
-    supplierQuoteId: optionalUuidLike(),
-    awardedPartyRefId: z.string().trim().min(1).max(160),
+    purchaseRequestLineId: z.string().guid(),
+    supplierQuoteId: optionalUuid,
+    awardedPartyRefId: z.string().guid(),
     awardedQuantity: positiveDecimalString,
     awardNotes: optionalTrimmedString(4000),
     unitCost: optionalPositiveDecimalString,
@@ -3000,15 +3048,15 @@ export const PurchaseRequestLineAwardSchema = z
 export type PurchaseRequestLineAwardInput = z.infer<typeof PurchaseRequestLineAwardSchema>;
 
 export class PurchaseRequestLineAwardDto {
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   purchaseRequestLineId!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ format: 'uuid' })
   @Allow()
   supplierQuoteId?: string | null;
 
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   awardedPartyRefId!: string;
 
@@ -3051,38 +3099,53 @@ export class CreatePurchaseRequestAwardsDto {
 }
 
 export const ReceivePurchaseOrderLineSchema = z.object({
-  purchaseOrderLineId: z.string().trim().min(1).max(160),
-  itemId: z.string().trim().min(1).max(160),
-  quantityReceived: positiveNumber,
-  quantityShortage: nonNegativeNumber.optional().default(0),
-  quantityDamaged: nonNegativeNumber.optional().default(0),
+  purchaseOrderLineId: z.string().guid(),
+  itemId: z.string().guid(),
+  quantityReceived: nonNegativeNumber.refine(fitsTwoDecimals, TWO_DECIMALS_MESSAGE),
+  quantityShortage: optionalReceiptQuantity,
+  quantityDamaged: optionalReceiptQuantity,
   lotNumber: z.string().trim().min(1).max(80).optional().nullable(),
   expiryDate: optionalDateString,
   serialNumbers: z.array(z.string().trim().min(1).max(160)).max(5000).optional().default([]),
-  unitCost: nonNegativeNumber.optional().nullable(),
+  // En la unidad de compra: los costos con más decimales son los de la unidad base, y los calcula
+  // el servidor (`getInventoryBaseUnitCostScale`).
+  unitCost: nonNegativePurchaseCost.optional().nullable(),
   condition: z.nativeEnum(StockBalanceCondition).optional().default(StockBalanceCondition.NEW),
 });
 
 export type ReceivePurchaseOrderLineInput = z.infer<typeof ReceivePurchaseOrderLineSchema>;
 
 export class ReceivePurchaseOrderLineDto {
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   purchaseOrderLineId!: string;
 
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   itemId!: string;
 
-  @ApiProperty()
+  @ApiProperty({
+    minimum: 0,
+    description:
+      'Lo único que mueve existencias. Hasta dos decimales. Acepta 0 si la línea reporta ' +
+      'faltante o dañado.',
+  })
   @Allow()
   quantityReceived!: number;
 
-  @ApiPropertyOptional({ default: 0 })
+  @ApiPropertyOptional({
+    default: 0,
+    minimum: 0,
+    description: 'Queda registrado en la recepción y sigue pendiente de entrega.',
+  })
   @Allow()
   quantityShortage?: number;
 
-  @ApiPropertyOptional({ default: 0 })
+  @ApiPropertyOptional({
+    default: 0,
+    minimum: 0,
+    description: 'Queda registrado en la recepción y sigue pendiente de entrega.',
+  })
   @Allow()
   quantityDamaged?: number;
 
@@ -3098,7 +3161,14 @@ export class ReceivePurchaseOrderLineDto {
   @Allow()
   serialNumbers?: string[];
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    minimum: 0,
+    multipleOf: 0.01,
+    nullable: true,
+    description:
+      'Opcional: vale el de la orden. Si se envía, debe ser el mismo; otro responde 400 ' +
+      'UNIT_COST_MISMATCH.',
+  })
   @Allow()
   unitCost?: number | null;
 
@@ -3108,17 +3178,18 @@ export class ReceivePurchaseOrderLineDto {
 }
 
 export const ReceivePurchaseOrderSchema = z.object({
-  destinationLocationId: z.string().trim().min(1).max(160),
+  destinationLocationId: z.string().guid(),
   receivedAt: z.string().datetime().optional().nullable(),
   notes: optionalTrimmedString(4000),
   lines: z.array(ReceivePurchaseOrderLineSchema).min(1).max(200),
   status: z.nativeEnum(GoodsReceiptStatus).optional(),
+  idempotencyKey: optionalTrimmedString(160),
 });
 
 export type ReceivePurchaseOrderInput = z.infer<typeof ReceivePurchaseOrderSchema>;
 
 export class ReceivePurchaseOrderDto {
-  @ApiProperty()
+  @ApiProperty({ format: 'uuid' })
   @Allow()
   destinationLocationId!: string;
 
@@ -3139,6 +3210,16 @@ export class ReceivePurchaseOrderDto {
   @ApiPropertyOptional({ enum: GoodsReceiptStatus, default: GoodsReceiptStatus.COMPLETED })
   @Allow()
   status?: GoodsReceiptStatus;
+
+  @ApiPropertyOptional({
+    maxLength: 160,
+    description:
+      'Repetir la misma petición con esta clave devuelve la recepción ya registrada, sin otro ' +
+      'ingreso. Con otros datos u otra orden responde 409. Sin clave, cada petición registra una ' +
+      'recepción.',
+  })
+  @Allow()
+  idempotencyKey?: string | null;
 }
 
 export const TransferStockSchema = z.object({
@@ -3212,7 +3293,7 @@ export const ExecutionOrderMovementSchema = z.object({
   executionOrderId: z.string().trim().min(1).max(160),
   itemId: z.string().trim().min(1).max(160),
   technicianCustodyId: z.string().trim().min(1).max(160),
-  quantity: positiveNumber.default(1),
+  quantity: movementQuantity.default(1),
   serialNumber: optionalTrimmedString(160),
   customerSiteLocationId: optionalTrimmedString(160),
   subscriberId: optionalTrimmedString(160),
@@ -3223,52 +3304,6 @@ export const ExecutionOrderMovementSchema = z.object({
 });
 
 export type ExecutionOrderMovementInput = z.infer<typeof ExecutionOrderMovementSchema>;
-
-export class ExecutionOrderMovementDto {
-  @ApiProperty()
-  @Allow()
-  executionOrderId!: string;
-
-  @ApiProperty()
-  @Allow()
-  itemId!: string;
-
-  @ApiProperty()
-  @Allow()
-  technicianCustodyId!: string;
-
-  @ApiPropertyOptional({ default: 1 })
-  @Allow()
-  quantity?: number;
-
-  @ApiPropertyOptional()
-  @Allow()
-  serialNumber?: string | null;
-
-  @ApiPropertyOptional()
-  @Allow()
-  customerSiteLocationId?: string | null;
-
-  @ApiPropertyOptional()
-  @Allow()
-  subscriberId?: string | null;
-
-  @ApiPropertyOptional()
-  @Allow()
-  contractRefId?: string | null;
-
-  @ApiProperty({ enum: ExecutionOrderItemAction })
-  @Allow()
-  action!: ExecutionOrderItemAction;
-
-  @ApiProperty({ enum: InventoryDisposition })
-  @Allow()
-  finalDisposition!: InventoryDisposition;
-
-  @ApiPropertyOptional()
-  @Allow()
-  idempotencyKey?: string | null;
-}
 
 export const SaleMovementSchema = z.object({
   itemId: z.string().trim().min(1).max(160),
@@ -3461,8 +3496,8 @@ export class ReturnAssetDto {
 
 export const CreateCounterPurchaseLineSchema = z.object({
   itemId: z.string().guid(),
-  quantityReceived: positiveNumber,
-  unitCost: nonNegativeNumber,
+  quantityReceived: movementQuantity,
+  unitCost: nonNegativePurchaseCost,
   lotNumber: z.string().trim().min(1).max(80).optional().nullable(),
   serialNumbers: z.array(z.string().trim().min(1).max(160)).max(5000).optional().default([]),
   condition: z.nativeEnum(StockBalanceCondition).optional().default(StockBalanceCondition.NEW),
@@ -3475,11 +3510,15 @@ export class CreateCounterPurchaseLineDto {
   @Allow()
   itemId!: string;
 
-  @ApiProperty()
+  @ApiProperty({ minimum: 0.01, multipleOf: 0.01, description: 'Con dos decimales como máximo.' })
   @Allow()
   quantityReceived!: number;
 
-  @ApiProperty()
+  @ApiProperty({
+    minimum: 0,
+    multipleOf: 0.01,
+    description: 'Precio por unidad de compra, con dos decimales como máximo.',
+  })
   @Allow()
   unitCost!: number;
 
@@ -3617,7 +3656,12 @@ export class WriteOffAssetDto {
   @Allow()
   itemId?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'Obligatorio, salvo la pérdida de un equipo en tránsito.',
+  })
   @Allow()
   locationId?: string | null;
 
@@ -3943,13 +3987,16 @@ export class ListSuppliersQueryDto {
   limit?: number;
 }
 
+/** `AAAA-MM-DD` queda como día civil; cualquier otra fecha es un instante. */
+const dayOrInstant = z.union([z.string().date(), z.coerce.date()]);
+
 export const ListStockMovementsQuerySchema = z.object({
   itemId: z.string().guid().optional(),
   locationId: z.string().guid().optional(),
   serializedAssetId: z.string().guid().optional(),
   origin: z.nativeEnum(StockMovementOrigin).optional(),
-  dateFrom: z.coerce.date().optional(),
-  dateTo: z.coerce.date().optional(),
+  dateFrom: dayOrInstant.optional(),
+  dateTo: dayOrInstant.optional(),
   search: z.preprocess((value) => {
     if (typeof value !== 'string') {
       return value;
@@ -3990,13 +4037,19 @@ export class ListStockMovementsQueryDto {
   @Allow()
   origin?: StockMovementOrigin;
 
-  @ApiPropertyOptional({ type: String, format: 'date-time' })
+  @ApiPropertyOptional({
+    description:
+      'Día (`AAAA-MM-DD`, desde su inicio en la zona horaria de la empresa) o fecha con hora.',
+  })
   @Allow()
-  dateFrom?: Date;
+  dateFrom?: string;
 
-  @ApiPropertyOptional({ type: String, format: 'date-time' })
+  @ApiPropertyOptional({
+    description:
+      'Día (`AAAA-MM-DD`, completo en la zona horaria de la empresa) o fecha con hora, incluida.',
+  })
   @Allow()
-  dateTo?: Date;
+  dateTo?: string;
 
   @ApiPropertyOptional({ maxLength: 40, description: 'Busca por número de movimiento' })
   @Allow()
@@ -4018,7 +4071,8 @@ export const CreateStockAdjustmentSchema = z.object({
   condition: z.nativeEnum(StockBalanceCondition).optional(),
   quantityDelta: z.coerce
     .number()
-    .refine((value) => value !== 0, { message: 'La cantidad del ajuste no puede ser cero.' }),
+    .refine((value) => value !== 0, { message: 'La cantidad del ajuste no puede ser cero.' })
+    .refine(fitsTwoDecimals, TWO_DECIMALS_MESSAGE),
   reason: z.nativeEnum(StockAdjustmentReason),
   notes: optionalTrimmedString(4000),
   idempotencyKey: z.string().trim().min(8).max(160),
@@ -4043,7 +4097,7 @@ export class CreateStockAdjustmentDto {
   @Allow()
   condition?: StockBalanceCondition;
 
-  @ApiProperty({ description: 'Delta con signo; no puede ser cero' })
+  @ApiProperty({ description: 'Delta con signo; no puede ser cero y admite hasta dos decimales' })
   @Allow()
   quantityDelta!: number;
 
@@ -4056,6 +4110,61 @@ export class CreateStockAdjustmentDto {
   notes?: string | null;
 
   @ApiProperty({ minLength: 8, maxLength: 160 })
+  @Allow()
+  idempotencyKey!: string;
+}
+
+export const RefurbishMaterialSchema = z
+  .object({
+    itemId: z.string().guid(),
+    locationId: z.string().guid(),
+    lotId: optionalUuid,
+    quantity: movementQuantity,
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Escribe por qué el material queda utilizable.')
+      .max(ASSET_REVIEW_NOTES_MAX_LENGTH),
+    idempotencyKey: z.string().trim().min(8).max(160),
+  })
+  .strict();
+
+export type RefurbishMaterialInput = z.infer<typeof RefurbishMaterialSchema>;
+
+export class RefurbishMaterialDto implements RefurbishMaterialRequest {
+  @ApiProperty({ format: 'uuid' })
+  @Allow()
+  itemId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @Allow()
+  locationId!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'Sin lote, la cantidad se reparte entre los lotes con material dañado.',
+  })
+  @Allow()
+  lotId?: string | null;
+
+  @ApiProperty({ description: 'Unidades dañadas que quedan utilizables; hasta dos decimales.' })
+  @Allow()
+  quantity!: number;
+
+  @ApiProperty({
+    maxLength: ASSET_REVIEW_NOTES_MAX_LENGTH,
+    description: 'Queda como nota del movimiento en el Kardex.',
+  })
+  @Allow()
+  reason!: string;
+
+  @ApiProperty({
+    minLength: 8,
+    maxLength: 160,
+    description: 'Repetir la petición con la misma clave devuelve el movimiento ya registrado.',
+  })
   @Allow()
   idempotencyKey!: string;
 }
@@ -4088,7 +4197,8 @@ export const UpdateStockCountLineSchema = z.object({
   lotId: optionalUuidLike(),
   condition: z.nativeEnum(StockBalanceCondition).optional(),
   expectedQty: nonNegativeNumber.optional(),
-  countedQty: nonNegativeNumber,
+  // `coerce` convierte null y '' en 0, y un 0 al cerrar borra la existencia: antes, a null.
+  countedQty: z.preprocess(emptyStringToNull, nonNegativeNumber.nullable()),
 });
 
 export const UpdateStockCountSchema = z.object({
@@ -4118,9 +4228,16 @@ export class UpdateStockCountLineDto {
   @Allow()
   expectedQty?: number;
 
-  @ApiProperty({ description: 'Cantidad contada (no negativa).' })
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    minimum: 0,
+    description:
+      'Cantidad contada. `null` devuelve una línea existente a «sin contar» y el cierre no la ' +
+      'ajusta; 0 la ajusta a cero. En una línea nueva es obligatoria.',
+  })
   @Allow()
-  countedQty!: number;
+  countedQty!: number | null;
 }
 
 export class UpdateStockCountDto {

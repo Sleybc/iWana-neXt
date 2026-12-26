@@ -157,6 +157,26 @@ export class PartyReadAdapter extends IPartyReadPort {
     });
   }
 
+  async searchIdsByRole(role: PartyRoleType, search: string): Promise<string[]> {
+    const { schemaName } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const rows = await qr.manager
+        .createQueryBuilder(Party, 'p')
+        .select('p.id', 'id')
+        .innerJoin(
+          PartyRole,
+          'pr',
+          'pr.party_id = p.id AND pr.role = :role AND pr.status = :status',
+          { role, status: PartyRoleStatus.ACTIVE },
+        )
+        .where('p.deleted_at IS NULL')
+        .andWhere('p.display_name ILIKE :search', { search: `%${search.trim()}%` })
+        .getRawMany<{ id: string }>();
+
+      return rows.map((row) => row.id);
+    });
+  }
+
   async listRoles(partyId: string): Promise<PartyRoleSnapshot[]> {
     const { schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {

@@ -19,6 +19,7 @@ import {
 import type {
   AddSupplierQuoteDto,
   CancelPurchaseOrderDto,
+  ClosePurchaseOrderDto,
   CancelPurchaseRequestDto,
   CreatePurchaseOrderDto,
   CreatePurchaseRequestDto,
@@ -47,6 +48,7 @@ import { loadListView } from './inventory-list-pagination';
 import { useItemsById } from './use-missing-names';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
+import { useLatestRequest } from './use-latest-request';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { PurchaseCreateModeHeader } from './PurchaseCreateModeHeader';
@@ -108,6 +110,7 @@ function mapPurchaseListError(error: unknown): string {
 const fetchRequestSummary = () => purchasingApi.getRequestSummary();
 
 interface PurchaseWorkspaceProps {
+  currentUserId?: string;
   items: InventoryItemRecord[];
   catalogOptions: InventoryCatalogOptionRecord[];
   supplierLabels?: Record<string, string>;
@@ -115,6 +118,7 @@ interface PurchaseWorkspaceProps {
   locations: StockLocationRecord[];
   latestOrder: PurchaseOrderRecord | null;
   latestOrderLines: PurchaseOrderLineRecord[];
+  orderLoadError?: string | null;
   latestReceipt: GoodsReceiptResultRecord | null;
   /** Incrementar tras mutaciones del padre para recargar el listado. */
   listRevision?: number;
@@ -146,7 +150,7 @@ interface PurchaseWorkspaceProps {
   latestCounterPurchase?: StockMovementResultRecord | null;
   isSubmittingCounterPurchase?: boolean;
   onCreateRequest: (payload: CreatePurchaseRequestDto) => Promise<PurchaseCreateRequestResult>;
-  onAddQuote: (requestId: string, payload: AddSupplierQuoteDto) => Promise<void>;
+  onAddQuote: (requestId: string, payload: AddSupplierQuoteDto) => Promise<boolean>;
   onUpdateQuote: (
     requestId: string,
     quoteId: string,
@@ -157,7 +161,7 @@ interface PurchaseWorkspaceProps {
     payload?: { exceptionReason?: string; notes?: string },
   ) => Promise<void>;
   /** Awards en el modelo del contrato (cantidades string); el cliente mapea a número. */
-  onCreateAwards: (requestId: string, awards: ContractAwardInput[]) => Promise<void>;
+  onCreateAwards: (requestId: string, awards: ContractAwardInput[]) => Promise<boolean>;
   onRevokeAward: (requestId: string, awardId: string) => Promise<boolean>;
   onRejectRequest: (requestId: string, payload: RejectPurchaseRequestDto) => Promise<void>;
   onCancelRequest: (requestId: string, payload: CancelPurchaseRequestDto) => Promise<void>;
@@ -166,11 +170,13 @@ interface PurchaseWorkspaceProps {
   onCreateOrder: (payload: CreatePurchaseOrderDto) => Promise<PurchaseOrderRecord[]>;
   /** Descarga el PDF de una orden (Fase 31); resuelve el éxito para que la vista decida. */
   onDownloadOrderPdf: (orderId: string) => Promise<boolean>;
-  onReceiveOrder: (purchaseOrderId: string, payload: ReceivePurchaseOrderDto) => Promise<void>;
+  onReceiveOrder: (purchaseOrderId: string, payload: ReceivePurchaseOrderDto) => Promise<boolean>;
   onApproveOrder: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string, payload: CancelPurchaseOrderDto) => Promise<void>;
-  onCloseOrder: (orderId: string) => Promise<void>;
+  onCloseOrder: (orderId: string, dto?: ClosePurchaseOrderDto) => Promise<void>;
   onCounterPurchase?: (payload: CreateCounterPurchaseDto) => Promise<void>;
+  /** `inventory.purchasing.manage`: sin él las solicitudes se consultan, no se cambian (B7). */
+  canManage?: boolean | undefined;
   onDismissCounterPurchaseSuccess?: () => void;
   onPrepareOrderDrawer: (requestId: string) => Promise<void>;
   onSelectOrder: (orderId: string) => Promise<void>;
@@ -193,6 +199,7 @@ function PurchaseWorkspaceInner({
   locations,
   latestOrder,
   latestOrderLines,
+  orderLoadError = null,
   latestReceipt,
   listRevision = 0,
   isSubmittingRequest,
@@ -234,10 +241,12 @@ function PurchaseWorkspaceInner({
   onCreateOrder,
   onDownloadOrderPdf,
   onReceiveOrder,
+  currentUserId,
   onApproveOrder,
   onCancelOrder,
   onCloseOrder,
   onCounterPurchase,
+  canManage = true,
   onDismissCounterPurchaseSuccess,
   onPrepareOrderDrawer,
   onSelectOrder,
@@ -287,6 +296,15 @@ function PurchaseWorkspaceInner({
   const [detail, setDetail] = useState<PurchaseRequestDetailRecord | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const selectedRequestRef = useRef(selectedRequestId);
+  /** La referencia sigue a la selección sin esperar al render: descarta lo que llega tarde. */
+  function selectRequest(requestId: string | null) {
+    selectedRequestRef.current = requestId;
+    setSelectedRequestId(requestId);
+  }
+  const listRequest = useLatestRequest();
+  const detailRequest = useLatestRequest();
+  const supplierRequest = useLatestRequest();
   const [supplierSummary, setSupplierSummary] = useState<SupplierSummaryRecord | null>(null);
   const [supplierLoading, setSupplierLoading] = useState(false);
   const [supplierError, setSupplierError] = useState<string | null>(null);
@@ -327,6 +345,7 @@ function PurchaseWorkspaceInner({
         setIsLoading(true);
       }
       setListError(null);
+      const load = listRequest.begin();
       // atajo: se pide en toda recarga del listado, también al filtrar o paginar; separar si pesa.
       void reloadSummary();
 
@@ -337,6 +356,7 @@ function PurchaseWorkspaceInner({
           page,
           pageSize,
         );
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
           limit: pageSize,
@@ -363,17 +383,20 @@ function PurchaseWorkspaceInner({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setListError(mapPurchaseListError(loadError));
         if (!soft) {
           setRequests([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [filters, page, pageSize, reloadSummary, setQuery],
+    [filters, listRequest, page, pageSize, reloadSummary, setQuery],
   );
 
   useEffect(() => {
@@ -454,29 +477,38 @@ function PurchaseWorkspaceInner({
     }
   }, [detail?.orders, latestOrder, onSelectOrder]);
 
-  async function loadDetail(requestId: string): Promise<PurchaseRequestDetailRecord | null> {
+  /** `undefined`: ya se trabaja otra solicitud y la respuesta no se aplica. */
+  async function loadDetail(
+    requestId: string,
+  ): Promise<PurchaseRequestDetailRecord | null | undefined> {
+    if (requestId !== selectedRequestRef.current) return undefined;
+    const load = detailRequest.begin();
     setDetailLoading(true);
     setDetailError(null);
     try {
       const response = await purchasingApi.getRequestDetail(requestId);
+      if (!load.isCurrent()) return undefined;
       setDetail(response);
       void enrichSupplierLabels(response);
       return response;
     } catch {
+      if (!load.isCurrent()) return undefined;
       setDetailError('No fue posible cargar el detalle de la solicitud.');
-      setDetail(null);
+      // Si era una actualización, la solicitud abierta y sus borradores se conservan.
+      setDetail((current) => (current?.request.id === requestId ? current : null));
       return null;
     } finally {
-      setDetailLoading(false);
+      if (load.end()) setDetailLoading(false);
     }
   }
 
   async function openWorkbench(requestId: string, initialTab?: PurchaseWorkbenchTab) {
-    setSelectedRequestId(requestId);
+    selectRequest(requestId);
     setSupplierSummary(null);
     setSupplierError(null);
     setDetailSupplierLabels({});
     const response = await loadDetail(requestId);
+    if (response === undefined) return;
     const resolvedTab = initialTab ?? getPurchaseNextAction(response)?.suggestedTab ?? 'summary';
     setWorkbenchTab(normalizePurchaseWorkbenchTab(resolvedTab));
   }
@@ -486,20 +518,23 @@ function PurchaseWorkspaceInner({
       return;
     }
 
+    const load = supplierRequest.begin();
     setSupplierLoading(true);
     setSupplierError(null);
     try {
       const summary = await purchasingApi.getProviderSummary(partyRefId.trim());
+      if (!load.isCurrent()) return;
       setSupplierSummary(summary);
       setDetailSupplierLabels((previous) => ({
         ...previous,
         [partyRefId.trim()]: summary.displayName,
       }));
     } catch {
+      if (!load.isCurrent()) return;
       setSupplierError('No fue posible cargar la ficha del proveedor.');
       setSupplierSummary(null);
     } finally {
-      setSupplierLoading(false);
+      if (load.end()) setSupplierLoading(false);
     }
   }
 
@@ -516,7 +551,26 @@ function PurchaseWorkspaceInner({
       const workbenchTarget = findFirstRequestForKpiWorkbench(preset, requests);
       if (workbenchTarget) {
         void openWorkbench(workbenchTarget.id, 'receipts');
+      } else if (preset === 'pendingReceipt') {
+        void openFirstPendingReceipt();
       }
+    }
+  }
+
+  /** La página cargada puede no traer ninguna por recibir: se le pide al servidor. */
+  async function openFirstPendingReceipt() {
+    const previous = selectedRequestRef.current;
+    try {
+      const response = await purchasingApi.listRequests(
+        buildPurchaseRequestsListParams(kpiPresetToFilters('pendingReceipt'), 1, 1),
+      );
+      const first = response.data[0];
+      // Si entretanto se abrió otra, no se pisa.
+      if (first && selectedRequestRef.current === previous) {
+        void openWorkbench(first.id, 'receipts');
+      }
+    } catch {
+      // La lista filtrada ya muestra su propio error.
     }
   }
 
@@ -526,7 +580,7 @@ function PurchaseWorkspaceInner({
   }
 
   function openCreateMode() {
-    setSelectedRequestId(null);
+    selectRequest(null);
     setDetail(null);
     setDetailError(null);
     setSupplierSummary(null);
@@ -610,7 +664,7 @@ function PurchaseWorkspaceInner({
   }
 
   function openCounterPurchaseMode() {
-    setSelectedRequestId(null);
+    selectRequest(null);
     setDetail(null);
     setDetailError(null);
     setSupplierSummary(null);
@@ -644,7 +698,7 @@ function PurchaseWorkspaceInner({
     try {
       await onUpdateRequest(requestId, payload);
       await closeCreateMode(true);
-      setSelectedRequestId(requestId);
+      selectRequest(requestId);
       await loadDetail(requestId);
       await onRefresh();
       return { ok: true };
@@ -721,7 +775,7 @@ function PurchaseWorkspaceInner({
               onFiltersChange={setFilters}
               onRefresh={() => void handleToolbarRefresh()}
               onClearFilters={() => setFilters({})}
-              onOpenComposer={openCreateMode}
+              {...(canManage ? { onOpenComposer: openCreateMode } : {})}
               composerButtonRef={composerButtonRef}
               counterPurchaseButtonRef={counterPurchaseButtonRef}
               {...(onCounterPurchase ? { onOpenCounterPurchase: openCounterPurchaseMode } : {})}
@@ -746,7 +800,7 @@ function PurchaseWorkspaceInner({
                 selectedRequestId={selectedRequestId}
                 isLoading={isLoading}
                 onSelectRequest={(requestId) => void openWorkbench(requestId)}
-                onCreateRequest={openCreateMode}
+                {...(canManage ? { onCreateRequest: openCreateMode } : {})}
               />
               {showPager && randomAccess ? (
                 <TablePager
@@ -812,7 +866,6 @@ function PurchaseWorkspaceInner({
         <CounterPurchasePanel
           items={items}
           catalogOptions={catalogOptions}
-          locations={locations}
           isSubmitting={isSubmittingCounterPurchase}
           error={counterPurchaseError}
           lastResult={latestCounterPurchase}
@@ -829,9 +882,11 @@ function PurchaseWorkspaceInner({
       ) : null}
 
       <PurchaseRequestWorkbenchDrawer
+        canManage={canManage}
         open={workspaceMode === 'inbox' && Boolean(selectedRequestId) && !orderDrawerOpen}
         returnFocusFallbackRef={requestsTitleRef}
         detail={detail}
+        {...(currentUserId ? { currentUserId } : {})}
         items={detailItems}
         catalogOptions={catalogOptions}
         isCatalogSearching={isCatalogSearching}
@@ -842,10 +897,11 @@ function PurchaseWorkspaceInner({
         locations={locations}
         latestOrder={latestOrder}
         latestOrderLines={latestOrderLines}
+        orderLoadError={orderLoadError}
         latestReceipt={latestReceipt}
         activeTab={workbenchTab}
         onActiveTabChange={(tab) => setWorkbenchTab(normalizePurchaseWorkbenchTab(tab))}
-        isLoading={detailLoading}
+        isLoading={detailLoading && detail?.request.id !== selectedRequestId}
         error={detailError}
         supplierSummary={supplierSummary}
         supplierLoading={supplierLoading}
@@ -869,12 +925,13 @@ function PurchaseWorkspaceInner({
         approveOrderError={approveOrderError}
         cancelOrderError={cancelOrderError}
         closeOrderError={closeOrderError}
-        onClose={() => setSelectedRequestId(null)}
+        onClose={() => selectRequest(null)}
         onAddQuote={async (payload) => {
-          if (!selectedRequestId) return;
-          await onAddQuote(selectedRequestId, payload);
+          if (!selectedRequestId) return false;
+          if (!(await onAddQuote(selectedRequestId, payload))) return false;
           await loadDetail(selectedRequestId);
           await onRefresh();
+          return true;
         }}
         onUpdateQuote={async (quoteId, payload) => {
           if (!selectedRequestId) return false;
@@ -892,10 +949,11 @@ function PurchaseWorkspaceInner({
           await onRefresh();
         }}
         onCreateAwards={async (awards) => {
-          if (!selectedRequestId) return;
-          await onCreateAwards(selectedRequestId, awards);
+          if (!selectedRequestId) return false;
+          if (!(await onCreateAwards(selectedRequestId, awards))) return false;
           await loadDetail(selectedRequestId);
           await onRefresh();
+          return true;
         }}
         onRevokeAward={async (awardId) => {
           if (!selectedRequestId) return false;
@@ -930,8 +988,8 @@ function PurchaseWorkspaceInner({
           if (selectedRequestId) await loadDetail(selectedRequestId);
           await onRefresh();
         }}
-        onCloseOrder={async (orderId) => {
-          await onCloseOrder(orderId);
+        onCloseOrder={async (orderId, dto) => {
+          await onCloseOrder(orderId, dto);
           if (selectedRequestId) await loadDetail(selectedRequestId);
           await onRefresh();
         }}
@@ -940,15 +998,17 @@ function PurchaseWorkspaceInner({
         onOpenOrderFlow={async () => {
           if (!selectedRequestId) return;
           await onPrepareOrderDrawer(selectedRequestId);
+          if (selectedRequestRef.current !== selectedRequestId) return;
           setOrderDrawerOpen(true);
         }}
         onReceiveOrder={async (purchaseOrderId, payload) => {
-          await onReceiveOrder(purchaseOrderId, payload);
-          await onSelectOrder(purchaseOrderId);
+          // Sin recepción guardada no se recarga: borraría lo que se está escribiendo.
+          if (!(await onReceiveOrder(purchaseOrderId, payload))) return false;
           if (selectedRequestId) {
             await loadDetail(selectedRequestId);
           }
           await onRefresh();
+          return true;
         }}
         onSelectOrder={async (orderId) => {
           await onSelectOrder(orderId);

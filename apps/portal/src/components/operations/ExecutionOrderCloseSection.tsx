@@ -31,6 +31,8 @@ import {
   formatTaskDateTime,
 } from './operations-labels';
 import type { ExecutionOrderCloseForm } from './use-execution-order-close-form';
+import { ExecutionOrderPendingConsumptionNotice } from './ExecutionOrderPendingConsumptionNotice';
+import type { ExecutionOrderItemUsage } from '@iwana/shared';
 
 // B0 — bloque de cierre y resultado. Va después de los requisitos (UX §4.1 punto
 // 5); en estado terminal queda en lectura. El estado del formulario lo posee el
@@ -43,6 +45,9 @@ const CAUSE_CATEGORY_LABELS: Record<NonRealizationCause['category'], string> = {
 };
 
 export interface ExecutionOrderCloseSectionProps {
+  evidenceUnavailable?: boolean;
+  itemUsage: ExecutionOrderItemUsage[];
+  onRefreshDetail?: (() => void | Promise<void>) | undefined;
   order: ExecutionOrderDetailResponse;
   template: ExecutionOrderTemplateVersion | null;
   form: ExecutionOrderCloseForm;
@@ -72,6 +77,9 @@ export function ExecutionOrderCloseSection({
   closeError = null,
   closeErrorAction,
   onReviewProvisioning,
+  itemUsage,
+  onRefreshDetail,
+  evidenceUnavailable = false,
 }: ExecutionOrderCloseSectionProps) {
   const timeZone = useOptionalCompanyTimeZone();
   const terminal = isTerminalStatus(order.status);
@@ -299,7 +307,7 @@ export function ExecutionOrderCloseSection({
           />
 
           {!form.isNotExecuted && (
-            <fieldset className="space-y-3 rounded-xl border border-dashed border-line p-3">
+            <fieldset className="min-w-0 space-y-3 rounded-xl border border-dashed border-line p-3">
               <legend className="px-1 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Aceptación del cliente{' '}
                 {form.customerAcceptanceRequired ? '(obligatoria)' : '(opcional)'}
@@ -307,6 +315,30 @@ export function ExecutionOrderCloseSection({
               <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Selecciona una firma del cliente disponible y validada en esta orden.
               </p>
+              {evidenceUnavailable && (
+                <Alert
+                  variant="warning"
+                  icon={<AlertTriangle />}
+                  live="polite"
+                  action={
+                    onRefreshDetail ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11"
+                        onClick={() => void onRefreshDetail()}
+                      >
+                        Reintentar
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  <AlertTitle>No pudimos leer las evidencias</AlertTitle>
+                  <AlertDescription>
+                    Puede que la firma ya esté cargada. Reintenta antes de cargarla otra vez.
+                  </AlertDescription>
+                </Alert>
+              )}
               <Select
                 id="eo-customer-acceptance-artifact"
                 label="Referencia de evidencia"
@@ -315,7 +347,7 @@ export function ExecutionOrderCloseSection({
                 placeholder="Selecciona una firma disponible"
                 disabled={isSubmitting || form.customerAcceptanceEvidenceOptions.length === 0}
                 required={form.customerAcceptanceRequired}
-                {...(form.customerAcceptanceEvidenceOptions.length === 0
+                {...(form.customerAcceptanceEvidenceOptions.length === 0 && !evidenceUnavailable
                   ? {
                       helperText:
                         'No hay una firma de cliente disponible y validada. Carga la evidencia de firma del cliente antes de cerrar.',
@@ -353,6 +385,14 @@ export function ExecutionOrderCloseSection({
           )}
 
           {closeErrorAlert}
+
+          {!form.isNotExecuted && (
+            <ExecutionOrderPendingConsumptionNotice
+              itemUsage={itemUsage}
+              onRefresh={onRefreshDetail}
+              closing={form.closeSummary.trim().length > 0}
+            />
+          )}
 
           {!form.closeConfirmOpen ? (
             <Button

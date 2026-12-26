@@ -1,7 +1,13 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { WriteOffReason, WriteOffStatus, type ListMeta } from '@iwana/shared';
+import {
+  SerializedAssetStatus,
+  WriteOffReason,
+  WriteOffStatus,
+  type ListMeta,
+} from '@iwana/shared';
+import { TriangleAlert } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -9,6 +15,7 @@ import {
   Button,
   Card,
   cn,
+  ConfirmDialog,
   DataList,
   DataListItem,
   EmptyState,
@@ -44,13 +51,20 @@ import { InventoryAssetPicker } from './InventoryAssetPicker';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
 import { keepUnlessReplaced, type SerialControl } from './use-serial-control';
+import { useLatestRequest } from './use-latest-request';
+import { typedNumberError } from './decimal-cents';
+import { useStockQuery } from './use-stock-query';
 
 export type WriteOffHistoryStatusFilter = WriteOffStatus | 'all';
 
+/** Las etiquetas viajan con el formulario: la sección se desmonta al cambiar a otra. */
 export interface WriteOffRequestFormState {
   itemId: string;
+  itemLabel?: string | null;
   serializedAssetId: string;
+  assetLabel?: string | null;
   locationId: string;
+  locationLabel?: string | null;
   quantity: string;
   reason: WriteOffReason;
   notes: string;
@@ -58,6 +72,9 @@ export interface WriteOffRequestFormState {
 
 interface WriteOffsPanelProps {
   pending: InventoryWriteOffRecord[];
+  pendingTotal?: number;
+  pendingHasMore?: boolean;
+  onLoadMorePending?: () => void;
   requestForm: WriteOffRequestFormState;
   /** Control del producto elegido en la solicitud. */
   serialControl: SerialControl;
@@ -73,6 +90,8 @@ interface WriteOffsPanelProps {
   actionError: string | null;
   processingWriteOffId: string | null;
   /** Aprobación de bajas (flag independiente de canAdjustStock). El API sigue siendo autoridad. */
+  /** Sin `inventory.stock.manage` no se solicitan bajas. */
+  canRequest?: boolean;
   canApprove?: boolean;
   onRefreshPending: () => void;
   /** Incrementar tras mutaciones para recargar historial. */
@@ -91,8 +110,22 @@ function resolveSubjectLabel({ item, serializedAsset, itemId }: InventoryWriteOf
   return parts.length > 0 ? parts.join(' · ') : 'Sin referencia';
 }
 
-function resolveLocationLabel({ location }: InventoryWriteOffRecord): string {
-  return location ? `${location.code} · ${location.name}` : 'Bodega sin identificar';
+function resolveLocationLabel({ location, locationId }: InventoryWriteOffRecord): string {
+  if (location) return `${location.code} · ${location.name}`;
+  return locationId === null ? 'En tránsito' : 'Bodega sin identificar';
+}
+
+const DUPLICATE_WARNING = 'Hay otra baja pendiente igual. Revisa que no sea la misma.';
+
+/** Lo único que la API admite para un equipo que se quedó en tránsito. */
+const IN_TRANSIT_REASONS: readonly WriteOffReason[] = [WriteOffReason.LOST, WriteOffReason.STOLEN];
+
+function DuplicateWarning({ writeOff }: { writeOff: InventoryWriteOffRecord }) {
+  return writeOff.possibleDuplicate ? (
+    <Alert variant="warning" density="compact" live="off" icon={<TriangleAlert />} className="mt-2">
+      <AlertDescription>{DUPLICATE_WARNING}</AlertDescription>
+    </Alert>
+  ) : null;
 }
 
 /** El título de la tarjeta recorta: aquí se parte en líneas para no ocultar el serial. */
@@ -157,6 +190,8 @@ function WriteOffHistorySectionInner({
   const [error, setError] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
 
+  const listRequest = useLatestRequest();
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -166,6 +201,8 @@ function WriteOffHistorySectionInner({
         setIsLoading(true);
       }
       setError(null);
+
+      const load = listRequest.begin();
 
       try {
         const response = await loadListView(
@@ -178,6 +215,7 @@ function WriteOffHistorySectionInner({
           page,
           pageSize,
         );
+        if (!load.isCurrent()) return;
         const totalPages = response.meta.totalPages ?? 0;
 
         if (totalPages > 0 && page > totalPages) {
@@ -193,17 +231,20 @@ function WriteOffHistorySectionInner({
         setMeta(response.meta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setError(mapHistoryError(loadError));
         if (!soft) {
           setHistory([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [page, pageSize, setQuery, statusFilter],
+    [listRequest, page, pageSize, setQuery, statusFilter],
   );
 
   useEffect(() => {
@@ -370,6 +411,9 @@ function WriteOffHistorySection(props: WriteOffHistorySectionProps) {
 
 export function WriteOffsPanel({
   pending,
+  pendingTotal = pending.length,
+  pendingHasMore = false,
+  onLoadMorePending,
   requestForm,
   serialControl,
   onRequestFormChange,
@@ -384,6 +428,7 @@ export function WriteOffsPanel({
   actionError,
   processingWriteOffId,
   canApprove = false,
+  canRequest = true,
   onRefreshPending,
   historyRevision = 0,
   onApprove,
@@ -392,9 +437,28 @@ export function WriteOffsPanel({
 }: WriteOffsPanelProps) {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionNotes, setRejectionNotes] = useState('');
-  const [itemSelectedLabel, setItemSelectedLabel] = useState<string | null>(null);
-  const [locationSelectedLabel, setLocationSelectedLabel] = useState<string | null>(null);
-  const [assetSelectedLabel, setAssetSelectedLabel] = useState<string | null>(null);
+  const [duplicateToApprove, setDuplicateToApprove] = useState<string | null>(null);
+
+  // Con bodega elegida el equipo está en ella: solo sin bodega hace falta mirar su estado.
+  const transitCandidate = requestForm.locationId ? '' : requestForm.serializedAssetId;
+  const candidate = useStockQuery(
+    () =>
+      transitCandidate
+        ? inventoryApi.getAsset(transitCandidate, { lifecycleLimit: 1, movementsLimit: 1 })
+        : Promise.resolve(null),
+    transitCandidate,
+  );
+  const inTransit =
+    serialControl !== 'none' &&
+    Boolean(transitCandidate) &&
+    candidate.data?.id === transitCandidate &&
+    candidate.data.currentStatus === SerializedAssetStatus.IN_TRANSIT;
+
+  useEffect(() => {
+    if (inTransit && !IN_TRANSIT_REASONS.includes(requestForm.reason)) {
+      onRequestFormChange({ ...requestForm, reason: WriteOffReason.LOST });
+    }
+  }, [inTransit, onRequestFormChange, requestForm]);
 
   const writeOffReasonOptions = useMemo(
     () =>
@@ -406,11 +470,11 @@ export function WriteOffsPanel({
   );
 
   const pendingCountLabel = useMemo(() => {
-    if (pending.length === 0) {
+    if (pendingTotal === 0) {
       return 'Sin solicitudes en espera';
     }
-    return `${pending.length} solicitud${pending.length === 1 ? '' : 'es'} en espera`;
-  }, [pending.length]);
+    return `${pendingTotal} solicitud${pendingTotal === 1 ? '' : 'es'} en espera`;
+  }, [pendingTotal]);
 
   const fixedToOne = serialControl !== 'none' && Boolean(requestForm.serializedAssetId);
 
@@ -474,7 +538,9 @@ export function WriteOffsPanel({
           size="sm"
           loading={isProcessing}
           disabled={isSelfRequest || isProcessing}
-          onClick={() => onApprove(writeOff.id)}
+          onClick={() =>
+            writeOff.possibleDuplicate ? setDuplicateToApprove(writeOff.id) : onApprove(writeOff.id)
+          }
         >
           Aprobar
         </Button>
@@ -499,146 +565,174 @@ export function WriteOffsPanel({
 
   return (
     <div className="space-y-6" data-testid="write-offs-panel">
-      <Panel
-        title="Solicitar baja"
-        description="Registra una solicitud de salida definitiva por daño, pérdida u obsolescencia. Un segundo usuario debe aprobarla antes de afectar el inventario."
-      >
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <InventoryItemPicker
-            id="write-off-item"
-            label="Producto"
-            value={requestForm.itemId || null}
-            selectedLabel={itemSelectedLabel}
-            minChars={0}
-            debounceMs={0}
-            onChange={(itemId, item) => {
-              setItemSelectedLabel(item ? item.label : null);
-              const serializedAssetId = keepUnlessReplaced(
-                requestForm.itemId,
-                itemId,
-                requestForm.serializedAssetId,
-              );
-              if (!serializedAssetId) setAssetSelectedLabel(null);
-              onRequestFormChange({ ...requestForm, itemId: itemId ?? '', serializedAssetId });
-            }}
-          />
-          <InventoryLocationPicker
-            id="write-off-location"
-            label="Ubicación"
-            value={requestForm.locationId || null}
-            selectedLabel={locationSelectedLabel}
-            minChars={0}
-            debounceMs={0}
-            onChange={(locationId, item) => {
-              setLocationSelectedLabel(item ? item.label : null);
-              const serializedAssetId = keepUnlessReplaced(
-                requestForm.locationId,
-                locationId,
-                requestForm.serializedAssetId,
-              );
-              if (!serializedAssetId) setAssetSelectedLabel(null);
-              onRequestFormChange({
-                ...requestForm,
-                locationId: locationId ?? '',
-                serializedAssetId,
-              });
-            }}
-          />
-          {serialControl === 'none' ? null : (
-            <div className="space-y-1">
-              <InventoryAssetPicker
-                id="write-off-asset"
-                label={
-                  serialControl === 'required'
-                    ? 'Equipo con serial'
-                    : 'Equipo con serial (opcional)'
-                }
-                value={requestForm.serializedAssetId || null}
-                selectedLabel={assetSelectedLabel}
-                // Sin filtro de estado: la API decide cuáles admite cada motivo y lo explica al
-                // solicitar. Sí exige que figuren en la ubicación indicada.
-                statuses={null}
-                itemId={requestForm.itemId}
-                locationId={requestForm.locationId}
-                aria-describedby={serialControl === 'required' ? 'write-off-asset-hint' : undefined}
-                onChange={(assetId, item) => {
-                  setAssetSelectedLabel(item ? item.label : null);
+      {canRequest ? (
+        <Panel
+          title="Solicitar baja"
+          description="Registra una solicitud de salida definitiva por daño, pérdida u obsolescencia. Un segundo usuario debe aprobarla antes de afectar el inventario."
+        >
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <InventoryItemPicker
+              id="write-off-item"
+              label="Producto"
+              value={requestForm.itemId || null}
+              selectedLabel={requestForm.itemLabel ?? null}
+              minChars={0}
+              debounceMs={0}
+              onChange={(itemId, item) => {
+                const serializedAssetId = keepUnlessReplaced(
+                  requestForm.itemId,
+                  itemId,
+                  requestForm.serializedAssetId,
+                );
+                onRequestFormChange({
+                  ...requestForm,
+                  itemId: itemId ?? '',
+                  itemLabel: item?.label ?? null,
+                  serializedAssetId,
+                });
+              }}
+            />
+            {inTransit ? (
+              <p className="self-center text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Está en tránsito: ya salió de su bodega.
+              </p>
+            ) : (
+              <InventoryLocationPicker
+                id="write-off-location"
+                label="Ubicación"
+                value={requestForm.locationId || null}
+                selectedLabel={requestForm.locationLabel ?? null}
+                minChars={0}
+                debounceMs={0}
+                onChange={(locationId, item) => {
+                  const serializedAssetId = keepUnlessReplaced(
+                    requestForm.locationId,
+                    locationId,
+                    requestForm.serializedAssetId,
+                  );
                   onRequestFormChange({
                     ...requestForm,
-                    serializedAssetId: assetId ?? '',
+                    locationId: locationId ?? '',
+                    locationLabel: item?.label ?? null,
+                    serializedAssetId,
                   });
                 }}
               />
-              {serialControl === 'required' ? (
-                <p
-                  id="write-off-asset-hint"
-                  className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                >
-                  Elige el equipo. Sin equipo, solo puedes dar de baja unidades que no tienen uno
-                  registrado.
-                </p>
-              ) : null}
-            </div>
-          )}
-          <Input
-            label="Cantidad"
-            type="number"
-            min="0"
-            step="0.01"
-            value={fixedToOne ? '1' : requestForm.quantity}
-            readOnly={fixedToOne}
-            helperText={fixedToOne ? 'Con un equipo elegido es una unidad.' : undefined}
-            onChange={(event) =>
-              onRequestFormChange({ ...requestForm, quantity: event.target.value })
-            }
-          />
-          <Select
-            label="Motivo"
-            value={requestForm.reason}
-            onChange={(event) =>
-              onRequestFormChange({
-                ...requestForm,
-                reason: event.target.value as WriteOffReason,
-              })
-            }
-            options={writeOffReasonOptions}
-          />
-          <Textarea
-            label="Notas"
-            rows={3}
-            value={requestForm.notes}
-            onChange={(event) => onRequestFormChange({ ...requestForm, notes: event.target.value })}
-            containerClassName="xl:col-span-3"
-          />
-        </div>
+            )}
+            {serialControl === 'none' ? null : (
+              <div className="space-y-1">
+                <InventoryAssetPicker
+                  id="write-off-asset"
+                  label={
+                    serialControl === 'required'
+                      ? 'Equipo con serial'
+                      : 'Equipo con serial (opcional)'
+                  }
+                  value={requestForm.serializedAssetId || null}
+                  selectedLabel={requestForm.assetLabel ?? null}
+                  // Sin filtro de estado: la API decide cuáles admite cada motivo y lo explica al
+                  // solicitar. Sí exige que figuren en la ubicación indicada.
+                  statuses={null}
+                  itemId={requestForm.itemId}
+                  locationId={requestForm.locationId}
+                  aria-describedby={
+                    serialControl === 'required' ? 'write-off-asset-hint' : undefined
+                  }
+                  onChange={(assetId, item) => {
+                    onRequestFormChange({
+                      ...requestForm,
+                      serializedAssetId: assetId ?? '',
+                      assetLabel: item?.label ?? null,
+                    });
+                  }}
+                />
+                {requestForm.locationId ? (
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Para un equipo en tránsito, deja la ubicación vacía.
+                  </p>
+                ) : null}
+                {serialControl === 'required' ? (
+                  <p
+                    id="write-off-asset-hint"
+                    className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  >
+                    Elige el equipo. Sin equipo, solo puedes dar de baja unidades que no tienen uno
+                    registrado.
+                  </p>
+                ) : null}
+              </div>
+            )}
+            <Input
+              label="Cantidad"
+              type="number"
+              min="0"
+              step="0.01"
+              value={fixedToOne ? '1' : requestForm.quantity}
+              error={fixedToOne ? undefined : typedNumberError(requestForm.quantity)}
+              readOnly={fixedToOne}
+              helperText={fixedToOne ? 'Con un equipo elegido es una unidad.' : undefined}
+              onChange={(event) =>
+                onRequestFormChange({ ...requestForm, quantity: event.target.value })
+              }
+            />
+            <Select
+              label="Motivo"
+              value={requestForm.reason}
+              onChange={(event) =>
+                onRequestFormChange({
+                  ...requestForm,
+                  reason: event.target.value as WriteOffReason,
+                })
+              }
+              options={
+                inTransit
+                  ? writeOffReasonOptions.filter((option) =>
+                      IN_TRANSIT_REASONS.includes(option.value),
+                    )
+                  : writeOffReasonOptions
+              }
+            />
+            <Textarea
+              label="Notas"
+              rows={3}
+              value={requestForm.notes}
+              onChange={(event) =>
+                onRequestFormChange({ ...requestForm, notes: event.target.value })
+              }
+              containerClassName="xl:col-span-3"
+            />
+          </div>
 
-        {requestSuccess ? (
-          <Alert variant="success" className="mt-4">
-            <AlertTitle>Solicitud enviada</AlertTitle>
-            <AlertDescription>{requestSuccess}</AlertDescription>
-          </Alert>
-        ) : null}
+          {requestSuccess ? (
+            <Alert variant="success" className="mt-4">
+              <AlertTitle>Solicitud enviada</AlertTitle>
+              <AlertDescription>{requestSuccess}</AlertDescription>
+            </Alert>
+          ) : null}
 
-        {requestError ? (
-          <Alert variant="error" className="mt-4">
-            <AlertTitle>No fue posible registrar la solicitud</AlertTitle>
-            <AlertDescription>{requestError}</AlertDescription>
-          </Alert>
-        ) : null}
+          {requestError ? (
+            <Alert variant="error" className="mt-4">
+              <AlertTitle>No fue posible registrar la solicitud</AlertTitle>
+              <AlertDescription>{requestError}</AlertDescription>
+            </Alert>
+          ) : null}
 
-        <div className="mt-4 flex justify-end">
-          <Button
-            type="button"
-            loading={isSubmittingRequest}
-            disabled={
-              !requestForm.locationId || (!requestForm.itemId && !requestForm.serializedAssetId)
-            }
-            onClick={onSubmitRequest}
-          >
-            Solicitar baja
-          </Button>
-        </div>
-      </Panel>
+          <div className="mt-4 flex justify-end">
+            <Button
+              type="button"
+              loading={isSubmittingRequest}
+              disabled={
+                (!requestForm.locationId && !inTransit) ||
+                (!requestForm.itemId && !requestForm.serializedAssetId) ||
+                (!fixedToOne && Boolean(typedNumberError(requestForm.quantity)))
+              }
+              onClick={onSubmitRequest}
+            >
+              Solicitar baja
+            </Button>
+          </div>
+        </Panel>
+      ) : null}
 
       <Panel title="Pendientes de aprobación" description={pendingCountLabel}>
         <div className="mb-4 flex justify-end">
@@ -661,7 +755,7 @@ export function WriteOffsPanel({
           </Alert>
         ) : null}
 
-        {isLoadingPending ? (
+        {isLoadingPending && pending.length === 0 ? (
           <SkeletonBlock className="h-48" />
         ) : pending.length === 0 ? (
           <EmptyState
@@ -690,7 +784,10 @@ export function WriteOffsPanel({
                       key={writeOff.id}
                       data-testid={`write-off-pending-row-${writeOff.id}`}
                     >
-                      <TableCell>{resolveSubjectLabel(writeOff)}</TableCell>
+                      <TableCell>
+                        {resolveSubjectLabel(writeOff)}
+                        <DuplicateWarning writeOff={writeOff} />
+                      </TableCell>
                       <TableCell>{resolveLocationLabel(writeOff)}</TableCell>
                       <TableCell>{formatInventoryQuantity(writeOff.quantity)}</TableCell>
                       <TableCell>{getWriteOffReasonLabel(writeOff.reason)}</TableCell>
@@ -710,7 +807,12 @@ export function WriteOffsPanel({
                   key={writeOff.id}
                   title={wrapped(resolveSubjectLabel(writeOff))}
                   subtitle={wrapped(resolveLocationLabel(writeOff))}
-                  meta={renderPendingActions(writeOff)}
+                  meta={
+                    <div className="w-full space-y-2">
+                      <DuplicateWarning writeOff={writeOff} />
+                      {renderPendingActions(writeOff)}
+                    </div>
+                  }
                   fields={[
                     {
                       label: 'Cantidad',
@@ -727,9 +829,33 @@ export function WriteOffsPanel({
                 />
               ))}
             </DataList>
+            {onLoadMorePending ? (
+              <OperationsLoadMore
+                hasMore={pendingHasMore}
+                onLoadMore={onLoadMorePending}
+                loading={isLoadingPending}
+                resourceLabel="bajas pendientes"
+                shown={pending.length}
+                total={pendingTotal}
+              />
+            ) : null}
           </Card>
         )}
       </Panel>
+
+      <ConfirmDialog
+        open={duplicateToApprove !== null}
+        onOpenChange={(open) => {
+          if (!open) setDuplicateToApprove(null);
+        }}
+        title="¿Aprobar esta baja?"
+        description={DUPLICATE_WARNING}
+        confirmLabel="Aprobar"
+        onConfirm={() => {
+          if (duplicateToApprove) onApprove(duplicateToApprove);
+          setDuplicateToApprove(null);
+        }}
+      />
 
       <WriteOffHistorySection
         userLabelById={userLabelById}

@@ -6,7 +6,11 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { InventoryResponsibleType, SerializedAssetStatus } from '@iwana/shared';
+import {
+  InventoryResponsibleType,
+  SerializedAssetStatus,
+  StockBalanceCondition,
+} from '@iwana/shared';
 
 @Index('uq_serialized_assets_tenant_normalized_serial', ['tenantId', 'normalizedSerialNumber'], {
   unique: true,
@@ -46,6 +50,18 @@ export class SerializedAsset {
    */
   @Column({ name: 'lot_id', type: 'uuid', nullable: true })
   lotId: string | null;
+
+  /**
+   * Condición del saldo que lleva al equipo; la escribe cada movimiento. `NULL`: equipo anterior a
+   * la migración 250 cuyo saldo mezcla condiciones (lo resuelve `damagedAssetSql`).
+   */
+  @Column({
+    type: 'enum',
+    enum: StockBalanceCondition,
+    enumName: 'stock_balance_condition',
+    nullable: true,
+  })
+  condition: StockBalanceCondition | null;
 
   @Column({ name: 'serial_number', type: 'varchar', length: 160, nullable: true })
   serialNumber: string | null;

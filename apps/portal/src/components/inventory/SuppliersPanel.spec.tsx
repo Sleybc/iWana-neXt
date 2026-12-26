@@ -62,6 +62,14 @@ describe('SuppliersPanel ADR-065', () => {
     Element.prototype.scrollIntoView = jest.fn();
   });
 
+  it('B7: sin permiso de compras el listado vacío no ofrece «Nuevo proveedor»', async () => {
+    listSuppliersMock.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 });
+    render(<SuppliersPanel onCreate={jest.fn()} onRowClick={jest.fn()} canManage={false} />);
+
+    expect(await screen.findByText('Sin proveedores registrados')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nuevo proveedor' })).not.toBeInTheDocument();
+  });
+
   it('lista proveedores con page y sin Cargar más', async () => {
     listSuppliersMock.mockResolvedValue({
       data: [buildSupplier()],

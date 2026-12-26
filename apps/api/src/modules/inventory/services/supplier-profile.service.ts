@@ -33,7 +33,7 @@ import {
   SupplierPartyPort,
   SupplierPartySummary,
 } from '../ports/supplier-party.port';
-import { isPostgresUniqueViolation } from './inventory-postgres.util';
+import { isPostgresUniqueViolation, saveWithinSavepoint } from './inventory-postgres.util';
 import { generateSequentialNumber } from '../utils/sequential-number';
 import { buildPageMeta } from '../../../common/pagination';
 import { clampPage } from '../../../common/pagination/clamp-page';
@@ -121,7 +121,6 @@ export class SupplierProfileService {
     payload: Omit<Partial<SupplierProfile>, 'supplierCode' | 'tenantId'>,
   ): Promise<SupplierProfile> {
     const MAX_ATTEMPTS = 6;
-    const canSavepoint = typeof manager.query === 'function';
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const supplierCode = await generateSequentialNumber(manager, {
@@ -132,32 +131,19 @@ export class SupplierProfileService {
         tenantId,
       });
 
-      if (canSavepoint) {
-        await manager.query(`SAVEPOINT supplier_code_attempt`);
-      }
-
       try {
-        const profile = await manager.save(
-          SupplierProfile,
-          manager.create(SupplierProfile, { tenantId, supplierCode, ...payload }),
+        return await saveWithinSavepoint(manager, () =>
+          manager.save(
+            SupplierProfile,
+            manager.create(SupplierProfile, { tenantId, supplierCode, ...payload }),
+          ),
         );
-
-        if (canSavepoint) {
-          await manager.query(`RELEASE SAVEPOINT supplier_code_attempt`);
-        }
-
-        return profile;
       } catch (error) {
         if (isPostgresUniqueViolation(error, 'uq_supplier_profiles_tenant_party_ref')) {
           throw new ConflictException('Ya existe un perfil de proveedor para este tercero.');
         }
 
         if (isPostgresUniqueViolation(error, 'uq_supplier_profiles_tenant_supplier_code')) {
-          // La transaccion queda abortada tras el 23505: hay que volver al savepoint
-          // antes de reintentar con el siguiente numero libre.
-          if (canSavepoint) {
-            await manager.query(`ROLLBACK TO SAVEPOINT supplier_code_attempt`);
-          }
           continue;
         }
 
@@ -184,8 +170,9 @@ export class SupplierProfileService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const { status, search } = validated;
     const { page, limit } = clampPage(validated.page, validated.limit);
+    const partyRefIds = search ? await this.supplierPartyPort.searchSupplierRefs(search) : [];
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const { total, profiles } = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
         .createQueryBuilder(SupplierProfile, 'sp')
         .where('sp.tenant_id = :tenantId', { tenantId });
@@ -195,8 +182,6 @@ export class SupplierProfileService {
       }
 
       if (search) {
-        const partySearch = await this.supplierPartyPort.searchSuppliers(search, 1);
-        const partyRefIds = partySearch.data.map((entry) => entry.partyRefId);
         const searchPattern = `%${search}%`;
 
         qb.andWhere(
@@ -215,39 +200,38 @@ export class SupplierProfileService {
 
       qb.orderBy('sp.created_at', 'DESC').addOrderBy('sp.id', 'DESC');
 
-      const total = await qb.getCount();
-      const profiles = await qb
-        .skip((page - 1) * limit)
-        .take(limit)
-        .getMany();
-
-      const data = await this.enrichProfiles(profiles);
-      const meta = buildPageMeta({
-        total,
-        page,
-        limit,
-        randomAccess: true,
-        sortableFields: [],
-      });
-      return { data, meta, total, page, limit };
+      return {
+        total: await qb.getCount(),
+        profiles: await qb
+          .skip((page - 1) * limit)
+          .take(limit)
+          .getMany(),
+      };
     });
+
+    const data = await this.enrichProfiles(profiles);
+    const meta = buildPageMeta({
+      total,
+      page,
+      limit,
+      randomAccess: true,
+      sortableFields: [],
+    });
+    return { data, meta, total, page, limit };
   }
 
   async get(partyRefId: string): Promise<SupplierProfileRecord> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const profile = await qr.manager.findOne(SupplierProfile, {
-        where: { tenantId, partyRefId },
-      });
+    const profile = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
+      qr.manager.findOne(SupplierProfile, { where: { tenantId, partyRefId } }),
+    );
 
-      if (!profile) {
-        throw new NotFoundException('Perfil de proveedor no encontrado.');
-      }
+    if (!profile) {
+      throw new NotFoundException('Perfil de proveedor no encontrado.');
+    }
 
-      const party = await this.supplierPartyPort.getSupplierSummary(partyRefId);
-      return this.toRecord(profile, party);
-    });
+    return this.toRecord(profile, await this.supplierPartyPort.getSupplierSummary(partyRefId));
   }
 
   /**
@@ -286,6 +270,7 @@ export class SupplierProfileService {
   ): Promise<SupplierProfileRecord> {
     const validated = UpdateSupplierSchema.parse(input);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const party = await this.supplierPartyPort.getSupplierSummary(partyRefId);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
@@ -302,7 +287,6 @@ export class SupplierProfileService {
           ...this.applyCommercialPatch(profile, validated),
         });
 
-        const party = await this.supplierPartyPort.getSupplierSummary(partyRefId);
         return this.toRecord(updated, party);
       }),
     );
@@ -369,6 +353,7 @@ export class SupplierProfileService {
   ): Promise<SupplierProfileRecord> {
     const validated = SetSupplierStatusSchema.parse(input);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const party = await this.supplierPartyPort.getSupplierSummary(partyRefId);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
@@ -381,7 +366,6 @@ export class SupplierProfileService {
         }
 
         if (profile.status === validated.status) {
-          const party = await this.supplierPartyPort.getSupplierSummary(partyRefId);
           return this.toRecord(profile, party);
         }
 
@@ -390,7 +374,6 @@ export class SupplierProfileService {
           status: validated.status,
         });
 
-        const party = await this.supplierPartyPort.getSupplierSummary(partyRefId);
         return this.toRecord(updated, party);
       }),
     );

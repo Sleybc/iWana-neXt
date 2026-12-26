@@ -1,5 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import { DashboardAreaCards, type DashboardAreaCardsProps } from './DashboardAreaCards';
+import { setCanReadCosts } from '../inventory/inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('../inventory/inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const idle = { status: 'idle', data: null } as const;
 
@@ -92,4 +99,56 @@ it('Inventario dice «1 producto · 1 ubicación» en singular', () => {
     />,
   );
   expect(screen.getByText('1 producto · 1 ubicación')).toBeInTheDocument();
+});
+
+it('sin permiso de costos, Inventario no muestra la cifra de valor', () => {
+  setCanReadCosts(false);
+  render(
+    <DashboardAreaCards
+      {...({
+        ...props,
+        areaIds: ['inventory'],
+        health: { inventory: { label: 'Inventario', status: 'ok', href: '/dashboard/inventory' } },
+        inventory: {
+          status: 'success',
+          data: {
+            estimatedTotalValue: null,
+            balancesByCategory: [{ categoryId: 'c1', categoryName: 'Cables', totalOnHand: 7 }],
+            itemsCount: 2,
+            locationsCount: 1,
+          },
+        },
+      } as unknown as DashboardAreaCardsProps)}
+    />,
+  );
+
+  expect(screen.getByText('Cables')).toBeInTheDocument();
+  expect(screen.getByText('Existencias por categoría')).toBeInTheDocument();
+  expect(screen.getByText('2 productos · 1 ubicación')).toBeInTheDocument();
+  expect(screen.queryByText(/valor estimado/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+});
+
+it('con permiso de costos, las barras de Inventario siguen diciendo que son unidades', () => {
+  render(
+    <DashboardAreaCards
+      {...({
+        ...props,
+        areaIds: ['inventory'],
+        health: { inventory: { label: 'Inventario', status: 'ok', href: '/dashboard/inventory' } },
+        inventory: {
+          status: 'success',
+          data: {
+            estimatedTotalValue: 1000,
+            balancesByCategory: [{ categoryId: 'c1', categoryName: 'Cables', totalOnHand: 7 }],
+            itemsCount: 2,
+            locationsCount: 1,
+          },
+        },
+      } as unknown as DashboardAreaCardsProps)}
+    />,
+  );
+
+  expect(screen.getByText('valor estimado')).toBeInTheDocument();
+  expect(screen.getByText('Existencias por categoría')).toBeInTheDocument();
 });

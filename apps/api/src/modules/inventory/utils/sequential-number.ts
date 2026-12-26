@@ -1,4 +1,14 @@
 import type { EntityManager, EntityTarget } from 'typeorm';
+import { acquireTransactionAdvisoryLock } from '../services/inventory-postgres.util';
+
+/** Dos altas de la misma empresa y serie toman número una tras otra, hasta el fin de la transacción. */
+export async function acquireSequenceLock(
+  manager: Pick<EntityManager, 'query'>,
+  tenantId: string,
+  prefix: string,
+): Promise<void> {
+  await acquireTransactionAdvisoryLock(manager, `sequence:${tenantId}:${prefix}`);
+}
 
 /**
  * Generador único de números consecutivos por tenant para MOD12 (dedup D-BE1
@@ -12,7 +22,7 @@ import type { EntityManager, EntityTarget } from 'typeorm';
  * LIKE) se conserva local a propósito: semántica de numeración no negociable.
  */
 export async function generateSequentialNumber<T extends object>(
-  manager: Pick<EntityManager, 'createQueryBuilder'>,
+  manager: Pick<EntityManager, 'createQueryBuilder' | 'query'>,
   params: {
     entity: EntityTarget<T>;
     alias: string;
@@ -22,6 +32,7 @@ export async function generateSequentialNumber<T extends object>(
   },
 ): Promise<string> {
   const { entity, alias, columnName, prefix, tenantId } = params;
+  await acquireSequenceLock(manager, tenantId, prefix);
   const result = await manager
     .createQueryBuilder(entity, alias)
     .select(`MAX(${alias}.${columnName})`, 'maxValue')

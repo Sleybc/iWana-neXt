@@ -34,7 +34,6 @@ import {
   buildAwardMatrix,
   getAwardEmptySelectionNotice,
   getAwardMatrixProgress,
-  moveAwardToQuote,
   setLineQuantity,
   summarizeBySupplier,
   toCreateAwardsDto,
@@ -539,7 +538,6 @@ describe('buildAwardMatrix', () => {
     });
     expect(state.selections).toEqual({});
     expect(state.quantityByLine).toEqual({});
-    expect(state.pendingRevokes).toEqual({});
     expect(state.requestType).toBe(PurchaseRequestType.REPLENISHMENT);
   });
 });
@@ -596,7 +594,6 @@ describe('toggleCell', () => {
     // Las celdas de filas tomadas no responden a ninguna acción de selección.
     expect(toggleCell(state, 'line-p1', 'quote-2')).toBe(state);
     expect(toggleCell(state, 'line-p2', 'quote-2')).toBe(state);
-    expect(moveAwardToQuote(state, 'line-p2', 'quote-2')).toBe(state);
 
     // «Seleccionar todo» adjudica las libres pero NUNCA roba las tomadas.
     const afterAssign = assignQuoteColumn(state, 'quote-2');
@@ -718,129 +715,6 @@ describe('assignQuoteColumn', () => {
 
     expect(assignQuoteColumn(disabled, 'quote-2')).toBe(disabled);
     expect(assignQuoteColumn(state, 'quote-inexistente')).toBe(state);
-  });
-});
-
-describe('moveAwardToQuote', () => {
-  function buildAdjudicatedDetail(lineStatus: PurchaseRequestLineStatus) {
-    return buildCanonicalDetail({
-      lines: [
-        makeLine('line-p1', { lineStatus }),
-        makeLine('line-p2'),
-        makeLine('line-p3'),
-        makeLine('line-p4'),
-      ],
-      awards: [makeAward('award-1', 'line-p1', 'party-1', 'quote-1', '1.00')],
-    });
-  }
-
-  it('desbloquea la fila, marca el nuevo destino y deja el award pendiente de revocar', () => {
-    const detail = buildAdjudicatedDetail(PurchaseRequestLineStatus.AWARDED);
-    const state = buildAwardMatrix(detail, buildItems(detail));
-    const next = moveAwardToQuote(state, 'line-p1', 'quote-2');
-
-    expect(next.locks['line-p1']).toBeUndefined();
-    expect(next.selections).toEqual({ 'line-p1': 'quote-2' });
-    expect(next.pendingRevokes).toEqual({ 'line-p1': 'award-1' });
-    expect(cellOf(next, 'line-p1', 'quote-1').state).toBe('disponible');
-    expect(cellOf(next, 'line-p1', 'quote-2').state).toBe('seleccionado');
-
-    const dto = toCreateAwardsDto(next);
-    expect(dto.awards).toEqual([
-      {
-        purchaseRequestLineId: 'line-p1',
-        supplierQuoteId: 'quote-2',
-        awardedPartyRefId: 'party-2',
-        awardedQuantity: '1.00',
-      },
-    ]);
-  });
-
-  it('la fila desbloqueada no hereda proveedor ni cotización de la adjudicación revocada', () => {
-    const detail = buildAdjudicatedDetail(PurchaseRequestLineStatus.AWARDED);
-    const state = buildAwardMatrix(detail, buildItems(detail));
-
-    expect(rowOf(state, 'line-p1').awardedPartyRefId).toBe('party-1');
-    expect(rowOf(state, 'line-p1').awardedQuoteId).toBe('quote-1');
-
-    const next = moveAwardToQuote(state, 'line-p1', 'quote-2');
-
-    expect(rowOf(next, 'line-p1').awardedPartyRefId).toBeUndefined();
-    expect(rowOf(next, 'line-p1').awardedQuoteId).toBeUndefined();
-  });
-
-  it('cancela la revocación pendiente si el usuario deselecciona el destino', () => {
-    const detail = buildAdjudicatedDetail(PurchaseRequestLineStatus.AWARDED);
-    const state = buildAwardMatrix(detail, buildItems(detail));
-    const moved = moveAwardToQuote(state, 'line-p1', 'quote-2');
-    const deselected = toggleCell(moved, 'line-p1', 'quote-2');
-
-    expect(deselected.selections).toEqual({});
-    expect(deselected.pendingRevokes).toEqual({});
-  });
-
-  it('es no-op si el destino ya es la cotización del award vigente', () => {
-    const detail = buildAdjudicatedDetail(PurchaseRequestLineStatus.AWARDED);
-    const state = buildAwardMatrix(detail, buildItems(detail));
-
-    expect(state.locks['line-p1']?.awardedQuoteId).toBe('quote-1');
-    expect(moveAwardToQuote(state, 'line-p1', 'quote-1')).toBe(state);
-  });
-
-  it('no aplica a una fila ordenada (bloqueo duro)', () => {
-    const detail = buildAdjudicatedDetail(PurchaseRequestLineStatus.ORDERED);
-    // Con la orden viva del proveedor la fila queda ordenada (CA-UX-06).
-    const orderedState = buildAwardMatrix(
-      { ...detail, orders: [makeOrder('po-1', 'party-1', PurchaseOrderStatus.APPROVED)] },
-      buildItems(detail),
-    );
-
-    expect(orderedState.locks['line-p1']?.ordered).toBe(true);
-    expect(moveAwardToQuote(orderedState, 'line-p1', 'quote-2')).toBe(orderedState);
-  });
-
-  it('no aplica a líneas con reparto entre varios awards (PROJECT)', () => {
-    const detail = buildCanonicalDetail({
-      request: { requestType: PurchaseRequestType.PROJECT },
-      lines: [
-        makeLine('line-p1', {
-          quantityRequested: '2.00',
-          lineStatus: PurchaseRequestLineStatus.AWARDED,
-        }),
-        makeLine('line-p2'),
-        makeLine('line-p3'),
-        makeLine('line-p4'),
-      ],
-      awards: [
-        makeAward('award-1', 'line-p1', 'party-1', 'quote-1', '1.00'),
-        makeAward('award-2', 'line-p1', 'party-2', 'quote-2', '1.00'),
-      ],
-    });
-    const state = buildAwardMatrix(detail, buildItems(detail));
-
-    expect(state.locks['line-p1']?.splitAcrossAwards).toBe(true);
-    expect(moveAwardToQuote(state, 'line-p1', 'quote-2')).toBe(state);
-  });
-
-  it('no aplica cuando el destino no cubre la línea o el panel no es editable', () => {
-    const detail = buildCanonicalDetail({
-      lines: [
-        makeLine('line-p1', { lineStatus: PurchaseRequestLineStatus.AWARDED }),
-        makeLine('line-p2'),
-        makeLine('line-p3'),
-        makeLine('line-p4'),
-      ],
-      awards: [makeAward('award-1', 'line-p1', 'party-1', 'quote-1', '1.00')],
-      quotes: [
-        makeQuote('quote-1', 'party-1', 'COT-1', 'COP', { 'line-p1': '100.00' }),
-        makeQuote('quote-2', 'party-2', 'COT-2', 'COP', {}), // no cubre nada
-      ],
-    });
-    const state = buildAwardMatrix(detail, buildItems(detail));
-    const disabled = buildAwardMatrix(detail, buildItems(detail), { disabled: true });
-
-    expect(moveAwardToQuote(state, 'line-p1', 'quote-2')).toBe(state);
-    expect(moveAwardToQuote(disabled, 'line-p1', 'quote-1')).toBe(disabled);
   });
 });
 
@@ -1112,6 +986,41 @@ describe('validateMatrixSelection', () => {
     const valid = toggleCell(setLineQuantity(base, 'line-p1', '0.50'), 'line-p1', 'quote-1');
     expect(validateMatrixSelection(valid).ok).toBe(true);
   });
+
+  it.each([
+    ['0,5', '0.50'],
+    ['0.5', '0.50'],
+  ])('D6: en PROJECT «%s» se adjudica como %s', (typed, expected) => {
+    const detail = buildCanonicalDetail({ request: { requestType: PurchaseRequestType.PROJECT } });
+    const state = toggleCell(
+      setLineQuantity(buildAwardMatrix(detail, buildItems(detail)), 'line-p1', typed),
+      'line-p1',
+      'quote-1',
+    );
+
+    expect(validateMatrixSelection(state).ok).toBe(true);
+    expect(at(toCreateAwardsDto(state).awards, 0).awardedQuantity).toBe(expected);
+  });
+
+  it.each(['1.000', '1,000', '0,5,1', '1 0', '0.555', 'uno'])(
+    'D6: en PROJECT «%s» es ambiguo o ilegible: se avisa y no se envía',
+    (typed) => {
+      const detail = buildCanonicalDetail({
+        request: { requestType: PurchaseRequestType.PROJECT },
+      });
+      const state = toggleCell(
+        setLineQuantity(buildAwardMatrix(detail, buildItems(detail)), 'line-p1', typed),
+        'line-p1',
+        'quote-1',
+      );
+      const result = validateMatrixSelection(state);
+
+      expect(result.ok).toBe(false);
+      expect(at(result.issues, 0).message).toBe(
+        'La cantidad de Producto 1 no se entiende: escríbela sin separador de miles y con máximo dos decimales.',
+      );
+    },
+  );
 
   it('ignora overrides de cantidad fuera de PROJECT (la cantidad queda en la solicitada)', () => {
     const detail = buildCanonicalDetail();

@@ -24,6 +24,8 @@ import {
   StockMovement,
   StockMovementLine,
   SerializedAsset,
+  StockIssueLineSerial,
+  InventoryWriteOff,
   PurchaseOrder,
   PurchaseOrderLine,
   PurchaseRequestLine,
@@ -477,7 +479,7 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
 
   async function seedOriginalMovement(input: {
     custodyStatus?: StockLocationStatus;
-    serialized?: 'moved' | 'loan-mismatch';
+    serialized?: 'moved' | 'reserved' | 'write-off' | 'loan-mismatch';
     seedDestinationBalance?: boolean;
   }): Promise<{
     executionOrderId: string;
@@ -589,6 +591,30 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
               actorUserId,
               originalStockMovementId,
             ],
+          );
+        }
+        if (input.serialized === 'reserved') {
+          await qr.query(
+            `WITH issue AS (
+               INSERT INTO stock_issues (tenant_id, type, status, source_location_id)
+               VALUES ($1, 'SALE_DISPATCH', 'REQUESTED', $2) RETURNING id
+             ), line AS (
+               INSERT INTO stock_issue_lines (tenant_id, issue_id, item_id, requested_qty)
+               SELECT $1, id, $3, 1 FROM issue RETURNING id, issue_id
+             )
+             INSERT INTO stock_issue_line_serials
+               (tenant_id, line_id, issue_id, issue_status, serialized_asset_id)
+             SELECT $1, id, issue_id, 'REQUESTED', $4 FROM line`,
+            [tenantId, destinationLocationId, itemId, assetId],
+          );
+        }
+        if (input.serialized === 'write-off') {
+          await qr.query(
+            `INSERT INTO inventory_write_offs
+               (tenant_id, serialized_asset_id, item_id, location_id, reason, status,
+                requested_by_user_id)
+             VALUES ($1, $2, $3, $4, 'LOST', 'PENDING_APPROVAL', $5)`,
+            [tenantId, assetId, itemId, destinationLocationId, actorUserId],
           );
         }
         if (input.seedDestinationBalance) {
@@ -846,6 +872,8 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
         StockMovement,
         StockMovementLine,
         SerializedAsset,
+        StockIssueLineSerial,
+        InventoryWriteOff,
         PurchaseOrder,
         PurchaseOrderLine,
         PurchaseRequestLine,
@@ -893,7 +921,7 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
 
     const stockBalance = new StockBalanceService(dataSource);
     const assetLifecycle = new AssetLifecycleService(dataSource);
-    const movementQuery = new StockMovementQueryService(dataSource);
+    const movementQuery = new StockMovementQueryService(dataSource, {} as never);
     const assetLoan = new AssetLoanService(dataSource);
     const serializedAsset = new SerializedAssetService(
       dataSource,
@@ -913,6 +941,7 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
       assetLoan,
       domainPublisher,
       {
+        findActiveWithManager: customerSiteLocationResolver.findActiveWithManager,
         resolveOrCreateWithManager: async (
           manager: EntityManager,
           currentTenantId: string,
@@ -1063,6 +1092,21 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
               );
             }
             await qr.manager.delete(ExecutionOrder, createdOrderIds);
+          }
+          if (createdStockLocationIds.length > 0) {
+            await qr.query(
+              `DELETE FROM stock_issue_lines WHERE issue_id IN (
+                 SELECT id FROM stock_issues WHERE source_location_id = ANY($1::uuid[]))`,
+              [createdStockLocationIds],
+            );
+            await qr.query(
+              'DELETE FROM stock_issues WHERE tenant_id = $1 AND source_location_id = ANY($2::uuid[])',
+              [tenantId, createdStockLocationIds],
+            );
+            await qr.query(
+              'DELETE FROM inventory_write_offs WHERE tenant_id = $1 AND location_id = ANY($2::uuid[])',
+              [tenantId, createdStockLocationIds],
+            );
           }
           if (createdSerialNumbers.length > 0) {
             await qr.query(
@@ -1424,6 +1468,10 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
     ['REVERSAL_ORIGINAL_NOT_FOUND', undefined],
     ['REVERSAL_CUSTODY_INACTIVE', { custodyStatus: StockLocationStatus.INACTIVE }],
     ['REVERSAL_ASSET_MOVED', { serialized: 'moved' as const }],
+    ['REVERSAL_ASSET_MOVED', { serialized: 'reserved' as const }],
+    ['REVERSAL_ASSET_MOVED', { serialized: 'write-off' as const }],
+    // Material sin serial: ya no hay existencia donde lo dejó el consumo.
+    ['REVERSAL_ASSET_MOVED', {}],
     ['REVERSAL_LOAN_MISMATCH', { serialized: 'loan-mismatch' as const }],
   ] as const)(
     '%s atraviesa Redis y persiste la decisión de reverso en PostgreSQL',

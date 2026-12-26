@@ -5,6 +5,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Badge,
   Button,
   Dialog,
   DialogBody,
@@ -22,7 +23,11 @@ import {
   Select,
   Textarea,
 } from '@iwana/ui';
-import { PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
+import {
+  PurchaseRequestStatus,
+  PurchaseRequestType,
+  getInventoryUnitOfMeasureLabelForQuantity,
+} from '@iwana/shared';
 import type { PurchaseRequestLineAwardInput } from '@iwana/shared';
 import type { InventoryItemRecord, PurchaseRequestDetailRecord } from '@/lib/api-client';
 import {
@@ -35,9 +40,15 @@ import {
   summarizeBySupplier,
   toCreateAwardsDto,
   toggleCell,
+  validateMatrixSelection,
   type AwardMatrixState,
 } from './award-matrix';
-import { formatInventoryDateOnly } from './inventory-labels';
+import { decimalStringToCents, formatCentsAsDecimal2, parseTypedCents } from './decimal-cents';
+import {
+  formatInventoryDateOnly,
+  formatInventoryQuantity,
+  getSupplierDisplayLabel,
+} from './inventory-labels';
 import { focusElementById } from './line-focus';
 import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { AwardMatrixTable } from './AwardMatrixTable';
@@ -67,6 +78,8 @@ export interface AwardMatrixPanelProps {
   items: InventoryItemRecord[];
   supplierLabels?: Record<string, string> | undefined;
   disabled?: boolean | undefined;
+  /** Sin permiso de compras: se consulta la matriz, sin acciones de escritura. */
+  readOnly?: boolean | undefined;
   error?: string | null | undefined;
   onDraftsChange?: ((drafts: PurchaseRequestLineAwardInput[]) => void) | undefined;
   /** Revocación confirmada en el diálogo §6.5; resuelve el éxito para cerrar o avisar. */
@@ -98,12 +111,8 @@ function buildPanelState(
   detail: PurchaseRequestDetailRecord,
   items: InventoryItemRecord[],
   supplierLabels: Record<string, string> | undefined,
-  disabled: boolean | undefined,
 ): AwardMatrixState {
-  return buildAwardMatrix(detail, items, {
-    ...(supplierLabels ? { supplierLabels } : {}),
-    ...(disabled !== undefined ? { disabled } : {}),
-  });
+  return buildAwardMatrix(detail, items, supplierLabels ? { supplierLabels } : {});
 }
 
 /**
@@ -130,6 +139,7 @@ export function AwardMatrixPanel({
   items,
   supplierLabels,
   disabled,
+  readOnly = false,
   error,
   onDraftsChange,
   onRevokeAward,
@@ -142,7 +152,7 @@ export function AwardMatrixPanel({
   onDirectAward,
 }: AwardMatrixPanelProps) {
   const [matrixState, setMatrixState] = useState<AwardMatrixState>(() =>
-    buildPanelState(detail, items, supplierLabels, disabled),
+    buildPanelState(detail, items, supplierLabels),
   );
   const [viewOverride, setViewOverride] = useState<AwardMatrixView | null>(null);
   const [narrowViewport, setNarrowViewport] = useState(false);
@@ -162,10 +172,13 @@ export function AwardMatrixPanel({
   // `onDraftsChange → setState del padre → render` en un bucle infinito.
   const supplierLabelsSignature = JSON.stringify(supplierLabels ?? null);
   useEffect(() => {
-    setMatrixState(buildPanelState(detail, items, supplierLabels, disabled));
+    setMatrixState(buildPanelState(detail, items, supplierLabels));
     // La dependencia es la firma, no la identidad del objeto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, items, supplierLabelsSignature, disabled]);
+  }, [detail, items, supplierLabelsSignature]);
+
+  // Fuera del estado: guardar no debe reconstruir la matriz y borrar la selección.
+  const canEdit = matrixState.canEdit && !disabled && !readOnly;
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -203,6 +216,27 @@ export function AwardMatrixPanel({
         setRevokeAwardId(lock.awardId);
       }
     },
+    [matrixState.locks],
+  );
+
+  const registeredAwards = matrixState.registeredAwards.map((award) => {
+    const row = matrixState.rows.find((entry) => entry.purchaseRequestLineId === award.lineId);
+    return {
+      ...award,
+      productLabel: row?.itemName.trim() || 'Sin nombre',
+      quantityLabel:
+        `${formatInventoryQuantity(award.quantity)} ${getInventoryUnitOfMeasureLabelForQuantity(Number(award.quantity), row?.unitOfMeasure ?? '')}`.trim(),
+      supplierLabel: getSupplierDisplayLabel(award.partyRefId, supplierLabels),
+    };
+  });
+  const awardToRevoke = registeredAwards.find((award) => award.awardId === revokeAwardId);
+  const splitLineIds = useMemo(
+    () =>
+      new Set(
+        Object.entries(matrixState.locks)
+          .filter(([, lock]) => lock.splitAcrossAwards)
+          .map(([lineId]) => lineId),
+      ),
     [matrixState.locks],
   );
 
@@ -279,6 +313,9 @@ export function AwardMatrixPanel({
   const converted = detail.request.status === PurchaseRequestStatus.CONVERTED_TO_PO;
   const normalizedError = error?.trim() ? error.trim() : null;
   const emptySelectionNotice = getAwardEmptySelectionNotice(matrixState);
+  const blockingNotice = validateMatrixSelection(matrixState).issues.find(
+    (issue) => issue.code === 'INVALID_QUANTITY',
+  )?.message;
 
   // Escotilla §7: solo filas libres (sin award persistido) son adjudicables
   // en directo. Fuera de PROJECT la cantidad queda bloqueada a la solicitada
@@ -300,6 +337,11 @@ export function AwardMatrixPanel({
     [],
   );
 
+  /** Lo pendiente en una línea en parte; si no, lo pedido. */
+  function hatchDefaultQuantity(row: (typeof hatchFreeRows)[number]): string {
+    return matrixState.quantityByLine[row.purchaseRequestLineId] ?? row.quantityRequested;
+  }
+
   /** Formulario limpio con la primera línea libre preseleccionada, si la hay. */
   function buildInitialHatchForm(): HatchFormState {
     const first = hatchFreeRows[0];
@@ -307,7 +349,7 @@ export function AwardMatrixPanel({
       ? {
           ...EMPTY_HATCH_FORM,
           lineId: first.purchaseRequestLineId,
-          quantity: first.quantityRequested,
+          quantity: hatchDefaultQuantity(first),
         }
       : EMPTY_HATCH_FORM;
   }
@@ -336,7 +378,7 @@ export function AwardMatrixPanel({
     setHatchForm((current) => ({
       ...current,
       lineId,
-      quantity: row ? row.quantityRequested : current.quantity,
+      quantity: row ? hatchDefaultQuantity(row) : current.quantity,
     }));
   }
 
@@ -344,19 +386,28 @@ export function AwardMatrixPanel({
     if (!hatchSelectedRow) {
       return null;
     }
-    const parsed = Number(hatchForm.quantity);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      return 'Indica una cantidad válida mayor que cero.';
+    const cents = parseTypedCents(hatchForm.quantity);
+    if (cents === null || cents <= 0) {
+      return 'Indica una cantidad válida mayor que cero, sin separador de miles y con máximo dos decimales.';
     }
-    if (parsed > Number(hatchSelectedRow.quantityRequested) + 1e-9) {
-      return `La cantidad no puede superar la solicitada (${hatchSelectedRow.quantityRequested}).`;
+    const registered = registeredAwards
+      .filter((award) => award.lineId === hatchSelectedRow.purchaseRequestLineId)
+      .reduce((sum, award) => sum + decimalStringToCents(award.quantity), 0);
+    const pending = decimalStringToCents(hatchSelectedRow.quantityRequested) - registered;
+    if (cents > pending) {
+      return registered
+        ? `La cantidad no puede superar lo pendiente (${formatInventoryQuantity(formatCentsAsDecimal2(pending))}).`
+        : `La cantidad no puede superar la solicitada (${hatchSelectedRow.quantityRequested}).`;
     }
     return null;
   })();
 
   const hatchUnitCostError = (() => {
-    const parsed = Number(hatchForm.unitCost);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    const cents = parseTypedCents(hatchForm.unitCost);
+    if (cents === null && hatchForm.unitCost.trim()) {
+      return 'Escribe el costo sin separador de miles y con máximo dos decimales.';
+    }
+    if (cents === null || cents <= 0) {
       return 'Indica el costo unitario: es obligatorio en la adjudicación sin cotización.';
     }
     return null;
@@ -367,7 +418,7 @@ export function AwardMatrixPanel({
     hatchSelectedRow !== undefined &&
     hatchQuantityError === null &&
     hatchUnitCostError === null &&
-    matrixState.canEdit;
+    canEdit;
 
   const handleConfirmHatch = useCallback(async (): Promise<void> => {
     if (!hatchReady || !hatchSupplierId || !hatchSelectedRow || !onDirectAward) {
@@ -376,14 +427,24 @@ export function AwardMatrixPanel({
     setHatchSubmitting(true);
     setHatchError(null);
     try {
-      const quantity = hatchLocksQuantity
-        ? hatchSelectedRow.quantityRequested
-        : Number(hatchForm.quantity).toFixed(2);
+      const quantity = hatchLocksQuantity ? hatchSelectedRow.quantityRequested : hatchForm.quantity;
       const draft: PurchaseRequestLineAwardInput = {
         purchaseRequestLineId: hatchSelectedRow.purchaseRequestLineId,
         awardedPartyRefId: hatchSupplierId,
-        awardedQuantity: Number(quantity).toFixed(2),
-        unitCost: Number(hatchForm.unitCost).toFixed(2),
+        // El servidor reemplaza la cantidad del mismo proveedor: se envía su total.
+        awardedQuantity: formatCentsAsDecimal2(
+          matrixState.registeredAwards
+            .filter(
+              (award) =>
+                award.lineId === hatchSelectedRow.purchaseRequestLineId &&
+                award.partyRefId === hatchSupplierId,
+            )
+            .reduce(
+              (sum, award) => sum + decimalStringToCents(award.quantity),
+              parseTypedCents(quantity) ?? 0,
+            ),
+        ),
+        unitCost: formatCentsAsDecimal2(parseTypedCents(hatchForm.unitCost) ?? 0),
         ...(hatchForm.notes.trim() ? { awardNotes: hatchForm.notes.trim() } : {}),
       };
       await onDirectAward(draft);
@@ -399,7 +460,15 @@ export function AwardMatrixPanel({
     } finally {
       setHatchSubmitting(false);
     }
-  }, [hatchReady, hatchSupplierId, hatchSelectedRow, hatchLocksQuantity, hatchForm, onDirectAward]);
+  }, [
+    hatchReady,
+    hatchSupplierId,
+    hatchSelectedRow,
+    hatchLocksQuantity,
+    hatchForm,
+    onDirectAward,
+    matrixState.registeredAwards,
+  ]);
 
   const autoAccordion = matrixState.columns.length > 3 || narrowViewport;
   const view: AwardMatrixView = viewOverride ?? (autoAccordion ? 'accordion' : 'matrix');
@@ -425,18 +494,20 @@ export function AwardMatrixPanel({
         title="Adjudicar productos a proveedores"
         description={headerDescription}
         actions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="secondary" size="sm">
-                Acciones
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onClick={openHatch}>
-                Adjudicar a proveedor sin cotización
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          readOnly ? undefined : (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="secondary" size="sm">
+                  Acciones
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={openHatch}>
+                  Adjudicar a proveedor sin cotización
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
         }
       />
 
@@ -456,6 +527,39 @@ export function AwardMatrixPanel({
         <p className="text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
           La adjudicación solo está disponible cuando la solicitud está aprobada.
         </p>
+      ) : null}
+
+      {registeredAwards.length > 0 ? (
+        <section aria-label="Ya adjudicado" className="space-y-1">
+          <h3 className="text-sm font-medium text-iwana-primary dark:text-white/90">
+            Ya adjudicado
+          </h3>
+          <ul className="divide-y divide-line-subtle">
+            {registeredAwards.map((award) => (
+              <li key={award.awardId} className="flex flex-wrap items-center gap-2 py-1 text-sm">
+                <span className="min-w-0 flex-1 tabular-nums">
+                  {`${award.productLabel}: ${award.quantityLabel} a ${award.supplierLabel}`}
+                </span>
+                {award.ordered ? (
+                  <Badge variant="neutral">Ordenado</Badge>
+                ) : canEdit && onRevokeAward ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Revocar adjudicación de ${award.productLabel} a ${award.supplierLabel}`}
+                    onClick={() => {
+                      setRevokeError(null);
+                      setRevokeAwardId(award.awardId);
+                    }}
+                  >
+                    Revocar
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       {matrixState.columns.length === 0 ? (
@@ -514,11 +618,12 @@ export function AwardMatrixPanel({
             <AwardMatrixTable
               rows={matrixState.rows}
               columns={matrixState.columns}
-              canEdit={matrixState.canEdit}
+              canEdit={canEdit}
               quantityEditable={quantityEditable}
               onToggleCell={handleToggleCell}
               onToggleColumn={handleToggleColumn}
               onQuantityChange={handleQuantityChange}
+              splitLineIds={splitLineIds}
               {...(onRevokeAward ? { onRevokeRequest: handleRevokeRequest } : {})}
             />
           ) : (
@@ -526,22 +631,25 @@ export function AwardMatrixPanel({
               rows={matrixState.rows}
               columns={matrixState.columns}
               selections={matrixState.selections}
-              canEdit={matrixState.canEdit}
+              canEdit={canEdit}
               onToggleCell={handleToggleCell}
               onToggleColumn={handleToggleColumn}
             />
           )}
 
-          <AwardSelectionBar
-            summaries={summaries}
-            pendingCount={progress.pendingCount}
-            totalCount={progress.totalCount}
-            currencyMixed={currencyMixed}
-            submitting={submitting}
-            onSubmit={handleSubmit}
-            onSaveOnly={handleSaveOnly}
-            emptySelectionNotice={emptySelectionNotice}
-          />
+          {readOnly ? null : (
+            <AwardSelectionBar
+              summaries={summaries}
+              pendingCount={progress.pendingCount}
+              totalCount={progress.totalCount}
+              currencyMixed={currencyMixed}
+              submitting={submitting}
+              onSubmit={handleSubmit}
+              onSaveOnly={handleSaveOnly}
+              emptySelectionNotice={emptySelectionNotice}
+              blockingNotice={blockingNotice}
+            />
+          )}
         </>
       )}
 
@@ -557,7 +665,9 @@ export function AwardMatrixPanel({
           <DialogHeader>
             <DialogTitle>Revocar adjudicación</DialogTitle>
             <DialogDescription>
-              Se eliminará la adjudicación de este producto. Podrás volver a adjudicarlo después.
+              {awardToRevoke
+                ? `Se eliminará la adjudicación de ${awardToRevoke.quantityLabel} de ${awardToRevoke.productLabel} a ${awardToRevoke.supplierLabel}. Podrás volver a adjudicarlo después.`
+                : 'Se eliminará la adjudicación de este producto. Podrás volver a adjudicarlo después.'}
             </DialogDescription>
           </DialogHeader>
           {revokeError ? (
@@ -634,7 +744,7 @@ export function AwardMatrixPanel({
                   disabled={hatchSubmitting}
                   options={hatchFreeRows.map((row) => ({
                     value: row.purchaseRequestLineId,
-                    label: `${row.itemName || 'Sin nombre'}${row.sku.trim() ? ` · ${row.sku.trim()}` : ''} · ${row.quantityRequested} ${row.unitOfMeasure}`,
+                    label: `${row.itemName || 'Sin nombre'}${row.sku.trim() ? ` · ${row.sku.trim()}` : ''} · ${formatInventoryQuantity(row.quantityRequested)} ${getInventoryUnitOfMeasureLabelForQuantity(Number(row.quantityRequested), row.unitOfMeasure)}`,
                   }))}
                   onChange={(event) => handleHatchLineChange(event.target.value)}
                 />

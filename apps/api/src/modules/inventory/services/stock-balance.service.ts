@@ -101,7 +101,7 @@ export function computeAvailable(onHand: number, reserved: number): number {
 }
 
 export function formatInsufficientAvailableMessage(onHand: number, reserved: number): string {
-  return `No hay disponible suficiente: ${toQuantity(onHand)} en existencia, ${toQuantity(reserved)} comprometidos.`;
+  return `No hay disponible suficiente: ${toQuantity(onHand)} en existencia, ${toQuantity(reserved)} reservados.`;
 }
 
 /**
@@ -137,7 +137,7 @@ export function buildStockBalanceLocationLockKey(input: {
 }
 
 export function formatInvariantViolationMessage(onHand: number, reserved: number): string {
-  return `El movimiento dejaría la existencia (${toQuantity(onHand)}) por debajo de lo comprometido (${toQuantity(reserved)}).`;
+  return `El movimiento dejaría la existencia (${toQuantity(onHand)}) por debajo de lo reservado (${toQuantity(reserved)}).`;
 }
 
 @Injectable()
@@ -247,43 +247,6 @@ export class StockBalanceService {
       reserved,
       available: computeAvailable(onHand, reserved),
     };
-  }
-
-  async getAvailableQuantityWithManager(
-    manager: EntityManager,
-    tenantId: string,
-    input: StockAvailabilityQuery,
-  ): Promise<number> {
-    const availability = await this.getAvailabilityWithManager(manager, tenantId, input);
-    return availability.available;
-  }
-
-  /**
-   * Disponible agregado de todas las filas de lote, incluido el saldo sin
-   * lote. `getAvailabilityWithManager` conserva su búsqueda estricta.
-   */
-  async getAvailabilityAcrossLotsWithManager(
-    manager: EntityManager,
-    tenantId: string,
-    input: Omit<StockAvailabilityQuery, 'lotId'>,
-  ): Promise<StockAvailability> {
-    const condition = input.condition ?? StockBalanceCondition.NEW;
-    const balances = await manager.find(StockBalance, {
-      where: {
-        tenantId,
-        itemId: input.itemId,
-        locationId: input.locationId,
-        condition,
-      },
-    });
-    const onHand = roundQty(
-      balances.reduce((total, balance) => total + toNumeric(balance.quantityOnHand), 0),
-    );
-    const reserved = roundQty(
-      balances.reduce((total, balance) => total + toNumeric(balance.quantityReserved), 0),
-    );
-
-    return { onHand, reserved, available: computeAvailable(onHand, reserved) };
   }
 
   /** Filas por lote ordenadas FEFO → FIFO, con el saldo sin lote al final. */
@@ -470,7 +433,7 @@ export class StockBalanceService {
 
     if (nextReserved < 0) {
       throw new BadRequestException(
-        `No se puede liberar más reserva de la comprometida (${toQuantity(currentReserved)}).`,
+        `No se puede liberar más de lo reservado (${toQuantity(currentReserved)}).`,
       );
     }
 

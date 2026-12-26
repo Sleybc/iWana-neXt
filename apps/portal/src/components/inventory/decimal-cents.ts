@@ -44,6 +44,33 @@ export function parseDecimalCents(value: string): number | null {
 }
 
 /**
+ * Lo que escribe una persona: coma o punto decimal y máximo dos decimales. Miles y
+ * cualquier forma ambigua («1.000») devuelven `null`: no se adivina.
+ */
+export function parseTypedCents(value: string): number | null {
+  const text = value.trim().replace(',', '.');
+  return /^\d*(\.\d{0,2})?$/.test(text) ? parseDecimalCents(text) : null;
+}
+
+export const UNREADABLE_NUMBER_MESSAGE =
+  'Escribe el número sin separador de miles y con máximo dos decimales.';
+
+/**
+ * `parseTypedCents` en unidades, para lo escrito en un formulario: vacío es 0 y lo
+ * ilegible es `NaN`, que no pasa las validaciones.
+ */
+export function parseTypedNumber(value: string): number {
+  if (!value.trim()) return 0;
+  const cents = parseTypedCents(value);
+  return cents === null ? Number.NaN : cents / 100;
+}
+
+/** `error` del campo cuando lo escrito no se puede leer. */
+export function typedNumberError(value: string): string | undefined {
+  return Number.isNaN(parseTypedNumber(value)) ? UNREADABLE_NUMBER_MESSAGE : undefined;
+}
+
+/**
  * Variante tolerante de `parseDecimalCents`: lo que no es decimal simple
  * cuenta como 0 (misma tolerancia que `parseQuantity` de `award-matrix.ts`).
  */

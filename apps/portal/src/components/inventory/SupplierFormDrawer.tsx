@@ -265,6 +265,8 @@ interface SupplierFormDrawerProps {
   onCreate: (payload: CreateSupplierDto) => Promise<void>;
   onUpdate: (partyRefId: string, payload: UpdateSupplierDto) => Promise<void>;
   onSetStatus: (partyRefId: string, status: SupplierProfileStatus) => Promise<void>;
+  /** `inventory.purchasing.manage`: sin él la ficha se consulta, no se cambia (B7). */
+  canManage?: boolean | undefined;
 }
 
 export function SupplierFormDrawer({
@@ -278,6 +280,7 @@ export function SupplierFormDrawer({
   onCreate,
   onUpdate,
   onSetStatus,
+  canManage = true,
 }: SupplierFormDrawerProps) {
   const isEditing = supplier !== null;
 
@@ -506,7 +509,11 @@ export function SupplierFormDrawer({
     return null;
   }
 
-  const title = isEditing ? 'Editar proveedor' : 'Nuevo proveedor';
+  const title = !canManage
+    ? 'Ficha del proveedor'
+    : isEditing
+      ? 'Editar proveedor'
+      : 'Nuevo proveedor';
 
   return (
     <>
@@ -524,7 +531,9 @@ export function SupplierFormDrawer({
           <>
             <span className="block">
               {isEditing
-                ? 'Actualiza condiciones comerciales y contacto de compras.'
+                ? canManage
+                  ? 'Actualiza condiciones comerciales y contacto de compras.'
+                  : 'Consulta condiciones comerciales y contacto de compras.'
                 : 'Registra la identidad del tercero y su perfil comercial de compras.'}
             </span>
             {isEditing && supplier ? (
@@ -536,40 +545,46 @@ export function SupplierFormDrawer({
           </>
         }
         footer={
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {!isEditing && createStep === 'commercial' ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={isSubmitting}
-                onClick={() => setCreateStep('identity')}
-              >
-                Volver a identidad
-              </Button>
-            ) : (
-              <span />
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={requestClose}
-                disabled={isSubmitting}
-              >
-                Cancelar
-              </Button>
-              {!isEditing && createStep === 'identity' ? (
-                <Button type="button" onClick={handleContinueToCommercial} disabled={isSubmitting}>
-                  Continuar
+          canManage ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {!isEditing && createStep === 'commercial' ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isSubmitting}
+                  onClick={() => setCreateStep('identity')}
+                >
+                  Volver a identidad
                 </Button>
               ) : (
-                <Button type="button" loading={isSubmitting} onClick={() => void handleSubmit()}>
-                  {isEditing ? 'Guardar cambios' : 'Crear proveedor'}
-                </Button>
+                <span />
               )}
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={requestClose}
+                  disabled={isSubmitting}
+                >
+                  Cancelar
+                </Button>
+                {!isEditing && createStep === 'identity' ? (
+                  <Button
+                    type="button"
+                    onClick={handleContinueToCommercial}
+                    disabled={isSubmitting}
+                  >
+                    Continuar
+                  </Button>
+                ) : (
+                  <Button type="button" loading={isSubmitting} onClick={() => void handleSubmit()}>
+                    {isEditing ? 'Guardar cambios' : 'Crear proveedor'}
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
+          ) : undefined
         }
       >
         <div className="space-y-4">
@@ -614,8 +629,10 @@ export function SupplierFormDrawer({
           {isEditing ? (
             <>
               <SupplierSummaryCard summary={partySummary} />
-              {renderCommercialFields()}
-              {renderStatusActions()}
+              <fieldset disabled={!canManage} className="min-w-0 space-y-4">
+                {renderCommercialFields()}
+              </fieldset>
+              {canManage ? renderStatusActions() : null}
             </>
           ) : (
             <>

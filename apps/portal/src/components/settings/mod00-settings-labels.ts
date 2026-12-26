@@ -720,6 +720,7 @@ export function getAccessModuleLabel(moduleKey: string): string {
     network: 'Red',
     privacy: 'Datos personales',
     portal: 'Búsqueda global',
+    search: 'Búsqueda global',
   };
 
   return labels[moduleKey] ?? 'Sección';

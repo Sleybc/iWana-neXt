@@ -1,5 +1,7 @@
 # Contrato DS — lenguaje visual único (formularios, contenedores, botones, avisos, diálogos, dashboard, menús, submenús, tablas y listados)
 
+**Versión 2.66 — 2026-12-26 (cierre de Inventario, MOD12; aditiva, sin tokens ni valores de marca nuevos; veredicto de `ds-owner`):** §3.21 registra lo construido y lo pendiente; §3.8 añade la pestaña activa a la vista.
+
 **Versión 2.65 — 2026-12-25 (repaso de cierre: pone el contrato al día con lo construido; sin tokens ni valores de marca nuevos; **no aditiva** en `DataListItem` (título y subtítulo pasan de recortarse a partir de línea), en la leyenda de `StackedBar` (columnas según el ancho) y en el vocabulario de la agenda («visitas», no «eventos»)):** textos en §3.19, §3.23 y §3.33; comportamiento en ancho angosto en §3.1, §3.14, §3.15 y §3.33; contraste del `link` en avisos de color (§3.1); páginas de estado con `StatusPage` (§3.17; falta la 403). Notificar a fe-platform y sr-qa vía el orquestador.
 
 **Versión 2.64 — 2026-12-24 (Facturación del cliente; sin tokens ni valores de marca nuevos; mockup `docs/prototipo/prototipo_facturacion_cliente.html` aprobado por el dueño, con dos tarjetas por fila en celular):** receta en §3.33, «Facturación del cliente». Las cifras de la cuenta del suscriptor pasan a ser indicadores (§3.5bis, regla 2) y un importe en `kpi` puede bajar de letra. Notificar a fe-platform y sr-qa vía el orquestador.
@@ -1090,6 +1092,7 @@ Icono:   size-4  reposo text-iwana-neutral-600 · activa text-iwana-secondary-70
 | Margen     | `scroll-px-6` (24 px, el ancho del degradado): al enfocar o desplazar una pestaña, queda fuera de la zona atenuada; así ni el rótulo ni su anillo de foco `ring-inset` caen bajo el degradado                                                                                                                                                                         |
 | Movimiento | Sin animación; `scroll-behavior` por defecto (el desplazamiento por foco respeta `prefers-reduced-motion`)                                                                                                                                                                                                                                                            |
 | Teclado    | Las flechas (activación manual) mueven el foco y, con él, el desplazamiento; no hay botones de flecha                                                                                                                                                                                                                                                                 |
+| Pestaña activa (v2.66) | `Tabs variant="underline"`, `TabsNav` y `ModuleSubnav` la dejan a la vista, fuera del degradado, al abrir, al cambiar el valor y cuando cambian el ancho o las pestañas. Solo desplaza el eje horizontal de la lista, nunca la página |
 
 Por qué máscara y no un degradado de color: la lista vive sobre el lienzo (`iwana-neutral-50`), sobre `Card` blanca o sobre `dark-surface-2`; una capa con color de superficie tendría que conocer su fondo y se vería como una mancha en los otros dos. La máscara no depende de la superficie. Por qué no el rótulo parcial: funciona solo si el corte cae a mitad de un rótulo; con `gap-1` y `px-3` el corte puede caer entre dos pestañas y no avisar nada, y depende del ancho de pantalla, no del diseño. Contraste: el texto de una pestaña en la zona atenuada no es contenido en reposo (el degradado solo actúa donde la pestaña está parcialmente fuera de la vista y `scroll-px-6` la saca de ahí al enfocarla); el par de la pestaña visible no cambia (5,02 / 8,02). **Por verificar:** que `mask-image` + `ring-inset` no recorte el foco de la pestaña activa al borde; que `data-fade-*` no parpadee al cargar. **La lámina no lo implementaba en v1.5; desde v1.7 sí** (su `tabs-list` compone la máscara con `data-fade-start/end`, y la ficha tiene 9 pestañas): lo que ella hace y lo que el contrato fija coincide. _Decisión del dueño 2026-12-08 (revisión móvil/tablet/oscuro)._
 
@@ -2414,6 +2417,20 @@ Cifras **medidas por fe-platform, no recalculadas** (salvo la marcada).
 ### 3.21 Inventario (nuevo, v2.5)
 
 Fuente: lámina I `#inventario` (marcado, CSS de `slb-*` y `tl-*`, script de datos, tabla, traslado, escáner y selector). **Se reutiliza sin redefinir:** `Table` y fila clicable (§3.12), `ListToolbar`, `FilterChip`, `Checkbox`, `BulkActionBar`, `DataList` y estados del listado (§3.15), `Dialog` y `OperationalSidePeek` (§3.16), `Alert`, región persistente y `Toast` con «Deshacer» (§3.4), `MetricCard` (§3.5), `EmptyState` y estados de carga (§3.17), «sin permiso: oculto» (§3.18), `SerialScanner` y `QuantityStepper` (§3.20). Decisiones del dueño 2026-12-09 («Sí, al contrato»): (1) existencia **por producto** con desglose desplegable, sin pestañas producto/bodega; (2) nivel en cada fila más aviso resumen; (3) historia del serial corta en side peek; (4) traslado en `Dialog lg`. Las cifras de contraste son de fe-platform, **no recalculadas**.
+
+#### Construido al cierre de MOD12 (v2.66; prevalece sobre lo que sigue)
+
+- **Estructura:** los indicadores van en Vista general; Existencias tiene las pestañas Existencias · Kardex · Reposición, y el aviso de stock bajo va dentro de la card. Sin permiso de costos quedan tres indicadores (`sm:grid-cols-3`). El cuarto se llama «Valor estimado de inventario» (ADR-059).
+- **Existencia:** bajo la cifra, «N disponibles · M reservadas · K no disponibles»; los ceros se omiten y no hay línea si todo está disponible.
+- **Nivel:** se calcula sobre el **disponible**, no sobre el total. «Sin existencia» se lee «Sin disponible».
+- **Nombre del producto:** se parte en líneas, no se recorta.
+- **Filtro de ubicación:** `Select` «Todas las ubicaciones».
+- **Acciones de fila:** «Trasladar» y «Más acciones» (Ver detalle, Ver movimientos, Ajustar, Pedir reposición). En móvil, «Trasladar» va dentro del menú. Desde una fila, el producto queda fijo.
+- **Ficha del producto:** «Costos» (solo con `inventory.costs.read`), «Dónde está», «Material dañado», «Por lote y condición» y Kardex.
+- **Material dañado** (solo sin serial): por ubicación, «N dañadas · M reservadas» y «Pasar a reacondicionado» (`secondary sm`; `disabled` con el motivo visible y asociado si todo está reservado), que abre un `Dialog md` con Cantidad y Motivo obligatorios.
+- **Equipo dañado:** insignia `warning` «Dañado» junto al serial o bajo el estado. En la ficha, «Enviar a reparación» es `primary` si está dañado y `secondary` si no.
+- **Compras:** «Cerrada con faltantes» usa `Badge warning`.
+- **Pendiente, no construido:** «Registrar ingreso», «Exportar», selección en bloque, insignia «Más de 20 días», `TransferComposer` en dos pasos con varias líneas y «Deshacer» (hoy: un producto con acta en `Dialog lg`), ficha del serial en `OperationalSidePeek` con «Trasladar este equipo» (hoy: `Dialog lg`), y «Costo unitario» en tabla, tarjeta y desglose.
 
 #### Estructura de la pantalla
 

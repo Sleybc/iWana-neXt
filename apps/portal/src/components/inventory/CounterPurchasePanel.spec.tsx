@@ -1,16 +1,24 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { InventoryItemCategory, InventoryItemKind } from '@iwana/shared';
+import { InventoryItemCategory, InventoryItemKind, InventoryTrackingMode } from '@iwana/shared';
 import type {
   InventoryCatalogOptionRecord,
   InventoryItemRecord,
   PurchaseTaxPresetRecord,
-  StockLocationRecord,
   StockMovementResultRecord,
 } from '@/lib/api-client';
+import { inventoryApi } from '@/lib/api-client';
 import { formatInventoryMoney } from './inventory-labels';
 import { QUOTE_TAX_RATE_ERROR } from './quote-tax-calc';
 import { CounterPurchasePanel } from './CounterPurchasePanel';
+import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 jest.mock('./SupplierPicker', () => ({
   SupplierPicker: ({
@@ -63,21 +71,6 @@ const catalogOptions: InventoryCatalogOptionRecord[] = [
   },
 ];
 
-const locations: StockLocationRecord[] = [
-  {
-    id: 'loc-1',
-    tenantId: 'tenant-1',
-    code: 'BOD-01',
-    name: 'Bodega central',
-    type: 'WAREHOUSE' as StockLocationRecord['type'],
-    status: 'ACTIVE' as StockLocationRecord['status'],
-    responsibleRefId: null,
-    maxCapacity: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-];
-
 const items: InventoryItemRecord[] = [];
 
 async function fillValidCounterPurchaseForm(user: ReturnType<typeof userEvent.setup>) {
@@ -96,7 +89,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -122,7 +114,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -144,7 +135,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -167,7 +157,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -213,7 +202,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -244,7 +232,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -272,7 +259,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -310,7 +296,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -342,7 +327,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -368,7 +352,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -397,7 +380,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -427,7 +409,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={lastResult}
@@ -446,7 +427,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -470,7 +450,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -498,7 +477,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -523,7 +501,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -549,7 +526,6 @@ describe('CounterPurchasePanel', () => {
       <CounterPurchasePanel
         items={items}
         catalogOptions={catalogOptions}
-        locations={locations}
         isSubmitting={false}
         error={null}
         lastResult={null}
@@ -568,5 +544,206 @@ describe('CounterPurchasePanel', () => {
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
     expect(onSubmit.mock.calls[0][0].lines[0]).not.toHaveProperty('lotNumber');
+  });
+});
+
+describe('CounterPurchasePanel · números escritos', () => {
+  it.each([['Cantidad de ONT WiFi 6'], ['Costo unitario (sin impuestos) de ONT WiFi 6']])(
+    '«1.000» en «%s» no se lee como 1: lo señala y no registra',
+    async (label) => {
+      const user = userEvent.setup();
+      const onSubmit = jest.fn();
+      render(
+        <CounterPurchasePanel
+          items={items}
+          catalogOptions={[{ ...catalogOptions[0]!, standardCost: '120000.00000' }]}
+          isSubmitting={false}
+          error={null}
+          lastResult={null}
+          onSubmit={onSubmit}
+        />,
+      );
+      await fillValidCounterPurchaseForm(user);
+      // El costo de catálogo llega con cinco decimales y debe poder leerse.
+      expect(screen.getByLabelText('Costo unitario (sin impuestos) de ONT WiFi 6')).toHaveValue(
+        120000,
+      );
+
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '1.000' } });
+      await user.click(screen.getByRole('button', { name: /Registrar ingreso directo/i }));
+
+      expect(screen.getAllByText(UNREADABLE_NUMBER_MESSAGE).length).toBeGreaterThan(0);
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('repetir un producto suma 1 sin arrastrar decimales que el campo no lee', async () => {
+    const user = userEvent.setup();
+    render(
+      <CounterPurchasePanel
+        items={items}
+        catalogOptions={catalogOptions}
+        isSubmitting={false}
+        error={null}
+        lastResult={null}
+        onSubmit={jest.fn()}
+      />,
+    );
+    await fillValidCounterPurchaseForm(user);
+    const quantity = () => screen.getByLabelText('Cantidad de ONT WiFi 6');
+    fireEvent.change(quantity(), { target: { value: '0.57' } });
+
+    await user.type(screen.getByRole('combobox', { name: /Buscar producto/i }), 'ONT');
+    await user.click(await screen.findByRole('option', { name: /ONT-001/i }));
+
+    expect(quantity()).toHaveValue(1.57);
+  });
+});
+
+describe('CounterPurchasePanel · seriales por unidad base (D2)', () => {
+  const serialItem = {
+    id: 'item-1',
+    sku: 'ONT-001',
+    name: 'ONT WiFi 6',
+    trackingMode: InventoryTrackingMode.SERIALIZED,
+    unitOfMeasure: 'UNIT',
+    purchaseUnitOfMeasure: 'BOX',
+    purchaseToBaseUomFactor: '3',
+  } as InventoryItemRecord;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('D10: la vista previa parte del costo por unidad base, como el servidor', async () => {
+    const user = userEvent.setup();
+    render(
+      <CounterPurchasePanel
+        items={[{ ...serialItem, trackingMode: InventoryTrackingMode.CONSUMABLE }]}
+        catalogOptions={[{ ...catalogOptions[0]!, standardCost: '100' }]}
+        isSubmitting={false}
+        error={null}
+        lastResult={null}
+        onSubmit={jest.fn()}
+      />,
+    );
+    await fillValidCounterPurchaseForm(user);
+
+    // 1 caja de 3 a 100: 33,33 por unidad × 3 = 99,99; con IVA 19 % (19,00) son 118,99.
+    const money = (value: number) => formatInventoryMoney(value).replace(/\u00a0/g, ' ');
+    const shows = (value: number) =>
+      screen.queryAllByText((content) => content.replace(/\u00a0/g, ' ') === money(value));
+    expect(shows(99.99).length).toBeGreaterThan(0);
+    expect(shows(118.99).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['está en el listado', [serialItem]],
+    ['hay que pedirlo', []],
+  ])('1 caja de 3 pide 3 seriales cuando el producto %s', async (_case, knownItems) => {
+    jest.spyOn(inventoryApi, 'getItem').mockResolvedValue(serialItem);
+    const user = userEvent.setup();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <CounterPurchasePanel
+        items={knownItems}
+        catalogOptions={[{ ...catalogOptions[0]!, itemKind: InventoryItemKind.SERIALIZED }]}
+        isSubmitting={false}
+        error={null}
+        lastResult={null}
+        onSubmit={onSubmit}
+      />,
+    );
+    await fillValidCounterPurchaseForm(user);
+
+    expect(await screen.findByText('Indica 3 seriales (1 caja = 3 unidades).')).toBeInTheDocument();
+
+    const serials = screen.getByLabelText('Seriales de ONT WiFi 6');
+    const submit = screen.getByRole('button', { name: /Registrar ingreso directo/i });
+    await user.type(serials, 'A1');
+    await user.click(submit);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('En «ONT WiFi 6» se esperaban 3 seriales; hay 1.')).toBeInTheDocument();
+
+    await user.type(serials, ',A2,A3');
+    await user.click(submit);
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lines: [
+          expect.objectContaining({ quantityReceived: 1, serialNumbers: ['A1', 'A2', 'A3'] }),
+        ],
+      }),
+    );
+  });
+});
+
+describe('CounterPurchasePanel · sin permiso de costos', () => {
+  const cost = () => screen.getByLabelText('Costo unitario (sin impuestos) de ONT WiFi 6');
+
+  it('el costo queda vacío, no se envía sin escribirlo y viaja el que escribe la persona', async () => {
+    setCanReadCosts(false);
+    const user = userEvent.setup();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <CounterPurchasePanel
+        items={items}
+        catalogOptions={[{ ...catalogOptions[0]!, standardCost: null }]}
+        isSubmitting={false}
+        error={null}
+        lastResult={null}
+        onSubmit={onSubmit}
+      />,
+    );
+    await fillValidCounterPurchaseForm(user);
+    expect(cost()).toHaveValue(null);
+
+    await user.click(screen.getByRole('button', { name: /Registrar ingreso directo/i }));
+
+    expect(screen.getByText('Indica el costo unitario de «ONT WiFi 6».')).toBeInTheDocument();
+    await waitFor(() => expect(cost()).toHaveFocus());
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(cost(), { target: { value: '0' } });
+    await user.click(screen.getByRole('button', { name: /Registrar ingreso directo/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ lines: [expect.objectContaining({ unitCost: 0 })] }),
+    );
+  });
+});
+
+describe('CounterPurchasePanel · costo vacío con permiso de costos', () => {
+  const cost = () => screen.getByLabelText('Costo unitario (sin impuestos) de ONT WiFi 6');
+
+  it.each([
+    ['el catálogo no trae costo', null],
+    ['la persona borra el costo prellenado', '120000'],
+  ])('%s: se pide y no se envía como 0; un 0 escrito sí vale', async (_caso, standardCost) => {
+    const user = userEvent.setup();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <CounterPurchasePanel
+        items={items}
+        catalogOptions={[{ ...catalogOptions[0]!, standardCost }]}
+        isSubmitting={false}
+        error={null}
+        lastResult={null}
+        onSubmit={onSubmit}
+      />,
+    );
+    await fillValidCounterPurchaseForm(user);
+    fireEvent.change(cost(), { target: { value: '' } });
+
+    await user.click(screen.getByRole('button', { name: /Registrar ingreso directo/i }));
+
+    expect(screen.getByText('Indica el costo unitario de «ONT WiFi 6».')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(cost(), { target: { value: '0' } });
+    await user.click(screen.getByRole('button', { name: /Registrar ingreso directo/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ lines: [expect.objectContaining({ unitCost: 0 })] }),
+    );
   });
 });

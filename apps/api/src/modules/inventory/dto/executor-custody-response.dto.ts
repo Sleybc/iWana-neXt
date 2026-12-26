@@ -71,6 +71,15 @@ export class ExecutorCustodyAssetResponseDto {
   @Allow()
   currentStatus!: SerializedAssetStatus;
 
+  @ApiProperty({
+    enum: StockBalanceCondition,
+    nullable: true,
+    description:
+      'DAMAGED: la orden de trabajo solo lo acepta de regreso a bodega. null: no quedó registrada.',
+  })
+  @Allow()
+  condition!: StockBalanceCondition | null;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   @Allow()
   currentLocationId!: string | null;

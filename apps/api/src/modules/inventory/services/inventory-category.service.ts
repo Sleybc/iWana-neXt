@@ -43,6 +43,7 @@ import {
   sortNameIdAscCursorParams,
   sortNameIdAscCursorWhere,
 } from '../../../common/pagination';
+import { isPostgresUniqueViolation } from './inventory-postgres.util';
 
 export interface InventoryCategoryWithProductCount extends InventoryCategory {
   productCount: number;
@@ -52,6 +53,20 @@ export interface SuggestInventoryCategoryPrefixResult {
   code: string;
   codePrefix: string;
   sortOrder: number;
+}
+
+const CODE_TAKEN = 'Ya existe una categoría con ese código.';
+const PREFIX_TAKEN = 'Ya existe una categoría con ese prefijo de SKU.';
+
+/** Respaldo de la comprobación previa: otra sesión guardó el mismo código o prefijo entretanto. */
+function toConflict(error: unknown): unknown {
+  if (isPostgresUniqueViolation(error, 'uq_inventory_categories_tenant_code')) {
+    return new ConflictException(CODE_TAKEN);
+  }
+  if (isPostgresUniqueViolation(error, 'uq_inventory_categories_tenant_code_prefix')) {
+    return new ConflictException(PREFIX_TAKEN);
+  }
+  return error;
 }
 
 @Injectable()
@@ -257,7 +272,7 @@ export class InventoryCategoryService {
       });
 
       if (existingByCode) {
-        throw new ConflictException('Ya existe una categoria con ese codigo.');
+        throw new ConflictException(CODE_TAKEN);
       }
 
       const existingByPrefix = await qr.manager.findOne(InventoryCategory, {
@@ -265,7 +280,7 @@ export class InventoryCategoryService {
       });
 
       if (existingByPrefix) {
-        throw new ConflictException('Ya existe una categoria con ese prefijo de SKU.');
+        throw new ConflictException(PREFIX_TAKEN);
       }
 
       return qr.manager.save(
@@ -280,6 +295,8 @@ export class InventoryCategoryService {
           sortOrder: validated.sortOrder,
         }),
       );
+    }).catch((error: unknown) => {
+      throw toConflict(error);
     });
 
     this.emitCategoryCreated(category, actor);
@@ -314,13 +331,24 @@ export class InventoryCategoryService {
         );
       }
 
+      if (
+        existing.code === INSTALLATION_EQUIPMENT_CATEGORY_CODE &&
+        existing.status === InventoryCategoryStatus.ACTIVE &&
+        validated.status === InventoryCategoryStatus.INACTIVE
+      ) {
+        throw new ConflictException(
+          'Esta categoría no se puede desactivar: la instalación registra en ella los equipos ' +
+            'de los clientes.',
+        );
+      }
+
       if (validated.code && validated.code !== existing.code) {
         const duplicate = await qr.manager.findOne(InventoryCategory, {
           where: { tenantId, code: validated.code },
         });
 
         if (duplicate) {
-          throw new ConflictException('Ya existe una categoria con ese codigo.');
+          throw new ConflictException(CODE_TAKEN);
         }
       }
 
@@ -338,6 +366,8 @@ export class InventoryCategoryService {
       });
 
       return { saved, previousStatus, productCount };
+    }).catch((error: unknown) => {
+      throw toConflict(error);
     });
 
     if (validated.status !== undefined && validated.status !== result.previousStatus) {

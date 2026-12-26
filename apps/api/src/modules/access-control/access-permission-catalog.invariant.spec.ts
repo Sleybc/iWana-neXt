@@ -26,6 +26,7 @@ import {
   OLA2_230_CEILINGS,
   OLA2_230_TEMPLATE_KEYS,
 } from '../../../../../packages/database/src/migrations/tenant/230_access_ola2_keys_suspensions';
+import { INVENTORY_COSTS_249_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/249_seed_inventory_costs_permission';
 import { OLA3_231_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/231_access_inventory_billing_org_keys';
 import {
   ACCESS_OLA4_232_CATALOG,
@@ -378,7 +379,8 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     // +16: la ola 7 suma 16 claves de gobierno y transversales, una de ellas ADMIN_ONLY (migración 235).
     // +7: la ola 8 suma 6 claves de WFM y `portal.search.use` (migración 236).
     // +1: `crm.expedientes.close_exception`, cierre excepcional (ADR-027, migración 242).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(153);
+    // +1: `inventory.costs.read`, costos de inventario (PRD MOD12, migración 249).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(154);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -917,11 +919,12 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...Object.keys(OLA6_234_CEILINGS),
         ...Object.keys(OLA7_235_CEILINGS),
         ...Object.keys(OLA8_236_CEILINGS),
+        ...Object.keys(INVENTORY_COSTS_249_CEILINGS),
       ].sort(),
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236 y la 249 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
     expect(sorted(SUSPENSION_CEILINGS)).toEqual(
@@ -933,6 +936,7 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...OLA6_234_CEILINGS,
         ...OLA7_235_CEILINGS,
         ...OLA8_236_CEILINGS,
+        ...INVENTORY_COSTS_249_CEILINGS,
       }),
     );
   });
@@ -1453,5 +1457,19 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
     // La ola 7 añade `tenant.settings.manage` (D-5): la siembra la 235 como `ADMIN_ONLY`.
     expect([...by235]).toEqual([AccessPermissionKey.TENANT_SETTINGS_MANAGE]);
     expect(source).toContain(`'${AccessPermissionKey.MIGRATION_IMPORT_MANAGE}'`);
+  });
+});
+
+describe('migración 249 frente a la constante (costos de inventario)', () => {
+  it('las plantillas con la clave son ADMIN y las que ya ven compras; técnico no', () => {
+    const templatesWith = (key: AccessPermissionKey) =>
+      MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.filter((template) =>
+        template.permissionKeys.includes(key),
+      )
+        .map((template) => template.baseRoleConstraint)
+        .sort();
+    const withCosts = templatesWith(AccessPermissionKey.INVENTORY_COSTS_READ);
+    expect(withCosts).toEqual(templatesWith(AccessPermissionKey.INVENTORY_PURCHASING_READ));
+    expect(withCosts).toEqual([UserRole.ADMIN, UserRole.AUDITOR, UserRole.NOC, UserRole.SUPPORT]);
   });
 });

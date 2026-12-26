@@ -1,7 +1,6 @@
 import {
   EMPTY_INVENTORY_LIST_META,
   drainInventoryBalances,
-  formatInventoryResultsLabel,
   inventoryHasMore,
   loadListView,
   mergeById,
@@ -9,30 +8,6 @@ import {
 } from './inventory-list-pagination';
 
 describe('inventory-list-pagination', () => {
-  it('formatInventoryResultsLabel: hasMore → cargados de total', () => {
-    expect(
-      formatInventoryResultsLabel({
-        loaded: 20,
-        total: 55,
-        hasMore: true,
-        singular: 'producto',
-        plural: 'productos',
-      }),
-    ).toBe('20 de 55 productos');
-  });
-
-  it('formatInventoryResultsLabel: completo → total recurso', () => {
-    expect(
-      formatInventoryResultsLabel({
-        loaded: 3,
-        total: 3,
-        hasMore: false,
-        singular: 'bodega',
-        plural: 'bodegas',
-      }),
-    ).toBe('3 bodegas');
-  });
-
   it('inventoryHasMore solo con nextCursor', () => {
     expect(inventoryHasMore(EMPTY_INVENTORY_LIST_META)).toBe(false);
     expect(

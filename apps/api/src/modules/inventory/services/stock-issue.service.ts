@@ -13,7 +13,6 @@ import {
   StockIssueType,
   StockLocationType,
 } from '@iwana/shared';
-import { createHash } from 'node:crypto';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
   InventoryItem,
@@ -43,9 +42,11 @@ import {
   ItemStockThresholdSnapshot,
 } from './inventory-domain-event-publisher.service';
 import { StockLedgerService } from './stock-ledger.service';
+import { assertDeliverableMaterial } from './damaged-stock.util';
 import { SerializedGroupValidator } from './serialized-group.validator';
 import { lockMovementTargetsWithManager } from './movement-locks.util';
 import { normalizeSerialGroup } from './serial-group.utils';
+import { hashRequest } from '../utils/request-hash';
 import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
 import { buildReservationAvailabilityKey } from './stock-balance.service';
 import {
@@ -129,32 +130,19 @@ function withoutRetryData(issue: StockIssue): StockIssue {
   return issue;
 }
 
-/**
- * Huella de la petición de alta ya validada, para reconocer un reintento: sin la clave, con las
- * propiedades en orden, ausente igual a `null` y los seriales de cada grupo sin orden.
- */
+/** Huella de la petición de alta: sin la clave y con los seriales de cada grupo sin orden. */
 function hashCreationRequest({
   idempotencyKey: _key,
   lines,
   ...header
 }: CreateStockIssueInput): string {
-  const request = {
+  return hashRequest({
     ...header,
     lines: lines.map(({ serializedAssetId, serializedAssetIds, ...line }) => ({
       ...line,
       serials: [...(normalizeSerialGroup({ serializedAssetId, serializedAssetIds }) ?? [])].sort(),
     })),
-  };
-  const canonical = JSON.stringify(request, (_property, value: unknown) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.entries(value)
-            .filter(([, entry]) => entry != null)
-            .sort(([left], [right]) => (left < right ? -1 : 1)),
-        )
-      : value,
-  );
-  return createHash('sha256').update(canonical).digest('hex');
+  });
 }
 
 @Injectable()
@@ -297,6 +285,12 @@ export class StockIssueService {
       return;
     }
 
+    // En orden fijo y antes de leer: dos salidas con los mismos productos no se cruzan.
+    await lockMovementTargetsWithManager(
+      manager,
+      tenantId,
+      aggregated.map((entry) => ({ ...entry, locationIds: [locationId] })),
+    );
     const availabilityByKey = await this.stockBalanceService.getAvailabilitiesWithManager(
       manager,
       tenantId,
@@ -395,21 +389,34 @@ export class StockIssueService {
     );
   }
 
-  /** Saldos y equipos que moverá el despacho. Sin equipos no hay nada que adelantar. */
+  /** Bloquea la fila: el despacho, la edición y la cancelación de una salida van uno tras otro. */
+  private async lockIssue(
+    manager: EntityManager,
+    tenantId: string,
+    id: string,
+  ): Promise<StockIssue> {
+    const issue = await manager.findOne(StockIssue, {
+      where: { id, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!issue) {
+      throw new NotFoundException('La salida solicitada no existe.');
+    }
+    return issue;
+  }
+
+  /** Saldos y equipos que moverá el despacho. */
   private async lockDispatchTargetsWithManager(
     manager: EntityManager,
     tenantId: string,
-    issueId: string,
+    issue: StockIssue,
   ): Promise<void> {
-    const issue = await manager.findOne(StockIssue, { where: { id: issueId, tenantId } });
-    if (!issue || issue.stockMovementId) {
+    if (issue.stockMovementId) {
       return;
     }
-    const serials = await this.loadIssueSerials(manager, tenantId, issueId);
-    if (serials.length === 0) {
-      return;
-    }
-    const lines = await manager.find(StockIssueLine, { where: { issueId, tenantId } });
+    const where = { issueId: issue.id, tenantId };
+    const serials = await this.loadIssueSerials(manager, tenantId, issue.id);
+    const lines = await manager.find(StockIssueLine, { where });
     const locationIds = [issue.sourceLocationId, issue.destinationLocationId];
     await lockMovementTargetsWithManager(manager, tenantId, [
       ...lines.map((line) => ({ itemId: line.itemId, condition: line.condition, locationIds })),
@@ -497,7 +504,7 @@ export class StockIssueService {
       await manager.save(StockIssueLineSerial, serialRows);
     } catch (error) {
       if (this.isUniqueViolationError(error)) {
-        throw new BadRequestException('El activo serializado ya está comprometido en otra salida.');
+        throw new BadRequestException('El activo serializado ya está reservado en otra salida.');
       }
       throw error;
     }
@@ -925,6 +932,19 @@ export class StockIssueService {
         this.assertDistinctLocations(sourceLocation, destinationLocation);
         this.assertDestinationTypeForDispatch(validated.type, destinationLocation);
 
+        // Antes de validar: una venta o traslado a la vez podría llevarse el equipo.
+        await lockMovementTargetsWithManager(
+          manager,
+          tenantId,
+          validated.lines.flatMap(({ itemId, condition, serializedAssetIds }) => [
+            { itemId, condition, locationIds: [validated.sourceLocationId] },
+            ...(serializedAssetIds ?? []).map((serializedAssetId) => ({
+              serializedAssetId,
+              locationIds: [],
+            })),
+          ]),
+        );
+
         // MOD12 S2 · B3: el grupo de seriales de un ítem serializado es bloqueante desde la creación.
         await this.assertSerializedGroupsIntegrity(
           manager,
@@ -937,6 +957,8 @@ export class StockIssueService {
           })),
           validated.sourceLocationId,
         );
+
+        validated.lines.forEach((line) => assertDeliverableMaterial(line.condition));
 
         // S2.1 · B2: la autoría viaja en el evento post-commit, no fabricada
         // en la columna (actor.sub no es el id de usuario del tenant).
@@ -1202,14 +1224,9 @@ export class StockIssueService {
 
       const dispatched = await qr.manager.transaction(
         async (manager): Promise<DispatchTxResult> => {
-          // Antes de leer la salida para decidir: un despacho o un movimiento simultáneo sobre
-          // los mismos equipos se atiende antes o después, no a la vez.
-          await this.lockDispatchTargetsWithManager(manager, tenantId, id);
-          const issue = await manager.findOne(StockIssue, { where: { id, tenantId } });
-
-          if (!issue) {
-            throw new NotFoundException('La salida solicitada no existe.');
-          }
+          const issue = await this.lockIssue(manager, tenantId, id);
+          // Un movimiento simultáneo sobre los mismos equipos se atiende antes o después, no a la vez.
+          await this.lockDispatchTargetsWithManager(manager, tenantId, issue);
 
           if (issue.stockMovementId) {
             // S2.1 · B3: el replay idempotente exige el MISMO handoff; otro
@@ -1316,6 +1333,7 @@ export class StockIssueService {
             })),
             sourceLocation.id,
           );
+          issueLines.forEach((line) => assertDeliverableMaterial(line.condition));
 
           await this.adjustReservations(
             manager,
@@ -1371,7 +1389,7 @@ export class StockIssueService {
                     locationId: sourceLocation.id,
                     commercialRefId: issue.commercialRefId ?? issue.originRefId ?? originRefId,
                     idempotencyKey,
-                    notes: validated.handoffNotes ?? validated.handoffMethod,
+                    notes: validated.handoffNotes ?? null,
                     lines: ledgerLines,
                   },
                   actor,
@@ -1385,7 +1403,7 @@ export class StockIssueService {
                       costCenterRefId: issue.costCenter ?? originRefId,
                       reason: issue.reason ?? 'Consumo interno',
                       idempotencyKey,
-                      notes: validated.handoffNotes ?? validated.handoffMethod,
+                      notes: validated.handoffNotes ?? null,
                       lines: ledgerLines,
                     },
                     actor,
@@ -1398,7 +1416,6 @@ export class StockIssueService {
                       destinationLocationId: destinationLocation!.id,
                       idempotencyKey,
                       originRefId,
-                      handoffReference: validated.handoffMethod,
                       handoffNotes: validated.handoffNotes ?? null,
                       notes: null,
                       lines: ledgerLines,
@@ -1489,11 +1506,7 @@ export class StockIssueService {
 
     const updated = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       qr.manager.transaction(async (manager) => {
-        const issue = await manager.findOne(StockIssue, { where: { id, tenantId } });
-
-        if (!issue) {
-          throw new NotFoundException('La salida solicitada no existe.');
-        }
+        const issue = await this.lockIssue(manager, tenantId, id);
 
         if (
           issue.status === StockIssueStatus.CANCELLED ||
@@ -1559,6 +1572,25 @@ export class StockIssueService {
         this.assertDistinctLocations(nextSourceLocation, destinationLocation);
         this.assertDestinationTypeForDispatch(nextType, destinationLocation);
 
+        // Todo lo que se libera y lo que se reserva, de una vez y en orden fijo. Antes de guardar:
+        // la llave foránea retiene la bodega de destino, que otros movimientos bloquean después.
+        await lockMovementTargetsWithManager(manager, tenantId, [
+          ...previousLines.map(({ itemId, condition }) => ({
+            itemId,
+            condition,
+            locationIds: [previousSourceLocationId],
+          })),
+          ...(validated.lines ?? previousLines).map(({ itemId, condition }) => ({
+            itemId,
+            condition,
+            locationIds: [issue.sourceLocationId],
+          })),
+          ...(
+            validated.lines?.flatMap((line) => line.serializedAssetIds ?? []) ??
+            previousSerials.map((serial) => serial.serializedAssetId)
+          ).map((serializedAssetId) => ({ serializedAssetId, locationIds: [] })),
+        ]);
+
         const saved = await manager.save(StockIssue, issue);
 
         if (validated.lines) {
@@ -1576,6 +1608,7 @@ export class StockIssueService {
             saved.sourceLocationId,
             id,
           );
+          validated.lines.forEach((line) => assertDeliverableMaterial(line.condition));
 
           // S2.1 · B2: liberación única de la reserva vigente (tamaño real del
           // grupo, no el singular de transición).
@@ -1662,6 +1695,7 @@ export class StockIssueService {
             saved.sourceLocationId,
             id,
           );
+          previousLines.forEach((line) => assertDeliverableMaterial(line.condition));
 
           // S2.1 · B2: el cambio de bodega mueve la reserva vigente en dos
           // ajustes únicos (libera en origen anterior, reserva en la nueva).
@@ -1712,11 +1746,7 @@ export class StockIssueService {
 
     const cancelled = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       qr.manager.transaction(async (manager) => {
-        const issue = await manager.findOne(StockIssue, { where: { id, tenantId } });
-
-        if (!issue) {
-          throw new NotFoundException('La salida solicitada no existe.');
-        }
+        const issue = await this.lockIssue(manager, tenantId, id);
 
         if (
           issue.status === StockIssueStatus.DISPATCHED ||

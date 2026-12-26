@@ -10,10 +10,17 @@ import {
   TenantContext,
   runInTenantSchema,
 } from '@iwana/db';
-import { StockAdjustmentReason, StockMovementOrigin } from '@iwana/shared';
+import {
+  StockAdjustmentReason,
+  StockMovementOrigin,
+  addCivilDays,
+  startOfZonedDay,
+} from '@iwana/shared';
 import { buildPageMeta } from '../../../common/pagination/build-page-meta';
 import { clampPage } from '../../../common/pagination/clamp-page';
+import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
 import { ListStockMovementsQueryInput, ListStockMovementsQuerySchema } from '../dto';
+import { visibleCost } from '../utils/inventory-cost-access';
 
 export interface StockMovementKardexLine {
   id: string;
@@ -45,15 +52,24 @@ export interface StockMovementKardexRecord {
 
 @Injectable()
 export class StockMovementQueryService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly tenantSettings: SettingsPriorityTenantReadPort,
+  ) {}
 
   async list(
     query: ListStockMovementsQueryInput,
+    canReadCosts = false,
   ): Promise<{ data: StockMovementKardexRecord[]; total: number; page: number; limit: number }> {
     const validated = ListStockMovementsQuerySchema.parse(query);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const { itemId, locationId, serializedAssetId, origin, dateFrom, dateTo, search } = validated;
     const { page, limit } = clampPage(validated.page, validated.limit);
+    // Un día elegido entra completo, en la zona de la empresa; una fecha con hora, tal cual.
+    const timezone =
+      typeof dateFrom === 'string' || typeof dateTo === 'string'
+        ? (await this.tenantSettings.getSnapshot({ tenantId })).timezone
+        : '';
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
@@ -108,10 +124,16 @@ export class StockMovementQueryService {
       }
 
       if (dateFrom) {
-        qb.andWhere('movement.created_at >= :dateFrom', { dateFrom });
+        qb.andWhere('movement.created_at >= :dateFrom', {
+          dateFrom: typeof dateFrom === 'string' ? startOfZonedDay(dateFrom, timezone) : dateFrom,
+        });
       }
 
-      if (dateTo) {
+      if (typeof dateTo === 'string') {
+        qb.andWhere('movement.created_at < :dateTo', {
+          dateTo: startOfZonedDay(addCivilDays(dateTo, 1), timezone),
+        });
+      } else if (dateTo) {
         qb.andWhere('movement.created_at <= :dateTo', { dateTo });
       }
 
@@ -129,7 +151,7 @@ export class StockMovementQueryService {
         .take(limit)
         .getMany();
 
-      const data = await this.enrichMovements(qr.manager, tenantId, movements);
+      const data = await this.enrichMovements(qr.manager, tenantId, movements, canReadCosts);
       return {
         data,
         total,
@@ -141,7 +163,7 @@ export class StockMovementQueryService {
     });
   }
 
-  async getById(id: string): Promise<StockMovementKardexRecord> {
+  async getById(id: string, canReadCosts = false): Promise<StockMovementKardexRecord> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -153,7 +175,7 @@ export class StockMovementQueryService {
         throw new NotFoundException('Movimiento de stock no encontrado.');
       }
 
-      const [record] = await this.enrichMovements(qr.manager, tenantId, [movement]);
+      const [record] = await this.enrichMovements(qr.manager, tenantId, [movement], canReadCosts);
       if (!record) {
         throw new NotFoundException('Movimiento de stock no encontrado.');
       }
@@ -165,6 +187,7 @@ export class StockMovementQueryService {
     manager: EntityManager,
     tenantId: string,
     movements: StockMovement[],
+    canReadCosts: boolean,
   ): Promise<StockMovementKardexRecord[]> {
     if (movements.length === 0) {
       return [];
@@ -239,7 +262,7 @@ export class StockMovementQueryService {
             lotNumber: lot?.lotNumber ?? null,
             serializedAssetId: line.serializedAssetId,
             quantity: line.quantity,
-            unitCost: line.unitCost,
+            unitCost: visibleCost(line.unitCost, canReadCosts),
           };
         }),
       };

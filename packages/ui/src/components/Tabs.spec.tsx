@@ -3,7 +3,7 @@ import { act } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger, TabsNav, TabsNavLink } from './Tabs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -497,5 +497,84 @@ describe('Tabs underline: atenuado por desborde (§3.8)', () => {
     Object.assign(metrics, { scrollWidth: 300, clientWidth: 100 });
     detached.dispatchEvent(new Event('scroll'));
     expect(detached.hasAttribute('data-fade-end')).toBe(false);
+  });
+});
+
+describe('Tabs underline: pestaña activa a la vista (§3.8)', () => {
+  const rect = (left: number, right: number) => ({ left, right }) as DOMRect;
+
+  /** Lista de 300 px; la pestaña activa va de 320 a 420 px del contenido. */
+  beforeEach(() => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('aria-selected') === 'true') {
+        const offset = this.closest<HTMLElement>('[role="tablist"]')!.scrollLeft;
+        return this.textContent!.startsWith('Resumen')
+          ? rect(30 - offset, 130 - offset)
+          : rect(320 - offset, 420 - offset);
+      }
+      return rect(0, 300);
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const view = (value: string, variant: 'underline' | 'default' = 'underline') => (
+    <Tabs variant={variant} value={value}>
+      <TabsList>
+        <TabsTrigger value="a">Resumen</TabsTrigger>
+        <TabsTrigger value="b">Reposición</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+  const list = () => container.querySelector<HTMLElement>('[role="tablist"]')!;
+
+  it('al abrir desplaza la lista hasta la pestaña activa, sin dejarla bajo el atenuado', () => {
+    mount(view('b'));
+    // 420 (borde derecho) - (300 - 24 de atenuado).
+    expect(list().scrollLeft).toBe(144);
+  });
+
+  it('al cambiar de pestaña desde fuera vuelve a mostrarla', () => {
+    mount(view('a'));
+    expect(list().scrollLeft).toBe(0);
+    mount(view('b'));
+    expect(list().scrollLeft).toBe(144);
+  });
+
+  it('la variante por defecto no desplaza nada', () => {
+    mount(view('b', 'default'));
+    expect(list().scrollLeft).toBe(0);
+  });
+});
+
+describe('TabsNav: sección activa a la vista (§3.8)', () => {
+  beforeEach(() => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('aria-current') !== 'page') return { left: 0, right: 300 } as DOMRect;
+      const offset = this.closest<HTMLElement>('nav')!.scrollLeft;
+      return { left: 320 - offset, right: 420 - offset } as DOMRect;
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('al abrir desplaza las secciones hasta el enlace activo', () => {
+    mount(
+      <TabsNav aria-label="Secciones">
+        <TabsNavLink href="/a">Resumen</TabsNavLink>
+        <TabsNavLink href="/b" active>
+          Reposición
+        </TabsNavLink>
+      </TabsNav>,
+    );
+    expect(container.querySelector('nav')!.scrollLeft).toBe(144);
   });
 });

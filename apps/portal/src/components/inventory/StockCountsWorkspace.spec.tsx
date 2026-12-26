@@ -24,17 +24,23 @@ jest.mock('@/lib/api-client', () => {
     inventoryApi: {
       ...actual.inventoryApi,
       listCounts: jest.fn(),
+      listBalances: jest.fn(),
       searchItemsForPicker: jest.fn(),
     },
   };
 });
 
 jest.mock('./InventoryLocationPicker', () => ({
-  InventoryLocationPicker: () => <div data-testid="location-picker" />,
+  InventoryLocationPicker: ({ onChange }: { onChange: (id: string, item: unknown) => void }) => (
+    <button type="button" onClick={() => onChange('loc-1', { id: 'loc-1', label: 'Bodega' })}>
+      Elegir bodega
+    </button>
+  ),
 }));
 
 const listCountsMock = inventoryApi.listCounts as jest.Mock;
 const searchItemsForPickerMock = inventoryApi.searchItemsForPicker as jest.Mock;
+const listBalancesMock = inventoryApi.listBalances as jest.Mock;
 
 const locations = [
   {
@@ -384,5 +390,351 @@ describe('StockCountsWorkspace · F4 captura por código de barras (CA-F4-05)', 
     expect(
       await screen.findByText('Ese código es de SKU OTR-09 · Otro, que no está en este conteo.'),
     ).toBeInTheDocument();
+  });
+});
+
+const countLine = (id: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  tenantId: 'tenant-1',
+  countId: 'count-1',
+  itemId: `item-${id}`,
+  lotId: null,
+  condition: 'NEW',
+  expectedQty: '10.00',
+  countedQty: null,
+  variance: null,
+  itemSku: `SKU-${id}`,
+  itemName: `Producto ${id}`,
+  createdAt: '2026-07-18T12:00:00.000Z',
+  ...overrides,
+});
+
+function renderCounts(
+  lines: ReturnType<typeof countLine>[],
+  overrides: Partial<Parameters<typeof StockCountsWorkspace>[0]> = {},
+) {
+  listCountsMock.mockResolvedValue({ data: [baseCount], meta: pageMeta(1) });
+  const props = {
+    locations,
+    categories: [],
+    canClose: true,
+    onCreate: jest.fn().mockResolvedValue({ ...baseCount, lines }),
+    onUpdate: jest.fn().mockResolvedValue({ ...baseCount, lines }),
+    onClose: jest.fn().mockResolvedValue(undefined),
+    onCancel: jest.fn(),
+    onOpenDetail: jest.fn().mockResolvedValue({ ...baseCount, lines }),
+    onRefresh: jest.fn(),
+    ...overrides,
+  };
+  render(<StockCountsWorkspace {...props} />);
+  return props;
+}
+
+async function openCount() {
+  await waitFor(() => expect(openButton()).toBeInTheDocument());
+  fireEvent.click(openButton());
+  await screen.findByRole('button', { name: 'Guardar cantidades' });
+}
+
+const qty = (sku: string) => screen.getByLabelText(`Cantidad contada ${sku}`);
+const type = (sku: string, value: string) => fireEvent.change(qty(sku), { target: { value } });
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const confirmation = () => screen.findByRole('alertdialog', { name: 'Cerrar conteo' });
+const confirmClose = async () =>
+  fireEvent.click(within(await confirmation()).getByRole('button', { name: 'Cerrar conteo' }));
+
+describe('StockCountsWorkspace · sin contar no es cero (A1)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    listBalancesMock.mockResolvedValue({ data: [], meta: { nextCursor: null, total: 0 } });
+  });
+
+  it('al crear un conteo no precarga lo esperado como contado', async () => {
+    renderCounts([countLine('a')]);
+    await waitFor(() => expect(openButton()).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo conteo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir bodega' }));
+    click('Iniciar conteo');
+
+    await screen.findByRole('button', { name: 'Guardar cantidades' });
+    expect(qty('SKU-a')).toHaveValue(null);
+  });
+
+  it('guardar envía solo lo contado; un 0 escrito sí cuenta', async () => {
+    const props = renderCounts([countLine('a'), countLine('b'), countLine('c')]);
+    await openCount();
+    type('SKU-a', '0');
+    type('SKU-b', '7.5');
+    click('Guardar cantidades');
+
+    await waitFor(() =>
+      expect(props.onUpdate).toHaveBeenCalledWith('count-1', {
+        lines: [
+          { id: 'a', countedQty: 0 },
+          { id: 'b', countedQty: 7.5 },
+        ],
+      }),
+    );
+  });
+
+  it('vaciar una línea guardada la devuelve a sin contar', async () => {
+    const props = renderCounts([countLine('a', { countedQty: '4.00' }), countLine('b')]);
+    await openCount();
+    type('SKU-a', '');
+    click('Guardar cantidades');
+
+    await waitFor(() =>
+      expect(props.onUpdate).toHaveBeenCalledWith('count-1', {
+        lines: [{ id: 'a', countedQty: null }],
+      }),
+    );
+  });
+
+  it('no guarda si no hay nada contado', async () => {
+    const props = renderCounts([countLine('a')]);
+    await openCount();
+    click('Guardar cantidades');
+
+    expect(
+      await screen.findByText('Escribe al menos una cantidad contada antes de guardar.'),
+    ).toBeInTheDocument();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [['a'], 'Falta 1 línea por contar y conservará su existencia actual.'],
+    [['a', 'b'], 'Faltan 2 líneas por contar y conservarán su existencia actual.'],
+  ])('al cerrar con %p sin contar lo dice en la confirmación', async (missing, message) => {
+    const props = renderCounts([countLine('z'), ...missing.map((id) => countLine(id))]);
+    await openCount();
+    type('SKU-z', '3');
+    click('Cerrar conteo');
+
+    expect(await confirmation()).toHaveTextContent(message);
+    await confirmClose();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledWith('count-1'));
+    expect(props.onUpdate).toHaveBeenCalledWith('count-1', {
+      lines: [{ id: 'z', countedQty: 3 }],
+    });
+  });
+
+  it('sin ninguna línea contada cierra sin enviar cantidades ni ajustar', async () => {
+    const props = renderCounts([countLine('a')]);
+    await openCount();
+    click('Cerrar conteo');
+
+    expect(await confirmation()).toHaveTextContent('No se ajustará ninguna existencia.');
+    await confirmClose();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledWith('count-1'));
+    expect(props.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('un valor negativo se avisa en su campo y no se envía', async () => {
+    const props = renderCounts([countLine('a'), countLine('b')]);
+    await openCount();
+    type('SKU-a', '-2');
+    type('SKU-b', '1');
+    click('Guardar cantidades');
+
+    await waitFor(() => expect(qty('SKU-a')).toHaveAttribute('aria-invalid', 'true'));
+    expect(qty('SKU-a')).toHaveAccessibleDescription('Escribe un número igual o mayor que cero.');
+    click('Cerrar conteo');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('un texto que el navegador no puede leer como número no se toma por vacío', async () => {
+    const props = renderCounts([countLine('a', { countedQty: '4.00' })]);
+    await openCount();
+    type('SKU-a', '');
+    Object.defineProperty(qty('SKU-a'), 'validity', { value: { badInput: true } });
+    click('Guardar cantidades');
+
+    await waitFor(() => expect(qty('SKU-a')).toHaveAttribute('aria-invalid', 'true'));
+    expect(props.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('si guardar falla no cierra', async () => {
+    const props = renderCounts([countLine('a')], {
+      onUpdate: jest.fn().mockRejectedValue(new Error('No se pudo guardar.')),
+    });
+    await openCount();
+    type('SKU-a', '1');
+    click('Cerrar conteo');
+    await confirmClose();
+
+    expect(await screen.findByText('No se pudo guardar.')).toBeInTheDocument();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('volver a la lista no arrastra el error del detalle', async () => {
+    renderCounts([countLine('a')]);
+    await openCount();
+    click('Guardar cantidades');
+    await screen.findByText('Escribe al menos una cantidad contada antes de guardar.');
+    click('Volver');
+
+    expect(
+      screen.queryByText('Escribe al menos una cantidad contada antes de guardar.'),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('StockCountsWorkspace · lote, condición y totales (B6)', () => {
+  const twins = [
+    countLine('a', { itemId: 'item-1', itemSku: 'CAB-01', lotId: 'lot-1' }),
+    countLine('b', { itemId: 'item-1', itemSku: 'CAB-01', condition: 'REFURBISHED' }),
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    Element.prototype.scrollIntoView = jest.fn();
+    listBalancesMock.mockResolvedValue({
+      data: [{ id: 'bal-1', lotId: 'lot-1', lotNumber: 'L-2026-01' }],
+      meta: { nextCursor: null, total: 1 },
+    });
+  });
+
+  it('distingue dos líneas del mismo producto por lote y condición', async () => {
+    renderCounts(twins);
+    await openCount();
+
+    expect(await screen.findByText('Lote L-2026-01 · Nuevo')).toBeInTheDocument();
+    expect(screen.getByText('Reacondicionado')).toBeInTheDocument();
+    expect(qty('CAB-01 · Lote L-2026-01 · Nuevo')).toBeInTheDocument();
+    expect(qty('CAB-01 · Reacondicionado')).toBeInTheDocument();
+    expect(listBalancesMock).toHaveBeenCalledWith(expect.objectContaining({ locationId: 'loc-1' }));
+  });
+
+  it('si no se pueden leer los lotes no afirma que el lote no tiene número', async () => {
+    listBalancesMock.mockRejectedValue(new Error('caída'));
+    renderCounts(twins);
+    await openCount();
+
+    expect(await screen.findByText('Lote no disponible · Nuevo')).toBeInTheDocument();
+  });
+
+  it('cada escaneo del mismo código pasa a la línea siguiente', async () => {
+    searchItemsForPickerMock.mockResolvedValue({
+      data: [{ id: 'item-1', label: 'Cable', sublabel: 'CAB-01' }],
+      total: 1,
+    });
+    renderCounts(twins);
+    await openCount();
+    await screen.findByText('Lote L-2026-01 · Nuevo');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Código de barras' }), {
+      target: { value: '4006381333931' },
+    });
+
+    click('Ubicar línea');
+    expect(await screen.findByText(/Línea 1 de 2/)).toBeInTheDocument();
+    expect(qty('CAB-01 · Lote L-2026-01 · Nuevo')).toHaveFocus();
+    click('Ubicar línea');
+    expect(await screen.findByText(/Línea 2 de 2/)).toBeInTheDocument();
+    expect(qty('CAB-01 · Reacondicionado')).toHaveFocus();
+  });
+
+  it('las tarjetas muestran el total del servidor, no lo cargado', async () => {
+    const totals: Record<string, number> = { COUNTING: 41, CLOSED: 57, CANCELLED: 3 };
+    listCountsMock.mockImplementation(async (params: { status?: string }) => ({
+      data: [baseCount],
+      meta: pageMeta(params.status ? totals[params.status]! : 101),
+    }));
+    render(
+      <StockCountsWorkspace
+        locations={locations}
+        categories={[]}
+        canClose
+        onCreate={jest.fn()}
+        onUpdate={jest.fn()}
+        onClose={jest.fn()}
+        onCancel={jest.fn()}
+        onOpenDetail={jest.fn()}
+        onRefresh={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('41')).toBeInTheDocument();
+    expect(screen.getByText('57')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+  });
+});
+
+describe('StockCountsWorkspace · sin inventory.stock.manage', () => {
+  it('con ajuste pero sin gestión: no edita ni cancela, y cierra sin guardar líneas', async () => {
+    listCountsMock.mockResolvedValue({ data: [baseCount], meta: pageMeta(1) });
+    const onUpdate = jest.fn();
+    const onClose = jest.fn().mockResolvedValue(undefined);
+    const onOpenDetail = jest.fn().mockResolvedValue({
+      ...baseCount,
+      lines: [
+        {
+          id: 'line-1',
+          itemId: 'item-1',
+          lotId: null,
+          condition: 'NEW',
+          expectedQty: '10.00',
+          countedQty: '9.00',
+          variance: '-1.00',
+          itemSku: 'CAB-01',
+          itemName: 'Cable',
+        },
+      ],
+    });
+    render(
+      <StockCountsWorkspace
+        locations={locations}
+        categories={[]}
+        canManage={false}
+        canClose
+        onCreate={jest.fn()}
+        onUpdate={onUpdate}
+        onClose={onClose}
+        onCancel={jest.fn()}
+        onOpenDetail={onOpenDetail}
+        onRefresh={jest.fn()}
+      />,
+    );
+    await screen.findByRole('table', { name: 'Conteos físicos' });
+    expect(screen.queryByRole('button', { name: 'Nuevo conteo' })).not.toBeInTheDocument();
+    fireEvent.click(openButton());
+    await screen.findByRole('button', { name: 'Cerrar conteo' });
+
+    expect(screen.queryByLabelText(/Cantidad contada/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar cantidades' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar conteo' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar conteo' }));
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Cerrar conteo' })).getByRole(
+        'button',
+        {
+          name: 'Cerrar conteo',
+        },
+      ),
+    );
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith('count-1'));
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('StockCountsWorkspace · separador de miles', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    listBalancesMock.mockResolvedValue({ data: [], meta: { nextCursor: null, total: 0 } });
+  });
+
+  it('rechaza «1.000» en su campo y no lo envía', async () => {
+    const props = renderCounts([countLine('a')]);
+    await openCount();
+    type('SKU-a', '1.000');
+    click('Guardar cantidades');
+
+    await waitFor(() => expect(qty('SKU-a')).toHaveAttribute('aria-invalid', 'true'));
+    expect(props.onUpdate).not.toHaveBeenCalled();
   });
 });

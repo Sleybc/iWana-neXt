@@ -40,6 +40,16 @@ export class StockMovement {
   @Column({ name: 'idempotency_key', type: 'varchar', length: 160 })
   idempotencyKey: string;
 
+  /** Huella de la petición de una compra de mostrador. `select: false`: no sale en las lecturas. */
+  @Column({
+    name: 'creation_request_hash',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+    select: false,
+  })
+  creationRequestHash?: string | null;
+
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 

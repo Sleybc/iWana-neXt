@@ -4,6 +4,7 @@ import {
   buildDocumentInstallationBreakdown,
   hasInstallationLine,
   installationBreakdownRowsByContract,
+  withoutInventoryCosts,
   type InstallationBreakdownReadRow,
 } from './billing-installation-breakdown.read';
 
@@ -110,6 +111,42 @@ describe('Desglose informativo de la instalación (spec MOD14 2026-11-13 R3–R5
     expect(breakdown?.realValue).toBe('90000.00');
     expect(breakdown?.itemsWithoutValue).toBe(1);
     expect(breakdown?.items[1]).toMatchObject({ unitReferenceValue: null, referenceValue: null });
+  });
+
+  it('sin costos de inventario, el valorado con costo promedio pasa a «sin valor» y no suma', () => {
+    const breakdown = buildDocumentInstallationBreakdown(
+      [
+        row(),
+        row({
+          position: 2,
+          value_source: 'COSTO_PROMEDIO',
+          unit_reference_value: '2500.00',
+          reference_value: '5000.00',
+        }),
+        row({
+          position: 3,
+          value_source: 'SIN_VALOR',
+          unit_reference_value: null,
+          reference_value: null,
+        }),
+      ],
+      [installationLine],
+      false,
+    )!;
+    const hidden = withoutInventoryCosts(breakdown);
+    expect(hidden.items[1]).toEqual({
+      ...breakdown.items[1],
+      valueSource: 'SIN_VALOR',
+      unitReferenceValue: null,
+      referenceValue: null,
+    });
+    expect(hidden).toEqual({
+      ...breakdown,
+      items: [breakdown.items[0], hidden.items[1], breakdown.items[2]],
+      realValue: '90000.00',
+      itemsWithoutValue: 2,
+    });
+    expect(breakdown.realValue).toBe('95000.00');
   });
 
   it('protege los seriales del titular bloqueado o anonimizado sin tocar los valores', () => {

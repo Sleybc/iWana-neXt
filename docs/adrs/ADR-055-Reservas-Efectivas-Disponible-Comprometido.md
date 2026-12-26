@@ -1,12 +1,13 @@
 # ADR-055: Reservas efectivas de stock — el disponible descuenta lo comprometido
 
-**Version:** 1.2
+**Version:** 1.3
 **Estado:** Aprobado
 **Aprobado por:** CTO Humano (2026-07-18)
 **Fecha:** 2026-07-18
 **Fecha de aprobación CTO:** 2026-07-18
 **Enmienda 1.1:** aprobada por el dueño el 2026-12-24. Lo que no se puede usar deja de contar en el disponible de planeación (punto 9)
 **Enmienda 1.2:** aprobada por el dueño el 2026-12-24. Los equipos «En pruebas» tampoco cuentan en ese disponible (punto 9)
+**Enmienda 1.3:** aprobada por el dueño el 2026-12-25. Lo dañado no se entrega hasta que se repare (punto 10)
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
 **Modulo:** MOD12 Inventario / SCM (submodulo Existencias)
@@ -66,6 +67,13 @@ Características de la decisión:
    - **De planeación, por producto:** la misma resta, solo sobre lo utilizable. No cuentan los saldos en sitio del cliente, cuarentena, reparación, desecho o consumo interno, ni los de condición dañada en cualquier ubicación, ni los equipos en estado `IN_TESTING` o `IN_REPAIR`: no se pueden vender ni entregar. La usan Existencias, los indicadores, el filtro «bajo mínimo» del Catálogo, la reposición sugerida y las alertas de stock bajo.
 
    La existencia sigue siendo la física total y la valoración (ADR-059) no cambia. Lo excluido se informa aparte como «no disponible».
+
+10. **Lo dañado no se entrega (enmienda 1.3).** Lo dañado no se ofrece, reserva, despacha, vende, consume ni entrega a técnico, cuadrilla o cliente hasta que se repare.
+    - **Equipo con serial:** guarda la condición del saldo que lo lleva (migración 250). Sin condición guardada decide el saldo de su ubicación: es dañado si queda allí alguna unidad dañada sin identificar y ninguna utilizable. Al terminar su reparación, el saldo pasa a reacondicionado en el mismo movimiento.
+    - **Material sin serial:** pasa de dañado a reacondicionado con una acción propia, con motivo y clave de reintento.
+    - Ninguna de las dos cambia las unidades ni el costo promedio.
+    - Siguen permitidos baja, traslado a cuarentena o reparación, regreso a bodega, devolución, conteo y ajuste.
+    - **Límite:** en un saldo con unidades buenas y dañadas sin identificar, el sistema no sabe cuál equipo es el dañado; solo limita cuántos salen.
 
 ---
 

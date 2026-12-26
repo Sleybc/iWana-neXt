@@ -12,6 +12,7 @@ import {
   TableRow,
 } from '@iwana/ui';
 import { formatInventoryQuantity } from './inventory-labels';
+import { typedNumberError } from './decimal-cents';
 
 export interface CounterPurchaseLineDraft {
   id: string;
@@ -24,8 +25,23 @@ export interface CounterPurchaseLineDraft {
   requiresSerials: boolean;
 }
 
+/** Línea con lo que se calcula a partir del maestro del producto. */
+export interface CounterPurchaseLineView extends CounterPurchaseLineDraft {
+  /** Un serial por unidad base; `null` si no se puede calcular en pantalla. */
+  expectedSerials: number | null;
+  equivalence: string | null;
+}
+
+function serialHint({ expectedSerials, equivalence }: CounterPurchaseLineView): string {
+  if (expectedSerials === null) {
+    return 'Indica un serial por cada unidad base.';
+  }
+  const hint = `Indica ${formatInventoryQuantity(String(expectedSerials))} serial${expectedSerials === 1 ? '' : 'es'}`;
+  return equivalence ? `${hint} (${equivalence}).` : `${hint}.`;
+}
+
 interface CounterPurchaseLinesTableProps {
-  lines: CounterPurchaseLineDraft[];
+  lines: CounterPurchaseLineView[];
   onQuantityChange: (lineId: string, value: string) => void;
   onUnitCostChange: (lineId: string, value: string) => void;
   onSerialNumbersChange: (lineId: string, value: string) => void;
@@ -70,17 +86,20 @@ export function CounterPurchaseLinesTable({
                   min="0.01"
                   step="0.01"
                   value={line.quantityReceived}
+                  error={typedNumberError(line.quantityReceived)}
                   onChange={(event) => onQuantityChange(line.id, event.target.value)}
                   containerClassName="min-w-28"
                 />
               </TableCell>
               <TableCell>
                 <Input
+                  id={`counter-line-cost-${line.id}`}
                   aria-label={`Costo unitario (sin impuestos) de ${line.name}`}
                   type="number"
                   min="0"
                   step="0.01"
                   value={line.unitCost}
+                  error={typedNumberError(line.unitCost)}
                   onChange={(event) => onUnitCostChange(line.id, event.target.value)}
                   containerClassName="min-w-32"
                 />
@@ -93,7 +112,7 @@ export function CounterPurchaseLinesTable({
                     value={line.serialNumbers}
                     onChange={(event) => onSerialNumbersChange(line.id, event.target.value)}
                     placeholder="Separados por coma"
-                    helperText={`Indica ${formatInventoryQuantity(line.quantityReceived)} serial${Number(line.quantityReceived) === 1 ? '' : 'es'}.`}
+                    helperText={serialHint(line)}
                     containerClassName="min-w-48"
                   />
                 ) : (

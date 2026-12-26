@@ -148,4 +148,38 @@ describe('AssetReviewDialog', () => {
     await user.click(button('Enviar a reparación'));
     expect(testingMock).toHaveBeenCalledTimes(2);
   });
+
+  it('un equipo dañado va directo a reparación y exige decir qué falla', async () => {
+    testingMock.mockResolvedValue({ currentStatus: SerializedAssetStatus.IN_REPAIR });
+    const { user, onDone } = renderDialog({ action: 'sendToRepair', location: quarantine });
+
+    expect(screen.getByRole('heading', { name: 'Enviar a reparación' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText('No quedará disponible en esa ubicación')).not.toBeInTheDocument();
+    expect(button('Enviar a reparación')).toBeDisabled();
+
+    await user.type(screen.getByRole('textbox', { name: /Qué falla/ }), 'Puerto quemado');
+    await user.click(button('Enviar a reparación'));
+
+    expect(testingMock).toHaveBeenCalledWith('asset-1', {
+      outcome: 'NEEDS_REPAIR',
+      notes: 'Puerto quemado',
+    });
+    expect(onDone).toHaveBeenCalledWith('asset-1', 'El equipo quedó en reparación.');
+  });
+
+  it('reservado en una salida: muestra el mensaje del servidor y conserva lo escrito', async () => {
+    const message =
+      'Este equipo está reservado en la salida AB12CD34. Edítala o cancélala primero.';
+    testingMock.mockRejectedValueOnce(new ApiError(400, 'BAD_REQUEST', message));
+    const { user, onStale } = renderDialog({ action: 'sendToRepair' });
+    await user.type(screen.getByRole('textbox', { name: /Qué falla/ }), 'No enciende');
+
+    await user.click(button('Enviar a reparación'));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText('No fue posible enviarlo a reparación')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Qué falla/ })).toHaveValue('No enciende');
+    expect(onStale).not.toHaveBeenCalled();
+  });
 });

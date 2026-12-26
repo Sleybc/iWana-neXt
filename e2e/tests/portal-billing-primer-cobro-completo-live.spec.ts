@@ -17,7 +17,8 @@
  *   documento no cambian (valor cobrado = línea de instalación).
  * - CA-3 / R4: el router instalado queda «En comodato» con su serial y su valor de referencia.
  * - CA-2 / R5: OT cerrada después de emitir el primer cobro → el desglose aparece en el documento
- *   emitido sin cambiar montos; un solo registro y una sola auditoría por OT.
+ *   emitido sin cambiar montos; un solo registro y una sola auditoría por OT. Sin
+ *   `inventory.costs.read`, ni la API ni la pantalla muestran los costos (PRD MOD12, 2026-12-25).
  * - CA-4 / R6 / R7 / R8: persona jurídica con O-23 en el RUT paga desde el diálogo con retefuente
  *   4 % y reteICA sobre una base de 1.000.000 (valores ajustados al peso, decisión D4) → el
  *   documento queda saldado y el estado de cuenta muestra las retenciones; ni una persona natural
@@ -32,7 +33,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
@@ -369,9 +370,10 @@ async function loadProfiles(): Promise<void> {
 
 /** Usuario operativo activo con su perfil estándar; devuelve su sesión. */
 async function createOperationalUser(
-  role: 'NOC' | 'TECHNICIAN',
+  role: 'NOC' | 'TECHNICIAN' | 'AUDITOR',
   tag: string,
-): Promise<Session & { email: string }> {
+  profileName = role === 'NOC' ? 'Acceso estándar NOC' : 'Acceso estándar Técnico',
+): Promise<Session & { email: string; password: string }> {
   const headers = tenantHeaders();
   const email = `srqa-pc-${tag}-${RUN_ID}@example.invalid`;
   const password = `Qa9!${tag}-${RUN_ID}`;
@@ -389,7 +391,6 @@ async function createOperationalUser(
     headers: withKey(headers),
     data: { status: 'ACTIVE' },
   });
-  const profileName = role === 'NOC' ? 'Acceso estándar NOC' : 'Acceso estándar Técnico';
   const profileId = profileIdByName.get(profileName);
   if (!profileId) throw new Error(`Falta el perfil ${profileName}.`);
   await expectJson(`/access-control/users/${user.id}/profiles`, 'PUT', [200, 201], {
@@ -400,7 +401,7 @@ async function createOperationalUser(
     headers: { 'X-Tenant-Slug': TENANT_SLUG },
     data: { email, password },
   });
-  return { token: session.accessToken, userId: user.id, email };
+  return { token: session.accessToken, userId: user.id, email, password };
 }
 
 /** Sede operativa con el coordinador NOC como supervisor de campo (alcance de despacho). */
@@ -1136,11 +1137,15 @@ function expectRealInstallationValue(
 
 // ── Portal ──────────────────────────────────────────────────────────────────
 
-async function loginInPortal(page: Page): Promise<void> {
+async function loginInPortal(
+  page: Page,
+  email = ADMIN_EMAIL,
+  password = tenantAdminPassword,
+): Promise<void> {
   await page.goto('/auth/login');
   await page.getByLabel('Empresa').fill(TENANT_SLUG);
-  await page.getByLabel('Correo electrónico').fill(ADMIN_EMAIL);
-  await page.locator('input[autocomplete="current-password"]').fill(tenantAdminPassword);
+  await page.getByLabel('Correo electrónico').fill(email);
+  await page.locator('input[autocomplete="current-password"]').fill(password);
   await page.getByRole('button', { name: 'Ingresar' }).click();
   await expect(page).toHaveURL(/\/dashboard$/u);
 }
@@ -1305,7 +1310,8 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
 
   test('CA-2: la OT cerrada después de emitir el primer cobro agrega el desglose al documento emitido sin cambiar montos, una sola vez', async ({
     page,
-  }) => {
+    browser,
+  }, testInfo) => {
     const seed = await seedResidentialContract('ca2');
     const kit = await prepareFieldKit('ca2');
     const { orderId, signatureMediaId } = await prepareInstallationOrder({
@@ -1344,7 +1350,9 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
       headers: tenantHeaders(),
     });
     expect(pdf.status()).toBe(200);
-    expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    const pdfBody = await pdf.body();
+    expect(pdfBody.subarray(0, 5).toString()).toBe('%PDF-');
+    writeFileSync(testInfo.outputPath('factura-instalacion.pdf'), pdfBody);
 
     await loginInPortal(page);
     const section = await openDocumentDetail(page, issued.number!);
@@ -1355,6 +1363,54 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
         .filter({ hasText: `Router QA ${RUN_ID}` })
         .getByText('En comodato', { exact: true }),
     ).toBeVisible();
+
+    // Quien consulta facturas sin `inventory.costs.read` ve lo instalado y lo cobrado, sin costos.
+    const profileName = `Facturas sin costos ${RUN_ID}`;
+    const profile = await expectJson<{ id: string }>('/access-control/profiles', 'POST', 201, {
+      headers: tenantHeaders(),
+      data: {
+        name: profileName,
+        description: 'Consulta sintética de facturas sin costos.',
+        baseRoleConstraint: 'AUDITOR',
+        purpose: 'Perfil sintético de prueba E2E para verificar que los costos no se muestran.',
+        permissionKeys: ['billing.invoices.read'],
+      },
+    });
+    profileIdByName.set(profileName, profile.id);
+    const reader = await createOperationalUser('AUDITOR', 'sin-costos', profileName);
+    const hidden = await expectJson<BillingDoc>(`/billing/documents/${issued.id}`, 'GET', 200, {
+      headers: tenantHeaders(reader.token),
+    });
+    expect(fiscalSnapshot(hidden)).toEqual(before);
+    expect(hidden.installationBreakdown).toMatchObject({
+      realValue: '0.00',
+      chargedValue: '59500.00',
+      itemsWithoutValue: 3,
+    });
+    for (const item of hidden.installationBreakdown!.items) {
+      expect(item).toMatchObject({
+        valueSource: 'SIN_VALOR',
+        unitReferenceValue: null,
+        referenceValue: null,
+      });
+    }
+
+    const context = await browser.newContext();
+    try {
+      const screen = await context.newPage();
+      await loginInPortal(screen, reader.email, reader.password);
+      const restricted = await openDocumentDetail(screen, issued.number!);
+      await expect(
+        restricted.getByRole('row').filter({ hasText: `Cable drop QA ${RUN_ID}` }),
+      ).toContainText('Valor no disponible');
+      await expect(restricted.getByText(/^\$\s59\.500(?:,00)?$/u)).toBeVisible();
+      await expect(restricted).not.toContainText(/262\.000|180\.000|72\.000|1\.200/u);
+      await expect(restricted).not.toContainText('Costo promedio de inventario');
+      await restricted.scrollIntoViewIfNeeded();
+      await screen.screenshot({ path: testInfo.outputPath('desglose-sin-costos.png') });
+    } finally {
+      await context.close();
+    }
   });
 
   test('CA-4 y CA-5: la empresa paga desde el diálogo con retefuente y reteICA, el documento queda saldado y anular el pago revierte las retenciones', async ({
@@ -1501,8 +1557,9 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
     await billingTab
       .getByRole('row')
       .filter({ hasText: `QA-PC-${RUN_ID}` })
-      .getByRole('button', { name: /^Anular el pago/u })
+      .getByRole('button', { name: /^Más acciones del pago/u })
       .click();
+    await page.getByRole('menuitem', { name: /^Anular/u }).click();
     const voidDialog = page.getByRole('dialog', { name: 'Anular pago' });
     await expect(voidDialog).toContainText('Sus retenciones también se anularán.');
     await chooseSelectOption(

@@ -83,6 +83,7 @@ Nota de higiene: el comando largo que encadenaba humo+completa fue abortado por 
 | REVERSAL_ORIGINAL_NOT_FOUND | 202 / PENDING (`reverse()`) | Outbox publicado; consumidor real (`decided()` sale de PENDING) | REJECTED, código exacto (recibo `kind='REVERSAL'`) | API REJECTED + `rejectionReasonCode` exacto |
 | REVERSAL_CUSTODY_INACTIVE | 202 / PENDING | Outbox publicado; consumidor real | REJECTED, código exacto | API REJECTED + código exacto |
 | REVERSAL_ASSET_MOVED | 202 / PENDING | Outbox publicado; consumidor real | REJECTED, código exacto | API REJECTED + código exacto |
+| REVERSAL_ASSET_MOVED (material sin existencias en el destino, 2026-12-25) | No ejecutado | Consumidor real | REJECTED, código exacto | No ejecutado |
 | REVERSAL_LOAN_MISMATCH | 202 / PENDING | Outbox publicado; consumidor real | REJECTED, código exacto | API REJECTED + código exacto; copy portal verificado |
 
 Inspección de colas solo lectura (post-corrida, usuario `iwana_readonly`, sin `job.data`): `inventory-execution-requests` wait/active/failed 0 (delayed 2); `operations-execution-dlq` 0/0/0 (delayed 1); `operations-execution-events` 0/0/0; `operations-execution-relay` wait/active/failed 0 (delayed 3, completed 197533 recortado por retención). Sistema drenado.

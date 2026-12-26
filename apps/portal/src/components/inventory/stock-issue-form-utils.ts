@@ -40,7 +40,6 @@ export function getDestinationCandidates(
   type: StockIssueType,
   locations: StockLocationRecord[],
   sourceLocationId: string,
-  destinationOptions: Map<StockLocationType, StockLocationRecord[]>,
 ): StockLocationRecord[] {
   if (!showDestinationForIssueType(type)) {
     return [];
@@ -63,5 +62,5 @@ export function getDestinationCandidates(
     return [];
   }
 
-  return destinationOptions.get(destinationType) ?? [];
+  return locations.filter((loc) => loc.type === destinationType);
 }

@@ -24,3 +24,17 @@ export interface AssetReviewResponse {
   currentStatus: SerializedAssetStatus;
   currentLocationId: string;
 }
+
+/**
+ * `POST /inventory/refurbishments`: material sin serial que pasa de dañado a reacondicionado en su
+ * misma ubicación y lote.
+ */
+export interface RefurbishMaterialRequest {
+  itemId: string;
+  locationId: string;
+  /** Sin lote, el servidor reparte la cantidad entre los lotes con material dañado. */
+  lotId?: string | null;
+  quantity: number;
+  reason: string;
+  idempotencyKey: string;
+}

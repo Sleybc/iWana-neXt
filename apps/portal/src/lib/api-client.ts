@@ -315,6 +315,7 @@ import type {
   AssetReviewResponse,
   FinishRepairRequest,
   FinishTestingRequest,
+  RefurbishMaterialRequest,
 } from '@iwana/shared';
 import type {
   BillingPolicy,
@@ -8757,7 +8758,7 @@ export interface InventoryDashboardSummary {
    * Valor estimado del inventario (Σ onHand × costo unitario).
    * Semántica F4: prioriza averageCost → lastPurchaseCost → standardCost → baseCost (D-F4-8).
    */
-  estimatedTotalValue: number;
+  estimatedTotalValue: number | null;
   balancesByLocation: InventoryBalanceByLocationSummary[];
   balancesByCategory: InventoryBalanceByCategorySummary[];
   serializedAssetsByStatus: InventoryAssetsByStatusSummary[];
@@ -8783,7 +8784,7 @@ export interface InventoryBalanceByCategorySummary {
    * Valor estimado de la categoría (Σ onHand × costo unitario).
    * Semántica F4: prioriza averageCost en la cadena D-F4-8.
    */
-  estimatedValue: number;
+  estimatedValue: number | null;
 }
 
 export type ReplenishmentCriticality = 'out' | 'below-minimum' | 'below-reorder';
@@ -8798,7 +8799,11 @@ export interface ReplenishmentSuggestionRecord {
   minimumStock: string;
   reorderPoint: string;
   targetStock: string;
+  /** En unidad base. */
   suggestedQty: string;
+  purchaseUnitOfMeasure: string;
+  /** En unidad de compra; `null` si falta el factor de conversión y no se puede pedir. */
+  suggestedPurchaseQty: string | null;
   orderMultiple: string | null;
   minimumOrderQty: string | null;
   leadTimeDays: number | null;
@@ -8833,7 +8838,8 @@ export interface InventoryItemRecord {
   categoryCode: string;
   trackingMode: InventoryTrackingMode;
   unitOfMeasure: string;
-  baseCost: string;
+  /** Los costos llegan en `null` sin `inventory.costs.read`. */
+  baseCost: string | null;
   minimumStock: string;
   purchasable: boolean;
   inventoryControlled: boolean;
@@ -8842,10 +8848,10 @@ export interface InventoryItemRecord {
   supplierSku: string | null;
   purchaseUnitOfMeasure: string | null;
   purchaseToBaseUomFactor: string | null;
-  standardCost: string;
+  standardCost: string | null;
   lastPurchaseCost: string | null;
   /** Costo promedio móvil por ítem (ADR-059). Numeric as string. */
-  averageCost: string;
+  averageCost: string | null;
   reorderPoint: string;
   targetStock: string;
   minimumOrderQty: string | null;
@@ -8873,7 +8879,7 @@ export interface InventoryCatalogOptionRecord {
   itemKind: InventoryItemKind;
   unitOfMeasure: string;
   purchaseUnitOfMeasure: string | null;
-  standardCost: string;
+  standardCost: string | null;
   preferredSupplierRefId: string | null;
   preferredSupplierName: string | null;
   supplierSku: string | null;
@@ -8916,6 +8922,8 @@ export interface SerializedAssetRecord {
   normalizedMacAddress: string | null;
   assetTag: string | null;
   currentStatus: SerializedAssetStatus;
+  /** `null`: no quedó registrada. `DAMAGED` no se entrega hasta repararse. */
+  condition: StockBalanceCondition | null;
   currentLocationId: string | null;
   currentResponsibleType: InventoryResponsibleType;
   currentResponsibleRefId: string | null;
@@ -9228,6 +9236,8 @@ export interface PurchaseRequestRecord {
    * comportamiento previo (CONVERTED_TO_PO se asume PENDING_RECEIPT).
    */
   fulfillmentStatus?: PurchaseRequestFulfillmentStatus;
+  /** Alguna orden se cerró con cantidades sin recibir; derivado en servidor. */
+  closedWithShortage?: boolean;
   /**
    * Eje de cobertura de adjudicación derivado en servidor (Fase 30,
    * ADR-087 propuesto): responde «¿cuánto de ella está adjudicado u
@@ -9237,6 +9247,8 @@ export interface PurchaseRequestRecord {
   requestType: PurchaseRequestType;
   priority: PurchaseRequestPriority;
   requestedByUserId: string;
+  /** Quien la editó por última vez; tampoco puede aprobarla. */
+  lastEditedByUserId?: string | null;
   requestingArea: string | null;
   justification: string | null;
   operationalRefType: string | null;
@@ -9259,6 +9271,8 @@ export interface PurchaseRequestLineRecord {
   inventoryItemId: string | null;
   freeTextDescription: string | null;
   quantityRequested: string;
+  /** Ya pedido en órdenes no canceladas; llega en el detalle de la solicitud. */
+  orderedQuantity?: string;
   unitOfMeasure: string;
   suggestedPartyRefId: string | null;
   lineStatus: PurchaseRequestLineStatus;
@@ -9274,6 +9288,8 @@ export interface PurchaseRequestLineAwardRecord {
   supplierQuoteId: string | null;
   awardedPartyRefId: string;
   awardedQuantity: string;
+  /** Ya pedido en órdenes no canceladas; llega en el detalle de la solicitud. */
+  orderedQuantity?: string;
   /**
    * Costo unitario congelado como snapshot del award (adenda Fase 30 §12.5):
    * derivado de la línea de cotización o aportado por la escotilla §7.
@@ -9550,10 +9566,12 @@ export interface PurchaseOrderRecord {
   partyRefId: string;
   status: PurchaseOrderStatus;
   expectedDeliveryDate: string | null;
+  createdByUserId?: string | null;
   approvedByUserId: string | null;
   cancellationReason: string | null;
   cancelledByUserId: string | null;
   closedByUserId: string | null;
+  closeReason?: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -9568,6 +9586,9 @@ export interface PurchaseOrderLineRecord {
   quantity: string;
   unitCost: string;
   receivedQuantity: string;
+  /** Acumulados de las recepciones; llegan en el detalle de la orden. */
+  shortageQuantity?: string;
+  damagedQuantity?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -9610,7 +9631,8 @@ export interface GoodsReceiptLineRecord {
 
 export interface GoodsReceiptResultRecord {
   receipt: GoodsReceiptRecord;
-  movement: StockMovementRecord;
+  /** `null` cuando solo se reportaron faltantes o dañados. */
+  movement: StockMovementRecord | null;
   lines: StockMovementLineRecord[];
 }
 
@@ -9764,6 +9786,8 @@ export interface ListSerializedAssetsParams {
   status?: SerializedAssetStatus | string;
   locationId?: string;
   serialNumber?: string;
+  /** `true` quita los dañados: para elegir equipos que se van a entregar. */
+  excludeDamaged?: boolean;
   /** Offset numerado (excluyente con `cursor`). */
   page?: number;
   cursor?: string;
@@ -9874,7 +9898,10 @@ export interface InventoryWriteOffRecord {
   tenantId: string;
   serializedAssetId: string | null;
   itemId: string | null;
-  locationId: string;
+  /** `null`: baja de un equipo perdido en tránsito. */
+  locationId: string | null;
+  /** Solo en el listado: hay otra baja pendiente igual. */
+  possibleDuplicate?: boolean;
   quantity: string;
   reason: WriteOffReason;
   status: WriteOffStatus;
@@ -9910,7 +9937,7 @@ export interface ListWriteOffsParams {
 }
 
 export interface RejectWriteOffDto {
-  rejectionNotes?: string | null;
+  notes?: string | null;
 }
 
 type WriteOffApiDetail = InventoryWriteOffRecord & {
@@ -10098,7 +10125,8 @@ export interface UpdateStockCountLineDto {
   lotId?: string | null;
   condition?: StockBalanceCondition;
   expectedQty?: number;
-  countedQty: number;
+  /** `null` borra la cantidad ya anotada. */
+  countedQty: number | null;
 }
 
 export interface UpdateStockCountDto {
@@ -10261,6 +10289,11 @@ export interface UpdatePurchaseRequestDto {
   lines?: CreatePurchaseRequestLineDto[];
 }
 
+export interface ClosePurchaseOrderDto {
+  /** Obligatorio si la orden está recibida parcialmente. */
+  reason: string;
+}
+
 export interface CancelPurchaseOrderDto {
   reason: string;
 }
@@ -10331,6 +10364,8 @@ export interface ReceivePurchaseOrderLineDto {
   purchaseOrderLineId: string;
   itemId: string;
   quantityReceived: number;
+  quantityShortage?: number;
+  quantityDamaged?: number;
   lotNumber?: string | null;
   expiryDate?: string | null;
   serialNumbers?: string[];
@@ -10344,6 +10379,8 @@ export interface ReceivePurchaseOrderDto {
   notes?: string | null;
   lines: ReceivePurchaseOrderLineDto[];
   status?: GoodsReceiptStatus;
+  /** Máx. 160. Misma clave y datos devuelve la recepción ya registrada; otros datos, 409. */
+  idempotencyKey?: string;
 }
 
 function buildInventoryQuery(params?: Record<string, string | undefined>): string {
@@ -10601,6 +10638,7 @@ export const inventoryApi = {
         status: params?.status,
         locationId: params?.locationId,
         serialNumber: params?.serialNumber,
+        excludeDamaged: params?.excludeDamaged ? 'true' : undefined,
         page: params?.page != null ? String(params.page) : undefined,
         cursor: params?.cursor,
         limit: params?.limit != null ? String(params.limit) : undefined,
@@ -10757,6 +10795,14 @@ export const inventoryApi = {
   createAdjustment: (dto: CreateStockAdjustmentDto, tenantSlug?: string) =>
     request<StockMovementResultRecord>(
       '/inventory/adjustments',
+      { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
+      tenantSlug,
+    ),
+
+  /** Material sin serial que pasa de dañado a reacondicionado. */
+  refurbishMaterial: (dto: RefurbishMaterialRequest, tenantSlug?: string) =>
+    request<StockMovementResultRecord>(
+      '/inventory/refurbishments',
       { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
       tenantSlug,
     ),
@@ -11233,10 +11279,14 @@ export const purchasingApi = {
       tenantSlug,
     ),
 
-  closeOrder: (id: string, tenantSlug?: string) =>
+  closeOrder: (id: string, dto?: ClosePurchaseOrderDto, tenantSlug?: string) =>
     request<PurchaseOrderRecord>(
       `/purchasing/orders/${id}/close`,
-      { method: 'POST', returnFullResponse: true },
+      {
+        method: 'POST',
+        ...(dto ? { body: JSON.stringify(dto) } : {}),
+        returnFullResponse: true,
+      },
       tenantSlug,
     ),
 

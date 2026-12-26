@@ -71,12 +71,19 @@ export interface StockOverviewRecord {
   locationOnHand: string | null;
   minimumStock: string;
   reorderPoint: string;
+  /** Sin control de inventario (`inventoryControlled = false`) no se evalúa y es `ok`. */
   level: StockLevel;
+  /**
+   * `false`: se muestra porque tiene existencia y no entra en ningún conteo ni filtro de nivel.
+   * La API lo envía siempre; opcional para no romper a los consumidores anteriores.
+   */
+  inventoryControlled?: boolean;
 }
 
 /**
  * Conteos con los filtros activos salvo `level`. `belowMinimum` incluye los productos sin
- * existencia; `all` = `belowMinimum` + `belowReorder` + `ok`.
+ * existencia; `all` = `belowMinimum` + `belowReorder` + `ok` + los productos sin control de
+ * inventario que tienen existencia.
  */
 export interface StockLevelCounts {
   all: number;

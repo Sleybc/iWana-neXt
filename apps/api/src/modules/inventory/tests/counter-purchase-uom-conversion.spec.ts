@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import {
   InventoryTrackingMode,
   StockBalanceCondition,
+  StockLocationStatus,
   StockMovementOrigin,
   UserRole,
 } from '@iwana/shared';
@@ -59,7 +60,7 @@ function buildManager(itemOverrides: Record<string, unknown> = {}) {
     usefulLifeMonths: null,
     ...itemOverrides,
   };
-  const location = { id: LOCATION_ID, tenantId: 'tenant-001' };
+  const location = { id: LOCATION_ID, tenantId: 'tenant-001', status: StockLocationStatus.ACTIVE };
 
   const manager = {
     transaction: jest.fn().mockImplementation(async (work) => work(manager)),
@@ -120,6 +121,8 @@ function buildService(manager: ReturnType<typeof buildManager>) {
       publishAfterCommittedMovement: jest.fn(),
     } as never,
     { listByContext: jest.fn().mockResolvedValue([]) } as never,
+    { assertNotBlockedForPurchasing: jest.fn() } as never,
+    { filterActiveSupplierRefs: async (refs: string[]) => new Set(refs) } as never,
   );
 
   return { service, stockLedgerServiceMock, serializedAssetServiceMock };

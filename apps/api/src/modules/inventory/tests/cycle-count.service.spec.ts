@@ -131,6 +131,7 @@ describe('CycleCountService', () => {
     const savedLines: Array<Record<string, unknown>> = [];
 
     const manager: any = {
+      query: jest.fn(),
       transaction: jest.fn(async (work: (m: unknown) => Promise<unknown>) => work(manager)),
       findOne: jest.fn(async (entity: unknown) => {
         if (entity === StockLocation) {
@@ -491,11 +492,11 @@ describe('CycleCountService', () => {
 
     stockLedgerService.recordMovementWithManager.mockRejectedValue(
       new BadRequestException(
-        'El movimiento dejaría la existencia (2.00) por debajo de lo comprometido (6.00).',
+        'El movimiento dejaría la existencia (2.00) por debajo de lo reservado (6.00).',
       ),
     );
 
-    await expect(service.close('count-001', actor)).rejects.toThrow(/comprometido/);
+    await expect(service.close('count-001', actor)).rejects.toThrow(/reservado/);
     expect(manager.save).not.toHaveBeenCalledWith(
       StockCount,
       expect.objectContaining({ status: StockCountStatus.CLOSED }),

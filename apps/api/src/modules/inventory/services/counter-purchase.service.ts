@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   InventoryItem,
-  StockLocation,
   StockLot,
   StockMovement,
   StockMovementLine,
@@ -32,9 +37,16 @@ import {
   type SupplierQuoteTaxApiSnapshot,
 } from '../utils/quote-tax-calc';
 import { CreateCounterPurchaseInput, CreateCounterPurchaseSchema } from '../dto';
+import {
+  SUPPLIER_WITHOUT_ACTIVE_ROLE_MESSAGE,
+  SupplierPartyPort,
+} from '../ports/supplier-party.port';
+import { hashRequest } from '../utils/request-hash';
 import { resolveReceiptUomConversion } from '../utils/uom-conversion';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { assertActiveDestinationWithManager } from './destination-location.util';
 import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
+import { lockPurchaseEntryWithManager } from './movement-locks.util';
 import { InventoryCostingService } from './inventory-costing.service';
 import {
   InventoryDomainEventPublisher,
@@ -42,6 +54,7 @@ import {
 } from './inventory-domain-event-publisher.service';
 import { SerializedAssetService } from './serialized-asset.service';
 import { StockLedgerService } from './stock-ledger.service';
+import { SupplierProfileService } from './supplier-profile.service';
 
 async function withTransaction<T>(
   manager: EntityManager,
@@ -84,6 +97,23 @@ function buildDerivedIdempotencyKey(
   };
   const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 16);
   return `counter-purchase:${input.partyRefId}:${invoiceSegment}:${digest}`;
+}
+
+/** Huella de la petición: sin la clave, y con seriales y tributos sin orden. */
+function hashCounterPurchase({
+  idempotencyKey: _key,
+  lines,
+  taxes,
+  ...header
+}: CreateCounterPurchaseInput): string {
+  return hashRequest({
+    ...header,
+    lines: lines.map((line) => ({
+      ...line,
+      serialNumbers: line.serialNumbers.map((serial) => serial.toUpperCase()).sort(),
+    })),
+    taxes: [...(taxes ?? [])].sort((a, b) => (a.code < b.code ? -1 : 1)),
+  });
 }
 
 /**
@@ -154,6 +184,8 @@ export class CounterPurchaseService {
     private readonly inventoryCostingService: InventoryCostingService,
     private readonly domainEventPublisher: InventoryDomainEventPublisher,
     @Inject(TaxCatalogReadPort) private readonly taxCatalogPort: TaxCatalogReadPort,
+    private readonly supplierProfileService: SupplierProfileService,
+    private readonly supplierPartyPort: SupplierPartyPort,
   ) {}
 
   async record(input: CreateCounterPurchaseInput, actor: JwtPayload) {
@@ -161,6 +193,10 @@ export class CounterPurchaseService {
     const validated = CreateCounterPurchaseSchema.parse(input);
     const catalog = await this.taxCatalogPort.listByContext(TaxContext.PURCHASE);
     const catalogByCode = new Map(catalog.map((entry) => [entry.code, entry]));
+    // Parties abre su propia conexión: se consulta antes y se exige dentro, tras el reintento.
+    const activeSuppliers = await this.supplierPartyPort.filterActiveSupplierRefs([
+      validated.partyRefId,
+    ]);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       let itemIds: string[] = [];
@@ -175,27 +211,33 @@ export class CounterPurchaseService {
       };
 
       const result = await withTransaction(qr.manager, async (manager): Promise<RecordTxResult> => {
-        const destinationLocation = await manager.findOne(StockLocation, {
-          where: { id: validated.destinationLocationId, tenantId },
-        });
-
-        if (!destinationLocation) {
-          throw new NotFoundException('La bodega destino no existe.');
-        }
-
         const purchaseDate =
           validated.purchaseDate?.trim() || new Date().toISOString().slice(0, 10);
         const invoiceSegment = sanitizeInvoiceSegment(validated.invoiceNumber);
         const idempotencyKey =
           validated.idempotencyKey?.trim() ?? buildDerivedIdempotencyKey(validated, purchaseDate);
 
-        await acquireIdempotencyTransactionLock(manager, idempotencyKey);
+        const creationRequestHash = hashCounterPurchase(validated);
+
+        // El advisory lock es de toda la base: lleva el tenant.
+        await acquireIdempotencyTransactionLock(manager, `${tenantId}:${idempotencyKey}`);
 
         const existingMovement = await manager.findOne(StockMovement, {
           where: { tenantId, idempotencyKey },
         });
 
         if (existingMovement) {
+          // Sin huella es de otra operación o anterior a guardarla: no se sabe si es la misma.
+          const registered = await manager.findOne(StockMovement, {
+            where: { tenantId, idempotencyKey },
+            select: { id: true, creationRequestHash: true },
+          });
+          if (registered?.creationRequestHash !== creationRequestHash) {
+            throw new ConflictException(
+              `Esta compra ya se registró como ${existingMovement.movementNumber} con otros datos. ` +
+                'Revisa el Kardex antes de registrar otra.',
+            );
+          }
           const existingLines = await manager.find(StockMovementLine, {
             where: { tenantId, movementId: existingMovement.id },
             order: { createdAt: 'ASC' },
@@ -214,6 +256,26 @@ export class CounterPurchaseService {
             payableAmount: deriveCounterPayableAmount(base, taxes),
           };
         }
+
+        if (!activeSuppliers.has(validated.partyRefId)) {
+          throw new BadRequestException(SUPPLIER_WITHOUT_ACTIVE_ROLE_MESSAGE);
+        }
+        await this.supplierProfileService.assertNotBlockedForPurchasing(
+          manager,
+          tenantId,
+          validated.partyRefId,
+        );
+        await assertActiveDestinationWithManager(
+          manager,
+          tenantId,
+          validated.destinationLocationId,
+        );
+        await lockPurchaseEntryWithManager(
+          manager,
+          tenantId,
+          validated.destinationLocationId,
+          validated.lines,
+        );
 
         const movementNotes = [
           validated.notes?.trim(),
@@ -399,6 +461,7 @@ export class CounterPurchaseService {
             originContext: 'inventory.counter-purchase',
             originRefId: validated.partyRefId,
             idempotencyKey,
+            creationRequestHash,
             notes:
               uomEquivalences.length > 0
                 ? `${movementNotes} · Equivalencias: ${uomEquivalences.join('; ')}`

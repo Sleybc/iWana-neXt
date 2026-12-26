@@ -87,4 +87,30 @@ describe('purchase-request-submit', () => {
     expect(result.error).toBeNull();
     expect(result.payload).not.toHaveProperty('justification');
   });
+
+  it('no lee «1.000» como 1: pide corregir la línea', () => {
+    const result = buildCreatePurchaseRequestPayload({
+      title: 'Reposicion ONT',
+      requestType: PurchaseRequestType.REPLENISHMENT,
+      priority: PurchaseRequestPriority.NORMAL,
+      requestingArea: 'Operaciones',
+      justification: '',
+      neededByDate: '',
+      lines: [
+        {
+          sourceKind: PurchaseRequestLineSourceKind.REPLENISHMENT_SUGGESTION,
+          inventoryItemId: 'item-1',
+          productLabel: 'ONT-001',
+          freeTextDescription: '',
+          quantityRequested: '1.000',
+          unitOfMeasure: 'metro',
+          suggestedPartyRefId: '',
+          notes: '',
+        },
+      ],
+    });
+
+    expect(result.payload).toBeNull();
+    expect(result.error).toMatch(/cantidad mayor a cero/);
+  });
 });

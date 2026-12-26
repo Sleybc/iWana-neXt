@@ -11,6 +11,7 @@ import {
   PurchaseRequestStatus,
   PurchaseRequestType,
   StockBalanceCondition,
+  StockLocationStatus,
   StockMovementOrigin,
   UserRole,
 } from '@iwana/shared';
@@ -20,6 +21,7 @@ import { PurchasingPolicyService } from '../services/purchasing-policy.service';
 import { PurchasingService } from '../services/purchasing.service';
 import { SupplierProfileService } from '../services/supplier-profile.service';
 import { RfqService } from '../services/rfq.service';
+import { syntheticId } from './support/synthetic-id';
 
 jest.mock('@iwana/db', () => ({
   TenantContext: {
@@ -41,6 +43,7 @@ jest.mock('@iwana/db', () => ({
   GoodsReceipt: class GoodsReceipt {},
   GoodsReceiptLine: class GoodsReceiptLine {},
   InventoryItem: class InventoryItem {},
+  StockLocation: class StockLocation {},
   StockLot: class StockLot {},
 }));
 
@@ -69,13 +72,13 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
     lots: [] as Array<Record<string, unknown>>,
     inventoryItems: [
       {
-        id: 'item-001',
+        id: syntheticId('item-001'),
         tenantId: 'tenant-001',
         trackingMode: InventoryTrackingMode.CONSUMABLE,
         usefulLifeMonths: null,
       },
       {
-        id: 'item-002',
+        id: syntheticId('item-002'),
         tenantId: 'tenant-001',
         trackingMode: InventoryTrackingMode.CONSUMABLE,
         usefulLifeMonths: null,
@@ -85,6 +88,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
 
   function createManager() {
     return {
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest
         .fn()
         .mockImplementation(async (work: (m: unknown) => Promise<unknown>) =>
@@ -116,6 +120,8 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
           return [];
         }),
       })),
+      // Solo se cuentan los productos pedidos: existen.
+      count: jest.fn(async (_entity, options) => options.where.id.value.length),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => {
         if (payload.requestNumber) {
@@ -125,7 +131,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
             return state.requests[existingIndex];
           }
 
-          const saved = { id: `pr-${state.requests.length + 1}`, ...payload };
+          const saved = { id: syntheticId(`pr-${state.requests.length + 1}`), ...payload };
           state.requests.push(saved);
           return saved;
         }
@@ -151,7 +157,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
         }
 
         if (payload.quoteNumber) {
-          const saved = { id: `quote-${state.quotes.length + 1}`, ...payload };
+          const saved = { id: syntheticId(`quote-${state.quotes.length + 1}`), ...payload };
           state.quotes.push(saved);
           return saved;
         }
@@ -169,7 +175,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
             return state.orders[existingIndex];
           }
 
-          const saved = { id: `po-${state.orders.length + 1}`, ...payload };
+          const saved = { id: syntheticId(`po-${state.orders.length + 1}`), ...payload };
           state.orders.push(saved);
           return saved;
         }
@@ -181,7 +187,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
             return state.orderLines[existingIndex];
           }
 
-          const saved = { id: `pol-${state.orderLines.length + 1}`, ...payload };
+          const saved = { id: syntheticId(`pol-${state.orderLines.length + 1}`), ...payload };
           state.orderLines.push(saved);
           return saved;
         }
@@ -219,6 +225,10 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
           return state.requestLines.find((entry) => entry.id === id) ?? null;
         }
 
+        if (entity?.name === 'StockLocation') {
+          return { id, status: StockLocationStatus.ACTIVE };
+        }
+
         if (entity?.name === 'InventoryItem') {
           return state.inventoryItems.find((entry) => entry.id === id) ?? null;
         }
@@ -247,6 +257,18 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
         if (entity?.name === 'PurchaseRequestLine' && options?.where?.purchaseRequestId) {
           return state.requestLines.filter(
             (line) => line.purchaseRequestId === options.where.purchaseRequestId,
+          );
+        }
+
+        if (entity?.name === 'PurchaseOrder' && options?.where?.purchaseRequestId) {
+          return state.orders.filter(
+            (order) => order.purchaseRequestId === options.where.purchaseRequestId,
+          );
+        }
+
+        if (entity?.name === 'PurchaseOrderLine' && options?.where?.purchaseRequestLineId) {
+          return state.orderLines.filter(
+            (line) => line.purchaseRequestLineId === options.where.purchaseRequestLineId,
           );
         }
 
@@ -294,6 +316,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
         resolveSystemPreset: jest.fn(),
         findById: jest.fn(),
       } as never,
+      { filterActiveSupplierRefs: async (refs: string[]) => new Set(refs) } as never,
     );
     const stockLedgerServiceMock = {
       recordMovementWithManager: jest.fn().mockResolvedValue({
@@ -329,13 +352,13 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
         lines: [
           {
             sourceKind: PurchaseRequestLineSourceKind.INVENTORY_ITEM,
-            inventoryItemId: 'item-001',
+            inventoryItemId: syntheticId('item-001'),
             quantityRequested: 5,
             unitOfMeasure: 'unidad',
           },
           {
             sourceKind: PurchaseRequestLineSourceKind.INVENTORY_ITEM,
-            inventoryItemId: 'item-002',
+            inventoryItemId: syntheticId('item-002'),
             quantityRequested: 2,
             unitOfMeasure: 'unidad',
           },
@@ -352,7 +375,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
     await purchasingService.addSupplierQuote(
       createdRequest.id as string,
       {
-        partyRefId: 'party-001',
+        partyRefId: syntheticId('party-001'),
         quoteNumber: 'Q-001',
         currency: 'cop',
         lines: [
@@ -366,7 +389,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
     const approvedRequest = await purchasingService.approvePurchaseRequest(
       createdRequest.id as string,
       { notes: 'Proyecto aprobado para compra.' },
-      actor,
+      { ...actor, sub: 'approver-001' },
     );
     expect(approvedRequest.status).toBe(PurchaseRequestStatus.APPROVED);
 
@@ -381,12 +404,12 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
         awards: [
           {
             purchaseRequestLineId: lineOneId,
-            awardedPartyRefId: 'party-001',
+            awardedPartyRefId: syntheticId('party-001'),
             awardedQuantity: '5.00',
           },
           {
             purchaseRequestLineId: lineTwoId,
-            awardedPartyRefId: 'party-002',
+            awardedPartyRefId: syntheticId('party-002'),
             awardedQuantity: '2.00',
           },
         ],
@@ -404,22 +427,22 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
         status: PurchaseOrderStatus.APPROVED,
         orders: [
           {
-            partyRefId: 'party-001',
+            partyRefId: syntheticId('party-001'),
             lines: [
               {
                 purchaseRequestLineId: lineOneId,
-                itemId: 'item-001',
+                itemId: syntheticId('item-001'),
                 quantity: 5,
                 unitCost: 100000,
               },
             ],
           },
           {
-            partyRefId: 'party-002',
+            partyRefId: syntheticId('party-002'),
             lines: [
               {
                 purchaseRequestLineId: lineTwoId,
-                itemId: 'item-002',
+                itemId: syntheticId('item-002'),
                 quantity: 2,
                 unitCost: 120000,
               },
@@ -436,6 +459,11 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
     }
 
     expect(orderResult.orders).toHaveLength(2);
+    // Adjudicado sin cotización: cada orden espera a que otra persona la apruebe.
+    for (const order of orderResult.orders) {
+      expect(order.status).toBe(PurchaseOrderStatus.PENDING_APPROVAL);
+      await purchasingService.approvePurchaseOrder(order.id, { ...actor, sub: 'approver-001' });
+    }
     expect(state.orderLines).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ purchaseRequestLineId: lineOneId }),
@@ -449,11 +477,11 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
     const receiptResult = await goodsReceiptService.receivePurchaseOrder(
       orderResult.orders[0]?.id as string,
       {
-        destinationLocationId: 'loc-001',
+        destinationLocationId: syntheticId('loc-001'),
         lines: [
           {
             purchaseOrderLineId: firstOrderLine?.id as string,
-            itemId: 'item-001',
+            itemId: syntheticId('item-001'),
             quantityReceived: 3,
             quantityShortage: 2,
             quantityDamaged: 0,

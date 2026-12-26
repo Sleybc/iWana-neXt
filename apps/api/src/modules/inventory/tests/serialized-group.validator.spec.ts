@@ -304,7 +304,7 @@ describe('SerializedGroupValidator (MOD12 S2.1 · B2)', () => {
           undefined,
           () => 'El activo SN-0001',
         ),
-      ).rejects.toThrow('El activo SN-0001 ya está comprometido en otra salida.');
+      ).rejects.toThrow('El activo SN-0001 ya está reservado en otra salida.');
     });
 
     it('excluye la propia salida (update que reusa seriales)', async () => {

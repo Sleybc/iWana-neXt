@@ -35,6 +35,7 @@ import {
   getPurchaseRequestTypeHelperLabel,
   getPurchaseRequestTypeLabel,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 import { toDateFromLocalDateValue, toLocalDateValue } from './inventory-date';
 import { createEmptyPurchaseDraft, purchaseRequestLinesToDraft } from './purchase-request-draft';
 import { buildCatalogUnitCostMap, estimatePurchaseDraftTotal } from './purchase-draft-estimate';
@@ -149,7 +150,11 @@ export function PurchaseRequestComposer({
     ...(onCatalogSearch ? { onCatalogSearch } : {}),
   });
 
-  const unitCostByItemId = useMemo(() => buildCatalogUnitCostMap(catalogOptions), [catalogOptions]);
+  const canReadCosts = useCanReadInventoryCosts();
+  const unitCostByItemId = useMemo(
+    () => (canReadCosts ? buildCatalogUnitCostMap(catalogOptions) : {}),
+    [canReadCosts, catalogOptions],
+  );
 
   const draftEstimate = useMemo(
     () => estimatePurchaseDraftTotal(draft.lines, unitCostByItemId),
@@ -445,16 +450,18 @@ export function PurchaseRequestComposer({
                         {draft.lines.length}
                       </dd>
                     </div>
-                    <div className="flex items-baseline justify-between gap-2 border-t border-line-subtle pt-2">
-                      <dt className="font-medium text-iwana-primary dark:text-white/90">
-                        Total estimado
-                      </dt>
-                      <dd className="text-lg font-semibold tabular-nums text-iwana-primary dark:text-white/90">
-                        {draftEstimate.coveredLines > 0
-                          ? formatInventoryCurrency(draftEstimate.total)
-                          : '—'}
-                      </dd>
-                    </div>
+                    {canReadCosts ? (
+                      <div className="flex items-baseline justify-between gap-2 border-t border-line-subtle pt-2">
+                        <dt className="font-medium text-iwana-primary dark:text-white/90">
+                          Total estimado
+                        </dt>
+                        <dd className="text-lg font-semibold tabular-nums text-iwana-primary dark:text-white/90">
+                          {draftEstimate.coveredLines > 0
+                            ? formatInventoryCurrency(draftEstimate.total)
+                            : '—'}
+                        </dd>
+                      </div>
+                    ) : null}
                   </dl>
                 </CardContent>
               </Card>

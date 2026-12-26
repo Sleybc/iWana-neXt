@@ -23,6 +23,7 @@ import {
 } from './stock-issue-line-utils';
 import type { StockIssueDraftLine } from './stock-issue-draft';
 import { useStockIssueLineForm } from './useStockIssueLineForm';
+import { parseTypedNumber } from './decimal-cents';
 
 /**
  * Copy G1 aprobado (SPEC S2 §6.1): la cantidad de una línea serializada no se
@@ -114,12 +115,14 @@ export function StockIssueLineSidePeek({
     effectiveQty,
     serialized,
     closeNotice,
+    serialConditions,
     setCondition,
     setLotId,
     setSerials,
     setRequestedQty,
     handleBeforeClose,
   } = useStockIssueLineForm(line, serialLabelsById);
+  const mixedConditions = serialConditions.length > 1;
   const qtyHelpId = useId();
 
   const noSerialsInSource = serialized && (line?.availableSerialCount ?? 0) === 0;
@@ -132,8 +135,11 @@ export function StockIssueLineSidePeek({
       return [];
     }
     const withStock = listAvailableConditionsForDraftLine(line.availability);
-    return withStock.includes(line.condition) ? withStock : [line.condition, ...withStock];
-  }, [line]);
+    // La elegida puede venir del equipo y no de la disponibilidad cargada.
+    return [...new Set([line.condition, condition])]
+      .filter((option) => !withStock.includes(option))
+      .concat(withStock);
+  }, [line, condition]);
   // El lote aplica también a las líneas serializadas: su saldo vive en la misma
   // tupla (ítem, lote, condición) contra la que reservan la salida y el
   // despacho. Ver `applySingleLotPreselectionToDraftLines`.
@@ -177,6 +183,7 @@ export function StockIssueLineSidePeek({
         itemId: line?.itemId ?? null,
         locationId: sourceLocationId,
         excludeIds: excludedSerializedAssetIds,
+        excludeDamaged: true,
         query,
         signal,
       }),
@@ -187,11 +194,12 @@ export function StockIssueLineSidePeek({
     onOpenChange(false);
   }, [onOpenChange]);
 
-  const selectedQty = serialized ? serials.length : Number.parseFloat(requestedQty);
+  const selectedQty = serialized ? serials.length : parseTypedNumber(requestedQty);
   const canConfirm =
     Boolean(line?.itemId) &&
     !busy &&
     !exceedsAvailable &&
+    !mixedConditions &&
     (serialized ? serials.length > 0 : Number.isFinite(selectedQty) && (selectedQty ?? 0) > 0);
 
   const handleConfirm = () => {
@@ -251,7 +259,8 @@ export function StockIssueLineSidePeek({
         <Select
           label="Condición"
           value={condition}
-          disabled={busy}
+          disabled={busy || serialConditions.length === 1}
+          {...(serialConditions.length === 1 ? { helperText: 'La define el equipo elegido.' } : {})}
           onChange={(event) => {
             // Cambiar la condición limpia el lote: las opciones de lote dependen
             // de ella y el disponible de la tupla cambia con la elección.
@@ -279,6 +288,12 @@ export function StockIssueLineSidePeek({
               onSearch={searchSerials}
               disabled={busy || noSerialsInSource}
             />
+            {mixedConditions ? (
+              <p role="alert" className="text-xs text-error-700 dark:text-error-400">
+                Elegiste equipos de condiciones distintas. Deja los de una sola y agrega los demás
+                en una línea manual.
+              </p>
+            ) : null}
             {noSerialsInSource ? (
               <p className="text-xs text-error-700 dark:text-error-400">
                 Este producto serializado no tiene seriales disponibles en esta bodega.

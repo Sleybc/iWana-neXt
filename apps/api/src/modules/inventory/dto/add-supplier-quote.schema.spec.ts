@@ -1,8 +1,9 @@
 import { AddSupplierQuoteSchema, UpdateSupplierQuoteSchema } from './index';
+import { syntheticId } from '../tests/support/synthetic-id';
 
 describe('AddSupplierQuoteSchema taxes', () => {
   const base = {
-    partyRefId: 'party-001',
+    partyRefId: syntheticId('party-001'),
     quoteNumber: 'Q-001',
     amount: 100,
     currency: 'COP',
@@ -84,7 +85,7 @@ describe('UpdateSupplierQuoteSchema', () => {
   it('no admite cambiar proveedor ni invitación', () => {
     const parsed = UpdateSupplierQuoteSchema.parse({
       ...base,
-      partyRefId: 'party-hijack',
+      partyRefId: syntheticId('party-hijack'),
       rfqInvitationId: '11111111-1111-4111-8111-111111111111',
     });
     expect(parsed).not.toHaveProperty('partyRefId');

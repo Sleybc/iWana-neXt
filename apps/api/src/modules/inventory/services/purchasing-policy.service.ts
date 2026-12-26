@@ -77,7 +77,10 @@ export class PurchasingPolicyService {
   }
 
   validateLineAward(input: PurchasingAwardPolicyInput): string | null {
-    const awardedAfterThisOperation = input.existingAwardedQuantity + input.newAwardedQuantity;
+    // Dos decimales: 0.1 + 0.2 no debe superar 0.3.
+    const awardedAfterThisOperation = Number(
+      (input.existingAwardedQuantity + input.newAwardedQuantity).toFixed(2),
+    );
 
     if (awardedAfterThisOperation > input.requestedQuantity) {
       return 'La adjudicación excede la cantidad solicitada en la línea.';

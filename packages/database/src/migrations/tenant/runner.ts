@@ -202,6 +202,12 @@ import { SeedExpedienteCloseExceptionPermission2420000000242 } from './242_seed_
 import { AddExpedienteNextContactAt2430000000243 } from './243_add_expediente_next_contact_at';
 import { AddStockIssueIdempotency2440000000244 } from './244_add_stock_issue_idempotency';
 import { SeedInstallationEquipmentCategory2450000000245 } from './245_seed_installation_equipment_category';
+import { AddGoodsReceiptIdempotency2460000000246 } from './246_add_goods_receipt_idempotency';
+import { AddStockMovementLineCondition2470000000247 } from './247_add_stock_movement_line_condition';
+import { AddPurchaseApprovalAndReceiptIssues2480000000248 } from './248_add_purchase_approval_and_receipt_issues';
+import { SeedInventoryCostsPermission2490000000249 } from './249_seed_inventory_costs_permission';
+import { AddSerializedAssetCondition2500000000250 } from './250_add_serialized_asset_condition';
+import { AllowWriteOffWithoutLocation2510000000251 } from './251_allow_write_off_without_location';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -485,6 +491,12 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AddExpedienteNextContactAt2430000000243,
   AddStockIssueIdempotency2440000000244,
   SeedInstallationEquipmentCategory2450000000245,
+  AddGoodsReceiptIdempotency2460000000246,
+  AddStockMovementLineCondition2470000000247,
+  AddPurchaseApprovalAndReceiptIssues2480000000248,
+  SeedInventoryCostsPermission2490000000249,
+  AddSerializedAssetCondition2500000000250,
+  AllowWriteOffWithoutLocation2510000000251,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

@@ -14,6 +14,7 @@ import {
   DataList,
   DataListItem,
   EmptyState,
+  FilterChip,
   Input,
   ListToolbar,
   Select,
@@ -41,6 +42,7 @@ import {
   INVENTORY_UNIT_COST_LABEL,
   STOCK_MOVEMENT_ORIGIN_LABELS,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 import {
   EMPTY_STOCK_KARDEX_FILTERS,
   buildListMovementsParams,
@@ -49,9 +51,40 @@ import {
 } from './stock-kardex-filters';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
+import { useLocationNames } from './use-missing-names';
+import { useLatestRequest } from './use-latest-request';
+
+/** Código de la forma de entrega que los movimientos antiguos guardaron en las notas. */
+const LEGACY_HANDOFF_CODE = /^(Acta: )?(ACTA|FIRMA|GUIA|CORREO)$/;
+
+/** El sistema escribe las notas de estos orígenes, con valores internos. */
+const SYSTEM_NOTE_ORIGINS: ReadonlySet<StockMovementOrigin> = new Set([
+  StockMovementOrigin.EXECUTION_ORDER,
+  StockMovementOrigin.EXECUTION_ORDER_REVERSAL,
+]);
+
+function movementReason(movement: StockMovementKardexRecord): string {
+  if (movement.adjustmentReason) {
+    return getStockAdjustmentReasonLabel(movement.adjustmentReason);
+  }
+  if (SYSTEM_NOTE_ORIGINS.has(movement.origin) || !movement.notes) return '—';
+  const notes = movement.notes
+    .split(' | ')
+    .filter((part) => !LEGACY_HANDOFF_CODE.test(part.trim()));
+  return notes.join(' | ') || '—';
+}
+
+/** La baja de un equipo en tránsito cita su bodega de origen sin mover cantidad. */
+function unchangedBalanceNote(movement: StockMovementKardexRecord, quantity: string): string {
+  return movement.origin === StockMovementOrigin.WRITE_OFF && Number(quantity) === 0
+    ? ' · Sin cambio de saldo'
+    : '';
+}
 
 interface StockKardexPanelProps {
   initialFilters?: Partial<StockKardexFilters>;
+  /** El equipo vive en la URL de Existencias: quien la maneja lo quita (y los filtros, si se pide). */
+  onRemoveAsset?: (clearFilters: boolean) => void;
 }
 
 const MOVEMENTS_RESOURCE = { singular: 'movimiento', plural: 'movimientos' } as const;
@@ -74,7 +107,7 @@ function filtersFromUrl(
   };
 }
 
-function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
+function StockKardexPanelInner({ initialFilters, onRemoveAsset }: StockKardexPanelProps) {
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const seededInitialRef = useRef(false);
@@ -95,7 +128,11 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
   });
 
   const filters = useMemo(
-    () => filtersFromUrl(urlFilters, seededInitialRef.current ? undefined : initialFilters),
+    () => ({
+      ...filtersFromUrl(urlFilters, seededInitialRef.current ? undefined : initialFilters),
+      // No pasa por los filtros del kardex: se mantiene mientras esté en la URL.
+      serializedAssetId: initialFilters?.serializedAssetId ?? '',
+    }),
     [initialFilters, urlFilters],
   );
 
@@ -114,6 +151,7 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
     });
   }, [initialFilters, setFilters]);
 
+  const canReadCosts = useCanReadInventoryCosts();
   const [totalMeta, setTotalMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [movements, setMovements] = useState<StockMovementKardexRecord[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -121,7 +159,11 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
-  const [locationFilterLabel, setLocationFilterLabel] = useState<string | null>(null);
+  const [pickedLocation, setPickedLocation] = useState<{ id: string; label: string } | null>(null);
+  // El panel se desmonta al cambiar de vista y la URL conserva solo el id: el nombre se vuelve a leer.
+  const pickedLocationLabel =
+    pickedLocation && pickedLocation.id === filters.locationId ? pickedLocation.label : null;
+  const locationName = useLocationNames([pickedLocationLabel ? null : filters.locationId], []);
   const [itemFilter, setItemFilter] = useState<{ id: string; label: string } | null>(null);
   const itemFilterLabel = itemFilter && itemFilter.id === filters.itemId ? itemFilter.label : null;
 
@@ -140,6 +182,28 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
     };
   }, [filters.itemId, itemFilterLabel]);
 
+  const [assetSerial, setAssetSerial] = useState<{ id: string; serial: string } | null>(null);
+  const assetLabel =
+    assetSerial?.id === filters.serializedAssetId ? assetSerial.serial : 'seleccionado';
+
+  useEffect(() => {
+    const assetId = filters.serializedAssetId;
+    if (!assetId) return;
+    let cancelled = false;
+    inventoryApi
+      .getAsset(assetId)
+      .then((asset) => {
+        const serial = asset.serialNumber?.trim();
+        if (!cancelled && serial) setAssetSerial({ id: assetId, serial });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.serializedAssetId]);
+
+  const listRequest = useLatestRequest();
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -150,10 +214,13 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
       }
       setError(null);
 
+      const load = listRequest.begin();
+
       try {
         const result = await inventoryApi.listMovements(
           buildListMovementsParams(filters, { page, limit: pageSize }),
         );
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(
           {
             page: result.page,
@@ -185,17 +252,20 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
         setTotalMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch {
+        if (!load.isCurrent()) return;
         setError('No fue posible cargar el kardex.');
         if (!soft) {
           setMovements([]);
           setTotalMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [filters, page, pageSize, setQuery],
+    [listRequest, filters, page, pageSize, setQuery],
   );
 
   useEffect(() => {
@@ -274,10 +344,12 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
           id="stock-kardex-location"
           label="Bodega"
           value={filters.locationId || null}
-          selectedLabel={locationFilterLabel}
+          selectedLabel={
+            pickedLocationLabel ?? (filters.locationId ? locationName(filters.locationId) : null)
+          }
           placeholder="Todas las bodegas — busca para filtrar"
           onChange={(locationId, item) => {
-            setLocationFilterLabel(item ? item.label : null);
+            setPickedLocation(item ? { id: item.id, label: item.label } : null);
             applyFilters({ ...filters, locationId: locationId ?? '' });
           }}
         />
@@ -310,12 +382,22 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
         />
       </div>
 
+      {filters.serializedAssetId ? (
+        <FilterChip removable onRemove={() => onRemoveAsset?.(false)}>
+          {`Equipo: ${assetLabel}`}
+        </FilterChip>
+      ) : null}
+
       {hasActiveStockKardexFilters(filters) ? (
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          onClick={() => applyFilters(EMPTY_STOCK_KARDEX_FILTERS)}
+          onClick={() =>
+            filters.serializedAssetId
+              ? onRemoveAsset?.(true)
+              : applyFilters(EMPTY_STOCK_KARDEX_FILTERS)
+          }
         >
           Limpiar filtros
         </Button>
@@ -387,10 +469,8 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
                       </TableCell>
                       <TableCell>{movement.movementNumber}</TableCell>
                       <TableCell>{getStockMovementOriginLabel(movement.origin)}</TableCell>
-                      <TableCell>
-                        {movement.adjustmentReason
-                          ? getStockAdjustmentReasonLabel(movement.adjustmentReason)
-                          : '—'}
+                      <TableCell className="max-w-xs whitespace-normal [overflow-wrap:anywhere]">
+                        {movementReason(movement)}
                       </TableCell>
                       <TableCell>{formatInventoryDate(movement.createdAt)}</TableCell>
                       <TableCell numeric>{movement.lines.length}</TableCell>
@@ -406,7 +486,8 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
                                 {line.lotNumber ? ` · Lote ${line.lotNumber}` : ''} ·{' '}
                                 <span className="tabular-nums">
                                   {formatInventoryQuantity(line.quantity)}
-                                  {line.unitCost != null && line.unitCost !== ''
+                                  {unchangedBalanceNote(movement, line.quantity)}
+                                  {canReadCosts && line.unitCost != null && line.unitCost !== ''
                                     ? ` · ${INVENTORY_UNIT_COST_LABEL} ${formatInventoryCostOrNone(line.unitCost)}`
                                     : ''}
                                 </span>
@@ -452,7 +533,8 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
                             {line.lotNumber ? ` · Lote ${line.lotNumber}` : ''} ·{' '}
                             <span className="tabular-nums">
                               {formatInventoryQuantity(line.quantity)}
-                              {line.unitCost != null && line.unitCost !== ''
+                              {unchangedBalanceNote(movement, line.quantity)}
+                              {canReadCosts && line.unitCost != null && line.unitCost !== ''
                                 ? ` · ${INVENTORY_UNIT_COST_LABEL} ${formatInventoryCostOrNone(line.unitCost)}`
                                 : ''}
                             </span>
@@ -464,9 +546,9 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
                   fields={[
                     {
                       label: 'Razón',
-                      value: movement.adjustmentReason
-                        ? getStockAdjustmentReasonLabel(movement.adjustmentReason)
-                        : '—',
+                      value: (
+                        <span className="[overflow-wrap:anywhere]">{movementReason(movement)}</span>
+                      ),
                     },
                     { label: 'Fecha', value: formatInventoryDate(movement.createdAt) },
                     { label: 'Líneas', value: movement.lines.length, numeric: true },

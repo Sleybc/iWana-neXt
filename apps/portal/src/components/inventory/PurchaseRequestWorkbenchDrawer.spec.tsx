@@ -6,6 +6,7 @@ import {
   PurchaseOrderStatus,
   PurchaseRequestLineSourceKind,
   PurchaseRequestLineStatus,
+  PurchaseRequestFulfillmentStatus,
   PurchaseRequestStatus,
   PurchaseRequestType,
   PurchaseRfqStatus,
@@ -407,6 +408,25 @@ describe('PurchaseRequestWorkbenchDrawer — pestaña Cotizar', () => {
     expect(onActiveTabChange).toHaveBeenCalledWith('cotizar');
   });
 
+  it.each([
+    [true, 'La orden se cerró con faltantes.', 'border-l-warning-500'],
+    [false, 'La mercancía ya fue recibida.', 'border-l-success-500'],
+  ])('el aviso de cierre usa el tono de la etiqueta (faltantes: %s)', (shortage, text, tone) => {
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(
+          buildDetail({
+            status: PurchaseRequestStatus.CONVERTED_TO_PO,
+            fulfillmentStatus: PurchaseRequestFulfillmentStatus.RECEIVED,
+            closedWithShortage: shortage,
+          }),
+        )}
+      />,
+    );
+
+    expect(screen.getByText(new RegExp(text)).closest('.border-l-4')).toHaveClass(tone);
+  });
+
   it('permite modificar una cotización manual en PENDING_APPROVAL', async () => {
     const user = userEvent.setup();
     const onUpdateQuote = jest.fn().mockResolvedValue(true);
@@ -534,6 +554,117 @@ describe('PurchaseRequestWorkbenchDrawer — regresiones Fase 28 (auditoría)', 
     expect(screen.queryByLabelText('Motivo de cancelación de la orden')).not.toBeInTheDocument();
     expect(screen.getByText('No se pudo cancelar la orden')).toBeInTheDocument();
     expect(screen.getByText('La orden ya fue recibida parcialmente.')).toBeInTheDocument();
+  });
+
+  it('una orden recibida parcialmente se cierra con motivo y aclara que lo pendiente deja de esperarse', async () => {
+    const user = userEvent.setup();
+    const onCloseOrder = jest.fn().mockResolvedValue(undefined);
+    const detail = buildDetail(
+      { status: PurchaseRequestStatus.APPROVED },
+      { orders: [buildOrder({ status: PurchaseOrderStatus.PARTIALLY_RECEIVED })] },
+    );
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(detail)}
+        activeTab="orders"
+        onCloseOrder={onCloseOrder}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
+    expect(screen.getByText('Lo que no se ha recibido deja de esperarse.')).toBeInTheDocument();
+    const confirmClose = screen.getByRole('button', { name: 'Confirmar cierre' });
+    expect(confirmClose).toBeDisabled();
+    expect(onCloseOrder).not.toHaveBeenCalled();
+
+    await user.type(
+      screen.getByLabelText('Motivo del cierre de la orden'),
+      '  El proveedor no entrega  ',
+    );
+    await user.click(confirmClose);
+
+    expect(onCloseOrder).toHaveBeenCalledWith('order-1', { reason: 'El proveedor no entrega' });
+  });
+
+  it('una orden recibida por completo se cierra sin pedir motivo', async () => {
+    const user = userEvent.setup();
+    const onCloseOrder = jest.fn().mockResolvedValue(undefined);
+    const detail = buildDetail(
+      { status: PurchaseRequestStatus.APPROVED },
+      { orders: [buildOrder({ status: PurchaseOrderStatus.FULLY_RECEIVED })] },
+    );
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(detail)}
+        activeTab="orders"
+        onCloseOrder={onCloseOrder}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
+
+    expect(onCloseOrder).toHaveBeenCalledWith('order-1');
+  });
+
+  it('muestra el motivo del cierre en la orden', () => {
+    const detail = buildDetail(
+      { status: PurchaseRequestStatus.APPROVED },
+      {
+        orders: [
+          buildOrder({
+            status: PurchaseOrderStatus.CLOSED,
+            closeReason: 'El proveedor no entrega el resto',
+          }),
+        ],
+      },
+    );
+    render(<PurchaseRequestWorkbenchDrawer {...buildProps(detail)} activeTab="orders" />);
+
+    expect(
+      screen.getByText('Motivo del cierre: El proveedor no entrega el resto'),
+    ).toBeInTheDocument();
+  });
+
+  it('una corrección abierta se cierra cuando la solicitud deja de admitir cotizaciones', async () => {
+    const user = userEvent.setup();
+    const quotes = [buildQuote({ id: 'quote-1', partyRefId: 'party-1' })];
+    const props = (status: PurchaseRequestStatus) => ({
+      ...buildProps(buildDetail({ status }, { quotes })),
+      supplierLabels: { 'party-1': 'Proveedor Alfa' },
+      activeTab: 'cotizar' as const,
+    });
+    const { rerender } = render(
+      <PurchaseRequestWorkbenchDrawer {...props(PurchaseRequestStatus.PENDING_APPROVAL)} />,
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Modificar cotización de Proveedor Alfa' }),
+    );
+    expect(screen.getByRole('region', { name: 'Modificar cotización' })).toBeInTheDocument();
+
+    rerender(<PurchaseRequestWorkbenchDrawer {...props(PurchaseRequestStatus.APPROVED)} />);
+
+    expect(screen.queryByRole('region', { name: 'Modificar cotización' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+  });
+
+  it('el rechazo del servidor al cancelar se ve en esa solicitud y no en otra', async () => {
+    const user = userEvent.setup();
+    const message =
+      'La solicitud tiene órdenes de compra sin terminar. Cancélalas o ciérralas antes de cancelar la solicitud.';
+    const props = (id: string, cancelError: string | null) => ({
+      ...buildProps(buildDetail({ id, status: PurchaseRequestStatus.APPROVED })),
+      cancelError,
+    });
+    const { rerender } = render(<PurchaseRequestWorkbenchDrawer {...props('req-1', null)} />);
+
+    await user.click(screen.getByRole('button', { name: 'Cancelar solicitud' }));
+    await user.type(screen.getByLabelText('Motivo de cancelación'), 'Ya no se necesita');
+    await user.click(screen.getByRole('button', { name: 'Confirmar cancelación' }));
+    rerender(<PurchaseRequestWorkbenchDrawer {...props('req-1', message)} />);
+    expect(screen.getByText(message)).toBeInTheDocument();
+
+    rerender(<PurchaseRequestWorkbenchDrawer {...props('req-2', message)} />);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
   it('C2: tras rechazar, el formulario de resolución desaparece en estado terminal', async () => {
@@ -712,7 +843,7 @@ describe('PurchaseRequestWorkbenchDrawer — adjudicación FE-3', () => {
 
   it('«Adjudicar y continuar» emite el draft del contrato y abre el flujo de órdenes', async () => {
     const user = userEvent.setup();
-    const onCreateAwards = jest.fn().mockResolvedValue(undefined);
+    const onCreateAwards = jest.fn().mockResolvedValue(true);
     const onOpenOrderFlow = jest.fn();
     render(
       <PurchaseRequestWorkbenchDrawer
@@ -843,5 +974,184 @@ describe('PurchaseRequestWorkbenchDrawer — guarda del velo (§3.16, req. 5)', 
     await user.type(screen.getByRole('combobox', { name: /Buscar producto/i }), 'ONT');
     pressVeil();
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('PurchaseRequestWorkbenchDrawer — sin inventory.purchasing.manage (B7)', () => {
+  const order = (id: string, status: PurchaseOrderStatus): PurchaseOrderRecord => ({
+    id,
+    tenantId: 'tenant-1',
+    orderNumber: id,
+    purchaseRequestId: 'req-1',
+    partyRefId: 'supplier-1',
+    status,
+    expectedDeliveryDate: null,
+    approvedByUserId: null,
+    cancellationReason: null,
+    cancelledByUserId: null,
+    closedByUserId: null,
+    notes: null,
+    createdAt: '2026-06-01T00:00:00.000Z',
+    updatedAt: '2026-06-01T00:00:00.000Z',
+  });
+  const orders = [
+    order('po-pending', PurchaseOrderStatus.PENDING_APPROVAL),
+    order('po-approved', PurchaseOrderStatus.APPROVED),
+    order('po-received', PurchaseOrderStatus.FULLY_RECEIVED),
+  ];
+  const pending = () => {
+    const detail = buildDetail(
+      { status: PurchaseRequestStatus.PENDING_APPROVAL },
+      { quotes: [buildQuote()], orders },
+    );
+    detail.approvalPolicy.canApprove = true;
+    return detail;
+  };
+
+  it.each([
+    ['summary', pending, ['Aprobar solicitud', 'Rechazar', 'Cancelar solicitud']],
+    ['approval', pending, ['Aprobar solicitud', 'Rechazar', 'Cancelar solicitud']],
+    ['lines', () => buildDetail(), ['Editar líneas', 'Editar solicitud']],
+    ['cotizar', () => buildDetail(), ['Crear e invitar', 'Registrar cotización']],
+    ['cotizar', pending, [/Modificar cotización/, /Adjudicar productos de esta cotización/]],
+    [
+      'awards',
+      buildAwardedTestDetail,
+      ['Acciones', 'Adjudicar y continuar', 'Guardar adjudicación'],
+    ],
+    ['orders', pending, ['Aprobar orden', 'Cancelar orden', 'Recibir', 'Cerrar orden']],
+    ['receipts', pending, ['Registrar recepción']],
+  ] as const)('pestaña %s: no ofrece acciones de escritura', (tab, detail, actions) => {
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(detail())}
+        activeTab={tab}
+        latestOrderLines={[
+          {
+            id: 'pol-1',
+            tenantId: 'tenant-1',
+            purchaseOrderId: 'po-approved',
+            itemId: 'item-1',
+            purchaseRequestLineId: null,
+            quantity: '5',
+            unitCost: '1000',
+            receivedQuantity: '0',
+            createdAt: '2026-06-01T00:00:00.000Z',
+            updatedAt: '2026-06-01T00:00:00.000Z',
+          },
+        ]}
+        canManage={false}
+      />,
+    );
+
+    for (const name of actions) {
+      expect(screen.queryByRole('button', { name, hidden: true })).not.toBeInTheDocument();
+    }
+  });
+});
+
+describe('PurchaseRequestWorkbenchDrawer — la compra la aprueba otra persona', () => {
+  const pending = buildDetail(
+    { status: PurchaseRequestStatus.PENDING_APPROVAL },
+    {
+      orders: [
+        {
+          id: 'po-1',
+          purchaseRequestId: 'req-1',
+          orderNumber: 'OC-1',
+          partyRefId: 'party-1',
+          status: PurchaseOrderStatus.PENDING_APPROVAL,
+          createdByUserId: 'user-1',
+        } as never,
+      ],
+    },
+  );
+  pending.approvalPolicy.canApprove = true;
+
+  const renderAs = (currentUserId: string, activeTab: 'approval' | 'orders') =>
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(pending)}
+        activeTab={activeTab}
+        currentUserId={currentUserId}
+      />,
+    );
+
+  it('quien la solicitó no ve «Aprobar solicitud», pero sí el motivo y rechazar', () => {
+    renderAs('user-1', 'approval');
+
+    expect(screen.queryByRole('button', { name: 'Aprobar solicitud' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No puedes aprobar una solicitud que creaste tú mismo: debe hacerlo otra persona.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Aprueba la solicitud para habilitar la orden de compra.'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument();
+  });
+
+  it('otra persona sí puede aprobarla', () => {
+    renderAs('user-2', 'approval');
+
+    expect(screen.getByRole('button', { name: 'Aprobar solicitud' })).toBeInTheDocument();
+  });
+
+  it('quien la editó por última vez no ve «Aprobar solicitud», pero sí el motivo', () => {
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps({
+          ...pending,
+          request: { ...pending.request, lastEditedByUserId: 'user-2' },
+        })}
+        activeTab="approval"
+        currentUserId="user-2"
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Aprobar solicitud' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No puedes aprobar una solicitud que editaste por última vez: debe hacerlo otra persona.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Otra persona con permiso de compras debe aprobar esta solicitud.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument();
+  });
+
+  it('quien creó la orden no ve «Aprobar orden»', () => {
+    renderAs('user-1', 'orders');
+
+    expect(screen.queryByRole('button', { name: 'Aprobar orden' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('No puedes aprobar una orden que creaste tú mismo.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancelar orden' })).toBeInTheDocument();
+  });
+
+  it('otra persona sí puede aprobar la orden', () => {
+    renderAs('user-2', 'orders');
+
+    expect(screen.getByRole('button', { name: 'Aprobar orden' })).toBeInTheDocument();
+  });
+
+  it('el detalle de líneas muestra la unidad traducida y no su código interno', () => {
+    const line = buildDetail().lines[0]!;
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(
+          buildDetail(
+            {},
+            { lines: [{ ...line, quantityRequested: '40', unitOfMeasure: 'METER' }] },
+          ),
+        )}
+      />,
+    );
+
+    expect(screen.getByText(/40 metros ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/METER/)).not.toBeInTheDocument();
   });
 });

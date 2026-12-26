@@ -4,11 +4,13 @@ import {
   InventoryTrackingMode,
   PurchaseOrderStatus,
   StockBalanceCondition,
+  StockLocationStatus,
   StockMovementOrigin,
   UserRole,
 } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { GoodsReceiptService } from '../services/goods-receipt.service';
+import { syntheticId } from './support/synthetic-id';
 
 jest.mock('@iwana/db', () => ({
   TenantContext: {
@@ -25,6 +27,7 @@ jest.mock('@iwana/db', () => ({
   GoodsReceipt: class GoodsReceipt {},
   GoodsReceiptLine: class GoodsReceiptLine {},
   InventoryItem: class InventoryItem {},
+  StockLocation: class StockLocation {},
   StockLot: class StockLot {},
   StockMovement: class StockMovement {},
   StockBalance: class StockBalance {},
@@ -66,7 +69,7 @@ interface HarnessOptions {
 
 function buildHarness(options: HarnessOptions = {}) {
   const item = {
-    id: 'item-001',
+    id: syntheticId('item-001'),
     tenantId: 'tenant-001',
     trackingMode: InventoryTrackingMode.CONSUMABLE,
     unitOfMeasure: 'UNIT',
@@ -77,10 +80,10 @@ function buildHarness(options: HarnessOptions = {}) {
   };
 
   const purchaseOrderLine = {
-    id: 'pol-001',
+    id: syntheticId('pol-001'),
     tenantId: 'tenant-001',
-    purchaseOrderId: 'po-001',
-    itemId: 'item-001',
+    purchaseOrderId: syntheticId('po-001'),
+    itemId: syntheticId('item-001'),
     quantity: '5.00',
     receivedQuantity: '0.00',
     unitCost: '100.00',
@@ -93,12 +96,17 @@ function buildHarness(options: HarnessOptions = {}) {
 
   const manager = {
     transaction: jest.fn().mockImplementation(async (work) => work(manager)),
+    query: jest.fn().mockResolvedValue([]),
     createQueryBuilder: jest.fn().mockReturnValue(createNumberQueryBuilder('GR-000005')),
     find: jest.fn().mockResolvedValue([purchaseOrderLine]),
     findOne: jest.fn().mockImplementation(async (entity) => {
-      const { InventoryItem } = jest.requireMock('@iwana/db') as {
+      const { InventoryItem, StockLocation } = jest.requireMock('@iwana/db') as {
         InventoryItem: unknown;
+        StockLocation: unknown;
       };
+      if (entity === StockLocation) {
+        return { status: StockLocationStatus.ACTIVE };
+      }
       if (entity === InventoryItem) {
         return item;
       }
@@ -126,7 +134,7 @@ function buildHarness(options: HarnessOptions = {}) {
 
   const purchasingServiceMock = {
     requirePurchaseOrder: jest.fn().mockResolvedValue({
-      id: 'po-001',
+      id: syntheticId('po-001'),
       tenantId: 'tenant-001',
       orderNumber: 'PO-000042',
       status: PurchaseOrderStatus.APPROVED,
@@ -135,7 +143,7 @@ function buildHarness(options: HarnessOptions = {}) {
   const stockLedgerServiceMock = {
     recordMovementWithManager: jest.fn().mockResolvedValue({
       movement: { id: 'mov-001', origin: StockMovementOrigin.PURCHASE_RECEIPT },
-      lines: [{ id: 'line-001' }],
+      lines: [{ id: syntheticId('line-001') }],
       created: true,
     }),
   };
@@ -181,12 +189,12 @@ function buildHarness(options: HarnessOptions = {}) {
 
 function receiveInput(overrides: Record<string, unknown> = {}) {
   return {
-    destinationLocationId: 'loc-001',
+    destinationLocationId: syntheticId('loc-001'),
     receivedAt: '2026-09-03T13:00:00.000Z',
     lines: [
       {
-        purchaseOrderLineId: 'pol-001',
-        itemId: 'item-001',
+        purchaseOrderLineId: syntheticId('pol-001'),
+        itemId: syntheticId('item-001'),
         quantityReceived: 2,
         quantityShortage: 0,
         quantityDamaged: 0,
@@ -230,14 +238,14 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
 
   it('CA-F5B-01: 2 cajas × 100 registran 200 unidades en el ledger', async () => {
     const harness = buildHarness();
-    await harness.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     expect(ledgerInput(harness).lines).toEqual([expect.objectContaining({ quantity: 200 })]);
   });
 
   it('CA-F5B-02: la línea conserva la cantidad de compra (2.00) y la OC descuenta en compra', async () => {
     const harness = buildHarness();
-    await harness.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     const receiptLine = receiptLinePayload(harness);
     expect(receiptLine.quantityReceived).toBe('2.00');
@@ -246,7 +254,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
 
   it('CA-F5B-07: la conversión se aplica una sola vez', async () => {
     const harness = buildHarness();
-    await harness.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     // Un solo movimiento hacia el ledger…
     expect(harness.stockLedgerServiceMock.recordMovementWithManager).toHaveBeenCalledTimes(1);
@@ -263,7 +271,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
       purchaseOrderLine: { quantity: '10.00' },
     });
     await harness.service.receivePurchaseOrder(
-      'po-001',
+      syntheticId('po-001'),
       receiveInput({ lines: [{ ...receiveInput().lines[0], quantityReceived: 3 }] }),
       actor,
     );
@@ -273,7 +281,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
 
   it('normaliza el costo a unidad base preservando el valor total (50000/caja → 500/unidad)', async () => {
     const harness = buildHarness({ purchaseOrderLine: { unitCost: '50000.00' } });
-    await harness.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     expect(ledgerInput(harness).lines[0]?.unitCost).toBe(500);
     expect(harness.inventoryCostingServiceMock.applyReceiptCostingWithManager).toHaveBeenCalledWith(
@@ -287,7 +295,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
     const harness = buildHarness({
       item: { purchaseUnitOfMeasure: null, purchaseToBaseUomFactor: null },
     });
-    await harness.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     expect(ledgerInput(harness).lines).toEqual([
       expect.objectContaining({ quantity: 2, unitCost: 100 }),
@@ -302,7 +310,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
     });
 
     await expect(
-      harness.service.receivePurchaseOrder('po-001', receiveInput(), actor),
+      harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor),
     ).rejects.toThrow(/factor de conversión válido/);
     expect(harness.stockLedgerServiceMock.recordMovementWithManager).not.toHaveBeenCalled();
   });
@@ -317,7 +325,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
     });
 
     await expect(
-      harness.service.receivePurchaseOrder('po-001', receiveInput(), actor),
+      harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor),
     ).rejects.toThrow(/dimensiones distintas/);
     expect(harness.stockLedgerServiceMock.recordMovementWithManager).not.toHaveBeenCalled();
   });
@@ -332,7 +340,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
 
     await expect(
       harness.service.receivePurchaseOrder(
-        'po-001',
+        syntheticId('po-001'),
         receiveInput({
           lines: [{ ...receiveInput().lines[0], serialNumbers: ['S-1', 'S-2'] }],
         }),
@@ -341,7 +349,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
     ).rejects.toThrow(/unidad base/);
 
     await harness.service.receivePurchaseOrder(
-      'po-001',
+      syntheticId('po-001'),
       receiveInput({
         lines: [{ ...receiveInput().lines[0], serialNumbers: ['S-1', 'S-2', 'S-3', 'S-4'] }],
       }),
@@ -356,10 +364,10 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
 
   it('CA-F5B-08: recepciones sucesivas idénticas convierten idéntico (sin deriva por encadenamiento)', async () => {
     const first = buildHarness();
-    await first.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await first.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     const second = buildHarness();
-    await second.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await second.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     const firstQty = (
       first.stockLedgerServiceMock.recordMovementWithManager.mock.calls[0]?.[2] as {
@@ -378,7 +386,7 @@ describe('GoodsReceiptService — conversión compra → base (F5b)', () => {
 
   it('CA-F5B-09: no toca movimientos ni saldos históricos (solo inserta documentos nuevos)', async () => {
     const harness = buildHarness();
-    await harness.service.receivePurchaseOrder('po-001', receiveInput(), actor);
+    await harness.service.receivePurchaseOrder(syntheticId('po-001'), receiveInput(), actor);
 
     expect(
       harness.savedEntities.includes(db.StockMovement) ||
@@ -411,7 +419,7 @@ describe('GoodsReceiptService — lote de origen del activo serializado (129)', 
     });
 
     await harness.service.receivePurchaseOrder(
-      'po-001',
+      syntheticId('po-001'),
       receiveInput({
         lines: [{ ...receiveInput().lines[0], quantityReceived: 2, serialNumbers: ['S-1', 'S-2'] }],
       }),
@@ -435,7 +443,7 @@ describe('GoodsReceiptService — lote de origen del activo serializado (129)', 
     });
 
     await harness.service.receivePurchaseOrder(
-      'po-001',
+      syntheticId('po-001'),
       receiveInput({
         lines: [{ ...receiveInput().lines[0], quantityReceived: 1, serialNumbers: ['S-1'] }],
       }),

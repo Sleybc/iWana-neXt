@@ -6,6 +6,7 @@ import { getInventoryUnitOfMeasureLabelForQuantity, type StockOverviewRecord } f
 import { Button, ErrorState, SkeletonBlock } from '@iwana/ui';
 import { inventoryApi, type SerializedAssetRecord } from '@/lib/api-client';
 import { getAssetReviewAction } from './AssetReviewDialog';
+import { ConditionBadge } from './ConditionBadge';
 import { formatInventoryQuantity, getSerializedAssetStatusLabel } from './inventory-labels';
 import { mergeById } from './inventory-list-pagination';
 import {
@@ -43,7 +44,7 @@ export function hasStockExceptions({ reserved, unavailable }: StockFigures): boo
 }
 
 /**
- * «5 disponibles · 2 comprometidas · 3 no disponibles»: solo las partes mayores que cero. Cada
+ * «5 disponibles · 2 reservadas · 3 no disponibles»: solo las partes mayores que cero. Cada
  * cifra se mantiene entera al partir la línea.
  */
 export function StockAvailability({ available, reserved, unavailable }: StockFigures) {
@@ -239,7 +240,10 @@ function SerialAssets({
           return (
             <li key={asset.id} className="flex items-center justify-between gap-3">
               <span className="min-w-0 text-sm">
-                <span className="block truncate font-mono tabular-nums">{serial}</span>
+                <span className="flex items-center gap-2">
+                  <span className="truncate font-mono tabular-nums">{serial}</span>
+                  <ConditionBadge condition={asset.condition} />
+                </span>
                 {location ? (
                   <span className="block truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {stockLocationName(location, userLabelById)}

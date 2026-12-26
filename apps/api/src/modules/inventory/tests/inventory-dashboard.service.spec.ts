@@ -110,7 +110,7 @@ describe('InventoryDashboardService', () => {
     );
 
     const service = new InventoryDashboardService({} as DataSource);
-    const summary = await service.getSummary();
+    const summary = await service.getSummary(true);
 
     // item-001: 3 * 12 = 36 (averageCost); item-002: 2 * 4 = 8 (cae a baseCost);
     // item-003: 1 * 9 = 9 (avg/standard en 0 → baseCost; semántica || D-F4-8)
@@ -143,7 +143,7 @@ describe('InventoryDashboardService', () => {
     );
 
     const service = new InventoryDashboardService({} as DataSource);
-    const summary = await service.getSummary();
+    const summary = await service.getSummary(true);
 
     expect(summary).toMatchObject({
       itemsCount: 0,

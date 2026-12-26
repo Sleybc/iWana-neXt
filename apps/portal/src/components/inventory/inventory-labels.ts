@@ -2,6 +2,7 @@
 
 import {
   AssetLifecycleEventType,
+  getInventoryUnitOfMeasureLabelForQuantity,
   GoodsReceiptStatus,
   INVENTORY_UNITS_OF_MEASURE,
   InventoryBarcodeType,
@@ -12,7 +13,6 @@ import {
   InventoryTrackingMode,
   PartyStatus,
   PurchaseOrderStatus,
-  PurchaseRequestAwardCoverage,
   PurchaseRequestLineSourceKind,
   PurchaseRequestLineStatus,
   PurchaseRequestPriority,
@@ -225,16 +225,6 @@ export const PURCHASE_REQUEST_LINE_SOURCE_LABELS: Record<PurchaseRequestLineSour
   [PurchaseRequestLineSourceKind.FREE_TEXT]: 'Texto manual',
 };
 
-export const PURCHASE_REQUEST_LINE_SOURCE_HELPER_LABELS: Record<
-  PurchaseRequestLineSourceKind,
-  string
-> = {
-  [PurchaseRequestLineSourceKind.INVENTORY_ITEM]: 'Elige un producto ya registrado en bodega.',
-  [PurchaseRequestLineSourceKind.REPLENISHMENT_SUGGESTION]:
-    'Usa una recomendación del sistema según el material disponible.',
-  [PurchaseRequestLineSourceKind.FREE_TEXT]: 'Escribe qué necesitas sin buscar en catálogo.',
-};
-
 export const INVENTORY_RESPONSIBLE_TYPE_LABELS: Record<InventoryResponsibleType, string> = {
   [InventoryResponsibleType.NONE]: 'Sin responsable',
   [InventoryResponsibleType.WAREHOUSE]: 'Bodega',
@@ -341,10 +331,6 @@ export function getWriteOffStatusLabel(value: WriteOffStatus): string {
 
 export function getInventoryItemKindLabel(value: InventoryItemKind): string {
   return resolveLabel(value, INVENTORY_ITEM_KIND_LABELS);
-}
-
-export function getInventoryItemCategoryLabel(value: InventoryItemCategory): string {
-  return resolveLabel(value, INVENTORY_ITEM_CATEGORY_LABELS);
 }
 
 export function getInventoryItemStatusLabel(value: InventoryItemStatus): string {
@@ -629,27 +615,8 @@ export function getPurchaseRequestLineStatusLabel(value: PurchaseRequestLineStat
  * PENDIENTE de revisión con la skill `system-vocabulary-review` (G6).
  * ———————————————————————————————————————————————————————————————— */
 
-export const PURCHASE_REQUEST_AWARD_COVERAGE_LABELS: Record<PurchaseRequestAwardCoverage, string> =
-  {
-    [PurchaseRequestAwardCoverage.NOT_AWARDED]: 'Sin adjudicar',
-    [PurchaseRequestAwardCoverage.PARTIALLY_AWARDED]: 'Adjudicación parcial',
-    [PurchaseRequestAwardCoverage.FULLY_AWARDED]: 'Adjudicada',
-    [PurchaseRequestAwardCoverage.PARTIALLY_ORDERED]: 'Órdenes parciales',
-    [PurchaseRequestAwardCoverage.FULLY_ORDERED]: 'Órdenes generadas',
-  };
-
-export function getPurchaseRequestAwardCoverageLabel(value: PurchaseRequestAwardCoverage): string {
-  return resolveLabel(value, PURCHASE_REQUEST_AWARD_COVERAGE_LABELS);
-}
-
 export function getPurchaseRequestLineSourceLabel(value: PurchaseRequestLineSourceKind): string {
   return resolveLabel(value, PURCHASE_REQUEST_LINE_SOURCE_LABELS);
-}
-
-export function getPurchaseRequestLineSourceHelperLabel(
-  value: PurchaseRequestLineSourceKind,
-): string {
-  return resolveLabel(value, PURCHASE_REQUEST_LINE_SOURCE_HELPER_LABELS);
 }
 
 export function getPurchaseOrderStatusLabel(value: PurchaseOrderStatus): string {
@@ -835,6 +802,19 @@ export function getSupplierDisplayLabel(
   return label || 'Proveedor no identificado';
 }
 
+/** Reposición sin unidad de compra convertible: explica qué falta para poder pedir. */
+export function getMissingPurchaseFactorMessage(
+  {
+    unitOfMeasure,
+    purchaseUnitOfMeasure,
+  }: { unitOfMeasure: string; purchaseUnitOfMeasure: string },
+  itemName?: string,
+): string {
+  const purchaseUnit = getInventoryUnitOfMeasureLabelForQuantity(1, purchaseUnitOfMeasure);
+  const baseUnit = getInventoryUnitOfMeasureLabelForQuantity(1, unitOfMeasure);
+  return `Falta el factor de conversión de ${purchaseUnit} a ${baseUnit}${itemName ? ` en ${itemName}` : ''}.`;
+}
+
 export function formatInventoryQuantity(value: string | number | null | undefined): string {
   const numeric = typeof value === 'number' ? value : Number.parseFloat(value ?? '0');
   return new Intl.NumberFormat('es-CO', {
@@ -934,7 +914,9 @@ export function getPurchaseRequestDisplayStatus(
     request.status === PurchaseRequestStatus.CONVERTED_TO_PO &&
     isPurchaseRequestFullyReceived(request)
   ) {
-    return { label: PURCHASE_REQUEST_RECEIVED_STATUS_LABEL, variant: 'success' };
+    return request.closedWithShortage
+      ? { label: 'Cerrada con faltantes', variant: 'warning' }
+      : { label: PURCHASE_REQUEST_RECEIVED_STATUS_LABEL, variant: 'success' };
   }
 
   return {
@@ -1007,31 +989,6 @@ export const INVENTORY_AVERAGE_COST_HELP_TEXT =
 /** Nota de transparencia del KPI de valoración (F2 + F4). */
 export const INVENTORY_ESTIMATED_VALUE_HELP_TEXT =
   'Basado en el costo promedio de cada producto. Estimación operativa, no contable ni fiscal.';
-
-type InventoryCostFields = {
-  averageCost?: string | null;
-  lastPurchaseCost?: string | null;
-  standardCost?: string | null;
-  baseCost?: string | null;
-};
-
-/**
- * Cadena de valoración D-F4-8: averageCost → lastPurchaseCost → standardCost → baseCost.
- * Devuelve el primer valor > 0, o null si no hay costo usable.
- */
-export function resolveInventoryValuationUnitCost(item: InventoryCostFields): string | null {
-  const chain = [item.averageCost, item.lastPurchaseCost, item.standardCost, item.baseCost];
-  for (const value of chain) {
-    if (value == null || value === '') {
-      continue;
-    }
-    const numeric = Number.parseFloat(value);
-    if (Number.isFinite(numeric) && numeric > 0) {
-      return value;
-    }
-  }
-  return null;
-}
 
 /** Formatea un costo o muestra «Sin costo» cuando es nulo/0. */
 export function formatInventoryCostOrNone(value: string | number | null | undefined): string {
@@ -1106,10 +1063,10 @@ export const INVENTORY_CATALOG_STANDARD_COST_HELP_TEXT =
 /** Sección Compras — condiciones de compra (spec §3.1). */
 export const INVENTORY_CATALOG_MINIMUM_ORDER_QTY_LABEL = 'Cantidad mínima de compra';
 export const INVENTORY_CATALOG_MINIMUM_ORDER_QTY_HELP_TEXT =
-  'Cantidad mínima que el proveedor acepta por pedido.';
+  'Mínimo que el proveedor acepta por pedido, en la unidad de compra.';
 export const INVENTORY_CATALOG_ORDER_MULTIPLE_LABEL = 'Múltiplo de compra';
 export const INVENTORY_CATALOG_ORDER_MULTIPLE_HELP_TEXT =
-  'El pedido se ajusta a múltiplos de esta cantidad.';
+  'El pedido se ajusta a múltiplos de esta cantidad, en la unidad de compra.';
 export const INVENTORY_CATALOG_POSITIVE_QTY_ERROR = 'Debe ser mayor que cero.';
 export const INVENTORY_CATALOG_LEAD_TIME_LABEL = 'Tiempo de entrega (días)';
 export const INVENTORY_CATALOG_LEAD_TIME_HELP_TEXT =

@@ -77,13 +77,21 @@ describe('existencias agregadas · servicio', () => {
   it('sin filtro de ubicación no informa existencia de ubicación', async () => {
     withQuery(
       [counts],
-      [{ id: ITEM_ID, categoryId: 'cat', categoryName: 'Cables', selectedOnHand: '4.00' }],
+      [
+        {
+          id: ITEM_ID,
+          categoryId: 'cat',
+          categoryName: 'Cables',
+          selectedOnHand: '4.00',
+          level: 'out',
+        },
+      ],
     );
 
     const { data } = await service().list(listQuery);
 
     expect(data).toEqual([
-      { id: ITEM_ID, category: { id: 'cat', name: 'Cables' }, locationOnHand: null },
+      { id: ITEM_ID, category: { id: 'cat', name: 'Cables' }, locationOnHand: null, level: 'out' },
     ]);
   });
 

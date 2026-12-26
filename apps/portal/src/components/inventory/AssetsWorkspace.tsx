@@ -45,11 +45,13 @@ import {
   getSerializedAssetStatusLabel,
   SERIALIZED_ASSET_STATUS_LABELS,
 } from './inventory-labels';
+import { ConditionBadge } from './ConditionBadge';
 import { ASSET_REVIEW_ACTION_LABELS, getAssetReviewAction } from './AssetReviewDialog';
 import { loadListView } from './inventory-list-pagination';
 import { useAssetNames } from './use-missing-names';
 import { AssetLoansPanel } from './AssetLoansPanel';
 import { UsefulLifeAlertsPanel } from './UsefulLifeAlertsPanel';
+import { useLatestRequest } from './use-latest-request';
 
 export type AssetsSubview = 'list' | 'loans' | 'useful-life';
 
@@ -61,6 +63,15 @@ const STATUS_FILTER_OPTIONS = [
   ...Object.entries(SERIALIZED_ASSET_STATUS_LABELS).map(([value, label]) => ({ value, label })),
 ];
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
+
+function AssetStatus({ asset }: { asset: SerializedAssetRecord }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {getSerializedAssetStatusLabel(asset.currentStatus)}
+      <ConditionBadge condition={asset.condition} />
+    </span>
+  );
+}
 
 interface AssetsWorkspaceProps {
   items?: InventoryItemRecord[];
@@ -124,6 +135,8 @@ function AssetsListSection({
 
   const { itemName, locationName } = useAssetNames(assets, items, locations, listRevision);
 
+  const listRequest = useLatestRequest();
+
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -134,6 +147,8 @@ function AssetsListSection({
       }
       setListError(null);
 
+      const load = listRequest.begin();
+
       try {
         const response = await loadListView(
           (next) =>
@@ -141,6 +156,7 @@ function AssetsListSection({
           page,
           pageSize,
         );
+        if (!load.isCurrent()) return;
         const nextMeta = normalizeListMeta(response.meta, {
           dataLength: response.data.length,
           limit: pageSize,
@@ -166,17 +182,20 @@ function AssetsListSection({
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
       } catch (loadError: unknown) {
+        if (!load.isCurrent()) return;
         setListError(mapAssetsListError(loadError));
         if (!soft) {
           setAssets([]);
           setMeta(EMPTY_LIST_META);
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (load.end()) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
-    [page, pageSize, setQuery, status],
+    [listRequest, page, pageSize, setQuery, status],
   );
 
   useEffect(() => {
@@ -319,7 +338,9 @@ function AssetsListSection({
                       {asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}
                     </TableCell>
                     <TableCell>{itemName(asset)}</TableCell>
-                    <TableCell>{getSerializedAssetStatusLabel(asset.currentStatus)}</TableCell>
+                    <TableCell>
+                      <AssetStatus asset={asset} />
+                    </TableCell>
                     <TableCell>{locationName(asset)}</TableCell>
                     <TableCell>{formatInventoryDateOnly(asset.purchaseDate)}</TableCell>
                     <TableCell>
@@ -341,7 +362,9 @@ function AssetsListSection({
                   meta={
                     // La acción va debajo: junto al título lo dejaría sin ancho en 390 px.
                     <div className="space-y-2">
-                      <p>{getSerializedAssetStatusLabel(asset.currentStatus)}</p>
+                      <p>
+                        <AssetStatus asset={asset} />
+                      </p>
                       {reviewButton(asset)}
                     </div>
                   }

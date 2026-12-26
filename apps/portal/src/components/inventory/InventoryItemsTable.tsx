@@ -28,6 +28,7 @@ import {
   getInventoryTrackingModeLabel,
   INVENTORY_AVERAGE_COST_LABEL,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 
 interface InventoryItemsTableProps {
   items: InventoryItemRecord[];
@@ -57,8 +58,15 @@ function resolveSupplierLabel(
   return supplierLabels?.[item.preferredSupplierRefId] ?? 'Proveedor asignado';
 }
 
-function resolveColumnCount(showCatalogColumns: boolean, hasDelete: boolean): number {
+function resolveColumnCount(
+  showCatalogColumns: boolean,
+  hasDelete: boolean,
+  canReadCosts: boolean,
+): number {
   let count = showCatalogColumns ? 10 : 7;
+  if (!canReadCosts) {
+    count -= 1;
+  }
   if (hasDelete) {
     count += 1;
   }
@@ -80,8 +88,9 @@ export function InventoryItemsTable({
   onClearFilters,
   suppressEmptyState = false,
 }: InventoryItemsTableProps) {
+  const canReadCosts = useCanReadInventoryCosts();
   const showLoading = isLoading || isRefreshing;
-  const colSpan = resolveColumnCount(showCatalogColumns, Boolean(onDelete));
+  const colSpan = resolveColumnCount(showCatalogColumns, Boolean(onDelete), canReadCosts);
 
   const emptyTitle = catalogIsEmpty
     ? 'Sin productos registrados'
@@ -138,14 +147,16 @@ export function InventoryItemsTable({
             {showCatalogColumns ? (
               <>
                 <TableHead className="hidden lg:table-cell">Proveedor sugerido</TableHead>
-                <TableHead className="hidden md:table-cell">
-                  {INVENTORY_AVERAGE_COST_LABEL}
-                </TableHead>
+                {canReadCosts ? (
+                  <TableHead className="hidden md:table-cell">
+                    {INVENTORY_AVERAGE_COST_LABEL}
+                  </TableHead>
+                ) : null}
                 <TableHead className="hidden md:table-cell">Nivel de reposición</TableHead>
               </>
             ) : (
               <>
-                <TableHead>Costo base</TableHead>
+                {canReadCosts ? <TableHead>Costo base</TableHead> : null}
                 <TableHead>Stock mínimo</TableHead>
               </>
             )}
@@ -197,16 +208,20 @@ export function InventoryItemsTable({
                   <TableCell className="hidden lg:table-cell">
                     {resolveSupplierLabel(item, supplierLabels)}
                   </TableCell>
-                  <TableCell className="hidden md:table-cell tabular-nums">
-                    {formatInventoryCostOrNone(item.averageCost)}
-                  </TableCell>
+                  {canReadCosts ? (
+                    <TableCell className="hidden md:table-cell tabular-nums">
+                      {formatInventoryCostOrNone(item.averageCost)}
+                    </TableCell>
+                  ) : null}
                   <TableCell className="hidden md:table-cell">
                     {formatInventoryQuantity(item.reorderPoint)}
                   </TableCell>
                 </>
               ) : (
                 <>
-                  <TableCell>{formatInventoryCurrency(item.baseCost)}</TableCell>
+                  {canReadCosts ? (
+                    <TableCell>{formatInventoryCurrency(item.baseCost)}</TableCell>
+                  ) : null}
                   <TableCell>{formatInventoryQuantity(item.minimumStock)}</TableCell>
                 </>
               )}
@@ -280,17 +295,17 @@ export function InventoryItemsTable({
                 label: 'Control de material',
                 value: getInventoryTrackingModeLabel(item.trackingMode),
               },
-              showCatalogColumns
-                ? {
-                    label: INVENTORY_AVERAGE_COST_LABEL,
-                    value: formatInventoryCostOrNone(item.averageCost),
-                    numeric: true,
-                  }
-                : {
-                    label: 'Costo base',
-                    value: formatInventoryCurrency(item.baseCost),
-                    numeric: true,
-                  },
+              ...(canReadCosts
+                ? [
+                    {
+                      label: showCatalogColumns ? INVENTORY_AVERAGE_COST_LABEL : 'Costo base',
+                      value: showCatalogColumns
+                        ? formatInventoryCostOrNone(item.averageCost)
+                        : formatInventoryCurrency(item.baseCost),
+                      numeric: true,
+                    },
+                  ]
+                : []),
               showCatalogColumns
                 ? {
                     label: 'Nivel de reposición',

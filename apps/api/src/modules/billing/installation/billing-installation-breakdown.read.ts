@@ -61,6 +61,34 @@ export async function installationBreakdownRowsByContract(
   return byContract;
 }
 
+/**
+ * El desglose sin costos de inventario (PRD MOD12, adenda 2026-12-25): lo valorado con el costo
+ * promedio pasa a `SIN_VALOR` y deja de sumar. Para quien no tiene `inventory.costs.read` y, siempre,
+ * para lo que llega al cliente. No toca lo guardado ni el valor cobrado.
+ */
+export function withoutInventoryCosts(
+  breakdown: BillingDocumentInstallationBreakdown,
+): BillingDocumentInstallationBreakdown {
+  const items = breakdown.items.map((item) =>
+    item.valueSource === 'COSTO_PROMEDIO'
+      ? {
+          ...item,
+          valueSource: 'SIN_VALOR' as const,
+          unitReferenceValue: null,
+          referenceValue: null,
+        }
+      : item,
+  );
+  return {
+    ...breakdown,
+    items,
+    realValue: formatCents(
+      items.reduce((sum, item) => sum + (toCents(item.referenceValue) ?? 0), 0),
+    ),
+    itemsWithoutValue: items.filter((item) => item.referenceValue === null).length,
+  };
+}
+
 export function hasInstallationLine(lines: readonly InstallationChargeLine[]): boolean {
   return lines.some((line) => line.kind === 'INSTALACION');
 }

@@ -113,11 +113,25 @@ export class StockOverviewRecordDto implements StockOverviewRecord {
   @ApiProperty({ type: String, nullable: true }) locationOnHand!: string | null;
   @ApiProperty() minimumStock!: string;
   @ApiProperty() reorderPoint!: string;
-  @ApiProperty({ enum: STOCK_LEVELS }) level!: StockLevel;
+  @ApiProperty({
+    enum: STOCK_LEVELS,
+    description: 'Sin control de inventario no se evalúa y es `ok`.',
+  })
+  level!: StockLevel;
+  @ApiProperty({
+    description:
+      '`false`: se muestra porque tiene existencia y no entra en ningún conteo ni filtro de nivel.',
+  })
+  inventoryControlled!: boolean;
 }
 
 class StockLevelCountsDto implements StockLevelCounts {
-  @ApiProperty({ type: 'integer' }) all!: number;
+  @ApiProperty({
+    type: 'integer',
+    description:
+      'Suma de los tres niveles más los productos sin control de inventario que tienen existencia.',
+  })
+  all!: number;
   @ApiProperty({ type: 'integer' }) belowMinimum!: number;
   @ApiProperty({ type: 'integer' }) belowReorder!: number;
   @ApiProperty({ type: 'integer' }) ok!: number;

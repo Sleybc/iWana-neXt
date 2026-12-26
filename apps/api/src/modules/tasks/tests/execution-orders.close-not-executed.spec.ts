@@ -30,6 +30,7 @@ function setup(options: {
   photo?: object | null;
   status?: ExecutionOrderStatus;
   withoutPort?: boolean;
+  usages?: object[];
 }) {
   const order = {
     id: 'eo-001',
@@ -44,7 +45,7 @@ function setup(options: {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
-    getMany: jest.fn().mockResolvedValue([]),
+    getMany: jest.fn().mockResolvedValue(options.usages ?? []),
     update: jest.fn().mockReturnThis(),
     set: jest.fn().mockReturnThis(),
     execute: jest.fn().mockResolvedValue({ affected: 1 }),
@@ -146,6 +147,46 @@ describe('ExecutionOrdersService.close — causa de «No ejecutada» (ADR-099 D2
       status: ExecutionOrderStatus.COMPLETED,
     });
     expect(causes.findActiveWithManager).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExecutionOrdersService.close — consumos rechazados', () => {
+  beforeEach(() => runInTenant.mockReset());
+
+  const installed = (id: string, movementStatus: string | null) => ({
+    id,
+    movementStatus,
+    finalDisposition: 'INSTALLED_AT_CUSTOMER',
+  });
+  const cause = { requiresEvidence: false };
+
+  it('solo con rechazados cierra como no ejecutada', async () => {
+    const { close } = setup({ cause, usages: [installed('u-1', 'REJECTED')] });
+    await expect(close()).resolves.toMatchObject({ status: ExecutionOrderStatus.NOT_EXECUTED });
+  });
+
+  it.each(['CONFIRMED', 'PENDING', null])(
+    'con un rechazado y otro en %s sigue pidiendo el reverso',
+    async (movementStatus) => {
+      const { close } = setup({
+        cause,
+        usages: [installed('u-1', 'REJECTED'), installed('u-2', movementStatus)],
+      });
+      const error = await rejectionOf(close());
+      expect(error.status).toBe(422);
+      expect(error.response.code).toBe('CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT');
+    },
+  );
+
+  it.each([
+    ['REJECTED', true],
+    ['CONFIRMED', false],
+  ])('ejecutada con equipo %s: cierra sin firma del cliente: %s', async (status, closes) => {
+    const { close } = setup({ usages: [installed('u-1', status)] });
+    const attempt = close('SEGUIMIENTO', ExecutionOrderResult.EXECUTED);
+    await (closes
+      ? expect(attempt).resolves.toMatchObject({ status: ExecutionOrderStatus.COMPLETED })
+      : expect(attempt).rejects.toThrow('Debes registrar la evidencia de firma del cliente'));
   });
 });
 

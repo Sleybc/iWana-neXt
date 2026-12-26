@@ -24,6 +24,11 @@ export interface SerializedAssetRecord {
   normalizedMacAddress: string | null;
   assetTag: string | null;
   currentStatus: SerializedAssetStatus;
+  /**
+   * `DAMAGED` también si no quedó registrada pero su saldo solo tiene dañados: la orden de trabajo
+   * solo lo acepta de regreso a bodega. `null`: no quedó registrada y no se sabe que esté dañado.
+   */
+  condition: StockBalanceCondition | null;
   currentLocationId: string | null;
   currentResponsibleType: InventoryResponsibleType;
   currentResponsibleRefId: string | null;

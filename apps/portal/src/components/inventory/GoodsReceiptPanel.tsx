@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AlertDescription,
@@ -17,13 +17,7 @@ import {
   Select,
   Textarea,
 } from '@iwana/ui';
-import {
-  GoodsReceiptStatus,
-  InventoryTrackingMode,
-  areInventoryUnitsDimensionallyCompatible,
-  convertPurchaseQuantityToBase,
-  formatUomEquivalence,
-} from '@iwana/shared';
+import { PurchaseOrderStatus } from '@iwana/shared';
 import type {
   GoodsReceiptResultRecord,
   InventoryItemRecord,
@@ -40,11 +34,17 @@ import {
   formatInventoryDateOnly,
   formatInventoryDateTime,
   formatInventoryQuantity,
-  getGoodsReceiptStatusLabel,
   getPurchaseOrderStatusLabel,
   getSupplierDisplayLabel,
 } from './inventory-labels';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
+import { decimalStringToCents, parseTypedCents } from './decimal-cents';
+import {
+  countSerials,
+  isSerialTrackedItem,
+  resolveExpectedSerialCount,
+  resolveLineEquivalence,
+} from './receipt-uom';
 import { resolveBarcodeToCatalogItem } from './inventory-barcode-capture';
 
 interface GoodsReceiptPanelProps {
@@ -60,10 +60,13 @@ interface GoodsReceiptPanelProps {
   fallbackExpectedDeliveryDate?: string | null;
   isSubmitting: boolean;
   error: string | null;
+  /** La orden elegida no cargó: sin sus líneas no se sabe qué falta por recibir. */
+  loadError?: string | null;
   lastReceipt: GoodsReceiptResultRecord | null;
   variant?: 'panel' | 'embedded';
   onSelectOrder?: (orderId: string) => void;
-  onSubmit: (payload: ReceivePurchaseOrderDto) => Promise<void>;
+  /** `true` solo si la recepción quedó guardada; si no, se conserva lo escrito. */
+  onSubmit: (payload: ReceivePurchaseOrderDto) => Promise<boolean>;
 }
 
 interface ReceiptLineDraft {
@@ -72,12 +75,49 @@ interface ReceiptLineDraft {
   quantityReceived: string;
   lotNumber: string;
   serialNumbers: string;
+  reportsIssue: boolean;
+  quantityShortage: string;
+  quantityDamaged: string;
+}
+
+/** Los demás estados ni reciben ni muestran pendiente por recibir. */
+const RECEIPT_ORDER_STATUSES: readonly PurchaseOrderStatus[] = [
+  PurchaseOrderStatus.APPROVED,
+  PurchaseOrderStatus.PARTIALLY_RECEIVED,
+  PurchaseOrderStatus.FULLY_RECEIVED,
+];
+
+const UNREADABLE_QUANTITY_MESSAGE = 'Escribe una cantidad válida, con máximo dos decimales.';
+
+const typedCents = (value: string) => parseTypedCents(value) ?? 0;
+
+/** Recibido, faltante y dañado: entre los tres no pueden superar lo pendiente. */
+function handledCents(line: ReceiptLineDraft): number {
+  return (
+    typedCents(line.quantityReceived) +
+    typedCents(line.quantityShortage) +
+    typedCents(line.quantityDamaged)
+  );
+}
+
+function reportedBefore(line: PurchaseOrderLineRecord | undefined): string | null {
+  const parts = [
+    ['faltante', line?.shortageQuantity],
+    ['dañado', line?.damagedQuantity],
+  ]
+    .filter(([, value]) => decimalStringToCents(value ?? '0') > 0)
+    .map(([label, value]) => `${label} ${formatInventoryQuantity(value)}`);
+  return parts.length > 0 ? `Reportado antes: ${parts.join(' · ')}.` : null;
+}
+
+/** Vacía no se envía; si hay algo escrito, debe leerse sin ambigüedad. */
+function isUnreadableQuantity(value: string): boolean {
+  return value.trim() !== '' && parseTypedCents(value) === null;
 }
 
 function pendingQuantity(line: PurchaseOrderLineRecord): number {
-  const ordered = Number.parseFloat(line.quantity);
-  const received = Number.parseFloat(line.receivedQuantity);
-  return Math.max(ordered - received, 0);
+  const cents = decimalStringToCents(line.quantity) - decimalStringToCents(line.receivedQuantity);
+  return Math.max(cents, 0) / 100;
 }
 
 function buildLinesFromOrder(orderLines: PurchaseOrderLineRecord[]): ReceiptLineDraft[] {
@@ -88,6 +128,9 @@ function buildLinesFromOrder(orderLines: PurchaseOrderLineRecord[]): ReceiptLine
       quantityReceived: String(pendingQuantity(line) || 0),
       lotNumber: '',
       serialNumbers: '',
+      reportsIssue: false,
+      quantityShortage: '',
+      quantityDamaged: '',
     }))
     .filter((line) => Number(line.quantityReceived) > 0);
 
@@ -99,110 +142,6 @@ function resolveItemLabel(items: InventoryItemRecord[], itemId: string): string 
   return item ? `${item.sku} · ${item.name}` : 'Producto no disponible en el catálogo';
 }
 
-/**
- * El backend solo exige seriales para items con unidad trazable
- * (SERIALIZED | FIXED_ASSET, un serial por unidad base); en consumibles el
- * dato se ignora por completo, así que el formulario no lo pide.
- */
-function isSerialTrackedItem(item: InventoryItemRecord | undefined): boolean {
-  return (
-    item?.trackingMode === InventoryTrackingMode.SERIALIZED ||
-    item?.trackingMode === InventoryTrackingMode.FIXED_ASSET
-  );
-}
-
-/** Seriales no vacíos que escribió el operador (separados por coma). */
-function countSerials(value: string): number {
-  return value
-    .split(',')
-    .map((serial) => serial.trim())
-    .filter(Boolean).length;
-}
-
-/**
- * Seriales esperados para la cantidad a recibir (paridad con el backend):
- * un serial por unidad BASE — con unidad de compra distinta se convierte con
- * el mismo criterio de `resolveLineEquivalence` (2 cajas × 100 = 200
- * seriales). null = no aplica o no es computable (el backend valida igual).
- */
-function resolveExpectedSerialCount(
-  items: InventoryItemRecord[],
-  itemId: string,
-  purchaseQuantity: number,
-): number | null {
-  if (!(purchaseQuantity > 0)) {
-    return null;
-  }
-
-  const item = items.find((entry) => entry.id === itemId);
-  if (!item || !isSerialTrackedItem(item)) {
-    return null;
-  }
-
-  const purchaseCode = item.purchaseUnitOfMeasure?.trim() || null;
-  const baseCode = item.unitOfMeasure?.trim() || null;
-  const factor = item.purchaseToBaseUomFactor == null ? NaN : Number(item.purchaseToBaseUomFactor);
-
-  if (!purchaseCode || !baseCode || purchaseCode === baseCode) {
-    return Number.isInteger(purchaseQuantity) ? purchaseQuantity : null;
-  }
-
-  if (!areInventoryUnitsDimensionallyCompatible(baseCode, purchaseCode)) {
-    return null;
-  }
-
-  if (!Number.isFinite(factor) || factor <= 0) {
-    return null;
-  }
-
-  const baseQuantity = convertPurchaseQuantityToBase(purchaseQuantity, factor);
-  return Number.isInteger(baseQuantity) && baseQuantity > 0 ? baseQuantity : null;
-}
-
-/**
- * Equivalencia compra → base para mostrar ANTES de confirmar (ADR-085 D3 ·
- * F5b, CA-F5B-10). Guía visual: la conversión autoritativa ocurre en el
- * backend; si el backend rechaza (dimensión o factor), su mensaje en español
- * llega por `error` y se muestra en la alerta existente.
- */
-function resolveLineEquivalence(
-  items: InventoryItemRecord[],
-  itemId: string,
-  purchaseQuantity: number,
-): string | null {
-  if (!(purchaseQuantity > 0)) {
-    return null;
-  }
-
-  const item = items.find((entry) => entry.id === itemId);
-  const purchaseCode = item?.purchaseUnitOfMeasure?.trim() || null;
-  const baseCode = item?.unitOfMeasure?.trim() || null;
-  const factor = item?.purchaseToBaseUomFactor == null ? NaN : Number(item.purchaseToBaseUomFactor);
-
-  if (!purchaseCode || !baseCode || purchaseCode === baseCode) {
-    return null;
-  }
-
-  // Misma guarda dimensional que el resolutor del backend: ante un maestro
-  // legacy dimensionalmente inválido (p. ej. litro → metro con factor) no se
-  // muestra una equivalencia que la recepción rechazará (regresión M-4).
-  if (!areInventoryUnitsDimensionallyCompatible(baseCode, purchaseCode)) {
-    return null;
-  }
-
-  if (!Number.isFinite(factor) || factor <= 0) {
-    return null;
-  }
-
-  const baseQuantity = convertPurchaseQuantityToBase(purchaseQuantity, factor);
-  return formatUomEquivalence(purchaseQuantity, purchaseCode, baseQuantity, baseCode);
-}
-
-const RECEIPT_STATUS_OPTIONS = Object.values(GoodsReceiptStatus).map((value) => ({
-  value,
-  label: getGoodsReceiptStatusLabel(value),
-}));
-
 export function GoodsReceiptPanel({
   order,
   orders = [],
@@ -213,6 +152,7 @@ export function GoodsReceiptPanel({
   fallbackExpectedDeliveryDate = null,
   isSubmitting,
   error,
+  loadError = null,
   lastReceipt,
   variant = 'panel',
   onSelectOrder,
@@ -222,13 +162,17 @@ export function GoodsReceiptPanel({
   const [destinationLocationLabel, setDestinationLocationLabel] = useState<string | null>(null);
   const [receivedAt, setReceivedAt] = useState(() => toLocalDateValue(new Date()));
   const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState<GoodsReceiptStatus>(GoodsReceiptStatus.COMPLETED);
   const [lines, setLines] = useState<ReceiptLineDraft[]>([]);
   // F4 (RF-CAT-16): captura por código — ubica la línea de la orden sin búsqueda manual.
   const [barcodeQuery, setBarcodeQuery] = useState('');
   const [isLocatingBarcode, setIsLocatingBarcode] = useState(false);
   const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
   const [locatedLineId, setLocatedLineId] = useState<string | null>(null);
+
+  const pendingByLineId = useMemo(
+    () => new Map(orderLines.map((line) => [line.id, pendingQuantity(line)])),
+    [orderLines],
+  );
 
   const hasPendingLines = useMemo(
     () => orderLines.some((line) => pendingQuantity(line) > 0),
@@ -252,13 +196,31 @@ export function GoodsReceiptPanel({
     [lines, items],
   );
 
+  const activeLines = lines.filter(
+    (line) => line.purchaseOrderLineId && line.itemId && handledCents(line) > 0,
+  );
+  const hasInvalidQuantity = lines.some((line) =>
+    [line.quantityReceived, line.quantityShortage, line.quantityDamaged].some(isUnreadableQuantity),
+  );
+  const exceedsPending = (line: ReceiptLineDraft) =>
+    handledCents(line) > Math.round((pendingByLineId.get(line.purchaseOrderLineId) ?? 0) * 100);
+  const hasExcess = lines.some(exceedsPending);
+
+  function updateLine(lineId: string, patch: Partial<ReceiptLineDraft>) {
+    setLines((current) =>
+      current.map((entry) =>
+        entry.purchaseOrderLineId === lineId ? { ...entry, ...patch } : entry,
+      ),
+    );
+  }
+
   const receiptForOrder =
     lastReceipt && order && lastReceipt.receipt.purchaseOrderId === order.id ? lastReceipt : null;
 
   const summaryLabel = useMemo(() => {
-    const activeLines = lines.filter((line) => Number(line.quantityReceived) > 0).length;
+    const count = lines.filter((line) => handledCents(line) > 0).length;
     const destinationLabel = destinationLocationLabel?.trim() || 'sin ubicación destino';
-    const base = `${order?.orderNumber ?? 'Orden'} · ${destinationLabel} · ${activeLines} línea${activeLines === 1 ? '' : 's'}`;
+    const base = `${order?.orderNumber ?? 'Orden'} · ${destinationLabel} · ${count} línea${count === 1 ? '' : 's'}`;
     const equivalences = lines
       .map((line) => resolveLineEquivalence(items, line.itemId, Number(line.quantityReceived) || 0))
       .filter((equivalence): equivalence is string => equivalence !== null);
@@ -274,12 +236,19 @@ export function GoodsReceiptPanel({
     [orders, supplierLabels],
   );
 
+  // Firma de los datos de la orden: la misma orden entregada en un objeto nuevo
+  // (cada render del detalle) no borra lo que se está escribiendo.
+  const orderSignature = order
+    ? `${order.id}|${orderLines.map((line) => `${line.id}:${line.quantity}:${line.receivedQuantity}`).join(',')}`
+    : '';
+  const orderSignatureRef = useRef(orderSignature);
+
   useEffect(() => {
+    orderSignatureRef.current = orderSignature;
     if (!order) {
       setDestinationLocationId('');
       setReceivedAt('');
       setNotes('');
-      setStatus(GoodsReceiptStatus.COMPLETED);
       setLines([]);
       setBarcodeQuery('');
       setBarcodeNotice(null);
@@ -291,7 +260,9 @@ export function GoodsReceiptPanel({
     setBarcodeQuery('');
     setBarcodeNotice(null);
     setLocatedLineId(null);
-  }, [order, orderLines]);
+    // Depende de la firma, no de la identidad de `order` y `orderLines`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderSignature]);
 
   useEffect(() => {
     if (!order) {
@@ -355,24 +326,50 @@ export function GoodsReceiptPanel({
       return;
     }
 
-    await onSubmit({
+    const submittedSignature = orderSignatureRef.current;
+    const saved = await onSubmit({
       destinationLocationId,
+      // Fecha y orden de las líneas forman parte de los datos: un reintento debe ser idéntico.
       receivedAt: receivedAtDate.toISOString(),
       notes: notes.trim() || null,
-      status,
-      lines: lines
-        .filter((line) => line.purchaseOrderLineId && line.itemId)
-        .map((line) => ({
-          purchaseOrderLineId: line.purchaseOrderLineId,
-          itemId: line.itemId,
-          quantityReceived: Number(line.quantityReceived || '0'),
-          lotNumber: line.lotNumber.trim() || null,
-          serialNumbers: line.serialNumbers
-            .split(',')
-            .map((value) => value.trim())
-            .filter(Boolean),
-        })),
+      lines: [...activeLines]
+        .sort((a, b) => a.purchaseOrderLineId.localeCompare(b.purchaseOrderLineId))
+        .map((line) => {
+          const received = typedCents(line.quantityReceived) / 100;
+          const shortage = typedCents(line.quantityShortage) / 100;
+          const damaged = typedCents(line.quantityDamaged) / 100;
+          return {
+            purchaseOrderLineId: line.purchaseOrderLineId,
+            itemId: line.itemId,
+            quantityReceived: received,
+            ...(shortage > 0 ? { quantityShortage: shortage } : {}),
+            ...(damaged > 0 ? { quantityDamaged: damaged } : {}),
+            // Lote y seriales son de lo que entra: sin recibido no hay nada que identificar.
+            lotNumber: received > 0 ? line.lotNumber.trim() || null : null,
+            serialNumbers:
+              received > 0
+                ? line.serialNumbers
+                    .split(',')
+                    .map((value) => value.trim())
+                    .filter(Boolean)
+                : [],
+          };
+        }),
     });
+    // Guardada y sin datos nuevos de la orden: se vacía para no registrar lo mismo dos veces.
+    if (saved && orderSignatureRef.current === submittedSignature) {
+      setLines((current) =>
+        current.map((line) => ({
+          ...line,
+          quantityReceived: '',
+          lotNumber: '',
+          serialNumbers: '',
+          reportsIssue: false,
+          quantityShortage: '',
+          quantityDamaged: '',
+        })),
+      );
+    }
   }
 
   if (!order && orders.length === 0) {
@@ -447,11 +444,41 @@ export function GoodsReceiptPanel({
       {receiptForOrder ? (
         <Alert variant="success">
           <AlertTitle>{`Recepción ${receiptForOrder.receipt.receiptNumber} registrada`}</AlertTitle>
-          <AlertDescription>{`Se creó el movimiento ${receiptForOrder.movement.movementNumber} con ${receiptForOrder.lines.length} líneas. Fecha de recepción: ${formatInventoryDateTime(receiptForOrder.receipt.receivedAt)}.`}</AlertDescription>
+          <AlertDescription>{`${
+            receiptForOrder.movement
+              ? `Se creó el movimiento ${receiptForOrder.movement.movementNumber} con ${receiptForOrder.lines.length} líneas.`
+              : 'No entró mercancía a existencias; la novedad quedó registrada.'
+          } Fecha de recepción: ${formatInventoryDateTime(receiptForOrder.receipt.receivedAt)}.`}</AlertDescription>
+        </Alert>
+      ) : null}
+      {receiptForOrder && error ? (
+        <Alert variant="warning">
+          <AlertTitle>La recepción quedó guardada</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
 
-      {!hasPendingLines ? (
+      {loadError ? (
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar la orden</AlertTitle>
+          <AlertDescription>{loadError}</AlertDescription>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="mt-2"
+            onClick={() => onSelectOrder?.(order.id)}
+          >
+            Reintentar
+          </Button>
+        </Alert>
+      ) : !RECEIPT_ORDER_STATUSES.includes(order.status) ? (
+        <EmptyState
+          variant="block"
+          title="Esta orden no admite recepciones"
+          message={`Su estado es «${getPurchaseOrderStatusLabel(order.status)}».`}
+        />
+      ) : !hasPendingLines ? (
         <EmptyState
           variant="block"
           title="Orden completamente recibida"
@@ -459,7 +486,7 @@ export function GoodsReceiptPanel({
         />
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             <InventoryLocationPicker
               id="goods-receipt-destination"
               label="Ubicación destino"
@@ -479,13 +506,6 @@ export function GoodsReceiptPanel({
               value={toDateFromLocalDateValue(receivedAt)}
               onChange={(date) => setReceivedAt(toLocalDateValue(date))}
               disabled={isSubmitting}
-            />
-            <Select
-              id="goods-receipt-status"
-              label="Estado"
-              value={status}
-              onChange={(event) => setStatus(event.target.value as GoodsReceiptStatus)}
-              options={RECEIPT_STATUS_OPTIONS}
             />
           </div>
 
@@ -533,7 +553,7 @@ export function GoodsReceiptPanel({
                 ) : null}
               </CardContent>
             </Card>
-            {lines.map((line, index) => {
+            {lines.map((line) => {
               const equivalence = resolveLineEquivalence(
                 items,
                 line.itemId,
@@ -550,6 +570,9 @@ export function GoodsReceiptPanel({
               );
               const filledSerials = countSerials(line.serialNumbers);
               const serialsMismatch = expectedSerials !== null && filledSerials !== expectedSerials;
+              const reported = reportedBefore(
+                orderLines.find((entry) => entry.id === line.purchaseOrderLineId),
+              );
 
               return (
                 <Card
@@ -566,8 +589,14 @@ export function GoodsReceiptPanel({
                         {resolveItemLabel(items, line.itemId)}
                       </p>
                       <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                        Pendiente: {formatInventoryQuantity(line.quantityReceived)}
+                        Pendiente:{' '}
+                        {formatInventoryQuantity(pendingByLineId.get(line.purchaseOrderLineId))}
                       </p>
+                      {reported ? (
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {reported}
+                        </p>
+                      ) : null}
                       {equivalence ? (
                         <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           Equivalencia: {equivalence} en unidad base.
@@ -581,27 +610,24 @@ export function GoodsReceiptPanel({
                       min="0"
                       step="0.01"
                       value={line.quantityReceived}
+                      error={
+                        isUnreadableQuantity(line.quantityReceived)
+                          ? UNREADABLE_QUANTITY_MESSAGE
+                          : exceedsPending(line)
+                            ? 'La suma de lo recibido, lo faltante y lo dañado no puede superar lo pendiente.'
+                            : undefined
+                      }
                       onChange={(event) =>
-                        setLines((current) =>
-                          current.map((entry, entryIndex) =>
-                            entryIndex === index
-                              ? { ...entry, quantityReceived: event.target.value }
-                              : entry,
-                          ),
-                        )
+                        updateLine(line.purchaseOrderLineId, {
+                          quantityReceived: event.target.value,
+                        })
                       }
                     />
                     <Input
                       label="Lote"
                       value={line.lotNumber}
                       onChange={(event) =>
-                        setLines((current) =>
-                          current.map((entry, entryIndex) =>
-                            entryIndex === index
-                              ? { ...entry, lotNumber: event.target.value }
-                              : entry,
-                          ),
-                        )
+                        updateLine(line.purchaseOrderLineId, { lotNumber: event.target.value })
                       }
                       helperText="Opcional: si se deja vacío se genera uno automático."
                     />
@@ -610,13 +636,9 @@ export function GoodsReceiptPanel({
                         label="Seriales"
                         value={line.serialNumbers}
                         onChange={(event) =>
-                          setLines((current) =>
-                            current.map((entry, entryIndex) =>
-                              entryIndex === index
-                                ? { ...entry, serialNumbers: event.target.value }
-                                : entry,
-                            ),
-                          )
+                          updateLine(line.purchaseOrderLineId, {
+                            serialNumbers: event.target.value,
+                          })
                         }
                         helperText="Un serial por cada unidad base. Separa varios por coma."
                         error={
@@ -627,20 +649,79 @@ export function GoodsReceiptPanel({
                         className="xl:col-span-2"
                       />
                     ) : null}
+                    <div className="space-y-2 md:col-span-2 xl:col-span-4">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          updateLine(line.purchaseOrderLineId, {
+                            reportsIssue: !line.reportsIssue,
+                            quantityShortage: '',
+                            quantityDamaged: '',
+                          })
+                        }
+                      >
+                        {line.reportsIssue ? 'Quitar novedad' : 'Reportar novedad'}
+                      </Button>
+                      {line.reportsIssue ? (
+                        <>
+                          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            Lo faltante y lo dañado no entra a existencias y sigue pendiente de
+                            entrega.
+                          </p>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            {(
+                              [
+                                ['quantityShortage', 'Cantidad faltante'],
+                                ['quantityDamaged', 'Cantidad dañada'],
+                              ] as const
+                            ).map(([field, label]) => (
+                              <Input
+                                key={field}
+                                label={label}
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={line[field]}
+                                error={
+                                  isUnreadableQuantity(line[field])
+                                    ? UNREADABLE_QUANTITY_MESSAGE
+                                    : undefined
+                                }
+                                onChange={(event) =>
+                                  updateLine(line.purchaseOrderLineId, {
+                                    [field]: event.target.value,
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
                   </CardContent>
                 </Card>
               );
             })}
           </div>
 
-          {error ? (
+          {error && !receiptForOrder ? (
             <Alert variant="error">
               <AlertTitle>No fue posible registrar la recepción</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : null}
 
+          {activeLines.length === 0 && !hasInvalidQuantity ? (
+            <p role="status" className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              Indica la cantidad de al menos una línea para registrar la recepción.
+            </p>
+          ) : null}
+
           <PurchaseSummaryFooter
+            // En móvil, fijo tapaba los datos de la orden que se está recibiendo.
+            className="max-md:static"
             title="Resumen previo al registro"
             summary={summaryLabel}
             primaryLabel="Registrar recepción"
@@ -649,7 +730,9 @@ export function GoodsReceiptPanel({
             disabled={
               !destinationLocationId ||
               !toDateFromLocalDateValue(receivedAt) ||
-              lines.every((line) => !line.purchaseOrderLineId) ||
+              activeLines.length === 0 ||
+              hasInvalidQuantity ||
+              hasExcess ||
               hasSerialMismatch
             }
             onPrimaryClick={() => void handleSubmit()}

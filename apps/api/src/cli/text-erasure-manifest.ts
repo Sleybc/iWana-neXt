@@ -1914,6 +1914,18 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   },
   {
     t: 'goods_receipts',
+    c: 'creation_request_hash',
+    k: 'EXCLUIDA',
+    d: 'IDEMPOTENCIA: SHA-256 sin clave criptográfica de la petición de recepción (incluye la nota, columna también EXCLUIDA); no guarda el texto',
+  },
+  {
+    t: 'goods_receipts',
+    c: 'idempotency_key',
+    k: 'EXCLUIDA',
+    d: 'IDEMPOTENCIA: clave de reintento que envía el cliente; el portal la genera aleatoria, sin contenido personal',
+  },
+  {
+    t: 'goods_receipts',
     c: 'notes',
     k: 'EXCLUIDA',
     d: 'INVENTARIO: habla del equipo; vínculo indirecto o referencia sin validar',
@@ -2698,6 +2710,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   },
   {
     t: 'purchase_orders',
+    c: 'close_reason',
+    k: 'EXCLUIDA',
+    d: 'PROVEEDOR: dato de compras, no del suscriptor',
+  },
+  {
+    t: 'purchase_orders',
     c: 'notes',
     k: 'EXCLUIDA',
     d: 'PROVEEDOR: dato de compras, no del suscriptor',
@@ -2987,6 +3005,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     c: 'asset_tag',
     k: 'EXCLUIDA',
     d: 'INVENTARIO: habla del equipo; vínculo indirecto o referencia sin validar',
+  },
+  {
+    t: 'serialized_assets',
+    c: 'condition',
+    k: 'EXCLUIDA',
+    d: 'ENUM: dominio cerrado',
   },
   {
     t: 'serialized_assets',
@@ -3283,6 +3307,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     d: 'INVENTARIO: habla del equipo; vínculo indirecto o referencia sin validar',
   },
   {
+    t: 'stock_movement_lines',
+    c: 'condition',
+    k: 'EXCLUIDA',
+    d: 'ENUM: dominio cerrado',
+  },
+  {
     t: 'stock_movement_taxes',
     c: 'effect',
     k: 'EXCLUIDA',
@@ -3299,6 +3329,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     c: 'tax_code',
     k: 'EXCLUIDA',
     d: 'INVENTARIO: habla del equipo; vínculo indirecto o referencia sin validar',
+  },
+  {
+    t: 'stock_movements',
+    c: 'creation_request_hash',
+    k: 'EXCLUIDA',
+    d: 'IDEMPOTENCIA: SHA-256 sin clave criptográfica de la petición de compra de mostrador (incluye la nota, columna también EXCLUIDA); no guarda el texto',
   },
   {
     t: 'stock_movements',
@@ -4622,6 +4658,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     c: 'permission_key',
     k: 'EXCLUIDA',
     d: 'CATALOGO: respaldo reversible de la clave de cierre excepcional concedida a la plantilla «Administrador general» (migración 242); sin datos del titular',
+  },
+  {
+    t: 'inventory_costs_permission_backup_249',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de la clave de costos de inventario concedida a los roles que ya veían compras (migración 249); sin datos del titular',
   },
   {
     t: 'access_suspension_backfill_238',

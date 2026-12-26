@@ -26,11 +26,13 @@ import { ApiError, inventoryApi, type StockLocationRecord } from '@/lib/api-clie
 import { getSerializedAssetStatusLabel } from './inventory-labels';
 import { useStockQuery } from './use-stock-query';
 
-export type AssetReviewAction = 'testing' | 'repair';
+/** `sendToRepair`: un equipo dañado y disponible va directo a reparación. */
+export type AssetReviewAction = 'testing' | 'repair' | 'sendToRepair';
 
 export const ASSET_REVIEW_ACTION_LABELS: Record<AssetReviewAction, string> = {
   testing: 'Terminar pruebas',
   repair: 'Terminar reparación',
+  sendToRepair: 'Enviar a reparación',
 };
 
 /** La revisión que se puede cerrar desde el estado del equipo, si hay alguna. */
@@ -83,16 +85,17 @@ export function AssetReviewDialog({
   const locationPending = target.location === undefined && fetched.loading;
 
   const isTesting = target.action === 'testing';
-  const needsRepair = isTesting && outcome === 'NEEDS_REPAIR';
+  const isSendToRepair = target.action === 'sendToRepair';
+  const needsRepair = isSendToRepair || (isTesting && outcome === 'NEEDS_REPAIR');
   const unusableLocation =
     !needsRepair && location && PLANNING_UNUSABLE_LOCATION_TYPES.includes(location.type);
-  const submitLabel = !isTesting
-    ? 'Marcar como disponible'
-    : outcome === 'WORKS'
+  const submitLabel = needsRepair
+    ? ASSET_REVIEW_ACTION_LABELS.sendToRepair
+    : !isTesting || outcome === 'WORKS'
       ? 'Marcar como disponible'
-      : needsRepair
-        ? 'Enviar a reparación'
-        : ASSET_REVIEW_ACTION_LABELS.testing;
+      : ASSET_REVIEW_ACTION_LABELS.testing;
+  const repairOutcome = `Quedará «${getSerializedAssetStatusLabel(SerializedAssetStatus.IN_REPAIR)}» y no se podrá entregar hasta terminarla.`;
+  const availableOutcome = `Quedará «${getSerializedAssetStatusLabel(SerializedAssetStatus.AVAILABLE_REFURBISHED)}» y se podrá entregar a otro cliente.`;
 
   async function handleSubmit() {
     if (inFlight.current) return;
@@ -102,9 +105,13 @@ export function AssetReviewDialog({
     const note = notes.trim();
     const dto = note ? { notes: note } : {};
     try {
-      const result = isTesting
-        ? await inventoryApi.finishAssetTesting(target.assetId, { ...dto, outcome: outcome! })
-        : await inventoryApi.finishAssetRepair(target.assetId, dto);
+      const result =
+        target.action === 'repair'
+          ? await inventoryApi.finishAssetRepair(target.assetId, dto)
+          : await inventoryApi.finishAssetTesting(target.assetId, {
+              ...dto,
+              outcome: isSendToRepair ? 'NEEDS_REPAIR' : outcome!,
+            });
       const status = getSerializedAssetStatusLabel(result.currentStatus).toLowerCase();
       onDone(target.assetId, `El equipo quedó ${status}.`);
     } catch (submitError) {
@@ -128,7 +135,9 @@ export function AssetReviewDialog({
           <DialogDescription>
             {isTesting
               ? 'Registra el resultado de la revisión del equipo.'
-              : `El equipo quedará «${getSerializedAssetStatusLabel(SerializedAssetStatus.AVAILABLE_REFURBISHED)}» y se podrá entregar a otro cliente.`}
+              : isSendToRepair
+                ? repairOutcome
+                : availableOutcome}
           </DialogDescription>
         </DialogHeader>
 
@@ -144,12 +153,12 @@ export function AssetReviewDialog({
                 {
                   value: 'WORKS',
                   title: 'Funciona',
-                  description: `Quedará «${getSerializedAssetStatusLabel(SerializedAssetStatus.AVAILABLE_REFURBISHED)}» y se podrá entregar a otro cliente.`,
+                  description: availableOutcome,
                 },
                 {
                   value: 'NEEDS_REPAIR',
                   title: 'Enviar a reparación',
-                  description: `Quedará «${getSerializedAssetStatusLabel(SerializedAssetStatus.IN_REPAIR)}» y no se podrá entregar hasta terminarla.`,
+                  description: repairOutcome,
                 },
               ]}
             />
@@ -178,7 +187,11 @@ export function AssetReviewDialog({
 
           {error ? (
             <Alert variant="error">
-              <AlertTitle>No fue posible terminar la revisión</AlertTitle>
+              <AlertTitle>
+                {isSendToRepair
+                  ? 'No fue posible enviarlo a reparación'
+                  : 'No fue posible terminar la revisión'}
+              </AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : null}

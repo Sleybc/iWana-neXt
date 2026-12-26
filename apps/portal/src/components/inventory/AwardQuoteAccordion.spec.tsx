@@ -164,4 +164,16 @@ describe('AwardQuoteAccordion', () => {
     await user.click(screen.getByRole('button', { name: /Proveedor 2/ }));
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('muestra la unidad traducida y no su código interno', () => {
+    const detail = buildAwardTestDetail();
+    detail.lines.forEach((line) => {
+      line.quantityRequested = '40';
+      line.unitOfMeasure = 'METER';
+    });
+    renderAccordion({}, detail);
+
+    expect(screen.getAllByText(/40 metros/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/METER/)).not.toBeInTheDocument();
+  });
 });

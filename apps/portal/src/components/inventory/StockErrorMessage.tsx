@@ -6,7 +6,8 @@ import { STOCK_COMMITTED_NEXT_STEP_TEXT } from './inventory-labels';
  */
 export function StockErrorMessage({ message }: { message: string }) {
   const committed =
-    /comprometid/i.test(message) && !/(?<![\d.])0(\.0+)? comprometidos/i.test(message);
+    /comprometid|reservad/i.test(message) &&
+    !/(?<![\d.])0(\.0+)? (comprometidos|reservados)/i.test(message);
 
   return (
     <>

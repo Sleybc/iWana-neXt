@@ -132,7 +132,6 @@ export class AccessControlService {
       const permissions = await qr.manager.find(AccessPermissionCatalog, {
         where: { tenantId: ctx.tenantId, isActive: true },
         order: { moduleKey: 'ASC', permissionKey: 'ASC' },
-        take: 100,
       });
 
       return {

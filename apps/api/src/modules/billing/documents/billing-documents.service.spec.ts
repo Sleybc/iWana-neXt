@@ -757,6 +757,45 @@ describe('BillingDocumentsService — emisión, anulación y descarte', () => {
       expect(breakdownCall?.[1]).toEqual([TENANT, [CONTRACT]]);
     });
 
+    it.each([
+      ['sin permisos resueltos', undefined],
+      ['sin inventory.costs.read', [AccessPermissionKey.INVENTORY_PURCHASING_READ]],
+    ])('%s, lo valorado con costo promedio sale sin valor', async (_name, granted) => {
+      route({
+        billing_document_lines: [installationLine],
+        billing_installation_breakdowns: [
+          breakdownRow,
+          { ...breakdownRow, position: 2, value_source: 'COSTO_PROMEDIO' },
+        ],
+      });
+      const result = await service.findOne(DOCUMENT, ACTOR, granted);
+      expect(result.installationBreakdown).toMatchObject({
+        realValue: '180.00',
+        chargedValue: '119.00',
+        itemsWithoutValue: 1,
+        items: [
+          { valueSource: 'PRECIO_COMERCIAL', referenceValue: '180.00' },
+          { valueSource: 'SIN_VALOR', unitReferenceValue: null, referenceValue: null },
+        ],
+      });
+      expect(result).toMatchObject({ subtotal: '100.00', taxTotal: '19.00', total: '119.00' });
+    });
+
+    it('con inventory.costs.read conserva el costo promedio', async () => {
+      route({
+        billing_document_lines: [installationLine],
+        billing_installation_breakdowns: [{ ...breakdownRow, value_source: 'COSTO_PROMEDIO' }],
+      });
+      const result = await service.findOne(DOCUMENT, ACTOR, [
+        AccessPermissionKey.INVENTORY_COSTS_READ,
+      ]);
+      expect(result.installationBreakdown).toMatchObject({
+        realValue: '180.00',
+        itemsWithoutValue: 0,
+        items: [{ valueSource: 'COSTO_PROMEDIO', referenceValue: '180.00' }],
+      });
+    });
+
     it('no consulta el desglose si el documento no lleva línea INSTALACION', async () => {
       const result = await service.findOne(DOCUMENT, ACTOR);
       expect(result.installationBreakdown).toBeNull();

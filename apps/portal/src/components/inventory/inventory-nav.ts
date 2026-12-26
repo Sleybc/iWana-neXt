@@ -86,10 +86,6 @@ export const INVENTORY_FEDERATED_NAV_GROUPS: ModuleSubnavGroup[] = [
  */
 export const INVENTORY_FEDERATED_EYEBROW = 'Maestros';
 
-export function isInventoryNavId(id: string): id is InventoryTab {
-  return INVENTORY_NAV_GROUPS.some((group) => group.items.some((item) => item.id === id));
-}
-
 /**
  * Gate por grupo Abastecimiento (CA-GATE-06, spec subnav Inventario v1.3 §2.3,
  * cierra D-3): sin `inventory.purchasing.read` efectivo el grupo completo

@@ -7,7 +7,6 @@ import {
   INVENTORY_LAST_PURCHASE_COST_LABEL,
   INVENTORY_NO_COST_LABEL,
   INVENTORY_UNIT_COST_LABEL,
-  resolveInventoryValuationUnitCost,
 } from './inventory-labels';
 
 describe('vocabulario de costeo F4 (system-vocabulary-review)', () => {
@@ -32,35 +31,6 @@ describe('vocabulario de costeo F4 (system-vocabulary-review)', () => {
       expect(lower).not.toContain('averagecost');
       expect(lower).not.toContain('average cost');
     }
-  });
-
-  it('resuelve la cadena D-F4-8 priorizando averageCost', () => {
-    expect(
-      resolveInventoryValuationUnitCost({
-        averageCost: '100',
-        lastPurchaseCost: '90',
-        standardCost: '80',
-        baseCost: '70',
-      }),
-    ).toBe('100');
-
-    expect(
-      resolveInventoryValuationUnitCost({
-        averageCost: '0',
-        lastPurchaseCost: '90',
-        standardCost: '80',
-        baseCost: '70',
-      }),
-    ).toBe('90');
-
-    expect(
-      resolveInventoryValuationUnitCost({
-        averageCost: '0',
-        lastPurchaseCost: null,
-        standardCost: '0',
-        baseCost: '0',
-      }),
-    ).toBeNull();
   });
 
   it('formatea costo o muestra Sin costo', () => {

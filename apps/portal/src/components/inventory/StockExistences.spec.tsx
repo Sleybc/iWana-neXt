@@ -84,6 +84,16 @@ describe('StockExistences', () => {
     stockOverviewMock.mockResolvedValue(response([row()]));
   });
 
+  it('sin control de inventario no muestra nivel ni reposición', async () => {
+    stockOverviewMock.mockResolvedValue(response([row({ inventoryControlled: false })]));
+    render(<StockExistences {...props()} />);
+    const stock = await table();
+
+    expect(within(stock).getByText('Sin control de inventario')).toBeInTheDocument();
+    expect(within(stock).queryByRole('img')).not.toBeInTheDocument();
+    expect(within(stock).queryByText(/reposición|mínimo|En nivel/i)).not.toBeInTheDocument();
+  });
+
   it('sin filtros no envía parámetros vacíos', async () => {
     render(<StockExistences {...props()} />);
     await table();
@@ -123,7 +133,7 @@ describe('StockExistences', () => {
     expect(rows.getByText('· de 12 en total')).toBeInTheDocument();
     // Con ubicación activa, disponible y comprometido se anuncian como del total.
     expect(rows.getByText('12 disponibles ·').parentElement).toHaveTextContent(
-      'En total: 12 disponibles · 2 comprometidas',
+      'En total: 12 disponibles · 2 reservadas',
     );
     expect(screen.getByRole('button', { name: 'Bajo mínimo, 2 productos' })).toBeInTheDocument();
   });
@@ -148,13 +158,23 @@ describe('StockExistences', () => {
 
     for (const view of [rows, mobile]) {
       expect(view.getByText('18 disponibles ·')).toBeInTheDocument();
-      expect(view.getByText('3 comprometidas')).toBeInTheDocument();
+      expect(view.getByText('3 reservadas')).toBeInTheDocument();
       expect(view.getByText('1 disponible ·')).toBeInTheDocument();
-      expect(view.getByText('1 comprometida')).toBeInTheDocument();
+      expect(view.getByText('1 reservada')).toBeInTheDocument();
       // Sin nada comprometido ni inutilizable no se repite la existencia.
       expect(view.queryByText('12 disponibles ·')).not.toBeInTheDocument();
       expect(view.queryByText(/En total/)).not.toBeInTheDocument();
     }
+  });
+
+  it('no corta el nombre del producto: parte de línea y se lee completo', async () => {
+    const name = 'Tornillo galvanizado autoperforante de media pulgada';
+    stockOverviewMock.mockResolvedValue(response([row({ name })]));
+    render(<StockExistences {...props()} />);
+
+    const cell = within(await table()).getByText(name);
+    expect(cell).not.toHaveClass('truncate');
+    expect(cell).toHaveClass('whitespace-normal', 'break-words');
   });
 
   it('suma lo no disponible solo cuando lo hay y deja trasladarlo', async () => {
@@ -181,12 +201,12 @@ describe('StockExistences', () => {
     const rows = within(await table());
 
     expect(rows.getByText('3 no disponibles').parentElement).toHaveTextContent(
-      '5 disponibles · 2 comprometidas · 3 no disponibles',
+      '5 disponibles · 2 reservadas · 3 no disponibles',
     );
     expect(rows.getByText('1 no disponible').parentElement).toHaveTextContent(
       '0 disponibles · 1 no disponible',
     );
-    expect(rows.queryByText(/0 comprometida/)).not.toBeInTheDocument();
+    expect(rows.queryByText(/0 reservada/)).not.toBeInTheDocument();
     expect(rows.getByRole('button', { name: 'Trasladar ONU instalada' })).toBeEnabled();
     expect(rows.getByRole('button', { name: 'Trasladar Agotado' })).toBeDisabled();
   });

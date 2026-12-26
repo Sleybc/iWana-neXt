@@ -37,3 +37,11 @@ export const SERIAL_COMMIT_TERMINAL_STATUSES: StockIssueStatus[] = [
   StockIssueStatus.DISPATCHED,
   StockIssueStatus.RECEIVED,
 ];
+
+/** Estados finales del equipo: ya no está en poder de la empresa ni vuelve a moverse. */
+export const ASSET_TERMINAL_STATUSES: SerializedAssetStatus[] = [
+  SerializedAssetStatus.SOLD,
+  SerializedAssetStatus.INTERNAL_CONSUMED,
+  SerializedAssetStatus.WRITTEN_OFF,
+  SerializedAssetStatus.LOST,
+];

@@ -35,7 +35,7 @@ export function estimatePurchaseDraftTotal(
 }
 
 export function buildCatalogUnitCostMap(
-  catalogOptions: Array<{ id: string; standardCost: string }>,
+  catalogOptions: Array<{ id: string; standardCost: string | null }>,
 ): Record<string, number> {
   return Object.fromEntries(
     catalogOptions

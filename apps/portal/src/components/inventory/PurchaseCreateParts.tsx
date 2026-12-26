@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import { Button, Card, CardContent } from '@iwana/ui';
+import { Button, Card, CardContent, cn } from '@iwana/ui';
 
 /**
  * Piezas de composición de las pantallas de Compras que el DS aún no tiene:
@@ -49,6 +49,7 @@ interface PurchaseSummaryFooterProps {
   loading?: boolean;
   disabled?: boolean;
   onPrimaryClick: () => void;
+  className?: string;
 }
 
 export function PurchaseSummaryFooter({
@@ -60,9 +61,14 @@ export function PurchaseSummaryFooter({
   loading = false,
   disabled = false,
   onPrimaryClick,
+  className,
 }: PurchaseSummaryFooterProps) {
   return (
-    <Card variant="soft" density="compact" className="sticky bottom-0 z-(--z-sticky)">
+    <Card
+      variant="soft"
+      density="compact"
+      className={cn('sticky bottom-0 z-(--z-sticky)', className)}
+    >
       <CardContent className="space-y-3">
         <div className="text-sm">
           <p className="font-medium text-iwana-primary dark:text-white/90">{title}</p>

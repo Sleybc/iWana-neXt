@@ -40,13 +40,15 @@ import {
 import {
   AssetLifecycleEventType,
   InventoryResponsibleType,
+  SerializedAssetStatus,
+  StockBalanceCondition,
   StockLocationType,
 } from '@iwana/shared';
-import type {
-  AssetLifecycleEventRecord,
-  AssetLoanRecord,
-  SerializedAssetDetailRecord,
-  StockMovementKardexRecord,
+import {
+  type AssetLifecycleEventRecord,
+  type AssetLoanRecord,
+  type SerializedAssetDetailRecord,
+  type StockMovementKardexRecord,
 } from '@/lib/api-client';
 import {
   formatInventoryCostOrNone,
@@ -59,12 +61,14 @@ import {
   getAssetLoanStatusLabel,
   getInventoryResponsibleTypeLabel,
   getSerializedAssetStatusLabel,
+  getStockBalanceConditionLabel,
   getStockMovementOriginLabel,
   getUsefulLifeStatusBadgeVariant,
   getUsefulLifeStatusLabel,
   getWarrantyCoverageLabel,
   INVENTORY_UNIT_COST_LABEL,
 } from './inventory-labels';
+import { useCanReadInventoryCosts } from './inventory-cost-access';
 
 interface SerializedAssetDetailDrawerProps {
   open: boolean;
@@ -76,12 +80,23 @@ interface SerializedAssetDetailDrawerProps {
   onLoadMoreLifecycle?: () => void;
   onLoadMoreMovements?: () => void;
   onOpenKardex?: (assetId: string) => void;
-  /** Cierra las pruebas o la reparación; sin él no se ofrece. */
-  onFinishReview?: (detail: SerializedAssetDetailRecord) => void;
+  /** Cierra la revisión o envía a reparación un equipo dañado; sin él no se ofrece. */
+  onFinishReview?: (detail: SerializedAssetDetailRecord, action: AssetReviewAction) => void;
+  /** Baja de un equipo perdido en tránsito; sin él no se ofrece. */
+  onWriteOffInTransit?: (detail: SerializedAssetDetailRecord) => void;
 }
 
 import { supplierNameLabel, useCanReadSupplierNames } from './supplier-name-access';
-import { ASSET_REVIEW_ACTION_LABELS, getAssetReviewAction } from './AssetReviewDialog';
+import {
+  ASSET_REVIEW_ACTION_LABELS,
+  getAssetReviewAction,
+  type AssetReviewAction,
+} from './AssetReviewDialog';
+
+const REPAIRABLE_STATUSES = [
+  SerializedAssetStatus.AVAILABLE,
+  SerializedAssetStatus.AVAILABLE_REFURBISHED,
+];
 
 function renderOptionalValue(value: string | null | undefined): string {
   return value?.trim() ? value : 'Sin dato';
@@ -106,7 +121,14 @@ function resolveMovementQuantityForAsset(
     return formatInventoryQuantity(movement.lines[0]?.quantity ?? '0');
   }
 
-  const total = assetLines.reduce((sum, line) => sum + Number.parseFloat(line.quantity), 0);
+  const quantities = assetLines.map((line) => Number.parseFloat(line.quantity));
+  // Un traslado sale de un lado y entra en otro: se movió lo que entró, no la suma.
+  if (quantities.some((value) => value < 0) && quantities.some((value) => value > 0)) {
+    return formatInventoryQuantity(
+      quantities.filter((value) => value > 0).reduce((sum, value) => sum + value, 0),
+    );
+  }
+  const total = quantities.reduce((sum, value) => sum + value, 0);
   const formatted = formatInventoryQuantity(total);
   return total > 0 ? `+${formatted}` : formatted;
 }
@@ -193,8 +215,10 @@ export function SerializedAssetDetailDrawer({
   onLoadMoreMovements,
   onOpenKardex,
   onFinishReview,
+  onWriteOffInTransit,
 }: SerializedAssetDetailDrawerProps) {
   const [highlightedMovementId, setHighlightedMovementId] = useState<string | null>(null);
+  const canReadCosts = useCanReadInventoryCosts();
   const canReadSupplierNames = useCanReadSupplierNames();
 
   const handleGoToMovement = useCallback(
@@ -227,7 +251,16 @@ export function SerializedAssetDetailDrawer({
   }
 
   const assetId = detail?.id ?? '';
-  const reviewAction = detail && onFinishReview ? getAssetReviewAction(detail.currentStatus) : null;
+  const reviewAction =
+    detail && onFinishReview
+      ? (getAssetReviewAction(detail.currentStatus) ??
+        (REPAIRABLE_STATUSES.includes(detail.currentStatus) ? 'sendToRepair' : null))
+      : null;
+  // Enviar a reparación un equipo sano es la excepción: no compite como acción principal.
+  const reviewVariant =
+    reviewAction === 'sendToRepair' && detail?.condition !== StockBalanceCondition.DAMAGED
+      ? 'secondary'
+      : 'primary';
   const isCustomerSite = detail?.currentLocation?.type === StockLocationType.CUSTOMER_SITE;
   const hasMoreLifecycle = detail != null && detail.lifecycle.data.length < detail.lifecycle.total;
   const hasMoreMovements = detail != null && detail.movements.data.length < detail.movements.total;
@@ -261,6 +294,11 @@ export function SerializedAssetDetailDrawer({
                   <DescriptionItem label="Estado">
                     {getSerializedAssetStatusLabel(detail.currentStatus)}
                   </DescriptionItem>
+                  <DescriptionItem label="Condición">
+                    {detail.condition
+                      ? getStockBalanceConditionLabel(detail.condition)
+                      : 'Sin registrar'}
+                  </DescriptionItem>
                   <DescriptionItem label="Serial">
                     {renderOptionalValue(detail.serialNumber)}
                   </DescriptionItem>
@@ -275,10 +313,23 @@ export function SerializedAssetDetailDrawer({
                   <Button
                     type="button"
                     className="mt-3"
+                    variant={reviewVariant}
                     data-review-action
-                    onClick={() => onFinishReview?.(detail)}
+                    onClick={() => onFinishReview?.(detail, reviewAction)}
                   >
                     {ASSET_REVIEW_ACTION_LABELS[reviewAction]}
+                  </Button>
+                ) : null}
+                {onWriteOffInTransit &&
+                detail.currentStatus === SerializedAssetStatus.IN_TRANSIT &&
+                !detail.currentLocation ? (
+                  <Button
+                    type="button"
+                    className="mt-3"
+                    variant="secondary"
+                    onClick={() => onWriteOffInTransit(detail)}
+                  >
+                    Registrar pérdida o robo
                   </Button>
                 ) : null}
               </SectionCard>
@@ -336,9 +387,11 @@ export function SerializedAssetDetailDrawer({
                         canReadSupplierNames,
                       )}
                     </DescriptionItem>
-                    <DescriptionItem label="Costo unitario">
-                      {formatInventoryCostOrNone(detail.purchaseOrigin.unitCost)}
-                    </DescriptionItem>
+                    {canReadCosts ? (
+                      <DescriptionItem label="Costo unitario">
+                        {formatInventoryCostOrNone(detail.purchaseOrigin.unitCost)}
+                      </DescriptionItem>
+                    ) : null}
                   </DescriptionList>
                 ) : (
                   <EmptyState
@@ -515,7 +568,9 @@ export function SerializedAssetDetailDrawer({
                         <TableHead>Origen</TableHead>
                         <TableHead>Fecha</TableHead>
                         <TableHead align="right">Cantidad</TableHead>
-                        <TableHead align="right">{INVENTORY_UNIT_COST_LABEL}</TableHead>
+                        {canReadCosts ? (
+                          <TableHead align="right">{INVENTORY_UNIT_COST_LABEL}</TableHead>
+                        ) : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -531,9 +586,11 @@ export function SerializedAssetDetailDrawer({
                           <TableCell numeric>
                             {resolveMovementQuantityForAsset(movement, assetId)}
                           </TableCell>
-                          <TableCell numeric>
-                            {resolveMovementUnitCostForAsset(movement, assetId)}
-                          </TableCell>
+                          {canReadCosts ? (
+                            <TableCell numeric>
+                              {resolveMovementUnitCostForAsset(movement, assetId)}
+                            </TableCell>
+                          ) : null}
                         </TableRow>
                       ))}
                     </TableBody>

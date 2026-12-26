@@ -5,7 +5,7 @@ import { AccessPermissionKey, UserRole } from '@iwana/shared';
  * del inicio y del menú. Origen: `ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2` de
  * `apps/api/src/modules/access-control/access-control.constants.ts` (la que siembran las
  * migraciones de plantillas), filtrada a las claves de `DASHBOARD_SOURCE_PERMISSIONS` más
- * `wfm.visit_requests.read`. Si la matriz cambia, se regenera aquí.
+ * `wfm.visit_requests.read` y `inventory.costs.read`. Si la matriz cambia, se regenera aquí.
  */
 export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
   Partial<Record<UserRole, readonly AccessPermissionKey[]>>
@@ -26,6 +26,7 @@ export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
     'assurance.dashboard.read',
     'assurance.dashboard.series.read',
     'inventory.stock.read',
+    'inventory.costs.read',
     'network.provisioning.read',
     'billing.dashboard.read',
   ] as AccessPermissionKey[],
@@ -37,6 +38,7 @@ export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
     'assurance.dashboard.read',
     'assurance.dashboard.series.read',
     'inventory.stock.read',
+    'inventory.costs.read',
     'commercial.catalog.read',
     'network.provisioning.read',
     'crm.subscribers.list',
@@ -51,6 +53,7 @@ export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
     'assurance.dashboard.read',
     'assurance.dashboard.series.read',
     'inventory.stock.read',
+    'inventory.costs.read',
     'commercial.catalog.read',
     'commercial.offers.read',
     'crm.subscribers.list',
@@ -82,6 +85,7 @@ export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
     'crm.expedientes.read',
     'assurance.dashboard.read',
     'inventory.stock.read',
+    'inventory.costs.read',
     'commercial.catalog.read',
     'commercial.offers.read',
     'crm.billing_cycles.read',

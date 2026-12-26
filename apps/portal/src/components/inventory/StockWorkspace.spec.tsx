@@ -42,6 +42,7 @@ interface ExistencesProbe {
   onTransfer: (record: { id: string }) => void;
   onViewMovements: (itemId: string) => void;
   onRequestPurchase: (record: { id: string; name: string }) => void;
+  onAdjust: (record: { id: string; name: string }) => void;
 }
 let existences: ExistencesProbe;
 jest.mock('./StockExistences', () => ({
@@ -70,13 +71,47 @@ jest.mock('./StockTransfer', () => ({
   },
 }));
 
-jest.mock('./StockKardexPanel', () => ({ StockKardexPanel: () => <div>Panel kardex</div> }));
+jest.mock('./StockKardexPanel', () => ({
+  StockKardexPanel: ({ onRemoveAsset }: { onRemoveAsset?: (clearFilters: boolean) => void }) => (
+    <div>
+      Panel kardex
+      <button type="button" onClick={() => onRemoveAsset?.(false)}>
+        Quitar equipo
+      </button>
+    </div>
+  ),
+}));
 jest.mock('./StockReplenishmentPanel', () => ({
   buildComposerInitialValues: () => ({ title: 'Reposición' }),
-  StockReplenishmentPanel: () => <div>Panel reposición</div>,
+  StockReplenishmentPanel: ({
+    onGeneratePurchaseRequest,
+  }: {
+    onGeneratePurchaseRequest?: () => void;
+  }) => (
+    <div>
+      <p>Panel reposición</p>
+      {onGeneratePurchaseRequest ? <button type="button">Generar solicitud</button> : null}
+    </div>
+  ),
 }));
-jest.mock('./StockItemDetailDrawer', () => ({ StockItemDetailDrawer: () => null }));
-jest.mock('./StockAdjustmentDialog', () => ({ StockAdjustmentDialog: () => null }));
+let drawer: { onAdjust: (itemId: string) => void; item: { name: string } | null };
+jest.mock('./StockItemDetailDrawer', () => ({
+  StockItemDetailDrawer: (props: typeof drawer) => {
+    drawer = props;
+    return null;
+  },
+}));
+let adjustment: {
+  preselectedItemId?: string | null;
+  preselectedItemLabel?: string | null;
+  onAdjustmentRegistered: (movementNumber: string, repeated: boolean) => void;
+};
+jest.mock('./StockAdjustmentDialog', () => ({
+  StockAdjustmentDialog: (props: typeof adjustment) => {
+    adjustment = props;
+    return null;
+  },
+}));
 
 const warehouse = {
   id: 'loc-main',
@@ -106,6 +141,19 @@ describe('StockWorkspace', () => {
     transferRequest = null;
   });
 
+  it('al quitar el filtro por equipo sigue en el kardex con los demás filtros', () => {
+    search = new URLSearchParams('tab=stock&serializedAssetId=asset-1&kardex.itemId=item-1');
+    renderWorkspace({ kardexAssetId: 'asset-1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar equipo' }));
+
+    const [href] = replaceMock.mock.calls.at(-1) as [string];
+    const params = new URLSearchParams(href.split('?')[1]);
+    expect(params.has('serializedAssetId')).toBe(false);
+    expect(params.get('stock.view')).toBe('kardex');
+    expect(params.get('kardex.itemId')).toBe('item-1');
+  });
+
   it('ofrece Existencias, Kardex y Reposición, sin vistas por bodega', () => {
     renderWorkspace();
 
@@ -124,6 +172,16 @@ describe('StockWorkspace', () => {
     expect(screen.getByRole('tab', { name: 'Kardex', selected: true })).toBeInTheDocument();
     expect(screen.getByText('Panel kardex')).toBeInTheDocument();
     expect(screen.queryByText('Custodia')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])('B7: con compras=%s la reposición ofrece %d generar solicitud', (canPurchase, expected) => {
+    search = new URLSearchParams('tab=stock&stock.view=replenishment');
+    renderWorkspace({ canPurchase });
+
+    expect(screen.queryAllByRole('button', { name: 'Generar solicitud' })).toHaveLength(expected);
   });
 
   it('cambiar de vista crea entrada en el historial', () => {
@@ -244,6 +302,29 @@ describe('StockWorkspace', () => {
     expect(props.onGeneratePurchaseRequest).toHaveBeenCalledWith({ title: 'Reposición' });
   });
 
+  it('sin factor de conversión no arma la solicitud y lleva a editar el producto', async () => {
+    inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([
+      {
+        itemId: 'item-1',
+        unitOfMeasure: 'METER',
+        purchaseUnitOfMeasure: 'ROLL',
+        suggestedPurchaseQty: null,
+      },
+    ]);
+    const onEditItem = jest.fn();
+    const { props } = renderWorkspace({ canPurchase: true, onEditItem });
+
+    await act(async () => existences.onRequestPurchase({ id: 'item-1', name: 'Cable' }));
+
+    expect(
+      screen.getByText(/Falta el factor de conversión de rollo a metro en Cable/),
+    ).toBeInTheDocument();
+    expect(props.onGeneratePurchaseRequest).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar producto' }));
+    expect(onEditItem).toHaveBeenCalledWith('item-1');
+  });
+
   it('sin sugerencia lo explica en lugar de abrir una solicitud vacía', async () => {
     inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([]);
     const { props } = renderWorkspace({ canPurchase: true });
@@ -252,5 +333,57 @@ describe('StockWorkspace', () => {
 
     expect(screen.getByText(/No hay una cantidad sugerida para ONT/)).toBeInTheDocument();
     expect(props.onGeneratePurchaseRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('StockWorkspace · ajuste y avisos (B2, B8)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    search = new URLSearchParams();
+  });
+
+  it('«Ajustar» desde la fila lleva el nombre del producto', () => {
+    renderWorkspace();
+
+    act(() => existences.onAdjust({ id: 'item-1', name: 'Cable drop' }));
+
+    expect(adjustment.preselectedItemId).toBe('item-1');
+    expect(adjustment.preselectedItemLabel).toBe('Cable drop');
+  });
+
+  it('«Ajustar» desde la ficha lleva el nombre del producto', async () => {
+    inventoryApiMock.getItem.mockResolvedValue({ id: 'item-1', name: 'Cable drop' });
+    renderWorkspace();
+    await act(async () =>
+      (existences as unknown as { onViewDetail: (id: string) => void }).onViewDetail('item-1'),
+    );
+
+    act(() => drawer.onAdjust('item-1'));
+
+    expect(adjustment.preselectedItemLabel).toBe('Cable drop');
+  });
+
+  it.each([
+    [false, 'Ajuste registrado: MOV-9'],
+    [true, 'Este ajuste ya estaba registrado: MOV-9'],
+  ])('un ajuste con repetido=%s se anuncia como corresponde', (repeated, notice) => {
+    const { props } = renderWorkspace();
+
+    act(() => adjustment.onAdjustmentRegistered('MOV-9', repeated));
+
+    expect(props.onStockChanged).toHaveBeenCalledWith(notice);
+  });
+
+  it('el aviso de una acción de Existencias no sigue en el kardex', async () => {
+    inventoryApiMock.listReplenishmentSuggestions.mockResolvedValue([]);
+    const { rerender, props } = renderWorkspace({ canPurchase: true });
+    await act(async () => existences.onRequestPurchase({ id: 'item-1', name: 'Cable drop' }));
+    expect(screen.getByText(/No hay una cantidad sugerida para Cable drop/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Kardex' }));
+    search = new URLSearchParams('stock.view=kardex');
+    rerender(<StockWorkspace {...props} />);
+
+    expect(screen.queryByText(/No hay una cantidad sugerida/)).not.toBeInTheDocument();
   });
 });

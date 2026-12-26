@@ -353,4 +353,40 @@ describe('QuoteComparisonPanel', () => {
       screen.queryByRole('button', { name: 'Modificar cotización de Proveedor Alfa' }),
     ).not.toBeInTheDocument();
   });
+
+  it('D5: entre monedas distintas no ordena por precio y muestra cada moneda', () => {
+    render(
+      <QuoteComparisonPanel
+        quotes={[
+          buildQuote({ id: 'cop', quoteNumber: 'EN-COP', amount: '900000', currency: 'COP' }),
+          buildQuote({ id: 'usd', quoteNumber: 'EN-USD', amount: '500', currency: 'USD' }),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'Hay cotizaciones en monedas distintas (COP y USD): no se ordenan por precio ni se indica cuál es la más barata.',
+      ),
+    ).toBeInTheDocument();
+    const numbers = screen.getAllByText(/EN-(COP|USD)/).map((node) => node.textContent);
+    expect(numbers[0]).toContain('EN-COP');
+    const text = document.body.textContent?.replace(/\u00a0/g, ' ') ?? '';
+    expect(text).toContain(formatInventoryMoney('500', 'USD').replace(/\u00a0/g, ' '));
+    expect(screen.getByText('Neto a pagar en USD')).toBeInTheDocument();
+  });
+
+  it('con una sola moneda sigue mostrando primero la oferta de menor valor', () => {
+    render(
+      <QuoteComparisonPanel
+        quotes={[
+          buildQuote({ id: 'a', quoteNumber: 'CARA', amount: '900' }),
+          buildQuote({ id: 'b', quoteNumber: 'BARATA', amount: '500' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getAllByText(/CARA|BARATA/)[0]).toHaveTextContent('BARATA');
+    expect(screen.queryByText(/monedas distintas/)).not.toBeInTheDocument();
+  });
 });

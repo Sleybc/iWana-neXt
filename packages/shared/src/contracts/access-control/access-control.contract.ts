@@ -24,8 +24,11 @@ import { UserRole } from '../../enums/user-role.enum';
  * v1.4 (deuda ADR-120 D7, B-13/F-22, decisión del usuario): aditiva. `COMPANY_WIDE_ONLY_PERMISSION_KEYS`
  * (`wfm.dispatch.read` y `wfm.dispatch.manage`) solo se conceden a un rol de empresa sin sede, y el
  * código `ACCESS_PERMISSION_COMPANY_WIDE_ONLY` rechaza con 400 el intento contrario.
+ *
+ * v1.5 (MOD12, aprobada por AI-EM-ARCH): aditiva. El tope de permisos por rol sale del catálogo
+ * `AccessPermissionKey` y deja de ser fijo (128).
  */
-export const ACCESS_CONTROL_CONTRACT_VERSION = '1.4' as const;
+export const ACCESS_CONTROL_CONTRACT_VERSION = '1.5' as const;
 
 /** Claves de gobierno: solo las da el acceso completo de ADMIN, nunca un rol de empresa (RF-ACC-24). */
 export const ADMIN_ONLY_PERMISSION_KEYS = [
@@ -128,7 +131,8 @@ export const accessProfilePurposeSchema = z
 
 const permissionKeysSchema = z
   .array(z.nativeEnum(AccessPermissionKey))
-  .max(128)
+  // Sin repetidos, una lista no puede tener más claves que el catálogo.
+  .max(Object.values(AccessPermissionKey).length)
   .refine((keys) => new Set(keys).size === keys.length, {
     message: 'No se permiten permisos duplicados en el perfil.',
   });

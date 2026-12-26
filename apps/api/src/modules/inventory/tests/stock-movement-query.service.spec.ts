@@ -1,6 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StockAdjustmentReason, StockMovementOrigin } from '@iwana/shared';
+import { createGlobalValidationPipe } from '../../../common/pipes/global-validation.pipe';
+import { ListStockMovementsQueryDto, ListStockMovementsQuerySchema } from '../dto';
 import { StockMovementQueryService } from '../services/stock-movement-query.service';
 
 jest.mock('@iwana/db', () => ({
@@ -21,6 +23,9 @@ jest.mock('@iwana/db', () => ({
 import { runInTenantSchema } from '@iwana/db';
 
 describe('StockMovementQueryService', () => {
+  const tenantSettings = {
+    getSnapshot: jest.fn(async () => ({ timezone: 'America/Bogota' })),
+  } as never;
   const runInTenantSchemaMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
   beforeEach(() => {
@@ -77,7 +82,7 @@ describe('StockMovementQueryService', () => {
       work({ manager } as never),
     );
 
-    const service = new StockMovementQueryService({} as DataSource);
+    const service = new StockMovementQueryService({} as DataSource, tenantSettings);
     const result = await service.list({
       itemId: '11111111-1111-4111-8111-111111111111',
       origin: StockMovementOrigin.ADJUSTMENT,
@@ -112,7 +117,7 @@ describe('StockMovementQueryService', () => {
       work({ manager } as never),
     );
 
-    const service = new StockMovementQueryService({} as DataSource);
+    const service = new StockMovementQueryService({} as DataSource, tenantSettings);
 
     await expect(service.getById('11111111-1111-4111-8111-111111111111')).rejects.toBeInstanceOf(
       NotFoundException,
@@ -157,8 +162,8 @@ describe('StockMovementQueryService', () => {
       work({ manager } as never),
     );
 
-    const service = new StockMovementQueryService({} as DataSource);
-    const result = await service.getById('mov-002');
+    const service = new StockMovementQueryService({} as DataSource, tenantSettings);
+    const result = await service.getById('mov-002', true);
 
     expect(result.adjustmentReason).toBeNull();
     const firstLine = result.lines[0]!;
@@ -188,12 +193,59 @@ describe('StockMovementQueryService', () => {
       work({ manager } as never),
     );
 
-    const service = new StockMovementQueryService({} as DataSource);
+    const service = new StockMovementQueryService({} as DataSource, tenantSettings);
     await service.list({ serializedAssetId, page: 1, limit: 20 });
 
     expect(qb.andWhere).toHaveBeenCalledWith(
       expect.stringContaining('serialized_asset_id = :serializedAssetId'),
       { serializedAssetId },
     );
+  });
+
+  describe('filtro por fecha', () => {
+    /** Los límites que llegan a la consulta tras los mismos pasos que recorre la petición. */
+    async function boundsOf(query: { dateFrom?: string; dateTo?: string }) {
+      const conditions: Array<[string, unknown]> = [];
+      const qb: Record<string, jest.Mock> = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn((sql: string, params: object) => {
+          conditions.push([sql, Object.values(params)[0]]);
+          return qb;
+        }),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getCount: jest.fn().mockResolvedValue(0),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      runInTenantSchemaMock.mockImplementation(async (_ds, _schema, work) =>
+        work({ manager: { createQueryBuilder: () => qb } } as never),
+      );
+      const piped = await createGlobalValidationPipe().transform(query, {
+        type: 'query',
+        metatype: ListStockMovementsQueryDto,
+      });
+      await new StockMovementQueryService({} as DataSource, tenantSettings).list(
+        ListStockMovementsQuerySchema.parse(piped),
+      );
+      return conditions;
+    }
+
+    it('un día elegido entra completo, en la zona horaria de la empresa', async () => {
+      expect(await boundsOf({ dateFrom: '2026-07-10', dateTo: '2026-07-10' })).toEqual([
+        ['movement.created_at >= :dateFrom', new Date('2026-07-10T05:00:00.000Z')],
+        ['movement.created_at < :dateTo', new Date('2026-07-11T05:00:00.000Z')],
+      ]);
+    });
+
+    it('una fecha con hora se respeta tal cual', async () => {
+      expect(
+        await boundsOf({ dateFrom: '2026-07-10T08:00:00.000Z', dateTo: '2026-07-10T09:30:00Z' }),
+      ).toEqual([
+        ['movement.created_at >= :dateFrom', new Date('2026-07-10T08:00:00.000Z')],
+        ['movement.created_at <= :dateTo', new Date('2026-07-10T09:30:00.000Z')],
+      ]);
+    });
   });
 });

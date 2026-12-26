@@ -1,5 +1,5 @@
 /**
- * Contrato HTTP de terminar pruebas y reparación, con la validación global de main.ts.
+ * Contrato HTTP de la revisión de equipos y del material dañado, con la validación global de main.ts.
  */
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -19,6 +19,7 @@ describe('InventoryController · terminar pruebas y reparación', () => {
   const ledger = {
     finishAssetTesting: jest.fn().mockResolvedValue(RESPONSE),
     finishAssetRepair: jest.fn().mockResolvedValue(RESPONSE),
+    refurbishMaterial: jest.fn().mockResolvedValue({ created: true, lines: [] }),
   };
   const open = { canActivate: () => true };
   let app: INestApplication;
@@ -81,6 +82,37 @@ describe('InventoryController · terminar pruebas y reparación', () => {
 
     expect(ledger.finishAssetTesting).not.toHaveBeenCalled();
     expect(ledger.finishAssetRepair).not.toHaveBeenCalled();
+  });
+
+  describe('material dañado a reacondicionado', () => {
+    const BODY = {
+      itemId: ID,
+      locationId: ID,
+      quantity: 1.5,
+      reason: ' Se secó ',
+      idempotencyKey: 'clave-0001',
+    };
+    const refurbish = (body: object) =>
+      request(app.getHttpServer()).post('/api/v1/inventory/refurbishments').send(body);
+
+    it('responde 201 y entrega el motivo recortado', async () => {
+      await refurbish(BODY).expect(201);
+
+      expect(ledger.refurbishMaterial.mock.calls[0][0]).toEqual({ ...BODY, reason: 'Se secó' });
+    });
+
+    it.each([
+      { quantity: 0 },
+      { quantity: 1.555 },
+      { reason: '  ' },
+      { idempotencyKey: undefined },
+      { lotId: 'no-es-uuid' },
+      { condition: 'NEW' },
+    ])('rechaza con 400 %j', async (change) => {
+      await refurbish({ ...BODY, ...change }).expect(400);
+
+      expect(ledger.refurbishMaterial).not.toHaveBeenCalled();
+    });
   });
 
   it('rechaza con 400 un id que no es UUID', async () => {

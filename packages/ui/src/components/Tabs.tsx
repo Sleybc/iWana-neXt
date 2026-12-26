@@ -82,9 +82,9 @@ function Tabs({
 }
 
 function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  const { variant } = useTabsContext('TabsList');
+  const { variant, value } = useTabsContext('TabsList');
   const listRef = React.useRef<HTMLDivElement | null>(null);
-  useOverflowFade(listRef, variant === 'underline');
+  useOverflowFade(listRef, variant === 'underline', '[role="tab"][aria-selected="true"]', value);
 
   // Patrón de `tablist`: con una pestaña seleccionada solo ella es tabulable; sin ninguna (p. ej. una
   // vista que no es pestaña), la primera, para que el teclado alcance la lista.
@@ -316,7 +316,7 @@ export interface TabsNavProps extends React.HTMLAttributes<HTMLElement> {
  */
 function TabsNav({ className, children, ...props }: TabsNavProps) {
   const listRef = React.useRef<HTMLElement | null>(null);
-  useOverflowFade(listRef, true);
+  useOverflowFade(listRef, true, '[aria-current="page"]');
   return (
     <nav
       ref={listRef}

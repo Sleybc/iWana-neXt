@@ -2,6 +2,7 @@ import {
   AssetLifecycleEventType,
   InventoryResponsibleType,
   SerializedAssetStatus,
+  StockBalanceCondition,
   StockLocationType,
 } from '@iwana/shared';
 import type { SerializedAssetUsefulLife } from '@iwana/shared';
@@ -67,6 +68,8 @@ export interface SerializedAssetDetailRecord {
   macAddress: string | null;
   assetTag: string | null;
   currentStatus: SerializedAssetStatus;
+  /** `null`: equipo antiguo cuyo saldo mezcla condiciones. */
+  condition: StockBalanceCondition | null;
   currentLocationId: string | null;
   currentResponsibleType: InventoryResponsibleType;
   currentResponsibleRefId: string | null;

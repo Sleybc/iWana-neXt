@@ -543,16 +543,22 @@ function nextEv1Uuid(): string {
         );
       });
 
-      await ledgerService.recordWriteOff(
-        {
-          serializedAssetId: assetId,
-          itemId,
-          locationId: customerSiteId,
-          quantity: 1,
-          reason: WriteOffReason.LOST,
-          idempotencyKey: `ev1-loan-writeoff:${runId}`,
-        },
-        actor,
+      await runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.manager.transaction((manager) =>
+          ledgerService.recordWriteOffWithManager(
+            manager,
+            tenantId,
+            {
+              serializedAssetId: assetId,
+              itemId,
+              locationId: customerSiteId,
+              quantity: 1,
+              reason: WriteOffReason.LOST,
+              idempotencyKey: `ev1-loan-writeoff:${runId}`,
+            },
+            actor,
+          ),
+        ),
       );
 
       const closedLoan = await queryLoanRow(assetId);

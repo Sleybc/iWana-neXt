@@ -126,7 +126,7 @@ export function formatAvailableStock(value: string | number): string {
 }
 
 export function formatCommittedStock(value: string | number): string {
-  return `${formatInventoryQuantity(value)} ${Number(value) === 1 ? 'comprometida' : 'comprometidas'}`;
+  return `${formatInventoryQuantity(value)} ${Number(value) === 1 ? 'reservada' : 'reservadas'}`;
 }
 
 export function formatUnavailableStock(value: string | number): string {

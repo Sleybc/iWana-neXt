@@ -5,6 +5,7 @@ import {
 } from '@iwana/shared';
 import type { CreatePurchaseRequestDto, CreatePurchaseRequestLineDto } from '@/lib/api-client';
 import type { PurchaseDraftLine } from './purchase-request-draft';
+import { parseTypedNumber } from './decimal-cents';
 
 export interface PurchaseSubmitLineInput {
   sourceKind: PurchaseRequestLineSourceKind;
@@ -23,7 +24,7 @@ export interface PurchaseSubmitValidationResult {
 }
 
 function mapLine(line: PurchaseSubmitLineInput): CreatePurchaseRequestLineDto | null {
-  const quantity = Number.parseFloat(line.quantityRequested);
+  const quantity = parseTypedNumber(line.quantityRequested);
   if (!Number.isFinite(quantity) || quantity <= 0) {
     return null;
   }
@@ -143,7 +144,7 @@ export function mapDraftLinesToUpdatePayload(
     sourceKind: line.sourceKind,
     inventoryItemId: line.inventoryItemId || null,
     freeTextDescription: line.productLabel,
-    quantityRequested: Number.parseFloat(line.quantityRequested) || 1,
+    quantityRequested: parseTypedNumber(line.quantityRequested) || 1,
     unitOfMeasure: line.unitOfMeasure,
     suggestedPartyRefId: line.suggestedPartyRefId || null,
     notes: line.notes || null,

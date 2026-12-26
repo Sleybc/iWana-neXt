@@ -86,6 +86,7 @@ export function useExecutionOrderConsoleAdapter() {
     null,
   );
   const itemUsageOwnerOrderIdRef = useRef<string | null>(null);
+  const evidenceOwnerOrderIdRef = useRef<string | null>(null);
   const [executionOrderEvidence, setExecutionOrderEvidence] = useState<ExecutionOrderEvidence[]>(
     [],
   );
@@ -284,9 +285,14 @@ export function useExecutionOrderConsoleAdapter() {
         setExecutionOrderEvidence(evidenceResult.value.data);
         setExecutionOrderEvidenceMeta(evidenceResult.value.meta);
         setExecutionOrderEvidenceState('available');
+        evidenceOwnerOrderIdRef.current = executionOrderId;
       } else {
-        setExecutionOrderEvidence([]);
-        setExecutionOrderEvidenceMeta(EMPTY_LIST_META);
+        // La última lista buena de esta misma OT se conserva.
+        if (evidenceOwnerOrderIdRef.current !== executionOrderId) {
+          setExecutionOrderEvidence([]);
+          setExecutionOrderEvidenceMeta(EMPTY_LIST_META);
+        }
+        evidenceOwnerOrderIdRef.current = executionOrderId;
         setExecutionOrderEvidenceState('unavailable');
       }
 
@@ -785,6 +791,7 @@ export function useExecutionOrderConsoleAdapter() {
     setExecutionOrderItemUsageMeta(EMPTY_LIST_META);
     setExecutionOrderItemUsageError(null);
     itemUsageOwnerOrderIdRef.current = null;
+    evidenceOwnerOrderIdRef.current = null;
     setExecutionOrderEvidence([]);
     setExecutionOrderEvidenceMeta(EMPTY_LIST_META);
     setIsLoadingMoreExecutionOrderActivities(false);

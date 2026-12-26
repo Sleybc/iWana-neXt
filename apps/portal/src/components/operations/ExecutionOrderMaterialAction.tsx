@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import {
   ExecutionOrderItemAction,
   InventoryDisposition,
+  StockBalanceCondition,
   getInventoryUnitOfMeasureDimension,
   getInventoryUnitOfMeasureLabelForQuantity,
   type InventoryConsumptionRejectionReasonCode,
@@ -36,6 +37,7 @@ import {
   useMarkTouched,
 } from '@iwana/ui';
 import { getSerializedAssetStatusLabel } from '@/components/inventory/inventory-labels';
+import { isSerializedTrackingMode } from '@/components/inventory/stock-issue-line-utils';
 import { OperationsLoadMore } from './OperationsLoadMore';
 import type {
   ExecutionOrderDetailResponse,
@@ -110,6 +112,9 @@ const ACTION_BY_DISPOSITION: Record<InventoryDisposition, ExecutionOrderItemActi
   [InventoryDisposition.DAMAGED_OR_LOST]: ExecutionOrderItemAction.REMOVE,
 };
 
+// Lo dañado solo sale de la custodia como devolución a bodega (ADR-055, punto 10).
+const DAMAGED_REASON = 'Dañado: devuélvelo a bodega para repararlo';
+
 type CaptureScope = 'serialized' | 'consumables';
 type CaptureRow = ExecutionOrderItemUsageBatchRow & { reference: string; scope: CaptureScope };
 type CaptureResult = ExecutionOrderItemUsageBatchResult;
@@ -168,6 +173,7 @@ export function ExecutionOrderMaterialAction({
     onRegisterItemUsageBatch,
     onOpenRequirementAction,
     onRefreshDetail,
+    itemUsage,
   } = context;
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -176,6 +182,26 @@ export function ExecutionOrderMaterialAction({
   const [activeScope, setActiveScope] = useState<CaptureScope | null>(null);
   const [itemDisposition, setItemDisposition] = useState<InventoryDisposition | ''>('');
   const submitScopeRef = useRef<CaptureScope | null>(null);
+  // Los rechazos que ya estaban al abrir no cuentan: solo el que llega después.
+  const knownRejections = useRef<Set<string> | null>(null);
+
+  // Si inventario rechaza lo recién registrado, deja de darse por hecho y se puede repetir.
+  useEffect(() => {
+    const rejected = itemUsage.filter((usage) => usage.movementStatus === 'REJECTED');
+    const known = knownRejections.current;
+    const fresh = known ? rejected.filter((usage) => !known.has(usage.id)) : [];
+    knownRejections.current = new Set(rejected.map((usage) => usage.id));
+    if (fresh.length === 0) return;
+    const keys = fresh.flatMap((usage) => [
+      `item:${usage.itemId}`,
+      ...executorCustodyAssets
+        .filter((asset) => usage.serial && asset.serialNumber?.trim() === usage.serial)
+        .map((asset) => `asset:${asset.id}`),
+    ]);
+    setResults((current) =>
+      Object.fromEntries(Object.entries(current).filter(([key]) => !keys.includes(key))),
+    );
+  }, [itemUsage, executorCustodyAssets]);
   const idempotencyKeys = useRef(new Map<string, { fingerprint: string; key: string }>());
 
   const itemById = useMemo(
@@ -183,13 +209,19 @@ export function ExecutionOrderMaterialAction({
     [itemOptions],
   );
   const serializedItems = useMemo(
-    () => itemOptions.filter((item) => item.trackingMode === InventoryTrackingMode.SERIALIZED),
+    // El activo fijo también se controla por serial (D2/B3).
+    () => itemOptions.filter((item) => isSerializedTrackingMode(item.trackingMode)),
     [itemOptions],
   );
   const serializedItemIds = useMemo(
     () => new Set(serializedItems.map((item) => item.value)),
     [serializedItems],
   );
+  const requiredDisposition = action.finalDisposition as InventoryDisposition | undefined;
+  const disposition = requiredDisposition ?? itemDisposition;
+  const returningToWarehouse = disposition === InventoryDisposition.RETURNED_TO_WAREHOUSE;
+  const isBlockedAsDamaged = (condition: StockBalanceCondition | null) =>
+    condition === StockBalanceCondition.DAMAGED && !returningToWarehouse;
   const serializedAssets = useMemo(
     () => executorCustodyAssets.filter((asset) => serializedItemIds.has(asset.inventoryItemId)),
     [executorCustodyAssets, serializedItemIds],
@@ -205,20 +237,31 @@ export function ExecutionOrderMaterialAction({
   }, [search, serializedAssets]);
   const consumableRows = useMemo(() => {
     const availableByItem = new Map<string, number>();
+    const damagedByItem = new Map<string, number>();
     for (const balance of executorCustodyBalances) {
       const item = itemById.get(balance.itemId);
-      if (!item || item.trackingMode === InventoryTrackingMode.SERIALIZED) continue;
+      if (!item || isSerializedTrackingMode(item.trackingMode)) continue;
       const onHand = Number(balance.quantityOnHand);
       const reserved = Number(balance.quantityReserved);
       const net = onHand - reserved;
       if (!Number.isFinite(net)) continue;
-      availableByItem.set(balance.itemId, (availableByItem.get(balance.itemId) ?? 0) + net);
+      const isDamaged = balance.condition === StockBalanceCondition.DAMAGED;
+      if (isDamaged && net > 0) {
+        damagedByItem.set(balance.itemId, (damagedByItem.get(balance.itemId) ?? 0) + net);
+      }
+      const usable = isDamaged && !returningToWarehouse ? 0 : net;
+      availableByItem.set(balance.itemId, (availableByItem.get(balance.itemId) ?? 0) + usable);
     }
     return [...availableByItem]
-      .filter(([, available]) => available > 0)
-      .map(([itemId, available]) => ({ item: itemById.get(itemId)!, itemId, available }))
+      .filter(([itemId, available]) => available > 0 || damagedByItem.has(itemId))
+      .map(([itemId, available]) => ({
+        item: itemById.get(itemId)!,
+        itemId,
+        available,
+        damaged: damagedByItem.get(itemId) ?? 0,
+      }))
       .sort((left, right) => left.item.name.localeCompare(right.item.name, 'es'));
-  }, [executorCustodyBalances, itemById]);
+  }, [executorCustodyBalances, itemById, returningToWarehouse]);
 
   const resolvedCustodyOptions = useMemo(() => {
     if (custodyOptions && custodyOptions.length > 0) return custodyOptions;
@@ -236,8 +279,6 @@ export function ExecutionOrderMaterialAction({
   const custody = resolvedCustodyOptions.length === 1 ? resolvedCustodyOptions[0] : null;
   const custodyId = custody?.id ?? '';
   const custodyName = executorCustodyName ?? custody?.label ?? 'custodia asignada';
-  const requiredDisposition = action.finalDisposition as InventoryDisposition | undefined;
-  const disposition = requiredDisposition ?? itemDisposition;
   const derivedAction = disposition ? ACTION_BY_DISPOSITION[disposition] : null;
   const retryLoad = onOpenRequirementAction
     ? () => onOpenRequirementAction(action)
@@ -357,7 +398,7 @@ export function ExecutionOrderMaterialAction({
 
     const rows: CaptureRow[] = [];
     if (scope === 'serialized') {
-      const asset = serializedAssets.find((candidate) => candidate.id === selectedAssetId);
+      const asset = selectedAsset;
       const serialNumber = asset?.serialNumber?.trim();
       if (asset && serialNumber) {
         const rowKey = `asset:${asset.id}`;
@@ -395,7 +436,7 @@ export function ExecutionOrderMaterialAction({
 
   const showSerialFlow = serializedItems.length > 0;
   const showConsumableFlow = itemOptions.some(
-    (item) => item.trackingMode !== InventoryTrackingMode.SERIALIZED,
+    (item) => !isSerializedTrackingMode(item.trackingMode),
   );
   const destinationLabel = disposition
     ? disposition === InventoryDisposition.INSTALLED_AT_CUSTOMER
@@ -409,9 +450,10 @@ export function ExecutionOrderMaterialAction({
         ? `Desde ${custodyName} · Se registrará como ${destinationLabel}`
         : `Desde ${custodyName}`;
   const serialResult = selectedAssetId ? results[`asset:${selectedAssetId}`] : undefined;
-  const selectedAsset = selectedAssetId
-    ? serializedAssets.find((asset) => asset.id === selectedAssetId)
-    : undefined;
+  // Un equipo que dejó de poder usarse (releído dañado o con otro destino) no se registra.
+  const selectedAsset = serializedAssets.find(
+    (asset) => asset.id === selectedAssetId && !isBlockedAsDamaged(asset.condition),
+  );
   const idSuffix = `${requirement.key}-capture`;
   const loadUnavailable = itemsState === 'unavailable' || executorCustodyState === 'unavailable';
   const loadPending = itemsState === 'loading' || executorCustodyState === 'loading';
@@ -441,7 +483,11 @@ export function ExecutionOrderMaterialAction({
           options={DISPOSITION_OPTIONS}
           placeholder="Selecciona el destino"
           disabled={isSubmitting}
-          onChange={(event) => setItemDisposition(event.target.value as InventoryDisposition)}
+          onChange={(event) => {
+            // Lo disponible cambia con el destino: las cantidades se vuelven a indicar.
+            setQuantities({});
+            setItemDisposition(event.target.value as InventoryDisposition);
+          }}
         />
       ) : null}
 
@@ -541,11 +587,13 @@ export function ExecutionOrderMaterialAction({
                     const item = itemById.get(asset.inventoryItemId);
                     const serialNumber = asset.serialNumber?.trim() || null;
                     const macAddress = asset.macAddress?.trim() || null;
-                    const disabledReason = serialNumber
-                      ? undefined
-                      : macAddress
-                        ? 'Este equipo no tiene serial registrado. Pide a supervisión que lo complete para poder registrarlo.'
-                        : 'Este equipo no tiene serial ni MAC registrados. Pide a supervisión que los complete.';
+                    const disabledReason = isBlockedAsDamaged(asset.condition)
+                      ? DAMAGED_REASON
+                      : serialNumber
+                        ? undefined
+                        : macAddress
+                          ? 'Este equipo no tiene serial registrado. Pide a supervisión que lo complete para poder registrarlo.'
+                          : 'Este equipo no tiene serial ni MAC registrados. Pide a supervisión que los complete.';
                     const brand = item?.brand?.trim();
                     const model = item?.model?.trim();
                     const productTitle = brand && model ? `${brand} ${model}` : null;
@@ -631,7 +679,7 @@ export function ExecutionOrderMaterialAction({
             />
           ) : (
             <div className="space-y-3">
-              {consumableRows.map(({ item, itemId, available }) => {
+              {consumableRows.map(({ item, itemId, available, damaged }) => {
                 const quantity = Math.min(available, Math.max(0, quantities[itemId] ?? 0));
                 const result = results[`item:${itemId}`];
                 const unitCode = item.unitOfMeasure ?? 'UNIT';
@@ -654,6 +702,19 @@ export function ExecutionOrderMaterialAction({
                     <p className="mt-1 font-mono text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {item.sku}
                     </p>
+                    {damaged > 0 && !returningToWarehouse ? (
+                      <p className={cn('mt-1 text-sm', toneTextVariants({ tone: 'warning' }))}>
+                        {DAMAGED_REASON}
+                      </p>
+                    ) : null}
+                    {/* El servidor toma primero lo utilizable (ADR-055, punto 10). */}
+                    {returningToWarehouse && damaged > 0 && available > damaged ? (
+                      <p className={cn('mt-1 text-sm', toneTextVariants({ tone: 'warning' }))}>
+                        Tienes {formatInventoryQuantity(damaged)}{' '}
+                        {noun(damaged, 'dañada', 'dañadas')}. Aquí se devuelven primero las buenas;
+                        para devolver las dañadas, pide un traslado a bodega.
+                      </p>
+                    ) : null}
                     <div className="mt-3 grid grid-cols-[2.75rem_minmax(5rem,1fr)_2.75rem] items-end gap-2">
                       <Button
                         type="button"
@@ -682,7 +743,7 @@ export function ExecutionOrderMaterialAction({
                         max={available}
                         step={quantityStep}
                         value={quantity}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || available <= 0}
                         onChange={(event) => {
                           const next = Number(event.target.value);
                           setQuantities((current) => ({
@@ -1283,9 +1344,10 @@ const REVERSAL_REJECTION_COPY: Record<
   { whatHappened: string; nextStep: string }
 > = {
   REVERSAL_ASSET_MOVED: {
-    whatHappened: 'El equipo ya no está en la ubicación donde quedó tras el consumo.',
+    whatHappened:
+      'El equipo o material ya no está donde quedó tras el consumo, está reservado en una salida o tiene una baja pendiente.',
     nextStep:
-      'Verifica su ubicación actual y el movimiento más reciente en el inventario antes de corregir la orden. Cuando resuelvas la causa, puedes solicitar un nuevo reverso.',
+      'Revísalo en inventario: confirma su ubicación, termina o cancela la salida, o resuelve la baja. Después puedes solicitar un nuevo reverso.',
   },
   REVERSAL_CUSTODY_INACTIVE: {
     whatHappened: 'La custodia del técnico ya no está activa.',
@@ -1308,14 +1370,15 @@ const INVENTORY_REJECTION_COPY: Record<
   { whatHappened: string; nextStep: string }
 > = {
   CUSTODY_INSUFFICIENT: {
-    whatHappened: 'No hay suficientes unidades disponibles en tu inventario asignado.',
+    whatHappened:
+      'No pudimos usar lo registrado: puede que no alcance la cantidad en tu inventario asignado o que esté dañado.',
     nextStep:
-      'Revisa la cantidad solicitada. Si necesitas más unidades, pide a tu supervisor que actualice tu inventario asignado.',
+      'Revisa la cantidad. Si está dañado, devuélvelo a bodega para repararlo; si te faltan unidades, pide a tu supervisor que actualice tu inventario asignado.',
   },
   SERIAL_NOT_IN_CUSTODY: {
-    whatHappened: 'El equipo con ese número de serie no figura en tu inventario asignado.',
+    whatHappened: 'El equipo que registraste no figura en tu inventario asignado.',
     nextStep:
-      'Comprueba el número de serie. Si es correcto, pide a tu supervisor que revise la asignación del equipo.',
+      'Comprueba que sea el equipo correcto y, si lo escribiste, su número de serie. Si lo es, pide a tu supervisor que revise la asignación.',
   },
   SUBSCRIBER_REQUIRED: {
     whatHappened: 'La orden no indica el cliente o la sede donde se instalará el equipo.',

@@ -10,6 +10,7 @@ import {
   buildUpdateStockIssuePayload,
   validateStockIssueDraftLines,
 } from './stock-issue-submit';
+import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
 const itemsById = new Map<string, InventoryItemRecord>([
   [
@@ -499,5 +500,27 @@ describe('stock-issue-submit', () => {
 
     expect(result.payload).toBeNull();
     expect(result.error).toBe('El origen de la venta no puede superar 160 caracteres.');
+  });
+});
+
+describe('stock-issue-submit · números escritos', () => {
+  it.each([
+    ['1,5', 1.5],
+    ['1.000', null],
+  ])('lee «%s» como %s', (typed, expected) => {
+    const result = buildCreateStockIssuePayload({
+      type: StockIssueType.TECHNICIAN_CUSTODY,
+      sourceLocationId: 'loc-1',
+      destinationLocationId: 'loc-2',
+      commercialRefId: '',
+      originRefId: '',
+      costCenter: '',
+      reason: '',
+      itemsById,
+      lines: [{ ...baseLine, itemId: 'item-1', requestedQty: typed }],
+    });
+
+    expect(result.payload?.lines[0]?.requestedQty ?? null).toBe(expected);
+    if (expected === null) expect(result.error).toBe(UNREADABLE_NUMBER_MESSAGE);
   });
 });

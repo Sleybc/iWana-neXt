@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Button,
+  EmptyState,
   Input,
   Panel,
   Select,
@@ -16,10 +16,15 @@ import { getSerializedAssetStatusLabel } from './inventory-labels';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
 import { keepUnlessReplaced, type SerialControl } from './use-serial-control';
+import { typedNumberError, UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
+// Las etiquetas viajan con el formulario: la sección se desmonta al cambiar a otra y, sin ellas,
+// los campos volverían vacíos conservando su valor.
 export interface SaleFormState {
   itemId: string;
+  itemLabel?: string | null;
   locationId: string;
+  locationLabel?: string | null;
   quantity: string;
   commercialRefId: string;
   serialNumber: string;
@@ -28,8 +33,11 @@ export interface SaleFormState {
 
 export interface ReturnFormState {
   itemId: string;
+  itemLabel?: string | null;
   sourceLocationId: string;
+  sourceLabel?: string | null;
   destinationLocationId: string;
+  destinationLabel?: string | null;
   quantity: string;
   serialNumber: string;
   targetStatus: SerializedAssetStatus;
@@ -37,6 +45,8 @@ export interface ReturnFormState {
 }
 
 interface MovementsWorkspaceProps {
+  /** Sin `inventory.stock.manage` no hay nada que registrar. */
+  canManage?: boolean;
   saleForm: SaleFormState;
   onSaleFormChange: (next: SaleFormState) => void;
   returnForm: ReturnFormState;
@@ -44,9 +54,19 @@ interface MovementsWorkspaceProps {
   saleSerialControl: SerialControl;
   returnSerialControl: SerialControl;
   isSubmittingMovement: boolean;
-  movementError: string | null;
+  /** El rechazo se muestra en el formulario que lo provocó. */
+  movementError: { form: 'sale' | 'return'; message: string } | null;
   onSale: () => void;
   onReturn: () => void;
+}
+
+function MovementError({ message }: { message: string }) {
+  return (
+    <Alert variant="error">
+      <AlertTitle>No fue posible registrar el movimiento</AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
 }
 
 function SerialInput({
@@ -98,13 +118,8 @@ export function MovementsWorkspace({
   movementError,
   onSale,
   onReturn,
+  canManage = true,
 }: MovementsWorkspaceProps) {
-  const [saleItemLabel, setSaleItemLabel] = useState<string | null>(null);
-  const [saleLocationLabel, setSaleLocationLabel] = useState<string | null>(null);
-  const [returnItemLabel, setReturnItemLabel] = useState<string | null>(null);
-  const [returnSourceLabel, setReturnSourceLabel] = useState<string | null>(null);
-  const [returnDestinationLabel, setReturnDestinationLabel] = useState<string | null>(null);
-
   const returnTargetStatusOptions = RETURN_TARGET_STATUSES.map((status) => ({
     value: status,
     label: getSerializedAssetStatusLabel(status),
@@ -113,8 +128,23 @@ export function MovementsWorkspace({
   const saleMissingSerial = saleSerialControl === 'required' && !saleForm.serialNumber.trim();
   const returnHasSerial = Boolean(returnForm.serialNumber.trim());
   const returnMissingSerial = returnSerialControl === 'required' && !returnHasSerial;
+  // Con serial la cantidad es 1 y lo escrito no se usa.
+  const unreadableSale =
+    saleSerialControl !== 'required' && Boolean(typedNumberError(saleForm.quantity));
+  const unreadableReturn =
+    returnSerialControl !== 'required' && Boolean(typedNumberError(returnForm.quantity));
   const showTargetStatus =
     returnSerialControl === 'required' || (returnSerialControl === 'unknown' && returnHasSerial);
+
+  if (!canManage) {
+    return (
+      <EmptyState
+        variant="block"
+        title="Sin permiso para registrar movimientos"
+        message="Pide a quien administra los accesos el permiso para gestionar existencias."
+      />
+    );
+  }
 
   return (
     <div className="space-y-6" data-testid="movements-workspace">
@@ -128,12 +158,12 @@ export function MovementsWorkspace({
               id="sale-item"
               label="Producto"
               value={saleForm.itemId || null}
-              selectedLabel={saleItemLabel}
+              selectedLabel={saleForm.itemLabel ?? null}
               onChange={(itemId, item) => {
-                setSaleItemLabel(item ? item.label : null);
                 onSaleFormChange({
                   ...saleForm,
                   itemId: itemId ?? '',
+                  itemLabel: item?.label ?? null,
                   serialNumber: keepUnlessReplaced(saleForm.itemId, itemId, saleForm.serialNumber),
                 });
               }}
@@ -142,10 +172,13 @@ export function MovementsWorkspace({
               id="sale-location"
               label="Ubicación"
               value={saleForm.locationId || null}
-              selectedLabel={saleLocationLabel}
+              selectedLabel={saleForm.locationLabel ?? null}
               onChange={(locationId, item) => {
-                setSaleLocationLabel(item ? item.label : null);
-                onSaleFormChange({ ...saleForm, locationId: locationId ?? '' });
+                onSaleFormChange({
+                  ...saleForm,
+                  locationId: locationId ?? '',
+                  locationLabel: item?.label ?? null,
+                });
               }}
             />
             <Input
@@ -158,6 +191,7 @@ export function MovementsWorkspace({
                 saleForm.quantity,
                 'Con serial se vende una unidad.',
               )}
+              error={unreadableSale ? UNREADABLE_NUMBER_MESSAGE : undefined}
               onChange={(event) => onSaleFormChange({ ...saleForm, quantity: event.target.value })}
             />
             <Input
@@ -186,12 +220,16 @@ export function MovementsWorkspace({
                 !saleForm.itemId ||
                 !saleForm.locationId ||
                 !saleForm.commercialRefId ||
-                saleMissingSerial
+                saleMissingSerial ||
+                unreadableSale
               }
               onClick={onSale}
             >
               Registrar venta
             </Button>
+            {movementError?.form === 'sale' ? (
+              <MovementError message={movementError.message} />
+            ) : null}
           </div>
         </Panel>
 
@@ -204,12 +242,12 @@ export function MovementsWorkspace({
               id="return-item"
               label="Producto"
               value={returnForm.itemId || null}
-              selectedLabel={returnItemLabel}
+              selectedLabel={returnForm.itemLabel ?? null}
               onChange={(itemId, item) => {
-                setReturnItemLabel(item ? item.label : null);
                 onReturnFormChange({
                   ...returnForm,
                   itemId: itemId ?? '',
+                  itemLabel: item?.label ?? null,
                   serialNumber: keepUnlessReplaced(
                     returnForm.itemId,
                     itemId,
@@ -222,12 +260,12 @@ export function MovementsWorkspace({
               id="return-source"
               label="Bodega de origen"
               value={returnForm.sourceLocationId || null}
-              selectedLabel={returnSourceLabel}
+              selectedLabel={returnForm.sourceLabel ?? null}
               onChange={(locationId, item) => {
-                setReturnSourceLabel(item ? item.label : null);
                 onReturnFormChange({
                   ...returnForm,
                   sourceLocationId: locationId ?? '',
+                  sourceLabel: item?.label ?? null,
                 });
               }}
             />
@@ -235,12 +273,12 @@ export function MovementsWorkspace({
               id="return-destination"
               label="Bodega de destino"
               value={returnForm.destinationLocationId || null}
-              selectedLabel={returnDestinationLabel}
+              selectedLabel={returnForm.destinationLabel ?? null}
               onChange={(locationId, item) => {
-                setReturnDestinationLabel(item ? item.label : null);
                 onReturnFormChange({
                   ...returnForm,
                   destinationLocationId: locationId ?? '',
+                  destinationLabel: item?.label ?? null,
                 });
               }}
             />
@@ -254,6 +292,7 @@ export function MovementsWorkspace({
                 returnForm.quantity,
                 'Con serial se devuelve una unidad.',
               )}
+              error={unreadableReturn ? UNREADABLE_NUMBER_MESSAGE : undefined}
               onChange={(event) =>
                 onReturnFormChange({ ...returnForm, quantity: event.target.value })
               }
@@ -291,22 +330,19 @@ export function MovementsWorkspace({
                 !returnForm.itemId ||
                 !returnForm.sourceLocationId ||
                 !returnForm.destinationLocationId ||
-                returnMissingSerial
+                returnMissingSerial ||
+                unreadableReturn
               }
               onClick={onReturn}
             >
               Registrar devolución
             </Button>
+            {movementError?.form === 'return' ? (
+              <MovementError message={movementError.message} />
+            ) : null}
           </div>
         </Panel>
       </div>
-
-      {movementError ? (
-        <Alert variant="error">
-          <AlertTitle>No fue posible registrar el movimiento</AlertTitle>
-          <AlertDescription>{movementError}</AlertDescription>
-        </Alert>
-      ) : null}
     </div>
   );
 }

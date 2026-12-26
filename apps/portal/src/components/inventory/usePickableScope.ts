@@ -5,13 +5,8 @@ import type { StockIssuePickableItem } from '@iwana/shared';
 import { inventoryApi, type ListPickableItemsParams } from '@/lib/api-client';
 import { normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
-import type { StockIssueSourceTab } from './StockIssueSourceTabs';
 
 export type PickableScope = 'with-stock' | 'catalog';
-
-export function scopeForTab(tab: StockIssueSourceTab): PickableScope {
-  return tab === 'suggestions' ? 'with-stock' : 'catalog';
-}
 
 /**
  * Estado de un listado de elegibles. El modo de pie lo declara el servidor en

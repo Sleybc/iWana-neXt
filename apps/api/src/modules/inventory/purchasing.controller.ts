@@ -15,10 +15,18 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiExtraModels,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { AccessPermissionKey } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
@@ -41,6 +49,8 @@ import {
   CancelPurchaseOrderSchema,
   CancelPurchaseRequestDto,
   CancelPurchaseRequestSchema,
+  ClosePurchaseOrderDto,
+  ClosePurchaseOrderSchema,
   CreatePurchaseRequestAwardsDto,
   CreatePurchaseRequestAwardsSchema,
   CreatePurchaseOrderDto,
@@ -88,6 +98,9 @@ import { SupplierProfileService } from './services/supplier-profile.service';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 
+/** El contacto llega en la respuesta con el resumen de Parties; no debe quedar en la auditoría. */
+const SUPPLIER_AUDIT_OMITTED = ['primaryContact', 'city'] as const;
+
 @ApiTags('purchasing')
 @ApiExtraModels(
   InventoryListMetaDto,
@@ -134,14 +147,16 @@ export class PurchasingController {
       'Filtros Ola 6: search, kpiPreset, status, requestType, priority. Orden: createdAt DESC, id DESC. ' +
       'Cada fila incluye fulfillmentStatus: eje de abastecimiento derivado en servidor de las ' +
       'órdenes de compra vivas, que distingue mercancía en tránsito de mercancía ya recibida ' +
-      'cuando status se queda en CONVERTED_TO_PO. Incluye también awardCoverage: eje derivado de ' +
+      'cuando status se queda en CONVERTED_TO_PO, y closedWithShortage: true si alguna orden se ' +
+      'cerró con cantidades sin recibir. Incluye también awardCoverage: eje derivado de ' +
       'cobertura de adjudicación (ADR-087, propuesto) calculado desde los lineStatus de las líneas.',
   })
   @ApiResponse({
     status: 200,
     description:
       'Lista paginada `{ data, meta }` (ListMeta: mode page|cursor). ' +
-      'Cada elemento de `data` agrega `fulfillmentStatus` (PurchaseRequestFulfillmentStatus) y ' +
+      'Cada elemento de `data` agrega `fulfillmentStatus` (PurchaseRequestFulfillmentStatus), ' +
+      '`closedWithShortage` (boolean) y ' +
       '`awardCoverage` (PurchaseRequestAwardCoverage).',
   })
   listRequests(
@@ -170,9 +185,14 @@ export class PurchasingController {
     summary: 'Obtener detalle completo de una solicitud de compra',
     description:
       'Incluye cotizaciones con payableAmount y taxes, y purchaseTaxPresets del catálogo PURCHASE. ' +
-      'request.fulfillmentStatus expone el eje de abastecimiento derivado de las órdenes de compra y ' +
+      'request.fulfillmentStatus expone el eje de abastecimiento derivado de las órdenes de compra, ' +
+      'request.closedWithShortage si alguna se cerró con cantidades sin recibir y ' +
       'request.awardCoverage el eje de cobertura de adjudicación (ADR-087, propuesto); el mismo ' +
-      'valor awardCoverage viaja en la raíz de la respuesta.',
+      'valor awardCoverage viaja en la raíz de la respuesta. awards[].orderedQuantity es lo ya ' +
+      'ordenado de esa adjudicación en órdenes no canceladas; lines[].orderedQuantity, lo de toda ' +
+      'la línea, con o sin adjudicación y de cualquier proveedor (lo que cuenta el tope al ' +
+      'ordenar). Ambas son cadenas con dos decimales. estimatedAmount es lo adjudicado si ' +
+      'ya hay adjudicaciones; si no, la oferta más alta de un solo proveedor con su envío.',
   })
   getRequest(@Param('id', ParseUUIDPipe) id: string) {
     return this.purchasingQueryService.getRequestDetail(id);
@@ -213,6 +233,12 @@ export class PurchasingController {
     status: 201,
     description: 'Cotización persistida con payableAmount y taxes calculados',
   })
+  @ApiResponse({
+    status: 400,
+    description:
+      'La solicitud ya está aprobada, rechazada o cancelada; o la invitación fue declinada, ' +
+      'venció o se canceló.',
+  })
   addQuote(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(AddSupplierQuoteSchema)) body: AddSupplierQuoteDto,
@@ -248,7 +274,18 @@ export class PurchasingController {
 
   @Post('requests/:id/approve')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
-  @ApiOperation({ summary: 'Aprobar solicitud de compra' })
+  @ApiOperation({
+    summary: 'Aprobar solicitud de compra',
+    description:
+      'La aprueba una persona distinta de quien la solicitó y de quien la editó por última vez ' +
+      '(lastEditedByUserId), también si es administradora.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Quien aprueba es quien la solicitó o la editó por última vez, o la solicitud ya no admite ' +
+      'aprobación.',
+  })
   approveRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(ApprovePurchaseRequestSchema)) body: ApprovePurchaseRequestDto,
@@ -279,6 +316,11 @@ export class PurchasingController {
   @Post('requests/:id/cancel')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @ApiOperation({ summary: 'Cancelar solicitud de compra' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'REQUEST_HAS_LIVE_ORDERS: tiene órdenes sin aprobar, sin recibir o recibidas en parte.',
+  })
   cancelRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(CancelPurchaseRequestSchema)) body: CancelPurchaseRequestDto,
@@ -312,7 +354,16 @@ export class PurchasingController {
   @Post('orders/:id/approve')
   @HttpCode(HttpStatus.OK)
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
-  @ApiOperation({ summary: 'Aprobar orden de compra (PENDING_APPROVAL → APPROVED)' })
+  @ApiOperation({
+    summary: 'Aprobar orden de compra (PENDING_APPROVAL → APPROVED)',
+    description: 'La aprueba una persona distinta de quien la creó, también si es administradora.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Quien aprueba es quien la creó, no quedó registrado quién la creó, el proveedor no puede ' +
+      'usarse, o la orden no está pendiente de aprobación. No cambia nada.',
+  })
   approveOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
     return this.purchasingService.approvePurchaseOrder(id, actor);
   }
@@ -339,10 +390,22 @@ export class PurchasingController {
   @HttpCode(HttpStatus.OK)
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @ApiOperation({
-    summary: 'Cerrar orden de compra completamente recibida (FULLY_RECEIVED → CLOSED)',
+    summary: 'Cerrar orden de compra recibida en todo o en parte (→ CLOSED)',
+    description:
+      'Con cantidades sin recibir exige reason; ese saldo deja de contar como pendiente en la ' +
+      'solicitud y en la reposición. Una orden sin nada recibido se cancela, no se cierra.',
   })
-  closeOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {
-    return this.purchasingService.closePurchaseOrder(id, actor);
+  @ApiBody({ type: ClosePurchaseOrderDto, required: false })
+  @ApiResponse({
+    status: 400,
+    description: 'Falta el motivo con cantidades sin recibir, o la orden no tiene nada recibido.',
+  })
+  closeOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ClosePurchaseOrderSchema)) body: ClosePurchaseOrderDto,
+    @CurrentUser() actor: JwtPayload,
+  ) {
+    return this.purchasingService.closePurchaseOrder(id, body, actor);
   }
 
   @Post('requests/:id/awards')
@@ -365,9 +428,16 @@ export class PurchasingController {
       'snapshot económico cuando derivan de cotización, y cobertura de la solicitud tras el lote.',
   })
   @ApiResponse({
+    status: 400,
+    description:
+      'Cotización o cantidad no válidas. AWARD_EXCEEDS_REQUEST: con lo ya ordenado a otro ' +
+      'proveedor sin adjudicación se supera lo solicitado.',
+  })
+  @ApiResponse({
     status: 409,
     description:
-      'AWARD_PARTY_CONFLICT: producto ya adjudicado a otro proveedor en un tipo no PROJECT.',
+      'AWARD_PARTY_CONFLICT: producto ya adjudicado a otro proveedor en un tipo no PROJECT. ' +
+      'AWARD_ALREADY_ORDERED: la adjudicación que se quiere cambiar ya tiene una orden viva.',
   })
   createAwards(
     @Param('id', ParseUUIDPipe) id: string,
@@ -422,7 +492,12 @@ export class PurchasingController {
 
   @Get('orders/:id')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_READ)
-  @ApiOperation({ summary: 'Obtener orden de compra con líneas' })
+  @ApiOperation({
+    summary: 'Obtener orden de compra con líneas',
+    description:
+      'lines[].shortageQuantity y lines[].damagedQuantity suman lo reportado como faltante y ' +
+      'dañado en las recepciones de la línea; no reducen lo pendiente por recibir.',
+  })
   getOrder(@Param('id', ParseUUIDPipe) id: string) {
     return this.purchasingService.getOrderById(id);
   }
@@ -439,12 +514,14 @@ export class PurchasingController {
   @Get('providers/:partyRefId/summary')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_READ)
   @ApiOperation({ summary: 'Obtener ficha resumida de proveedor' })
+  @ApiResponse({ status: 404, description: 'El tercero no existe o nunca fue proveedor.' })
   getProviderSummary(@Param('partyRefId', ParseUUIDPipe) partyRefId: string) {
     return this.purchasingQueryService.getProviderSummary(partyRefId);
   }
 
   @Post('suppliers')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
+  @AuditOmitResponseFields(...SUPPLIER_AUDIT_OMITTED)
   @ApiOperation({ summary: 'Dar de alta un proveedor con perfil comercial' })
   createSupplier(
     @Body(new ZodValidationPipe(CreateSupplierSchema)) body: CreateSupplierDto,
@@ -505,6 +582,7 @@ export class PurchasingController {
 
   @Patch('suppliers/:partyRefId')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
+  @AuditOmitResponseFields(...SUPPLIER_AUDIT_OMITTED)
   @ApiOperation({ summary: 'Actualizar datos comerciales del proveedor' })
   updateSupplier(
     @Param('partyRefId', ParseUUIDPipe) partyRefId: string,
@@ -516,6 +594,7 @@ export class PurchasingController {
 
   @Post('suppliers/:partyRefId/status')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
+  @AuditOmitResponseFields(...SUPPLIER_AUDIT_OMITTED)
   @ApiOperation({ summary: 'Cambiar estado del perfil comercial del proveedor' })
   setSupplierStatus(
     @Param('partyRefId', ParseUUIDPipe) partyRefId: string,
@@ -538,7 +617,19 @@ export class PurchasingController {
       'el snapshot del award, si no la línea de su cotización; solo la escotilla de proveedor sin ' +
       'cotización toma el valor del cliente, y un valor divergente del resuelto en más de un ' +
       'céntimo responde 400 UNIT_COST_MISMATCH (CA-308). Ninguna orden se crea con costo cero por ' +
-      'falta de dato.',
+      'falta de dato. La orden nace PENDING_APPROVAL aunque se pida APPROVED si alguna línea no ' +
+      'viene de la solicitud, o si su adjudicación no es de una cotización de esa solicitud con ' +
+      'el mismo proveedor y precio; si nace aprobada, su aprobador es el de la solicitud. Un ' +
+      'producto que está en la solicitud siempre queda ligado a su línea: si se omite ' +
+      'purchaseRequestLineId lo resuelve el servidor. Una línea sin ninguna adjudicación admite ' +
+      'la orden manual, con unitCost obligatorio, hasta lo solicitado menos lo ya ordenado.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'El producto no es el de su línea de solicitud, ORDER_EXCEEDS_AWARD, UNIT_COST_MISMATCH, ' +
+      'ORDER_EXCEEDS_REQUEST (sin adjudicación, supera lo que falta por ordenar) o ' +
+      'REQUEST_LINE_REQUIRED (el producto está en varias líneas y falta purchaseRequestLineId).',
   })
   createOrder(
     @Body(new ZodValidationPipe(CreatePurchaseOrderSchema)) body: CreatePurchaseOrderDto,
@@ -553,6 +644,17 @@ export class PurchasingController {
   @Post('orders/:id/receipts')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @ApiOperation({ summary: 'Registrar recepción de una orden de compra' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'La bodega destino no está activa, una línea no es válida, o UNIT_COST_MISMATCH: su costo ' +
+      'no es el de la orden.',
+  })
+  @ApiResponse({ status: 404, description: 'La orden o la bodega destino no existe.' })
+  @ApiResponse({
+    status: 409,
+    description: 'La `idempotencyKey` ya registró una recepción con otros datos o de otra orden.',
+  })
   receiveOrder(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(ReceivePurchaseOrderSchema)) body: ReceivePurchaseOrderDto,
@@ -598,6 +700,7 @@ export class PurchasingController {
   @Post('rfqs/:rfqId/close')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @ApiOperation({ summary: 'Cerrar ronda de cotización' })
+  @ApiResponse({ status: 400, description: 'La ronda está cancelada.' })
   closeRfq(@Param('rfqId', ParseUUIDPipe) rfqId: string, @CurrentUser() actor: JwtPayload) {
     return this.rfqService.close(rfqId, actor);
   }

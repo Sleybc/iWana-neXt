@@ -164,7 +164,7 @@ export function withholdingAmountOrNull(value: string | undefined): string | nul
 export const INSTALLATION_VALUE_SOURCES = {
   PRECIO_COMERCIAL: 'Precio comercial vigente',
   COSTO_PROMEDIO: 'Costo promedio de inventario',
-  SIN_VALOR: 'Sin valor de referencia',
+  SIN_VALOR: 'Valor no disponible',
 } satisfies Record<BillingInstallationValueSource, string>;
 
 export const DOCUMENT_VOID_REASONS = {

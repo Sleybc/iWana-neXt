@@ -148,6 +148,7 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
           status?: InventoryItemStatus;
           serial?: boolean;
           kind?: InventoryItemKind;
+          controlled?: boolean;
           balances?: Array<[string, number, number?]>;
         },
       ) => {
@@ -161,6 +162,7 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
           category: InventoryItemCategory.CONSUMABLES,
           categoryId,
           itemKind: options.kind ?? InventoryItemKind.STOCK,
+          inventoryControlled: options.controlled ?? true,
           trackingMode: options.serial
             ? InventoryTrackingMode.SERIALIZED
             : InventoryTrackingMode.CONSUMABLE,
@@ -205,7 +207,15 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
         kind: InventoryItemKind.SERVICE,
         balances: [[L.main, 1]],
       });
-      // Comprometido: existencia 12, disponible 4 → bajo mínimo.
+      // Sin control de inventario: solo se ve mientras tenga existencia, y no lleva nivel.
+      await addItem('LIBRE-SIN', { controlled: false, minimum: 5, reorder: 10 });
+      await addItem('LIBRE-CON', {
+        controlled: false,
+        minimum: 5,
+        reorder: 10,
+        balances: [[L.main, 1]],
+      });
+      // Reservado: existencia 12, disponible 4 → bajo mínimo.
       await addItem('RESERVADO', { minimum: 5, reorder: 10, balances: [[L.main, 12, 8]] });
       // Suficiente en total aunque en la oficina haya una sola unidad.
       await addItem('REPARTIDO', {
@@ -369,8 +379,11 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
     }
   });
 
-  /** 28 + 2 sin reorden + inactivo y servicio con existencia + reservado + repartido + 5 de custodia. */
-  const UNIVERSE = 39;
+  /**
+   * 28 + 2 sin reorden + inactivo, servicio y sin control con existencia + reservado + repartido
+   * + 5 de custodia.
+   */
+  const UNIVERSE = 40;
 
   it('lista el universo completo sin repetir ni perder filas entre páginas', async () => {
     await asTenant(tenantA, async () => {
@@ -399,9 +412,26 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
     });
   });
 
+  it('sin control de inventario: visible solo con existencia y en ningún nivel', async () => {
+    await asTenant(tenantA, async () => {
+      const free = await list({ search: 'producto libre' });
+
+      expect(free.data.map((row) => [row.id, row.level, row.inventoryControlled])).toEqual([
+        [item.get('LIBRE-CON'), 'ok', false],
+      ]);
+      expect(free.levelCounts).toEqual({ all: 1, belowMinimum: 0, belowReorder: 0, ok: 0 });
+      for (const level of STOCK_LEVELS) {
+        expect((await list({ search: 'producto libre', level })).meta.total).toBe(0);
+      }
+    });
+  });
+
   it('ordena por urgencia, con los productos sin reorden en su sitio', async () => {
     await asTenant(tenantA, async () => {
-      const rows = await listAll();
+      const all = await listAll();
+      // Sin control no hay urgencia: al final en los dos sentidos.
+      expect(all.at(-1)!.id).toBe(item.get('LIBRE-CON'));
+      const rows = all.filter((row) => row.inventoryControlled);
       const urgency = (row: StockOverviewRecord) => {
         const divisor = Number(row.reorderPoint) || Number(row.minimumStock);
         if (divisor) return Number(row.available) / divisor;
@@ -415,6 +445,7 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
 
       const desc = await listAll({ sortDir: 'desc' });
       expect(urgency(desc[0]!)).toBe(Number.POSITIVE_INFINITY);
+      expect(desc.at(-1)!.id).toBe(item.get('LIBRE-CON'));
 
       const byName = (await listAll({ sortBy: 'name' })).map((row) => row.name);
       expect((await listAll({ sortBy: 'name', sortDir: 'desc' })).map((row) => row.name)).toEqual(
@@ -444,8 +475,12 @@ const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
         expect(levelCounts.belowReorder).toBe(totals.get('below-reorder'));
         expect(levelCounts.ok).toBe(totals.get('ok'));
         expect(totals.get('out')!).toBeLessThanOrEqual(levelCounts.belowMinimum);
+        const uncontrolled = (await listAll(filters)).filter((row) => !row.inventoryControlled);
         expect(levelCounts.all).toBe(
-          levelCounts.belowMinimum + levelCounts.belowReorder + levelCounts.ok,
+          levelCounts.belowMinimum +
+            levelCounts.belowReorder +
+            levelCounts.ok +
+            uncontrolled.length,
         );
       }
     });

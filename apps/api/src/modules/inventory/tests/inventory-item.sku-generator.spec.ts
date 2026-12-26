@@ -62,9 +62,7 @@ describe('InventoryItemService — generacion automatica de SKU', () => {
     select: jest.Mock;
     where: jest.Mock;
     andWhere: jest.Mock;
-    orderBy: jest.Mock;
-    limit: jest.Mock;
-    getRawOne: jest.Mock;
+    getRawMany: jest.Mock;
   };
 
   beforeEach(() => {
@@ -89,9 +87,7 @@ describe('InventoryItemService — generacion automatica de SKU', () => {
       select: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      getRawOne: jest.fn().mockResolvedValue(null),
+      getRawMany: jest.fn().mockResolvedValue([]),
     };
   });
 
@@ -169,6 +165,9 @@ describe('InventoryItemService — generacion automatica de SKU', () => {
   });
 
   it('reintenta ante colision de unicidad (23505) y agrega sufijo en el segundo intento', async () => {
+    skuQueryBuilder.getRawMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ sku: 'NET-STK-ONTGP' }]);
     const save = jest.fn().mockRejectedValueOnce(makeUniqueViolation()).mockResolvedValueOnce({
       id: 'item-3',
       tenantId: 'tenant-001',
@@ -200,6 +199,10 @@ describe('InventoryItemService — generacion automatica de SKU', () => {
 
     expect(result.sku).toBe('NET-STK-ONTGP-001');
     expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith(
+      InventoryItem,
+      expect.objectContaining({ sku: 'NET-STK-ONTGP-001' }),
+    );
   });
 
   it('falla tras agotar los reintentos de colision de unicidad', async () => {

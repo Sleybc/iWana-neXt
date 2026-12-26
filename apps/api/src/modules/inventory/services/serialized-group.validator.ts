@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { EntityManager, In } from 'typeorm';
 import { InventoryItem, SerializedAsset, StockIssueLineSerial } from '@iwana/db';
+import { DAMAGED_ASSET_MESSAGE, findDamagedAssets } from './damaged-stock.util';
 import { assertSerialGroupQty } from './serial-group.utils';
 import {
   SERIAL_COMMIT_TERMINAL_STATUSES,
@@ -168,7 +169,21 @@ export class SerializedGroupValidator {
     }
   }
 
-  /** Al despachar: cada equipo de la salida sigue en el origen y en un estado que permite salir. */
+  /** Un equipo dañado no sale hasta repararse, aunque figure como disponible. */
+  async assertNotDamaged(
+    manager: EntityManager,
+    tenantId: string,
+    assetById: Map<string, SerializedAsset>,
+  ): Promise<void> {
+    const [damagedId] = await findDamagedAssets(manager, tenantId, [...assetById.values()]);
+    if (damagedId) {
+      throw new BadRequestException(
+        `${this.buildAssetLabel(assetById)(damagedId)} ${DAMAGED_ASSET_MESSAGE}`,
+      );
+    }
+  }
+
+  /** Al despachar: cada equipo de la salida sigue en el origen, disponible y sin daño. */
   async assertStillDispatchable(
     manager: EntityManager,
     tenantId: string,
@@ -185,6 +200,7 @@ export class SerializedGroupValidator {
       assetById,
       sourceLocationId,
     );
+    await this.assertNotDamaged(manager, tenantId, assetById);
   }
 
   /**
@@ -224,7 +240,7 @@ export class SerializedGroupValidator {
     const firstCommitted = committed[0];
     if (firstCommitted) {
       throw new BadRequestException(
-        `${assetLabel(firstCommitted.serializedAssetId)} ya está comprometido en otra salida.`,
+        `${assetLabel(firstCommitted.serializedAssetId)} ya está reservado en otra salida.`,
       );
     }
   }
@@ -252,6 +268,7 @@ export class SerializedGroupValidator {
 
     this.assertNoRepeatedAssets(allAssetIds, assetLabel);
     this.assertAssetsEligible(entries, assetById, sourceLocationId);
+    await this.assertNotDamaged(manager, tenantId, assetById);
     await this.assertNotCommittedElsewhere(
       manager,
       tenantId,

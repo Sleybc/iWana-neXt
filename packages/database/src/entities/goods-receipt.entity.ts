@@ -9,6 +9,10 @@ import {
 import { GoodsReceiptStatus } from '@iwana/shared';
 
 @Index('idx_goods_receipts_tenant_po_date', ['tenantId', 'purchaseOrderId', 'receivedAt'])
+@Index('uq_goods_receipts_tenant_idempotency_key', ['tenantId', 'idempotencyKey'], {
+  unique: true,
+  where: `"idempotency_key" IS NOT NULL`,
+})
 @Entity({ name: 'goods_receipts' })
 export class GoodsReceipt {
   @PrimaryGeneratedColumn('uuid')
@@ -39,6 +43,25 @@ export class GoodsReceipt {
 
   @Column({ type: 'text', nullable: true })
   notes: string | null;
+
+  /** Reintento seguro de la recepción. `select: false`: no sale en ninguna lectura ni respuesta. */
+  @Column({
+    name: 'idempotency_key',
+    type: 'varchar',
+    length: 160,
+    nullable: true,
+    select: false,
+  })
+  idempotencyKey?: string | null;
+
+  @Column({
+    name: 'creation_request_hash',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+    select: false,
+  })
+  creationRequestHash?: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

@@ -26,6 +26,7 @@ describe('StockLocationService', () => {
 
   it('generates a location code when code is omitted', async () => {
     const manager = {
+      query: jest.fn(),
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => ({
@@ -63,6 +64,7 @@ describe('StockLocationService', () => {
   it('keeps manual code creation when code is provided', async () => {
     const createQueryBuilder = jest.fn();
     const manager = {
+      query: jest.fn(),
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockImplementation(async (_entity, payload) => ({
@@ -91,6 +93,7 @@ describe('StockLocationService', () => {
 
   it('translates duplicate active mobile responsible collisions into conflict errors on create', async () => {
     const manager = {
+      query: jest.fn(),
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn((_entity, payload) => payload),
       save: jest.fn().mockRejectedValue(

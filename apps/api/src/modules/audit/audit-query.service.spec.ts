@@ -1,5 +1,5 @@
 import { DataSource, In, Not } from 'typeorm';
-import { AuditAction } from '@iwana/shared';
+import { AccessPermissionKey, AuditAction } from '@iwana/shared';
 import { AuditQueryService } from './audit-query.service';
 import { AuditActorResolver } from './audit-actor.resolver';
 
@@ -205,6 +205,33 @@ describe('AuditQueryService', () => {
     expect(dto?.newValue).toEqual({ id: 'usr-1', status: 'ACTIVE' });
     expect(dto?.newValue).not.toHaveProperty('firstName');
     expect(dto?.newValue).not.toHaveProperty('token');
+  });
+
+  it.each([
+    ['sin permisos resueltos', undefined, { name: 'Conector' }, ['name']],
+    [
+      'con inventory.costs.read',
+      [AccessPermissionKey.INVENTORY_COSTS_READ],
+      { name: 'Conector', averageCost: '4.00' },
+      ['name', 'averageCost'],
+    ],
+  ])('%s: costos de inventario en el listado', async (_name, permissions, newValue, changed) => {
+    (queryBuilder.getMany as jest.Mock).mockResolvedValueOnce([
+      {
+        ...baseEntry,
+        entityType: 'Inventory',
+        newValue: {
+          name: 'Conector',
+          averageCost: '4.00',
+          _auditChangedFields: ['name', 'averageCost'],
+        },
+      },
+    ]);
+
+    const [row] = (await service.query({ limit: 50 }, permissions)).data;
+
+    expect(row?.newValue).toEqual(newValue);
+    expect(row?.changedFields).toEqual(changed);
   });
 
   it('aplica filtro fromDate/toDate como rango en query', async () => {

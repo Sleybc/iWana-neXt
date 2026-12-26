@@ -45,6 +45,9 @@ interface SummaryContactInput {
   metadata?: Record<string, unknown> | null;
 }
 
+export const SUPPLIER_WITHOUT_ACTIVE_ROLE_MESSAGE =
+  'El proveedor no existe o no tiene rol de proveedor activo.';
+
 @Injectable()
 export abstract class SupplierPartyPort {
   abstract getSupplierSummary(partyRefId: string): Promise<SupplierPartySummary | null>;
@@ -62,6 +65,10 @@ export abstract class SupplierPartyPort {
     query?: string,
     page?: number,
   ): Promise<{ data: SupplierPartyListItem[]; total: number; page: number; limit: number }>;
+  /** Todas las referencias de proveedores activos cuyo nombre contiene el texto, sin paginar. */
+  abstract searchSupplierRefs(query: string): Promise<string[]>;
+  /** Si el tercero tiene o tuvo rol de proveedor, en cualquier estado. */
+  abstract hasSupplierRole(partyRefId: string): Promise<boolean>;
   /**
    * Compone el resumen a partir de la identidad leida dentro de la transaccion del alta,
    * sin abrir una conexion nueva (evita el defecto A1: `party` null en el response de create).
@@ -95,6 +102,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       party.partyType,
       party.status,
       contacts,
+      party.city,
     );
   }
 
@@ -111,7 +119,14 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       const contacts = contactsMap.get(party.id) ?? [];
       result.set(
         party.id,
-        this.composeSummary(party.id, party.displayName, party.partyType, party.status, contacts),
+        this.composeSummary(
+          party.id,
+          party.displayName,
+          party.partyType,
+          party.status,
+          contacts,
+          party.city,
+        ),
       );
     }
     return result;
@@ -124,6 +139,15 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       partyRefIds,
     );
     return new Set(resolved);
+  }
+
+  async searchSupplierRefs(query: string): Promise<string[]> {
+    return this.partyReadPort.searchIdsByRole(PartyRoleType.SUPPLIER, query);
+  }
+
+  async hasSupplierRole(partyRefId: string): Promise<boolean> {
+    const roles = await this.partyReadPort.listRoles(partyRefId);
+    return roles.some(({ role }) => role === PartyRoleType.SUPPLIER);
   }
 
   summaryFromIdentity(identity: PartyIdentitySnapshot): SupplierPartySummary {
@@ -152,6 +176,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       party.partyType,
       party.status,
       contacts,
+      party.city,
     );
 
     return {
@@ -170,12 +195,14 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
     partyType: PartyType,
     status: PartyStatus,
     contacts: SummaryContactInput[],
+    partyCity: string | null = null,
   ): SupplierPartySummary {
     const primaryEmail = this.pickContact(contacts, PartyContactType.EMAIL);
     const primaryPhone = this.pickContact(contacts, PartyContactType.PHONE);
     const primaryAddress = this.pickContact(contacts, PartyContactType.ADDRESS);
     const primaryContact = primaryEmail?.value ?? primaryPhone?.value ?? null;
-    const city = this.extractCity(primaryAddress);
+    // Un titular protegido llega sin contactos: su ciudad tampoco sale.
+    const city = this.extractCity(primaryAddress) ?? (contacts.length > 0 ? partyCity : null);
 
     return {
       partyRefId,
@@ -221,16 +248,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
   }
 
   private extractCity(addressContact: SummaryContactInput | null): string | null {
-    if (!addressContact) {
-      return null;
-    }
-
-    const metadata = addressContact.metadata;
-    const metadataCity = metadata?.city;
-    if (typeof metadataCity === 'string' && metadataCity.trim().length > 0) {
-      return metadataCity.trim();
-    }
-
-    return addressContact.value?.trim() || null;
+    const city = addressContact?.metadata?.city;
+    return typeof city === 'string' ? city.trim() || null : null;
   }
 }

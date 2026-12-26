@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
-import { BillingDocumentResponseSchema, CustomerSegment } from '@iwana/shared';
+import { AccessPermissionKey, BillingDocumentResponseSchema, CustomerSegment } from '@iwana/shared';
 import {
   createBillingTenantFixture,
   dropBillingTenantFixture,
@@ -82,7 +82,10 @@ describeWithDb('MOD14 · valor real de la instalación en el documento (PostgreS
   const inTenant = <T>(fn: () => Promise<T>) => TenantContext.run(ctx(), fn);
   const sql = <T = unknown>(text: string, params: unknown[] = []) =>
     runInTenantSchema(dataSource, schemaName, (qr) => qr.query(text, params) as Promise<T>);
-  const detail = (documentId: string) => inTenant(() => documents.findOne(documentId, actorId));
+  const detail = (
+    documentId: string,
+    permissions: AccessPermissionKey[] = [AccessPermissionKey.INVENTORY_COSTS_READ],
+  ) => inTenant(() => documents.findOne(documentId, actorId, permissions));
 
   async function insertFirstCharge(status: 'BORRADOR' | 'EMITIDO'): Promise<string> {
     const periodId = randomUUID();
@@ -352,6 +355,43 @@ describeWithDb('MOD14 · valor real de la instalación en el documento (PostgreS
 
     const pdf = await renderBillingDocumentPdf(result);
     expect(pdf.length).toBeGreaterThan(0);
+  });
+
+  it('sin inventory.costs.read, lo valorado con costo promedio sale sin valor; lo guardado y los montos no cambian', async () => {
+    const documentId = await insertFirstCharge('EMITIDO');
+    closeOrder([
+      ...cableAndConnectors,
+      { itemId: ROUTER, quantity: 1, serialNumber: 'SN-IT-ROUTER-3' },
+    ] as ClosedInstallationConsumptionLine[]);
+    await inTenant(() => capture.capture(order!.executionOrderId));
+    const stored = () =>
+      sql(
+        `SELECT i.position, i.value_source, i.unit_reference_value::text, i.reference_value::text
+           FROM billing_installation_breakdown_items i
+           JOIN billing_installation_breakdowns b ON b.id = i.breakdown_id
+          WHERE b.contract_id = $1 ORDER BY i.position`,
+        [contractId],
+      );
+    const before = [await fiscalSnapshot(documentId), await stored()];
+
+    const full = await detail(documentId);
+    const restricted = await detail(documentId, [AccessPermissionKey.BILLING_INVOICES_READ]);
+
+    expect(full.installationBreakdown?.realValue).toBe('257000.00');
+    expect(restricted).toEqual({
+      ...full,
+      installationBreakdown: {
+        ...full.installationBreakdown,
+        items: full.installationBreakdown!.items.map((item) =>
+          item.valueSource === 'COSTO_PROMEDIO'
+            ? { ...item, valueSource: 'SIN_VALOR', unitReferenceValue: null, referenceValue: null }
+            : item,
+        ),
+        realValue: '180000.00',
+        itemsWithoutValue: 2,
+      },
+    });
+    expect([await fiscalSnapshot(documentId), await stored()]).toEqual(before);
   });
 
   it('documento sin línea INSTALACION del mismo contrato → sin desglose', async () => {

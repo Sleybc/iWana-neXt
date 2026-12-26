@@ -62,6 +62,8 @@ export abstract class IPartyReadPort {
       limit?: number;
     },
   ): Promise<PartySearchResult>;
+  /** Ids de todos los terceros con el rol activo cuyo nombre contiene `search`, sin paginar. */
+  abstract searchIdsByRole(role: PartyRoleType, search: string): Promise<string[]>;
   abstract listRoles(partyId: string): Promise<PartyRoleSnapshot[]>;
   /**
    * Filtra, en una sola consulta, los ids que corresponden a un tercero existente (no eliminado)

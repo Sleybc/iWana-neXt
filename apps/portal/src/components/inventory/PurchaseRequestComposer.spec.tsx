@@ -3,6 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { InventoryItemCategory, InventoryItemKind } from '@iwana/shared';
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
 import { PurchaseRequestComposer } from './PurchaseRequestComposer';
+import { setCanReadCosts } from './inventory-costs.test-double';
+
+jest.mock('@/components/access-control/permissions-context', () =>
+  require('./inventory-costs.test-double').permissionsContextDouble(),
+);
+
+afterEach(() => setCanReadCosts(true));
 
 const catalogOptions: InventoryCatalogOptionRecord[] = [
   {
@@ -220,5 +227,38 @@ describe('PurchaseRequestComposer', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Cantidad ONT-001 - ONT WiFi 6')).toHaveFocus();
     });
+  });
+});
+
+describe('PurchaseRequestComposer · sin permiso de costos', () => {
+  it('el resumen no ofrece total estimado', async () => {
+    setCanReadCosts(false);
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: jest.fn().mockImplementation(() => ({
+        matches: true,
+        media: '',
+        onchange: null,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+      })),
+    });
+    render(
+      <PurchaseRequestComposer
+        catalogOptions={[{ ...catalogOptions[0]!, standardCost: null }]}
+        supplierLabels={{}}
+        isSubmitting={false}
+        error={null}
+        layout="embedded"
+        presentation="create-mode"
+        onSubmit={jest.fn()}
+      />,
+    );
+
+    const aside = await screen.findByRole('complementary', { name: 'Resumen de la solicitud' });
+    expect(within(aside).getByText('Líneas')).toBeInTheDocument();
+    expect(within(aside).queryByText('Total estimado')).not.toBeInTheDocument();
+    expect(within(aside).queryByText('—')).not.toBeInTheDocument();
   });
 });

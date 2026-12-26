@@ -142,6 +142,17 @@ describe('purchase-workbench', () => {
     );
   });
 
+  it('no da por recibida la mercancía de una solicitud cerrada con faltantes', () => {
+    expect(
+      getPurchaseNextAction(
+        buildDetail({
+          status: PurchaseRequestStatus.CONVERTED_TO_PO,
+          closedWithShortage: true,
+        }),
+      )?.message,
+    ).toBe('La orden se cerró con faltantes. El flujo de esta solicitud está cerrado.');
+  });
+
   it('afirma cierre cuando la OC ya está recibida', () => {
     const action = getPurchaseNextAction(
       buildDetail(
@@ -484,5 +495,42 @@ describe('purchase-workbench', () => {
         canAddQuote: false,
       }),
     ).toBe('invitations');
+  });
+
+  it.each([
+    [[PurchaseOrderStatus.PENDING_APPROVAL]],
+    [[PurchaseOrderStatus.FULLY_RECEIVED, PurchaseOrderStatus.PENDING_APPROVAL]],
+  ])(
+    'con una orden pendiente de aprobación y nada por recibir lleva a órdenes (%s)',
+    (statuses) => {
+      const orders = statuses.map((status, index) => ({ id: `po-${index}`, status })) as never;
+
+      expect(
+        getPurchaseNextAction(
+          buildDetail({ status: PurchaseRequestStatus.CONVERTED_TO_PO }, { orders }),
+        ),
+      ).toEqual({
+        message:
+          'Hay una orden pendiente de aprobación: debe aprobarla alguien distinto de quien la creó.',
+        suggestedTab: 'orders',
+      });
+    },
+  );
+});
+
+describe('getPurchaseNextAction · orden manual que cubre lo solicitado', () => {
+  it('sin nada por ordenar no recomienda adjudicar', () => {
+    const detail = {
+      request: { status: PurchaseRequestStatus.APPROVED },
+      approvalPolicy: {},
+      rfq: null,
+      awards: [],
+      lines: [{ id: 'l1', inventoryItemId: 'i1', lineStatus: PurchaseRequestLineStatus.ORDERED }],
+      orders: [{ status: PurchaseOrderStatus.PENDING_APPROVAL }],
+    } as unknown as PurchaseRequestDetailRecord;
+
+    expect(getPurchaseNextAction(detail)?.message).toBe(
+      'Hay una orden pendiente de aprobación: debe aprobarla alguien distinto de quien la creó.',
+    );
   });
 });

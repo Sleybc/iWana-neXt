@@ -6,7 +6,7 @@ import {
   StockCountStatus,
   StockMovementOrigin,
 } from '@iwana/shared';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import {
   InventoryItem,
   StockBalance,
@@ -25,11 +25,13 @@ import {
   UpdateStockCountSchema,
 } from '../dto';
 import { generateSequentialNumber } from '../utils/sequential-number';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import {
   InventoryDomainEventPublisher,
   type ItemStockThresholdSnapshot,
 } from './inventory-domain-event-publisher.service';
+import { lockMovementTargetsWithManager } from './movement-locks.util';
 import { StockLedgerService } from './stock-ledger.service';
 import {
   assertExclusivePageCursor,
@@ -79,6 +81,22 @@ export class CycleCountService {
     if (status === StockCountStatus.CLOSED || status === StockCountStatus.CANCELLED) {
       throw new BadRequestException('El conteo está cerrado o cancelado y no admite cambios.');
     }
+  }
+
+  /** Bloquea la fila: el cierre, la edición y la cancelación de un conteo van uno tras otro. */
+  private async lockCount(
+    manager: EntityManager,
+    tenantId: string,
+    id: string,
+  ): Promise<StockCount> {
+    const count = await manager.findOne(StockCount, {
+      where: { id, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!count) {
+      throw new NotFoundException('El conteo solicitado no existe.');
+    }
+    return count;
   }
 
   private mapLine(line: StockCountLine, item?: InventoryItem | null): StockCountLineView {
@@ -310,10 +328,7 @@ export class CycleCountService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       qr.manager.transaction(async (manager) => {
-        const count = await manager.findOne(StockCount, { where: { id, tenantId } });
-        if (!count) {
-          throw new NotFoundException('El conteo solicitado no existe.');
-        }
+        const count = await this.lockCount(manager, tenantId, id);
 
         this.assertEditable(count.status);
 
@@ -326,13 +341,19 @@ export class CycleCountService {
               throw new NotFoundException('Una de las líneas del conteo no existe.');
             }
 
-            existing.countedQty = this.toQuantity(lineInput.countedQty);
+            existing.countedQty =
+              lineInput.countedQty === null ? null : this.toQuantity(lineInput.countedQty);
             await manager.save(StockCountLine, existing);
             continue;
           }
 
           if (!lineInput.itemId) {
             throw new BadRequestException('Las líneas nuevas del conteo requieren itemId.');
+          }
+          if (lineInput.countedQty === null) {
+            throw new BadRequestException(
+              'Las líneas nuevas del conteo requieren la cantidad contada.',
+            );
           }
 
           const item = await manager.findOne(InventoryItem, {
@@ -346,20 +367,34 @@ export class CycleCountService {
             throw new BadRequestException('Solo se pueden agregar ítems consumibles al conteo.');
           }
 
+          const target = {
+            tenantId,
+            countId: id,
+            itemId: lineInput.itemId,
+            condition: lineInput.condition ?? StockBalanceCondition.NEW,
+          };
+          // Las líneas anteriores de esta petición ya están guardadas: también cuentan.
+          const repeated = await manager.findOne(StockCountLine, {
+            where: { ...target, lotId: lineInput.lotId ?? IsNull() },
+          });
+          if (repeated) {
+            throw new BadRequestException(
+              'El conteo ya incluye ese producto con el mismo lote y condición.',
+            );
+          }
+
           await manager.save(
             StockCountLine,
             manager.create(StockCountLine, {
-              tenantId,
-              countId: id,
-              itemId: lineInput.itemId,
+              ...target,
               lotId: lineInput.lotId ?? null,
-              condition: lineInput.condition ?? StockBalanceCondition.NEW,
               expectedQty: this.toQuantity(lineInput.expectedQty ?? 0),
               countedQty: this.toQuantity(lineInput.countedQty),
             }),
           );
         }
 
+        const before = { status: count.status };
         if (count.status === StockCountStatus.OPEN) {
           count.status = StockCountStatus.COUNTING;
           await manager.save(StockCount, count);
@@ -374,10 +409,14 @@ export class CycleCountService {
         });
         const itemById = new Map(items.map((item) => [item.id, item]));
 
-        return {
-          ...count,
-          lines: lines.map((line) => this.mapLine(line, itemById.get(line.itemId))),
-        };
+        return declareAuditChanges(
+          {
+            ...count,
+            lines: lines.map((line) => this.mapLine(line, itemById.get(line.itemId))),
+          },
+          before,
+          { status: count.status },
+        );
       }),
     );
   }
@@ -395,10 +434,7 @@ export class CycleCountService {
       };
 
       const closed = await qr.manager.transaction(async (manager): Promise<CloseTxResult> => {
-        const count = await manager.findOne(StockCount, { where: { id, tenantId } });
-        if (!count) {
-          throw new NotFoundException('El conteo solicitado no existe.');
-        }
+        const count = await this.lockCount(manager, tenantId, id);
 
         if (count.status === StockCountStatus.CANCELLED) {
           throw new BadRequestException('No se puede cerrar un conteo cancelado.');
@@ -431,11 +467,19 @@ export class CycleCountService {
           quantity: number;
         }> = [];
 
-        for (const line of lines) {
-          if (line.countedQty == null) {
-            continue;
-          }
+        const countedLines = lines.filter((line) => line.countedQty != null);
+        // Antes de leer las existencias: otro cierre o movimiento de la bodega va antes o después.
+        await lockMovementTargetsWithManager(
+          manager,
+          tenantId,
+          countedLines.map((line) => ({
+            itemId: line.itemId,
+            condition: line.condition,
+            locationIds: [count.locationId],
+          })),
+        );
 
+        for (const line of countedLines) {
           const liveOnHand = await this.getLiveOnHand(manager, tenantId, {
             itemId: line.itemId,
             locationId: count.locationId,
@@ -522,10 +566,7 @@ export class CycleCountService {
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       qr.manager.transaction(async (manager) => {
-        const count = await manager.findOne(StockCount, { where: { id, tenantId } });
-        if (!count) {
-          throw new NotFoundException('El conteo solicitado no existe.');
-        }
+        const count = await this.lockCount(manager, tenantId, id);
 
         if (count.status === StockCountStatus.CLOSED) {
           throw new BadRequestException('No se puede cancelar un conteo cerrado.');

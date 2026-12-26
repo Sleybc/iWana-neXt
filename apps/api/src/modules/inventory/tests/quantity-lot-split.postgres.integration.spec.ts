@@ -447,7 +447,7 @@ type Request = Record<string, unknown>;
 
       await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
       await expect(attempt).rejects.toThrow(
-        'No hay disponible suficiente: 4.00 en existencia, 1.00 comprometidos.',
+        'No hay disponible suficiente: 4.00 en existencia, 1.00 reservados.',
       );
       expect(await balances(itemId)).toEqual(['P A: 2', 'P B: 2']);
     });

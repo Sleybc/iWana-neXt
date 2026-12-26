@@ -82,6 +82,8 @@ import { StockIssueService } from '../services/stock-issue.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { StockMovementQueryService } from '../services/stock-movement-query.service';
 import { WriteOffService } from '../services/write-off.service';
+import { acquireTransactionAdvisoryLock } from '../services/inventory-postgres.util';
+import { holdWhile } from './support/hold-while';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -255,7 +257,7 @@ const reservedIn = (issueId: string) =>
         publisher,
         new SerializedGroupValidator(),
       );
-      kardex = new StockMovementQueryService(dataSource);
+      kardex = new StockMovementQueryService(dataSource, {} as never);
       picking = new StockIssuePickingService(dataSource);
       assetService = assets;
     }, 300_000);
@@ -489,6 +491,15 @@ const reservedIn = (issueId: string) =>
         name: 'baja',
         run: (unit: Unit) => requestWriteOff({ serializedAssetId: unit.assetId }),
       },
+      {
+        name: 'devolución',
+        run: (unit: Unit) =>
+          giveBack({
+            itemId: unit.itemId,
+            serialNumber: unit.serial,
+            sourceLocationId: tenant.main,
+          }),
+      },
     ];
 
     const issueTypes = [
@@ -559,6 +570,18 @@ const reservedIn = (issueId: string) =>
       return itemId;
     }
 
+    /** Existencia por condición, con y sin lote, sin las que están en cero. */
+    const byCondition = async (itemId: string) => {
+      const rows = await sql<Array<{ condition: string; lotted: boolean; units: number }>>(
+        `SELECT condition::text, lot_id IS NOT NULL AS lotted, quantity_on_hand::float AS units
+           FROM stock_balances WHERE item_id = $1 AND quantity_on_hand <> 0`,
+        [itemId],
+      );
+      return rows
+        .map((row) => `${row.condition} ${row.lotted ? 'lote' : 'sin lote'}: ${row.units}`)
+        .sort();
+    };
+
     /**
      * Arranca `run` mientras otra transacción retiene el saldo del producto, y la suelta después:
      * así las dos operaciones quedan en curso a la vez en todas las corridas.
@@ -604,6 +627,49 @@ const reservedIn = (issueId: string) =>
         await expect(attempt).rejects.toThrow(reservedIn(issue.id));
         expect(await balances(itemId)).toEqual(['PRINCIPAL lote: 2']);
         expect((await assetState(units[0]!.assetId))[0]).toBe(SerializedAssetStatus.AVAILABLE);
+      });
+
+      it('una salida creada mientras se vende el equipo no lo reserva', async () => {
+        const { itemId, units } = await receive(2);
+        const unit = units[0]!;
+
+        const results = await holdWhile(
+          dataSource,
+          tenant.schemaName,
+          (manager) =>
+            manager.query('SELECT 1 FROM serialized_assets WHERE id = $1 FOR UPDATE', [
+              unit.assetId,
+            ]),
+          [() => sale({ itemId, serialNumber: unit.serial }), () => reserve(unit)],
+        );
+
+        expect(results.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+        expect(await reservedQty(itemId)).toBe(0);
+      });
+
+      it('la devolución de material no toca lo reservado', async () => {
+        const itemId = await looseStock(3);
+        await call((actor) =>
+          issues.create(
+            {
+              ...issueTypes[0]!.extra,
+              sourceLocationId: tenant.main,
+              lines: [{ itemId, requestedQty: 2 }],
+            } as unknown as CreateStockIssueInput,
+            actor,
+          ),
+        );
+        const back = {
+          itemId,
+          sourceLocationId: tenant.main,
+          destinationLocationId: tenant.office,
+        };
+
+        await expect(giveBack({ ...back, quantity: 2 })).rejects.toThrow(
+          'No hay disponible suficiente: 3.00 en existencia, 2.00 reservados.',
+        );
+        await giveBack({ ...back, quantity: 1 });
+        expect(await reservedQty(itemId)).toBe(2);
       });
 
       it('la baja pedida antes de la salida no se aprueba', async () => {
@@ -654,6 +720,202 @@ const reservedIn = (issueId: string) =>
           expect(await reservedQty(itemId)).toBe(2);
         },
       );
+    });
+
+    describe('orden de trabajo frente a salidas y bajas', () => {
+      const returnByOrder = async (itemId: string, serialNumber: string | null) => {
+        const executionOrderId = randomUUID();
+        const { movement } = await call((actor) =>
+          ledger.recordExecutionOrderMovementForInventoryRequest(
+            {
+              executionOrderId,
+              itemId,
+              technicianCustodyId: tenant.technicianRef,
+              quantity: 1,
+              serialNumber,
+              subscriberId: randomUUID(),
+              customerSiteLocationId: tenant.customer,
+              action: ExecutionOrderItemAction.RETURN,
+              finalDisposition: InventoryDisposition.RETURNED_TO_WAREHOUSE,
+              idempotencyKey: randomUUID(),
+            } as never,
+            actor,
+            tenant.technician,
+            async () => undefined,
+          ),
+        );
+        return () =>
+          call((actor) =>
+            ledger.reverseExecutionOrderMovementForInventoryRequest(
+              {
+                executionOrderId,
+                reversalRequestId: randomUUID(),
+                originalStockMovementId: movement.id,
+                technicianCustodyId: tenant.technicianRef,
+              },
+              actor,
+              async () => undefined,
+            ),
+          );
+      };
+
+      it.each([
+        {
+          name: 'reservado en una salida',
+          hold: async (unit: Unit) => {
+            const { id: issueId } = await reserve(unit);
+            return () => call((actor) => issues.cancel(issueId, actor));
+          },
+        },
+        {
+          name: 'con una baja pendiente',
+          hold: async (unit: Unit) => {
+            const { id: writeOffId } = await requestWriteOff({ serializedAssetId: unit.assetId });
+            return () => call((actor) => writeOffs.reject(writeOffId, {} as never, actor));
+          },
+        },
+      ])('el reverso no se lleva un equipo $name', async ({ hold }) => {
+        // La otra unidad deja saldo de sobra: decide el equipo, no la cantidad.
+        const { itemId, units } = await receive(2);
+        const unit = units[0]!;
+        await transfer({ itemId, serialNumber: unit.serial });
+        const reverse = await returnByOrder(itemId, unit.serial);
+        const release = await hold(unit);
+
+        await expect(reverse()).rejects.toMatchObject({ reasonCode: 'REVERSAL_ASSET_MOVED' });
+        expect(await balances(itemId)).toEqual(['PRINCIPAL lote: 2']);
+        expect(await assetState(unit.assetId)).toEqual([
+          SerializedAssetStatus.AVAILABLE,
+          tenant.main,
+        ]);
+
+        await release();
+        await reverse();
+        expect(await balances(itemId)).toEqual(['PRINCIPAL lote: 1', 'TECNICO lote: 1']);
+      });
+
+      const toTechnician = issueTypes[2]!.extra;
+      const issueOperations = [
+        {
+          name: 'edición',
+          type: issueTypes[0]!.extra,
+          run: (issueId: string) =>
+            call((actor) => issues.update(issueId, toTechnician as never, actor)),
+        },
+        { name: 'despacho', type: toTechnician, run: dispatch },
+        {
+          name: 'cancelación',
+          type: toTechnician,
+          run: (issueId: string) => call((actor) => issues.cancel(issueId, actor)),
+        },
+      ];
+
+      it.each(
+        ['devolución', 'reverso'].flatMap((order) =>
+          issueOperations.map((operation) => ({ order, ...operation })),
+        ),
+      )('$order y $name de una salida a la vez no se bloquean', async ({ order, type, run }) => {
+        const { itemId } = await receive(4, InventoryTrackingMode.CONSUMABLE);
+        await transfer({ itemId, quantity: 2 });
+        const reverse = order === 'reverso' ? await returnByOrder(itemId, null) : null;
+        const [balance] = await sql<Array<{ lotId: string }>>(
+          'SELECT lot_id AS "lotId" FROM stock_balances WHERE item_id = $1 LIMIT 1',
+          [itemId],
+        );
+        const issue = await call((actor) =>
+          issues.create(
+            {
+              ...type,
+              sourceLocationId: tenant.main,
+              lines: [{ itemId, requestedQty: 1, lotId: balance!.lotId }],
+            } as unknown as CreateStockIssueInput,
+            actor,
+          ),
+        );
+
+        const results = await holdWhile(
+          dataSource,
+          tenant.schemaName,
+          (manager) =>
+            acquireTransactionAdvisoryLock(
+              manager,
+              buildStockBalanceLocationLockKey({
+                tenantId: tenant.tenantId,
+                itemId,
+                locationId: tenant.main,
+              }),
+            ),
+          [reverse ?? (() => returnByOrder(itemId, null)), () => run(issue.id)],
+        );
+
+        expect(results).toEqual([
+          expect.objectContaining({ status: 'fulfilled' }),
+          expect.objectContaining({ status: 'fulfilled' }),
+        ]);
+      });
+    });
+
+    describe('baja del sobrante con equipos que no guardan su condición', () => {
+      /** Dos equipos nuevos sin condición guardada y una unidad dañada sin equipo, en su lote. */
+      const surplus = async () => {
+        const { itemId, units } = await receive(2);
+        await sql('UPDATE serialized_assets SET condition = NULL WHERE inventory_item_id = $1', [
+          itemId,
+        ]);
+        await runInTenantSchema(dataSource, tenant.schemaName, (qr) =>
+          qr.manager.insert(StockBalance, {
+            tenantId: tenant.tenantId,
+            itemId,
+            locationId: tenant.main,
+            lotId: units[0]!.lotId,
+            quantityOnHand: '1',
+            condition: StockBalanceCondition.DAMAGED,
+          }),
+        );
+        return { itemId, units };
+      };
+
+      it.each([
+        { reason: WriteOffReason.DAMAGED, left: ['NEW lote: 2'] },
+        { reason: WriteOffReason.LOST, left: ['DAMAGED lote: 1', 'NEW lote: 1'] },
+      ])('por $reason sale solo la unidad que sobra', async ({ reason, left }) => {
+        const { itemId } = await surplus();
+
+        await expect(requestWriteOff({ itemId, reason, quantity: 2 })).rejects.toThrow('serial');
+        const { id: writeOffId } = await requestWriteOff({ itemId, reason });
+        await approve(writeOffId);
+
+        expect(await byCondition(itemId)).toEqual(left);
+        await expect(requestWriteOff({ itemId, reason })).rejects.toThrow('serial');
+      });
+
+      it('con los equipos reservados sale la dañada, aunque sea por pérdida', async () => {
+        const { itemId, units } = await surplus();
+        for (const unit of units) await reserve(unit);
+
+        const { id: writeOffId } = await requestWriteOff({ itemId });
+        await approve(writeOffId);
+
+        expect(await byCondition(itemId)).toEqual(['NEW lote: 2']);
+        expect(await reservedQty(itemId)).toBe(2);
+      });
+
+      it('lo que no se podría aprobar tampoco se puede solicitar', async () => {
+        const { itemId, units } = await surplus();
+        // El equipo dañado figura como tal y la unidad nueva que sobra está reservada.
+        await sql('UPDATE serialized_assets SET condition = $2 WHERE id = $1', [
+          units[0]!.assetId,
+          StockBalanceCondition.DAMAGED,
+        ]);
+        await sql(
+          `UPDATE stock_balances SET quantity_reserved = 2 WHERE item_id = $1 AND condition = 'NEW'`,
+          [itemId],
+        );
+
+        await expect(requestWriteOff({ itemId })).rejects.toThrow(
+          'No hay disponible suficiente: 3.00 en existencia, 2.00 reservados.',
+        );
+      });
     });
 
     describe('lote del equipo en el traslado y la orden de trabajo', () => {
@@ -988,6 +1250,22 @@ const reservedIn = (issueId: string) =>
         expect(await balances(itemId)).toEqual(['PRINCIPAL lote: 1']);
       });
 
+      it('una baja antigua que solo guardó el equipo se lista y se filtra con su producto', async () => {
+        const { itemId, units } = await receive(1);
+        const { id } = await requestWriteOff({ serializedAssetId: units[0]!.assetId });
+        await sql('UPDATE inventory_write_offs SET item_id = NULL WHERE id = $1', [id]);
+
+        const { data } = await call(() => writeOffs.list({ page: 1, limit: 100 }));
+
+        expect(data.find((row) => row.id === id)?.item).toMatchObject({ id: itemId });
+        const filteredIds = async (filter: string) =>
+          (await call(() => writeOffs.list({ page: 1, limit: 100, itemId: filter }))).data.map(
+            (row) => row.id,
+          );
+        expect(await filteredIds(itemId)).toEqual([id]);
+        expect(await filteredIds(randomUUID())).toEqual([]);
+      });
+
       it('quien la pide no la puede aprobar', async () => {
         const { itemId, units } = await receive(1);
 
@@ -1054,7 +1332,7 @@ const reservedIn = (issueId: string) =>
         expect((await assetState(units[0]!.assetId))[0]).toBe(SerializedAssetStatus.LOST);
       });
 
-      it('instalado o en tránsito: se rechaza y se puede tras recibir su devolución', async () => {
+      it('instalado, o dañado en tránsito: se rechaza y se puede tras recibir su devolución', async () => {
         const { itemId, units } = await receive(1);
         const serial = units[0]!.serial;
         await transfer({ itemId, serialNumber: serial });
@@ -1062,7 +1340,7 @@ const reservedIn = (issueId: string) =>
         await rejected(units[0]!, NOT_WRITABLE_YET, { locationId: tenant.customer });
 
         await giveBack({ itemId, serialNumber: serial });
-        await rejected(units[0]!, NOT_WRITABLE_YET);
+        await rejected(units[0]!, NOT_WRITABLE_YET, { locationId: null });
 
         await giveBack({
           itemId,
@@ -1106,17 +1384,160 @@ const reservedIn = (issueId: string) =>
         expect(await balances(itemId)).toEqual(['PRINCIPAL lote: 1']);
       });
 
-      it('en tránsito: la pérdida se rechaza al solicitar, en español', async () => {
-        const { itemId, units } = await receive(1);
-        await transfer({ itemId, serialNumber: units[0]!.serial });
-        await giveBack({
-          itemId,
-          serialNumber: units[0]!.serial,
-          sourceLocationId: tenant.technician,
+      describe('en tránsito', () => {
+        const noLocation = { reason: WriteOffReason.LOST, locationId: null };
+        const NOT_IN_TRANSIT =
+          'Este equipo no está en tránsito. Solicita su baja desde la ubicación donde figura.';
+        const inTransit = async () => {
+          const received = await receive(2);
+          const unit = received.units[0]!;
+          await transfer({ itemId: unit.itemId, serialNumber: unit.serial });
+          await install(unit);
+          await giveBack({ itemId: unit.itemId, serialNumber: unit.serial });
+          return { ...received, unit };
+        };
+
+        it.each([WriteOffReason.LOST, WriteOffReason.STOLEN])(
+          'la baja %s sin ubicación se aprueba sin tocar saldos y queda en el Kardex',
+          async (reason) => {
+            const { itemId, unit } = await inTransit();
+            const before = await balances(itemId);
+
+            const request = await damaged(unit, { reason, locationId: null });
+            expect(request).toMatchObject({ locationId: null, location: null });
+            const approved = await approve(request.id);
+            const again = await approve(request.id);
+
+            expect(again.movementResult.movement.id).toBe(approved.movementResult.movement.id);
+            expect(await balances(itemId)).toEqual(before);
+            expect(await assetState(unit.assetId)).toEqual([SerializedAssetStatus.LOST, null]);
+            const query = { itemId, serializedAssetId: unit.assetId, origin: 'WRITE_OFF' };
+            const { data } = await call(() => kardex.list(query as never));
+            expect(data.map((row) => row.lines)).toEqual([
+              [
+                expect.objectContaining({
+                  itemId,
+                  locationId: tenant.customer,
+                  serializedAssetId: unit.assetId,
+                  quantity: '0.00',
+                }),
+              ],
+            ]);
+            const events = await sql<Array<{ to_status: string }>>(
+              'SELECT to_status FROM asset_lifecycle_events WHERE stock_movement_id = $1',
+              [approved.movementResult.movement.id],
+            );
+            expect(events).toEqual([{ to_status: SerializedAssetStatus.LOST }]);
+          },
+        );
+
+        it('solo por pérdida, sin ubicación y mientras siga en tránsito', async () => {
+          const { itemId, units, unit } = await inTransit();
+          await rejected(unit, NOT_WRITABLE_YET, { locationId: null });
+          await rejected(unit, 'El equipo no figura en la ubicación indicada', {
+            reason: WriteOffReason.LOST,
+          });
+          await rejected(units[1]!, NOT_IN_TRANSIT, noLocation);
+          await expect(requestWriteOff({ itemId, locationId: null })).rejects.toThrow(
+            'La solicitud de baja requiere bodega origen.',
+          );
+
+          const { id: writeOffId } = await damaged(unit, noLocation);
+          await giveBack({
+            itemId,
+            serialNumber: unit.serial,
+            targetStatus: SerializedAssetStatus.IN_TESTING,
+          });
+          await expect(approve(writeOffId)).rejects.toThrow(NOT_IN_TRANSIT);
+          expect((await assetState(unit.assetId))[0]).toBe(SerializedAssetStatus.IN_TESTING);
         });
 
-        await rejected(units[0]!, NOT_WRITABLE_YET, { reason: WriteOffReason.LOST });
-        expect(await writeOffCount(units[0]!)).toBe(0);
+        it('el reintento de la solicitud responde la misma baja', async () => {
+          const { unit } = await inTransit();
+          const request = { ...noLocation, idempotencyKey: `transito-${unit.assetId}` };
+          const first = await damaged(unit, request);
+
+          expect((await damaged(unit, request)).id).toBe(first.id);
+        });
+
+        it('la baja y la llegada a bodega a la vez: solo pasa una', async () => {
+          const { itemId, unit } = await inTransit();
+          const { id: writeOffId } = await damaged(unit, noLocation);
+
+          const results = await holdWhile(
+            dataSource,
+            tenant.schemaName,
+            (manager) =>
+              manager.query('SELECT 1 FROM serialized_assets WHERE id = $1 FOR UPDATE', [
+                unit.assetId,
+              ]),
+            [
+              () => approve(writeOffId),
+              () =>
+                giveBack({
+                  itemId,
+                  serialNumber: unit.serial,
+                  targetStatus: SerializedAssetStatus.IN_TESTING,
+                }),
+            ],
+          );
+
+          expect(results.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+          expect(await balances(itemId)).toEqual(['PRINCIPAL lote: 1']);
+        });
+      });
+
+      describe('dos solicitudes iguales', () => {
+        const PENDING = 'Este equipo tiene una baja pendiente. Resuélvela primero.';
+
+        it('un equipo admite una sola baja pendiente, aunque se pidan a la vez', async () => {
+          const { units } = await receive(1);
+          const unit = units[0]!;
+          const results = await holdWhile(
+            dataSource,
+            tenant.schemaName,
+            (manager) =>
+              manager.query('SELECT 1 FROM serialized_assets WHERE id = $1 FOR UPDATE', [
+                unit.assetId,
+              ]),
+            [() => damaged(unit), () => damaged(unit, { reason: WriteOffReason.LOST })],
+          );
+          expect(results.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+
+          const third = damaged(unit);
+          await expect(third).rejects.toBeInstanceOf(ConflictException);
+          await expect(third).rejects.toThrow(PENDING);
+          expect(await writeOffCount(unit)).toBe(1);
+        });
+
+        it('rechazada la primera, se puede pedir otra', async () => {
+          const { units } = await receive(1);
+          const { id: writeOffId } = await damaged(units[0]!);
+          await call((actor) => writeOffs.reject(writeOffId, {} as never, actor));
+
+          await expect(damaged(units[0]!)).resolves.toMatchObject({ possibleDuplicate: false });
+        });
+
+        it('el material avisa de otra pendiente igual, sin rechazarla', async () => {
+          const itemId = await looseStock(9);
+          const ask = (extra: Request = {}) =>
+            requestWriteOff({ itemId, reason: WriteOffReason.DAMAGED, quantity: 2, ...extra });
+          const first = await ask();
+          expect(first.possibleDuplicate).toBe(false);
+          const other = await ask({ quantity: 1 });
+          const twin = await ask();
+          expect(twin.possibleDuplicate).toBe(true);
+
+          const flags = async () => {
+            const { data } = await call(() => writeOffs.list({ page: 1, limit: 100, itemId }));
+            return Object.fromEntries(data.map((row) => [row.id, row.possibleDuplicate]));
+          };
+          expect(await flags()).toEqual({ [first.id]: true, [other.id]: false, [twin.id]: true });
+          expect((await call(() => writeOffs.getById(first.id))).possibleDuplicate).toBe(true);
+
+          await approve(twin.id);
+          expect(Object.values(await flags())).toEqual([false, false, false]);
+        });
       });
     });
 
@@ -1303,6 +1724,18 @@ const reservedIn = (issueId: string) =>
         expect((await assetState(unit.assetId))[0]).toBe(SerializedAssetStatus.SOLD);
       });
 
+      it('en reparación no se entrega al técnico, y el motivo no muestra códigos', async () => {
+        const { itemId, units } = await receive(1);
+        await sendToTesting(units[0]!);
+        await finishTesting(units[0]!, 'NEEDS_REPAIR', 'No enciende');
+
+        await expect(transfer({ itemId, serialNumber: units[0]!.serial })).rejects.toEqual(
+          new BadRequestException(
+            'El estado actual de este equipo no permite la operación. Actualiza la ficha para ver su estado.',
+          ),
+        );
+      });
+
       it('reacondicionado se traslada a un técnico y se instala', async () => {
         const { itemId, units } = await receive(1);
         await sendToTesting(units[0]!);
@@ -1331,25 +1764,63 @@ const reservedIn = (issueId: string) =>
         expect(await events(units[0]!)).toHaveLength(1);
       });
 
-      it.each(['WORKS', 'NEEDS_REPAIR'])(
-        'dos cierres a la vez (el segundo %s): gana uno',
-        async (second) => {
-          const { itemId, units } = await receive(1);
-          await sendToTesting(units[0]!);
+      it('dos cierres a la vez: gana uno', async () => {
+        const { itemId, units } = await receive(1);
+        await sendToTesting(units[0]!);
 
-          const results = await whileBalanceLocked(itemId, () =>
-            Promise.allSettled([
-              finishTesting(units[0]!),
-              finishTesting(units[0]!, second, 'Segundo cierre'),
-            ]),
-          );
+        const stock = await byCondition(itemId);
+        const moved = await movements(itemId);
 
-          expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
-          const failed = results.find((result) => result.status === 'rejected');
-          expect((failed as PromiseRejectedResult).reason.message).toBe(NOT_TESTING);
-          expect(await events(units[0]!)).toHaveLength(1);
-        },
-      );
+        const results = await whileBalanceLocked(itemId, () =>
+          Promise.allSettled([
+            finishTesting(units[0]!),
+            finishTesting(units[0]!, 'WORKS', 'Segundo cierre'),
+          ]),
+        );
+
+        expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+        const failed = results.find((result) => result.status === 'rejected');
+        expect((failed as PromiseRejectedResult).reason.message).toBe(NOT_TESTING);
+        expect(await events(units[0]!)).toHaveLength(1);
+        expect(await byCondition(itemId)).toEqual(stock);
+        expect(await movements(itemId)).toBe(moved);
+      });
+
+      it('«funciona» y «necesita reparación» a la vez: queda en reparación', async () => {
+        const { itemId, units } = await receive(1);
+        await sendToTesting(units[0]!);
+
+        const stock = await byCondition(itemId);
+        const moved = await movements(itemId);
+
+        // «Funciona» llega primero: el equipo disponible también admite ir a reparación.
+        const results = await holdWhile(
+          dataSource,
+          tenant.schemaName,
+          (manager) =>
+            acquireTransactionAdvisoryLock(
+              manager,
+              buildStockBalanceLocationLockKey({
+                tenantId: tenant.tenantId,
+                itemId,
+                locationId: tenant.main,
+              }),
+            ),
+          [
+            () => finishTesting(units[0]!),
+            () => finishTesting(units[0]!, 'NEEDS_REPAIR', 'Segundo cierre'),
+          ],
+        );
+
+        expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect((await asset(units[0]!)).currentStatus).toBe(IN_REPAIR);
+        expect((await events(units[0]!)).map(({ from, to }) => [from, to])).toEqual([
+          [IN_TESTING, AVAILABLE_REFURBISHED],
+          [AVAILABLE_REFURBISHED, IN_REPAIR],
+        ]);
+        expect(await byCondition(itemId)).toEqual(stock);
+        expect(await movements(itemId)).toBe(moved);
+      });
 
       it('con una baja pendiente no se termina; rechazada, sí', async () => {
         const { units } = await receive(1);
@@ -1364,6 +1835,32 @@ const reservedIn = (issueId: string) =>
 
         await call((actor) => writeOffs.reject(request.id, { notes: 'Se repara' }, actor));
         await finishTesting(units[0]!);
+      });
+
+      it('recibido con la baja en tránsito pendiente: el aviso la nombra y rechazarla lo libera', async () => {
+        const { itemId, units } = await receive(1);
+        const unit = units[0]!;
+        await transfer({ itemId, serialNumber: unit.serial });
+        await giveBack({ itemId, serialNumber: unit.serial, sourceLocationId: tenant.technician });
+        const request = await requestWriteOff({
+          serializedAssetId: unit.assetId,
+          locationId: null,
+        });
+        await giveBack({
+          itemId,
+          serialNumber: unit.serial,
+          sourceLocationId: tenant.technician,
+          targetStatus: IN_TESTING,
+        });
+
+        await expect(approve(request.id)).rejects.toThrow('Este equipo no está en tránsito.');
+        await expect(finishTesting(unit)).rejects.toThrow(PENDING);
+
+        await call((actor) => writeOffs.reject(request.id, {} as never, actor));
+        await finishTesting(unit);
+        expect((await assetState(unit.assetId))[0]).toBe(
+          SerializedAssetStatus.AVAILABLE_REFURBISHED,
+        );
       });
 
       it.each(['baja', 'cierre'])(
@@ -1437,16 +1934,6 @@ const reservedIn = (issueId: string) =>
         'No hay existencias de este equipo en la ubicación indicada, así que no se puede ' +
         'dar de baja. Revisa su historial en el Kardex.';
       /** Saldos con existencias: «CONDICIÓN lote|sin lote: cantidad». */
-      const byCondition = async (itemId: string) => {
-        const rows = await sql<Array<{ condition: string; lotted: boolean; units: number }>>(
-          `SELECT condition::text, lot_id IS NOT NULL AS lotted, quantity_on_hand::float AS units
-             FROM stock_balances WHERE item_id = $1 AND quantity_on_hand <> 0`,
-          [itemId],
-        );
-        return rows
-          .map((row) => `${row.condition} ${row.lotted ? 'lote' : 'sin lote'}: ${row.units}`)
-          .sort();
-      };
       const writeOff = (unit: Unit, extra: Request = {}) =>
         requestWriteOff({
           serializedAssetId: unit.assetId,
@@ -1480,6 +1967,24 @@ const reservedIn = (issueId: string) =>
         expect(await planned(itemId)).toBe(condition === DAMAGED ? before : before - 1);
       });
 
+      /** Equipos anteriores a la migración 250, con una unidad nueva y otra dañada en el saldo. */
+      const mixLegacyStock = async (itemId: string) => {
+        await sql(
+          "UPDATE stock_balances SET quantity_on_hand = 1, condition = 'NEW' WHERE item_id = $1",
+          [itemId],
+        );
+        await sql(
+          `INSERT INTO stock_balances
+             (tenant_id, item_id, location_id, lot_id, condition, quantity_on_hand)
+           SELECT tenant_id, item_id, location_id, lot_id, 'DAMAGED', 1
+             FROM stock_balances WHERE item_id = $1`,
+          [itemId],
+        );
+        await sql('UPDATE serialized_assets SET condition = NULL WHERE inventory_item_id = $1', [
+          itemId,
+        ]);
+      };
+
       it.each([
         { reason: WriteOffReason.DAMAGED, left: NEW },
         { reason: WriteOffReason.LOST, left: DAMAGED },
@@ -1488,14 +1993,7 @@ const reservedIn = (issueId: string) =>
         'con saldo nuevo y dañado, la baja $reason deja el saldo $left',
         async ({ reason, left }) => {
           const { itemId, units } = await receive(2);
-          await sql('UPDATE stock_balances SET quantity_on_hand = 1 WHERE item_id = $1', [itemId]);
-          await sql(
-            `INSERT INTO stock_balances
-               (tenant_id, item_id, location_id, lot_id, condition, quantity_on_hand)
-             SELECT tenant_id, item_id, location_id, lot_id, 'DAMAGED', 1
-               FROM stock_balances WHERE item_id = $1`,
-            [itemId],
-          );
+          await mixLegacyStock(itemId);
 
           await approve((await writeOff(units[0]!, { reason })).id);
 
@@ -1504,22 +2002,14 @@ const reservedIn = (issueId: string) =>
       );
 
       it.each(['en pruebas', 'reacondicionado'])(
-        'el devuelto %s sale del saldo nuevo y el que nunca salió, del dañado',
+        'el equipo %s sale del saldo nuevo y el que sigue disponible, del dañado',
         async (stage) => {
           const { itemId, units } = await receive(2, InventoryTrackingMode.SERIALIZED, DAMAGED);
-          // La devolución entra como nueva, aunque el equipo se haya recibido dañado.
-          await transfer({ itemId, serialNumber: units[0]!.serial, condition: DAMAGED });
-          const back = {
-            itemId,
-            serialNumber: units[0]!.serial,
-            sourceLocationId: tenant.technician,
-          };
-          await sql(
-            "UPDATE stock_balances SET condition = 'NEW' WHERE item_id = $1 AND location_id = $2",
-            [itemId, tenant.technician],
-          );
-          await giveBack(back);
-          await giveBack({ ...back, targetStatus: SerializedAssetStatus.IN_TESTING });
+          // Antes de guardar la condición, la devolución entraba como nueva aunque se recibiera dañado.
+          await mixLegacyStock(itemId);
+          await sql("UPDATE serialized_assets SET current_status = 'IN_TESTING' WHERE id = $1", [
+            units[0]!.assetId,
+          ]);
           expect(await byCondition(itemId)).toEqual(['DAMAGED lote: 1', 'NEW lote: 1']);
           if (stage === 'reacondicionado') {
             await finishTesting(units[0]!);

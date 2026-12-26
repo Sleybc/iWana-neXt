@@ -120,7 +120,11 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // `inventory.stock.read`, sin costos y solo `added`.
     // MOD12, terminar pruebas y terminar reparación de un equipo devuelto, con
     // `inventory.stock.manage`, solo `added`.
+    // MOD12, material dañado que pasa a reacondicionado, con `inventory.stock.manage`, solo `added`.
+    // MOD12, cierre: se retira el consumo directo desde una orden; el de la cola firmada sigue.
     const admittedDebtDifferences = new Set([
+      'route POST /inventory/movements/execution-order :: removed',
+      'route POST /inventory/refurbishments :: added',
       'route POST /inventory/assets/:id/finish-testing :: added',
       'route POST /inventory/assets/:id/finish-repair :: added',
       'route GET /inventory/issues/summary :: added',
@@ -209,7 +213,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
 
   it('la ola 3 solo admite `@Roles` retirado y los seis `@Permissions` del plan, nunca `allowed`', () => {
     const roles = routeDiffs(' :: @Roles', 'ola3');
-    expect(roles).toHaveLength(137);
+    // 137 de la ola menos la de consumo directo desde una orden, retirada después.
+    expect(roles).toHaveLength(136);
     expect(routeDiffs(' :: @Permissions', 'ola3').sort()).toEqual(
       [
         'GET /billing/dashboard/summary',
@@ -379,8 +384,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(fixture.roles).toHaveLength(11);
     // Una ruta nueva admitida (`:: added`) figura en la foto actual y no en la congelada.
     const added = fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: added'));
+    // Una retirada (`:: removed`), al revés.
+    const removed = fixture.admittedDifferences.filter((entry) => entry.endsWith(' :: removed'));
     expect(Object.keys(fixture.routes)).toHaveLength(
-      Object.keys(current.routes).length - added.length,
+      Object.keys(current.routes).length - added.length + removed.length,
     );
   });
 

@@ -17,6 +17,7 @@ import {
   TableRow,
 } from '@iwana/ui';
 import type { AwardMatrixQuoteColumn, AwardMatrixRow } from '@iwana/shared';
+import { getInventoryUnitOfMeasureLabelForQuantity } from '@iwana/shared';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
 import { getAwardColumnControlId } from './award-matrix';
 import { decimalStringToCents, formatCentsAsDecimal2 } from './decimal-cents';
@@ -50,6 +51,8 @@ export interface AwardMatrixTableProps {
    * `awardId`; solo el contenedor dueño del estado conoce los locks).
    */
   onRevokeRequest?: ((awardId: string) => void) | undefined;
+  /** Filas repartidas entre proveedores: se revocan una a una fuera de la tabla. */
+  splitLineIds?: ReadonlySet<string> | undefined;
 }
 
 /** Checkbox de columna: marcado solo si todo lo libre de la columna está marcado. */
@@ -116,7 +119,11 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
           </p>
         ) : null}
         <p className="mt-0.5 text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          {formatInventoryQuantity(row.quantityRequested)} {row.unitOfMeasure}
+          {formatInventoryQuantity(row.quantityRequested)}{' '}
+          {getInventoryUnitOfMeasureLabelForQuantity(
+            Number(row.quantityRequested),
+            row.unitOfMeasure,
+          )}
         </p>
       </TableCell>
 
@@ -186,7 +193,11 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
       <TableCell>
         {locked ? (
           <span className="font-medium tabular-nums">
-            {formatInventoryQuantity(row.awardedQuantity)} {row.unitOfMeasure}
+            {formatInventoryQuantity(row.awardedQuantity)}{' '}
+            {getInventoryUnitOfMeasureLabelForQuantity(
+              Number(row.awardedQuantity),
+              row.unitOfMeasure,
+            )}
           </span>
         ) : quantityEditable && canEdit ? (
           <Input
@@ -200,7 +211,11 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
         ) : (
           <span className="space-y-1">
             <span className="block font-medium tabular-nums">
-              {formatInventoryQuantity(row.awardedQuantity)} {row.unitOfMeasure}
+              {formatInventoryQuantity(row.awardedQuantity)}{' '}
+              {getInventoryUnitOfMeasureLabelForQuantity(
+                Number(row.awardedQuantity),
+                row.unitOfMeasure,
+              )}
             </span>
             <span className="block text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
               En este tipo de compra la adjudicación cubre la cantidad total.
@@ -234,6 +249,7 @@ export function AwardMatrixTable({
   onToggleColumn,
   onQuantityChange,
   onRevokeRequest,
+  splitLineIds,
 }: AwardMatrixTableProps) {
   const groupPrefix = useId();
 
@@ -283,7 +299,9 @@ export function AwardMatrixTable({
               groupName={`${groupPrefix}-row-${row.purchaseRequestLineId}`}
               onToggleCell={onToggleCell}
               {...(onQuantityChange ? { onQuantityChange } : {})}
-              {...(onRevokeRequest ? { onRevokeRequest } : {})}
+              {...(onRevokeRequest && !splitLineIds?.has(row.purchaseRequestLineId)
+                ? { onRevokeRequest }
+                : {})}
             />
           ))}
         </TableBody>

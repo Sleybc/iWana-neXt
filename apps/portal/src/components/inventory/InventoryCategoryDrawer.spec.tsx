@@ -79,6 +79,23 @@ describe('InventoryCategoryDrawer', () => {
     );
   });
 
+  it('no ofrece desactivar la categoría que usan las instalaciones', () => {
+    renderDrawer({
+      category: buildCategory({
+        code: INSTALLATION_EQUIPMENT_CATEGORY_CODE,
+        productCount: 2,
+      }),
+    });
+
+    expect(screen.getByLabelText('Estado')).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Las órdenes de instalación usan esta categoría, por eso no se puede desactivar.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/inactivarla/)).toBeNull();
+  });
+
   it('las demás categorías sin productos conservan el código editable', () => {
     renderDrawer({ category: buildCategory() });
 
@@ -436,5 +453,17 @@ describe('InventoryCategoryDrawer', () => {
     expect(screen.getByRole('dialog', { name: 'Nueva categoría' })).toBeInTheDocument();
     expect(cancel).toHaveFocus();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('InventoryCategoryDrawer · sin permiso de gestión', () => {
+  it.each([
+    ['al editar', buildCategory(), 'Guardar cambios'],
+    ['al crear', null, 'Crear categoría'],
+  ])('no ofrece guardar %s', (_case, category, name) => {
+    renderDrawer({ category, canManage: false });
+
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 });

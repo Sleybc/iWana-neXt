@@ -6,6 +6,7 @@ import {
   JurisdictionLevel,
   SerializedAssetStatus,
   StockBalanceCondition,
+  StockLocationStatus,
   StockMovementOrigin,
   TaxCategory,
   TaxContext,
@@ -66,6 +67,10 @@ describe('CounterPurchaseService', () => {
     captureItemSnapshots: jest.fn().mockResolvedValue(new Map()),
     publishAfterCommittedMovement: jest.fn(),
   };
+  const supplierProfileServiceMock = { assertNotBlockedForPurchasing: jest.fn() };
+  const supplierPartyPortMock = {
+    filterActiveSupplierRefs: async (refs: string[]) => new Set(refs),
+  };
   const taxCatalogPortMock = {
     listByContext: jest.fn().mockResolvedValue([]),
   };
@@ -83,7 +88,12 @@ describe('CounterPurchaseService', () => {
   function buildManager(options?: {
     item?: Partial<InventoryItem> | null;
     location?: Partial<StockLocation> | null;
-    existingMovement?: { id: string; idempotencyKey: string } | null;
+    existingMovement?: {
+      id: string;
+      idempotencyKey: string;
+      origin: StockMovementOrigin;
+      creationRequestHash: string;
+    } | null;
   }) {
     const item =
       options?.item === null
@@ -102,6 +112,7 @@ describe('CounterPurchaseService', () => {
         : {
             id: LOCATION_ID,
             tenantId: 'tenant-001',
+            status: StockLocationStatus.ACTIVE,
             ...(options?.location ?? {}),
           };
     const existingMovement = options?.existingMovement ?? null;
@@ -147,6 +158,30 @@ describe('CounterPurchaseService', () => {
     return { manager, save };
   }
 
+  /** Huella que guarda el primer registro de esta petición. */
+  async function registeredHash(input: CreateCounterPurchaseInput): Promise<string> {
+    const { manager } = buildManager();
+    const recordMovementWithManager = jest.fn().mockResolvedValue({
+      movement: { id: 'mov-first', movementNumber: 'MOV-000001' },
+      lines: [{ id: 'line-first' }],
+      created: true,
+    });
+    (runInTenantSchema as jest.Mock).mockImplementation(async (_ds, _schema, work) =>
+      work({ manager }),
+    );
+    await new CounterPurchaseService(
+      {} as DataSource,
+      { recordMovementWithManager } as never,
+      { normalizeSerial: jest.fn(), createReceivedAssetWithManager: jest.fn() } as never,
+      inventoryCostingServiceMock as never,
+      domainEventPublisherMock as never,
+      taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
+    ).record(input, actor);
+    return recordMovementWithManager.mock.calls[0][2].creationRequestHash;
+  }
+
   it('registers a non-serialized counter purchase through the ledger', async () => {
     const { manager } = buildManager();
     const stockLedgerServiceMock = {
@@ -176,6 +211,8 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
     const result = await service.record(
@@ -220,8 +257,29 @@ describe('CounterPurchaseService', () => {
 
   it('returns an existing movement before creating lots or assets on idempotent retry', async () => {
     const idempotencyKey = 'counter-purchase:retry-key';
+    const input = {
+      partyRefId: PARTY_REF_ID,
+      invoiceNumber: 'FAC-RETRY',
+      destinationLocationId: LOCATION_ID,
+      idempotencyKey,
+      lines: [
+        {
+          itemId: ITEM_CONSUMABLE_ID,
+          quantityReceived: 1,
+          unitCost: 100,
+          serialNumbers: [],
+          condition: StockBalanceCondition.NEW,
+        },
+      ],
+    };
+    const creationRequestHash = await registeredHash(input);
     const { manager, save } = buildManager({
-      existingMovement: { id: 'mov-existing-001', idempotencyKey },
+      existingMovement: {
+        id: 'mov-existing-001',
+        idempotencyKey,
+        creationRequestHash,
+        origin: StockMovementOrigin.COUNTER_PURCHASE,
+      },
     });
     const stockLedgerServiceMock = {
       recordMovementWithManager: jest.fn(),
@@ -242,26 +300,11 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
-    const result = await service.record(
-      {
-        partyRefId: PARTY_REF_ID,
-        invoiceNumber: 'FAC-RETRY',
-        destinationLocationId: LOCATION_ID,
-        idempotencyKey,
-        lines: [
-          {
-            itemId: ITEM_CONSUMABLE_ID,
-            quantityReceived: 1,
-            unitCost: 100,
-            serialNumbers: [],
-            condition: StockBalanceCondition.NEW,
-          },
-        ],
-      },
-      actor,
-    );
+    const result = await service.record(input, actor);
 
     expect(result.movement.id).toBe('mov-existing-001');
     expect(result.lines).toEqual([{ id: 'existing-line-001', movementId: 'mov-existing-001' }]);
@@ -281,7 +324,7 @@ describe('CounterPurchaseService', () => {
 
     manager.findOne = jest.fn().mockImplementation(async (entity, query) => {
       if (entity === StockLocation) {
-        return { id: LOCATION_ID, tenantId: 'tenant-001' };
+        return { id: LOCATION_ID, tenantId: 'tenant-001', status: StockLocationStatus.ACTIVE };
       }
 
       if (entity === InventoryItem && query.where.id === ITEM_SERIALIZED_ID) {
@@ -322,6 +365,8 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
     await service.record(
@@ -384,6 +429,8 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
     const payload: CreateCounterPurchaseInput = {
@@ -435,6 +482,8 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
     await service.record(
@@ -457,7 +506,7 @@ describe('CounterPurchaseService', () => {
     );
 
     expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), [
-      'counter-purchase:lock-key',
+      'tenant-001:counter-purchase:lock-key',
     ]);
   });
 
@@ -474,6 +523,8 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
     await expect(
@@ -507,7 +558,7 @@ describe('CounterPurchaseService', () => {
 
     manager.findOne = jest.fn().mockImplementation(async (entity, query) => {
       if (entity === StockLocation) {
-        return { id: LOCATION_ID, tenantId: 'tenant-001' };
+        return { id: LOCATION_ID, tenantId: 'tenant-001', status: StockLocationStatus.ACTIVE };
       }
 
       if (entity === InventoryItem) {
@@ -533,6 +584,8 @@ describe('CounterPurchaseService', () => {
       inventoryCostingServiceMock as never,
       domainEventPublisherMock as never,
       taxCatalogPortMock as never,
+      supplierProfileServiceMock as never,
+      supplierPartyPortMock as never,
     );
 
     await expect(
@@ -605,6 +658,8 @@ describe('CounterPurchaseService', () => {
         inventoryCostingServiceMock as never,
         domainEventPublisherMock as never,
         taxCatalogPortMock as never,
+        supplierProfileServiceMock as never,
+        supplierPartyPortMock as never,
       );
     }
 
@@ -811,8 +866,27 @@ describe('CounterPurchaseService', () => {
 
     it('el replay idempotente devuelve taxes y payableAmount del movimiento existente', async () => {
       const idempotencyKey = 'counter-purchase:tax-replay';
+      const input = baseInput({
+        invoiceNumber: 'FAC-TAX-REPLAY',
+        idempotencyKey,
+        lines: [
+          {
+            itemId: ITEM_CONSUMABLE_ID,
+            quantityReceived: 1,
+            unitCost: 100,
+            serialNumbers: [],
+            condition: StockBalanceCondition.NEW,
+          },
+        ],
+      });
+      const creationRequestHash = await registeredHash(input);
       const { manager, save } = buildManager({
-        existingMovement: { id: 'mov-existing-tax', idempotencyKey },
+        existingMovement: {
+          id: 'mov-existing-tax',
+          idempotencyKey,
+          creationRequestHash,
+          origin: StockMovementOrigin.COUNTER_PURCHASE,
+        },
       });
       manager.find = jest.fn().mockImplementation(async (entity, query) => {
         if (entity === StockMovementLine && query.where.movementId === 'mov-existing-tax') {
@@ -838,22 +912,7 @@ describe('CounterPurchaseService', () => {
       );
       const service = buildTaxService(ivaCatalog);
 
-      const result = await service.record(
-        baseInput({
-          invoiceNumber: 'FAC-TAX-REPLAY',
-          idempotencyKey,
-          lines: [
-            {
-              itemId: ITEM_CONSUMABLE_ID,
-              quantityReceived: 1,
-              unitCost: 100,
-              serialNumbers: [],
-              condition: StockBalanceCondition.NEW,
-            },
-          ],
-        }),
-        actor,
-      );
+      const result = await service.record(input, actor);
 
       expect(result.movement.id).toBe('mov-existing-tax');
       expect(result.taxes).toEqual([
@@ -890,6 +949,8 @@ describe('CounterPurchaseService', () => {
         inventoryCostingServiceMock as never,
         domainEventPublisherMock as never,
         taxCatalogPortMock as never,
+        supplierProfileServiceMock as never,
+        supplierPartyPortMock as never,
       );
 
       const lines: CreateCounterPurchaseInput['lines'] = [

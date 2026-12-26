@@ -176,6 +176,15 @@ describe('InventoryController Swagger', () => {
     expect(document.paths['/inventory/counts/{id}/cancel']?.post?.summary).toBe(
       'Cancelar conteo físico sin efecto en stock',
     );
+    const schemas = document.components?.schemas as Record<
+      string,
+      { properties?: Record<string, unknown>; required?: string[] }
+    >;
+    expect(schemas.UpdateStockCountLineDto?.properties?.countedQty).toMatchObject({
+      type: 'number',
+      nullable: true,
+    });
+    expect(schemas.UpdateStockCountLineDto?.required).toContain('countedQty');
   });
 
   it('documenta ficha 360 de activo y filtro serializedAssetId en kardex', () => {
@@ -300,6 +309,24 @@ describe('InventoryController Swagger', () => {
     expect(statusParam?.description).toContain('comas');
   });
 
+  it('documenta lo dañado: reacondicionar material y omitir equipos dañados (MOD12, bloque E)', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+
+    const refurbish = document.paths['/inventory/refurbishments']?.post;
+    expect(Object.keys(refurbish?.responses ?? {})).toEqual(
+      expect.arrayContaining(['400', '404', '409']),
+    );
+    expect(document.components?.schemas?.['RefurbishMaterialDto']).toMatchObject({
+      required: ['itemId', 'locationId', 'quantity', 'reason', 'idempotencyKey'],
+    });
+    expect(document.paths['/inventory/assets']?.get?.parameters).toContainEqual(
+      expect.objectContaining({ name: 'excludeDamaged', required: false }),
+    );
+    expect(document.components?.schemas?.['SerializedAssetDetailResponseDto']).toHaveProperty(
+      'properties.condition',
+    );
+  });
+
   it('documenta listado de comodatos', () => {
     const document = SwaggerModule.createDocument(
       app,
@@ -358,5 +385,35 @@ describe('InventoryController Swagger', () => {
     expect(Object.keys(schemas.SubscriberEquipmentItemResponseDto?.properties ?? {})).toContain(
       'usefulLife',
     );
+  });
+
+  it('documenta los costos en null sin inventory.costs.read y el 403 al enviarlos', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const reads: Array<[string, 'get' | 'post' | 'patch']> = [
+      ['/inventory/items', 'get'],
+      ['/inventory/items', 'post'],
+      ['/inventory/items/{id}', 'get'],
+      ['/inventory/items/{id}', 'patch'],
+      ['/inventory/items/catalog/options', 'get'],
+      ['/inventory/movements', 'get'],
+      ['/inventory/movements/{id}', 'get'],
+      ['/inventory/assets/{id}', 'get'],
+      ['/inventory/dashboard', 'get'],
+      ['/inventory/replenishment/suggestions', 'get'],
+      ['/inventory/adjustments', 'post'],
+      ['/inventory/transfers', 'post'],
+      ['/inventory/movements/sale', 'post'],
+      ['/inventory/movements/internal-consumption', 'post'],
+      ['/inventory/returns', 'post'],
+      ['/inventory/write-offs/{id}/approve', 'post'],
+    ];
+    for (const [path, method] of reads) {
+      expect([path, document.paths[path]?.[method]?.description]).toEqual([
+        path,
+        expect.stringContaining('Sin `inventory.costs.read`'),
+      ]);
+    }
+    expect(document.paths['/inventory/items']?.post?.responses['403']).toBeDefined();
+    expect(document.paths['/inventory/items/{id}']?.patch?.responses['403']).toBeDefined();
   });
 });

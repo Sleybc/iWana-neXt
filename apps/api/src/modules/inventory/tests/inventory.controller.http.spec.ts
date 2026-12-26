@@ -135,7 +135,7 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
 jest.mock('../../access-control/guards/permissions.guard', () => ({
   // Claves de la plantilla de cada categoría: los 403 por categoría se mantienen sin techo @Roles.
   PermissionsGuard: jest.requireActual('../../access-control/tests/template-permissions-guard')
-    .TemplatePermissionsGuard,
+    .RequestTemplatePermissionsGuard,
 }));
 
 jest.mock('../../auth/guards/roles.guard', () => ({
@@ -250,11 +250,10 @@ describe('InventoryController HTTP', () => {
   };
   const stockLedgerServiceMock = {
     transfer: jest.fn().mockResolvedValue({ movement: { id: 'mov-001' } }),
-    recordExecutionOrderMovement: jest.fn().mockResolvedValue({ movement: { id: 'mov-002' } }),
     recordSale: jest.fn().mockResolvedValue({ movement: { id: 'mov-003' } }),
     recordInternalConsumption: jest.fn().mockResolvedValue({ movement: { id: 'mov-004' } }),
     recordReturn: jest.fn().mockResolvedValue({ movement: { id: 'mov-005' } }),
-    recordWriteOff: jest.fn().mockResolvedValue({ movement: { id: 'mov-006' } }),
+    recordWriteOffWithManager: jest.fn().mockResolvedValue({ movement: { id: 'mov-006' } }),
     recordAdjustment: jest.fn().mockResolvedValue({
       movement: { id: 'mov-adj', movementNumber: 'MOV-000200' },
       lines: [],
@@ -486,6 +485,7 @@ describe('InventoryController HTTP', () => {
       expect(inventoryItemServiceMock.create).toHaveBeenCalledWith(
         expect.objectContaining({ barcode: '8412345678905', barcodeType: 'EAN13' }),
         expect.objectContaining({ sub: 'support-001' }),
+        true,
       );
     });
 
@@ -549,6 +549,7 @@ describe('InventoryController HTTP', () => {
         itemId,
         expect.objectContaining({ barcode: '036000291452', barcodeType: 'UPCA' }),
         expect.objectContaining({ sub: 'support-001' }),
+        true,
       );
     });
   });
@@ -671,7 +672,8 @@ describe('InventoryController HTTP', () => {
     expect(inventoryItemServiceMock.listCatalogOptions).toHaveBeenCalledWith(
       { search: 'ont' },
       expect.objectContaining({ sub: 'support-001' }),
-      false,
+      true,
+      true,
     );
   });
 
@@ -683,7 +685,7 @@ describe('InventoryController HTTP', () => {
       .set('Authorization', 'Bearer support-token')
       .expect(200);
 
-    expect(inventoryItemServiceMock.getById).toHaveBeenCalledWith(itemId);
+    expect(inventoryItemServiceMock.getById).toHaveBeenCalledWith(itemId, true);
   });
 
   it('updates inventory item for support role', async () => {
@@ -699,6 +701,7 @@ describe('InventoryController HTTP', () => {
       itemId,
       { purchasable: false },
       expect.objectContaining({ sub: 'support-001' }),
+      true,
     );
   });
 
@@ -722,11 +725,10 @@ describe('InventoryController HTTP', () => {
       .set('Authorization', 'Bearer support-token')
       .expect(200);
 
-    expect(inventoryItemServiceMock.list).toHaveBeenCalledWith({
-      purchasable: true,
-      search: 'ont',
-      limit: 20,
-    });
+    expect(inventoryItemServiceMock.list).toHaveBeenCalledWith(
+      { purchasable: true, search: 'ont', limit: 20 },
+      true,
+    );
   });
 
   it('returns 403 when technician tries to create items', async () => {
@@ -1031,6 +1033,7 @@ describe('InventoryController HTTP', () => {
           limit: 10,
           itemId: '11111111-1111-4111-8111-111111111111',
         }),
+        true,
       );
     });
 
@@ -1048,7 +1051,15 @@ describe('InventoryController HTTP', () => {
         .set('Authorization', 'Bearer support-token')
         .expect(200);
 
-      expect(stockMovementQueryServiceMock.getById).toHaveBeenCalledWith(movementId);
+      expect(stockMovementQueryServiceMock.getById).toHaveBeenCalledWith(movementId, true);
+    });
+
+    it('no expone el consumo directo desde una orden de trabajo', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/inventory/movements/execution-order')
+        .set('Authorization', 'Bearer admin-token')
+        .send({})
+        .expect(404);
     });
 
     it('allows admin to create adjustment', async () => {
@@ -1216,7 +1227,7 @@ describe('InventoryController HTTP', () => {
         .expect(201);
 
       expect(writeOffServiceMock.createRequest).toHaveBeenCalled();
-      expect(stockLedgerServiceMock.recordWriteOff).not.toHaveBeenCalled();
+      expect(stockLedgerServiceMock.recordWriteOffWithManager).not.toHaveBeenCalled();
     });
 
     it('permite listar solicitudes a SUPPORT y aprobar a ADMIN distinto (CA-H6-01)', async () => {
