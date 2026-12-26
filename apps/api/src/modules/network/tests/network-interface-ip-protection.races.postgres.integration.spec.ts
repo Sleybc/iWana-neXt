@@ -290,6 +290,7 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
       listProvisioningEvidence: jest.fn().mockResolvedValue([]),
       listInstallationOrders: jest.fn().mockResolvedValue({ rows: [], total: 0 }),
     } as unknown as ExecutionOrderReadPort;
+    const contractId = randomUUID();
     const subscriberContextPort = {
       assertWritableReferences: jest.fn().mockResolvedValue(undefined),
       getForSubscriber: jest.fn().mockResolvedValue({
@@ -297,7 +298,8 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
         planId: null,
         downloadMbps: null,
         uploadMbps: null,
-        contracts: [{ id: randomUUID(), alias: null, status: 'ACTIVE', planId: randomUUID() }],
+        contractId,
+        contracts: [{ id: contractId, alias: null, status: 'ACTIVE', planId: randomUUID() }],
       }),
     } as unknown as SubscriberServiceContextReadPort;
     const installedEquipmentReadPort = {

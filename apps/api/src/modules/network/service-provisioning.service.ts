@@ -144,13 +144,12 @@ export class ServiceProvisioningService {
       }
       const subscriberId = order.subscriberId;
       if (!subscriberId) throw this.orderNotEligible();
-      const commercial = await this.subscriberContextPort.getForSubscriber(subscriberId);
+      const commercial = await this.subscriberContextPort.getForSubscriber(
+        subscriberId,
+        input.contractId,
+      );
       if (!commercial) throw this.orderNotEligible();
-      const contract = input.contractId
-        ? commercial.contracts.find((item) => item.id === input.contractId)
-        : (commercial.contracts.find((item) => item.status === 'ACTIVE') ??
-          commercial.contracts[0]);
-      if (input.contractId && !contract) {
+      if (input.contractId && !commercial.contracts.some((item) => item.id === input.contractId)) {
         throw new UnprocessableEntityException({ code: 'CONTRACT_NOT_OF_SUBSCRIBER' });
       }
       const equipment = await this.installedEquipmentReadPort.getFirstInstalledAtCustomer(
@@ -223,6 +222,8 @@ export class ServiceProvisioningService {
             tenantId,
             assignment.ip,
           );
+          // Si se reservó eligiendo un contrato y se repite sin elegir, mandan las velocidades guardadas.
+          const speeds = existing.contractId === commercial.contractId ? commercial : existing;
           return {
             row: existing,
             instruction: await this.routerProvisioningPort.apply({
@@ -230,10 +231,8 @@ export class ServiceProvisioningService {
               ip: assignment.ip,
               controlParams: input.controlParams,
               ...(equipment?.macAddress ? { macAddress: equipment.macAddress } : {}),
-              ...(commercial.downloadMbps !== null
-                ? { downloadMbps: commercial.downloadMbps }
-                : {}),
-              ...(commercial.uploadMbps !== null ? { uploadMbps: commercial.uploadMbps } : {}),
+              ...(speeds.downloadMbps !== null ? { downloadMbps: speeds.downloadMbps } : {}),
+              ...(speeds.uploadMbps !== null ? { uploadMbps: speeds.uploadMbps } : {}),
             }),
           };
         }
@@ -251,7 +250,7 @@ export class ServiceProvisioningService {
         tenantId,
         subscriberId,
         expedienteId: commercial.expedienteId,
-        contractId: contract?.id ?? null,
+        contractId: commercial.contractId,
         executionOrderId: order.id,
         executionOrderNumber: order.executionOrderNumber,
         routerId: router.id,
@@ -606,6 +605,9 @@ export class ServiceProvisioningService {
       if (existing && existing.status !== 'FAILED') {
         throw new ConflictException({ code: 'PROVISIONING_STATE_INVALID' });
       }
+      // Sin elegir, manda el contrato de la fila FAILED (el que muestra la vista previa);
+      // se captura antes de que la fila pueda liberarse.
+      const failedContractId = existing?.contractId ?? undefined;
 
       let reusableAssignment: IpAssignment | null = null;
       if (existing?.status === 'FAILED') {
@@ -648,13 +650,13 @@ export class ServiceProvisioningService {
         throw new ConflictException({ code: 'CONTROL_METHOD_NOT_SUPPORTED' });
       }
 
-      const commercial = await this.subscriberContextPort.getForSubscriber(subscriberId);
+      const commercial = await this.subscriberContextPort.getForSubscriber(
+        subscriberId,
+        input.contractId,
+        failedContractId,
+      );
       if (!commercial) throw this.orderNotEligible();
-      const contract = input.contractId
-        ? commercial.contracts.find((item) => item.id === input.contractId)
-        : (commercial.contracts.find((item) => item.status === 'ACTIVE') ??
-          commercial.contracts[0]);
-      if (input.contractId && !contract) {
+      if (input.contractId && !commercial.contracts.some((item) => item.id === input.contractId)) {
         throw new UnprocessableEntityException({ code: 'CONTRACT_NOT_OF_SUBSCRIBER' });
       }
       const equipment = await this.installedEquipmentReadPort.getFirstInstalledAtCustomer(
@@ -676,7 +678,7 @@ export class ServiceProvisioningService {
         tenantId,
         subscriberId,
         expedienteId: commercial.expedienteId,
-        contractId: contract?.id ?? null,
+        contractId: commercial.contractId,
         executionOrderId: order.id,
         executionOrderNumber: order.executionOrderNumber,
         routerId: router.id,
@@ -833,7 +835,11 @@ export class ServiceProvisioningService {
     );
 
     if (!order.subscriberId) throw this.orderNotEligible();
-    const commercial = await this.subscriberContextPort.getForSubscriber(order.subscriberId);
+    const commercial = await this.subscriberContextPort.getForSubscriber(
+      order.subscriberId,
+      undefined,
+      service && service.status !== 'RELEASED' ? (service.contractId ?? undefined) : undefined,
+    );
     if (!commercial) throw this.orderNotEligible();
     const equipment = await this.installedEquipmentReadPort.getFirstInstalledAtCustomer(
       executionOrderId,

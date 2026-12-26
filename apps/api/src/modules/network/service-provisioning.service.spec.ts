@@ -205,6 +205,7 @@ const reserveBody = {
 const commercialContext = {
   expedienteId: 'expediente-001',
   planId: 'plan-001',
+  contractId: 'contract-001',
   downloadMbps: null as number | null,
   uploadMbps: null as number | null,
   contracts: [
@@ -1994,7 +1995,10 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
     await expect(service.reserve(reserveBody as never, actor)).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'PROVISIONING_ORDER_NOT_ELIGIBLE' }),
     });
-    expect(subscriberContextPort.getForSubscriber).toHaveBeenCalledWith('subscriber-001');
+    expect(subscriberContextPort.getForSubscriber).toHaveBeenCalledWith(
+      'subscriber-001',
+      undefined,
+    );
   });
 
   it('reserve rechaza el contrato cuando pertenece a otro suscriptor', async () => {
@@ -2566,6 +2570,186 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
       status: 409,
       response: { code: 'PRIVACY_TITULAR_ANONYMIZED' },
     });
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('ServiceProvisioningService · contrato del que sale el plan', () => {
+  // El puerto ya eligió contract-002; el primero de la lista no debe ganar.
+  const chosen = {
+    ...commercialContext,
+    planId: 'plan-002',
+    contractId: 'contract-002',
+    downloadMbps: 500,
+    uploadMbps: 200,
+    contracts: ['contract-001', 'contract-002'].map((id) => ({
+      id,
+      alias: 'Principal',
+      status: 'ACTIVE' as const,
+      billingCycleMissing: false,
+    })),
+  };
+  const coherent = {
+    contractId: 'contract-002',
+    planId: 'plan-002',
+    downloadMbps: 500,
+    uploadMbps: 200,
+  };
+  const closedOrder = order('technician-001', {
+    id: regularizeBody.executionOrderId,
+    status: ExecutionOrderStatus.COMPLETED,
+    result: ExecutionOrderResult.EXECUTED,
+  });
+
+  function prepareRegularize() {
+    const context = createService({
+      executionOrderReadPort: { getExecutionSnapshot: jest.fn().mockResolvedValue(closedOrder) },
+      subscriberContextPort: { getForSubscriber: jest.fn().mockResolvedValue(chosen) },
+    });
+    context.manager.findOne.mockImplementation(async (entity) => {
+      if (entity === NetworkRouter)
+        return {
+          id: regularizeBody.routerId,
+          organizationSiteId: null,
+          status: 'ACTIVE',
+          supportedControlMethods: ['PCQ_ADDRESS_LIST'],
+        } as never;
+      if (entity === Ipv4Network)
+        return {
+          id: regularizeBody.ipv4NetworkId,
+          routerId: regularizeBody.routerId,
+          status: 'ACTIVE',
+        } as never;
+      if (entity === IpAssignment)
+        return { id: 'assignment-001', ip: '192.0.2.10', status: 'RESERVED' } as never;
+      return null;
+    });
+    context.manager.create.mockImplementation(
+      (_entity, values) => reserveRow(values as Record<string, unknown>) as never,
+    );
+    context.manager.save.mockImplementation(async (_entity, value) => value as never);
+    return context;
+  }
+
+  it.each([undefined, 'contract-002'])(
+    'reserve pide el contrato %s y guarda plan, velocidades y contrato coherentes',
+    async (contractId) => {
+      const { service, manager, subscriberContextPort } = prepareReserve({
+        commercial: chosen,
+        downloadMbps: 500,
+        uploadMbps: 200,
+      });
+
+      await service.reserve({ ...reserveBody, contractId } as never, actor);
+
+      expect(subscriberContextPort.getForSubscriber).toHaveBeenCalledWith(
+        'subscriber-001',
+        contractId,
+      );
+      expect(manager.create).toHaveBeenCalledWith(
+        ServiceProvisioning,
+        expect.objectContaining(coherent),
+      );
+    },
+  );
+
+  it.each([undefined, 'contract-002'])(
+    'regularize pide el contrato %s y guarda plan, velocidades y contrato coherentes',
+    async (contractId) => {
+      const { service, manager, subscriberContextPort } = prepareRegularize();
+
+      await service.regularize({ ...regularizeBody, contractId }, actor);
+
+      expect(subscriberContextPort.getForSubscriber).toHaveBeenCalledWith(
+        'subscriber-001',
+        contractId,
+        undefined,
+      );
+      expect(manager.save).toHaveBeenCalledWith(
+        ServiceProvisioning,
+        expect.objectContaining(coherent),
+      );
+    },
+  );
+
+  it.each([
+    ['reutiliza la fila', regularizeBody.ipv4NetworkId, 'provisioning-failed'],
+    ['la libera', 'network-old', 'provisioning-001'],
+  ])(
+    'regularize de un FAILED que %s pide su contrato guardado',
+    async (_case, assignmentNetworkId, savedId) => {
+      const { service, manager, subscriberContextPort } = prepareRegularize();
+      const base = manager.findOne.getMockImplementation()!;
+      const failed = reserveRow({
+        id: 'provisioning-failed',
+        status: 'FAILED',
+        contractId: 'contract-002',
+        ipv4NetworkId: assignmentNetworkId,
+      });
+      manager.findOne.mockImplementation(async (entity, query) => {
+        if (entity === ServiceProvisioning) return failed as never;
+        if (entity === IpAssignment)
+          return {
+            id: 'assignment-001',
+            ipv4NetworkId: assignmentNetworkId,
+            ip: '192.0.2.10',
+            status: 'RESERVED',
+          } as never;
+        return base(entity, query);
+      });
+
+      const result = await service.regularize(regularizeBody, actor);
+
+      expect(result.id).toBe(savedId);
+      expect(subscriberContextPort.getForSubscriber).toHaveBeenCalledWith(
+        'subscriber-001',
+        undefined,
+        'contract-002',
+      );
+    },
+  );
+
+  it('regularize rechaza el contrato de otro suscriptor', async () => {
+    const { service, manager } = prepareRegularize();
+
+    await expect(
+      service.regularize({ ...regularizeBody, contractId: 'foreign-contract' }, actor),
+    ).rejects.toMatchObject({ response: { code: 'CONTRACT_NOT_OF_SUBSCRIBER' } });
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['RESERVED', 'contract-002'],
+    ['RELEASED', undefined],
+  ])('getOrderContext con servicio %s pide el contrato %s', async (status, contractId) => {
+    const { service, manager, subscriberContextPort } = createService({
+      subscriberContextPort: { getForSubscriber: jest.fn().mockResolvedValue(chosen) },
+    });
+    mockProvisioningAndParents(manager, reserveRow({ status, contractId: 'contract-002' }));
+
+    await expect(service.getOrderContext('eo-001', actor)).resolves.toMatchObject({
+      plan: { planId: 'plan-002', downloadMbps: 500, uploadMbps: 200 },
+    });
+    expect(subscriberContextPort.getForSubscriber).toHaveBeenCalledWith(
+      'subscriber-001',
+      undefined,
+      contractId,
+    );
+  });
+
+  it('reserve repetida sin elegir contrato emite las velocidades guardadas', async () => {
+    const { service, routerProvisioningPort, manager } = prepareReserve({
+      commercial: chosen,
+      downloadMbps: 500,
+      uploadMbps: 200,
+      existing: reserveRow({ downloadMbps: 100, uploadMbps: 50 }),
+    });
+
+    await service.reserve(reserveBody as never, actor);
+
+    expect(routerProvisioningPort.apply).toHaveBeenCalledWith(
+      expect.objectContaining({ downloadMbps: 100, uploadMbps: 50 }),
+    );
     expect(manager.save).not.toHaveBeenCalled();
   });
 });

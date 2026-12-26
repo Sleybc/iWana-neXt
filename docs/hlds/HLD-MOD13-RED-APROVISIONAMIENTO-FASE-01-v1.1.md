@@ -751,4 +751,20 @@ No hay seeds ni backfill. Cada camino respeta `ck_sp_certified` y `ck_sp_regular
 
   Nunca se re-congelan las OT vivas.
 
+**Aclaración de Q3 (2026-12-26, decisión del dueño; precisa §6.2 y §8, sin cambio de API ni de datos):** el plan y las velocidades de la instrucción salen del mismo contrato al que se enlaza el servicio. `SubscriberServiceContextReadPort` lo elige en este orden:
+1. el contrato que llega en `contractId`, en cualquier estado;
+2. el `ACTIVE`;
+3. el más reciente en `DRAFT` o `SUSPENDED`;
+4. sin ninguno de ellos, aunque haya contratos terminados o archivados, el servicio queda sin contrato y se usa `interested_plan_id`.
+
+Si el plan resuelto es un identificador heredado que no es UUID, el servicio conserva el contrato y queda sin plan ni velocidades: los límites se configuran a mano y nunca se toman los de otro plan.
+
+Con un servicio no liberado para la orden, y sin `contractId` en la petición, la vista de la orden y `regularize` usan el contrato de ese servicio si sigue vigente (`ACTIVE`, `DRAFT` o `SUSPENDED`); si no, siguen el orden desde el paso 2. Repetir `reserve` sin `contractId` sobre una reserva de otro contrato devuelve las velocidades guardadas en ella.
+
+Un cambio de plan posterior a la reserva no reconfigura la red: el PRD lo deja en «Fuera».
+
+**Límites conocidos:**
+- Con `PCQ_ADDRESS_LIST`, el portal precarga la lista del plan de la vista y no la cambia al elegir otro contrato. Hay que revisarla a mano hasta que se corrija.
+- Repetir `reserve` sobre la misma reserva y el mismo contrato, solo posible por API, devuelve las velocidades actuales del plan y no las guardadas.
+
 **Impacto en lo ya entregado por la Ola 1** (sin commitear): la migración `161_network_provisioning` y la entidad `service-provisioning` ganan `execution_order_number`, `regularized_by`, `regularized_at`, `released_by` y el CHECK ampliado; `network_inbox_events.last_error` pasa a `last_error_code`. B1a añade a shared los tipos del §4.4, los esquemas de los cuerpos y las dos listas de códigos. La migración `162_seed_network_permissions` asigna también `network.provisioning.regularize` a «Acceso estándar NOC» y «Acceso estándar Aprovisionamiento» (hoy los excluye con `NOC_KEYS`). Las migraciones 160 y 028 no cambian.

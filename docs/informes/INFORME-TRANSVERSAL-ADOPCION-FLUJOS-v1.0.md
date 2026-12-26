@@ -136,7 +136,7 @@ En la verificación final sobre `645c8492` solo se repitió el portal: los demá
 
 **Pendiente, fuera de la ola**
 
-- Las velocidades del router toman antes el plan de interés que el del contrato; tras un cambio de plan pueden ser las anteriores. Previo a la ola.
+- ~~Las velocidades del router toman antes el plan de interés que el del contrato; tras un cambio de plan pueden ser las anteriores. Previo a la ola.~~ Corregido el 2026-12-26: manda el contrato vigente ([HLD de Red v1.1](../hlds/HLD-MOD13-RED-APROVISIONAMIENTO-FASE-01-v1.1.md) §12).
 - El conteo de contratos por plan no tiene índice para `lower(plan_id)`; pide migración.
 - Se puede reactivar un combo con ítems inactivos; el tablero lo avisa después.
 - El Inicio y el contador lateral muestran cuántas ofertas están en riesgo a quien no puede verlas, sin nombrarlas. Previo a la ola.
