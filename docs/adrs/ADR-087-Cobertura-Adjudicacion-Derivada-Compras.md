@@ -5,7 +5,7 @@
 **Fecha:** 2026-09-11
 **Fecha aprobación:** 2026-09-11
 **Aprobado por:** CTO Humano (G1) — opción 1, eje derivado `awardCoverage`; criterio: evitar refactorización futura del enum y sus guardas
-**Precisión 1.1 (2026-12-26):** registrada por AI-EM-ARCH; pendiente de ratificación del dueño. Que otra persona apruebe la orden manual es decisión del dueño del 2026-12-25
+**Precisión 1.1 (2026-12-26):** aprobada por el dueño el 2026-12-26. Que otra persona apruebe la orden manual es decisión suya del 2026-12-25
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH
 **Modulo:** MOD12 Inventario / SCM — Compras
