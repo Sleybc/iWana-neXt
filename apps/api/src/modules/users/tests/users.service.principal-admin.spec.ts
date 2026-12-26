@@ -37,6 +37,7 @@ import { SearchQueueService } from '../../search/search-queue.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { UsersService } from '../users.service';
 import { accessControlServiceMock } from './access-control-service.mock';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 jest.mock('bcryptjs', () => {
   const actual = jest.requireActual('bcryptjs') as Record<string, unknown>;
@@ -278,6 +279,18 @@ describe('UsersService — administrador principal y objetivos de plataforma', (
         SUCESOR_ID,
         ACTOR_ID,
       );
+    });
+
+    it.each([
+      ['cambiar de principal nombra role', PRINCIPAL_ID, ['role']],
+      ['designar al que ya lo es no cambia nada', SUCESOR_ID, []],
+    ])('auditoría: %s', async (_name, current, expected) => {
+      setupManager(buildUser({ id: SUCESOR_ID }));
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(current);
+
+      const result = await service.transferPrincipalAdmin(SUCESOR_ID, ACTOR_ID);
+
+      expect(requestChangedFields(undefined, result) ?? []).toEqual(expected);
     });
 
     it('SEC7A1-03: toma el bloqueo de gobierno antes de leer al sucesor y designa bajo él', async () => {

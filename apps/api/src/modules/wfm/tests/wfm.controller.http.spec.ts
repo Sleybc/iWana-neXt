@@ -971,11 +971,11 @@ describe('WfmController HTTP', () => {
   });
 
   describe('DELETE /api/v1/wfm/events/:id', () => {
-    it('entrega el código del rechazo cuando la visita ya está en curso', async () => {
+    it('entrega el código del rechazo cuando la visita ya está en progreso', async () => {
       scheduleEventsServiceMock.cancel.mockRejectedValueOnce(
         new ConflictException({
           code: 'EXECUTION_ORDER_IN_EXECUTION',
-          message: 'La visita ya está en curso y no se puede cancelar.',
+          message: 'La visita ya está en progreso y no se puede cancelar.',
         }),
       );
 
@@ -986,7 +986,7 @@ describe('WfmController HTTP', () => {
         .expect(({ body }) => {
           expect(body).toMatchObject({
             code: 'EXECUTION_ORDER_IN_EXECUTION',
-            message: 'La visita ya está en curso y no se puede cancelar.',
+            message: 'La visita ya está en progreso y no se puede cancelar.',
           });
         });
     });
@@ -1120,7 +1120,7 @@ describe('WfmController HTTP', () => {
             id: 'overdue-evt-001',
             type: 'OVERDUE_EVENT',
             severity: 'critical',
-            title: 'Evento atrasado',
+            title: 'Visita atrasada',
             description: 'Instalacion pendiente',
             eventId: 'evt-001',
             assignedUserId: 'tech-001',

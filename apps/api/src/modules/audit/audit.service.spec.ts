@@ -333,7 +333,11 @@ describe('AuditService', () => {
       expect.objectContaining({
         tenantId: 'tenant-1',
         oldValue: { status: 'ACTIVE' },
-        newValue: { status: 'SUSPENDED' },
+        // Los datos personales no se guardan; sus nombres sí cuentan como cambiados.
+        newValue: {
+          status: 'SUSPENDED',
+          _auditChangedFields: ['status', 'fullName', 'fiscalDocument'],
+        },
       }),
     );
     expect(manager.save).toHaveBeenCalledWith(expect.anything(), created);

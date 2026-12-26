@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import { ScheduleEventStatus } from '@iwana/shared';
@@ -12,6 +13,7 @@ jest.mock('@iwana/db', () => ({
     }),
   },
   runInTenantSchema: jest.fn(),
+  summarizeErrorForLog: jest.fn(),
   ScheduleEvent: class {},
   WorkOrder: class {},
   WorkOrderTask: class {},
@@ -438,6 +440,153 @@ describe('WfmDashboardService', () => {
       await service.getSummary();
 
       expect(setParameterMock).toHaveBeenCalledWith('now', expect.any(Date));
+    });
+
+    it('deriva los desgloses de hoy y vencidas y devuelve 7 días civiles con ceros', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      // En UTC ya es el 16; en Bogotá sigue siendo el 15.
+      jest.setSystemTime(new Date('2026-12-16T01:00:00.000Z'));
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
+        const rawOneResponses = [
+          { todayCount: '6', enRouteCount: '2', inProgressCount: '1' },
+          { overdueCount: '5', endedTodayCount: '3' },
+          { upcomingCount: '0' },
+          { activeCount: '9', day_0: '2', day_6: '1' },
+        ];
+        const chain = {
+          select: jest.fn().mockReturnThis(),
+          addSelect: jest.fn().mockReturnThis(),
+          setParameter: jest.fn().mockReturnThis(),
+          from: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          groupBy: jest.fn().mockReturnThis(),
+          orderBy: jest.fn().mockReturnThis(),
+          limit: jest.fn().mockReturnThis(),
+          getRawOne: jest.fn(() => Promise.resolve(rawOneResponses.shift() ?? null)),
+          getRawMany: jest.fn().mockResolvedValue([]),
+        };
+        return fn({ manager: { createQueryBuilder: () => chain } } as any);
+      });
+
+      const summary = await service.getSummary();
+
+      expect(summary.todayBreakdown).toEqual({ notStarted: 3, enRoute: 2, inProgress: 1 });
+      expect(summary.overdueBreakdown).toEqual({ today: 3, previousDays: 2 });
+      expect(summary.upcomingByDay).toEqual(
+        ['16', '17', '18', '19', '20', '21', '22'].map((day, index) => ({
+          date: `2026-12-${day}`,
+          count: index === 0 ? 2 : index === 6 ? 1 : 0,
+        })),
+      );
+    });
+
+    const chainWith = (getRawOne: jest.Mock, getRawMany: jest.Mock) => ({
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      setParameter: jest.fn().mockReturnThis(),
+      from: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      getRawOne,
+      getRawMany,
+    });
+
+    it('devuelve pendingInbox en null, y registra el error, si la bandeja falla', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
+        let calls = 0;
+        const chain = chainWith(
+          jest.fn(() => {
+            calls += 1;
+            return calls === 7 ? Promise.reject(new Error('boom')) : Promise.resolve(null);
+          }),
+          jest.fn().mockResolvedValue([]),
+        );
+        return fn({ manager: { createQueryBuilder: () => chain } } as any);
+      });
+
+      const summary = await service.getSummary();
+
+      expect(summary.pendingInbox).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
+
+    it('con 12 atrasadas y 1 borrador próximo, el borrador entra y las críticas van primero', async () => {
+      const overdueRows = Array.from({ length: 12 }, (_, index) => ({ id: `late-${index}` }));
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
+        const rawMany = [[], overdueRows, [{ id: 'draft-1' }]];
+        const chain = chainWith(
+          jest.fn().mockResolvedValue(null),
+          jest.fn(() => Promise.resolve(rawMany.shift() ?? [])),
+        );
+        return fn({ manager: { createQueryBuilder: () => chain } } as any);
+      });
+
+      const { alerts } = await service.getSummary();
+
+      expect(alerts.map((alert) => alert.id)).toEqual([
+        ...overdueRows.slice(0, 11).map((row) => `overdue-${row.id}`),
+        'draft-soon-draft-1',
+      ]);
+    });
+
+    it.each([
+      ['12 atrasadas y un técnico saturado', 12, 0, 1, [11, 0, 1]],
+      ['12 borradores con atrasadas y saturados', 12, 12, 5, [5, 4, 3]],
+      ['12 borradores y pocas atrasadas', 2, 12, 0, [2, 10, 0]],
+      ['huecos sobrantes para la saturación', 1, 1, 12, [1, 1, 10]],
+      ['solo borradores', 0, 12, 0, [0, 12, 0]],
+    ])('reparte el cupo de alertas: %s', async (_name, late, drafts, loaded, expected) => {
+      const rows = (prefix: string, length: number) =>
+        Array.from({ length }, (_, index) => ({ id: `${prefix}-${index}` }));
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
+        const technicians = Array.from({ length: loaded }, (_, index) => ({
+          assigned_user_id: `tech-${index}`,
+          total_minutes: '480',
+        }));
+        const rawMany = [technicians, rows('late', late), rows('draft', drafts)];
+        const chain = chainWith(
+          jest.fn().mockResolvedValue(null),
+          jest.fn(() => Promise.resolve(rawMany.shift() ?? [])),
+        );
+        return fn({ manager: { createQueryBuilder: () => chain } } as any);
+      });
+
+      const { alerts } = await service.getSummary();
+
+      const types = ['OVERDUE_EVENT', 'DRAFT_STARTING_SOON', 'HIGH_TECHNICIAN_LOAD'];
+      expect(alerts.map((alert) => alert.type)).toEqual(
+        types.flatMap((type, index) => Array<string>(expected[index]!).fill(type)),
+      );
+    });
+
+    it('nombra las alertas como «visita», en singular y plural', async () => {
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
+        const technicians = [
+          { assigned_user_id: 'one', today_count: '1', total_minutes: '480' },
+          { assigned_user_id: 'two', today_count: '2', total_minutes: '480' },
+        ];
+        const rawMany = [technicians, [{ id: 'late' }], [{ id: 'draft' }]];
+        const chain = chainWith(
+          jest.fn().mockResolvedValue(null),
+          jest.fn(() => Promise.resolve(rawMany.shift() ?? [])),
+        );
+        return fn({ manager: { createQueryBuilder: () => chain } } as any);
+      });
+
+      const { alerts } = await service.getSummary();
+
+      expect(alerts.map((alert) => [alert.title, alert.description])).toEqual([
+        ['Visita atrasada', 'Visita pendiente fuera de la franja programada.'],
+        ['Borrador inicia pronto', 'Visita en borrador con inicio cercano.'],
+        ['Técnico con saturación alta', '1 visita activa en la jornada.'],
+        ['Técnico con saturación alta', '2 visitas activas en la jornada.'],
+      ]);
     });
 
     it('should derive pending inbox readiness without persisting status changes', async () => {

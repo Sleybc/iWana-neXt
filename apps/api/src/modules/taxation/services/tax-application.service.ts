@@ -17,6 +17,7 @@ import {
   dateIdDescCursorParams,
   dateIdDescCursorWhere,
 } from '../../../common/pagination';
+import { declareAuditChanges, withNumbers } from '../../audit/audit-changed-fields';
 
 /**
  * Servicio de resolución de aplicaciones tributarias.
@@ -347,12 +348,17 @@ export class TaxApplicationService extends ITaxApplicationReadPort {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const existing = await qr.manager.findOne(TaxRuleApplication, { where: { id, tenantId } });
       if (!existing) throw new NotFoundException(`TaxRuleApplication ${id} no encontrada`);
+      const before = { ...existing };
       if (dto.treatment !== undefined) existing.treatment = dto.treatment;
       if (dto.rateOverride !== undefined)
         existing.rateOverride = dto.rateOverride != null ? String(dto.rateOverride) : null;
       if (dto.priority !== undefined) existing.priority = dto.priority;
       if (dto.isActive !== undefined) existing.isActive = dto.isActive;
-      return qr.manager.save(TaxRuleApplication, existing);
+      return declareAuditChanges(
+        await qr.manager.save(TaxRuleApplication, existing),
+        withNumbers(before, 'rateOverride'),
+        withNumbers(existing, 'rateOverride'),
+      );
     });
   }
 

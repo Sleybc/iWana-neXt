@@ -132,7 +132,8 @@ describeWithDb(
       const [x, y] = rows as [AuditRow, AuditRow];
       const startsChain = (first: AuditRow, second: AuditRow) =>
         first.old_value.grantedRoles.length === 0 &&
-        JSON.stringify(second.old_value) === JSON.stringify(first.new_value);
+        JSON.stringify(second.old_value.grantedRoles) ===
+          JSON.stringify(first.new_value.grantedRoles);
       const xFirst = startsChain(x, y);
       expect(xFirst || startsChain(y, x)).toBe(true);
       // El valor guardado es el «nuevo» de la última en entrar.

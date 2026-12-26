@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -59,6 +60,15 @@ export class ListScheduleEventsQueryDto {
   @IsOptional()
   @IsEnum(ScheduleEventStatus)
   status?: ScheduleEventStatus;
+
+  @ApiPropertyOptional({
+    enum: ['true'],
+    description:
+      'Solo visitas atrasadas: activas cuya franja ya terminó, el mismo criterio de la cifra del tablero',
+  })
+  @IsOptional()
+  @IsIn(['true'])
+  overdue?: 'true';
 
   @ApiPropertyOptional({ description: 'Filtrar por municipio (coincidencia parcial)' })
   @IsOptional()

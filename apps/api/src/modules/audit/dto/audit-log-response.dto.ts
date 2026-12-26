@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { AuditChangedFields } from '@iwana/shared';
 import { AuditActorDto } from './audit-actor.dto';
 
-export class AuditLogResponseDto {
+export class AuditLogResponseDto implements AuditChangedFields {
   @ApiProperty()
   id: string;
 
@@ -28,6 +29,16 @@ export class AuditLogResponseDto {
 
   @ApiPropertyOptional({ nullable: true, type: Object })
   newValue: Record<string, unknown> | null;
+
+  @ApiProperty({
+    type: [String],
+    nullable: true,
+    example: ['name'],
+    description:
+      'Nombres de los campos que cambiaron en un UPDATE, sin valores. Si viene (incluso vacía), ' +
+      'manda sobre la comparación de oldValue y newValue al clasificar. null: la fila no la tiene.',
+  })
+  changedFields: string[] | null;
 
   @ApiPropertyOptional({ nullable: true })
   ipAddress: string | null;

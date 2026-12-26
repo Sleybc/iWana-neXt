@@ -8,6 +8,7 @@ import { ActivationService } from '../activation.service';
 import { InventoryAssignmentPort } from '../../ports/inventory-assignment.port';
 import { BillingActivationPort } from '../../ports/billing-activation.port';
 import { ProvisioningActivationPort } from '../../ports/provisioning-activation.port';
+import { requestChangedFields } from '../../../audit/audit-changed-fields';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -181,6 +182,26 @@ describe('ReviewCoordinationService', () => {
     expect(result.evidenceMode).toBe('ACTA_CONFORMIDAD');
     expect(billingActivationPortMock.activate).toHaveBeenCalled();
     expect(provisioningActivationPortMock.activate).toHaveBeenCalled();
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['aprobar cambia el estado', 'IN_REVIEW', ['status', 'notes']],
+      ['mismo estado', 'INSTALLATION_SCHEDULED', ['notes']],
+    ])('%s', async (_name, current, expected) => {
+      const body = { approved: true, notes: 'nota' };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({ id: 'pros-1', status: current }),
+            save: async (_entity: unknown, value: unknown) => value,
+          },
+        }),
+      );
+      const result = await service.applyReviewDecision('pros-1', body);
+
+      expect(requestChangedFields(body, result)).toEqual(expected);
+    });
   });
 });
 

@@ -13,8 +13,19 @@ import type {
   EntityStatusEvent,
 } from './interfaces/entity-lifecycle.interface';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
+import { splitChangedFields, storedNewValue } from './audit-changed-fields.storage';
 import { AuditEntryInput } from './interfaces/audit-entry.interface';
 import { AuditActorResolver } from './audit-actor.resolver';
+import {
+  applyAuditHistoryFilter,
+  resolveAuditHistoryRange,
+  summarizeAuditHistory,
+} from './audit-history.query';
+import type { AuditHistorySummary } from '@iwana/shared';
+import type {
+  ListPlatformAuditLogsDto,
+  PlatformAuditLogsSummaryQueryDto,
+} from './dto/audit-history.dto';
 import { AuditLogResponseDto, PlatformAuditLogListResponseDto } from './dto/audit-log-response.dto';
 import { QueryPlatformAuditLogsDto } from './dto/query-platform-audit-logs.dto';
 import {
@@ -73,7 +84,7 @@ export class PlatformAuditService {
   async log(entry: AuditEntryInput): Promise<void> {
     try {
       const oldValue = sanitizeAuditPayload(entry.oldValue ?? null);
-      const newValue = sanitizeAuditPayload(entry.newValue ?? null);
+      const newValue = storedNewValue(entry);
       const repo = this.dataSource.getRepository(PlatformAuditLog);
       const logEntry = repo.create({
         userId: entry.userId ?? null,
@@ -108,7 +119,7 @@ export class PlatformAuditService {
       entityType: entry.entityType,
       entityId: entry.entityId,
       oldValue: sanitizeAuditPayload(entry.oldValue ?? null),
-      newValue: sanitizeAuditPayload(entry.newValue ?? null),
+      newValue: storedNewValue(entry),
       ipAddress: entry.ipAddress ?? null,
       userAgent: entry.userAgent ?? null,
       requestId: entry.requestId ?? null,
@@ -123,7 +134,7 @@ export class PlatformAuditService {
    *
    * Cursor compuesto (DEF-3): (createdAt, id) en lugar de id < cursor.
    */
-  async query(dto: QueryPlatformAuditLogsDto = {}): Promise<PlatformAuditLogListResponseDto> {
+  async query(dto: ListPlatformAuditLogsDto = {}): Promise<PlatformAuditLogListResponseDto> {
     const limit = dto.limit ?? 50;
 
     const qb = this.dataSource
@@ -132,7 +143,7 @@ export class PlatformAuditService {
       .addOrderBy('audit.id', 'DESC')
       .take(limit + 1);
 
-    this.applyFilters(qb, dto);
+    applyAuditHistoryFilter(this.applyFilters(qb, dto), dto);
 
     // Cursor compuesto (DEF-3)
     if (dto.cursor) {
@@ -149,6 +160,7 @@ export class PlatformAuditService {
       this.dataSource.createQueryBuilder(PlatformAuditLog, 'audit'),
       dto,
     );
+    applyAuditHistoryFilter(countQb, dto);
     const total = await countQb.getCount();
 
     const hasNext = data.length > limit;
@@ -167,6 +179,20 @@ export class PlatformAuditService {
       nextCursor,
       total,
     };
+  }
+
+  /** Conteos de las tarjetas del historial, con los filtros del listado. */
+  async summary(dto: PlatformAuditLogsSummaryQueryDto): Promise<AuditHistorySummary> {
+    const range = resolveAuditHistoryRange(dto);
+    // Las fechas las aplica el resumen sobre su intervalo, que abarca también el periodo anterior.
+    const filters = { ...dto };
+    delete filters.fromDate;
+    delete filters.toDate;
+    const qb = this.applyFilters(
+      this.dataSource.createQueryBuilder(PlatformAuditLog, 'audit'),
+      filters,
+    );
+    return summarizeAuditHistory(qb, range);
   }
 
   /**
@@ -300,9 +326,9 @@ export class PlatformAuditService {
    * {@link applyFilters}.
    * Máximo {@link AUDIT_EXPORT_MAX_ROWS} filas; `truncated=true` si hay más.
    */
-  async exportCsv(dto: QueryPlatformAuditLogsDto = {}): Promise<AuditCsvExportResult> {
-    const data = await this.applyFilters(
-      this.dataSource.createQueryBuilder(PlatformAuditLog, 'audit'),
+  async exportCsv(dto: ListPlatformAuditLogsDto = {}): Promise<AuditCsvExportResult> {
+    const data = await applyAuditHistoryFilter(
+      this.applyFilters(this.dataSource.createQueryBuilder(PlatformAuditLog, 'audit'), dto),
       dto,
     )
       .orderBy('audit.createdAt', 'DESC')
@@ -385,8 +411,9 @@ export class PlatformAuditService {
       action: entry.action,
       entityType: entry.entityType,
       entityId: entry.entityId,
-      oldValue: entry.oldValue,
-      newValue: entry.newValue,
+      // Defensa en profundidad: re-sanitizar en lectura por registros legacy pre-política.
+      oldValue: sanitizeAuditPayload(entry.oldValue),
+      ...splitChangedFields(sanitizeAuditPayload(entry.newValue)),
       ipAddress: entry.ipAddress,
       userAgent: entry.userAgent,
       requestId: entry.requestId,

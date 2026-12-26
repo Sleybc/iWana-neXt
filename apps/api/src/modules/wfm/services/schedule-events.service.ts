@@ -64,6 +64,7 @@ import { assertExecutionOrderPort, scheduleEventAuditSnapshot } from './parked-v
 import { lockScheduleAssignee } from './schedule-assignee-lock';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { assertSchedulableAssignee } from './schedulable-assignee';
+import { andWhereOverdue } from './overdue-events';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import {
   cancelOpenWorkOrder,
@@ -271,6 +272,9 @@ export class ScheduleEventsService {
       }
       if (query.status) {
         qb.andWhere('se.status = :status', { status: query.status });
+      }
+      if (query.overdue) {
+        andWhereOverdue(qb, new Date());
       }
       if (query.municipality) {
         qb.andWhere('se.municipality ILIKE :mun', { mun: `%${query.municipality}%` });
@@ -1585,7 +1589,7 @@ export class ScheduleEventsService {
       ) {
         throw new ConflictException({
           code: RESCHEDULE_VISIT_ERROR_CODE.EXECUTION_ORDER_IN_EXECUTION,
-          message: 'La visita ya está en curso y no se puede cancelar.',
+          message: 'La visita ya está en progreso y no se puede cancelar.',
         });
       }
 

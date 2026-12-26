@@ -207,7 +207,12 @@ describe('PlatformAuditService', () => {
 
     await service.log({ ...BASE_ENTRY, oldValue, newValue });
 
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ oldValue, newValue }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        oldValue,
+        newValue: { ...newValue, _auditChangedFields: ['status'] },
+      }),
+    );
   });
 
   it('SEC-P1 H-2: sanitiza PII en newValue antes de persistir', async () => {
@@ -326,6 +331,21 @@ describe('PlatformAuditService', () => {
       const result = await service.query({ limit: 2 });
       expect(result.data).toHaveLength(2);
       expect(result.nextCursor).toBeTruthy();
+    });
+
+    it('sanea al leer las filas anteriores a la política', async () => {
+      getManyMock.mockResolvedValue([
+        {
+          ...mockEntry,
+          oldValue: { password: 'hash-antiguo', email: 'antiguo@example.invalid', role: 'NOC' },
+          newValue: { apiToken: 'token-antiguo', firstName: 'Sintético', status: 'ACTIVE' },
+        },
+      ]);
+
+      const [row] = (await service.query({ limit: 50 })).data;
+
+      expect(row?.oldValue).toEqual({ role: 'NOC' });
+      expect(row?.newValue).toEqual({ status: 'ACTIVE' });
     });
 
     it('aplica filtro de action cuando se provee', async () => {

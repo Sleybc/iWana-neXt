@@ -5,7 +5,15 @@ import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
 import { AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
 import { AuditActorResolver } from './audit-actor.resolver';
+import {
+  applyAuditHistoryFilter,
+  resolveAuditHistoryRange,
+  summarizeAuditHistory,
+} from './audit-history.query';
+import type { AuditHistorySummary } from '@iwana/shared';
+import type { AuditLogsSummaryQueryDto, ListAuditLogsDto } from './dto/audit-history.dto';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
+import { splitChangedFields } from './audit-changed-fields.storage';
 import { AuditLogListResponseDto, AuditLogResponseDto } from './dto/audit-log-response.dto';
 import {
   AUDIT_EXPORT_MAX_ROWS,
@@ -45,7 +53,7 @@ export class AuditQueryService {
    * Estrategia cursor (DEF-3): el cursor codifica `{ d: createdAt ISO, i: id }`.
    * Predicado común `dateIdDescCursorWhere`, ordenado por created_at DESC, id DESC.
    */
-  async query(dto: QueryAuditLogsDto): Promise<AuditLogListResponseDto> {
+  async query(dto: ListAuditLogsDto): Promise<AuditLogListResponseDto> {
     const { schemaName } = TenantContext.getOrThrow();
     const limit = dto.limit ?? 50;
 
@@ -56,7 +64,7 @@ export class AuditQueryService {
         .addOrderBy('audit.id', 'DESC')
         .take(limit + 1); // +1 para saber si hay pagina siguiente
 
-      this.applyFilters(qb, dto);
+      applyAuditHistoryFilter(this.applyFilters(qb, dto), dto);
 
       // Cursor compuesto (DEF-3)
       if (dto.cursor) {
@@ -70,6 +78,7 @@ export class AuditQueryService {
 
       // Total sin cursor (el COUNT se computa sin el predicado de cursor)
       const countQb = this.applyFilters(qr.manager.createQueryBuilder(AuditLog, 'audit'), dto);
+      applyAuditHistoryFilter(countQb, dto);
       const total = await countQb.getCount();
 
       const hasNext = data.length > limit;
@@ -91,22 +100,47 @@ export class AuditQueryService {
     });
   }
 
+  /** Conteos de las tarjetas del historial, con los filtros del listado. */
+  async summary(dto: AuditLogsSummaryQueryDto): Promise<AuditHistorySummary> {
+    const { schemaName } = TenantContext.getOrThrow();
+    const range = resolveAuditHistoryRange(dto);
+    // Las fechas las aplica el resumen sobre su intervalo, que abarca también el periodo anterior.
+    const filters = { ...dto };
+    delete filters.fromDate;
+    delete filters.toDate;
+
+    return runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      summarizeAuditHistory(
+        this.applyFilters(qr.manager.createQueryBuilder(AuditLog, 'audit'), filters),
+        range,
+      ),
+    );
+  }
+
   /**
    * Export CSV sync con los mismos filtros que `query` (sin cursor/limit).
    * Máximo {@link AUDIT_EXPORT_MAX_ROWS} filas; `truncated=true` si hay más.
    */
-  async exportCsv(dto: QueryAuditLogsDto): Promise<AuditCsvExportResult> {
+  async exportCsv(dto: ListAuditLogsDto): Promise<AuditCsvExportResult> {
     const { schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const repo = qr.manager.getRepository(AuditLog);
-      const where = this.buildExportWhere(dto);
-
-      const data = await repo.find({
-        where,
-        order: { createdAt: 'DESC', id: 'DESC' },
-        take: AUDIT_EXPORT_MAX_ROWS + 1,
-      });
+      // El filtro por tarjeta solo existe en SQL: con él se exporta con la consulta del listado.
+      const data =
+        dto.group || dto.part
+          ? await applyAuditHistoryFilter(
+              this.applyFilters(qr.manager.createQueryBuilder(AuditLog, 'audit'), dto),
+              dto,
+            )
+              .orderBy('audit.createdAt', 'DESC')
+              .addOrderBy('audit.id', 'DESC')
+              .take(AUDIT_EXPORT_MAX_ROWS + 1)
+              .getMany()
+          : await qr.manager.getRepository(AuditLog).find({
+              where: this.buildExportWhere(dto),
+              order: { createdAt: 'DESC', id: 'DESC' },
+              take: AUDIT_EXPORT_MAX_ROWS + 1,
+            });
 
       const truncated = data.length > AUDIT_EXPORT_MAX_ROWS;
       const rows = truncated ? data.slice(0, AUDIT_EXPORT_MAX_ROWS) : data;
@@ -200,7 +234,7 @@ export class AuditQueryService {
       entityType: entry.entityType,
       entityId: entry.entityId,
       oldValue: sanitizeAuditPayload(entry.oldValue),
-      newValue: sanitizeAuditPayload(entry.newValue),
+      ...splitChangedFields(sanitizeAuditPayload(entry.newValue)),
       ipAddress: entry.ipAddress,
       userAgent: entry.userAgent,
       requestId: entry.requestId,

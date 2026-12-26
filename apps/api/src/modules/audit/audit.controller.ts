@@ -2,7 +2,6 @@ import { Controller, Get, Header, Query, Res, StreamableFile, UseGuards } from '
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AuditQueryService } from './audit-query.service';
-import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
@@ -12,6 +11,11 @@ import { SkipAudit } from './decorators/skip-audit.decorator';
 import { AccessPermissionKey, PlatformRole } from '@iwana/shared';
 import { AuditLogListResponseDto } from './dto/audit-log-response.dto';
 import { AUDIT_EXPORT_TRUNCATED_HEADER } from './helpers/audit-export.helper';
+import {
+  AuditHistorySummaryDto,
+  AuditLogsSummaryQueryDto,
+  ListAuditLogsDto,
+} from './dto/audit-history.dto';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 
@@ -49,7 +53,7 @@ export class AuditController {
   @ApiOperation({
     summary: 'Consultar audit log del tenant con filtros y paginacion cursor-based',
     description:
-      'Filtros: action, entityType, entityId, userId, fromDate, toDate (ISO 8601). Paginación cursor-based. ' +
+      'Filtros: action, entityType, entityId, userId, fromDate, toDate (ISO 8601), group, part. Paginación cursor-based. ' +
       'AUDITOR: solo lectura del listado (sin export).',
   })
   @ApiResponse({
@@ -57,8 +61,21 @@ export class AuditController {
     description: 'Lista de entradas de audit.',
     type: AuditLogListResponseDto,
   })
-  async findAll(@Query() dto: QueryAuditLogsDto): Promise<AuditLogListResponseDto> {
+  async findAll(@Query() dto: ListAuditLogsDto): Promise<AuditLogListResponseDto> {
     return this.auditQueryService.query(dto);
+  }
+
+  @Get('summary')
+  @Permissions(AccessPermissionKey.AUDIT_LOGS_READ)
+  @ApiOperation({
+    summary: 'Conteos del historial por grupo y parte',
+    description:
+      'Mismos filtros que el listado, sin group, part, cursor ni limit. `from` y `to` (inclusivos) ' +
+      'son el intervalo que se pide al listado y a la exportación. Rango inválido: 400.',
+  })
+  @ApiResponse({ status: 200, description: 'Conteos.', type: AuditHistorySummaryDto })
+  async summary(@Query() dto: AuditLogsSummaryQueryDto): Promise<AuditHistorySummaryDto> {
+    return this.auditQueryService.summary(dto);
   }
 
   /**
@@ -70,7 +87,7 @@ export class AuditController {
   @ApiOperation({
     summary: 'Exportar audit log del tenant a CSV',
     description:
-      'Mismos filtros que el listado (sin cursor/limit). Máximo 5000 filas. ' +
+      'Mismos filtros que el listado, incluidos group y part (sin cursor/limit). Máximo 5000 filas. ' +
       'Si se trunca, responde con header X-Export-Truncated: true y una fila comentario en el CSV. ' +
       'SYSTEM_ADMIN debe enviar X-Tenant-Slug. No disponible para AUDITOR.',
   })
@@ -81,7 +98,7 @@ export class AuditController {
   })
   @Header('Content-Type', 'text/csv; charset=utf-8')
   async export(
-    @Query() dto: QueryAuditLogsDto,
+    @Query() dto: ListAuditLogsDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
     const result = await this.auditQueryService.exportCsv(dto);

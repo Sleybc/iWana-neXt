@@ -121,7 +121,36 @@ const dashboardSummarySchema = {
     inProgressCount: { type: 'number' },
     atRiskCount: { type: 'number' },
     breachedCount: { type: 'number' },
-    resolvedTodayCount: { type: 'number' },
+    resolvedTodayCount: {
+      type: 'number',
+      description: 'Resueltos en el día civil actual de la zona del tenant, sin casos importados.',
+    },
+    breachedBreakdown: {
+      type: 'object',
+      description:
+        'Reparto de breachedCount entre casos activos y resueltos, cerrados o cancelados.',
+      properties: { active: { type: 'number' }, finished: { type: 'number' } },
+      required: ['active', 'finished'],
+    },
+    dueSoonBreakdown: {
+      type: 'object',
+      description: 'Reparto de atRiskCount según el plazo en riesgo.',
+      properties: { firstResponse: { type: 'number' }, resolution: { type: 'number' } },
+      required: ['firstResponse', 'resolution'],
+    },
+    resolvedByDay: {
+      type: 'array',
+      description:
+        'Últimos 7 días civiles de la zona del tenant, sin casos importados, del más antiguo a hoy; ' +
+        'el último count es resolvedTodayCount.',
+      minItems: 7,
+      maxItems: 7,
+      items: {
+        type: 'object',
+        properties: { date: { type: 'string', format: 'date' }, count: { type: 'number' } },
+        required: ['date', 'count'],
+      },
+    },
     fieldServicePendingCount: { type: 'number' },
     byPriority: {
       type: 'object',
@@ -145,6 +174,9 @@ const dashboardSummarySchema = {
     'atRiskCount',
     'breachedCount',
     'resolvedTodayCount',
+    'breachedBreakdown',
+    'dueSoonBreakdown',
+    'resolvedByDay',
     'fieldServicePendingCount',
     'byPriority',
     'byType',

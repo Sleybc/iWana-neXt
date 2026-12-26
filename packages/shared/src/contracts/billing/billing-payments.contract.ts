@@ -133,10 +133,23 @@ export const RegisterPaymentCommandSchema = z
       .array(PaymentWithholdingInputSchema)
       .max(BILLING_WITHHOLDING_MAX_LINES)
       .optional(),
+    /**
+     * Guarda el pago aunque ya haya uno vigente del cliente con igual método, monto y fecha
+     * (`BILLING_PAYMENT_POSSIBLE_DUPLICATE`). No cuenta en la comparación de idempotencia.
+     */
+    confirmDuplicate: z.literal(true).optional(),
   })
   .strict();
 
 export type RegisterPaymentCommand = z.infer<typeof RegisterPaymentCommandSchema>;
+
+/** `details` del 409 `BILLING_PAYMENT_POSSIBLE_DUPLICATE`: solo lo necesario para reconocerlo. */
+export interface BillingPaymentPossibleDuplicateDetails {
+  /** `null` si el pago es importado y no tiene recibo numerado. */
+  receiptNumber: number | null;
+  /** Fecha y hora de registro, ISO 8601. */
+  registeredAt: string;
+}
 
 /** Comando para anular un pago registrado (HLD §4, §6.3). */
 export const VoidPaymentCommandSchema = z

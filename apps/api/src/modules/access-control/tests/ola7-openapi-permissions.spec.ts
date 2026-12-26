@@ -12,7 +12,7 @@ import { OLA7_ROUTES } from './ola7-routes';
 
 describe('Ola 7: OpenAPI declara la clave y el 403 de cada ruta de gobierno y transversales', () => {
   it('cada ruta lleva x-required-permissions igual a las claves del guard y un 403', () => {
-    expect(OLA7_ROUTES).toHaveLength(48);
+    expect(OLA7_ROUTES).toHaveLength(49);
     for (const route of OLA7_ROUTES) {
       const extension = Reflect.getMetadata(DECORATORS.API_EXTENSION, route.handler) as
         | Record<string, unknown>

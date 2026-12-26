@@ -129,4 +129,36 @@ describe('BillingPaymentsController OpenAPI (BR-9.3)', () => {
     );
     expect(Object.keys(responses['200']?.['content'] as object)).toContain('application/pdf');
   });
+
+  it('el registro documenta confirmDuplicate opcional y el 409 de posible pago repetido', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const register = document.paths['/billing/payments']?.post as unknown as Record<
+      string,
+      unknown
+    >;
+    const body = (
+      (register['requestBody'] as Record<string, unknown>)['content'] as Record<
+        string,
+        { schema: { required?: string[]; properties: Record<string, unknown> } }
+      >
+    )['application/json']!.schema;
+    expect(body.properties['confirmDuplicate']).toMatchObject({ type: 'boolean', enum: [true] });
+    expect(body.required ?? []).not.toContain('confirmDuplicate');
+
+    const conflict = getResponseSchema(register, '409');
+    expect(conflict).toMatchObject({
+      properties: {
+        code: { type: 'string' },
+        details: {
+          required: ['receiptNumber', 'registeredAt'],
+          properties: {
+            receiptNumber: { type: 'integer', nullable: true },
+            registeredAt: { type: 'string', format: 'date-time' },
+          },
+        },
+      },
+      example: { code: 'BILLING_PAYMENT_POSSIBLE_DUPLICATE' },
+    });
+    expect(conflict?.['required']).not.toContain('details');
+  });
 });

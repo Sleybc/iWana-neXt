@@ -29,6 +29,7 @@ import {
   WfmWorkType,
   zonedInstant,
 } from '@iwana/shared';
+import { OPEN_VISIT_REQUEST_STATUSES } from './open-visit-request-statuses';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { UsersService } from '../../users/users.service';
 import {
@@ -363,6 +364,14 @@ export class VisitRequestsService {
             terminalExpedienteEventStatuses: Array.from(TERMINAL_SCHEDULE_EVENT_STATUSES),
           },
         );
+      }
+
+      // scope=open: lo que cuenta `pendingInbox.totalOpen`, sin las exclusiones de ADR-076.
+      // Se suma al filtro `status`: llegando ambos, queda la intersección.
+      if (validated.scope === 'open') {
+        qb.andWhere('vr.status IN (:...openStatuses)', {
+          openStatuses: OPEN_VISIT_REQUEST_STATUSES,
+        });
       }
 
       qb.orderBy('CASE WHEN vr.sla_due_at IS NULL THEN 1 ELSE 0 END', 'ASC')

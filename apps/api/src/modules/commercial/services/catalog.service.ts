@@ -49,6 +49,7 @@ import {
   type PickerSearchResult,
 } from '../../../common/pagination';
 import { clampPage } from '../../../common/pagination/clamp-page';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 export interface CatalogItemWithDetail extends CatalogItem {
   downloadSpeedMbps?: number | undefined;
@@ -347,6 +348,7 @@ export class CatalogService {
           : null;
 
       const wasActive = item.isActive;
+      const before = { ...item };
       Object.assign(item, {
         ...(itemVat && { vatTreatment: itemVat.treatment, vatLegalBasis: itemVat.legalBasis }),
         ...(dto.name !== undefined && { name: dto.name }),
@@ -422,7 +424,7 @@ export class CatalogService {
       }
 
       const [hydrated] = await this._hydratePage(qr.manager, [item]);
-      return hydrated ?? item;
+      return declareAuditChanges(hydrated ?? item, before, item);
     });
   }
 

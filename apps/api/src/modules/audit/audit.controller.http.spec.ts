@@ -176,6 +176,7 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
   const auditQueryServiceMock = {
     query: jest.fn(),
     exportCsv: jest.fn(),
+    summary: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -277,6 +278,44 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
       .expect(403);
 
     expect(auditQueryServiceMock.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['auditor-token', 200, 1],
+    ['system-admin-token', 200, 1],
+    ['support-token', 403, 0],
+    ['sales-token', 403, 0],
+  ])(
+    'GET /audit-logs/summary con %s responde %i, como el listado',
+    async (token, status, calls) => {
+      auditQueryServiceMock.summary.mockResolvedValue({ total: 0 });
+
+      await request(app.getHttpServer())
+        .get('/api/v1/audit-logs/summary?window=7d')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(status);
+
+      expect(auditQueryServiceMock.summary).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it('GET /audit-logs y /export reciben group y part; /summary los rechaza', async () => {
+    const query = 'group=critical&part=deletions';
+    for (const path of ['audit-logs', 'audit-logs/export']) {
+      await request(app.getHttpServer())
+        .get(`/api/v1/${path}?${query}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(200);
+    }
+    await request(app.getHttpServer())
+      .get(`/api/v1/audit-logs/summary?${query}`)
+      .set('Authorization', 'Bearer admin-token')
+      .expect(400);
+
+    const filter = expect.objectContaining({ group: 'critical', part: 'deletions' });
+    expect(auditQueryServiceMock.query).toHaveBeenCalledWith(filter);
+    expect(auditQueryServiceMock.exportCsv).toHaveBeenCalledWith(filter);
+    expect(auditQueryServiceMock.summary).not.toHaveBeenCalled();
   });
 
   it('GET /audit-logs/export retorna 403 para AUDITOR (export acotado)', async () => {

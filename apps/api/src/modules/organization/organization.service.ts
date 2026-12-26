@@ -56,6 +56,7 @@ import {
   ListOrganizationSitesByCapabilityInput,
   OrganizationSiteSummary,
 } from './ports/organization-site-read.port';
+import { declareAuditChanges } from '../audit/audit-changed-fields';
 
 interface MutationAuditContext {
   userId?: string | null;
@@ -382,7 +383,7 @@ export class OrganizationService {
         requestId: auditContext?.requestId ?? null,
       });
 
-      return after;
+      return declareAuditChanges(after, before, after);
     });
   }
 

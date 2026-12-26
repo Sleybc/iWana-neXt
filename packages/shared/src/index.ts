@@ -9,6 +9,7 @@ export * from './enums/user-status.enum';
 export * from './enums/tenant-status.enum';
 export * from './enums/audit-action.enum';
 export * from './enums/audit-session-actions.enum';
+export * from './enums/audit-history';
 export * from './enums/platform-role.enum';
 export * from './enums/company-type.enum';
 export * from './enums/document-type.enum';
@@ -45,6 +46,7 @@ export * from './interfaces/wfm-calendar-closures.interface';
 // DTOs
 export * from './dto/pagination.dto';
 export * from './dto/tenant-status-summary.dto';
+export * from './dto/tenant-status-counts.dto';
 export * from './dto/platform-users-summary.dto';
 export * from './dto/platform-user-directory.dto';
 export * from './dto/platform-health-history.dto';

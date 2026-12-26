@@ -67,6 +67,21 @@ describe('TenantController Swagger', () => {
     await app.close();
   });
 
+  it('documenta el conteo por estado y el filtro de varios estados', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const status = document.paths['/tenants']?.get?.parameters?.find(
+      (param) => 'name' in param && param.name === 'status',
+    );
+
+    expect(status).toMatchObject({ schema: { type: 'array' } });
+    expect(
+      getResponseSchema(
+        document.paths['/tenants/status-counts']?.get as unknown as Record<string, unknown>,
+        '200',
+      ),
+    ).toEqual({ $ref: '#/components/schemas/TenantStatusCountsDto' });
+  });
+
   it('documenta ejemplos de branding público, patch híbrido y upload multipart', () => {
     const document = SwaggerModule.createDocument(
       app,

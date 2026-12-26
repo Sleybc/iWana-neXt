@@ -20,6 +20,10 @@ export const TERMINAL_STATUSES_SQL = quoted(TERMINAL_TICKET_STATUSES);
 
 export const ACTIVE_TICKET_SQL = `(st.status NOT IN (${TERMINAL_STATUSES_SQL}))`;
 
+/** Con primera respuesta pendiente, el estado de plazo se mide contra ese plazo y no el de resolución. */
+export const FIRST_RESPONSE_PENDING_SQL =
+  '(st.first_responded_at IS NULL AND st.sla_first_response_at IS NOT NULL)';
+
 /** CASE espejo de `SlaService.deriveBreachStatus` (DEF-2 D-1 / ADR-065 DEF-4). */
 export const SLA_BREACH_CASE_SQL = `
       CASE
@@ -35,7 +39,7 @@ export const SLA_BREACH_CASE_SQL = `
               THEN '${SlaBreachStatus.FIRST_RESPONSE_BREACHED}'
             ELSE '${SlaBreachStatus.OK}'
           END
-        WHEN st.first_responded_at IS NULL AND st.sla_first_response_at IS NOT NULL THEN
+        WHEN ${FIRST_RESPONSE_PENDING_SQL} THEN
           CASE
             WHEN st.sla_first_response_at <= NOW()
               THEN '${SlaBreachStatus.FIRST_RESPONSE_BREACHED}'
@@ -45,7 +49,7 @@ export const SLA_BREACH_CASE_SQL = `
               THEN '${SlaBreachStatus.AT_RISK}'
             ELSE '${SlaBreachStatus.OK}'
           END
-        WHEN st.resolved_at IS NULL AND st.sla_resolve_by_at IS NOT NULL THEN
+        WHEN st.sla_resolve_by_at IS NOT NULL THEN
           CASE
             WHEN st.sla_resolve_by_at <= NOW()
               THEN '${SlaBreachStatus.RESOLUTION_BREACHED}'

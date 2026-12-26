@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PromotionService } from '../services/promotion.service';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -377,6 +378,31 @@ describe('PromotionService', () => {
       );
 
       await expect(service.deactivate('non-existent')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { name: 'Otra' }, ['name']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      ['mismo valor', { name: 'Promo', isActive: true, validTo: '2027-01-01T00:00:00.000Z' }, []],
+    ])('%s', async (_name, dto, expected) => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({
+              id: 'promo-1',
+              name: 'Promo',
+              isActive: true,
+              validTo: new Date('2027-01-01T00:00:00.000Z'),
+            }),
+            save: async (_entity: unknown, value: unknown) => value,
+          },
+        }),
+      );
+      const result = await service.update('promo-1', dto as any);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

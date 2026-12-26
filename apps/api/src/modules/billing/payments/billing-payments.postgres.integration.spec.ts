@@ -502,6 +502,7 @@ describeWithDb('BillingPaymentsService contra PostgreSQL real', () => {
           amount: '20.00',
           paidAt: '2026-11-05',
           allocations: [],
+          confirmDuplicate: true,
         },
         'billing-payment-empty-allocations',
         actorId,
@@ -681,5 +682,155 @@ describeWithDb('BillingPaymentsService contra PostgreSQL real', () => {
     )) as Array<{ anonymized_at: Date | null }>;
     expect(contractAfter).toEqual(contractBefore);
     expect(subjectAfter).toEqual(subjectBefore);
+  });
+
+  describe('posible pago repetido', () => {
+    const command = {
+      method: 'EFECTIVO',
+      amount: '50.00',
+      paidAt: '2026-11-05',
+    };
+    const register = (key: string, extra: Record<string, unknown> = {}) =>
+      TenantContext.run(tenantContext(), () =>
+        service.registerPayment({ ...command, subscriberId, ...extra }, key, actorId),
+      );
+    const duplicate = (receiptNumber: number) => ({
+      status: 409,
+      response: {
+        code: BILLING_ERROR_CODES.BILLING_PAYMENT_POSSIBLE_DUPLICATE,
+        message: 'Ya hay un pago igual de este cliente.',
+        details: { receiptNumber, registeredAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/u) },
+      },
+    });
+
+    it('avisa sin guardar y solo devuelve recibo y momento de registro', async () => {
+      await register('dup-1', { reference: 'A-1', note: 'Texto libre' });
+
+      const error = await register('dup-2').catch((caught: unknown) => caught);
+
+      expect(error).toMatchObject(duplicate(1));
+      const { details } = (error as { response: { details: object } }).response;
+      expect(Object.keys(details).sort()).toEqual(['receiptNumber', 'registeredAt']);
+      expect(await countRows('billing_payments')).toBe(1);
+    });
+
+    it('guarda con la confirmación y la misma clave devuelve ese pago con o sin ella', async () => {
+      await register('dup-1');
+      const confirmed = await register('dup-2', { confirmDuplicate: true });
+
+      await expect(register('dup-2')).resolves.toMatchObject({ id: confirmed.id });
+      await expect(register('dup-2', { confirmDuplicate: true })).resolves.toMatchObject({
+        id: confirmed.id,
+      });
+      expect(await countRows('billing_payments')).toBe(2);
+    });
+
+    it('reintentar la clave del pago original no da aviso', async () => {
+      const first = await register('dup-1');
+
+      await expect(register('dup-1')).resolves.toMatchObject({ id: first.id });
+      expect(await countRows('billing_payments')).toBe(1);
+    });
+
+    it('no cuenta un pago anulado', async () => {
+      const first = await register('dup-1');
+      await TenantContext.run(tenantContext(), () =>
+        service.voidPayment(first.id, { reasonCode: 'ERROR_DE_REGISTRO' }, actorId),
+      );
+
+      await expect(register('dup-2')).resolves.toMatchObject({ status: 'REGISTRADO' });
+    });
+
+    it('no avisa con referencias distintas y sí con la misma o si falta una', async () => {
+      await register('dup-1', { reference: 'A-1' });
+
+      await expect(register('dup-2', { reference: 'A-2' })).resolves.toBeDefined();
+      await expect(register('dup-3', { reference: 'A-1' })).rejects.toMatchObject(duplicate(1));
+      await expect(register('dup-4')).rejects.toMatchObject(duplicate(2));
+    });
+
+    it('no avisa si cambia método, monto o fecha', async () => {
+      await register('dup-1');
+
+      await expect(register('dup-2', { method: 'TRANSFERENCIA' })).resolves.toBeDefined();
+      await expect(register('dup-3', { amount: '50.01' })).resolves.toBeDefined();
+      await expect(register('dup-4', { paidAt: '2026-11-06' })).resolves.toBeDefined();
+    });
+
+    it('de dos peticiones simultáneas con claves distintas entra una y la otra recibe el aviso', async () => {
+      const attempts = await Promise.allSettled([register('dup-a'), register('dup-b')]);
+
+      expect(attempts.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      const rejected = attempts.find(
+        (attempt): attempt is PromiseRejectedResult => attempt.status === 'rejected',
+      );
+      expect(rejected?.reason).toMatchObject(duplicate(1));
+      expect(await countRows('billing_payments')).toBe(1);
+    });
+
+    const auditValues = () =>
+      audit.logWithin.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.entityType === 'BillingPayment')
+        .map((entry) => entry.newValue);
+
+    it('el asiento marca la confirmación solo cuando había un pago igual, sin la referencia', async () => {
+      const first = await register('dup-1', { reference: 'A-1', confirmDuplicate: true });
+      await register('dup-2', { reference: 'A-1', confirmDuplicate: true });
+
+      const [alone, confirmed] = auditValues();
+      expect(alone).not.toHaveProperty('duplicateConfirmed');
+      expect(alone).not.toHaveProperty('duplicateOfPaymentId');
+      expect(confirmed).toMatchObject({
+        duplicateConfirmed: true,
+        duplicateOfPaymentId: first.id,
+      });
+      expect(JSON.stringify(confirmed)).not.toContain('A-1');
+    });
+
+    it('con aplicación inválida responde 422 aunque haya un pago igual', async () => {
+      const issuedDocument = await insertDocument({ total: '5.00' });
+      await register('dup-1', { allocations: [] });
+
+      await expect(
+        register('dup-2', { allocations: [{ documentId: issuedDocument, amount: '10.00' }] }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { code: BILLING_ERROR_CODES.BILLING_ALLOCATION_EXCEEDS_BALANCE },
+      });
+      expect(await countRows('billing_payments')).toBe(1);
+    });
+
+    it('el aviso no consume recibo ni clave, no deja aplicaciones ni emite eventos', async () => {
+      const issuedDocument = await insertDocument({ total: '200.00' });
+      const emit = jest.fn().mockResolvedValue([]);
+      events.emitAsync = emit;
+      const allocations = [{ documentId: issuedDocument, amount: '50.00' }];
+      await register('dup-1', { allocations });
+      const emitted = emit.mock.calls.length;
+      const audited = auditValues().length;
+
+      await expect(register('dup-2', { allocations })).rejects.toMatchObject(duplicate(1));
+
+      expect(await countRows('billing_payments')).toBe(1);
+      expect(await countRows('billing_payment_allocations')).toBe(1);
+      expect(emit.mock.calls).toHaveLength(emitted);
+      expect(auditValues()).toHaveLength(audited);
+      const confirmed = await register('dup-2', { allocations, confirmDuplicate: true });
+      expect(confirmed.receiptNumber).toBe(2);
+    });
+
+    it('no considera pagos de otro tenant', async () => {
+      await runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.query(
+          `INSERT INTO billing_payments (
+             tenant_id, subscriber_id, method, amount, paid_at, idempotency_key, created_by
+           ) VALUES ($1, $2, 'EFECTIVO', 50.00, '2026-11-05', 'dup-ajeno', $3)`,
+          [randomUUID(), subscriberId, actorId],
+        ),
+      );
+
+      await expect(register('dup-1')).resolves.toBeDefined();
+    });
   });
 });

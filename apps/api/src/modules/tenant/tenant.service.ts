@@ -10,7 +10,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Repository, type SelectQueryBuilder } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import {
   MediaUsage,
@@ -28,7 +28,11 @@ import {
   TENANT_STATUS_SUMMARY_DEFAULT_PERIOD_MONTHS,
   TenantStatus,
 } from '@iwana/shared';
-import type { TenantStatusSummary, TenantStatusSummaryPeriodMonths } from '@iwana/shared';
+import type {
+  TenantStatusCounts,
+  TenantStatusSummary,
+  TenantStatusSummaryPeriodMonths,
+} from '@iwana/shared';
 import { clampPage } from '../../common/pagination/clamp-page';
 import {
   TENANT_RESTORED_EVENT,
@@ -86,6 +90,8 @@ import {
   TENANT_PQR_OPERATOR_CODE_SET_EVENT,
   type TenantPqrOperatorCodeSetEvent,
 } from './events/tenant-settings.events';
+import { changedFieldsBetween, declareAuditChanges } from '../audit/audit-changed-fields';
+import { settingsRequireMfaForAll } from './ports/tenant-mfa-policy-read.adapter';
 
 const TENANT_CACHE_TTL_SECONDS = 5 * 60;
 /** Vida de la marca que deja una invalidación e impide guardar una copia leída antes de ella. */
@@ -201,7 +207,7 @@ const DEFAULT_TENANT_SETTINGS = {
 };
 
 interface TenantListFilters {
-  status?: TenantStatus;
+  status?: TenantStatus | TenantStatus[];
   search?: string;
 }
 
@@ -461,16 +467,13 @@ export class TenantService {
         .take(safeLimit)
         .skip(safeOffset);
 
-      if (filters.status) {
+      if (Array.isArray(filters.status)) {
+        queryBuilder.andWhere('tenant.status IN (:...statuses)', { statuses: filters.status });
+      } else if (filters.status) {
         queryBuilder.andWhere('tenant.status = :status', { status: filters.status });
       }
 
-      if (filters.search?.trim()) {
-        queryBuilder.andWhere(
-          '(tenant.name ILIKE :search OR tenant.slug ILIKE :search OR tenant.contactEmail ILIKE :search)',
-          { search: `%${filters.search.trim()}%` },
-        );
-      }
+      this.applyDirectorySearch(queryBuilder, filters.search);
 
       const [tenants, total] = await queryBuilder.getManyAndCount();
 
@@ -491,6 +494,36 @@ export class TenantService {
       data: tenants.map((t) => this.toResponseDto(t)),
       total,
     };
+  }
+
+  /** Conteo del directorio por estado, con el mismo predicado de búsqueda que `findAll`. */
+  async countByStatus(search?: string): Promise<TenantStatusCounts> {
+    const queryBuilder = this.tenantRepo
+      .createQueryBuilder('tenant')
+      .select('tenant.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('tenant.status');
+    this.applyDirectorySearch(queryBuilder, search);
+    const rows = await queryBuilder.getRawMany<{ status: TenantStatus; count: string }>();
+
+    const byStatus = Object.fromEntries(
+      Object.values(TenantStatus).map((status) => [status, 0]),
+    ) as Record<TenantStatus, number>;
+    let total = 0;
+    for (const row of rows) {
+      byStatus[row.status] = Number(row.count);
+      total += Number(row.count);
+    }
+    return { total, byStatus };
+  }
+
+  private applyDirectorySearch(queryBuilder: SelectQueryBuilder<Tenant>, search?: string): void {
+    if (search?.trim()) {
+      queryBuilder.andWhere(
+        '(tenant.name ILIKE :search OR tenant.slug ILIKE :search OR tenant.contactEmail ILIKE :search)',
+        { search: `%${search.trim()}%` },
+      );
+    }
   }
 
   /** Busca un tenant por su UUID */
@@ -627,6 +660,9 @@ export class TenantService {
     const oldValue = this.toSelfSettingsDto(previous);
     const newValue = this.toSelfSettingsDto(saved);
 
+    const before = this.auditView(previous, { ...oldValue }, oldValue);
+    const after = this.auditView(saved, { ...newValue }, newValue);
+
     await this.auditService.log({
       tenantId: saved.id,
       schemaName: saved.schemaName,
@@ -636,13 +672,14 @@ export class TenantService {
       entityId: saved.id,
       oldValue: oldValue as unknown as Record<string, unknown>,
       newValue: newValue as unknown as Record<string, unknown>,
+      changedFields: changedFieldsBetween(before, after),
     });
 
     if (dto.pqrOperatorCode !== undefined) {
       await this.emitPqrOperatorCodeSet(saved);
     }
 
-    return newValue;
+    return declareAuditChanges(newValue, before, after);
   }
 
   /**
@@ -899,7 +936,11 @@ export class TenantService {
         newValue: this.toCommercialNodeDto(saved) as unknown as Record<string, unknown>,
       });
 
-      return this.getCoverageAdmin(tenantId, schemaName);
+      return declareAuditChanges(
+        await this.getCoverageAdmin(tenantId, schemaName),
+        oldValue,
+        this.toCommercialNodeDto(saved),
+      );
     });
   }
 
@@ -969,7 +1010,11 @@ export class TenantService {
         newValue: this.toCoverageZoneDto(saved) as unknown as Record<string, unknown>,
       });
 
-      return this.getCoverageAdmin(tenantId, schemaName);
+      return declareAuditChanges(
+        await this.getCoverageAdmin(tenantId, schemaName),
+        oldValue,
+        this.toCoverageZoneDto(saved),
+      );
     });
   }
 
@@ -1175,7 +1220,11 @@ export class TenantService {
         newValue: this.toPlanCatalogDto(saved) as unknown as Record<string, unknown>,
       });
 
-      return this.getPlanCatalog(tenantId, schemaName);
+      return declareAuditChanges(
+        await this.getPlanCatalog(tenantId, schemaName),
+        oldValue,
+        this.toPlanCatalogDto(saved),
+      );
     });
   }
 
@@ -1618,7 +1667,7 @@ export class TenantService {
     if (dto.economicSector !== undefined) assign('economicSector', dto.economicSector ?? null);
 
     const { settings } = dto;
-    const { saved: updated } = await this.writeTenant(
+    const { previous, saved: updated } = await this.writeTenant(
       id,
       (current) =>
         settings === undefined
@@ -1630,7 +1679,11 @@ export class TenantService {
     this.logger.log(`Tenant actualizado: id=${updated.id} status=${updated.status}`);
     void this.searchQueueService.enqueueTenantUpsert(updated.id);
 
-    return this.toResponseDto(updated);
+    return declareAuditChanges(
+      this.toResponseDto(updated),
+      this.auditView(previous, { ...previous }, previous.settings),
+      this.auditView(updated, { ...updated }, updated.settings),
+    );
   }
 
   /**
@@ -1712,6 +1765,9 @@ export class TenantService {
     const oldValue = this.normalizeTenantSettings(previous);
     const newValue = this.normalizeTenantSettings(saved);
 
+    const before = this.auditView(previous, { ...oldValue }, oldValue);
+    const after = this.auditView(saved, { ...newValue }, newValue);
+
     await this.auditService.log({
       tenantId: saved.id,
       schemaName: saved.schemaName,
@@ -1721,9 +1777,10 @@ export class TenantService {
       entityId: saved.id,
       oldValue: oldValue as unknown as Record<string, unknown>,
       newValue: newValue as unknown as Record<string, unknown>,
+      changedFields: changedFieldsBetween(before, after),
     });
 
-    return newValue;
+    return declareAuditChanges(newValue, before, after);
   }
 
   /**
@@ -2153,6 +2210,23 @@ export class TenantService {
     return malformed ? { mfa_required_all: true } : this.asRecord(features);
   }
 
+  /**
+   * Vista plana para auditar: los campos de `settings` y `features` se comparan sueltos, así
+   * `changedFields` los nombra a ellos (`mfa_required_all`) y no al contenedor. La política de dos
+   * pasos se lee como al aplicarla.
+   */
+  private auditView(tenant: Tenant, row: object, settings: unknown): Record<string, unknown> {
+    const nested = this.asRecord(settings);
+    return {
+      ...nested,
+      ...this.asRecord(nested['features']),
+      ...row,
+      settings: null,
+      features: null,
+      mfa_required_all: settingsRequireMfaForAll(tenant.settings),
+    };
+  }
+
   private assertValidTimezone(timezone: string): void {
     try {
       new Intl.DateTimeFormat('es-CO', { timeZone: timezone }).format(new Date());
@@ -2217,7 +2291,8 @@ export class TenantService {
 
     this.logger.log(`Tenant ${status.toLowerCase()}: id=${updated.id} status=${updated.status}`);
 
-    return this.toResponseDto(updated);
+    // `suspend` / `activate` / `retry-provisioning` no nombran el estado en el cuerpo.
+    return declareAuditChanges(this.toResponseDto(updated), previous, updated);
   }
 
   /**

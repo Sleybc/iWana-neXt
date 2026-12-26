@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { CompatibilityService } from '../services/compatibility.service';
 import { CompatibilityRuleType } from '@iwana/shared';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -293,6 +294,31 @@ describe('CompatibilityService', () => {
       expect(result?.targetItemId).toBe('item-new');
       expect(result?.targetItemName).toBe('Plan Nuevo 100Mb');
       expect(result?.note).toBe('Velocidad actualizada');
+    });
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { note: 'Otra' }, ['note']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      ['mismo valor', { note: 'Nota', isActive: true, effectiveFrom: '2027-01-01' }, []],
+    ])('%s', async (_name, dto, expected) => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({
+              id: 'rule-1',
+              note: 'Nota',
+              isActive: true,
+              effectiveFrom: '2027-01-01',
+            }),
+            save: async (_entity: unknown, value: unknown) => value,
+          },
+        }),
+      );
+      const result = await service.update('rule-1', dto as any);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

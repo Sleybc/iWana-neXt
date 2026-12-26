@@ -359,6 +359,7 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       await sql(`SELECT * FROM audit_logs WHERE entity_type = 'TenantAdminRecovery'`),
     );
     expect(tenantAudit).toContain(REASON);
+    expect(tenantAudit).toContain('"_auditChangedFields":["password"]');
     expect(tenantAudit).not.toContain(result.temporaryPassword);
     const platformCalls = JSON.stringify(platformAuditLogWithin.mock.calls.map(([entry]) => entry));
     expect(platformCalls).toContain(REASON);

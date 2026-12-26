@@ -21,6 +21,7 @@ import { COMPANY_SATURDAY_CHANGED_EVENT } from './events/company-business-hours.
 import { OrganizationService } from './organization.service';
 import type { OrganizationSiteSummary } from './ports/organization-site-read.port';
 import { AccessEscalationService } from '../access-control/services/access-escalation.service';
+import { requestChangedFields } from '../audit/audit-changed-fields';
 
 jest.mock('@iwana/db', () => {
   const actual = jest.requireActual('@iwana/db');
@@ -974,6 +975,28 @@ describe('OrganizationService', () => {
       expect(where[0]).toEqual({ tenantId: 'tenant-test', organizationSiteId: 'site-a' });
       expect(where[1]?.['tenantId']).toBe('tenant-test');
       expect(where[1]?.['organizationSiteId']).toMatchObject({ _type: 'isNull' });
+    });
+  });
+
+  describe('auditoría: campos cambiados de una sede', () => {
+    it.each([
+      ['campo ordinario', { name: 'Sede sur' }, ['name']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      ['mismo valor', { name: 'Sede norte', isActive: true }, []],
+    ])('%s', async (_name, dto, expected) => {
+      const site = createSiteDetail();
+      mockTenantRun({
+        findOne: jest.fn().mockResolvedValue({ ...site, tenantId: 'tenant-test' }),
+        save: jest.fn(async (_entity, value) => value),
+      });
+      jest
+        .spyOn(service as never, 'loadSiteDetail')
+        .mockResolvedValueOnce(site as never)
+        .mockResolvedValueOnce(createSiteDetail(dto) as never);
+
+      const result = await service.update('site-1', dto);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

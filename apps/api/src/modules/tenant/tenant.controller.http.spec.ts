@@ -158,6 +158,7 @@ describe('TenantController HTTP', () => {
     uploadTenantBrandingAsset: jest.fn(),
     updateTenantBranding: jest.fn(),
     getStatusSummary: jest.fn(),
+    countByStatus: jest.fn(),
   };
 
   const provisioningService = { enqueue: jest.fn(), retryProvisioning: jest.fn() };
@@ -449,6 +450,41 @@ describe('TenantController HTTP', () => {
       expect(tenantService.getStatusSummary).not.toHaveBeenCalled();
     },
   );
+
+  it('GET /api/v1/tenants/status-counts no lo captura `:id` y pasa la búsqueda', async () => {
+    const counts = { total: 0, byStatus: {} };
+    tenantService.countByStatus.mockResolvedValue(counts);
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/tenants/status-counts?search=demo')
+      .set('Authorization', 'Bearer platform-admin-token')
+      .expect(200);
+
+    expect(response.body).toEqual(counts);
+    expect(tenantService.countByStatus).toHaveBeenCalledWith('demo');
+  });
+
+  it('GET /api/v1/tenants/status-counts retorna 403 para un token de tenant', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/tenants/status-counts')
+      .set('Authorization', 'Bearer tenant-admin-token')
+      .expect(403);
+
+    expect(tenantService.countByStatus).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/v1/tenants admite status repetido', async () => {
+    tenantService.findAll.mockResolvedValue({ data: [], total: 0 });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/tenants?status=SUSPENDED&status=PROVISIONING_FAILED')
+      .set('Authorization', 'Bearer platform-admin-token')
+      .expect(200);
+
+    expect(tenantService.findAll).toHaveBeenCalledWith(50, 0, {
+      status: ['SUSPENDED', 'PROVISIONING_FAILED'],
+    });
+  });
 
   it('PATCH /api/v1/tenants/me/branding retorna 403 para un rol sin permiso', async () => {
     await request(app.getHttpServer())

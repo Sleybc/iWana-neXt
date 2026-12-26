@@ -26,6 +26,7 @@ import {
 import { UpsertTaxAssignmentDto } from './dto/upsert-tax-assignment.dto';
 import { AuditService } from '../../audit/audit.service';
 import { titularAnonymizedConflict } from './guards/titular-anonymized-conflict';
+import { declareAuditChanges, withNumbers } from '../../audit/audit-changed-fields';
 
 /**
  * Servicio de perfil tributario del suscriptor.
@@ -230,6 +231,17 @@ export class SubscriberTaxProfileService {
         throw new NotFoundException(`Asignación tributaria ${assignmentId} no encontrada`);
       }
 
+      const comparable = () =>
+        withNumbers(
+          {
+            status: assignment.status,
+            effectiveRate: assignment.effectiveRate,
+            treatment: assignment.treatment,
+            reason: assignment.reason,
+          },
+          'effectiveRate',
+        );
+      const before = comparable();
       if (dto.effectiveRate !== undefined) {
         assignment.effectiveRate = dto.effectiveRate?.toString() ?? null;
         assignment.rateSource = TaxAssignmentRateSource.MANUAL;
@@ -260,7 +272,8 @@ export class SubscriberTaxProfileService {
         where: { id: profile.id },
         relations: ['assignments'],
       });
-      return this._toSnapshot(refreshed!);
+      // Con `await`: la declaración se ata al objeto devuelto, no a la promesa.
+      return declareAuditChanges(await this._toSnapshot(refreshed!), before, comparable());
     });
   }
 

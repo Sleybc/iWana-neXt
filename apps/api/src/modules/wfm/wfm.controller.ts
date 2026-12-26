@@ -60,6 +60,7 @@ import { ScheduleRecommendationsService } from './services/schedule-recommendati
 import { WorkOrdersService } from './services/work-orders.service';
 import { TechnicianAvailabilityService } from './services/technician-availability.service';
 import { WfmDashboardService } from './services/wfm-dashboard.service';
+import { WFM_DASHBOARD_SUMMARY_OPENAPI } from './wfm-dashboard-summary.openapi';
 import { OperationalEventualitiesService } from './services/operational-eventualities.service';
 import {
   WfmAgendaSettingsDto,
@@ -650,7 +651,7 @@ export class WfmController {
   @ApiResponse({
     status: 409,
     description:
-      'SCHEDULE_EVENT_EXPIRED (visita vencida: se decide en «Visitas sin realizar»), EXECUTION_ORDER_IN_EXECUTION (visita en camino o en curso, u orden en curso o bloqueada), TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_EVENT_MISMATCH.',
+      'SCHEDULE_EVENT_EXPIRED (visita vencida: se decide en «Visitas sin realizar»), EXECUTION_ORDER_IN_EXECUTION (visita en camino o en progreso, u orden en curso o bloqueada), TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_EVENT_MISMATCH.',
   })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
@@ -708,6 +709,7 @@ export class WfmController {
   @Get('dashboard/summary')
   @Permissions(AccessPermissionKey.WFM_DISPATCH_READ)
   @ApiOperation({ summary: 'Resumen del dashboard WFM para el tenant' })
+  @ApiResponse({ status: 200, schema: WFM_DASHBOARD_SUMMARY_OPENAPI })
   getDashboardSummary() {
     return this.dashboardService.getSummary();
   }

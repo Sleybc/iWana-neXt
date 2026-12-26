@@ -107,6 +107,7 @@ import {
   USER_PASSWORD_BCRYPT_ROUNDS,
   defaultOperationalResourceForRole,
 } from './user-account-defaults';
+import { changedFieldsBetween, declareAuditChanges } from '../audit/audit-changed-fields';
 
 /** Campos de `PATCH /users/:id/profile` que se guardan sin espacios sobrantes. */
 const USER_PROFILE_TRIMMED_FIELDS: ReadonlySet<string> = new Set([
@@ -1605,6 +1606,7 @@ export class UsersService {
         isOperationalResource: user.isOperationalResource,
         mfaRequired: user.mfaRequired,
       };
+      const before = { ...user };
       // SEC-02: pasa a exigirse MFA a quien no lo tiene configurado.
       const mfaNowRequired = dto.mfaRequired === true && !user.mfaRequired && !user.mfaEnabled;
 
@@ -1676,6 +1678,7 @@ export class UsersService {
           entityId: id,
           userId: actorUserId,
           oldValue,
+          changedFields: changedFieldsBetween(before, user),
           newValue: {
             status: user.status,
             role: user.role,
@@ -1769,6 +1772,7 @@ export class UsersService {
           userId: actor.id,
           oldValue: null,
           newValue: { changedFields, actorType: actor.type },
+          changedFields,
         },
         actor.type,
       );
@@ -1885,6 +1889,7 @@ export class UsersService {
           oldValue: {
             previousEmailHash,
           },
+          changedFields: loginEmailChanged ? ['email'] : [],
           newValue: {
             nextEmailHash,
             loginEmailChanged,
@@ -2098,6 +2103,7 @@ export class UsersService {
           oldValue: {
             previousEmailHash,
           },
+          changedFields: emailChanged ? ['email'] : [],
           newValue: {
             nextEmailHash,
             loginEmailChanged: emailChanged,
@@ -2237,6 +2243,7 @@ export class UsersService {
     }
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
+    let previousPrincipalId: string | null = null;
     const successor = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       // SEC7A1-03: mismo bloqueo por empresa que degradar, desactivar o borrar un ADMIN; el estado
       // del sucesor se comprueba bajo él, así que no se suspende entre la lectura y la designación.
@@ -2263,11 +2270,17 @@ export class UsersService {
 
       // Bajo el mismo bloqueo: desactivar o degradar al sucesor espera a que la designación quede
       // confirmada. No hay escritura pendiente en esta transacción que pueda fallar al confirmar.
+      previousPrincipalId = await this.tenantService.getPrincipalAdminUserId(tenantId);
       await this.tenantService.setPrincipalAdminUserId(tenantId, user.id, actorUserId);
       return user;
     });
 
-    return this.toDto(successor);
+    // La ruta no lleva cuerpo: cambiar de principal cuenta como cambio de categoría.
+    return declareAuditChanges(
+      this.toDto(successor),
+      { role: previousPrincipalId },
+      { role: successor.id },
+    );
   }
 
   /**
@@ -2513,6 +2526,7 @@ export class UsersService {
         userId: actorId,
         oldValue: null,
         newValue: { changedFields },
+        changedFields,
         ipAddress,
       });
 

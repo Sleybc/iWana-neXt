@@ -15,6 +15,7 @@ import {
   AllocateCreditCommandSchema,
   BillingPaymentResponseSchema,
   RegisterPaymentCommandSchema,
+  type BillingPaymentPossibleDuplicateDetails,
   UnlinkAllocationCommandSchema,
   VoidPaymentCommandSchema,
   type BillingPaymentWithholdingResponse,
@@ -205,6 +206,12 @@ const PAYMENT_COLUMNS = `p.id::text, p.tenant_id::text, p.subscriber_id::text, p
   ${ACTIVE_WITHHOLDING_SUM_SQL}::numeric(14,2)::text AS withholding_amount,
   p.receipt_number::text AS receipt_number, (p.import_batch_id IS NOT NULL) AS imported,
   p.external_id`;
+
+interface EqualPaymentRow {
+  id: string;
+  receipt_number: string | null;
+  created_at: Date;
+}
 
 function errorResponse(code: string, message: string): { code: string; message: string } {
   return { code, message };
@@ -488,6 +495,11 @@ export class BillingPaymentsService extends BillingAccountReadPort {
         allocations,
         actorId,
       );
+      // Dos ventanas traen claves idempotentes distintas para el mismo pago: se avisa sin guardar.
+      // Va después de validar aplicaciones y retenciones para que el 409 no sirva para adivinar
+      // datos con una petición que no podría crear nada; la excepción revierte todo lo anterior.
+      const equal = await this.findEqualPayment(qr.manager, tenantId, paymentId, command);
+      if (equal && !command.confirmDuplicate) throw this.possibleDuplicateConflict(equal);
       const events = await this.recalculateSignals(qr.manager, tenantId, periods);
       await this.audit.logWithin(
         {
@@ -500,6 +512,7 @@ export class BillingPaymentsService extends BillingAccountReadPort {
             amount: typeof command.amount === 'number' ? command.amount.toFixed(2) : command.amount,
             paidAt: command.paidAt,
             allocationCount: allocations.length,
+            ...(equal ? { duplicateConfirmed: true, duplicateOfPaymentId: equal.id } : {}),
             // Sin número de certificado: es texto libre del titular.
             ...(withholdings.length > 0
               ? {
@@ -1721,6 +1734,55 @@ export class BillingPaymentsService extends BillingAccountReadPort {
     };
     const parsed = BillingPaymentResponseSchema.parse(candidate);
     return redactFreeText ? redactPaymentFreeText(parsed) : parsed;
+  }
+
+  /**
+   * Otro pago vigente del mismo cliente con igual método, monto y fecha. Dos referencias distintas
+   * lo descartan.
+   */
+  private async findEqualPayment(
+    manager: Queryable,
+    tenantId: string,
+    paymentId: string,
+    command: ReturnType<typeof RegisterPaymentCommandSchema.parse>,
+  ): Promise<EqualPaymentRow | undefined> {
+    const rows = (await manager.query(
+      `SELECT id::text, receipt_number::text AS receipt_number, created_at
+         FROM billing_payments
+        WHERE tenant_id = $1 AND subscriber_id = $2::uuid AND status = 'REGISTRADO'
+          AND method = $3 AND amount = $4::numeric AND paid_at = $5::date
+          AND (NULLIF(btrim($6::text), '') IS NULL
+               OR NULLIF(btrim(reference), '') IS NULL
+               OR btrim(reference) = btrim($6::text))
+          AND id <> $7::uuid
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1`,
+      [
+        tenantId,
+        command.subscriberId,
+        command.method,
+        typeof command.amount === 'number' ? command.amount.toFixed(2) : command.amount,
+        command.paidAt,
+        command.reference ?? null,
+        paymentId,
+      ],
+    )) as EqualPaymentRow[];
+    return rows[0];
+  }
+
+  /** El 409 solo lleva lo necesario para reconocer el pago: recibo y momento de registro. */
+  private possibleDuplicateConflict(match: EqualPaymentRow): ConflictException {
+    const details: BillingPaymentPossibleDuplicateDetails = {
+      receiptNumber: match.receipt_number == null ? null : Number(match.receipt_number),
+      registeredAt: new Date(match.created_at).toISOString(),
+    };
+    return new ConflictException({
+      ...errorResponse(
+        BILLING_ERROR_CODES.BILLING_PAYMENT_POSSIBLE_DUPLICATE,
+        'Ya hay un pago igual de este cliente.',
+      ),
+      details,
+    });
   }
 
   private async assertSameIdempotentRequest(

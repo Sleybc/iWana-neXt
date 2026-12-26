@@ -376,7 +376,11 @@ describeWithDb('Cambio de plan: PostgreSQL y auditoría atómica en schema sint�
     );
     expect(permanenceAudit).toHaveLength(1);
     expect(permanenceAudit[0]?.oldValue).toMatchObject({ accepted: true, months: 12 });
-    expect(permanenceAudit[0]?.newValue).toEqual({ accepted: false, reason: 'PLAN_CHANGED' });
+    expect(permanenceAudit[0]?.newValue).toEqual({
+      accepted: false,
+      reason: 'PLAN_CHANGED',
+      _auditChangedFields: ['accepted', 'months', 'connectionFee', 'discountedAmount', 'reason'],
+    });
   });
 
   it('revierte plan, versión, snapshot, IVA y auditoría si el INSERT de auditoría falla', async () => {

@@ -312,7 +312,11 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     expect(roles).toHaveLength(46);
     expect(routeDiffs(' :: @Permissions', 'ola7')).toHaveLength(41);
     expect(routeDiffs(' :: guards', 'ola7')).toHaveLength(39);
-    expect(routeDiffs(' :: added', 'ola7')).toEqual(['PATCH /users/:id/profile']);
+    // `GET /audit-logs/summary` (tarjetas del historial) llegó después, con `audit.logs.read`.
+    expect(routeDiffs(' :: added', 'ola7')).toEqual([
+      'GET /audit-logs/summary',
+      'PATCH /users/:id/profile',
+    ]);
     for (const id of roles) {
       expect(current.routes[id]?.roles).toBeNull();
       expect(current.routes[id]?.guards).toContain('PermissionsGuard');

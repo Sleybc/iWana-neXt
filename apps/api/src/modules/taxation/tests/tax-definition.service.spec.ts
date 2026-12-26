@@ -17,6 +17,7 @@ jest.mock('@iwana/db', () => ({
 }));
 
 import { TenantContext, runInTenantSchema } from '@iwana/db';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 describe('TaxDefinitionService', () => {
   let service: TaxDefinitionService;
@@ -538,6 +539,22 @@ describe('TaxDefinitionService', () => {
       expect(mockQb.andWhere).not.toHaveBeenCalledWith('td.is_active = :isActive', {
         isActive: true,
       });
+    });
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { name: 'Otro' }, ['name']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      ['mismo valor, con la tarifa como número', { name: 'IVA', isActive: true, baseRate: 19 }, []],
+    ])('%s', async (_name, dto, expected) => {
+      mockQr.manager.findOne.mockResolvedValue(
+        buildTaxDef({ name: 'IVA', isActive: true, baseRate: '19.0000' }),
+      );
+      mockQr.manager.save.mockImplementation(async (_entity: unknown, value: unknown) => value);
+      const result = await service.update('def-custom', dto as never);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

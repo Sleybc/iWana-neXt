@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { QuotesService } from '../quotes.service';
 import { PlanCatalogReadPort } from '../../ports/plan-catalog-read.port';
+import { requestChangedFields } from '../../../audit/audit-changed-fields';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -71,5 +72,24 @@ describe('QuotesService', () => {
 
     expect(created.id).toBe('qt-1');
     expect(created.planId).toBe('plan-1');
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['cambiar el estado', { status: 'SENT' }, ['status']],
+      ['mismo valor', { status: 'DRAFT' }, []],
+    ])('%s', async (_name, dto, expected) => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({ id: 'qt-1', status: 'DRAFT' }),
+            save: async (_entity: unknown, value: unknown) => value,
+          },
+        }),
+      );
+      const result = await service.update('qt-1', dto as never);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
+    });
   });
 });

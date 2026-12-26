@@ -58,8 +58,9 @@ async function passes(
 const NON_ADMIN = UserRole.NOC;
 
 describe('Ola 7: acceso por permiso en gobierno y transversales', () => {
-  it('encuentra las 48 rutas de la ola y solo una conserva @Roles', () => {
-    expect(OLA7_ROUTES).toHaveLength(48);
+  // 48 de la ola y `GET /audit-logs/summary`, añadida después con la misma clave del listado.
+  it('encuentra las 49 rutas de la ola y solo una conserva @Roles', () => {
+    expect(OLA7_ROUTES).toHaveLength(49);
     expect(
       OLA7_ROUTES.filter((route) => route.adminOnly)
         .map((route) => route.id)

@@ -19,6 +19,7 @@ import {
 } from '@iwana/shared';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService } from './access-control.service';
+import { requestChangedFields } from '../audit/audit-changed-fields';
 import { AccessGovernanceService } from './services/access-governance.service';
 import { EffectivePermissionsService } from './services/effective-permissions.service';
 import { AccessEscalationService } from './services/access-escalation.service';
@@ -1415,6 +1416,43 @@ describe('AccessControlService', () => {
         { userId: 'admin' },
       );
       expect(manager.query).not.toHaveBeenCalled();
+    });
+
+    it('auditoría: nombra accessProfiles solo si cambian las asignaciones', async () => {
+      const manager = confirmationManager([]);
+      const assign = () =>
+        service.replaceUserProfiles('tech-1', { profileIds: ['profile-162'] }, { userId: 'admin' });
+
+      const added = await assign();
+      expect(requestChangedFields({ profileIds: ['profile-162'] }, added)).toEqual([
+        'accessProfiles',
+      ]);
+
+      const baseFind = manager.find.getMockImplementation()!;
+      manager.find.mockImplementation(async (entity: unknown) =>
+        entity === UserAccessProfile
+          ? [{ userId: 'tech-1', profileId: 'profile-162', isActive: true, validTo: null }]
+          : baseFind(entity),
+      );
+      expect(requestChangedFields({ profileIds: ['profile-162'] }, await assign())).toEqual([]);
+    });
+
+    it('auditoría: los permisos de un rol de empresa se nombran permissions', async () => {
+      const manager = confirmationManager([AccessPermissionKey.NETWORK_CATALOG_READ]);
+      // Tras borrar, la relectura ya no ve las claves anteriores.
+      const baseFind = manager.find.getMockImplementation()!;
+      manager.find.mockImplementation(async (entity: unknown) =>
+        entity === AccessProfilePermission && manager.delete.mock.calls.length > 0
+          ? []
+          : baseFind(entity),
+      );
+
+      const result = await service.replaceProfilePermissions('profile-162', {
+        permissionKeys: [],
+      });
+      const changed = requestChangedFields({ permissionKeys: [] }, result);
+
+      expect(changed).toEqual(['permissions']);
     });
 
     it('mantener el perfil ya asignado deja la suspensión intacta: ni la levanta ni la borra', async () => {

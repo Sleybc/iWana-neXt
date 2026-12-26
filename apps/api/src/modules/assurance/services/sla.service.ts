@@ -156,7 +156,8 @@ export class SlaService {
       );
     }
 
-    if (!ticket.resolvedAt && ticket.slaResolveByAt) {
+    // Activo: `resolvedAt` se ignora; al reabrir conserva la resolución anterior (HLD-MOD02 §8.4).
+    if (ticket.slaResolveByAt) {
       // El plazo de una PQR corre desde su presentación, que puede ser anterior al registro.
       return this._deriveWindowStatus(
         ticket.pqrReceivedAt ?? ticket.createdAt,

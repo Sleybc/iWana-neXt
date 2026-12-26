@@ -277,6 +277,7 @@
     "route GET /audit-logs/export :: @Permissions",
     "route GET /audit-logs/export :: @Roles",
     "route GET /audit-logs/export :: guards",
+    "route GET /audit-logs/summary :: added",
     "route GET /billing/contracts/:contractId/policy :: @Roles",
     "route GET /billing/dashboard/summary :: @Permissions",
     "route GET /billing/dashboard/summary :: @Roles",

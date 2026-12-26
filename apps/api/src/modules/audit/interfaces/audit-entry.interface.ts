@@ -29,6 +29,11 @@ export interface AuditEntryInput {
    */
   newValue?: Record<string, unknown> | null;
   /**
+   * Solo `UPDATE`: nombres de los campos que cambiaron (nunca valores). Si se omite y vienen
+   * `oldValue` y `newValue`, se calcula de su diferencia antes del saneado.
+   */
+  changedFields?: readonly string[] | undefined;
+  /**
    * Indica si newValue es un diff (solo campos modificados) en lugar del objeto completo.
    */
   isDiff?: boolean;

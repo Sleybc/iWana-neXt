@@ -220,6 +220,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
       {
         action: AuditAction.UPDATE,
         entityType: 'UserLoginEmail',
+        changedFields: ['email'],
         entityId: actorId,
         userId: actorId,
         oldValue: { previousEmailHash: 'hash-anterior' },

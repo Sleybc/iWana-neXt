@@ -19,6 +19,7 @@ import {
   decodeCodeIdCursor,
   TaxationPaginatedResult,
 } from '../../../common/pagination';
+import { declareAuditChanges, withNumbers } from '../../audit/audit-changed-fields';
 
 @Injectable()
 export class TaxDefinitionService {
@@ -184,6 +185,7 @@ export class TaxDefinitionService {
         throw new NotFoundException(`TaxDefinition ${id} no encontrada`);
       }
 
+      const before = { ...entity };
       // Aplicar solo campos presentes en el input (partial update)
       if (data.name !== undefined) entity.name = data.name;
       if (data.category !== undefined) entity.category = data.category;
@@ -198,7 +200,11 @@ export class TaxDefinitionService {
       if (data.isActive !== undefined) entity.isActive = data.isActive;
       if (data.notes !== undefined) entity.notes = data.notes ?? null;
 
-      return qr.manager.save(TaxDefinition, entity);
+      return declareAuditChanges(
+        await qr.manager.save(TaxDefinition, entity),
+        withNumbers(before, 'baseRate'),
+        withNumbers(entity, 'baseRate'),
+      );
     });
   }
 

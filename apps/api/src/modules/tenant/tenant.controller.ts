@@ -78,6 +78,7 @@ import {
 } from './dto/tenant-self.dto';
 import { UploadTenantBrandingAssetDto } from './dto/tenant-branding.dto';
 import { TenantStatusSummaryResponseDto } from './dto/tenant-status-summary.dto';
+import { TenantStatusCountsDto } from './dto/tenant-status-counts.dto';
 import {
   UpdateTenantSelfBrandingDto,
   UpdateTenantSelfProfileDto,
@@ -775,18 +776,29 @@ export class TenantController {
   @ApiOperation({ summary: 'Listar tenants con paginación y filtros operativos' })
   @ApiQuery({ name: 'limit', required: false, example: 50 })
   @ApiQuery({ name: 'offset', required: false, example: 0 })
-  @ApiQuery({ name: 'status', required: false, enum: TenantStatus })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: TenantStatus,
+    isArray: true,
+    description: 'Uno o varios estados: parámetro repetido o separados por coma.',
+  })
   @ApiQuery({ name: 'search', required: false, description: 'Busca por nombre, slug o email.' })
   @ApiResponse({ status: 200, description: 'Lista de tenants.' })
   async findAll(
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
-    @Query('status') status?: string,
+    @Query('status') status?: string | string[],
     @Query('search') search?: string,
   ): Promise<{ data: TenantResponseDto[]; meta: { total: number } }> {
     const parsedLimit = Math.min(parseInt(limit ?? '50', 10) || 50, 100);
     const parsedOffset = parseInt(offset ?? '0', 10) || 0;
-    const parsedStatus = status?.trim() ? this.parseTenantStatus(status) : undefined;
+    const statuses = [status ?? []]
+      .flat()
+      .flatMap((value) => value.split(','))
+      .filter((value) => value.trim())
+      .map((value) => this.parseTenantStatus(value));
+    const parsedStatus = statuses.length > 1 ? statuses : statuses[0];
 
     const result = await this.tenantService.findAll(parsedLimit, parsedOffset, {
       ...(parsedStatus ? { status: parsedStatus } : {}),
@@ -796,6 +808,22 @@ export class TenantController {
       data: result.data,
       meta: { total: result.total },
     };
+  }
+
+  /**
+   * GET /api/v1/tenants/status-counts
+   * Conteo del directorio por estado. Declarado antes de `:id`.
+   */
+  @PlatformAudience(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
+  @Get('status-counts')
+  @Roles(PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT)
+  @ApiOperation({ summary: 'Conteo de empresas por estado con la búsqueda del directorio' })
+  @ApiQuery({ name: 'search', required: false, description: 'Busca por nombre, slug o email.' })
+  @ApiResponse({ status: 200, description: 'Conteos.', type: TenantStatusCountsDto })
+  @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
+  @ApiResponse({ status: 403, description: 'Requiere un token de plataforma.' })
+  async getStatusCounts(@Query('search') search?: string): Promise<TenantStatusCountsDto> {
+    return this.tenantService.countByStatus(search);
   }
 
   /**

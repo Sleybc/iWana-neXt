@@ -10,9 +10,12 @@ import {
 } from '@iwana/shared';
 import {
   ACTIVE_TICKET_SQL,
+  FIRST_RESPONSE_PENDING_SQL,
   SLA_BREACH_CASE_SQL,
   WORK_QUEUE_PREDICATE_SQL,
 } from './ticket-list-sql';
+import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
+import { civilDateIn, readDailySeries } from '../dashboard/assurance-dashboard-series.service';
 
 export interface AssuranceDashboardSummary {
   openCount: number;
@@ -21,6 +24,15 @@ export interface AssuranceDashboardSummary {
   atRiskCount: number;
   breachedCount: number;
   resolvedTodayCount: number;
+  /** Reparto de `breachedCount` entre casos activos y terminales (D5: incluye terminales). */
+  breachedBreakdown: { active: number; finished: number };
+  /** Reparto de `atRiskCount` según el plazo que está en riesgo. */
+  dueSoonBreakdown: { firstResponse: number; resolution: number };
+  /**
+   * Últimos 7 días civiles del tenant, sin importados, del más antiguo a hoy; el último `count`
+   * es `resolvedTodayCount`.
+   */
+  resolvedByDay: Array<{ date: string; count: number }>;
   fieldServicePendingCount: number;
   byPriority: Record<string, number>;
   byType: Record<string, number>;
@@ -37,32 +49,30 @@ const STATUS_COUNTS = {
   fieldServicePendingCount: TicketStatus.FIELD_SERVICE_REQUESTED,
 } as const;
 
+const RESOLVED_HISTORY_DAYS = 7;
+
 /**
  * Resumen operativo de la Mesa de ayuda con agregados SQL (spec MOD10 bandeja CA-11): ningún
  * ticket se carga en memoria. Las colas usan los mismos predicados que el listado (CA-10).
  */
 @Injectable()
 export class AssuranceDashboardService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly tenantSettings: SettingsPriorityTenantReadPort,
+  ) {}
 
   async getSummary(actorId: string): Promise<AssuranceDashboardSummary> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    // Mismos límites del día que el cálculo anterior en memoria: medianoche local del proceso.
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(now);
-    todayEnd.setHours(23, 59, 59, 999);
-
+    const { timezone } = await this.tenantSettings.getSnapshot({ tenantId });
+    const asOf = civilDateIn(new Date(), timezone);
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const base = () =>
         qr.manager
           .createQueryBuilder(SupportTicket, 'st')
           .where('st.tenant_id = :tenantId', { tenantId });
 
-      const totals = base()
-        .select([])
-        .setParameters({ workQueueActorId: actorId, todayStart, todayEnd });
+      const totals = base().select([]).setParameters({ workQueueActorId: actorId });
       for (const [key, status] of Object.entries(STATUS_COUNTS)) {
         totals.addSelect(`COUNT(*) FILTER (WHERE st.status = '${status}')::int`, key);
       }
@@ -72,8 +82,12 @@ export class AssuranceDashboardService {
           'atRiskCount',
         )
         .addSelect(
-          `COUNT(*) FILTER (WHERE st.resolved_at IS NOT NULL AND st.resolved_at >= :todayStart AND st.resolved_at <= :todayEnd)::int`,
-          'resolvedTodayCount',
+          `COUNT(*) FILTER (WHERE ${WORK_QUEUE_PREDICATE_SQL.breached} AND ${ACTIVE_TICKET_SQL})::int`,
+          'breachedActiveCount',
+        )
+        .addSelect(
+          `COUNT(*) FILTER (WHERE ${WORK_QUEUE_PREDICATE_SQL.dueSoon} AND ${FIRST_RESPONSE_PENDING_SQL})::int`,
+          'atRiskFirstResponseCount',
         );
       for (const queue of ASSURANCE_WORK_QUEUES) {
         totals.addSelect(
@@ -99,13 +113,30 @@ export class AssuranceDashboardService {
         ASSURANCE_WORK_QUEUES.map((queue) => [queue, count(`queue_${queue}`)]),
       ) as AssuranceWorkQueueCounts;
 
+      const series = await readDailySeries(qr, {
+        tenantId,
+        timezone,
+        asOf,
+        days: RESOLVED_HISTORY_DAYS,
+      });
+      const resolvedByDay = series.map(({ date, resolved }) => ({ date, count: resolved }));
+
       return {
         openCount: count('openCount'),
         assignedCount: count('assignedCount'),
         inProgressCount: count('inProgressCount'),
         atRiskCount: count('atRiskCount'),
         breachedCount: byWorkQueue.breached,
-        resolvedTodayCount: count('resolvedTodayCount'),
+        resolvedTodayCount: resolvedByDay[resolvedByDay.length - 1]!.count,
+        breachedBreakdown: {
+          active: count('breachedActiveCount'),
+          finished: byWorkQueue.breached - count('breachedActiveCount'),
+        },
+        dueSoonBreakdown: {
+          firstResponse: count('atRiskFirstResponseCount'),
+          resolution: count('atRiskCount') - count('atRiskFirstResponseCount'),
+        },
+        resolvedByDay,
         fieldServicePendingCount: count('fieldServicePendingCount'),
         byPriority: await groupBy('priority'),
         byType: await groupBy('type'),

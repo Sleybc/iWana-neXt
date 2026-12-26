@@ -23,6 +23,7 @@ import {
   CommercialPaginatedResult,
   decodeNameIdCursor,
 } from '../../../common/pagination';
+import { declareAuditChanges, withNumbers } from '../../audit/audit-changed-fields';
 
 export interface BundleDetailResult extends CatalogBundle {
   items: Array<{
@@ -218,6 +219,7 @@ export class BundleService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const entity = await qr.manager.findOne(CatalogBundle, { where: { id, tenantId } });
       if (!entity) throw new NotFoundException(`Bundle ${id} no encontrado`);
+      const before = { ...entity };
       Object.assign(entity, {
         ...(dto.name !== undefined && { name: dto.name }),
         ...(dto.description !== undefined && { description: dto.description }),
@@ -230,7 +232,11 @@ export class BundleService {
           validTo: dto.validTo === null ? null : new Date(dto.validTo),
         }),
       });
-      return qr.manager.save(CatalogBundle, entity);
+      return declareAuditChanges(
+        await qr.manager.save(CatalogBundle, entity),
+        withNumbers(before, 'discountValue'),
+        withNumbers(entity, 'discountValue'),
+      );
     });
   }
 

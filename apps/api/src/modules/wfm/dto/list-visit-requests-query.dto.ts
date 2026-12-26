@@ -38,8 +38,11 @@ export const ListVisitRequestsQuerySchema = z.object({
   subscriberId: z.string().guid().optional(),
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
-  /** Alcance del listado. actionable: bandeja "Pendientes por programar" sin trabajo ya agendado. */
-  scope: z.enum(['all', 'actionable']).optional().default('all'),
+  /**
+   * Alcance del listado. actionable: bandeja "Pendientes por programar" sin trabajo ya agendado.
+   * open: las que cuenta `pendingInbox.totalOpen`; con `status` queda la intersección.
+   */
+  scope: z.enum(['all', 'actionable', 'open']).optional().default('all'),
   page: z.number().int().min(1).optional().default(1),
   limit: z.number().int().min(1).max(100).optional().default(20),
 });
@@ -135,16 +138,18 @@ export class ListVisitRequestsQueryDto {
   to?: string;
 
   @ApiPropertyOptional({
-    enum: ['all', 'actionable'],
+    enum: ['all', 'actionable', 'open'],
     default: 'all',
     description:
       'Alcance del listado. all (default): comportamiento actual. actionable: solo estados programables ' +
       '(PENDING, NEEDS_CONTEXT, READY_TO_SCHEDULE, REQUIRES_RESCHEDULE) y sin trabajo de campo ya agendado ' +
-      'para la unidad de origen (ADR-076 D2).',
+      'para la unidad de origen (ADR-076 D2). open: solo PENDING, NEEDS_CONTEXT y READY_TO_SCHEDULE, ' +
+      'sin esas exclusiones; es el mismo predicado que pendingInbox.totalOpen del resumen. ' +
+      'Con status se aplican los dos filtros (intersección).',
   })
   @IsOptional()
-  @IsIn(['all', 'actionable'])
-  scope?: 'all' | 'actionable';
+  @IsIn(['all', 'actionable', 'open'])
+  scope?: 'all' | 'actionable' | 'open';
 
   @ApiPropertyOptional({ example: 1, minimum: 1, default: 1, description: 'Numero de pagina' })
   @IsOptional()

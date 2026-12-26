@@ -15,6 +15,7 @@ import {
   encodeDateIdCursor,
   encodeNameIdCursor,
 } from '../../../common/pagination/cursor-codec';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -1526,6 +1527,34 @@ describe('CatalogService', () => {
       expect(result.data).toEqual([
         { id: 'prod-archived', label: 'Router retirado', sublabel: 'Inactivo' },
       ]);
+    });
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { name: 'Otro' }, ['name']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      ['mismo valor', { name: 'Plan', isActive: true }, []],
+    ])('%s', async (_name, dto, expected) => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({
+              id: 'item-1',
+              type: CatalogItemType.PLAN,
+              name: 'Plan',
+              isActive: true,
+              tenantId: 'ten-1',
+            }),
+            save: async (_entity: unknown, value: unknown) => value,
+            update: jest.fn(),
+            createQueryBuilder: hydrateQueryBuilder({}),
+          },
+        }),
+      );
+      const result = await service.update('item-1', dto as any);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

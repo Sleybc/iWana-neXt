@@ -12,6 +12,7 @@ import { SearchQueueService } from '../search/search-queue.service';
 import { PlatformAuditService } from '../audit/platform-audit.service';
 import { TenantService } from './tenant.service';
 import { CreateTenantDto, UpdateTenantDto } from './dto/tenant.dto';
+import { requestChangedFields } from '../audit/audit-changed-fields';
 
 /**
  * Tests unitarios para TenantService.
@@ -779,6 +780,17 @@ describe('TenantService', () => {
   // update
   // ---------------------------------------------------------------------------
   describe('update', () => {
+    it('declara solo lo que cambió aunque el formulario reenvíe el estado', async () => {
+      const tenant = buildTenant({ status: TenantStatus.ACTIVE });
+      repo.findOne.mockResolvedValue({ ...tenant });
+      repo.save.mockImplementation(async (saved) => saved as Tenant);
+      const dto: UpdateTenantDto = { name: 'ISP Renombrado', status: TenantStatus.ACTIVE };
+
+      const result = await service.update('tenant-uuid-001', dto);
+
+      expect(requestChangedFields(dto, result)).toEqual(['name']);
+    });
+
     it('actualiza solo los campos presentes en el DTO', async () => {
       // DT-4 v1.1 §8.4: PATCH solo cambia el estado entre ACTIVE/SUSPENDED/INACTIVE;
       // el origen del fixture deja de ser PROVISIONING (buildTenant por defecto).
@@ -837,6 +849,64 @@ describe('TenantService', () => {
         timezone: 'America/Lima',
         features: { billing: false, mfa_required_all: true },
       });
+    });
+
+    describe('auditoría de la política de dos pasos', () => {
+      const off = { features: { mfa_required_all: false } };
+      const same = { features: { mfa_required_all: true } };
+      const required = () =>
+        buildTenant({
+          status: TenantStatus.ACTIVE,
+          settings: { features: { billing: true, mfa_required_all: true } },
+        });
+      const explicit = () =>
+        auditServiceMock.log.mock.calls.at(-1)?.[0] as { changedFields: string[] };
+
+      it.each([
+        ['apagarla', off, true],
+        ['reenviarla sin cambiar', same, false],
+      ])('PATCH /tenants/:id: %s', async (_name, settings, listed) => {
+        useStatefulRow(required());
+
+        const result = await service.update('tenant-uuid-001', { settings });
+        const changed = requestChangedFields({ settings }, result);
+
+        // Suelta y sin el contenedor: es lo que la consola sabe nombrar.
+        expect(changed?.includes('mfa_required_all')).toBe(listed);
+        expect(changed).not.toContain('settings');
+      });
+
+      it.each(['true', null])(
+        'con %p guardado la política exige: apagarla cuenta como cambio',
+        async (stored) => {
+          useStatefulRow(
+            buildTenant({
+              status: TenantStatus.ACTIVE,
+              settings: { features: { mfa_required_all: stored } },
+            }),
+          );
+
+          const result = await service.update('tenant-uuid-001', { settings: off });
+
+          expect(requestChangedFields({ settings: off }, result)).toContain('mfa_required_all');
+        },
+      );
+
+      it.each(['updateSettings', 'updateTenantSelfSettings'] as const)(
+        '%s: declara la clave anidada en la fila explícita y en la de la ruta',
+        async (route) => {
+          useStatefulRow(required());
+
+          const result = await service[route]('tenant-uuid-001', off);
+
+          expect(explicit().changedFields).toContain('mfa_required_all');
+          expect(requestChangedFields(off, result)).toEqual(['mfa_required_all']);
+          expect(explicit().changedFields).not.toContain('features');
+
+          await service[route]('tenant-uuid-001', off);
+          expect(explicit().changedFields).not.toContain('mfa_required_all');
+        },
+      );
     });
 
     it('features malformado exige MFA: fusionar otra clave no lo apaga', async () => {
@@ -911,6 +981,8 @@ describe('TenantService', () => {
 
       expect(result.status).toBe(TenantStatus.SUSPENDED);
       expectOnlyInvalidated();
+      // La ruta no lleva cuerpo: la auditoría recibe el campo del servicio.
+      expect(requestChangedFields(undefined, result)).toEqual(['status']);
     });
 
     it('un comando fallido de la invalidación no pasa por correcto', async () => {

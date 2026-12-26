@@ -281,6 +281,35 @@ const REGISTER_PAYMENT_REQUEST_SCHEMA: SchemaObject = {
         'Retenciones del cliente: solo titulares agentes de retención (O-23 en el RUT). amount + retenciones se aplica contra el saldo.',
       items: WITHHOLDING_REQUEST_SCHEMA,
     },
+    confirmDuplicate: {
+      type: 'boolean',
+      enum: [true],
+      description:
+        'Guarda el pago aunque ya haya uno vigente del cliente con igual método, monto y fecha. No cuenta en la comparación de idempotencia.',
+    },
+  },
+};
+
+const PAYMENT_POSSIBLE_DUPLICATE_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['code', 'message'],
+  properties: {
+    code: { type: 'string' },
+    message: { type: 'string' },
+    details: {
+      type: 'object',
+      description: 'Solo en BILLING_PAYMENT_POSSIBLE_DUPLICATE.',
+      required: ['receiptNumber', 'registeredAt'],
+      properties: {
+        receiptNumber: { type: 'integer', nullable: true },
+        registeredAt: { type: 'string', format: 'date-time' },
+      },
+    },
+  },
+  example: {
+    code: 'BILLING_PAYMENT_POSSIBLE_DUPLICATE',
+    message: 'Ya hay un pago igual de este cliente.',
+    details: { receiptNumber: 128, registeredAt: '2026-12-25T15:04:05.000Z' },
   },
 };
 
@@ -332,7 +361,11 @@ export class BillingPaymentsController {
     schema: PAYMENT_RESPONSE_SCHEMA,
   })
   @ApiBadRequestResponse({ description: 'Falta la cabecera Idempotency-Key.' })
-  @ApiConflictResponse({ description: 'Titular anonimizado o clave idempotente reutilizada.' })
+  @ApiConflictResponse({
+    description:
+      'Titular anonimizado, clave idempotente reutilizada o posible pago repetido (BILLING_PAYMENT_POSSIBLE_DUPLICATE: reenviar con confirmDuplicate para guardarlo).',
+    schema: PAYMENT_POSSIBLE_DUPLICATE_SCHEMA,
+  })
   @ApiUnprocessableEntityResponse({
     description:
       'El pago, sus asignaciones o sus retenciones no son válidos (BILLING_WITHHOLDING_NOT_ALLOWED, BILLING_WITHHOLDING_NOT_ATTRIBUTABLE, BILLING_WITHHOLDING_DUPLICATE, BILLING_WITHHOLDING_BASE_EXCEEDS_SUBTOTAL, BILLING_WITHHOLDING_RATE_ABOVE_CEILING).',

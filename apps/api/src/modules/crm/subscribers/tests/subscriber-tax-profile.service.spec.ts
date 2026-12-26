@@ -18,6 +18,7 @@ import { TaxDefinitionSnapshot } from '../../../taxation/ports/tax-catalog-read.
 import { SubscriberTaxProfileService } from '../subscriber-tax-profile.service';
 import { TaxCatalogReadPort } from '../../../taxation/ports/tax-catalog-read.port';
 import { ITaxApplicationReadPort } from '../../../taxation/ports/tax-application-read.port';
+import { requestChangedFields } from '../../../audit/audit-changed-fields';
 
 // ── Mocks de @iwana/db ──────────────────────────────────────────────────────────
 const mockRunInTenantSchema = jest.fn();
@@ -802,5 +803,33 @@ describe('SubscriberTaxProfileService', () => {
         ]);
       },
     );
+  });
+
+  describe('auditoría de updateAssignment: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { reason: 'Otra' }, ['reason']],
+      ['cambiar el estado', { status: TaxAssignmentStatus.CONFIRMED }, ['status']],
+      [
+        'mismo valor, con la tarifa como número',
+        { status: TaxAssignmentStatus.SUGGESTED, effectiveRate: 19, reason: 'Motivo' },
+        [],
+      ],
+    ])('%s', async (_name, dto, expected) => {
+      const assignment = makeAssignment({ status: TaxAssignmentStatus.SUGGESTED });
+      Object.assign(assignment, { effectiveRate: '19.0000', reason: 'Motivo' });
+      const profile = makeProfile({ assignments: [assignment] });
+      managerMock.findOne
+        // Bloqueo del suscriptor antes de mutar.
+        .mockResolvedValueOnce(makeSubscriber())
+        .mockResolvedValueOnce(profile)
+        .mockResolvedValueOnce(assignment)
+        .mockResolvedValueOnce(profile);
+      managerMock.find.mockResolvedValueOnce([assignment]);
+      managerMock.save.mockImplementation(async (_entity, entity) => entity);
+
+      const result = await service.updateAssignment('sub-001', assignment.id, dto, 'user-001');
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
+    });
   });
 });

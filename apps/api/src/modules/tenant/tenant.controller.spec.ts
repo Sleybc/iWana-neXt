@@ -90,6 +90,25 @@ describe('TenantController', () => {
     );
   });
 
+  it.each([
+    ['separados por coma', 'SUSPENDED,PROVISIONING_FAILED'],
+    ['repetidos', ['SUSPENDED', 'PROVISIONING_FAILED']],
+  ])('admite varios estados %s', async (_name, status) => {
+    tenantService.findAll.mockResolvedValue({ data: [], total: 0 });
+
+    await controller.findAll('25', '0', status, undefined);
+
+    expect(tenantService.findAll).toHaveBeenCalledWith(25, 0, {
+      status: ['SUSPENDED', 'PROVISIONING_FAILED'],
+    });
+  });
+
+  it('rechaza la lista si un estado no existe', async () => {
+    await expect(controller.findAll('25', '0', 'ACTIVE,BROKEN', undefined)).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
   it('activa un tenant usando el servicio de tenant', async () => {
     tenantService.activate.mockResolvedValue({
       id: 'tenant-uuid-1',

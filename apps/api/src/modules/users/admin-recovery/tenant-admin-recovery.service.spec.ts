@@ -394,6 +394,8 @@ describe('TenantAdminRecoveryService', () => {
           entityType: 'TenantAdminRecovery',
           entityId: PRINCIPAL_ID,
           userId: OPERATOR_ID,
+          // La credencial nueva cuenta como cambio de contraseña.
+          changedFields: ['password'],
           newValue: expect.objectContaining({
             actorType: 'platform',
             outcome: 'REACTIVATED',

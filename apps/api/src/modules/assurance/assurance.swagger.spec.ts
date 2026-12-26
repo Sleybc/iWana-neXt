@@ -294,4 +294,18 @@ describe('AssuranceController Swagger', () => {
       expect.objectContaining({ type: 'integer', minimum: 0 }),
     );
   });
+  it('documenta los desgloses del resumen como obligatorios', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const schema = getResponseSchema(
+      document.paths['/assurance/dashboard/summary']?.get as unknown as Record<string, unknown>,
+      '200',
+    );
+
+    expect(schema?.required).toEqual(
+      expect.arrayContaining(['breachedBreakdown', 'dueSoonBreakdown', 'resolvedByDay']),
+    );
+    expect(schema?.properties).toMatchObject({
+      resolvedByDay: { type: 'array', minItems: 7, maxItems: 7 },
+    });
+  });
 });

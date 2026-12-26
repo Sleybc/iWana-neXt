@@ -195,7 +195,7 @@ function applyUrgencyOrder(qb: SelectQueryBuilder<SupportTicket>, slaCaseExpr: s
     .addSelect(
       `CASE WHEN ${isClosed} THEN NULL ELSE LEAST(
          CASE WHEN st.first_responded_at IS NULL THEN st.sla_first_response_at END,
-         CASE WHEN st.resolved_at IS NULL AND st.closed_at IS NULL THEN st.sla_resolve_by_at END
+         CASE WHEN st.closed_at IS NULL THEN st.sla_resolve_by_at END
        ) END`,
       'urgency_deadline',
     )

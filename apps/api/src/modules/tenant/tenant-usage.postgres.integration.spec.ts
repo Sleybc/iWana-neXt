@@ -299,12 +299,12 @@ describeWithDb('GET /tenants/usage — PostgreSQL real', () => {
       )) as Array<{ action: string; old_value: unknown; new_value: unknown; ip_address: string }>;
       // En la transacción `now()` no avanza: se busca la fila de la retirada por su contenido.
       const revoke = rows.find(
-        (row) => JSON.stringify(row.new_value) === JSON.stringify({ grantedRoles: [] }),
+        (row) => (row.new_value as { grantedRoles: string[] }).grantedRoles.length === 0,
       );
       expect(revoke).toMatchObject({
         action: AuditAction.UPDATE,
         old_value: { grantedRoles: [PlatformRole.IWANA_SUPPORT] },
-        new_value: { grantedRoles: [] },
+        new_value: { grantedRoles: [], _auditChangedFields: ['grantedRoles'] },
       });
       expect(revoke?.ip_address).toBeTruthy();
     });

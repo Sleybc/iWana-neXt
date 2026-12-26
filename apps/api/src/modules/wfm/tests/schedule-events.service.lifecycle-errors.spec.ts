@@ -285,7 +285,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
           status: 409,
           response: {
             code: 'EXECUTION_ORDER_IN_EXECUTION',
-            message: 'La visita ya está en curso y no se puede cancelar.',
+            message: 'La visita ya está en progreso y no se puede cancelar.',
           },
         });
         expect(manager.update).not.toHaveBeenCalled();

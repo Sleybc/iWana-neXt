@@ -1675,6 +1675,31 @@ describe('UsersService', () => {
       });
     });
 
+    it.each([
+      [
+        'el formulario reenvía rol y estado sin cambiar',
+        { status: UserStatus.ACTIVE, role: UserRole.NOC, firstName: 'Ana' },
+        ['firstName'],
+      ],
+      ['cambia el estado', { status: UserStatus.SUSPENDED }, ['status']],
+    ])('la auditoría declara solo lo que cambió: %s', async (_caso, dto, campos) => {
+      const entity = buildUserEntity({
+        id: TARGET_ID,
+        status: UserStatus.ACTIVE,
+        role: UserRole.NOC,
+      });
+      setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(entity),
+        save: jest.fn().mockResolvedValue(entity),
+      });
+
+      await service.update(TARGET_ID, dto, ADMIN_ID, UserRole.ADMIN);
+
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({ changedFields: campos }),
+      );
+    });
+
     it('SEC7-04: una edición solo de perfil no toma el bloqueo', async () => {
       const entity = buildUserEntity({ id: TARGET_ID, role: UserRole.NOC });
       setupRunInTenantSchema({

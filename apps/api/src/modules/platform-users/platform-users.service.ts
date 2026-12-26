@@ -279,6 +279,7 @@ export class PlatformUsersService {
           entityId: id,
           userId: actorId,
           newValue: { changedFields: ['firstName', 'lastName'] },
+          changedFields: ['firstName', 'lastName'],
           ...requestContext,
         },
         manager,
@@ -427,6 +428,7 @@ export class PlatformUsersService {
       userId: saved.id,
       oldValue: { loginEmailChanged: false },
       newValue: { loginEmailChanged: true },
+      changedFields: ['email'],
       ipAddress: requestContext.ipAddress ?? null,
       userAgent: requestContext.userAgent ?? null,
     });

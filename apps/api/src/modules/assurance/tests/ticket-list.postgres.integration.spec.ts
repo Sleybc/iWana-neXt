@@ -525,5 +525,20 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
         [...firstPage.data, ...secondPage.data].map((row) => (row as { id: string }).id),
       ).toEqual(order.slice(0, 6));
     });
+
+    it('order=urgency: un caso reabierto ordena por su plazo de solución', async () => {
+      const soon = new Date(Date.now() + 86_400_000 * 2).toISOString();
+      const later = new Date(Date.now() + 86_400_000 * 5).toISOString();
+      const normalLater = await insertTicket({ slaResolveByAt: later });
+      const reopenedSoon = await insertTicket({
+        slaResolveByAt: soon,
+        resolvedAt: '2026-11-15T10:00:00Z',
+      });
+      const result = await list({ order: 'urgency' });
+      expect((result.data as Array<{ id: string }>).map((row) => row.id)).toEqual([
+        reopenedSoon,
+        normalLater,
+      ]);
+    });
   });
 });

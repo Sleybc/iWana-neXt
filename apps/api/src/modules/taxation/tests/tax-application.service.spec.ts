@@ -5,6 +5,7 @@ import { TaxCatalogReadPort } from '../ports/tax-catalog-read.port';
 import { TaxApplicationService } from '../services/tax-application.service';
 import { ITaxApplicationReadPort } from '../ports/tax-application-read.port';
 import { encodeDateIdCursor } from '../../../common/pagination';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 // ─── Mocks de módulos ────────────────────────────────────────────────────────
 
@@ -734,6 +735,35 @@ describe('TaxApplicationService', () => {
 
       await service.deleteApplication('11111111-1111-4111-8111-111111111111');
       expect(del).toHaveBeenCalled();
+    });
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { priority: 2 }, ['priority']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      [
+        'mismo valor, con la tarifa como número',
+        { priority: 1, isActive: true, rateOverride: 19 },
+        [],
+      ],
+    ])('%s', async (_name, dto, expected) => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({
+              id: 'app-1',
+              priority: 1,
+              isActive: true,
+              rateOverride: '19.00',
+            }),
+            save: async (_entity: unknown, value: unknown) => value,
+          },
+        }),
+      );
+      const result = await service.updateApplication('app-1', dto as any);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

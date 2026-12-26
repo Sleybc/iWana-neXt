@@ -9,8 +9,12 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { SkipAudit } from './decorators/skip-audit.decorator';
 import { PlatformRole } from '@iwana/shared';
 import { PlatformAuditLogListResponseDto } from './dto/audit-log-response.dto';
-import { QueryPlatformAuditLogsDto } from './dto/query-platform-audit-logs.dto';
 import { AUDIT_EXPORT_TRUNCATED_HEADER } from './helpers/audit-export.helper';
+import {
+  AuditHistorySummaryDto,
+  PlatformAuditLogsSummaryQueryDto,
+  ListPlatformAuditLogsDto,
+} from './dto/audit-history.dto';
 
 @Controller('platform-audit-logs')
 @UseGuards(JwtAuthGuard, RolesGuard, PlatformOnlyGuard)
@@ -26,22 +30,34 @@ export class PlatformAuditController {
     summary: 'Consultar audit log de plataforma con filtros y paginación cursor-based',
     description:
       'Filtros: action, entityType, userId, fromDate, toDate (ISO 8601), excludeSessionEvents, ' +
-      'excludeAccessEvents. Paginación cursor-based.',
+      'excludeAccessEvents, group, part. Paginación cursor-based.',
   })
   @ApiResponse({
     status: 200,
     description: 'Lista de entradas de audit de plataforma.',
     type: PlatformAuditLogListResponseDto,
   })
-  async findAll(@Query() dto: QueryPlatformAuditLogsDto): Promise<PlatformAuditLogListResponseDto> {
+  async findAll(@Query() dto: ListPlatformAuditLogsDto): Promise<PlatformAuditLogListResponseDto> {
     return this.platformAuditService.query(dto);
+  }
+
+  @Get('summary')
+  @ApiOperation({
+    summary: 'Conteos del historial por grupo y parte',
+    description:
+      'Mismos filtros que el listado, sin group, part, cursor ni limit. `from` y `to` (inclusivos) ' +
+      'son el intervalo que se pide al listado y a la exportación. Rango inválido: 400.',
+  })
+  @ApiResponse({ status: 200, description: 'Conteos.', type: AuditHistorySummaryDto })
+  async summary(@Query() dto: PlatformAuditLogsSummaryQueryDto): Promise<AuditHistorySummaryDto> {
+    return this.platformAuditService.summary(dto);
   }
 
   @Get('export')
   @ApiOperation({
     summary: 'Exportar audit log de plataforma a CSV',
     description:
-      'Mismos filtros que el listado, incluidos excludeSessionEvents y excludeAccessEvents ' +
+      'Mismos filtros que el listado, incluidos group, part, excludeSessionEvents y excludeAccessEvents ' +
       '(sin cursor/limit). Máximo 5000 filas. ' +
       'Si se trunca, responde con header X-Export-Truncated: true y una fila comentario en el CSV.',
   })
@@ -52,7 +68,7 @@ export class PlatformAuditController {
   })
   @Header('Content-Type', 'text/csv; charset=utf-8')
   async export(
-    @Query() dto: QueryPlatformAuditLogsDto,
+    @Query() dto: ListPlatformAuditLogsDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
     const result = await this.platformAuditService.exportCsv(dto);

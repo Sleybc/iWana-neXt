@@ -20,7 +20,15 @@ const FILTERS = [
 
 describe('PlatformAuditController Swagger', () => {
   let app: INestApplication;
-  let paths: Record<string, Record<string, { parameters?: Array<{ name: string; in: string }> }>>;
+  let paths: Record<
+    string,
+    Record<
+      string,
+      { parameters?: Array<{ name: string; in: string }>; responses?: Record<string, unknown> }
+    >
+  >;
+
+  let schemas: Record<string, { properties?: Record<string, unknown>; required?: string[] }>;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -31,6 +39,7 @@ describe('PlatformAuditController Swagger', () => {
     await app.init();
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     paths = document.paths as typeof paths;
+    schemas = (document.components?.schemas ?? {}) as typeof schemas;
   });
 
   afterAll(async () => {
@@ -44,9 +53,37 @@ describe('PlatformAuditController Swagger', () => {
   }
 
   it.each(['/platform-audit-logs', '/platform-audit-logs/export'])(
+    '%s documenta group y part',
+    (path) => {
+      expect(queryParams(path)).toEqual(expect.arrayContaining(['group', 'part']));
+    },
+  );
+
+  it('el resumen documenta window y los filtros, sin group, part, cursor ni limit', () => {
+    const params = queryParams('/platform-audit-logs/summary');
+
+    expect(params.sort()).toEqual([...FILTERS, 'window'].sort());
+    expect(paths['/platform-audit-logs/summary']?.['get']?.responses?.['200']).toBeDefined();
+  });
+
+  it.each(['/platform-audit-logs', '/platform-audit-logs/export'])(
     '%s documenta todos los filtros, incluidas las exclusiones',
     (path) => {
       expect(queryParams(path)).toEqual(expect.arrayContaining(FILTERS));
     },
   );
+
+  it('el listado documenta changedFields como arreglo de textos anulable', () => {
+    expect(JSON.stringify(paths['/platform-audit-logs']?.['get'])).toContain(
+      '#/components/schemas/PlatformAuditLogListResponseDto',
+    );
+    expect(JSON.stringify(schemas['PlatformAuditLogListResponseDto'])).toContain(
+      '#/components/schemas/AuditLogResponseDto',
+    );
+    expect(schemas['AuditLogResponseDto']?.properties?.['changedFields']).toMatchObject({
+      type: 'array',
+      items: { type: 'string' },
+      nullable: true,
+    });
+  });
 });

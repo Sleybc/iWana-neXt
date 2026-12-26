@@ -1,8 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { UsersService } from '../../users/users.service';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { VisitRequestsService } from './visit-requests.service';
+import { ListVisitRequestsQueryDto } from '../dto/list-visit-requests-query.dto';
+import { OPEN_VISIT_REQUEST_STATUSES } from './open-visit-request-statuses';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
 import { WorkOrdersService } from './work-orders.service';
@@ -361,5 +365,44 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
       expect(result.items).toHaveLength(1);
       expect(result.meta.total).toBe(1);
     }
+  });
+
+  it('scope=open filtra los 3 estados de totalOpen, sin exclusiones y junto a status', async () => {
+    const qb = buildEntityQueryBuilder([], 0);
+    const manager = buildManager({ createQueryBuilder: jest.fn().mockReturnValue(qb) });
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+      callback({ manager }),
+    );
+
+    await service.listVisitRequests(
+      { page: 1, limit: 20, scope: 'open', status: VisitRequestStatus.PENDING },
+      permsOf(ADMIN_ACTOR),
+    );
+
+    expect(findAndWhereCall(qb, 'openStatuses')?.[1]).toEqual({
+      openStatuses: OPEN_VISIT_REQUEST_STATUSES,
+    });
+    expect(findAndWhereCall(qb, 'vr.status = :status')?.[1]).toEqual({
+      status: VisitRequestStatus.PENDING,
+    });
+    expect(findAndWhereCall(qb, 'actionableStatuses')).toBeUndefined();
+    expect(findAndWhereCall(qb, 'NOT EXISTS')).toBeUndefined();
+    expect(findAndWhereCall(qb, 'crmOriginContext')).toBeUndefined();
+  });
+
+  it('el DTO y OpenAPI admiten scope=open y rechazan otro valor', async () => {
+    const metadata = Reflect.getMetadata(
+      'swagger/apiModelProperties',
+      ListVisitRequestsQueryDto.prototype,
+      'scope',
+    ) as { enum: string[] };
+
+    expect(metadata.enum).toEqual(['all', 'actionable', 'open']);
+    expect(await validate(plainToInstance(ListVisitRequestsQueryDto, { scope: 'open' }))).toEqual(
+      [],
+    );
+    expect(
+      await validate(plainToInstance(ListVisitRequestsQueryDto, { scope: 'closed' })),
+    ).toHaveLength(1);
   });
 });

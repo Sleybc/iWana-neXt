@@ -11,6 +11,7 @@ import { ProspectCaseStatus } from '../enums/prospect-case-status.enum';
 import { SendToReviewDto } from '../prospects/dto/send-to-review.dto';
 import { ReviewDecisionDto } from './dto/review-decision.dto';
 import { ReviewResponseDto } from './dto/review-response.dto';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 @Injectable()
 export class ReviewCoordinationService {
@@ -75,6 +76,8 @@ export class ReviewCoordinationService {
       }
 
       const policy = await this.executionPolicyReadPort.resolvePolicy(tenantId, schemaName);
+      // `approved` solo se traduce en `status`: cuenta el cambio de estado, no la clave del cuerpo.
+      const before = { approved: null, status: prospect.status };
       prospect.status = dto.approved
         ? ProspectCaseStatus.INSTALLATION_SCHEDULED
         : ProspectCaseStatus.NOT_VIABLE;
@@ -92,12 +95,16 @@ export class ReviewCoordinationService {
         },
       });
 
-      return {
-        id: saved.id,
-        status: saved.status,
-        expansionRequestId: saved.expansionRequestId,
-        executionPolicyRef: saved.executionPolicyRef,
-      };
+      return declareAuditChanges(
+        {
+          id: saved.id,
+          status: saved.status,
+          expansionRequestId: saved.expansionRequestId,
+          executionPolicyRef: saved.executionPolicyRef,
+        },
+        before,
+        { approved: null, status: saved.status },
+      );
     });
   }
 }

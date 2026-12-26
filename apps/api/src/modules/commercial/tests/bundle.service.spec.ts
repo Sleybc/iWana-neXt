@@ -5,6 +5,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BundleService } from '../services/bundle.service';
 import { CustomerSegment, DiscountType } from '@iwana/shared';
 import { encodeNameIdCursor } from '../../../common/pagination/cursor-codec';
+import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 const mockRunInTenantSchema = jest.fn();
 const mockTenantContextGetOrThrow = jest.fn();
@@ -734,6 +735,35 @@ describe('BundleService', () => {
         );
         expect(result.breakdown).toEqual([]);
       });
+    });
+  });
+
+  describe('auditoría: campos cambiados', () => {
+    it.each([
+      ['campo ordinario', { name: 'Otro' }, ['name']],
+      ['desactivar', { isActive: false }, ['isActive']],
+      [
+        'mismo valor, con el número como lo manda el cliente',
+        { name: 'Combo', isActive: true, discountValue: '10' },
+        [],
+      ],
+    ])('%s', async (_name, dto, expected) => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({
+              id: 'bun-1',
+              name: 'Combo',
+              isActive: true,
+              discountValue: '10.00',
+            }),
+            save: async (_entity: unknown, value: unknown) => value,
+          },
+        }),
+      );
+      const result = await service.update('bun-1', dto as any);
+
+      expect(requestChangedFields(dto, result)).toEqual(expected);
     });
   });
 });

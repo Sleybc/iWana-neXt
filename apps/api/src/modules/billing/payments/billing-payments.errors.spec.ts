@@ -624,6 +624,36 @@ describe('BillingPaymentsService — rechazos y acceso a datos protegidos', () =
       expect(statement.documents[3]).toMatchObject({ paidAmount: '0.00', pendingAmount: '0.00' });
     });
 
+    // Vence el 2026-11-19 en America/Bogota (UTC-5). El portal reparte la deuda según este estado.
+    it.each([
+      ['con abono y vencida', '2026-11-20T12:00:00.000Z', '59.50', 'VENCIDO', '59.50'],
+      ['con abono y sin vencer', '2026-11-10T12:00:00.000Z', '59.50', 'PARCIAL', '59.50'],
+      // 2026-11-20 en UTC, todavía 2026-11-19 para el tenant.
+      [
+        'con abono, el día del vencimiento',
+        '2026-11-20T04:59:59.000Z',
+        '59.50',
+        'PARCIAL',
+        '59.50',
+      ],
+      ['con abono, al día siguiente', '2026-11-20T05:00:00.000Z', '59.50', 'VENCIDO', '59.50'],
+      [
+        'sin abono, el día del vencimiento',
+        '2026-11-20T04:59:59.000Z',
+        '0.00',
+        'PENDIENTE',
+        '119.00',
+      ],
+    ])('factura %s', async (_case, now, paid_amount, paymentState, pendingAmount) => {
+      jest.setSystemTime(new Date(now));
+      route({
+        ...statementOverrides,
+        'ORDER BY d.issue_date': [{ ...documentRow, paid_amount }],
+      });
+      const statement = await service.statementForSubscriber(SUBSCRIBER);
+      expect(statement.documents[0]).toMatchObject({ paymentState, pendingAmount });
+    });
+
     it('expone la fecha de anulación de un documento anulado', async () => {
       route({
         ...statementOverrides,

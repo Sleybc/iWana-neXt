@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuditLog, runInTenantSchema, summarizeErrorForLog, TenantContext } from '@iwana/db';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
+import { storedNewValue } from './audit-changed-fields.storage';
 import { ANOMALIA_AUDITORIA_PREFIX } from './audit.constants';
 import { PlatformAuditService } from './platform-audit.service';
 import { AuditEntryInput } from './interfaces/audit-entry.interface';
@@ -65,7 +66,7 @@ export class AuditService {
       entityType: entry.entityType,
       entityId: entry.entityId,
       oldValue: sanitizeAuditPayload(entry.oldValue ?? null),
-      newValue: sanitizeAuditPayload(entry.newValue ?? null),
+      newValue: storedNewValue(entry),
       ipAddress: entry.ipAddress ?? null,
       userAgent: entry.userAgent ?? null,
       requestId: entry.requestId ?? null,
@@ -111,7 +112,7 @@ export class AuditService {
       }
 
       const oldValue = sanitizeAuditPayload(entry.oldValue ?? null);
-      const newValue = sanitizeAuditPayload(entry.newValue ?? null);
+      const newValue = storedNewValue(entry);
 
       await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
         const logEntry = qr.manager.create(AuditLog, {

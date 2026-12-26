@@ -261,6 +261,8 @@ describeDb('BR-2 contratos sobre migración 173 real y pool 10', () => {
               amount: '119.00',
               method: 'TRANSFERENCIA',
               paidAt: '2026-11-05',
+              // Los dos pagos iguales son intencionales.
+              confirmDuplicate: true,
             },
             `fifo-${i}`,
             actorId,

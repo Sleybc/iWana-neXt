@@ -123,6 +123,34 @@ describe('SlaService', () => {
     });
   });
 
+  describe('deriveBreachStatus — caso reabierto (resolvedAt conservado)', () => {
+    beforeEach(() => jest.useFakeTimers().setSystemTime(new Date('2026-12-10T12:00:00Z')));
+    afterEach(() => jest.useRealTimers());
+
+    const reopened = (slaResolveByAt: string, status = TicketStatus.IN_PROGRESS) => ({
+      createdAt: new Date('2026-12-09T12:00:00Z'),
+      status,
+      slaFirstResponseAt: new Date('2026-12-09T14:00:00Z'),
+      firstRespondedAt: new Date('2026-12-09T13:00:00Z'),
+      slaResolveByAt: new Date(slaResolveByAt),
+      resolvedAt: new Date('2026-12-09T15:00:00Z'),
+    });
+
+    it.each([
+      ['vencido', '2026-12-10T11:00:00Z', SlaBreachStatus.RESOLUTION_BREACHED],
+      ['en riesgo', '2026-12-10T13:00:00Z', SlaBreachStatus.AT_RISK],
+      ['con plazo holgado', '2026-12-20T12:00:00Z', SlaBreachStatus.OK],
+    ])('activo %s: ignora la resolución anterior', (_name, deadline, expected) => {
+      expect(service.deriveBreachStatus(reopened(deadline))).toBe(expected);
+    });
+
+    it('un terminal se sigue midiendo con su resolvedAt', () => {
+      expect(
+        service.deriveBreachStatus(reopened('2026-12-10T11:00:00Z', TicketStatus.RESOLVED)),
+      ).toBe(SlaBreachStatus.OK);
+    });
+  });
+
   describe('calculatePqrDeadline con calendario de la empresa (spec §3.7)', () => {
     // Fechas contadas a mano; el 8-dic-2026, el 6-ene-2027 (Reyes, lunes 11) y el 13 y 20 de julio son festivos.
     const cases: Array<[string, string, boolean, string]> = [

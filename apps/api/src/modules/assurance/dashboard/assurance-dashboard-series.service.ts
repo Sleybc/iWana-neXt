@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, type QueryRunner } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import {
   AssuranceDashboardSeriesSchema,
@@ -85,6 +85,34 @@ export function datesEndingAt(lastDate: string, count: number): string[] {
   return dates;
 }
 
+/**
+ * Serie diaria dentro de una transacción ya abierta en el schema del tenant. Regla única de
+ * «resueltos por día»: la usan la serie y el resumen de la Mesa de ayuda.
+ */
+export async function readDailySeries(
+  qr: QueryRunner,
+  input: Omit<AssuranceDashboardSeriesInput, 'schemaName'>,
+): Promise<AssuranceDashboardDay[]> {
+  const dates = datesEndingAt(input.asOf, input.days);
+  const rows = (await qr.query(SERIES_SQL, [
+    input.tenantId,
+    input.timezone,
+    dates[0]!,
+    nextDate(input.asOf),
+  ])) as DayCountRow[];
+
+  const byDate = new Map<string, AssuranceDashboardDay>(
+    dates.map((date) => [date, { date, created: 0, resolved: 0 }]),
+  );
+  for (const row of rows) {
+    const bucket = byDate.get(row.day);
+    if (!bucket) continue;
+    if (row.kind === 'C') bucket.created = Number(row.total);
+    else bucket.resolved = Number(row.total);
+  }
+  return dates.map((date) => byDate.get(date)!);
+}
+
 @Injectable()
 export class AssuranceDashboardSeriesService {
   constructor(
@@ -107,33 +135,14 @@ export class AssuranceDashboardSeriesService {
 
   /** Cálculo con la fecha civil fijada; separado para poder probar límites de día. */
   async summarize(input: AssuranceDashboardSeriesInput): Promise<AssuranceDashboardSeries> {
-    const dates = datesEndingAt(input.asOf, input.days);
-    const rangeStart = dates[0]!;
-    const rangeEnd = nextDate(input.asOf);
-
-    const rows = await runInTenantSchema(
-      this.dataSource,
-      input.schemaName,
-      (qr) =>
-        qr.query(SERIES_SQL, [input.tenantId, input.timezone, rangeStart, rangeEnd]) as Promise<
-          DayCountRow[]
-        >,
+    const series = await runInTenantSchema(this.dataSource, input.schemaName, (qr) =>
+      readDailySeries(qr, input),
     );
-
-    const byDate = new Map<string, AssuranceDashboardDay>(
-      dates.map((date) => [date, { date, created: 0, resolved: 0 }]),
-    );
-    for (const row of rows) {
-      const bucket = byDate.get(row.day);
-      if (!bucket) continue;
-      if (row.kind === 'C') bucket.created = Number(row.total);
-      else bucket.resolved = Number(row.total);
-    }
 
     return AssuranceDashboardSeriesSchema.parse({
       asOf: input.asOf,
       days: input.days,
-      series: dates.map((date) => byDate.get(date)!),
+      series,
     });
   }
 }

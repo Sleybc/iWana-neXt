@@ -379,6 +379,8 @@ export class TenantAdminRecoveryService {
         userId: input.actorId,
         ipAddress: input.ipAddress?.slice(0, 45) ?? null,
         userAgent: input.userAgent?.slice(0, 512) ?? null,
+        // Emite una credencial nueva: cuenta como cambio de contraseña.
+        changedFields: ['password'],
         newValue: {
           actorType: 'platform',
           outcome: kind,

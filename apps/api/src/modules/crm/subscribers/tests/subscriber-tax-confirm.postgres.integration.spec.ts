@@ -147,7 +147,10 @@ describeWithDb('Confirmación tributaria atómica: PostgreSQL real', () => {
         const entries = await manager.find(AuditLog, { where: { entityId: profile.id } });
         expect(entries).toHaveLength(1);
         auditEntryId = entries[0]!.id;
-        expect(entries[0]!.newValue).toEqual({ profileStatus: TaxProfileStatus.CONFIGURED });
+        expect(entries[0]!.newValue).toEqual({
+          profileStatus: TaxProfileStatus.CONFIGURED,
+          _auditChangedFields: ['profileStatus'],
+        });
         const confirmed = await manager.findOneByOrFail(SubscriberTaxProfile, { id: profile.id });
         expect(confirmed.profileStatus).toBe(TaxProfileStatus.CONFIGURED);
         throw new Error('synthetic failure after real audit insert');
@@ -182,6 +185,9 @@ describeWithDb('Confirmación tributaria atómica: PostgreSQL real', () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]?.oldValue).toEqual({ profileStatus: TaxProfileStatus.PENDING_REVIEW });
-    expect(rows[0]?.newValue).toEqual({ profileStatus: TaxProfileStatus.CONFIGURED });
+    expect(rows[0]?.newValue).toEqual({
+      profileStatus: TaxProfileStatus.CONFIGURED,
+      _auditChangedFields: ['profileStatus'],
+    });
   });
 });

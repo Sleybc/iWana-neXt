@@ -1,4 +1,6 @@
 import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor } from '@nestjs/common';
+import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { Observable } from 'rxjs';
@@ -6,6 +8,7 @@ import { tap } from 'rxjs/operators';
 import { AuditAction } from '@iwana/shared';
 import { TenantContext } from '@iwana/db';
 import { AuditService } from './audit.service';
+import { requestChangedFields } from './audit-changed-fields';
 import { ANOMALIA_AUDITORIA_PREFIX } from './audit.constants';
 import { PlatformAuditService } from './platform-audit.service';
 import { AUDIT_ENTITY_KEY } from './decorators/audit-entity.decorator';
@@ -48,6 +51,11 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
  * CONVENCION DE NOMBRE DE ENTIDAD:
  * - Primero busca @AuditEntity('nombre') en el handler o controlador
  * - Si no hay decorador, deriva el nombre del controlador: 'UsersController' → 'User'
+ *
+ * CAMPOS CAMBIADOS (`PUT`/`PATCH`): nombres de las claves de primer nivel del cuerpo que la
+ * ruta recibe con `@Body()`, nunca sus valores. Un servicio los corrige con `declareAuditChanges()`; hace falta cuando
+ * el cuerpo reenvía `role`, `status`, `isActive`, `mfaEnabled` o `password` sin cambiarlos, o
+ * cuando el endpoint los cambia sin nombrarlos.
  *
  * ENTITY ID:
  * - Extrae el param :id de la ruta, si existe
@@ -179,8 +187,19 @@ export class AuditInterceptor implements NestInterceptor {
               ? this.sanitizeResponseData(responseData, omittedResponseFields)
               : null;
 
+          // Solo nombres: claves del cuerpo, corregidas con lo que declaró el servicio.
+          const changedFields =
+            action === AuditAction.UPDATE
+              ? requestChangedFields(
+                  this.receivedBody(context, request.body),
+                  responseData,
+                  response,
+                )
+              : undefined;
+
           const entryBase = {
             action,
+            changedFields,
             entityType,
             entityId: String(entityId),
             newValue,
@@ -212,6 +231,7 @@ export class AuditInterceptor implements NestInterceptor {
             );
             void this.platformAuditService.log({
               ...entryBase,
+              changedFields: undefined,
               entityType: `${ANOMALIA_AUDITORIA_PREFIX}${entityType}`,
               newValue: {
                 motivo: 'Peticion autenticada sin contexto de auditoria resoluble',
@@ -227,6 +247,26 @@ export class AuditInterceptor implements NestInterceptor {
         },
       }),
     );
+  }
+
+  /**
+   * Parte del cuerpo que la ruta recibe de verdad (`@Body()`). Sin ese parámetro nadie leyó ni
+   * validó `request.body`: sus nombres los escribe el cliente y no valen para clasificar.
+   */
+  private receivedBody(context: ExecutionContext, body: unknown): unknown {
+    const args = (Reflect.getMetadata(
+      ROUTE_ARGS_METADATA,
+      context.getClass(),
+      context.getHandler().name,
+    ) ?? {}) as Record<string, { data?: unknown }>;
+    const declared = Object.entries(args)
+      .filter(([key]) => key.startsWith(`${RouteParamtypes.BODY}:`))
+      .map(([, arg]) => arg.data);
+
+    if (declared.length === 0 || !body || typeof body !== 'object') return undefined;
+    if (declared.some((property) => typeof property !== 'string')) return body;
+    // `@Body('campo')`: solo esos campos.
+    return Object.fromEntries(Object.entries(body).filter(([key]) => declared.includes(key)));
   }
 
   /**

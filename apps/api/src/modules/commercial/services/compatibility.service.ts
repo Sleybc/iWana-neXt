@@ -19,6 +19,7 @@ import {
   dateIdDescCursorParams,
   dateIdDescCursorWhere,
 } from '../../../common/pagination';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 export interface CompatibilityValidationResult {
   valid: boolean;
@@ -178,11 +179,19 @@ export class CompatibilityService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const rule = await qr.manager.findOne(CompatibilityRule, { where: { id, tenantId } });
       if (!rule) throw new NotFoundException(`CompatibilityRule ${id} no encontrada`);
+      const before = { ...rule };
       if (dto.note !== undefined) rule.note = dto.note ?? null;
       if (dto.effectiveFrom !== undefined)
         rule.effectiveFrom = dto.effectiveFrom ? new Date(dto.effectiveFrom) : null;
       if (dto.isActive !== undefined) rule.isActive = dto.isActive;
-      return qr.manager.save(CompatibilityRule, rule);
+      // Columna `date`: se lee como texto y se asigna como `Date`; se compara por día.
+      const day = (value: unknown) =>
+        value instanceof Date ? value.toISOString().slice(0, 10) : value;
+      return declareAuditChanges(
+        await qr.manager.save(CompatibilityRule, rule),
+        { ...before, effectiveFrom: day(before.effectiveFrom) },
+        { ...rule, effectiveFrom: day(rule.effectiveFrom) },
+      );
     });
   }
 

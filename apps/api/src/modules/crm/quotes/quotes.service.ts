@@ -10,6 +10,7 @@ import { CreateQuoteDto } from './dto/create-quote.dto';
 import { UpdateQuoteDto } from './dto/update-quote.dto';
 import { PlanCatalogReadPort } from '../ports/plan-catalog-read.port';
 import { QuoteStatus } from '../enums/quote-status.enum';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 @Injectable()
 export class QuotesService {
@@ -92,12 +93,13 @@ export class QuotesService {
     const { schemaName } = TenantContext.getOrThrow();
     const entity = await this.findOne(id);
 
+    const before = { ...entity };
     if (dto.status !== undefined) {
       entity.status = dto.status;
     }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-      qr.manager.save(Quote, entity),
+      declareAuditChanges(await qr.manager.save(Quote, entity), before, entity),
     );
   }
 

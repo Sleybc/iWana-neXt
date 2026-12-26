@@ -25,6 +25,7 @@ import {
   dateIdDescCursorParams,
   dateIdDescCursorWhere,
 } from '../../../common/pagination';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 @Injectable()
 export class PromotionService {
@@ -168,13 +169,14 @@ export class PromotionService {
           message: 'La promoción agotó sus usos y no se puede activar',
         });
       }
+      const before = { ...entity };
       Object.assign(entity, {
         ...(dto.name !== undefined && { name: dto.name }),
         ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
         ...(dto.validTo !== undefined && { validTo: new Date(dto.validTo) }),
       });
-      return qr.manager.save(CatalogPromotion, entity);
+      return declareAuditChanges(await qr.manager.save(CatalogPromotion, entity), before, entity);
     });
   }
 

@@ -11,6 +11,7 @@ import { ScheduleInstallationDto } from './dto/schedule-installation.dto';
 import { RescheduleInstallationDto } from './dto/reschedule-installation.dto';
 import { ProspectResponseDto } from './dto/prospect-response.dto';
 import { ProspectQuotesService } from './quotes.service';
+import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 @Injectable()
 export class ProspectsService {
@@ -115,7 +116,11 @@ export class ProspectsService {
         },
       });
 
-      return this.toDto(saved);
+      // La ruta cambia el estado sin nombrarlo en el cuerpo.
+      return declareAuditChanges(this.toDto(saved), oldValue, {
+        ...oldValue,
+        status: saved.status,
+      });
     });
   }
 

@@ -6,6 +6,7 @@ import {
   runInTenantSchema,
   SupportTicket,
   TenantContext,
+  TicketTimelineEvent,
 } from '@iwana/db';
 import {
   ASSURANCE_WORK_QUEUES,
@@ -29,6 +30,11 @@ import { findTicketRequesterIdsByName } from '../../crm/subscribers/ticket-party
 import { PartyPrivacyMarkEntity } from '../../privacy/entities/party-privacy-mark.entity';
 import { PrivacyMarksAdapter } from '../../privacy/marks/privacy-marks.adapter';
 import { AssuranceDashboardService } from '../services/assurance-dashboard.service';
+import {
+  AssuranceDashboardSeriesService,
+  civilDateIn,
+  datesEndingAt,
+} from '../dashboard/assurance-dashboard-series.service';
 import { PqrService } from '../services/pqr.service';
 import { SlaService } from '../services/sla.service';
 import { TicketsService } from '../services/tickets.service';
@@ -69,6 +75,8 @@ const WITH_CRM = [
 ];
 
 const HOUR = 3_600_000;
+const BOGOTA = 'America/Bogota';
+const tenantSettings = { getSnapshot: async () => ({ timezone: BOGOTA }) } as never;
 const at = (offsetHours: number) => new Date(Date.now() + offsetHours * HOUR).toISOString();
 
 interface TicketInput {
@@ -87,6 +95,7 @@ interface TicketInput {
   firstRespondedAt?: string | null;
   resolvedAt?: string | null;
   closedAt?: string | null;
+  importBatchId?: string;
   rowTenantId?: string;
 }
 
@@ -133,9 +142,9 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
          id, tenant_id, ticket_number, type, status, priority, source, subject,
          requester_type, requester_ref_id, assigned_user_id, queue_name, sla_breach_status,
          field_decision, created_by_user_id, created_at, sla_first_response_at, sla_resolve_by_at,
-         first_responded_at, resolved_at, closed_at
+         first_responded_at, resolved_at, closed_at, import_batch_id
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-                 COALESCE($16::timestamptz, now()), $17, $18, $19, $20, $21)`,
+                 COALESCE($16::timestamptz, now()), $17, $18, $19, $20, $21, $22)`,
       [
         id,
         input.rowTenantId ?? rowTenant,
@@ -158,6 +167,7 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
         input.firstRespondedAt ?? null,
         input.resolvedAt ?? null,
         input.closedAt ?? null,
+        input.importBatchId ?? null,
       ],
     );
     return id;
@@ -286,7 +296,7 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
       username: credentials.username,
       password: credentials.password,
       database: databaseName,
-      entities: [SupportTicket, PartyPrivacyMarkEntity],
+      entities: [SupportTicket, TicketTimelineEvent, PartyPrivacyMarkEntity],
       migrations: [],
       synchronize: false,
       logging: false,
@@ -432,7 +442,7 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
       undefined,
       undefined,
     );
-    dashboard = new AssuranceDashboardService(single);
+    dashboard = new AssuranceDashboardService(single, tenantSettings);
   }, 480_000);
 
   afterAll(async () => {
@@ -457,7 +467,13 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
   describe('R3 · el resumen SQL da las mismas cifras que el cálculo en memoria retirado', () => {
     it('cada campo anterior coincide sobre los mismos datos', async () => {
       const [sqlSummary, legacy] = await Promise.all([summary(), legacyInMemorySummary()]);
-      const { byWorkQueue: _new, ...comparable } = sqlSummary;
+      const {
+        byWorkQueue: _queues,
+        breachedBreakdown: _breached,
+        dueSoonBreakdown: _dueSoon,
+        resolvedByDay: _days,
+        ...comparable
+      } = sqlSummary;
       expect(comparable).toEqual(legacy);
       // Sanidad del fixture: cada cifra se ejerce con un valor distinto de cero.
       expect(legacy).toMatchObject({
@@ -649,6 +665,180 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
 
     it('sin crm.subscribers.read: nulo aun para el visible', async () => {
       expect(await nameOf('mineOpen')).toBeNull();
+    });
+  });
+
+  // Corre en el schema del otro tenant: el principal ya tiene vencidos, en riesgo y resueltos,
+  // así que cualquier fuga entre tenants cambia las cifras.
+  describe('desgloses del resumen: vencidos, en riesgo y resueltos por día', () => {
+    let result: Awaited<ReturnType<AssuranceDashboardService['getSummary']>>;
+    let dates: string[];
+    const inOther = <T>(operation: () => Promise<T>): Promise<T> =>
+      TenantContext.run(
+        { tenantId: otherTenantId, schemaName: otherSchemaName, tenantSlug: 'inbox-it-other' },
+        operation,
+      );
+
+    beforeAll(async () => {
+      dates = datesEndingAt(civilDateIn(new Date(), BOGOTA), 7);
+      const B = (input: TicketInput) => insertTicket(otherSchemaName, otherTenantId, input);
+      const resolved = (resolvedAt: Date, extra: TicketInput = {}) =>
+        B({ status: TicketStatus.RESOLVED, resolvedAt: resolvedAt.toISOString(), ...extra });
+      // Instantes en la zona del tenant (Colombia, UTC-5 sin horario de verano).
+      const bogota = (date: string, time: string) => new Date(`${date}T${time}-05:00`);
+      const midnight = (date: string) => bogota(date, '00:00:00.000');
+      const justBefore = (date: Date) => new Date(date.getTime() - 1);
+
+      // 20:00 de Bogotá ya es el día siguiente en UTC: sigue siendo hoy.
+      await resolved(bogota(dates[6]!, '20:00:00.000'));
+      await resolved(midnight(dates[6]!)); // medianoche exacta: hoy
+      await resolved(justBefore(midnight(dates[6]!))); // último milisegundo de ayer
+      await resolved(midnight(dates[0]!)); // primer instante de la ventana
+      await resolved(justBefore(midnight(dates[0]!))); // fuera de la ventana
+      // Importado resuelto hoy: no cuenta.
+      await resolved(midnight(dates[6]!), { importBatchId: randomUUID() });
+      // Terminal vencido.
+      await B({
+        status: TicketStatus.CLOSED,
+        createdAt: at(-900),
+        slaResolveByAt: at(-800),
+        resolvedAt: at(-700),
+      });
+      // Activo vencido.
+      await B({ status: TicketStatus.ASSIGNED, createdAt: at(-30), slaResolveByAt: at(-1) });
+      // En riesgo por primera respuesta, aunque el plazo de resolución también está cerca.
+      await B({ createdAt: at(-10), slaFirstResponseAt: at(1), slaResolveByAt: at(1) });
+      // En riesgo por resolución: primera respuesta ya dada.
+      await B({
+        status: TicketStatus.IN_PROGRESS,
+        createdAt: at(-10),
+        slaFirstResponseAt: at(1),
+        firstRespondedAt: at(-9),
+        slaResolveByAt: at(1),
+      });
+      // Fila de otro tenant_id dentro del mismo schema: no cuenta.
+      await B({
+        rowTenantId: tenantId,
+        status: TicketStatus.RESOLVED,
+        createdAt: at(-900),
+        slaResolveByAt: at(-800),
+        resolvedAt: new Date().toISOString(),
+      });
+
+      result = await inOther(() => dashboard.getSummary(actorId));
+    });
+
+    it('Vencidos se reparte entre activos y terminales y la suma es breachedCount', () => {
+      expect(result.breachedBreakdown).toEqual({ active: 1, finished: 1 });
+      expect(result.breachedCount).toBe(2);
+    });
+
+    it('en riesgo se reparte según el plazo y la suma es atRiskCount y dueSoon', () => {
+      expect(result.dueSoonBreakdown).toEqual({ firstResponse: 1, resolution: 1 });
+      expect(result.atRiskCount).toBe(2);
+      expect(result.byWorkQueue.dueSoon).toBe(2);
+    });
+
+    it('resueltos por día: zona del tenant, ceros incluidos y sin importados', () => {
+      expect(result.resolvedByDay.map((day) => day.date)).toEqual(dates);
+      expect(result.resolvedByDay.map((day) => day.count)).toEqual([1, 0, 0, 0, 0, 1, 2]);
+      expect(result.resolvedTodayCount).toBe(2);
+    });
+
+    it('resueltos por día coincide con la serie de 7 días', async () => {
+      const series = new AssuranceDashboardSeriesService(single, tenantSettings);
+      const { series: days } = await inOther(() => series.getSeries(7));
+      expect(result.resolvedByDay).toEqual(
+        days.map(({ date, resolved }) => ({ date, count: resolved })),
+      );
+    });
+  });
+
+  // Schema propio: los conteos de los demás bloques no cambian.
+  describe('casos reabiertos: la resolución anterior no apaga el plazo', () => {
+    const reopenTenantId = randomUUID();
+    const reopenSchema = ephemeralSchemaName('tenant_assurance_inbox_reopen_');
+    const reopenActor: JwtPayload = {
+      ...actor,
+      tenantId: reopenTenantId,
+      schemaName: reopenSchema,
+    };
+    const inReopen = <T>(operation: () => Promise<T>): Promise<T> =>
+      TenantContext.run(
+        { tenantId: reopenTenantId, schemaName: reopenSchema, tenantSlug: 'inbox-it-reopen' },
+        operation,
+      );
+    const previousResolvedAt = at(-2);
+    const cases = {
+      breached: { id: '', queue: 'breached', status: SlaBreachStatus.RESOLUTION_BREACHED },
+      atRisk: { id: '', queue: 'dueSoon', status: SlaBreachStatus.AT_RISK },
+    } as const satisfies Record<string, { id: string; queue: string; status: SlaBreachStatus }>;
+    const reopenedIds: Record<keyof typeof cases, string> = { breached: '', atRisk: '' };
+
+    beforeAll(async () => {
+      await createTenant(reopenTenantId, reopenSchema);
+      const resolved = (createdAt: string, slaResolveByAt: string) =>
+        insertTicket(reopenSchema, reopenTenantId, {
+          status: TicketStatus.RESOLVED,
+          createdAt,
+          slaResolveByAt,
+          firstRespondedAt: createdAt,
+          resolvedAt: previousResolvedAt,
+        });
+      reopenedIds.breached = await resolved(at(-30), at(-1));
+      reopenedIds.atRisk = await resolved(at(-10), at(1));
+      for (const id of Object.values(reopenedIds)) {
+        await inReopen(() =>
+          tickets.transitionStatus(
+            id,
+            { status: TicketStatus.IN_PROGRESS, notes: 'Reapertura sintética' },
+            reopenActor,
+            'ALL',
+          ),
+        );
+      }
+    }, 240_000);
+
+    afterAll(async () => {
+      await admin.query(`DROP SCHEMA IF EXISTS "${reopenSchema}" CASCADE`);
+      await admin.query('DELETE FROM public.tenants WHERE id = $1', [reopenTenantId]);
+    });
+
+    it('conserva resolved_at al reabrir', async () => {
+      const rows = (await sqlIn(
+        reopenSchema,
+        'SELECT status::text AS status, resolved_at FROM support_tickets',
+      )) as Array<{ status: string; resolved_at: Date | null }>;
+      expect(rows.map((row) => [row.status, row.resolved_at?.toISOString()])).toEqual([
+        [TicketStatus.IN_PROGRESS, previousResolvedAt],
+        [TicketStatus.IN_PROGRESS, previousResolvedAt],
+      ]);
+    });
+
+    it.each(['breached', 'atRisk'] as const)(
+      '%s: cola, filtro, listado y detalle coinciden',
+      async (key) => {
+        const { queue, status } = cases[key];
+        const id = reopenedIds[key];
+        for (const query of [{ workQueue: queue }, { slaBreachStatus: status }]) {
+          const result = await inReopen(() =>
+            tickets.list({ limit: 100, ...query } as never, reopenActor, 'ALL', permissions),
+          );
+          expect(result.meta.total).toBe(1);
+          expect(result.data).toEqual([expect.objectContaining({ id, slaBreachStatus: status })]);
+        }
+        const detail = await inReopen(() => tickets.getById(id, reopenActor, 'ALL'));
+        expect(detail.slaBreachStatus).toBe(status);
+      },
+    );
+
+    it('el tablero cuenta lo mismo que las colas', async () => {
+      const result = await inReopen(() => dashboard.getSummary(actorId));
+      expect(result.byWorkQueue).toMatchObject({ breached: 1, dueSoon: 1 });
+      expect(result.breachedCount).toBe(1);
+      expect(result.breachedBreakdown).toEqual({ active: 1, finished: 0 });
+      expect(result.atRiskCount).toBe(1);
+      expect(result.dueSoonBreakdown).toEqual({ firstResponse: 0, resolution: 1 });
     });
   });
 

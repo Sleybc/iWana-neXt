@@ -58,6 +58,7 @@ export interface PermissionDeltaEntry {
   removed: AccessPermissionKey[];
 }
 import { ReplaceProfilePermissionsDto, ReplaceUserProfilesDto } from './dto/access-control.dto';
+import { changedFieldsBetween, declareAuditChanges } from '../audit/audit-changed-fields';
 
 const SUSPENDABLE_KEY_SET: ReadonlySet<string> = new Set(SUSPENDABLE_PERMISSION_KEYS);
 
@@ -378,7 +379,7 @@ export class AccessControlService {
         requestId: auditContext?.requestId ?? null,
       });
 
-      return after;
+      return declareAuditChanges(after, before, after);
     });
 
     // Invalidación por abanico: editar perfil afecta a usuarios con asignación activa
@@ -486,6 +487,10 @@ export class AccessControlService {
         action: AuditAction.UPDATE,
         entityType: 'access_profile_permissions',
         entityId: id,
+        changedFields: changedFieldsBetween(
+          { permissions: [...before.permissions].sort() },
+          { permissions: [...after.permissions].sort() },
+        ),
         oldValue: {
           permissions: before.permissions,
           permissionImpact: this.buildCollectionDelta(before.permissions, after.permissions),
@@ -501,7 +506,12 @@ export class AccessControlService {
         requestId: auditContext?.requestId ?? null,
       });
 
-      return after;
+      // `permissionKeys` del cuerpo no informa: cuenta `permissions`, y solo si cambió el conjunto.
+      return declareAuditChanges(
+        after,
+        { permissionKeys: null, permissions: [...before.permissions].sort() },
+        { permissionKeys: null, permissions: [...after.permissions].sort() },
+      );
     });
 
     await this.effectivePermissionsService.invalidateByProfile(ctx.tenantId, ctx.schemaName, id);
@@ -677,6 +687,10 @@ export class AccessControlService {
       action: AuditAction.UPDATE,
       entityType: 'user_access_profiles',
       entityId: userId,
+      changedFields: changedFieldsBetween(
+        { accessProfiles: [...previousProfileIds].sort() },
+        { accessProfiles: [...newProfileIds].sort() },
+      ),
       oldValue: {
         role: user.role,
         profileIds: previousProfileIds,
@@ -693,7 +707,12 @@ export class AccessControlService {
       requestId: auditContext?.requestId ?? null,
     });
 
-    return { userId, role: user.role, profileIds: newProfileIds };
+    // `profileIds` del cuerpo no informa: cuenta `accessProfiles`, y solo si cambió el conjunto.
+    return declareAuditChanges(
+      { userId, role: user.role, profileIds: newProfileIds },
+      { profileIds: null, accessProfiles: [...previousProfileIds].sort() },
+      { profileIds: null, accessProfiles: [...newProfileIds].sort() },
+    );
   }
 
   /**

@@ -21,7 +21,8 @@ const NOW = new Date('2026-12-15T20:00:00.000Z');
 /** Inicio de cada evento y si cuenta como «hoy» (día civil de Bogotá) y como «próximos 7 días». */
 const EVENTS = [
   // Medianoche de Bogotá del 15 = 05:00Z. En UTC, antes de ella ya era el 15.
-  { key: 'beforeMidnight', start: '2026-12-15T04:59:59.999Z', today: false, upcoming: false },
+  // Cada visita dura una hora: la que empieza antes de medianoche toca «hoy».
+  { key: 'beforeMidnight', start: '2026-12-15T04:59:59.999Z', today: true, upcoming: false },
   { key: 'midnight', start: '2026-12-15T05:00:00.000Z', today: true, upcoming: false },
   { key: 'atNow', start: '2026-12-15T20:00:00.000Z', today: true, upcoming: false },
   // 20:00 de Bogotá es ya el día siguiente en UTC.
@@ -163,12 +164,12 @@ describeWithDb('Resumen de agenda: «hoy» en la zona de la empresa (PostgreSQL 
     }
   }
 
-  it('«hoy» es el día de Bogotá: cuenta las 20:00 y los bordes del día, no las 00:30 siguientes', async () => {
+  it('«hoy» es el día de Bogotá: cuenta las 20:00, los bordes y la que viene de ayer, no las 00:30 siguientes', async () => {
     const summary = await summaryAt(NOW);
 
-    // midnight, atNow, evening20h y lastMs; no beforeMidnight, nextMidnight ni nextHalfPast.
+    // beforeMidnight, midnight, atNow, evening20h y lastMs; no nextMidnight ni nextHalfPast.
     expect(summary.todayCount).toBe(EVENTS.filter((event) => event.today).length);
-    expect(summary.todayCount).toBe(4);
+    expect(summary.todayCount).toBe(5);
   });
 
   it('«próximos 7 días» incluye el borde de siete días civiles y excluye un milisegundo después', async () => {
