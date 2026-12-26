@@ -768,12 +768,23 @@ function billingTab(page: Page): Locator {
   return page.getByRole('tabpanel', { name: 'Facturación', exact: true });
 }
 
-/** Valor de una tarjeta de métricas por su título. */
+/** Tarjeta de métricas por su título. */
 function metric(page: Page, title: string): Locator {
   return billingTab(page)
     .getByRole('group', { name: 'Indicadores de facturación' })
     .locator('article')
     .filter({ has: page.getByText(title, { exact: true }) });
+}
+
+/** Cifra de la tarjeta: el texto de la tarjeta entera pega el importe a la línea que le sigue. */
+function metricValue(page: Page, title: string): Locator {
+  return metric(page, title).getByText(/^\$/u);
+}
+
+/** Abre el detalle de un pago; a este ancho las acciones de la fila van en «⋯» (d8b2ef0c). */
+async function openPaymentDetail(page: Page, row: Locator): Promise<void> {
+  await row.getByRole('button', { name: /^Más acciones del pago/u }).click();
+  await page.getByRole('menuitem', { name: 'Ver detalle', exact: true }).click();
 }
 
 async function expectPdfDownload(download: Download, filename: string): Promise<void> {
@@ -1006,8 +1017,10 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
 
     await loginInPortal(page);
     const estado = await openBilling(page, seed.subscriberId, 'estado');
-    await expect(metric(page, 'Deuda pendiente')).toContainText(moneyPattern(account.totalPending));
-    await expect(metric(page, 'Saldo a favor')).toContainText(moneyPattern('50000'));
+    await expect(metricValue(page, 'Deuda pendiente')).toHaveText(
+      moneyPattern(account.totalPending),
+    );
+    await expect(metricValue(page, 'Saldo a favor')).toHaveText(moneyPattern('50000'));
     const ledgerTable = estado.getByRole('region', { name: 'Movimientos del estado de cuenta' });
     await expect(ledgerTable).toBeVisible({ timeout: 30_000 });
     for (const concept of ['Factura', 'Cortesía', 'Pago', 'Retención'])
@@ -1058,7 +1071,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     const pagos = await openBilling(page, seed.subscriberId, 'pagos');
     const row = pagos.getByRole('row').filter({ hasText: reference });
     await expect(row).toContainText(`N.º ${receipt}`);
-    await row.getByRole('button', { name: /^Ver detalle del pago/u }).click();
+    await openPaymentDetail(page, row);
     const detail = page.getByRole('dialog', { name: `Recibo N.º ${receipt}` });
     await expect(detail).toBeVisible({ timeout: 30_000 });
     await expect(
@@ -1167,11 +1180,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
 
     await loginInPortal(page);
     const pagos = await openBilling(page, seed.subscriberId, 'pagos');
-    await pagos
-      .getByRole('row')
-      .filter({ hasText: reference })
-      .getByRole('button', { name: /^Ver detalle del pago/u })
-      .click();
+    await openPaymentDetail(page, pagos.getByRole('row').filter({ hasText: reference }));
     const detail = page.getByRole('dialog', { name: /^Recibo N\.º \d+$/u });
     await expect(detail).toBeVisible({ timeout: 30_000 });
     await detail.getByRole('button', { name: `Desasociar de la factura ${issued.number}` }).click();
@@ -1208,7 +1217,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
       .filter({ hasText: issued.number! });
     await expect(coveredRow).toContainText('Desasociada', { timeout: 30_000 });
     await expect(coveredRow).toContainText('Se va a aplicar a otra factura');
-    await expect(metric(page, 'Saldo a favor')).toContainText(moneyPattern(issued.total));
+    await expect(metricValue(page, 'Saldo a favor')).toHaveText(moneyPattern(issued.total));
 
     // R5: el valor se vuelve a aplicar con el endpoint de aplicaciones existente.
     await expectJson(`/billing/payments/${payment.id}/allocations`, 'POST', 200, {
@@ -1331,7 +1340,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     const importedRow = pagos
       .getByRole('row')
       .filter({ hasText: `Importado · ${importedPayment!.externalId}` });
-    await importedRow.getByRole('button', { name: /^Ver detalle del pago/u }).click();
+    await openPaymentDetail(page, importedRow);
     let detail = page.getByRole('dialog', { name: 'Pago importado' });
     await expect(detail).toBeVisible({ timeout: 30_000 });
     await expect(detail.getByRole('button', { name: 'Descargar recibo' })).toHaveCount(0);
@@ -1389,11 +1398,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     ).toEqual({ status: 404, code: 'BILLING_ALLOCATION_NOT_FOUND' });
 
     pagos = await openBilling(page, seed.subscriberId, 'pagos');
-    await pagos
-      .getByRole('row')
-      .filter({ hasText: reference })
-      .getByRole('button', { name: /^Ver detalle del pago/u })
-      .click();
+    await openPaymentDetail(page, pagos.getByRole('row').filter({ hasText: reference }));
     detail = page.getByRole('dialog', { name: /^Recibo N\.º \d+$/u });
     const voidedRow = detail
       .getByRole('region', { name: 'Facturas cubiertas por el pago' })
