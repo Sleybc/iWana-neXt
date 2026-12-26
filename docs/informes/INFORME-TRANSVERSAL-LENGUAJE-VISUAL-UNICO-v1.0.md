@@ -4331,7 +4331,7 @@ El dueño aprobó las cuatro recomendaciones.
 **Commits.** Inventario y paginación se guardaron antes por su lado (`893d4cc7`, `b5e3346b`, `a37a04b5`), así que esta fase quedó sin archivos mezclados. Antes de guardarla se comprobó en una copia limpia con solo esos commits y esta fase (tipos también en el paso intermedio, sin web ni portal):
 
 - `ui` 117 suites y 1605 pruebas; `shared` 83 y 1119; portal 577 de 577 suites, 7751 pasan y 1 omitida, y 120 suites con 2159 pruebas por zona horaria. El rojo de MOD12 ya no aparece. `web`: 54 suites y 549 pruebas, sin los commits de Inventario.
-- API, 14 módulos, `common` y arquitectura: 570 de 571 suites. Falla `log-error-safety.architecture.spec.ts` por `party-titular-access.service.ts:218`, que viene de `ab7c305b` y no de esta fase; **hay que corregirlo antes de publicar**.
+- API, 14 módulos, `common` y arquitectura: 570 de 571 suites. Fallaba `log-error-safety.architecture.spec.ts` por `party-titular-access.service.ts:218`, que venía de `ab7c305b`; corregido después con `summarizeErrorForLog` (`parties` y ese guard: 10 suites, 172 pruebas).
 - Tipos y lint de los nueve paquetes, sin errores.
 - `e2e/r41-shards.json`: las cinco specs nuevas del portal no tenían parte asignada. Suman unos 300 s; las partes quedan en unos 1041 s y 1067 s, cerca del tope de 1275 s.
 

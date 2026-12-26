@@ -13,6 +13,7 @@ jest.mock('@iwana/db', () => ({
     getOrThrow: jest.fn().mockReturnValue({ schemaName: 'tenant_test', tenantId: 'tid-001' }),
   },
   runInTenantSchema: jest.fn(),
+  summarizeErrorForLog: jest.requireActual('@iwana/db').summarizeErrorForLog,
 }));
 
 import { TenantContext, runInTenantSchema } from '@iwana/db';

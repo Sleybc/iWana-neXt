@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type QueryRunner } from 'typeorm';
-import { runInTenantSchema, TenantContext } from '@iwana/db';
+import { runInTenantSchema, summarizeErrorForLog, TenantContext } from '@iwana/db';
 import { AccessPermissionKey, AuditAction } from '@iwana/shared';
 import { AuditService } from '../../audit/audit.service';
 import { titularAnonymizedConflict } from '../../crm/subscribers/guards/titular-anonymized-conflict';
@@ -213,11 +213,8 @@ export class PartyTitularAccessService {
         qr.manager,
       );
     } catch (error) {
-      // Sin el mensaje del error: puede arrastrar parámetros de la consulta.
       this.logger.error(
-        `No se pudo registrar la lectura protegida (recurso=${resource}, causa=${
-          error instanceof Error ? error.name : 'desconocida'
-        })`,
+        `No se pudo registrar la lectura protegida (recurso=${resource}, ${summarizeErrorForLog(error)})`,
       );
       throw new ServiceUnavailableException({
         code: 'PRIVACY_AUDIT_UNAVAILABLE',
