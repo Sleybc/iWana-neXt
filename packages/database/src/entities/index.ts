@@ -28,7 +28,6 @@ export { ScheduleRescheduleLog } from './schedule-reschedule-log.entity';
 export { TechnicianAvailability } from './technician-availability.entity';
 export { VisitRequest } from './visit-request.entity';
 export { WfmCompanyBusinessHours } from './wfm-company-business-hours.entity';
-export { WfmSiteBusinessHours } from './wfm-site-business-hours.entity';
 export { WfmHolidayBlackout } from './wfm-holiday-blackout.entity';
 export { WfmOperationalEventuality } from './wfm-operational-eventuality.entity';
 

@@ -182,7 +182,7 @@ export class ScheduleRecommendationsService {
       [...operatingWindows.values()].every((window) => window.source === 'MISSING_CONFIGURATION')
     ) {
       throw new BadRequestException(
-        'No existe una configuracion de horario operativo para las fechas evaluadas.',
+        'No existe una configuración de horario operativo para las fechas evaluadas.',
       );
     }
 

@@ -131,6 +131,12 @@ describe('getScheduleWarnings (CA-RG-15, CA-RG-16)', () => {
       'Queda fuera del horario de la empresa (08:00 a 18:00).',
     ]);
   });
+  it('con el horario de la sede, dice que es el de la sede', () => {
+    const site = { ...open('08:00', '12:00'), source: 'SITE_HOURS' } as WfmOperatingWindowResult;
+    expect(getScheduleWarnings(site, slot(17, 19), TZ)).toEqual([
+      'Queda fuera del horario de la sede (08:00 a 12:00).',
+    ]);
+  });
   it('festivo con nombre, cierre sin nombre y sin configuración', () => {
     const closed = (source: string, reason: string | null) =>
       ({ status: 'CLOSED', source, startTime: null, endTime: null, reason }) as never;

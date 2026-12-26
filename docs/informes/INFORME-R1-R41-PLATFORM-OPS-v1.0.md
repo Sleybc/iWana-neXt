@@ -200,7 +200,7 @@ revisarlo junto al aislamiento de la suite.
 | --- | --- | --- |
 | QA-D3 | La trazabilidad de `1e` descansa solo en el E2E. Falta un test de integración con base real sobre `createEvidenceAssetReceipt`. | AI-SR-QA |
 | QA-D4 | `iwana_postgres_data_e2e` persiste entre corridas y los schemas `tenant_e2e_%` se acumulan. Verificado que las migraciones sí alcanzan a los heredados. | AI-PLAT-OPS |
-| H-1 | `WfmSiteBusinessHours` (MOD09) tiene el mismo defecto que D-1: se usa en `operating-window-resolver.service.ts:59` sin metadata registrada. Cualquier endpoint que llegue ahí responde 500. | AI-SR-FULL |
+| H-1 | `WfmSiteBusinessHours` (MOD09) tiene el mismo defecto que D-1: se usa en `operating-window-resolver.service.ts:59` sin metadata registrada. Cualquier endpoint que llegue ahí responde 500. **Resuelto el 2026-12-26:** la tabla estaba en desuso (migración 040); el resolver lee ahora el horario de la sede en Organization por `SiteBusinessHoursReadPort` y la entidad se retiró. Queda sin construir lo demás de la [precedencia aprobada](../specs/2026-05-23-mod00-calendario-operativo-jornadas-design.md) §6.1: aperturas especiales y eventualidades operativas. | AI-SR-FULL |
 | H-2 | Guard laxo de `taskId` en `reconcileOrder`: acepta valores no-UUID y los pasa a una columna `uuid`. | AI-SR-FULL |
 | H-4 | `095:24` deja `DEFAULT 'PENDING_ANALYSIS'` cuando un intent nace `PENDING`. Verificado **inerte** (no existe ningún INSERT fuera del ORM). Se activa si aparece un segundo camino de inserción que omita `status`. | AI-SR-FULL |
 | H-5 | `r4_r2_4_migrations.integration.spec.ts:114` filtra migraciones 089-098 por lista literal: no se rompe con la 099, pero deja de cubrirla. | AI-SR-QA |

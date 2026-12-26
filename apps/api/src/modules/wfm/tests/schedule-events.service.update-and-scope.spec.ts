@@ -231,7 +231,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
           },
           actorOf(OWNER_ID),
         ),
-      ).rejects.toThrow('La instalacion debe quedar dentro del horario operativo configurado.');
+      ).rejects.toThrow('La instalación debe quedar dentro del horario operativo configurado.');
       expect(windowResolver.resolveWithManager).toHaveBeenCalledWith(
         manager,
         expect.objectContaining({ organizationSiteId: SITE_ID, technicianId: OWNER_ID }),
@@ -530,7 +530,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
 
   describe('cambiar solo la persona o la sede', () => {
     const CONFLICT = 'La persona asignada ya tiene un evento activo en ese rango horario';
-    const OUTSIDE = 'La instalacion debe quedar dentro del horario operativo configurado.';
+    const OUTSIDE = 'La instalación debe quedar dentro del horario operativo configurado.';
     /** Ya empezado respecto del reloj de la suite (08:00Z) y sin terminar. */
     const started = {
       scheduledStartAt: new Date('2026-06-01T07:00:00Z'),

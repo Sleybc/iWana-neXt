@@ -16,7 +16,7 @@ import {
   TenantContext,
   User,
   VisitRequest,
-  WfmSiteBusinessHours,
+  OrganizationSiteBusinessHour,
   WorkOrder,
   WorkOrderTask,
 } from '@iwana/db';
@@ -46,6 +46,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventAssignmentService } from '../services/schedule-event-assignment.service';
@@ -196,7 +197,7 @@ describeWithDb('WFM — sin dobles reservas por concurrencia (PostgreSQL real)',
         StatusChange,
         User,
         VisitRequest,
-        WfmSiteBusinessHours,
+        OrganizationSiteBusinessHour,
         WorkOrder,
         WorkOrderTask,
       ],
@@ -270,7 +271,10 @@ describeWithDb('WFM — sin dobles reservas por concurrencia (PostgreSQL real)',
       { dataSource },
     );
     const audit = new AuditService(dataSource, {} as never);
-    const windows = new OperatingWindowResolverService(dataSource);
+    const windows = new OperatingWindowResolverService(
+      dataSource,
+      new SiteBusinessHoursReadAdapter(),
+    );
     const conflicts = new ScheduleConflictService(dataSource);
     const workOrders = new WorkOrdersService(dataSource);
     const assignment = new ScheduleEventAssignmentService(

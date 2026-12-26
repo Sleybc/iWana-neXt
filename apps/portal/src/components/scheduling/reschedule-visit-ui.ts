@@ -251,7 +251,7 @@ export function getScheduleWarnings(
   const crossesDay = endMin <= startMin;
   return startMin < opens || endMin > closes || crossesDay
     ? [
-        `Queda fuera del horario de la empresa (${window.startTime.slice(0, 5)} a ${window.endTime.slice(0, 5)}).`,
+        `Queda fuera del horario de ${window.source === 'SITE_HOURS' ? 'la sede' : 'la empresa'} (${window.startTime.slice(0, 5)} a ${window.endTime.slice(0, 5)}).`,
       ]
     : [];
 }

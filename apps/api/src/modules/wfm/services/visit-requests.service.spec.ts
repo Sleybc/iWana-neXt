@@ -1226,7 +1226,7 @@ describe('VisitRequestsService', () => {
           role: UserRole.ADMIN,
         } as never),
       ),
-    ).rejects.toThrow('La instalacion debe quedar dentro del horario operativo configurado.');
+    ).rejects.toThrow('La instalación debe quedar dentro del horario operativo configurado.');
   });
 
   it('acepta agendar una solicitud en REQUIRES_RESCHEDULE (F1.1)', async () => {

@@ -15,6 +15,8 @@ import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-re
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
+import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
+import { SiteBusinessHoursReadPort } from '../../organization/ports/site-business-hours-read.port';
 import { OperationalEventualitiesService } from '../services/operational-eventualities.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
@@ -273,6 +275,7 @@ describe('Calendar -> WFM operating window HTTP contract', () => {
         },
         OperatingWindowResolverService,
         { provide: BusinessHoursClosuresReadPort, useValue: {} },
+        { provide: SiteBusinessHoursReadPort, useClass: SiteBusinessHoursReadAdapter },
         { provide: DataSource, useValue: {} },
         JwtAuthGuard,
         { provide: PermissionsGuard, useValue: { canActivate: () => true } },
@@ -349,7 +352,7 @@ describe('Calendar -> WFM operating window HTTP contract', () => {
           expect.objectContaining({
             status: 'CLOSED',
             source: 'COMPANY_HOURS',
-            reason: 'La empresa esta cerrada para la fecha consultada.',
+            reason: 'La empresa está cerrada para la fecha consultada.',
           }),
         );
       });

@@ -764,7 +764,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
       });
       mockScheduleRecommendationsService.recommend.mockRejectedValue(
         new BadRequestException(
-          'No existe una configuracion de horario operativo para las fechas evaluadas.',
+          'No existe una configuración de horario operativo para las fechas evaluadas.',
         ),
       );
 
@@ -775,7 +775,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
         .expect(400);
 
       expect(response.body.message).toBe(
-        'No existe una configuracion de horario operativo para las fechas evaluadas.',
+        'No existe una configuración de horario operativo para las fechas evaluadas.',
       );
     });
 

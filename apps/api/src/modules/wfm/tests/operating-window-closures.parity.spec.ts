@@ -3,6 +3,7 @@ import {
   type BusinessHoursClosureRow,
   listClosuresInRange,
 } from '../../organization/ports/business-hours-closure';
+import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 
 const SITE_A = '22222222-2222-4222-8222-222222222222';
@@ -35,9 +36,14 @@ describe('Cierres: la lectura por rango y el resolvedor aplican la misma regla',
     row({ id: 'g', exceptionDate: '2026-12-31', name: 'Beta' }),
     row({ id: 'h', exceptionDate: '2026-12-31', name: 'Alfa' }),
   ];
-  const resolver = new OperatingWindowResolverService({} as DataSource);
+  const resolver = new OperatingWindowResolverService(
+    {} as DataSource,
+    new SiteBusinessHoursReadAdapter(),
+  );
   const manager = {
-    find: jest.fn().mockImplementation(async () => [...rows].reverse()),
+    find: jest.fn(async (entity: { name: string }) =>
+      entity.name === 'OrganizationBusinessHoursException' ? [...rows].reverse() : [],
+    ),
     findOne: jest.fn().mockResolvedValue(null),
   };
 

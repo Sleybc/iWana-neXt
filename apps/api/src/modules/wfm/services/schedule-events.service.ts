@@ -1512,7 +1512,7 @@ export class ScheduleEventsService {
 
     if (!timezone || !dateLocal) {
       throw new BadRequestException(
-        'La fecha de instalacion no pudo resolverse en el timezone del tenant.',
+        'No se pudo determinar el día de la instalación. Revisa la fecha y la zona horaria de la empresa.',
       );
     }
 
@@ -1542,7 +1542,7 @@ export class ScheduleEventsService {
       })
     ) {
       throw new BadRequestException(
-        'La instalacion debe quedar dentro del horario operativo configurado.',
+        'La instalación debe quedar dentro del horario operativo configurado.',
       );
     }
   }

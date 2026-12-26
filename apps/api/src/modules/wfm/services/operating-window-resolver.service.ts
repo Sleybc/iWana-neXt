@@ -6,10 +6,10 @@ import {
   OrganizationCompanyBusinessHours,
   runInTenantSchema,
   TenantContext,
-  WfmSiteBusinessHours,
 } from '@iwana/db';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import { findClosureForDate } from '../../organization/ports/business-hours-closure';
+import { SiteBusinessHoursReadPort } from '../../organization/ports/site-business-hours-read.port';
 
 export interface ResolveOperatingWindowInput {
   tenantId: string;
@@ -29,7 +29,10 @@ export interface OperatingWindowResult {
 
 @Injectable()
 export class OperatingWindowResolverService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly siteHoursReadPort: SiteBusinessHoursReadPort,
+  ) {}
 
   async resolve(input: ResolveOperatingWindowInput): Promise<OperatingWindowResult> {
     const { schemaName } = TenantContext.getOrThrow();
@@ -57,21 +60,19 @@ export class OperatingWindowResolverService {
     }
 
     if (input.organizationSiteId) {
-      const siteHours = await manager.findOne(WfmSiteBusinessHours, {
-        where: {
-          tenantId: input.tenantId,
-          organizationSiteId: input.organizationSiteId,
-          weekday,
-        },
+      const siteHours = await this.siteHoursReadPort.findDayWithManager(manager, {
+        tenantId: input.tenantId,
+        siteId: input.organizationSiteId,
+        weekday,
       });
 
       if (siteHours) {
         return this.toBusinessHoursResult(
           'SITE_HOURS',
-          siteHours.isEnabled,
-          siteHours.startTime,
-          siteHours.endTime,
-          'La sede operativa esta cerrada para la fecha consultada.',
+          siteHours.isOpen,
+          siteHours.opensAt,
+          siteHours.closesAt,
+          'La sede operativa está cerrada para la fecha consultada.',
         );
       }
     }
@@ -85,7 +86,7 @@ export class OperatingWindowResolverService {
         companyHours.isOpen,
         companyHours.opensAt,
         companyHours.closesAt,
-        'La empresa esta cerrada para la fecha consultada.',
+        'La empresa está cerrada para la fecha consultada.',
       );
     }
 
@@ -94,7 +95,7 @@ export class OperatingWindowResolverService {
       source: 'MISSING_CONFIGURATION',
       startTime: null,
       endTime: null,
-      reason: 'No existe una configuracion de horario operativo para la fecha consultada.',
+      reason: 'No existe una configuración de horario operativo para la fecha consultada.',
     };
   }
 

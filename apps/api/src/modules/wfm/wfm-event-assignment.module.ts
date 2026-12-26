@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
+import { OrganizationModule } from '../organization/organization.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { UsersModule } from '../users/users.module';
 import { WfmEventAssignmentPort } from './ports/wfm-event-assignment.port';
@@ -14,7 +15,7 @@ import { ScheduleEventAssignmentService } from './services/schedule-event-assign
  * asignar su orden, sin importar `WfmModule` (ciclos Tasks → Assurance → Wfm → Tasks).
  */
 @Module({
-  imports: [TenantModule, AuditModule, UsersModule],
+  imports: [TenantModule, AuditModule, UsersModule, OrganizationModule],
   providers: [
     ScheduleConflictService,
     OperatingWindowResolverService,

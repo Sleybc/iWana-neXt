@@ -857,7 +857,7 @@ describe('WfmController HTTP', () => {
       scheduleEventsServiceMock.reschedule.mockRejectedValue(
         new BadRequestException({
           code: RESCHEDULE_VISIT_ERROR_CODE.INSTALLATION_OUTSIDE_WINDOW,
-          message: 'La instalacion debe quedar dentro del horario operativo configurado.',
+          message: 'La instalación debe quedar dentro del horario operativo configurado.',
           details: { window: { startTime: '07:00', endTime: '18:00' } },
         }),
       );

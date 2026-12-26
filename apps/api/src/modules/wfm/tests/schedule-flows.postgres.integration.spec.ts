@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import {
   AuditLog,
+  dataSourceOptions,
   ExecutionOrder,
   ExecutionOrderAuditIntent,
   ExecutionOrderIdempotencyRecord,
@@ -20,7 +21,6 @@ import {
   TenantContext,
   User,
   VisitRequest,
-  WfmSiteBusinessHours,
   WorkOrder,
   WorkOrderTask,
 } from '@iwana/db';
@@ -60,7 +60,9 @@ import {
 } from '../services/non-realization-causes.service';
 import { FieldServiceWorkAdapter } from '../ports/field-service-work.adapter';
 import { WfmInstallationVisitReadAdapter } from '../ports/wfm-installation-visit-read.adapter';
+import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventAssignmentService } from '../services/schedule-event-assignment.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
@@ -88,6 +90,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
   let visitRequests: VisitRequestsService;
   let ticketVisits: FieldServiceWorkAdapter;
   let scheduleEvents: ScheduleEventsService;
+  let operatingWindows: OperatingWindowResolverService;
   let executionOrders: ExecutionOrdersService;
   const expedienteId = randomUUID();
   const actor = {
@@ -248,7 +251,9 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       username: credentials.username,
       password: credentials.password,
       database: databaseName,
+      // Las de `@iwana/db`, como en la API: una entidad sin registrar allí debe fallar también aquí.
       entities: [
+        ...Object.values(dataSourceOptions.entities ?? {}),
         AuditLog,
         ConsentRecord,
         ContactAttempt,
@@ -271,7 +276,6 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
         StatusChange,
         User,
         VisitRequest,
-        WfmSiteBusinessHours,
         WorkOrder,
         WorkOrderTask,
       ],
@@ -328,7 +332,11 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       { dataSource },
     );
     const audit = new AuditService(dataSource, {} as never);
-    const windows = new OperatingWindowResolverService(dataSource);
+    const windows = new OperatingWindowResolverService(
+      dataSource,
+      new SiteBusinessHoursReadAdapter(),
+    );
+    operatingWindows = windows;
     const conflicts = new ScheduleConflictService(dataSource);
     const workOrders = new WorkOrdersService(dataSource);
     const assignment = new ScheduleEventAssignmentService(
@@ -772,6 +780,186 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       await expect(
         inTenant(() => scheduleEvents.update(eventId, { organizationSiteId: siteId }, actor)),
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('visita con sede y su horario', () => {
+    const ownHours = randomUUID();
+    const withoutHours = randomUUID();
+    // Lunes: la sede abre de 08:00 a 10:00 y la empresa, desde su alta, de 07:00 a 18:00.
+    const [monday, tuesday, wednesday] = ['2099-01-05', '2099-01-06', '2099-01-07'];
+    const [companyClosure, siteClosure] = ['2099-01-12', '2099-01-19'];
+    /** 08:00 en Bogotá: cabe en los dos horarios. */
+    const INSIDE = 13;
+    /** 15:00 en Bogotá: cabe en el de la empresa y no en el de la sede. */
+    const OUTSIDE = 20;
+
+    beforeAll(async () => {
+      await dataSource.query(
+        `INSERT INTO ${q('organization_site_business_hours')}
+          (tenant_id, site_id, weekday, is_open, opens_at, closes_at)
+         VALUES ($1, $2, 'MONDAY', true, '08:00', '10:00'), ($1, $2, 'TUESDAY', false, NULL, NULL)`,
+        [tenantId, ownHours],
+      );
+      await dataSource.query(
+        `INSERT INTO ${q('organization_business_hours_exceptions')}
+          (tenant_id, organization_site_id, exception_date, name)
+         VALUES ($1, NULL, $2, 'Cierre de empresa'), ($1, $3, $4, 'Cierre de sede')`,
+        [tenantId, companyClosure, ownHours, siteClosure],
+      );
+    });
+
+    const resolveFor = (organizationSiteId: string, dateLocal: string) =>
+      inTenant(() =>
+        operatingWindows.resolve({
+          tenantId,
+          organizationSiteId,
+          dateLocal,
+          timezone: 'America/Bogota',
+        }),
+      );
+    const install = async (organizationSiteId: string, day: string, utcHour: number) => {
+      const assignedUserId = await insertPerson();
+      return inTenant(() =>
+        scheduleEvents.create(
+          {
+            type: WfmWorkType.INSTALLATION,
+            title: 'Visita sintética',
+            ...range(day, utcHour),
+            assignedUserId,
+            organizationSiteId,
+          },
+          actor,
+        ),
+      );
+    };
+    const closed = { status: 'CLOSED', startTime: null, endTime: null };
+
+    it('con horario propio rige el de la sede, también el día cerrado y el que le falta', async () => {
+      expect(await resolveFor(ownHours, monday)).toEqual({
+        status: 'OPEN',
+        source: 'SITE_HOURS',
+        startTime: '08:00:00',
+        endTime: '10:00:00',
+        reason: null,
+      });
+      for (const day of [tuesday, wednesday]) {
+        expect(await resolveFor(ownHours, day)).toMatchObject({ ...closed, source: 'SITE_HOURS' });
+      }
+    });
+
+    it('sin horario propio rige el de la empresa', async () => {
+      expect(await resolveFor(withoutHours, tuesday)).toEqual({
+        status: 'OPEN',
+        source: 'COMPANY_HOURS',
+        startTime: '07:00:00',
+        endTime: '18:00:00',
+        reason: null,
+      });
+      expect((await install(withoutHours, monday, OUTSIDE)).organizationSiteId).toBe(withoutHours);
+    });
+
+    it('un cierre manda sobre los dos horarios', async () => {
+      for (const site of [ownHours, withoutHours]) {
+        expect(await resolveFor(site, companyClosure)).toMatchObject({
+          ...closed,
+          source: 'HOLIDAY_BLACKOUT',
+          reason: 'Cierre de empresa',
+        });
+      }
+      expect(await resolveFor(ownHours, siteClosure)).toMatchObject({
+        ...closed,
+        source: 'HOLIDAY_BLACKOUT',
+        reason: 'Cierre de sede',
+      });
+      expect((await resolveFor(withoutHours, siteClosure)).source).toBe('COMPANY_HOURS');
+    });
+
+    it('crear, agendar solicitud, reagendar y asignar desde la orden aplican el horario de la sede', async () => {
+      expect((await install(ownHours, monday, INSIDE)).organizationSiteId).toBe(ownHours);
+      const outside = /horario operativo configurado/u;
+      expect((await rejectionOf(() => install(ownHours, monday, OUTSIDE))).message).toMatch(
+        outside,
+      );
+
+      const requestId = await insertVisitRequest();
+      await dataSource.query(`UPDATE ${q('visit_requests')} SET work_type = $2 WHERE id = $1`, [
+        requestId,
+        WfmWorkType.INSTALLATION,
+      ]);
+      const schedule = async (hour: number) => {
+        const assignedUserId = await insertPerson();
+        return inTenant(() =>
+          visitRequests.scheduleVisitRequest(
+            requestId,
+            { assignedUserId, organizationSiteId: ownHours, ...range(monday, hour) },
+            actor,
+            permissions,
+          ),
+        );
+      };
+      expect((await rejectionOf(() => schedule(OUTSIDE))).message).toMatch(outside);
+      await expect(schedule(INSIDE)).resolves.toBeDefined();
+
+      const eventId = await newEvent(
+        await insertPerson(),
+        monday,
+        OUTSIDE,
+        WfmWorkType.INSTALLATION,
+      );
+      await dataSource.query(
+        `UPDATE ${q('schedule_events')} SET organization_site_id = $2 WHERE id = $1`,
+        [eventId, ownHours],
+      );
+      const order = await orderOf(eventId);
+      const assigneeId = await insertPerson();
+      const assign = () =>
+        inTenant(() =>
+          executionOrders.assign(
+            order['id'] as string,
+            { assigneeType: 'TECHNICIAN', assigneeId },
+            actor,
+          ),
+        );
+      expect((await rejectionOf(assign)).code).toBe(E.INSTALLATION_OUTSIDE_WINDOW);
+      const moveTo = async (hour: number) =>
+        doReschedule(eventId, await rescheduleBody(eventId, monday, hour));
+      expect(await rejectionOf(() => moveTo(OUTSIDE + 1))).toMatchObject({
+        code: E.INSTALLATION_OUTSIDE_WINDOW,
+        details: { window: { startTime: '08:00:00', endTime: '10:00:00' } },
+      });
+      await expect(moveTo(INSIDE)).resolves.toBeDefined();
+      await expect(assign()).resolves.toBeDefined();
+    });
+
+    it('las horas recomendadas caben en el horario de la sede', async () => {
+      const recommendations = new ScheduleRecommendationsService(
+        dataSource,
+        { getTimezone: async () => 'America/Bogota' } as never,
+        operatingWindows,
+      );
+      const candidate = await insertPerson();
+      const startsFor = async (organizationSiteId: string) =>
+        (
+          await inTenant(() =>
+            recommendations.recommend({
+              workType: WfmWorkType.INSTALLATION,
+              durationMinutes: 60,
+              windowStartAt: `${monday}T05:00:00.000Z`,
+              windowEndAt: `${wednesday}T05:00:00.000Z`,
+              candidateUserIds: [candidate],
+              organizationSiteId,
+              maxResults: 20,
+            }),
+          )
+        ).map((result) => new Date(result.scheduledStartAt).toISOString());
+
+      const ofSite = await startsFor(ownHours);
+      expect(ofSite.length).toBeGreaterThan(0);
+      expect(
+        ofSite.every((start) => start >= `${monday}T13:00` && start <= `${monday}T14:00:00.000Z`),
+      ).toBe(true);
+      expect((await startsFor(withoutHours)).some((start) => !ofSite.includes(start))).toBe(true);
     });
   });
 

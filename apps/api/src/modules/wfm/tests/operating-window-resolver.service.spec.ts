@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import { BusinessHoursWeekday } from '@iwana/shared';
+import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 
 jest.mock('@iwana/db', () => ({
@@ -13,7 +14,7 @@ jest.mock('@iwana/db', () => ({
   runInTenantSchema: jest.fn(),
   OrganizationBusinessHoursException: class OrganizationBusinessHoursException {},
   OrganizationCompanyBusinessHours: class OrganizationCompanyBusinessHours {},
-  WfmSiteBusinessHours: class WfmSiteBusinessHours {},
+  OrganizationSiteBusinessHour: class OrganizationSiteBusinessHour {},
 }));
 
 describe('OperatingWindowResolverService', () => {
@@ -31,7 +32,10 @@ describe('OperatingWindowResolverService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
-    service = new OperatingWindowResolverService({} as DataSource);
+    service = new OperatingWindowResolverService(
+      {} as DataSource,
+      new SiteBusinessHoursReadAdapter(),
+    );
   });
 
   it('bloquea por festivo cuando hay cierre especial aplicable (maxima prioridad)', async () => {
@@ -105,14 +109,14 @@ describe('OperatingWindowResolverService', () => {
       fn({
         manager: buildManager({
           blackouts: [],
-          siteHours: {
-            tenantId: 'tenant-001',
-            organizationSiteId: 'site-001',
-            weekday: BusinessHoursWeekday.MONDAY,
-            startTime: '07:30',
-            endTime: '16:30',
-            isEnabled: true,
-          },
+          siteHours: [
+            {
+              weekday: BusinessHoursWeekday.MONDAY,
+              opensAt: '07:30',
+              closesAt: '16:30',
+              isOpen: true,
+            },
+          ],
           companyHours: {
             tenantId: 'tenant-001',
             weekday: BusinessHoursWeekday.MONDAY,
@@ -134,6 +138,49 @@ describe('OperatingWindowResolverService', () => {
       reason: null,
     });
   });
+
+  it.each([
+    [
+      'cerrado en su horario',
+      [{ weekday: BusinessHoursWeekday.TUESDAY, opensAt: null, closesAt: null, isOpen: false }],
+    ],
+    [
+      'ausente de su horario',
+      [
+        {
+          weekday: BusinessHoursWeekday.MONDAY,
+          opensAt: '07:30',
+          closesAt: '16:30',
+          isOpen: true,
+        },
+      ],
+    ],
+  ])(
+    'la sede con horario propio cierra el día %s aunque la empresa abra',
+    async (_l, siteHours) => {
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: buildManager({
+            siteHours,
+            companyHours: {
+              weekday: BusinessHoursWeekday.TUESDAY,
+              opensAt: '08:00',
+              closesAt: '18:00',
+              isOpen: true,
+            },
+          }),
+        } as any),
+      );
+
+      expect(await service.resolve({ ...baseInput, dateLocal: '2026-05-19' })).toEqual({
+        status: 'CLOSED',
+        source: 'SITE_HOURS',
+        startTime: null,
+        endTime: null,
+        reason: 'La sede operativa está cerrada para la fecha consultada.',
+      });
+    },
+  );
 
   it('cae a horario de empresa cuando no hay festivo', async () => {
     mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
@@ -167,7 +214,7 @@ describe('OperatingWindowResolverService', () => {
       fn({
         manager: buildManager({
           blackouts: [],
-          siteHours: null,
+          siteHours: [],
           companyHours: {
             tenantId: 'tenant-001',
             weekday: BusinessHoursWeekday.WEDNESDAY,
@@ -195,7 +242,7 @@ describe('OperatingWindowResolverService', () => {
       fn({
         manager: buildManager({
           blackouts: [],
-          siteHours: null,
+          siteHours: [],
           companyHours: null,
         }),
       } as any),
@@ -212,14 +259,14 @@ describe('OperatingWindowResolverService', () => {
       source: 'MISSING_CONFIGURATION',
       startTime: null,
       endTime: null,
-      reason: 'No existe una configuracion de horario operativo para la fecha consultada.',
+      reason: 'No existe una configuración de horario operativo para la fecha consultada.',
     });
   });
 });
 
 function buildManager(data: {
   blackouts?: unknown[];
-  siteHours?: unknown | null;
+  siteHours?: unknown[];
   companyHours?: unknown | null;
 }) {
   return {
@@ -229,14 +276,14 @@ function buildManager(data: {
       if (name === 'OrganizationBusinessHoursException') {
         return Promise.resolve(data.blackouts ?? []);
       }
+      if (name === 'OrganizationSiteBusinessHour') {
+        return Promise.resolve(data.siteHours ?? []);
+      }
 
       return Promise.resolve([]);
     }),
     findOne: jest.fn().mockImplementation((entity) => {
       const name = entity?.name;
-      if (name === 'WfmSiteBusinessHours') {
-        return Promise.resolve(data.siteHours ?? null);
-      }
       if (name === 'OrganizationCompanyBusinessHours') {
         return Promise.resolve(data.companyHours ?? null);
       }

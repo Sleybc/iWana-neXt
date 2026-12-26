@@ -243,7 +243,7 @@ describe('ScheduleRecommendationsService', () => {
       source: 'MISSING_CONFIGURATION',
       startTime: null,
       endTime: null,
-      reason: 'No existe una configuracion de horario operativo para la fecha consultada.',
+      reason: 'No existe una configuración de horario operativo para la fecha consultada.',
     });
 
     mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
@@ -263,7 +263,7 @@ describe('ScheduleRecommendationsService', () => {
         candidateUserIds: ['11111111-1111-4111-8111-111111111111'],
       }),
     ).rejects.toThrow(
-      'No existe una configuracion de horario operativo para las fechas evaluadas.',
+      'No existe una configuración de horario operativo para las fechas evaluadas.',
     );
   });
 
@@ -279,7 +279,7 @@ describe('ScheduleRecommendationsService', () => {
               source: 'MISSING_CONFIGURATION',
               startTime: null,
               endTime: null,
-              reason: 'No existe una configuracion de horario operativo para la fecha consultada.',
+              reason: 'No existe una configuración de horario operativo para la fecha consultada.',
             }
           : {
               status: 'CLOSED',

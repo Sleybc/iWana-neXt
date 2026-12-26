@@ -142,7 +142,7 @@ export class ScheduleEventAssignmentService extends WfmEventAssignmentPort {
       if (violation) {
         throw new ConflictException({
           code: RESCHEDULE_VISIT_ERROR_CODE.INSTALLATION_OUTSIDE_WINDOW,
-          message: 'La instalacion debe quedar dentro del horario operativo configurado.',
+          message: 'La instalación debe quedar dentro del horario operativo configurado.',
           details: { window: violation.window },
         });
       }

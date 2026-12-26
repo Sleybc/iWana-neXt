@@ -9,6 +9,7 @@ import {
   WorkOrderStatus,
 } from '@iwana/shared';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
+import { findInstallationWindowViolation } from '../services/installation-window-violation';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
@@ -498,9 +499,26 @@ describe('ScheduleEventsService', () => {
       mockRunInTenantSchema.mockClear();
 
       await expect(service.create(outOfRangeInput, adminActor as any)).rejects.toThrow(
-        'La instalacion debe quedar dentro del horario operativo configurado.',
+        'La instalación debe quedar dentro del horario operativo configurado.',
       );
       expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+    });
+
+    it('explica en llano que no se pudo determinar el día de una instalación', async () => {
+      const unresolved =
+        'No se pudo determinar el día de la instalación. Revisa la fecha y la zona horaria de la empresa.';
+      mockTenantService.getTimezone.mockResolvedValueOnce(null);
+      await expect(service.create(validCreateInput, adminActor as any)).rejects.toThrow(unresolved);
+      await expect(
+        findInstallationWindowViolation({} as never, {} as never, {
+          tenantId: 'tenant-001',
+          organizationSiteId: null,
+          technicianId: 'tech-001',
+          startAt: new Date(NaN),
+          endAt: new Date(NaN),
+          timezone: 'America/Bogota',
+        }),
+      ).rejects.toThrow(unresolved);
     });
 
     it('should create a WorkOrder when workOrder is embedded in input', async () => {

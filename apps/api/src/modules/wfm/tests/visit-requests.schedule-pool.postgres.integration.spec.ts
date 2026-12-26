@@ -18,7 +18,7 @@ import {
   TenantContext,
   User,
   VisitRequest,
-  WfmSiteBusinessHours,
+  OrganizationSiteBusinessHour,
   WorkOrder,
   WorkOrderTask,
 } from '@iwana/db';
@@ -48,6 +48,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
@@ -243,7 +244,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         StatusChange,
         User,
         VisitRequest,
-        WfmSiteBusinessHours,
+        OrganizationSiteBusinessHour,
         WorkOrder,
         WorkOrderTask,
       ],
@@ -325,7 +326,10 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       { dataSource },
     );
     const audit = new AuditService(dataSource, {} as never);
-    const windows = new OperatingWindowResolverService(dataSource);
+    const windows = new OperatingWindowResolverService(
+      dataSource,
+      new SiteBusinessHoursReadAdapter(),
+    );
     const conflicts = new ScheduleConflictService(dataSource);
     const workOrders = new WorkOrdersService(dataSource);
     const executionOrders = new ExecutionOrdersService(
@@ -454,8 +458,8 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
 
     beforeAll(async () => {
       await dataSource.query(
-        `INSERT INTO ${q('wfm_site_business_hours')}
-          (tenant_id, organization_site_id, weekday, start_time, end_time, is_enabled)
+        `INSERT INTO ${q('organization_site_business_hours')}
+          (tenant_id, site_id, weekday, opens_at, closes_at, is_open)
          SELECT $1, $2, day, NULL, NULL, false
            FROM unnest(enum_range(NULL::${q('business_hours_weekday_enum')})) AS day`,
         [tenantId, closedSite],
@@ -485,7 +489,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       );
 
       await expect(update(id, { organizationSiteId: closedSite })).rejects.toThrow(
-        'La instalacion debe quedar dentro del horario operativo configurado.',
+        'La instalación debe quedar dentro del horario operativo configurado.',
       );
       expect(await rowOf(id)).toEqual({ person: people[0], site: null, audits: 0 });
 

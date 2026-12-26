@@ -24,7 +24,7 @@ export async function findInstallationWindowViolation(
   const dateLocal = getLocalDateString(startAt, timezone);
   if (!dateLocal) {
     throw new BadRequestException(
-      'La fecha de instalacion no pudo resolverse en el timezone del tenant.',
+      'No se pudo determinar el día de la instalación. Revisa la fecha y la zona horaria de la empresa.',
     );
   }
   const window = await resolver.resolveWithManager(manager, {
