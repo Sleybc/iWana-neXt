@@ -508,7 +508,14 @@ describe('RegularizeProvisioningClient · «Regularizar» como página', () => {
   it('CA-RG-09: con contrato y método PCQ envía contractId y la lista de direcciones de la tarifa', async () => {
     jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue({
       ...orderContext,
-      contracts: [{ id: 'contract-1', alias: 'Contrato de prueba', status: 'ACTIVE' }],
+      contracts: [
+        {
+          id: 'contract-1',
+          alias: 'Contrato de prueba',
+          status: 'ACTIVE',
+          plan: orderContext.plan,
+        },
+      ],
     });
     jest
       .spyOn(networkApi, 'listRouters')
@@ -625,5 +632,232 @@ describe('RegularizeProvisioningClient · «Regularizar» como página', () => {
     expect(guardLeave(proceed)).toBe(false);
     expect(proceed).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  const pcqRouter: RouterListDto = {
+    ...router,
+    supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP', 'PCQ_ADDRESS_LIST'],
+  };
+  const pcqNetwork: Ipv4NetworkExtendedDto = {
+    ...ipv4Network,
+    defaultControlMethod: 'PCQ_ADDRESS_LIST',
+  };
+  const twoContracts: ProvisioningOrderContextDto = {
+    ...orderContext,
+    contracts: [
+      { id: 'contract-1', alias: 'Contrato hogar', status: 'ACTIVE', plan: orderContext.plan },
+      {
+        id: 'contract-2',
+        alias: 'Contrato local',
+        status: 'ACTIVE',
+        plan: { planId: 'plan-2', downloadMbps: 200, uploadMbps: 40, pcqAddressList: 'plan-200' },
+      },
+      { id: 'contract-3', alias: 'Contrato sin plan', status: 'ACTIVE', plan: null },
+      {
+        id: 'contract-4',
+        alias: 'Contrato sin lista',
+        status: 'ACTIVE',
+        plan: { planId: 'plan-4', downloadMbps: 20, uploadMbps: 5, pcqAddressList: null },
+      },
+    ],
+  };
+
+  async function setupPcq() {
+    jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue(twoContracts);
+    jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([pcqRouter]));
+    jest.spyOn(networkApi, 'listIpv4Networks').mockResolvedValue(listPage([pcqNetwork]));
+    const view = setup();
+    await ready();
+    return view;
+  }
+
+  async function choose(combobox: string | RegExp, option: string) {
+    fireEvent.click(screen.getByRole('combobox', { name: combobox }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  }
+
+  const listField = () => screen.getByRole('textbox', { name: /Lista de direcciones PCQ/ });
+  const orderData = () => screen.getByRole('group', { name: 'Datos de la orden' });
+  const USE_PLAN_LIST = 'Usar la lista del plan';
+
+  async function regularize() {
+    const dialog = await openConfirmation();
+    fireEvent.change(within(dialog).getByLabelText(/Motivo de la regularización/), {
+      target: { value: VALID_REASON },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Regularizar' }));
+    await waitFor(() => expect(networkApi.regularizeProvisioning).toHaveBeenCalled());
+  }
+
+  it('el plan mostrado y la lista enviada son los del contrato elegido, no los de otro', async () => {
+    await setupPcq();
+    expect(listField()).toHaveValue('plan-50');
+
+    await choose(/Contrato/, 'Contrato local');
+
+    expect(listField()).toHaveValue('plan-200');
+    expect(within(orderData()).getByText('200 / 40 Mbps')).toBeInTheDocument();
+    await regularize();
+    expect(networkApi.regularizeProvisioning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contractId: 'contract-2',
+        controlParams: { method: 'PCQ_ADDRESS_LIST', addressList: 'plan-200' },
+      }),
+    );
+  });
+
+  it('un contrato sin plan no hereda plan ni lista, y con la lista vacía no se envía', async () => {
+    await setupPcq();
+
+    await choose(/Contrato/, 'Contrato sin plan');
+
+    expect(listField()).toHaveValue('');
+    expect(within(orderData()).getByText('Sin plan asociado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: USE_PLAN_LIST })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Regularizar servicio' }));
+    expect(await screen.findByText('Ingresa la lista de direcciones PCQ.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(networkApi.regularizeProvisioning).not.toHaveBeenCalled();
+  });
+
+  it('conserva la lista escrita al cambiar de contrato y ofrece la del plan', async () => {
+    await setupPcq();
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+
+    await choose(/Contrato/, 'Contrato local');
+
+    expect(listField()).toHaveValue('lista-manual');
+    expect(listField()).toHaveAccessibleDescription(/^La lista del plan es plan-200 ?\.$/);
+    fireEvent.click(screen.getByRole('button', { name: USE_PLAN_LIST }));
+    expect(listField()).toHaveValue('plan-200');
+    expect(listField()).toHaveFocus();
+    expect(screen.queryByRole('button', { name: USE_PLAN_LIST })).toBeNull();
+    // Tras usar la del plan, vuelve a seguir al contrato.
+    await choose(/Contrato/, 'Contrato hogar');
+    expect(listField()).toHaveValue('plan-50');
+  });
+
+  it('si el plan no tiene lista registrada, el aviso lo dice y no bloquea el envío', async () => {
+    await setupPcq();
+    fireEvent.change(listField(), { target: { value: 'plan-50-manual' } });
+
+    await choose(/Contrato/, 'Contrato sin lista');
+
+    expect(listField()).toHaveValue('plan-50-manual');
+    expect(listField()).toHaveAccessibleDescription(
+      'No hay una lista registrada para el plan. Revisa la que escribiste.',
+    );
+    expect(screen.queryByRole('button', { name: USE_PLAN_LIST })).toBeNull();
+    await regularize();
+    expect(networkApi.regularizeProvisioning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        controlParams: { method: 'PCQ_ADDRESS_LIST', addressList: 'plan-50-manual' },
+      }),
+    );
+  });
+
+  it('el aviso de la lista no cambia al seguir escribiendo y no tiene violaciones de axe', async () => {
+    const { container } = await setupPcq();
+    fireEvent.change(listField(), { target: { value: 'otra' } });
+    const notice = screen.getByText('plan-50').closest('[role="status"]') as HTMLElement;
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(notice, { childList: true, characterData: true, subtree: true });
+
+    fireEvent.change(listField(), { target: { value: 'otra-lista' } });
+
+    await act(async () => undefined);
+    observer.disconnect();
+    expect(mutations).toHaveLength(0);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it.each(['Red IPv4', 'Router'])(
+    'al cambiar de %s con otro método, el parámetro pasa a ser el sugerido para ese método',
+    async (changed) => {
+      const otherRouter = { ...pcqRouter, id: 'router-2', name: 'Router Norte' };
+      const queueNetwork = { ...ipv4Network, id: 'network-queue', name: 'Red cola' };
+      const listNetwork = {
+        ...pcqNetwork,
+        id: 'network-pcq',
+        name: 'Red lista',
+        routerId: changed === 'Router' ? otherRouter.id : router.id,
+      };
+      jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([pcqRouter, otherRouter]));
+      jest
+        .spyOn(networkApi, 'listIpv4Networks')
+        .mockResolvedValue(listPage([queueNetwork, listNetwork]));
+      setup();
+      await ready();
+      fireEvent.change(screen.getByRole('textbox', { name: /Nombre de la cola/ }), {
+        target: { value: 'cola-manual' },
+      });
+
+      await (changed === 'Router'
+        ? choose('Router', 'Router Norte')
+        : choose('Red IPv4', 'Red lista · 192.0.2.0/24'));
+      expect(listField()).toHaveValue('plan-50');
+
+      fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+      await (changed === 'Router'
+        ? choose('Router', router.name)
+        : choose('Red IPv4', 'Red cola · 192.0.2.0/24'));
+      expect(screen.getByRole('textbox', { name: /Nombre de la cola/ })).toHaveValue(
+        'cola-ot-1001',
+      );
+    },
+  );
+
+  it('si la red elegida mantiene el método, conserva lo escrito', async () => {
+    jest
+      .spyOn(networkApi, 'listIpv4Networks')
+      .mockResolvedValue(
+        listPage([ipv4Network, { ...ipv4Network, id: 'network-2', name: 'Red 2' }]),
+      );
+    setup();
+    await ready();
+    fireEvent.change(screen.getByRole('textbox', { name: /Nombre de la cola/ }), {
+      target: { value: 'cola-manual' },
+    });
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Red IPv4' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Red 2 · 192.0.2.0/24' }));
+
+    expect(screen.getByRole('textbox', { name: /Nombre de la cola/ })).toHaveValue('cola-manual');
+  });
+
+  it('al cambiar el método de control, el parámetro pasa a ser el sugerido en los dos sentidos', async () => {
+    jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([pcqRouter]));
+    setup();
+    await ready();
+    const queueField = () => screen.getByRole('textbox', { name: /Nombre de la cola/ });
+    fireEvent.change(queueField(), { target: { value: 'cola-manual' } });
+
+    await choose('Método de control', 'Lista de direcciones PCQ');
+    expect(listField()).toHaveValue('plan-50');
+
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+    await choose('Método de control', 'Cola simple por IP fija');
+    expect(queueField()).toHaveValue('cola-ot-1001');
+  });
+
+  it('el error del parámetro desaparece cuando el contrato o «Usar la lista del plan» llenan el campo', async () => {
+    await setupPcq();
+    const submit = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Regularizar servicio' }));
+    const error = () => screen.queryByText('Ingresa la lista de direcciones PCQ.');
+    await choose(/Contrato/, 'Contrato sin plan');
+    submit();
+    expect(error()).toBeInTheDocument();
+
+    await choose(/Contrato/, 'Contrato local');
+    expect(listField()).toHaveValue('plan-200');
+    expect(error()).toBeNull();
+
+    fireEvent.change(listField(), { target: { value: '' } });
+    submit();
+    expect(error()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: USE_PLAN_LIST }));
+    expect(error()).toBeNull();
   });
 });

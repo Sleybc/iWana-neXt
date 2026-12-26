@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { axe } from 'jest-axe';
 import { AccessPermissionKey, ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
 import type {
   Ipv4NetworkExtendedDto,
@@ -461,6 +462,271 @@ describe('network provisioning portal surfaces', () => {
     expect(screen.queryByRole('button', { name: /lista/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
+});
+
+describe('ExecutionOrderProvisioningPanel · lista PCQ', () => {
+  const planHome = {
+    planId: 'plan-1',
+    downloadMbps: 50,
+    uploadMbps: 10,
+    pcqAddressList: 'plan-50',
+  };
+  const context: ProvisioningOrderContextDto = {
+    ...executionOrderContext,
+    plan: planHome,
+    contracts: [
+      { id: 'contract-1', alias: 'Contrato hogar', status: 'ACTIVE', plan: planHome },
+      {
+        id: 'contract-2',
+        alias: 'Contrato local',
+        status: 'ACTIVE',
+        plan: { planId: 'plan-2', downloadMbps: 200, uploadMbps: 40, pcqAddressList: 'plan-200' },
+      },
+      { id: 'contract-3', alias: 'Contrato sin plan', status: 'ACTIVE' },
+      {
+        id: 'contract-4',
+        alias: 'Contrato sin lista',
+        status: 'ACTIVE',
+        plan: { ...planHome, pcqAddressList: null },
+      },
+    ],
+  };
+  const pcqRouter: RouterListDto = {
+    ...router,
+    supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP', 'PCQ_ADDRESS_LIST'],
+  };
+  const pcqNetwork: Ipv4NetworkExtendedDto = {
+    ...ipv4Network,
+    defaultControlMethod: 'PCQ_ADDRESS_LIST',
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHasPermission.mockImplementation(() => true);
+    (usePermissions as jest.Mock).mockReturnValue({ hasPermission: mockHasPermission });
+    jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue(context);
+    jest.spyOn(networkApi, 'getSettings').mockResolvedValue({
+      enforceProvisioningOnInstallClose: true,
+      updatedAt: '2026-10-22T12:00:00.000Z',
+      updatedBy: { id: 'operator-1', name: null },
+    });
+    jest.spyOn(networkApi, 'getProvisioningMeta').mockResolvedValue({ reservationsPaused: false });
+    jest.spyOn(networkApi, 'reserveProvisioning').mockResolvedValue(provisioningService);
+    catalogs([pcqNetwork]);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  // Copias nuevas en cada lectura, como las que devuelve la API.
+  function catalogs(networks: Ipv4NetworkExtendedDto[], routers: RouterListDto[] = [pcqRouter]) {
+    jest
+      .spyOn(networkApi, 'listRouters')
+      .mockImplementation(async () => listPage(routers.map((item) => ({ ...item }))));
+    jest
+      .spyOn(networkApi, 'listIpv4Networks')
+      .mockImplementation(async () => listPage(networks.map((item) => ({ ...item }))));
+  }
+
+  async function open() {
+    const view = render(<ExecutionOrderProvisioningPanel executionOrderId="order-1" />);
+    await ready();
+    return view;
+  }
+
+  async function ready() {
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Reservar dirección IP' })).toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Router' })).toHaveTextContent(router.name),
+    );
+  }
+
+  async function choose(combobox: string | RegExp, option: string) {
+    fireEvent.click(screen.getByRole('combobox', { name: combobox }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  }
+
+  const listField = () => screen.getByRole('textbox', { name: /Lista de direcciones PCQ/ });
+  const queueField = () => screen.getByRole('textbox', { name: /Nombre de la cola/ });
+  const planRow = () => screen.getByText('Plan', { selector: 'dt' }).parentElement as HTMLElement;
+  const reserveButton = () => screen.getByRole('button', { name: 'Reservar dirección IP' });
+
+  async function refresh() {
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(networkApi.listRouters).toHaveBeenCalledTimes(2));
+    await ready();
+  }
+
+  it('el plan mostrado y la lista enviada son los del contrato elegido, no los de otro', async () => {
+    await open();
+    expect(listField()).toHaveValue('plan-50');
+
+    await choose(/Contrato/, 'Contrato local');
+
+    expect(listField()).toHaveValue('plan-200');
+    expect(planRow()).toHaveTextContent('200 / 40 Mbps');
+    fireEvent.click(reserveButton());
+    await waitFor(() =>
+      expect(networkApi.reserveProvisioning).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contractId: 'contract-2',
+          controlParams: { method: 'PCQ_ADDRESS_LIST', addressList: 'plan-200' },
+        }),
+      ),
+    );
+  });
+
+  it('un contrato sin plan no hereda plan ni lista, y no deja reservar', async () => {
+    await open();
+
+    await choose(/Contrato/, 'Contrato sin plan');
+
+    expect(listField()).toHaveValue('');
+    expect(planRow()).toHaveTextContent('Sin plan asociado');
+    expect(reserveButton()).toBeDisabled();
+  });
+
+  it('conserva la lista escrita al cambiar de contrato, avisa y permite usar la del plan', async () => {
+    const { container } = await open();
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+
+    await choose(/Contrato/, 'Contrato local');
+
+    expect(listField()).toHaveValue('lista-manual');
+    expect(listField()).toHaveAccessibleDescription(/^La lista del plan es plan-200 ?\.$/);
+    expect(reserveButton()).toBeEnabled();
+    expect(await axe(container)).toHaveNoViolations();
+
+    await choose(/Contrato/, 'Contrato sin lista');
+    expect(listField()).toHaveAccessibleDescription(
+      'No hay una lista registrada para el plan. Revisa la que escribiste.',
+    );
+    expect(screen.queryByRole('button', { name: 'Usar la lista del plan' })).toBeNull();
+
+    await choose(/Contrato/, 'Contrato local');
+    fireEvent.click(screen.getByRole('button', { name: 'Usar la lista del plan' }));
+    expect(listField()).toHaveValue('plan-200');
+    expect(listField()).toHaveFocus();
+  });
+
+  it('«Actualizar» conserva el método elegido y lo escrito', async () => {
+    await open();
+    await choose('Método de control', 'Cola simple por IP fija');
+    fireEvent.change(queueField(), { target: { value: 'cola-manual' } });
+
+    await refresh();
+
+    expect(screen.getByRole('combobox', { name: 'Método de control' })).toHaveTextContent(
+      'Cola simple por IP fija',
+    );
+    expect(queueField()).toHaveValue('cola-manual');
+  });
+
+  it('«Actualizar» conserva lo escrito aunque cambie el método predeterminado de la red', async () => {
+    await open();
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+    catalogs([{ ...pcqNetwork, defaultControlMethod: 'SIMPLE_QUEUE_STATIC_IP' }]);
+
+    await refresh();
+
+    expect(listField()).toHaveValue('lista-manual');
+  });
+
+  it('si el router deja de admitir el método, lo escrito no pasa al otro método', async () => {
+    await open();
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+    catalogs([pcqNetwork], [{ ...pcqRouter, supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP'] }]);
+
+    await refresh();
+
+    expect(queueField()).toHaveValue('cola-ot-1001');
+  });
+
+  it('al cambiar a una red con otro método, el parámetro pasa a ser el sugerido', async () => {
+    catalogs([
+      pcqNetwork,
+      { ...ipv4Network, id: 'network-queue', name: 'Red cola' },
+      { ...pcqNetwork, id: 'network-2', name: 'Red 2' },
+    ]);
+    await open();
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+
+    await choose('Red IPv4', 'Red 2 · 192.0.2.0/24');
+    expect(listField()).toHaveValue('lista-manual');
+
+    await choose('Red IPv4', 'Red cola · 192.0.2.0/24');
+    expect(queueField()).toHaveValue('cola-ot-1001');
+
+    await choose('Red IPv4', 'Red clientes · 192.0.2.0/24');
+    expect(listField()).toHaveValue('plan-50');
+  });
+  const routerNorth: RouterListDto = { ...pcqRouter, id: 'router-2', name: 'Router Norte' };
+  const northNetwork = (defaultControlMethod: Ipv4NetworkExtendedDto['defaultControlMethod']) => ({
+    ...pcqNetwork,
+    id: 'network-north',
+    name: 'Red norte',
+    routerId: routerNorth.id,
+    defaultControlMethod,
+  });
+
+  it('al cambiar el método de control, el parámetro pasa a ser el sugerido en los dos sentidos', async () => {
+    catalogs([{ ...ipv4Network }]);
+    await open();
+    fireEvent.change(queueField(), { target: { value: 'cola-manual' } });
+
+    await choose('Método de control', 'Lista de direcciones PCQ');
+    expect(listField()).toHaveValue('plan-50');
+
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+    await choose('Método de control', 'Cola simple por IP fija');
+    expect(queueField()).toHaveValue('cola-ot-1001');
+  });
+
+  it('al cambiar a un router con otro método, el parámetro pasa a ser el sugerido', async () => {
+    catalogs([ipv4Network, northNetwork('PCQ_ADDRESS_LIST')], [pcqRouter, routerNorth]);
+    await open();
+    fireEvent.change(queueField(), { target: { value: 'cola-manual' } });
+
+    await choose('Router', 'Router Norte');
+
+    expect(listField()).toHaveValue('plan-50');
+  });
+
+  it('al cambiar a un router con el mismo método, conserva lo escrito', async () => {
+    catalogs([pcqNetwork, northNetwork('PCQ_ADDRESS_LIST')], [pcqRouter, routerNorth]);
+    await open();
+    fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+
+    await choose('Router', 'Router Norte');
+
+    expect(listField()).toHaveValue('lista-manual');
+  });
+
+  it.each([
+    ['PCQ_ADDRESS_LIST', /Lista de direcciones PCQ/, 'plan-50'],
+    ['SIMPLE_QUEUE_STATIC_IP', /Nombre de la cola/, 'cola-ot-1001'],
+  ] as const)(
+    'lo escrito para un método que el router dejó de admitir no reaparece en otra red con %s',
+    async (defaultMethod, label, suggested) => {
+      const networks = [pcqNetwork, northNetwork(defaultMethod)];
+      catalogs(networks, [pcqRouter, routerNorth]);
+      await open();
+      fireEvent.change(listField(), { target: { value: 'lista-manual' } });
+      catalogs(networks, [
+        { ...pcqRouter, supportedControlMethods: ['SIMPLE_QUEUE_STATIC_IP'] },
+        routerNorth,
+      ]);
+      await refresh();
+      expect(queueField()).toHaveValue('cola-ot-1001');
+
+      await choose('Router', 'Router Norte');
+
+      expect(screen.getByRole('textbox', { name: label })).toHaveValue(suggested);
+    },
+  );
 });
 
 describe('network provisioning errors', () => {

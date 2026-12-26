@@ -44,6 +44,13 @@ import {
   getControlMethodProductLabel,
   getProvisioningErrorMessage,
 } from './network-provisioning-labels';
+import {
+  ControlParameterField,
+  formatPlanSpeed,
+  getControlParameterLabel,
+  getSelectedPlan,
+  getSuggestedControlParameter,
+} from './provisioning-control-parameter';
 import { NETWORK_PATHS, resolveNetworkReturnTo } from './network-return-to';
 
 const CATALOG_LIMIT = 100;
@@ -58,10 +65,6 @@ const copyFailed = {
   title: 'No pudimos copiar',
   description: 'Selecciona el texto y cópialo manualmente.',
 } as const;
-
-function parameterLabel(method: ControlMethod): string {
-  return method === 'SIMPLE_QUEUE_STATIC_IP' ? 'Nombre de la cola' : 'Lista de direcciones PCQ';
-}
 
 /**
  * «Regularizar» como página de formulario (flujo 3 de la spec 2026-12-13, §3): elige el servicio
@@ -106,7 +109,7 @@ export function RegularizeProvisioningClient() {
   const [networkId, setNetworkId] = useState('');
   const [requestedIp, setRequestedIp] = useState('');
   const [method, setMethod] = useState<ControlMethod>(DEFAULT_METHOD);
-  const [parameterValue, setParameterValue] = useState('');
+  const [typedParameter, setTypedParameter] = useState<string | null>(null);
   const [contractId, setContractId] = useState('');
   const [touched, setTouched] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
@@ -158,6 +161,7 @@ export function RegularizeProvisioningClient() {
         return;
       }
       setContext(orderContext);
+      setTypedParameter(null);
       setRouters(routerResponse.data);
       setNetworks(networkResponse.data);
       const firstRouter = routerResponse.data[0];
@@ -168,12 +172,6 @@ export function RegularizeProvisioningClient() {
         setNetworkId(firstNetwork.id);
         setMethod(firstNetwork.defaultControlMethod);
       }
-      const defaultMethod = firstNetwork?.defaultControlMethod ?? DEFAULT_METHOD;
-      setParameterValue(
-        defaultMethod === 'SIMPLE_QUEUE_STATIC_IP'
-          ? orderContext.suggestedQueueName
-          : (orderContext.plan?.pcqAddressList ?? ''),
-      );
     } catch (cause) {
       setLoadError(
         getProvisioningErrorMessage(
@@ -207,12 +205,15 @@ export function RegularizeProvisioningClient() {
   const methods = selectedRouter?.supportedControlMethods ?? [];
   const orderNumber = context?.executionOrder.executionOrderNumber ?? null;
   const subscriberLabel = context?.subscriber.displayLabel ?? '';
+  const plan = context ? getSelectedPlan(context, contractId) : null;
+  const parameterValue =
+    typedParameter ?? getSuggestedControlParameter(method, context?.suggestedQueueName ?? '', plan);
 
   const fieldLabels: Record<FieldKey, string> = {
     routerId: 'Router',
     networkId: 'Red IPv4',
     method: 'Método de control',
-    parameterValue: parameterLabel(method),
+    parameterValue: getControlParameterLabel(method),
   };
   const fieldIds: Record<FieldKey, string> = {
     routerId: ids.routerId,
@@ -238,6 +239,11 @@ export function RegularizeProvisioningClient() {
   const touch = () => setTouched(true);
   const clearError = (field: FieldKey) =>
     setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+  /** Lo escrito es del método con el que se escribió: con otro método se descarta. */
+  const changeMethod = (next: ControlMethod) => {
+    if (next !== method) setTypedParameter(null);
+    setMethod(next);
+  };
 
   const validate = (): Partial<Record<FieldKey, string>> => {
     const next: Partial<Record<FieldKey, string>> = {};
@@ -467,9 +473,6 @@ export function RegularizeProvisioningClient() {
     );
   }
 
-  const planLabel = context.plan
-    ? `${context.plan.downloadMbps ?? '—'} / ${context.plan.uploadMbps ?? '—'} Mbps`
-    : 'Sin plan asociado';
   const paused = reservationsPaused === true;
 
   return (
@@ -523,7 +526,7 @@ export function RegularizeProvisioningClient() {
             <DescriptionItem label="Técnico asignado">
               {context.executionOrder.assignedTechnician?.name ?? 'Sin técnico asignado'}
             </DescriptionItem>
-            <DescriptionItem label="Plan">{planLabel}</DescriptionItem>
+            <DescriptionItem label="Plan">{formatPlanSpeed(plan)}</DescriptionItem>
           </DescriptionList>
         </FormPageSection>
 
@@ -549,7 +552,7 @@ export function RegularizeProvisioningClient() {
                 setRouterId(event.target.value);
                 const next = networks.find((network) => network.routerId === event.target.value);
                 setNetworkId(next?.id ?? '');
-                setMethod(next?.defaultControlMethod ?? DEFAULT_METHOD);
+                changeMethod(next?.defaultControlMethod ?? DEFAULT_METHOD);
               }}
             />
             <Select
@@ -570,7 +573,7 @@ export function RegularizeProvisioningClient() {
                 clearError('networkId');
                 const next = availableNetworks.find((network) => network.id === event.target.value);
                 setNetworkId(event.target.value);
-                if (next) setMethod(next.defaultControlMethod);
+                if (next) changeMethod(next.defaultControlMethod);
               }}
             />
             <Input
@@ -602,28 +605,26 @@ export function RegularizeProvisioningClient() {
               onChange={(event) => {
                 touch();
                 clearError('method');
-                const next = event.target.value as ControlMethod;
-                setMethod(next);
-                setParameterValue(
-                  next === 'SIMPLE_QUEUE_STATIC_IP'
-                    ? context.suggestedQueueName
-                    : (context.plan?.pcqAddressList ?? ''),
-                );
+                changeMethod(event.target.value as ControlMethod);
               }}
             />
-            <Input
+            <ControlParameterField
               id={ids.parameterValue}
-              label={parameterLabel(method)}
-              requiredIndicator
+              method={method}
               value={parameterValue}
+              planList={plan?.pcqAddressList ?? ''}
+              requiredIndicator
               {...(errors.parameterValue ? { error: errors.parameterValue } : {})}
-              onChange={(event) => {
+              onValueChange={(value) => {
                 touch();
                 clearError('parameterValue');
-                setParameterValue(event.target.value);
+                setTypedParameter(value);
               }}
-              autoComplete="off"
-              spellCheck={false}
+              onUsePlanList={() => {
+                touch();
+                clearError('parameterValue');
+                setTypedParameter(null);
+              }}
             />
             {context.contracts.length > 0 ? (
               <Select
@@ -638,6 +639,7 @@ export function RegularizeProvisioningClient() {
                 placeholder="Sin asociar contrato"
                 onChange={(event) => {
                   touch();
+                  clearError('parameterValue');
                   setContractId(event.target.value);
                 }}
               />

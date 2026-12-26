@@ -255,14 +255,8 @@ describeWithDb('Contexto de servicio tras un cambio de plan (PostgreSQL)', () =>
     });
   });
 
-  it('plan de contrato heredado: el contexto de la orden responde sin plan', async () => {
-    const { subscriberId, actorId } = await seedSubscriber();
-    const contractId = randomUUID();
-    await saveContract(subscriberId, {
-      id: contractId,
-      createdAt: new Date(),
-      planId: 'plan-heredado',
-    });
+  /** Contexto de una orden sin aprovisionamiento, con el adaptador y el schema reales. */
+  function readOrderContext(subscriberId: string, actorId: string) {
     const executionOrderId = randomUUID();
     const provisioning = new ServiceProvisioningService(
       dataSource,
@@ -287,11 +281,70 @@ describeWithDb('Contexto de servicio tras un cambio de plan (PostgreSQL)', () =>
       {} as never,
       {} as never,
     );
+    return TenantContext.run(context, () =>
+      provisioning.getOrderContext(executionOrderId, { sub: actorId } as never),
+    );
+  }
 
-    await expect(
-      TenantContext.run(context, () =>
-        provisioning.getOrderContext(executionOrderId, { sub: actorId } as never),
-      ),
-    ).resolves.toMatchObject({ plan: null, contracts: [{ id: contractId }] });
+  it('plan de contrato heredado: el contexto de la orden responde sin plan', async () => {
+    const { subscriberId, actorId } = await seedSubscriber();
+    const contractId = randomUUID();
+    await saveContract(subscriberId, {
+      id: contractId,
+      createdAt: new Date(),
+      planId: 'plan-heredado',
+    });
+
+    await expect(readOrderContext(subscriberId, actorId)).resolves.toMatchObject({
+      plan: null,
+      contracts: [{ id: contractId, plan: null }],
+    });
+  });
+
+  it('cada contrato lleva su plan y su lista, con UUID en mayúsculas y heredado', async () => {
+    const { subscriberId, actorId } = await seedSubscriber();
+    await runInTenantSchema(dataSource, schemaName, (qr) =>
+      qr.manager.insert(NetworkPlanProfile, [
+        { tenantId, planId: PLAN_A, pcqAddressList: 'lista-a', createdBy: actorId },
+        { tenantId, planId: PLAN_B, pcqAddressList: 'lista-b', createdBy: actorId },
+      ]),
+    );
+    const [active, terminated, legacy] = [randomUUID(), randomUUID(), randomUUID()];
+    await saveContract(subscriberId, { id: active, createdAt: new Date('2026-10-03') });
+    await saveContract(subscriberId, {
+      id: terminated,
+      createdAt: new Date('2026-10-02'),
+      status: ContractStatus.TERMINATED,
+      terminatedAt: new Date('2026-10-03'),
+      planId: PLAN_B.toUpperCase(),
+    });
+    await saveContract(subscriberId, {
+      id: legacy,
+      createdAt: new Date('2026-10-01'),
+      status: ContractStatus.TERMINATED,
+      terminatedAt: new Date('2026-10-03'),
+      planId: 'plan-heredado',
+    });
+    // El catálogo real compara por uuid: acepta el id en mayúsculas.
+    speeds[PLAN_B.toUpperCase()] = speeds[PLAN_B]!;
+
+    const response = await readOrderContext(subscriberId, actorId);
+
+    expect(response).toMatchObject({
+      plan: { planId: PLAN_A, downloadMbps: 100, pcqAddressList: 'lista-a' },
+      contracts: [
+        { id: active, plan: { planId: PLAN_A, pcqAddressList: 'lista-a' } },
+        {
+          id: terminated,
+          plan: {
+            planId: PLAN_B.toUpperCase(),
+            downloadMbps: 500,
+            uploadMbps: 200,
+            pcqAddressList: 'lista-b',
+          },
+        },
+        { id: legacy, plan: null },
+      ],
+    });
   });
 });

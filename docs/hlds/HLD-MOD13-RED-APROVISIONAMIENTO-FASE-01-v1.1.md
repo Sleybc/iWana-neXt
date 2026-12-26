@@ -311,7 +311,8 @@ export interface ProvisioningOrderContextDto {
                     assignedTechnician: ActorRefDto | null; canCertify: boolean };
   subscriber: { id: string; displayLabel: string };
   plan: { planId: string; downloadMbps: number | null; uploadMbps: number | null; pcqAddressList: string | null } | null;
-  contracts: Array<{ id: string; alias: string | null; status: string }>;
+  contracts: Array<{ id: string; alias: string | null; status: string;
+                     plan?: ProvisioningOrderContextDto['plan'] }>;   // re-sync 2026-12-26, §12
   cpe: { serialNumber: string; macAddress: string | null; model: string | null } | null;
   evidences: Array<{ id: string; evidenceType: 'PHOTO' | 'DOCUMENT'; requirementKey: string | null; createdAt: string }>;
   provisioning: ServiceProvisioningDto | null;
@@ -576,6 +577,7 @@ Reglas de construcción:
 - `subscriber.displayLabel` = `customer_display_label` de la OT; nunca documento ni teléfono.
 - `suggestedQueueName` = número de OT saneado a `^[A-Za-z0-9._-]+$`.
 - `evidences`: solo `PHOTO` y `DOCUMENT` de la OT.
+- `contracts[].plan` = el plan y las velocidades que usaría `reserve` al elegir ese contrato, en cualquier estado, más la lista PCQ sugerida de ese plan; `null` si no tiene un plan utilizable.
 - La proyección del técnico se construye desde cero con sus cinco campos; ningún campo de la otra proyección pasa por ella.
 
 ### 6.6 `RouterProvisioningPort`
@@ -763,8 +765,10 @@ Con un servicio no liberado para la orden, y sin `contractId` en la petición, l
 
 Un cambio de plan posterior a la reserva no reconfigura la red: el PRD lo deja en «Fuera».
 
+**Re-sync del contexto de la orden (2026-12-26, aprobado por el dueño; aditivo, sin cambio de datos; §4.4 y §6.5):** `contracts[]` gana `plan`. En la reserva y en «Regularizar», el plan mostrado y la lista PCQ sugerida salen del contrato elegido. Una lista escrita a mano se conserva y el portal avisa si no es la del plan. OpenAPI v1.18: [spec de la API](../specs/2026-10-26-mod13-interfaces-api.md) §14.14.
+
 **Límites conocidos:**
-- Con `PCQ_ADDRESS_LIST`, el portal precarga la lista del plan de la vista y no la cambia al elegir otro contrato. Hay que revisarla a mano hasta que se corrija.
+- La API no comprueba que la lista PCQ enviada sea la del plan del contrato: admite una escrita a mano.
 - Repetir `reserve` sobre la misma reserva y el mismo contrato, solo posible por API, devuelve las velocidades actuales del plan y no las guardadas.
 
 **Impacto en lo ya entregado por la Ola 1** (sin commitear): la migración `161_network_provisioning` y la entidad `service-provisioning` ganan `execution_order_number`, `regularized_by`, `regularized_at`, `released_by` y el CHECK ampliado; `network_inbox_events.last_error` pasa a `last_error_code`. B1a añade a shared los tipos del §4.4, los esquemas de los cuerpos y las dos listas de códigos. La migración `162_seed_network_permissions` asigna también `network.provisioning.regularize` a «Acceso estándar NOC» y «Acceso estándar Aprovisionamiento» (hoy los excluye con `NOC_KEYS`). Las migraciones 160 y 028 no cambian.

@@ -500,6 +500,17 @@ export class ProvisioningInboxListResponseDto {
   meta!: ListMetaDto;
 }
 
+const ORDER_CONTEXT_PLAN_SCHEMA = {
+  type: 'object' as const,
+  properties: {
+    planId: { type: 'string' },
+    downloadMbps: { type: 'number', nullable: true },
+    uploadMbps: { type: 'number', nullable: true },
+    pcqAddressList: { type: 'string', nullable: true },
+  },
+  required: ['planId', 'downloadMbps', 'uploadMbps', 'pcqAddressList'],
+};
+
 @ApiSchema({ name: 'ProvisioningOrderContextDto' })
 @ApiExtraModels(ServiceProvisioningResponseDto)
 export class ProvisioningOrderContextResponseDto {
@@ -542,21 +553,7 @@ export class ProvisioningOrderContextResponseDto {
   })
   subscriber!: object;
 
-  @ApiProperty({
-    nullable: true,
-    allOf: [
-      {
-        type: 'object',
-        properties: {
-          planId: { type: 'string' },
-          downloadMbps: { type: 'number', nullable: true },
-          uploadMbps: { type: 'number', nullable: true },
-          pcqAddressList: { type: 'string', nullable: true },
-        },
-        required: ['planId', 'downloadMbps', 'uploadMbps', 'pcqAddressList'],
-      },
-    ],
-  })
+  @ApiProperty({ nullable: true, allOf: [ORDER_CONTEXT_PLAN_SCHEMA] })
   plan!: object | null;
 
   @ApiProperty({
@@ -570,6 +567,12 @@ export class ProvisioningOrderContextResponseDto {
         billingCycleMissing: {
           type: 'boolean',
           description: 'Borrador sin ciclo de facturación: la firma lo exige.',
+        },
+        plan: {
+          nullable: true,
+          allOf: [ORDER_CONTEXT_PLAN_SCHEMA],
+          description:
+            'Plan, velocidades y lista PCQ sugerida de este contrato; nulo sin plan utilizable.',
         },
       },
       required: ['id', 'alias', 'status'],

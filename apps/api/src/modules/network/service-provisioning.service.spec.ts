@@ -4,6 +4,7 @@ import { DataSource, In, IsNull, Not } from 'typeorm';
 import {
   IpAssignment,
   Ipv4Network,
+  NetworkPlanProfile,
   NetworkRouter,
   runInTenantSchema,
   ServiceProvisioning,
@@ -71,7 +72,7 @@ function createService(overrides?: {
   };
   const manager = {
     findOne: jest.fn(),
-    find: jest.fn(),
+    find: jest.fn().mockResolvedValue([]),
     findAndCount: jest.fn(),
     save: jest.fn(),
     create: jest.fn(),
@@ -1034,6 +1035,121 @@ describe('ServiceProvisioningService B2 guardrails', () => {
 
     expect(response).toMatchObject({
       contracts: [{ id: 'contract-002', alias: null, status: 'DRAFT', billingCycleMissing: true }],
+    });
+  });
+
+  describe('plan y lista por contrato en el contexto de la orden', () => {
+    const planA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const planB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    /** `plans`: plan de cada contrato; el primero es el vigente. `null` = sin plan utilizable. */
+    async function readContext(
+      plans: Array<string | null>,
+      profiles: Array<{ planId: string; pcqAddressList: string }>,
+    ) {
+      const contracts = plans.map((planId, index) => ({
+        id: `contract-00${index + 1}`,
+        alias: null,
+        status: index === 0 ? 'ACTIVE' : 'TERMINATED',
+        planId: planId ?? 'plan-heredado',
+        billingCycleMissing: false,
+      }));
+      const getForSubscriber = jest.fn(async (_subscriberId: string, contractId?: string) => {
+        const planId = plans[contracts.findIndex((item) => item.id === contractId)];
+        const resolved = planId === undefined ? plans[0]! : planId;
+        return {
+          expedienteId: null,
+          planId: resolved,
+          contractId: contractId ?? 'contract-001',
+          downloadMbps: resolved === planA ? 100 : resolved === planB ? 500 : null,
+          uploadMbps: resolved === planA ? 50 : resolved === planB ? 200 : null,
+          contracts,
+        };
+      });
+      const { service, manager } = createService({
+        permissions: [AccessPermissionKey.NETWORK_PROVISIONING_READ],
+        subscriberContextPort: { getForSubscriber },
+      });
+      mockProvisioningAndParents(manager, null);
+      manager.find.mockImplementation(async (entity) =>
+        entity === NetworkPlanProfile ? profiles : [],
+      );
+      const response = await service.getOrderContext('eo-001', actor);
+      return { response, manager, getForSubscriber };
+    }
+
+    const planDto = (planId: string, down: number, up: number, list: string | null) => ({
+      planId,
+      downloadMbps: down,
+      uploadMbps: up,
+      pcqAddressList: list,
+    });
+    const listA = { planId: planA, pcqAddressList: 'lista-a' };
+    const listB = { planId: planB, pcqAddressList: 'lista-b' };
+
+    it('cada contrato lleva su plan y su lista, con una sola consulta de perfiles', async () => {
+      const { response, manager } = await readContext([planA, planB], [listA, listB]);
+
+      expect(response).toMatchObject({
+        plan: planDto(planA, 100, 50, 'lista-a'),
+        contracts: [
+          { id: 'contract-001', plan: planDto(planA, 100, 50, 'lista-a') },
+          { id: 'contract-002', plan: planDto(planB, 500, 200, 'lista-b') },
+        ],
+      });
+      expect(manager.find).toHaveBeenCalledTimes(1);
+      expect(manager.find).toHaveBeenCalledWith(NetworkPlanProfile, {
+        where: { tenantId: 'tenant-001', planId: In([planA, planB]) },
+      });
+    });
+
+    it('el contrato sin plan utilizable lleva plan nulo y no llega a la consulta', async () => {
+      const { response, manager } = await readContext([planA, null], [listA]);
+
+      expect(response).toMatchObject({ contracts: [{}, { id: 'contract-002', plan: null }] });
+      expect(manager.find).toHaveBeenCalledWith(NetworkPlanProfile, {
+        where: { tenantId: 'tenant-001', planId: In([planA]) },
+      });
+    });
+
+    it('sin ningún plan utilizable no consulta perfiles', async () => {
+      const { response, manager } = await readContext([null], []);
+
+      expect(response).toMatchObject({ plan: null, contracts: [{ plan: null }] });
+      expect(manager.find).not.toHaveBeenCalled();
+    });
+
+    it('un plan sin perfil de red conserva las velocidades y deja la lista nula', async () => {
+      const { response } = await readContext([planA, planB], [listA]);
+
+      expect(response).toMatchObject({
+        contracts: [{}, { plan: planDto(planB, 500, 200, null) }],
+      });
+    });
+
+    it('encuentra la lista de un plan escrito en mayúsculas en el contrato', async () => {
+      const { response } = await readContext([planA.toUpperCase()], [listA]);
+
+      expect(response).toMatchObject({
+        plan: { pcqAddressList: 'lista-a' },
+        contracts: [{ plan: { planId: planA.toUpperCase(), pcqAddressList: 'lista-a' } }],
+      });
+    });
+
+    it('dos contratos con el mismo plan comparten la lectura', async () => {
+      const { response, getForSubscriber } = await readContext([planA, planB, planB], [listB]);
+
+      expect(response).toMatchObject({
+        contracts: [
+          {},
+          { plan: planDto(planB, 500, 200, 'lista-b') },
+          { plan: planDto(planB, 500, 200, 'lista-b') },
+        ],
+      });
+      expect(getForSubscriber.mock.calls.map((call) => call[1])).toEqual([
+        undefined,
+        'contract-002',
+      ]);
     });
   });
 

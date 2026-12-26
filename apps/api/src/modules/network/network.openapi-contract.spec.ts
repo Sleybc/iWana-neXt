@@ -170,12 +170,12 @@ function operations(document: OpenApiDocument): Array<{ path: string; method: Me
 
 describe('MOD13 target OpenAPI contract', () => {
   it('distinguishes the target contract from the active runtime snapshot', () => {
-    expect(contract.info.version).toBe('1.17');
+    expect(contract.info.version).toBe('1.18');
     expect(contract['x-contract-kind']).toBe('TARGET');
     expect(contract['x-contract-status']).toBe('FROZEN_BY_G4_RESYNC');
     expect(contract['x-runtime-parity-status']).toBe('VERIFIED_O2_M_RUNTIME_PARITY');
     expect(contract['x-contract-source']).toBe(
-      'docs/specs/2026-10-26-mod13-interfaces-api.md v1.17 + re-sync runtime G4 v1.17',
+      'docs/specs/2026-10-26-mod13-interfaces-api.md v1.18 + re-sync runtime G4 v1.18',
     );
     expect(contract.info.description).toContain('congelado por G4');
     expect(contract.info.description).toContain('ninguna x-required-roles');
@@ -1240,6 +1240,9 @@ describe('MOD13 target OpenAPI contract', () => {
       'MAINTENANCE',
     ]);
     expect(context?.properties?.plan?.nullable).toBe(true);
+    const contractPlan = context?.properties?.contracts?.items?.properties?.plan;
+    expect(contractPlan?.nullable).toBe(true);
+    expect(contractPlan?.allOf).toEqual(context?.properties?.plan?.allOf);
     expect(context?.properties?.cpe?.nullable).toBe(true);
     expect(context?.properties?.provisioning?.nullable).toBe(true);
     expect(contract.components.schemas.TechnicianProvisioningViewDto?.required).toEqual([

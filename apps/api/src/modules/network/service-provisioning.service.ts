@@ -45,7 +45,10 @@ import { buildPageMeta } from '../../common/pagination';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { InstalledEquipmentReadPort } from '../inventory/ports/installed-equipment-read.port';
-import { SubscriberServiceContextReadPort } from '../crm/ports/subscriber-service-context-read.port';
+import {
+  SubscriberServiceContextReadPort,
+  type SubscriberServiceContext,
+} from '../crm/ports/subscriber-service-context-read.port';
 import { IpamService } from './ipam.service';
 import { NetworkActorReadPort } from './ports/network-actor-read.port';
 import { NetworkAuthorizationFacade } from './authorization/network-authorization.facade';
@@ -846,14 +849,44 @@ export class ServiceProvisioningService {
       order.subscriberId,
     );
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const planId = commercial.planId;
-    const planProfile = planId
+    // Plan y velocidades de cada contrato: los que `reserve` guardaría. Una lectura por plan.
+    const contextByPlan = new Map<string, SubscriberServiceContext | null>();
+    const chosen = commercial.contracts.find((item) => item.id === commercial.contractId);
+    if (chosen) contextByPlan.set(chosen.planId, commercial);
+    for (const contract of commercial.contracts) {
+      if (contextByPlan.has(contract.planId)) continue;
+      contextByPlan.set(
+        contract.planId,
+        await this.subscriberContextPort.getForSubscriber(order.subscriberId, contract.id),
+      );
+    }
+    // El puerto solo entrega planes UUID o nulos: nada más llega a la columna uuid.
+    const planIds = [
+      ...new Set(
+        [commercial, ...contextByPlan.values()].flatMap((item) =>
+          item?.planId ? [item.planId.toLowerCase()] : [],
+        ),
+      ),
+    ];
+    const profiles = planIds.length
       ? await runInTenantSchema(this.dataSource, schemaName, (qr) =>
-          qr.manager.findOne(NetworkPlanProfile, {
-            where: { tenantId, planId },
-          }),
+          qr.manager.find(NetworkPlanProfile, { where: { tenantId, planId: In(planIds) } }),
         )
-      : null;
+      : [];
+    const addressLists = new Map(
+      profiles.map((profile) => [profile.planId.toLowerCase(), profile.pcqAddressList]),
+    );
+    const toPlan = (
+      source: SubscriberServiceContext | null | undefined,
+    ): ProvisioningOrderContextDto['plan'] =>
+      source?.planId
+        ? {
+            planId: source.planId,
+            downloadMbps: source.downloadMbps,
+            uploadMbps: source.uploadMbps,
+            pcqAddressList: addressLists.get(source.planId.toLowerCase()) ?? null,
+          }
+        : null;
     const evidences = await this.executionOrderReadPort.listProvisioningEvidence(executionOrderId);
     const actorIds = [
       order.assignedTechnicianId,
@@ -894,19 +927,13 @@ export class ServiceProvisioningService {
           order.assignedTechnicianId !== actor.sub,
       },
       subscriber: { id: order.subscriberId, displayLabel: order.customerDisplayLabel },
-      plan: commercial.planId
-        ? {
-            planId: commercial.planId,
-            downloadMbps: commercial.downloadMbps,
-            uploadMbps: commercial.uploadMbps,
-            pcqAddressList: planProfile?.pcqAddressList ?? null,
-          }
-        : null,
-      contracts: commercial.contracts.map(({ id, alias, status, billingCycleMissing }) => ({
+      plan: toPlan(commercial),
+      contracts: commercial.contracts.map(({ id, alias, status, planId, billingCycleMissing }) => ({
         id,
         alias,
         status,
         billingCycleMissing,
+        plan: toPlan(contextByPlan.get(planId)),
       })),
       cpe: equipment
         ? {

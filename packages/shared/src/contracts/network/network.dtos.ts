@@ -236,6 +236,8 @@ export interface ProvisioningOrderContextDto {
     status: string;
     /** Borrador sin ciclo de facturación: la firma lo exige (fase 2, CA-2). */
     billingCycleMissing?: boolean;
+    /** Plan, velocidades y lista PCQ sugerida de este contrato; `null` sin plan utilizable. */
+    plan?: ProvisioningOrderContextDto['plan'];
   }>;
   cpe: { serialNumber: string; macAddress: string | null; model: string | null } | null;
   evidences: Array<{

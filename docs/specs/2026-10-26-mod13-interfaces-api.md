@@ -1,7 +1,7 @@
 ﻿# MOD13 — Propuesta de API para interfaces y registro asistido de IPv4
 
-**Versión:** 1.17 (v1.16 más el pendiente comercial de la bandeja, §14.13)<br />
-**Estado:** Contrato vigente v1.17 (§14.13, contract-drift PASS 2026-12-21, SHA-256 `a398268901bd96f4f394ce481298f70100d9e7c9edbcbc1d1f972072c9a46bc5`). G4 v1.12/v1.13/v1.15 permanecen congelaciones históricas. G4 v1.16 queda PASS/frozen tras revisión contract-drift independiente; mantiene 35 operaciones/29 paths y registra gateway confirmado independiente de la IP fuente si es utilizable en el CIDR. SHA-256 `f38785c9a6615b69b28510cc64b8afed04a9ec15e6ab1f5db2e4b417f329ae70`. `ipProtection` sigue `PENDING` hasta CA-R12/rollback. Véase el [informe vivo](../informes/INFORME-MOD13-ROUTERS-ANALISIS-v1.0.md) §8.5. La opción B y ADR-101 v1.1 constan aprobados por CTO (2026-10-26).<br />
+**Versión:** 1.18 (v1.17 más el plan de cada contrato en el contexto de la orden, §14.14)<br />
+**Estado:** Contrato vigente v1.18 (§14.14, SHA-256 `0f20bdf155b6b119cdf73632e0da4d555c83bab70ac178434174a307ffe761cb`). La v1.17 queda como congelación histórica (§14.13, contract-drift PASS 2026-12-21, SHA-256 `a398268901bd96f4f394ce481298f70100d9e7c9edbcbc1d1f972072c9a46bc5`). G4 v1.12/v1.13/v1.15 permanecen congelaciones históricas. G4 v1.16 queda PASS/frozen tras revisión contract-drift independiente; mantiene 35 operaciones/29 paths y registra gateway confirmado independiente de la IP fuente si es utilizable en el CIDR. SHA-256 `f38785c9a6615b69b28510cc64b8afed04a9ec15e6ab1f5db2e4b417f329ae70`. `ipProtection` sigue `PENDING` hasta CA-R12/rollback. Véase el [informe vivo](../informes/INFORME-MOD13-ROUTERS-ANALISIS-v1.0.md) §8.5. La opción B y ADR-101 v1.1 constan aprobados por CTO (2026-10-26).<br />
 **Fecha:** 2026-10-27<br />
 **Autor:** AI-SR-FULL<br />
 **Modo:** contrato funcional O0-B; contrato runtime G4 v1.16 congelado
@@ -767,3 +767,9 @@ La v1.16 conserva su SHA. Frente a ella no es solo aditiva: retira la extensión
 | `ProvisioningInboxRowDto.commercialActivation` (obligatorio, admite `null`); cola `COMMERCIAL_PENDING`; `CONTRACT_UNSIGNED` en `CommercialActivationDto.detail` | MOD05 Cierre de oportunidad, ola 2 |
 
 Target v1.17, copia activa y sidecar con SHA-256 `a398268901bd96f4f394ce481298f70100d9e7c9edbcbc1d1f972072c9a46bc5`. `network.openapi-contract.spec.ts` afirma desde esta versión que la copia activa coincide con el target y el sidecar de `info.version`.
+
+### 14.14 Contrato v1.18 — 2026-12-26
+
+Aditivo: la v1.17 conserva su SHA y siguen las 35 operaciones/29 paths. En `GET /network/provisioning/orders/{executionOrderId}/context`, cada elemento de `contracts` gana `plan` (opcional, admite `null`), con la misma forma que el `plan` del contexto. Regla y motivo: [HLD de Red v1.1](../hlds/HLD-MOD13-RED-APROVISIONAMIENTO-FASE-01-v1.1.md) §6.5 y §12.
+
+Target v1.18, copia activa y sidecar con SHA-256 `0f20bdf155b6b119cdf73632e0da4d555c83bab70ac178434174a307ffe761cb`. Congelado tras el GO de contract-drift-reviewer y boundary-reviewer (2026-12-26); después solo cambiaron textos descriptivos, no la forma.

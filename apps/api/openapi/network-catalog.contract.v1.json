@@ -5419,8 +5419,8 @@
   },
   "info": {
     "title": "iWana neXt API — contrato MOD13",
-    "description": "Contrato de re-sync runtime MOD13 v1.17 congelado por G4, aditivo a la v1.16 y a la congelación histórica v1.15. Conserva las 35 operaciones/29 paths y corrige la semántica documentada de IP_PREFIX: confirmedGateway puede diferir de la IP fuente si es utilizable dentro del CIDR. Desde ADR-120 ola 2 (D-6) cada operación declara x-required-permissions y ninguna x-required-roles: el permiso es la única autoridad. Su 404 RESOURCE_NOT_FOUND es uniforme para orden inexistente o fuera de ámbito. Cada x-error-codes limita el enum del body al status de esa operación; las respuestas 401 usan UnauthorizedResponseDto. Las respuestas 400 pueden incluir el body estándar de Nest para pipes class-validator/ParseUUIDPipe y el body NetworkErrorDto para códigos de dominio. Cada respuesta 2xx documenta su schema JSON salvo declaración explícita de ausencia de body. x-conditional-permissions documenta el permiso adicional para leer candidatas INTERFACE_ADDRESS.",
-    "version": "1.17"
+    "description": "Contrato de re-sync runtime MOD13 v1.18 congelado por G4, aditivo a la v1.17 y a la congelación histórica v1.15. Conserva las 35 operaciones/29 paths y la semántica documentada de IP_PREFIX: confirmedGateway puede diferir de la IP fuente si es utilizable dentro del CIDR. Desde ADR-120 ola 2 (D-6) cada operación declara x-required-permissions y ninguna x-required-roles: el permiso es la única autoridad. Su 404 RESOURCE_NOT_FOUND es uniforme para orden inexistente o fuera de ámbito. Cada x-error-codes limita el enum del body al status de esa operación; las respuestas 401 usan UnauthorizedResponseDto. Las respuestas 400 pueden incluir el body estándar de Nest para pipes class-validator/ParseUUIDPipe y el body NetworkErrorDto para códigos de dominio. Cada respuesta 2xx documenta su schema JSON salvo declaración explícita de ausencia de body. x-conditional-permissions documenta el permiso adicional para leer candidatas INTERFACE_ADDRESS. Desde la v1.18 cada contrato del contexto de la orden incluye su plan y su lista PCQ (contracts[].plan).",
+    "version": "1.18"
   },
   "tags": [
     {
@@ -7971,6 +7971,33 @@
                 "billingCycleMissing": {
                   "type": "boolean",
                   "description": "Borrador sin ciclo de facturación: la firma lo exige."
+                },
+                "plan": {
+                  "nullable": true,
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "planId": {
+                          "type": "string"
+                        },
+                        "downloadMbps": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "uploadMbps": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "pcqAddressList": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "required": ["planId", "downloadMbps", "uploadMbps", "pcqAddressList"]
+                    }
+                  ],
+                  "description": "Plan, velocidades y lista PCQ sugerida de este contrato; nulo sin plan utilizable."
                 }
               },
               "required": ["id", "alias", "status"]
@@ -8311,5 +8338,5 @@
   "x-contract-kind": "TARGET",
   "x-contract-status": "FROZEN_BY_G4_RESYNC",
   "x-runtime-parity-status": "VERIFIED_O2_M_RUNTIME_PARITY",
-  "x-contract-source": "docs/specs/2026-10-26-mod13-interfaces-api.md v1.17 + re-sync runtime G4 v1.17"
+  "x-contract-source": "docs/specs/2026-10-26-mod13-interfaces-api.md v1.18 + re-sync runtime G4 v1.18"
 }

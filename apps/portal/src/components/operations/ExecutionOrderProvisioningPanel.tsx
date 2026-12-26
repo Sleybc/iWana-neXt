@@ -44,6 +44,12 @@ import {
   getProvisioningStatusLabel,
   NETWORK_PROVISIONING_COPY,
 } from '@/components/network/network-provisioning-labels';
+import {
+  ControlParameterField,
+  formatPlanSpeed,
+  getSelectedPlan,
+  getSuggestedControlParameter,
+} from '@/components/network/provisioning-control-parameter';
 import { EXECUTION_ORDER_STATUS_LABELS } from './operations-labels';
 import type { ExecutionOrderContractContext } from './execution-order-contract-signing';
 import {
@@ -61,6 +67,18 @@ interface ExecutionOrderProvisioningPanelProps {
 
 const PAGE_SIZE = 100;
 const EMPTY_CONTROL_METHODS: readonly ControlMethod[] = [];
+
+/** Método de la red elegida si el router lo admite; si no, el primero que admita. */
+function getNetworkMethod(
+  router: RouterDto | null,
+  network: Ipv4NetworkDto | null | undefined,
+): ControlMethod {
+  const supported = router?.supportedControlMethods ?? EMPTY_CONTROL_METHODS;
+  if (network && supported.includes(network.defaultControlMethod)) {
+    return network.defaultControlMethod;
+  }
+  return supported[0] ?? 'SIMPLE_QUEUE_STATIC_IP';
+}
 
 /**
  * Panel autónomo: lee el aprovisionamiento y lo pinta. Fuera de la consola de la
@@ -122,8 +140,8 @@ export function ExecutionOrderProvisioningBody({
   const [networkId, setNetworkId] = useState('');
   const [manualIp, setManualIp] = useState(false);
   const [requestedIp, setRequestedIp] = useState('');
-  const [method, setMethod] = useState<ControlMethod>('SIMPLE_QUEUE_STATIC_IP');
-  const [parameterValue, setParameterValue] = useState('');
+  const [chosenMethod, setChosenMethod] = useState<ControlMethod | null>(null);
+  const [typedParameter, setTypedParameter] = useState<string | null>(null);
   const [contractId, setContractId] = useState('');
   const [evidenceId, setEvidenceId] = useState('');
   const [releaseOpen, setReleaseOpen] = useState(false);
@@ -201,47 +219,25 @@ export function ExecutionOrderProvisioningBody({
         ? canCertify
         : false;
 
-  useEffect(() => {
-    if (!selectedNetwork) return;
-    const next = selectedNetwork.defaultControlMethod;
-    if (supportedMethods.includes(next)) {
-      setMethod(next);
-      setParameterValue(
-        next === 'SIMPLE_QUEUE_STATIC_IP'
-          ? (context?.suggestedQueueName ?? '')
-          : (context?.plan?.pcqAddressList ?? ''),
-      );
-    } else if (supportedMethods[0]) {
-      const supportedMethod = supportedMethods[0];
-      setMethod(supportedMethod);
-      setParameterValue(
-        supportedMethod === 'SIMPLE_QUEUE_STATIC_IP'
-          ? (context?.suggestedQueueName ?? '')
-          : (context?.plan?.pcqAddressList ?? ''),
-      );
-    }
-  }, [
-    context?.plan?.pcqAddressList,
-    context?.suggestedQueueName,
-    selectedNetwork,
-    supportedMethods,
-  ]);
+  // Método y parámetro se derivan: solo se guarda lo que la persona eligió o escribió.
+  const method =
+    chosenMethod && supportedMethods.includes(chosenMethod)
+      ? chosenMethod
+      : getNetworkMethod(selectedRouter, selectedNetwork);
+  const plan = context ? getSelectedPlan(context, contractId) : null;
+  // Lo escrito vale solo para el método con el que se escribió.
+  const parameterValue =
+    (method === chosenMethod ? typedParameter : null) ??
+    getSuggestedControlParameter(method, context?.suggestedQueueName ?? '', plan);
 
-  useEffect(() => {
-    if (!context?.plan) return;
-    const next = context.plan.pcqAddressList ?? '';
-    if (method === 'PCQ_ADDRESS_LIST') setParameterValue((current) => current || next);
-  }, [context?.plan, method]);
-
-  useEffect(() => {
-    if (!context) return;
-    setParameterValue((current) => {
-      if (current) return current;
-      return method === 'SIMPLE_QUEUE_STATIC_IP'
-        ? context.suggestedQueueName
-        : (context.plan?.pcqAddressList ?? '');
-    });
-  }, [context, method]);
+  /** Al cambiar de router o de red manda el método de la red; si es otro, se descarta lo escrito. */
+  const followNetwork = (router: RouterDto | null, network: Ipv4NetworkDto | null | undefined) => {
+    const next = getNetworkMethod(router, network);
+    // El elegido puede no ser el mostrado si el router dejó de admitirlo: tampoco se conserva.
+    if (next === method && next === chosenMethod) return;
+    setChosenMethod(null);
+    setTypedParameter(null);
+  };
 
   const updateProvisioning = applyService;
 
@@ -503,9 +499,7 @@ export function ExecutionOrderProvisioningBody({
             <div>
               <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">Plan</dt>
               <dd className="mt-1 text-iwana-primary dark:text-white/90">
-                {context.plan
-                  ? `${context.plan.downloadMbps ?? '—'} / ${context.plan.uploadMbps ?? '—'} Mbps`
-                  : 'Sin plan asociado'}
+                {formatPlanSpeed(plan)}
               </dd>
             </div>
             <div>
@@ -737,6 +731,10 @@ export function ExecutionOrderProvisioningBody({
                         (network) => network.routerId === event.target.value,
                       );
                       setNetworkId(nextNetwork?.id ?? '');
+                      followNetwork(
+                        routers.find((router) => router.id === event.target.value) ?? null,
+                        nextNetwork,
+                      );
                     }}
                   />
                   <Select
@@ -749,7 +747,13 @@ export function ExecutionOrderProvisioningBody({
                     }))}
                     placeholder="Selecciona una red"
                     disabled={saving || availableNetworks.length === 0}
-                    onChange={(event) => setNetworkId(event.target.value)}
+                    onChange={(event) => {
+                      setNetworkId(event.target.value);
+                      followNetwork(
+                        selectedRouter,
+                        networks.find((network) => network.id === event.target.value),
+                      );
+                    }}
                   />
                   <div className="space-y-2 sm:col-span-2">
                     <RadioGroup
@@ -787,26 +791,21 @@ export function ExecutionOrderProvisioningBody({
                     disabled={saving || supportedMethods.length === 0}
                     onChange={(event) => {
                       const next = event.target.value as ControlMethod;
-                      setMethod(next);
-                      setParameterValue(
-                        next === 'SIMPLE_QUEUE_STATIC_IP'
-                          ? context.suggestedQueueName
-                          : (context.plan?.pcqAddressList ?? ''),
-                      );
+                      if (next !== chosenMethod) setTypedParameter(null);
+                      setChosenMethod(next);
                     }}
                   />
-                  <Input
+                  <ControlParameterField
                     id="provisioning-control-parameter"
-                    label={
-                      method === 'SIMPLE_QUEUE_STATIC_IP'
-                        ? 'Nombre de la cola'
-                        : 'Lista de direcciones PCQ'
-                    }
+                    method={method}
                     value={parameterValue}
+                    planList={plan?.pcqAddressList ?? ''}
                     disabled={saving}
-                    onChange={(event) => setParameterValue(event.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
+                    onValueChange={(value) => {
+                      setChosenMethod(method);
+                      setTypedParameter(value);
+                    }}
+                    onUsePlanList={() => setTypedParameter(null)}
                   />
                   {context.contracts.length > 0 ? (
                     <Select
