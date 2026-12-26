@@ -4333,6 +4333,7 @@ El dueño aprobó las cuatro recomendaciones.
 - `ui` 117 suites y 1605 pruebas; `shared` 83 y 1119; portal 577 de 577 suites, 7751 pasan y 1 omitida, y 120 suites con 2159 pruebas por zona horaria. El rojo de MOD12 ya no aparece. `web`: 54 suites y 549 pruebas, sin los commits de Inventario.
 - API, 14 módulos, `common` y arquitectura: 570 de 571 suites. Fallaba `log-error-safety.architecture.spec.ts` por `party-titular-access.service.ts:218`, que venía de `ab7c305b`; corregido después con `summarizeErrorForLog` (`parties` y ese guard: 10 suites, 172 pruebas).
 - Tipos y lint de los nueve paquetes, sin errores.
+- Capturas oscuras de `portal-settings-access-ui`: regeneradas después en Linux. Cambian la casilla de `CheckboxCard` (`b5e3346b`) y «1 acceso» en singular; la spec pasa 14 de 14. Las de Windows no se tocaron.
 - `e2e/r41-shards.json`: las cinco specs nuevas del portal no tenían parte asignada. Suman unos 300 s; las partes quedan en unos 1041 s y 1067 s, cerca del tope de 1275 s.
 
 **Gates de este tramo** (HEAD `3d2e645c`, sin commit; sustituyen a los del repaso)
