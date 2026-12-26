@@ -196,7 +196,7 @@ async function renderDetail(contract: Contract = CONTRACT, subscriber = {}) {
 describe('Detalle del servicio en página', () => {
   it('compone dos columnas densas con estado, plan, cobro, punto de servicio, IVA, ubicación con mapa y aprovisionamiento', async () => {
     await renderDetail();
-    expect(screen.getByRole('heading', { level: 1, name: 'Sede Principal' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sede principal' })).toBeInTheDocument();
     for (const name of [
       'Estado del servicio',
       'Plan contratado',
@@ -240,7 +240,7 @@ describe('Detalle del servicio en página', () => {
     const dialog = screen.getByRole('dialog', { name: 'Ciclo de vida' });
     expect(dialog).toHaveTextContent('SUSPEND:contract-1');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar efecto' }));
-    expect(await screen.findByText('Servicios suspendidos')).toBeInTheDocument();
+    expect(await screen.findByText('Servicio suspendido')).toBeInTheDocument();
     expect(get360).toHaveBeenCalledTimes(2);
   });
 
@@ -344,9 +344,25 @@ describe('Detalle del servicio en página', () => {
     );
   });
 
+  it('las migas dicen de quién es el servicio', async () => {
+    await renderDetail();
+    const crumbs = screen.getByRole('navigation', { name: 'Ruta de navegación' });
+    const [list, owner] = within(crumbs).getAllByRole('link');
+    expect(list).toHaveAttribute('href', '/dashboard/crm/subscribers');
+    expect(owner?.getAttribute('href')).toMatch(/^\/dashboard\/crm\/subscribers\/[^/]+$/);
+    expect(owner?.textContent).toBeTruthy();
+    expect(crumbs.querySelector('[aria-current="page"]')).toHaveTextContent(
+      screen.getByRole('heading', { level: 1 }).textContent ?? '',
+    );
+  });
+
   it('con datos bloqueados no muestra datos ni acciones', async () => {
     await renderDetail(CONTRACT, { privacyRestricted: true });
-    expect(screen.getByText('Datos bloqueados', { selector: 'p, h2, h3, span, div' }));
+    expect(
+      screen.getByText(
+        'La información personal de este contrato no está disponible para este perfil.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar contrato' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('mapa')).not.toBeInTheDocument();
   });
@@ -365,7 +381,7 @@ describe('Detalle del servicio en página', () => {
     render(<ContractDetailPageClient />);
     expect(await screen.findByText('No pudimos cargar el servicio')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sede Principal' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sede principal' }));
     expect(get360).toHaveBeenCalledTimes(2);
   });
 });

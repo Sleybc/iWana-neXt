@@ -63,13 +63,12 @@ import {
   SUBSCRIBER_STATUS_OPTIONS,
   formatSubscriberDate,
   formatSubscriberName,
-  formatSubscriberListIdentityDetails,
   formatSubscriberActivationPending,
   formatSubscriberPrimaryService,
 } from './subscriber-ui';
-import { useSubscriberFieldAccess } from './subscriber-field-access';
 import { SubscriberMobileCard } from './SubscriberMobileCard';
 import { SubscriberDerivedBadges } from './SubscriberDerivedBadges';
+import { SubscriberListIdentity } from './SubscriberListIdentity';
 import { deriveSubscriberListBadges } from './subscriber-badges';
 import { SubscriberMoreFilters, type SubscriberActiveFilter } from './SubscriberMoreFilters';
 import { SubscriberPeek } from './SubscriberPeek';
@@ -105,6 +104,17 @@ const SORTABLE_COLUMN_LABELS: Record<string, string> = {
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
 const SUBSCRIBER_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Colas que son un estado del suscriptor: el chip y el select «Estado» muestran lo mismo. */
+const STATUS_QUEUES: Partial<Record<string, SubscriberStatus>> = {
+  active: SubscriberStatus.ACTIVE,
+  suspended: SubscriberStatus.SUSPENDED,
+};
+
+function statusQueueFor(status: string): SubscriberQueueKey | null {
+  if (status === SubscriberStatus.ACTIVE) return 'active';
+  return status === SubscriberStatus.SUSPENDED ? 'suspended' : null;
+}
 
 function getSupportedTenantPhonePrefix(countryCode: string | null | undefined): string | null {
   const normalizedCode = countryCode?.trim().toUpperCase();
@@ -179,7 +189,6 @@ function SubscribersListClientInner() {
   const canSeeListPhones = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_LIST);
   // El prefijo sale de GET /tenants/me, que se autoriza con `tenant.read` (ADR-120).
   const canReadTenantProfile = hasPermission(AccessPermissionKey.TENANT_READ);
-  const fieldAccess = useSubscriberFieldAccess();
 
   const {
     page,
@@ -235,6 +244,8 @@ function SubscribersListClientInner() {
   > | null>(null);
   const [queueCountsLoading, setQueueCountsLoading] = useState(true);
   const [queueCountsError, setQueueCountsError] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersButtonRef = useRef<HTMLButtonElement | null>(null);
   const [countryPrefix, setCountryPrefix] = useState<string | null>(null);
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
@@ -267,8 +278,7 @@ function SubscribersListClientInner() {
     };
   }, [canSeeListPhones, canReadTenantProfile, user?.tenantId]);
 
-  const statusFilter =
-    ACTIVATED_SUBSCRIBER_STATUSES.find((status) => status === filters.status) ?? '';
+  const urlStatus = ACTIVATED_SUBSCRIBER_STATUSES.find((status) => status === filters.status) ?? '';
   const personTypeFilter = filters.personType ?? '';
   const segmentFilter = filters.customerSegment ?? '';
   const stratumFilter = filters.stratum ?? '';
@@ -280,32 +290,27 @@ function SubscribersListClientInner() {
   const peekParam = filters.peek ?? '';
   const peekId = SUBSCRIBER_ID_PATTERN.test(peekParam) ? peekParam : null;
 
-  const queueStatus =
-    queueSlug === 'active'
-      ? SubscriberStatus.ACTIVE
-      : queueSlug === 'suspended'
-        ? SubscriberStatus.SUSPENDED
-        : null;
-  const statusIntersectionIsEmpty = Boolean(
-    queueStatus && statusFilter && statusFilter !== queueStatus,
-  );
+  const queueStatus = queueSlug ? (STATUS_QUEUES[queueSlug] ?? null) : null;
+  // Con una cola de estado manda la cola: un `status` en la URL se ignora y se limpia.
+  const statusFilter = queueStatus ? '' : urlStatus;
 
   const sortableFields = meta.capabilities.sortableFields;
   const canSort = sortableFields.length > 0;
   const activeSort = sort && sortableFields.includes(sort.by) ? sort : null;
 
   useEffect(() => {
-    const obsoleteStatus = Boolean(filters.status && !statusFilter);
-    if (filters.search || filters.mode || obsoleteStatus) {
+    const obsoleteStatus = Boolean(filters.status && !urlStatus);
+    const clearStatus = obsoleteStatus || Boolean(filters.status && queueStatus);
+    if (filters.search || filters.mode || clearStatus) {
       setQuery(
         {
           ...(obsoleteStatus ? { page: 1 } : {}),
-          filters: { search: null, mode: null, ...(obsoleteStatus ? { status: null } : {}) },
+          filters: { search: null, mode: null, ...(clearStatus ? { status: null } : {}) },
         },
         { history: 'replace' },
       );
     }
-  }, [filters.search, filters.mode, filters.status, statusFilter, setQuery]);
+  }, [filters.search, filters.mode, filters.status, urlStatus, queueStatus, setQuery]);
 
   useEffect(
     () => () => {
@@ -468,22 +473,12 @@ function SubscribersListClientInner() {
   }, [listParams, loadPage, loadQueueCounts]);
 
   useEffect(() => {
-    if (statusIntersectionIsEmpty) {
-      ++requestIdRef.current;
-      setRecords([]);
-      setIdentifierMatches([]);
-      setMeta(buildPageMetaFixture({ page: 1, limit: pageSize, total: 0 }, 0, pageSize));
-      setInitialLoading(false);
-      setRefreshing(false);
-      setError(null);
-      return;
-    }
     const requestIdState = requestIdRef;
     void loadPage(listParams, { soft: true });
     return () => {
       ++requestIdState.current;
     };
-  }, [listParams, loadPage, statusIntersectionIsEmpty, pageSize]);
+  }, [listParams, loadPage]);
 
   const prevPageRef = useRef(page);
   useEffect(() => {
@@ -520,7 +515,9 @@ function SubscribersListClientInner() {
   const showPager = !initialLoading && meta.total > 0;
   const showPageSize = showPager && meta.total > Math.min(...[10, 20, 50]);
 
+  // Quitar filtros desmonta el control pulsado: el foco pasa a «Más filtros», que siempre existe.
   function clearFilters() {
+    filtersButtonRef.current?.focus();
     setSearchDraft('');
     setAppliedSearch('');
     setFilters({
@@ -535,7 +532,10 @@ function SubscribersListClientInner() {
   }
 
   function selectQueue(queue: SubscriberQueueKey) {
-    setFilters({ queue: queueSlug === queue ? null : queue });
+    setFilters({
+      queue: queueSlug === queue ? null : queue,
+      ...(STATUS_QUEUES[queue] ? { status: null } : {}),
+    });
   }
 
   const activeFilterItems: SubscriberActiveFilter[] = [];
@@ -581,6 +581,7 @@ function SubscribersListClientInner() {
   }
 
   function removeFilter(key: string) {
+    filtersButtonRef.current?.focus();
     setFilters({ [key]: null });
   }
 
@@ -675,7 +676,7 @@ function SubscribersListClientInner() {
     return <TableHead>{label}</TableHead>;
   }
 
-  const mobileSortOptions = useMemo(() => {
+  const panelSortOptions = useMemo(() => {
     const options = [{ value: '', label: 'Orden por defecto' }];
     for (const field of sortableFields) {
       const label = SORTABLE_COLUMN_LABELS[field] ?? field;
@@ -685,7 +686,7 @@ function SubscribersListClientInner() {
     return options;
   }, [sortableFields]);
 
-  const mobileSortValue = activeSort ? `${activeSort.by}:${activeSort.dir}` : '';
+  const panelSortValue = activeSort ? `${activeSort.by}:${activeSort.dir}` : '';
 
   const canCreateOpportunity =
     hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_LIST) &&
@@ -769,6 +770,17 @@ function SubscribersListClientInner() {
             maxLength: MAX_SUBSCRIBER_SEARCH_LENGTH,
             placeholder: 'Nombre, documento, teléfono o correo',
           }}
+          moreFilters={{
+            activeCount: [
+              statusFilter,
+              personTypeFilter,
+              segmentFilter,
+              stratumFilter,
+              tagFilter,
+            ].filter(Boolean).length,
+            onOpen: () => setFiltersOpen(true),
+            buttonRef: filtersButtonRef,
+          }}
         />
 
         <div className="space-y-3 px-4 pb-4 md:px-5">
@@ -781,23 +793,20 @@ function SubscribersListClientInner() {
             onRetry={() => void loadQueueCounts()}
           />
           <SubscriberMoreFilters
-            status={statusFilter}
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            status={queueStatus ?? statusFilter}
             personType={personTypeFilter}
             segment={segmentFilter}
             stratum={stratumFilter}
-            onStatusChange={(value) => setFilters({ status: value || null })}
-            onPersonTypeChange={(value) => setFilters({ personType: value || null })}
-            onSegmentChange={(value) => setFilters({ customerSegment: value || null })}
-            onStratumChange={(value) => setFilters({ stratum: value || null })}
             tag={tagFilter}
             tagOptions={tagOptions}
-            onTagChange={(value) => setFilters({ tagId: value || null })}
             activeFilters={activeFilterItems}
             hasActiveFilters={hasActiveFilters}
             onRemoveFilter={removeFilter}
             onClearFilters={clearFilters}
-            sortValue={mobileSortValue}
-            sortOptions={mobileSortOptions}
+            sortValue={panelSortValue}
+            sortOptions={panelSortOptions}
             showSort={canSort}
             sortDisabled={refreshing}
             onApply={(draft) => {
@@ -812,13 +821,17 @@ function SubscribersListClientInner() {
                 nextSortBy = sortBy;
                 nextSortDir = sortDir;
               }
+              // Sin cola, o con una cola de estado, «Estado» y los chips son el mismo filtro.
+              const stateDrivesQueue = !queueSlug || Boolean(queueStatus);
+              const nextQueue = stateDrivesQueue ? statusQueueFor(draft.status) : queueSlug;
               setQuery(
                 {
                   page: 1,
                   sortBy: nextSortBy,
                   sortDir: nextSortDir,
                   filters: {
-                    status: draft.status || null,
+                    queue: nextQueue,
+                    status: stateDrivesQueue && nextQueue ? null : draft.status || null,
                     personType: draft.personType || null,
                     customerSegment: draft.segment || null,
                     stratum: draft.stratum || null,
@@ -873,6 +886,16 @@ function SubscribersListClientInner() {
 
           {!initialLoading && !error && records.length === 0 && identifierMatches.length === 0 ? (
             <EmptyState
+              {...(hasActiveFilters &&
+              !(queueSlug === 'pendingActivation' && !hasFiltersBesideQueue)
+                ? {
+                    action: (
+                      <Button type="button" variant="secondary" onClick={clearFilters}>
+                        Limpiar filtros
+                      </Button>
+                    ),
+                  }
+                : {})}
               variant="embedded"
               icon={<CircleDashed />}
               title={
@@ -914,9 +937,6 @@ function SubscribersListClientInner() {
 
                   {!initialLoading &&
                     records.map((subscriber, index) => {
-                      const identityDetails = formatSubscriberListIdentityDetails(subscriber, {
-                        documentRestricted: !fieldAccess.documentList,
-                      });
                       const service = formatSubscriberPrimaryService(subscriber);
                       const activationPending = formatSubscriberActivationPending(subscriber);
 
@@ -954,11 +974,10 @@ function SubscribersListClientInner() {
                                       },
                                     )}
                                   </p>
-                                  {identityDetails ? (
-                                    <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                                      {identityDetails}
-                                    </p>
-                                  ) : null}
+                                  <SubscriberListIdentity
+                                    subscriber={subscriber}
+                                    className="mt-1 block"
+                                  />
                                 </div>
                               </Link>
                             </Button>

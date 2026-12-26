@@ -190,6 +190,34 @@ describe('AssuranceCreateTicketForm', () => {
     expect(await screen.findByText('El asunto es obligatorio.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['termina en sus últimos cuatro', '900123456', 'Acme Colombia — Documento terminado en 3456'],
+    ['de cuatro caracteres no se revela', '9876', 'Acme Colombia'],
+  ])('sin ciudad ni correo, el documento %s', async (_case, documentNumber, option) => {
+    const response = buildSubscriberListResponse();
+    (subscribersApi.list as jest.Mock).mockResolvedValue({
+      ...response,
+      data: [{ ...response.data[0], city: null, email: null, documentNumber }],
+    });
+    render(
+      <AssuranceCreateTicketForm
+        assignees={[buildAssignee()]}
+        slaPolicies={[]}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        isSubmitting={false}
+        error={null}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Suscriptor' }), {
+      target: { value: 'Acme' },
+    });
+
+    expect(await screen.findByRole('option', { name: option })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(documentNumber);
+  });
+
   it('CA-SO-05 busca el suscriptor existente y envía su id seleccionado', async () => {
     const onSubmit = jest.fn().mockResolvedValue(undefined);
 

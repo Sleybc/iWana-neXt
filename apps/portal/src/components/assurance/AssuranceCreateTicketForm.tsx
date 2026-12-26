@@ -31,7 +31,7 @@ import {
   type InternalUser,
 } from '@/lib/api-client';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
-import { formatSubscriberName } from '@/components/crm/subscribers/subscriber-ui';
+import { documentTail, formatSubscriberName } from '@/components/crm/subscribers/subscriber-ui';
 import {
   ASSURANCE_EMPTY_QUEUE_LABEL,
   ASSURANCE_FIELD_DECISION_OPTIONS,
@@ -153,13 +153,19 @@ interface AssuranceCreateTicketFormProps {
   /** Servicios ya cargados en la ficha que se ofrecen en «Relacionado con». */
   subscriberServices?: ReadonlyArray<{ id: string; label: string }>;
   allowWfmFollowUp?: boolean;
+  /** Abre con «Visita técnica» requerida y «Agendar ahora» ya elegidos. */
+  requestVisit?: boolean;
   onSubmit: (payload: AssuranceCreateTicketSubmitPayload) => Promise<void>;
   onCancel: () => void;
   isSubmitting: boolean;
   error: string | null;
 }
 
-function buildDefaultValues(receivedAt: string, subscriberId?: string): AssuranceTicketFormValues {
+function buildDefaultValues(
+  receivedAt: string,
+  subscriberId: string | undefined,
+  requestVisit: boolean,
+): AssuranceTicketFormValues {
   return {
     type: TicketType.CUSTOMER_INCIDENT,
     priority: TicketPriority.NORMAL,
@@ -172,8 +178,10 @@ function buildDefaultValues(receivedAt: string, subscriberId?: string): Assuranc
     subjectRefId: '',
     assignedUserId: '',
     queueName: '',
-    fieldDecision: TicketFieldDecision.NOT_REQUIRED,
-    followUpAction: 'ticket-only',
+    fieldDecision: requestVisit
+      ? TicketFieldDecision.FIELD_SERVICE_REQUIRED
+      : TicketFieldDecision.NOT_REQUIRED,
+    followUpAction: requestVisit ? 'schedule-now' : 'ticket-only',
     slaPolicyId: '',
     pqrReceivedAt: receivedAt,
     pqrReceivedAtReason: '',
@@ -186,6 +194,7 @@ export function AssuranceCreateTicketForm({
   subscriber = null,
   subscriberServices = NO_SUBSCRIBER_SERVICES,
   allowWfmFollowUp = false,
+  requestVisit = false,
   onSubmit,
   onCancel,
   isSubmitting,
@@ -229,11 +238,17 @@ export function AssuranceCreateTicketForm({
     });
 
     return {
-      items: response.data.map((item) => ({
-        id: item.id,
-        label: item.commercialName?.trim() || formatSubscriberName(item),
-        sublabel: item.city?.trim() || item.email?.trim() || item.documentNumber?.trim() || null,
-      })),
+      items: response.data.map((item) => {
+        const tail = documentTail(item.documentNumber);
+        return {
+          id: item.id,
+          label: item.commercialName?.trim() || formatSubscriberName(item),
+          sublabel:
+            item.city?.trim() ||
+            item.email?.trim() ||
+            (tail ? `Documento terminado en ${tail}` : null),
+        };
+      }),
       total: response.total,
     };
   }, []);
@@ -249,7 +264,7 @@ export function AssuranceCreateTicketForm({
     formState: { errors },
   } = useForm<z.input<typeof formSchema>, unknown, AssuranceTicketFormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: buildDefaultValues(defaultReceivedAt, subscriber?.id),
+    defaultValues: buildDefaultValues(defaultReceivedAt, subscriber?.id, requestVisit),
   });
 
   const requesterType = watch('requesterType');

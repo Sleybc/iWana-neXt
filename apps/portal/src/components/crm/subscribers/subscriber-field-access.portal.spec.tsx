@@ -29,7 +29,7 @@ import { SubscriberOverviewTab } from './SubscriberOverviewTab';
 import { SubscriberPeek } from './SubscriberPeek';
 import { SubscriberSections } from './SubscriberSections';
 import { TaxProfileBlock } from './TaxProfileBlock';
-import { formatSubscriberListIdentityDetails } from './subscriber-ui';
+import { SubscriberListIdentity } from './SubscriberListIdentity';
 
 type Status = 'ready' | 'degraded' | 'loading';
 const mockAccess: { status: Status; granted: Set<AccessPermissionKey>; ctx: unknown } = {
@@ -191,12 +191,11 @@ describe('Grupos de campos sin permiso — tarjeta móvil y listado', () => {
       businessName: 'Empresa sintética',
     });
 
-    expect(formatSubscriberListIdentityDetails(juridica, { documentRestricted: true })).not.toMatch(
-      /restringido/i,
-    );
-    expect(formatSubscriberListIdentityDetails(juridica, { documentRestricted: true })).toContain(
-      '900000000',
-    );
+    grant('ready', K.CRM_SUBSCRIBERS_LIST);
+    const { container } = render(<SubscriberListIdentity subscriber={juridica} />);
+
+    expect(container).not.toHaveTextContent(/restringido/i);
+    expect(container).toHaveTextContent('NIT ••••0000terminado en 0000');
   });
 
   it('un titular con datos bloqueados no recibe línea de documento ni de contacto restringido', () => {

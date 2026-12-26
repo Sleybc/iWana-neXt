@@ -694,16 +694,36 @@ describe('MOD05 deuda B3 — punto 3: encabezado sin régimen tributario', () =>
     ).toBeNull();
   });
 
-  it('muestra que no hay RUT declarado cuando no se exige y conserva el pendiente de IVA', () => {
+  it.each([
+    ['VAT_RESPONSIBILITY', 'la pestaña Tributario'],
+    ['RUT_RESPONSIBILITIES', 'la pestaña Tributario'],
+  ] as const)(
+    'con %s pendiente la franja lo pide y el aviso de IVA no se repite',
+    (field, tabs) => {
+      render(
+        <SubscriberHeader
+          subscriber={subscriberFixture({
+            vatResponsibility: null,
+            rutResponsibilities: [],
+            fiscalCompleteness: { complete: false, missing: [field] },
+          })}
+          onChangeStatus={jest.fn()}
+          onAddContact={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByText(`Completa estos datos en ${tabs}:`)).toBeInTheDocument();
+      expect(screen.queryByText('Sin RUT declarado')).not.toBeInTheDocument();
+      expect(screen.queryByText('Pendiente de completar')).not.toBeInTheDocument();
+    },
+  );
+
+  it('si solo falta el dígito del NIT conserva el aviso de IVA y manda a Datos', () => {
     render(
       <SubscriberHeader
         subscriber={subscriberFixture({
-          vatResponsibility: null,
           rutResponsibilities: [],
-          fiscalCompleteness: {
-            complete: false,
-            missing: ['VAT_RESPONSIBILITY'],
-          },
+          fiscalCompleteness: { complete: false, missing: ['NIT_VERIFICATION_DIGIT'] },
         })}
         onChangeStatus={jest.fn()}
         onAddContact={jest.fn()}
@@ -711,7 +731,7 @@ describe('MOD05 deuda B3 — punto 3: encabezado sin régimen tributario', () =>
     );
 
     expect(screen.getByText('Sin RUT declarado')).toBeInTheDocument();
-    expect(screen.getByText('Pendiente de completar')).toBeInTheDocument();
+    expect(screen.getByText('Completa estos datos en la pestaña Datos:')).toBeInTheDocument();
   });
 });
 
@@ -955,7 +975,6 @@ describe('MOD05 deuda CD-04 — detalle restringido con campos fiscales autoriza
       />,
     );
 
-    expect(screen.getByText('Pendiente de completar')).toBeInTheDocument();
     const alert = screen.getByText(FISCAL_TITLE).closest('[role="status"]') as HTMLElement;
     await user.click(within(alert).getByRole('button', { name: 'Completar datos fiscales' }));
     expect(onCompleteFiscalData).toHaveBeenCalledTimes(1);

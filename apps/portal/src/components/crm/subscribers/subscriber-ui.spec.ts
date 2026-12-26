@@ -47,6 +47,14 @@ describe('formatContractAlias', () => {
     expect(formatContractAlias('  casa__ÁLVARO  ')).toBe('Casa Álvaro');
     expect(formatContractAlias(null)).toBe('');
   });
+
+  it('no deforma lo que escribió una persona: solo recorta y une espacios', () => {
+    const { formatContractAlias } =
+      jest.requireActual<typeof import('./subscriber-ui')>('./subscriber-ui');
+    expect(formatContractAlias('  Sede   de prueba ')).toBe('Sede de prueba');
+    expect(formatContractAlias('Finca FTTH')).toBe('Finca FTTH');
+    expect(formatContractAlias('casa_principal')).toBe('Casa Principal');
+  });
 });
 
 describe('formatSubscriberActivationPending', () => {

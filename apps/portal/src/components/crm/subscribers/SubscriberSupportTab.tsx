@@ -31,6 +31,7 @@ import { getAssuranceTicketPath } from '@/components/assurance/assurance-routes'
 import { formatContractAlias, formatSubscriberName } from './subscriber-ui';
 import { SUBSCRIBER_TICKETS_PANEL_ID, SubscriberTicketsSection } from './SubscriberTicketsSection';
 import {
+  SUBSCRIBER_VISITS_PANEL_ID,
   SubscriberVisitsSection,
   isOpenVisitEntry,
   type VisitEntry,
@@ -72,6 +73,9 @@ interface SubscriberSupportTabProps {
   subscriber: SubscriberRecord;
   /** Servicios ya cargados en la ficha; se ofrecen en «Relacionado con» al crear (spec §8). */
   contracts?: ContractResponse[];
+  /** «Registrar ▾ → Ticket o Visita»: se atiende una sola vez. */
+  registerRequest?: 'ticket' | 'visita' | null;
+  onRegisterRequestHandled?: () => void;
 }
 
 type AssuranceTicketSharedProps = Omit<AssuranceTicketDetailProps, 'children' | 'openInPageHref'>;
@@ -192,6 +196,8 @@ function focusPanelHeading(panelId: string): void {
 export function SubscriberSupportTab({
   subscriber,
   contracts = NO_CONTRACTS,
+  registerRequest = null,
+  onRegisterRequestHandled,
 }: SubscriberSupportTabProps) {
   const router = useRouter();
   const { hasPermission } = usePermissions();
@@ -209,6 +215,8 @@ export function SubscriberSupportTab({
     !subscriber.privacyRestricted && (canManageTickets || (canReadTickets && canReadUsers));
   const shouldLoadPolicies = !subscriber.privacyRestricted && (canReadTickets || canManageTickets);
   const [createOpen, setCreateOpen] = useState(false);
+  /** El diálogo se abrió desde «Registrar ▾ → Visita»: nace pidiendo la visita. */
+  const [createWithVisit, setCreateWithVisit] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   // Ticket creado en este diálogo cuya visita falló: el formulario no se ofrece de nuevo (evita duplicarlo).
@@ -271,6 +279,29 @@ export function SubscriberSupportTab({
     setCreateContinueHref(null);
     setCreatedTicketId(null);
   }, []);
+
+  const openCreate = useCallback(
+    (withVisit = false) => {
+      setCreateError(null);
+      setCreatedWithoutVisit(false);
+      setCreateWithVisit(withVisit);
+      dismissCreateFeedback();
+      setCreateOpen(true);
+    },
+    [dismissCreateFeedback],
+  );
+
+  useEffect(() => {
+    if (!registerRequest) return;
+    onRegisterRequestHandled?.();
+    if (canManageTickets) {
+      openCreate(registerRequest === 'visita');
+      return;
+    }
+    // Sin permiso de tickets no hay alta de visita: se lleva al panel de visitas. En el siguiente
+    // cuadro, para no perder el foco frente al que la pestaña pone en su panel.
+    window.requestAnimationFrame(() => focusPanelHeading(SUBSCRIBER_VISITS_PANEL_ID));
+  }, [registerRequest, onRegisterRequestHandled, canManageTickets, openCreate]);
 
   const closeCreate = useCallback(() => {
     if (createSubmitting) return;
@@ -639,9 +670,7 @@ export function SubscriberSupportTab({
     onCreateFollowUpTicket: canManageTickets
       ? () => {
           if (!splitView) closeDrawer();
-          setCreateError(null);
-          dismissCreateFeedback();
-          setCreateOpen(true);
+          openCreate();
         }
       : undefined,
     onAddComment: (payload: AssuranceCommentSubmission) =>
@@ -740,12 +769,7 @@ export function SubscriberSupportTab({
                   size="sm"
                   className="gap-1.5"
                   aria-label="Crear ticket"
-                  onClick={() => {
-                    setCreateError(null);
-                    setCreatedWithoutVisit(false);
-                    dismissCreateFeedback();
-                    setCreateOpen(true);
-                  }}
+                  onClick={() => openCreate()}
                 >
                   <Plus className="h-4 w-4" aria-hidden />
                   {splitView ? 'Crear' : 'Crear ticket'}
@@ -804,6 +828,7 @@ export function SubscriberSupportTab({
                 subscriber={subscriberPickerItem}
                 subscriberServices={subscriberServices}
                 allowWfmFollowUp={canManageWfmSchedule}
+                requestVisit={createWithVisit}
                 assignees={assignees}
                 slaPolicies={slaPolicies}
                 error={createError}

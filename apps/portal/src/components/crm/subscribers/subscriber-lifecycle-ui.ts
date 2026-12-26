@@ -5,6 +5,7 @@ import {
   type LifecyclePreviewRequest,
 } from '@iwana/shared';
 import type { Contract } from '@/lib/api-client';
+import { formatContractAlias } from './subscriber-ui';
 
 export const LIFECYCLE_REASON_LABELS: Record<string, string> = {
   MORA: 'Mora en el pago',
@@ -54,7 +55,7 @@ export function formatLifecycleDate(value: string | null | undefined): string {
 export function contractServiceName(contract: Contract): string {
   const snapshotName = contract.planSnapshotJson.name;
   const planName = typeof snapshotName === 'string' ? snapshotName : '';
-  return contract.alias.trim() || planName || 'Servicio';
+  return formatContractAlias(contract.alias) || planName || 'Servicio';
 }
 
 export function isEligibleLifecycleContract(contract: Contract, action: LifecycleAction): boolean {
@@ -70,12 +71,17 @@ export function lifecycleSuccessMessage(
 ): { title: string; description: string } {
   const subject = affectedCount === 1 ? 'servicio' : 'servicios';
   const verb = affectedCount === 1 ? 'suspendió' : 'suspendieron';
+  const one = affectedCount === 1;
   const title =
     action === 'SUSPEND'
-      ? 'Servicios suspendidos'
+      ? one
+        ? 'Servicio suspendido'
+        : 'Servicios suspendidos'
       : action === 'REACTIVATE'
-        ? 'Servicios reactivados'
-        : affectedCount === 1
+        ? one
+          ? 'Servicio reactivado'
+          : 'Servicios reactivados'
+        : one
           ? 'Servicio terminado'
           : 'Servicios terminados';
   const description =

@@ -44,6 +44,8 @@ La rev. 4 de la referencia comparó con capturas de 2018 y 2020 y marcó como al
 | **F · Documentos** | Pestaña o tarjeta «Documentos» del suscriptor: lista (tipo, fecha, autor, versión, visible para el titular) que reúne los soportes del expediente de origen, la evidencia de estrato y los PDF de cobro; «+ Documento» con **Subir**. Generar desde plantilla llega con la fase «Cierre de venta» (D4) | Soportes versionados del expediente y su estado; cifrado y control de acceso existentes |
 | **G · Insignias derivadas** | Insignias de color en ficha y lista calculadas desde datos reales: tratamiento de IVA, datos fiscales incompletos, contacto pendiente, deuda vencida, suspendido. Etiquetas manuales solo para criterio del operador (decisión D2) | Colas de la lista; ninguna insignia se escribe a mano si existe el dato |
 
+> **Ajuste 2026-12-26 (auditoría de UI, P2).** B: cada opción de «Registrar ▾» abre su flujo; «Visita» abre «Crear ticket» con la visita técnica requerida y «Agendar ahora», porque no hay alta directa de visita. E: la página del servicio lleva las migas «Suscriptores › titular › servicio». G: «Servicio suspendido» solo sale si el suscriptor no está ya Suspendido; con IVA o RUT pendientes, el encabezado muestra solo la franja.
+
 **Fuera de alcance:** pestañas separadas por tipo de documento de cobro (MOD14 ya las agrupa en Facturación), bandeja de tickets dividida (dueño MOD09), página de ajustes (dueño de cada módulo), portal del suscriptor.
 
 ## 4. Patrón página o diálogo

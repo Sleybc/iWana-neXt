@@ -10,6 +10,7 @@ import {
 import { Button } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
+import { formatContractAlias } from '@/components/crm/subscribers/subscriber-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { formatBillingMoney, moneyCents } from './billing-copy';
@@ -150,7 +151,9 @@ export function BillingNotStartedNotice({
         </div>
       ) : null}
       {affected.map((summary) => {
-        const alias = contracts.find((contract) => contract.id === summary.contractId)?.alias;
+        const alias = formatContractAlias(
+          contracts.find((contract) => contract.id === summary.contractId)?.alias,
+        );
         return (
           <BillingNotice
             key={summary.contractId}
@@ -171,7 +174,7 @@ export function BillingNotStartedNotice({
                   aria-label={alias ? `${FIRST_CHARGE_ACTION} de ${alias}` : undefined}
                   {...lock(stale, () => {
                     setResult(null);
-                    setTarget({ contractId: summary.contractId, alias: alias ?? null });
+                    setTarget({ contractId: summary.contractId, alias: alias || null });
                   })}
                 >
                   {FIRST_CHARGE_ACTION}

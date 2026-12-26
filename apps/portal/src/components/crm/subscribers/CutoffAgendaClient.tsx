@@ -30,7 +30,7 @@ import type { Contract, CutoffAgendaItem, CutoffAgendaResponse } from '@/lib/api
 import { billingCyclesApi, contractsApi } from '@/lib/api-client';
 import { formatBillingMoney, PAYMENT_STATES } from '@/components/billing/billing-copy';
 import { SubscriberLifecycleDialog } from './SubscriberLifecycleDialog';
-import { formatBillingDate } from './billing-cycle-ui';
+import { formatBillingShortDate } from './billing-cycle-ui';
 
 const AGENDA_PAGE_SIZE = 25;
 const AGENDA_RESOURCE = { singular: 'servicio', plural: 'servicios' } as const;
@@ -327,7 +327,7 @@ export function CutoffAgendaClient() {
                           <TableRow key={item.contractId}>
                             <TableCell>{item.subscriberDisplayName}</TableCell>
                             <TableCell>{item.planName ?? 'Sin plan'}</TableCell>
-                            <TableCell numeric>{formatBillingDate(item.cutoffDate)}</TableCell>
+                            <TableCell numeric>{formatBillingShortDate(item.cutoffDate)}</TableCell>
                             <TableCell>
                               <AgendaPaymentState item={item} />
                             </TableCell>
@@ -355,7 +355,7 @@ export function CutoffAgendaClient() {
                             { label: 'Plan', value: item.planName ?? 'Sin plan' },
                             {
                               label: 'Fecha de corte',
-                              value: formatBillingDate(item.cutoffDate),
+                              value: formatBillingShortDate(item.cutoffDate),
                               numeric: true,
                             },
                             { label: 'Estado de pago', value: <AgendaPaymentState item={item} /> },

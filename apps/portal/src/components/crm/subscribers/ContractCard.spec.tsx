@@ -147,7 +147,7 @@ describe('ContractCard — menú accesible del servicio', () => {
   it('anuncia expansión, permite recorrer acciones por teclado y devuelve el foco con Escape', async () => {
     const user = userEvent.setup();
     renderCard();
-    const trigger = screen.getByRole('button', { name: 'Acciones de Sede Principal' });
+    const trigger = screen.getByRole('button', { name: 'Acciones de Sede principal' });
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     trigger.focus();
@@ -165,7 +165,7 @@ describe('ContractCard — menú accesible del servicio', () => {
   it('el clic exterior cierra el menú sin un velo local', async () => {
     const user = userEvent.setup();
     const { container } = renderCard();
-    await user.click(screen.getByRole('button', { name: 'Acciones de Sede Principal' }));
+    await user.click(screen.getByRole('button', { name: 'Acciones de Sede principal' }));
     expect(screen.getByRole('menuitem', { name: 'Terminar' })).toBeInTheDocument();
     expect(container.querySelector('div.fixed.inset-0')).toBeNull();
     await user.click(document.body);
@@ -183,7 +183,7 @@ describe('ContractCard — menú accesible del servicio', () => {
     );
     expect(screen.getByRole('button', { name: 'Acciones de este servicio' })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Acciones de Sede Principal' }),
+      screen.queryByRole('button', { name: 'Acciones de Sede principal' }),
     ).not.toBeInTheDocument();
   });
 
@@ -456,7 +456,7 @@ describe('ContractCard — ciclo y próximo corte', () => {
         onViewDetail={jest.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Acciones de Sede Principal' }));
+    await user.click(screen.getByRole('button', { name: 'Acciones de Sede principal' }));
     const menu = screen.getByRole('menu');
     expect(within(menu).queryByText('Activar')).not.toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Eliminar borrador' })).toBeInTheDocument();
@@ -474,7 +474,7 @@ describe('ContractCard — nombres largos', () => {
         onViewDetail={jest.fn()}
       />,
     );
-    for (const text of ['Sede Principal', 'Plan Fibra 300']) {
+    for (const text of ['Sede principal', 'Plan Fibra 300']) {
       const node = screen.getByText(text);
       expect(node).not.toHaveClass('truncate');
     }

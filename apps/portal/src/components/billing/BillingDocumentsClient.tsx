@@ -28,6 +28,7 @@ import {
 } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { AccessPermissionKey } from '@iwana/shared';
+import { formatContractAlias } from '@/components/crm/subscribers/subscriber-ui';
 import {
   billingApi,
   billingCyclesApi,
@@ -584,7 +585,7 @@ function GenerateDocumentsDialog({
                       <option value="">Selecciona un contrato</option>
                       {contracts.data.data.map((contract) => (
                         <option key={contract.id} value={contract.id}>
-                          {contract.alias}
+                          {formatContractAlias(contract.alias)}
                         </option>
                       ))}
                     </Select>

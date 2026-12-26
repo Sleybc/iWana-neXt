@@ -237,7 +237,7 @@ export function SubscriberPeek({
               <Badge variant={SUBSCRIBER_STATUS_META[data.subscriber.status].variant}>
                 {statusLabel}
               </Badge>
-              <Button asChild variant="secondary" size="sm">
+              <Button asChild variant="primary" size="sm">
                 <Link href={`/dashboard/crm/subscribers/${encodeURIComponent(data.subscriber.id)}`}>
                   Abrir ficha
                 </Link>
@@ -334,7 +334,7 @@ export function SubscriberPeek({
               <div className="space-y-2 border-t border-line-subtle pt-4">
                 <Button
                   type="button"
-                  variant="primary"
+                  variant={action === 'SUSPEND' ? 'softDestructive' : 'secondary'}
                   disabled={eligibleActionContracts.length === 0}
                   onClick={() => setLifecycleAction(action)}
                   className="w-full"

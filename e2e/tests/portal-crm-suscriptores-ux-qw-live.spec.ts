@@ -185,7 +185,9 @@ test('V1 real: un prospecto queda fuera de la búsqueda y conserva su ficha', as
   const result = (await response.json()) as { data: Array<{ id: string }> };
   expect(detail.subscriber.status).toBe('PROSPECT');
   expect(result.data.map(({ id }) => id)).not.toContain(target.id);
+  await page.getByRole('button', { name: 'Más filtros' }).click();
   await page.getByRole('combobox', { name: 'Estado', exact: true }).click();
+  await page.getByRole('option', { name: 'Suspendido', exact: true }).click();
   const filterResponse = page.waitForResponse((candidate) => {
     const url = new URL(candidate.url());
     return (
@@ -194,7 +196,7 @@ test('V1 real: un prospecto queda fuera de la búsqueda y conserva su ficha', as
       candidate.request().method() === 'POST'
     );
   });
-  await page.getByRole('option', { name: 'Suspendido', exact: true }).click();
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
   const filtered = await filterResponse;
   expect(filtered.status()).toBe(200);
   const filteredResult = (await filtered.json()) as { data: Array<{ id: string }> };
@@ -384,12 +386,14 @@ test('V1 controlado: búsqueda exacta, tabs, facturación y móvil', async ({ pa
       .getByRole('table', { name: 'Listado de suscriptores' })
       .getByRole('row', { name: /Titular Sintético/u }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Más filtros' }).click();
   await page.getByRole('combobox', { name: 'Estado', exact: true }).click();
   await page.getByRole('option', { name: 'Suspendido', exact: true }).click();
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
   await expect(page.getByText('No se encontraron resultados', { exact: true })).toBeVisible();
   await expect.poll(() => searches).toBe(2);
   await expect(search).toHaveValue('1000000001');
-  await expect(page).toHaveURL(/status=SUSPENDED/u);
+  await expect(page).toHaveURL(/queue=suspended/u);
   expect(page.url()).not.toContain('1000000001');
   await page.goto('/dashboard/crm/subscribers/qa-subscriber?tab=datos');
   await expect(page.getByRole('tab', { name: 'Datos', exact: true })).toHaveAttribute(

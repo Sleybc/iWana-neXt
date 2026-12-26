@@ -489,11 +489,11 @@ test('permite revisar la suspensión total y reactivar solo el servicio seleccio
   await dialog.getByRole('combobox', { name: 'Motivo *' }).click();
   await page.getByRole('option', { name: 'Pago registrado', exact: true }).click();
   await dialog.getByRole('button', { name: 'Ver vista previa', exact: true }).click();
-  await expect(dialog.getByText('Se reactivarán 1 servicio.', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Se reactivará 1 servicio.', { exact: true })).toBeVisible();
   await expect(dialog.getByText('El suscriptor quedará Activo.', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Reactivar 1 servicio', exact: true }).click();
 
-  await expect(page.getByText('Servicios reactivados', { exact: true })).toBeVisible();
+  await expect(page.getByText('Servicio reactivado', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Suspender servicios', exact: true }),
   ).toBeVisible();

@@ -309,6 +309,11 @@ test.describe('Ficha del suscriptor estilo UISP (live)', () => {
       'Servicio',
     ]);
     await page.getByRole('menuitem', { name: 'Ticket', exact: true }).click();
+    const ticketDialog = page.getByRole('dialog', { name: /Crear ticket para/u });
+    await expect(ticketDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ticketDialog).toHaveCount(0);
+    await expect(register).toBeFocused();
     await expect(page.getByRole('tab', { name: 'Soporte', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -329,10 +334,7 @@ test.describe('Ficha del suscriptor estilo UISP (live)', () => {
     await page.getByRole('tab', { name: 'Vista general', exact: true }).click();
     await register.click();
     await page.getByRole('menuitem', { name: 'Servicio', exact: true }).click();
-    await expect(page.getByRole('tab', { name: 'Servicios', exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await expect(page).toHaveURL(new RegExp(`/dashboard/crm/subscribers/${id}/services/new`, 'u'));
   });
 
   test('CA-5/CA-8: páginas de alta y de detalle de servicio', async ({ page }) => {

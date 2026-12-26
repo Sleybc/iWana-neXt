@@ -160,7 +160,7 @@ function DefaultItemContent({ item }: { item: SearchablePickerItem }) {
       <span className="block truncate font-medium">{item.label}</span>
       {/* La raya larga es parte del nombre accesible «label — sublabel» (CA-PICK-04). */}
       <span className="sr-only"> — </span>
-      <span className="block truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+      <span className="block truncate text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
         {sub}
       </span>
     </span>

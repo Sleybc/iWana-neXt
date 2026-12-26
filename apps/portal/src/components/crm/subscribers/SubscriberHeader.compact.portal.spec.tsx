@@ -104,8 +104,25 @@ describe('SubscriberHeader compacto', () => {
     expect(within(header).getByRole('button', { name: 'Más acciones' })).toBeInTheDocument();
   });
 
-  it('resume los datos fiscales en una línea sin perder los términos', () => {
+  it('las etiquetas de la ficha pasan a varias líneas sin recortarse', () => {
+    renderHeader({
+      tags: [{ id: 'tag-1', name: 'Etiqueta sintética', color: '#2563EB' }],
+    } as Partial<SubscriberRecord>);
+    const list = screen.getByRole('list', { name: 'Etiquetas' });
+    expect(list).toHaveClass('flex-wrap', 'overflow-visible', '[&>li>span]:max-w-full');
+    expect(list).not.toHaveClass('flex-nowrap', 'overflow-hidden');
+    expect(list.parentElement).toHaveClass('flex-wrap');
+  });
+
+  it('no repite el aviso de IVA mientras la franja pide IVA o RUT', () => {
     renderHeader();
+    expect(screen.queryByText('Responsabilidad de IVA', { selector: 'dt' })).toBeNull();
+  });
+
+  it('resume los datos fiscales en una línea sin perder los términos', () => {
+    renderHeader({
+      fiscalCompleteness: { complete: false, missing: ['LEGAL_REPRESENTATIVE'] },
+    } as Partial<SubscriberRecord>);
     const dl = screen.getByText('Responsabilidad de IVA', { selector: 'dt' }).closest('dl')!;
     expect(dl.className).toContain('flex');
     expect(

@@ -11,7 +11,10 @@ const isHexColor = (value: string): value is `#${string}` => value.startsWith('#
 /** Chip con el color de la etiqueta (`Badge dataColor`: el texto es negro o blanco por contraste). */
 export function SubscriberTagChip({ tag }: SubscriberTagChipProps) {
   return (
-    <Badge {...(isHexColor(tag.color) ? { dataColor: tag.color } : {})} className="max-w-40">
+    <Badge
+      {...(isHexColor(tag.color) ? { dataColor: tag.color } : {})}
+      className="max-w-[min(10rem,100%)]"
+    >
       <span className="truncate">{tag.name}</span>
     </Badge>
   );

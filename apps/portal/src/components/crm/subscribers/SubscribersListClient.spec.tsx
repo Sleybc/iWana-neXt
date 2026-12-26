@@ -150,6 +150,14 @@ function pageMeta(partial: Partial<ListMeta>): ListMeta {
   };
 }
 
+async function applyStatusFilter(user: ReturnType<typeof userEvent.setup>, option: string) {
+  await user.click(screen.getByRole('button', { name: /^Más filtros/ }));
+  const panel = screen.getByRole('dialog', { name: 'Más filtros' });
+  await user.click(within(panel).getByRole('combobox', { name: 'Estado' }));
+  await user.click(screen.getByRole('option', { name: option }));
+  await user.click(within(panel).getByRole('button', { name: 'Aplicar' }));
+}
+
 function expectTextPresent(text: string) {
   expect(screen.getAllByText(text).length).toBeGreaterThan(0);
 }
@@ -341,6 +349,31 @@ describe('SubscribersListClient ADR-065', () => {
       expect(within(card).queryByRole('link', { name: /WhatsApp a/ })).not.toBeInTheDocument();
     },
   );
+
+  it('la fila no contiene el documento completo, solo los últimos cuatro', async () => {
+    listMock.mockResolvedValue({
+      data: [
+        subscriberFixture(
+          'sub-documento',
+          { firstName: 'Ana', lastName: 'Documento' },
+          { documentNumber: '1234564050' },
+        ),
+      ],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
+
+    render(<SubscribersListClient />);
+
+    const row = await screen.findByRole('row', { name: /Ana Documento/ });
+    expect(row).not.toHaveTextContent('1234564050');
+    expect(within(row).getByText('terminado en 4050')).toHaveClass('sr-only');
+    expect(
+      within(row).getByRole('link', {
+        name: /Ana Documento Cédula de ciudadanía terminado en 4050 · Persona natural/,
+      }),
+    ).toBeInTheDocument();
+  });
 
   it('muestra Sin servicios vigentes en la fila cuando la proyección indica cero servicios activos o suspendidos', async () => {
     listMock.mockResolvedValue({
@@ -769,16 +802,148 @@ describe('SubscribersListClient ADR-065', () => {
       expectTextPresent('Ana Pérez');
     });
 
-    await user.click(screen.getByRole('combobox', { name: 'Estado' }));
-    await user.click(await screen.findByRole('option', { name: /Activo/i }));
+    await applyStatusFilter(user, 'Activo');
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalled();
     });
     const href = String(replaceMock.mock.calls.at(-1)?.[0]);
-    expect(href).toContain('status=ACTIVE');
+    expect(href).toContain('queue=active');
+    expect(href).not.toContain('status=');
     expect(href).not.toContain('page=');
   });
+
+  describe('chips de estado y select «Estado»: un solo filtro', () => {
+    beforeEach(() => {
+      listMock.mockResolvedValue({ data: [], meta: pageMeta({ total: 0 }) });
+    });
+
+    async function chooseInPanel(user: ReturnType<typeof userEvent.setup>, option: string) {
+      await applyStatusFilter(user, option);
+      await waitFor(() => expect(replaceMock).toHaveBeenCalled());
+    }
+
+    it('con una URL contradictoria manda la cola y limpia status', async () => {
+      searchParamsMock = new URLSearchParams('queue=active&status=SUSPENDED');
+      render(<SubscribersListClient />);
+      await waitFor(() =>
+        expect(replaceMock).toHaveBeenCalledWith('/dashboard/crm/subscribers?queue=active', {
+          scroll: false,
+        }),
+      );
+      expect(listMock).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 20,
+        status: SubscriberStatus.ACTIVE,
+      });
+      expect(screen.getByRole('button', { name: 'Más filtros' })).not.toHaveTextContent('1');
+      const strip = screen.getByRole('group', { name: 'Filtros activos' });
+      expect(within(strip).getAllByRole('button', { name: /^Quitar filtro/ })).toHaveLength(1);
+    });
+
+    it('el panel muestra el estado de la cola y «Cancelado» quita la cola', async () => {
+      searchParamsMock = new URLSearchParams('queue=suspended');
+      const user = userEvent.setup();
+      render(<SubscribersListClient />);
+      await user.click(await screen.findByRole('button', { name: 'Más filtros' }));
+      const panel = screen.getByRole('dialog', { name: 'Más filtros' });
+      const select = within(panel).getByRole('combobox', { name: 'Estado' });
+      expect(select).toHaveTextContent('Suspendido');
+      await user.click(select);
+      await user.click(screen.getByRole('option', { name: 'Cancelado' }));
+      await user.click(within(panel).getByRole('button', { name: 'Aplicar' }));
+      await waitFor(() => expect(searchParamsMock.toString()).toBe('status=CANCELLED'));
+    });
+
+    it('el chip «Activos» borra el status de la URL', async () => {
+      searchParamsMock = new URLSearchParams('status=CANCELLED');
+      queueCountsMock.mockResolvedValue({ active: 1 });
+      const user = userEvent.setup();
+      render(<SubscribersListClient />);
+      await user.click(await screen.findByRole('button', { name: /^Activos/ }));
+      await waitFor(() => expect(searchParamsMock.toString()).toBe('queue=active'));
+    });
+
+    it('con otra cola, el estado del panel se combina', async () => {
+      searchParamsMock = new URLSearchParams('queue=contactPending');
+      const user = userEvent.setup();
+      render(<SubscribersListClient />);
+      await chooseInPanel(user, 'Activo');
+      expect(searchParamsMock.get('queue')).toBe('contactPending');
+      expect(searchParamsMock.get('status')).toBe('ACTIVE');
+    });
+
+    it('el vacío con filtros ofrece «Limpiar filtros» y devuelve el foco a «Más filtros»', async () => {
+      searchParamsMock = new URLSearchParams('stratum=3');
+      const user = userEvent.setup();
+      render(<SubscribersListClient />);
+      const empty = (await screen.findByText('No se encontraron resultados'))
+        .parentElement as HTMLElement;
+      await user.click(within(empty).getByRole('button', { name: 'Limpiar filtros' }));
+      await waitFor(() => expect(searchParamsMock.toString()).toBe(''));
+      expect(screen.getByRole('button', { name: /^Más filtros/ })).toHaveFocus();
+    });
+  });
+
+  it('cuenta los filtros en «Más filtros», los muestra en la franja y devuelve el foco', async () => {
+    listMock.mockResolvedValue({
+      data: [subscriberFixture('sub-1', { firstName: 'Ana', lastName: 'Pérez' })],
+      total: 1,
+      meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+    });
+    searchParamsMock = new URLSearchParams('status=ACTIVE&stratum=3');
+    const user = userEvent.setup();
+    render(<SubscribersListClient />);
+    await waitFor(() => expectTextPresent('Ana Pérez'));
+
+    // En escritorio no hay campos en línea y la franja no se oculta.
+    expect(screen.queryByRole('combobox', { name: 'Estado' })).not.toBeInTheDocument();
+    const strip = screen.getByRole('group', { name: 'Filtros activos' });
+    expect(strip).not.toHaveClass('md:hidden');
+    expect(within(strip).getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
+    expect(
+      within(strip).getByRole('button', { name: 'Quitar filtro: Estrato: Estrato 3' }),
+    ).toBeInTheDocument();
+
+    const trigger = screen.getByRole('button', { name: /^Más filtros.*2 activos/ });
+    await user.click(trigger);
+    const panel = screen.getByRole('dialog', { name: 'Más filtros' });
+    await user.click(within(panel).getByRole('button', { name: 'Cerrar filtros' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['Quitar filtro: Estrato: Estrato 3', 'Limpiar filtros'])(
+    '«%s» deja el foco en «Más filtros», también después de recargar',
+    async (control) => {
+      listMock.mockResolvedValue({
+        data: [subscriberFixture('sub-1', { firstName: 'Ana', lastName: 'Pérez' })],
+        total: 1,
+        meta: pageMeta({ page: 1, total: 1, totalPages: 1 }),
+      });
+      searchParamsMock = new URLSearchParams('stratum=3');
+      const user = userEvent.setup();
+      const { rerender } = render(<SubscribersListClient />);
+      await waitFor(() => expectTextPresent('Ana Pérez'));
+
+      // La URL nueva llega con el `rerender`, como una navegación: si el mock la cambia en el
+      // acto, un render intermedio la lee sin cambio de estado y el efecto de carga se pierde.
+      let nextHref = '';
+      replaceMock.mockImplementation((href: string) => {
+        nextHref = href;
+      });
+      await user.click(screen.getByRole('button', { name: control }));
+      searchParamsMock = new URLSearchParams(nextHref.split('?')[1] ?? '');
+      rerender(<SubscribersListClient />);
+      await act(async () => undefined);
+
+      await waitFor(() => expect(listMock).toHaveBeenLastCalledWith({ page: 1, limit: 20 }));
+      expect(screen.queryByRole('group', { name: 'Filtros activos' })).not.toBeInTheDocument();
+      await act(async () => undefined);
+      expect(screen.getByRole('button', { name: /^Más filtros/ })).toHaveFocus();
+    },
+  );
 
   it('CA-LO-05 selecciona una cola en URL y combina la búsqueda local con filtros', async () => {
     queueCountsMock.mockResolvedValue({
@@ -1153,8 +1318,7 @@ describe('Búsqueda unificada de suscriptores', () => {
         expect.objectContaining({ search: 'DOC-SYNTHETIC' }),
       ),
     );
-    await user.click(screen.getByRole('combobox', { name: 'Estado' }));
-    await user.click(screen.getByRole('option', { name: 'Suspendido' }));
+    await applyStatusFilter(user, 'Suspendido');
     rerender(<SubscribersListClient />);
 
     await waitFor(() =>
@@ -1166,9 +1330,10 @@ describe('Búsqueda unificada de suscriptores', () => {
       }),
     );
     expect(field).toHaveValue('DOC-SYNTHETIC');
-    expect(searchParamsMock.toString()).toBe('status=SUSPENDED');
+    expect(searchParamsMock.toString()).toBe('queue=suspended');
     expect(await screen.findByText('No se encontraron resultados')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    const strip = screen.getByRole('group', { name: 'Filtros activos' });
+    await user.click(within(strip).getByRole('button', { name: 'Limpiar filtros' }));
     rerender(<SubscribersListClient />);
     expect(field).toHaveValue('');
     await waitFor(() => expect(listMock).toHaveBeenLastCalledWith({ page: 1, limit: 20 }));
@@ -1234,7 +1399,7 @@ describe('Búsqueda unificada de suscriptores', () => {
     expect(searchParamsMock.toString()).toBe('page=2');
   });
 
-  it('combina el término exacto con el filtro confirmado en el panel móvil', async () => {
+  it('combina el término exacto con el filtro confirmado en el panel', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<SubscribersListClient />);
     await user.type(screen.getByRole('searchbox'), 'synthetic@example.invalid');
@@ -1258,7 +1423,7 @@ describe('Búsqueda unificada de suscriptores', () => {
         limit: 20,
       }),
     );
-    expect(searchParamsMock.toString()).toBe('status=SUSPENDED');
+    expect(searchParamsMock.toString()).toBe('queue=suspended');
   });
 
   it('ignora una respuesta anterior cuando ya aplicó una nueva búsqueda', async () => {

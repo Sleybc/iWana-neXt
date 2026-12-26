@@ -15,6 +15,7 @@ import { SubscriberLifecycleDialog } from './SubscriberLifecycleDialog';
 import { SubscriberTechnicalServiceSection } from './SubscriberTechnicalServiceSection';
 import { BackToServicesLink, ServicePageFrame } from './ServicePageFrame';
 import { lifecycleSuccessMessage } from './subscriber-lifecycle-ui';
+import { formatSubscriberDisplayName } from './subscriber-ui';
 import { useBillingCycles } from './use-billing-cycles';
 import { subscriberServicesHref, useSubscriber360 } from './use-subscriber-360';
 
@@ -102,6 +103,13 @@ export function ContractDetailPageClient() {
               privacyRestricted={subscriber.privacyRestricted}
               anonymizedRequestId={subscriber.anonymizedRequestId}
               canReadPrivacy={canReadPrivacy}
+              pageBreadcrumbs={[
+                { label: 'Suscriptores', href: '/dashboard/crm/subscribers' },
+                {
+                  label: formatSubscriberDisplayName(subscriber),
+                  href: `/dashboard/crm/subscribers/${encodeURIComponent(subscriberId)}`,
+                },
+              ]}
               pageBackAction={<BackToServicesLink subscriberId={subscriberId} />}
               installationMap={map}
               pageAside={

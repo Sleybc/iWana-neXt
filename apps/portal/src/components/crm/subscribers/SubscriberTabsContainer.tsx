@@ -35,6 +35,16 @@ export function SubscriberTabsContainer({
   const currentTabId = currentTab?.id;
   const previousTabId = useRef(currentTabId);
   const focusedPanelId = useRef<string | undefined>(undefined);
+  // Se escucha en `document`: el foco también sale del panel hacia el encabezado, fuera de `Tabs`.
+  useEffect(() => {
+    function trackFocus(event: FocusEvent) {
+      focusedPanelId.current = [...panelRefs.current].find(([, panel]) =>
+        panel.contains(event.target as Node),
+      )?.[0];
+    }
+    document.addEventListener('focusin', trackFocus);
+    return () => document.removeEventListener('focusin', trackFocus);
+  }, []);
   useEffect(() => {
     // Una acción dentro del panel no debe dejar el foco en contenido que acaba de ocultarse.
     if (
@@ -66,13 +76,6 @@ export function SubscriberTabsContainer({
       value={currentTabId ?? ''}
       onValueChange={selectTab}
       className="min-w-0 space-y-4"
-      onFocusCapture={(event) => {
-        focusedPanelId.current = panelRefs.current
-          .get(currentTabId ?? '')
-          ?.contains(event.target as Node)
-          ? currentTabId
-          : undefined;
-      }}
     >
       <TabsList aria-label="Secciones del suscriptor">
         {tabs.map((tab) => (

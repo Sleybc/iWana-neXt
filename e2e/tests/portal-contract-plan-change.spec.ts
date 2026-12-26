@@ -183,7 +183,7 @@ async function installFixture(page: Page, status: 'DRAFT' | 'ACTIVE') {
     new RegExp(`/dashboard/crm/subscribers/qa-plan-subscriber/services/${CONTRACT_ID}$`),
   );
   const detail = page.getByRole('main');
-  await expect(detail.getByRole('heading', { level: 1, name: 'Servicio Sintético' })).toBeVisible();
+  await expect(detail.getByRole('heading', { level: 1, name: 'Servicio sintético' })).toBeVisible();
   await detail.getByRole('button', { name: 'Editar contrato' }).click();
   // cacheComponents conserva la ficha previa oculta en el DOM (Activity): las aserciones de
   // texto se acotan a la región visible del plan, no a todo `main`.

@@ -388,14 +388,20 @@ test.describe('ADR-065 Ola 4 — Suscriptores paginación numerada', () => {
     await expect(pageSizeSelect).toHaveText('10');
     await expect(visiblePagerCount(page, 'Mostrando 1–10 de 45 suscriptores')).toBeVisible();
 
+    await page.getByRole('button', { name: 'Más filtros' }).click();
     await page.getByRole('combobox', { name: 'Estado' }).click();
     await page.getByRole('option', { name: /Suspendido/i }).click();
-    await expect(page).toHaveURL(/status=SUSPENDED/);
+    await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await expect(page).toHaveURL(/queue=suspended/);
     await expect(page.getByText('No se encontraron resultados', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Limpiar filtros' })).toBeVisible();
+    // Se ofrece en la franja de filtros activos y en el vacío.
+    const clearFromStrip = page
+      .getByRole('group', { name: 'Filtros activos' })
+      .getByRole('button', { name: 'Limpiar filtros' });
+    await expect(clearFromStrip).toBeVisible();
     await captureEvidence(page, '1280-empty-filtered-light.png');
 
-    await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+    await clearFromStrip.click();
     await page.goto('/dashboard/crm/subscribers?page=3');
     await expect(subscriberTextInTable(page, 'Eva PáginaTres0')).toBeVisible();
     await expect(visiblePagerCount(page, 'Mostrando 41–45 de 45 suscriptores')).toBeVisible();

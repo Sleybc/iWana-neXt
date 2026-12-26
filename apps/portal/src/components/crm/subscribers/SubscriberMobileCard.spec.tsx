@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { SubscriberMobileCard } from './SubscriberMobileCard';
 import type { SubscriberListItem } from '@iwana/shared';
 
@@ -71,6 +71,8 @@ describe('SubscriberMobileCard', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Fibra sintética')).toBeInTheDocument();
     expect(screen.getByText('Bogotá · +1 servicio')).toBeInTheDocument();
+    expect(screen.getByText('terminado en TICO')).toHaveClass('sr-only');
+    expect(screen.getByRole('article')).not.toHaveTextContent('DOCUMENTO-SINTÉTICO');
     expect(screen.getByRole('link', { name: 'Llamar a Ana Sintética' })).toHaveAttribute(
       'href',
       'tel:+573001234567',
@@ -168,6 +170,52 @@ describe('SubscriberMobileCard', () => {
       </ul>,
     );
     expect(screen.queryByText(/Faltan datos fiscales|Falta teléfono|Sin pendientes/)).toBeNull();
+  });
+});
+
+describe('SubscriberMobileCard — avisos y etiquetas', () => {
+  const flagged = {
+    contactPending: true,
+    vatTreatment: 'EXEMPT',
+    tags: [{ id: 'tag-1', name: 'Etiqueta sintética', color: '#2563EB' }],
+  } as Partial<SubscriberListItem>;
+
+  function renderCard(overrides: Partial<SubscriberListItem>) {
+    render(
+      <ul>
+        <SubscriberMobileCard
+          subscriber={subscriberFixture(overrides)}
+          index={0}
+          countryPrefix="+57"
+          onOpen={jest.fn()}
+        />
+      </ul>,
+    );
+  }
+
+  it('muestra las insignias y las etiquetas fuera del botón de resumen, con el estado junto al nombre', () => {
+    renderCard(flagged);
+    const badges = screen.getByRole('list', { name: 'Insignias del suscriptor' });
+    expect(within(badges).getByText('IVA exento')).toBeInTheDocument();
+    expect(within(badges).getByText('Contacto pendiente')).toBeInTheDocument();
+    const tags = screen.getByRole('list', { name: 'Etiquetas' });
+    expect(within(tags).getByText('Etiqueta sintética')).toBeInTheDocument();
+    const summary = screen.getByRole('button', { name: 'Abrir resumen de Ana Sintética' });
+    expect(summary).not.toContainElement(badges);
+    expect(summary).not.toContainElement(tags);
+    expect(screen.getByRole('heading', { name: 'Ana Sintética' }).parentElement).toHaveTextContent(
+      'Activo',
+    );
+  });
+
+  it.each([
+    ['bloqueados', { privacyRestricted: true }],
+    ['anonimizados', { anonymizedAt: '2026-10-20T10:00:00.000Z' }],
+  ])('no muestra insignias ni etiquetas con datos %s', (_caso, privacy) => {
+    renderCard({ ...flagged, ...privacy });
+    expect(screen.queryByRole('list', { name: 'Insignias del suscriptor' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Etiquetas' })).toBeNull();
+    expect(screen.queryByText(/Etiqueta sintética|IVA exento/)).toBeNull();
   });
 });
 

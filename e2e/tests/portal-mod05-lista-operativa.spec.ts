@@ -445,14 +445,9 @@ test.describe('MOD05 Fase 06 · lista operativa de suscriptores', () => {
     await expect(page.getByRole('heading', { name: 'Revisa el cambio' })).toBeVisible();
     await page.getByRole('button', { name: 'Suspender 1 servicio' }).click();
 
-    // Estado exacto de la fila: la insignia derivada «Servicio suspendido» (spec MOD05 UISP
-    // §3 G) también aparece en la fila y se verifica por separado.
+    // Con el suscriptor suspendido la insignia «Servicio suspendido» no repite su estado.
     await expect(row.getByText('Suspendido', { exact: true })).toBeVisible();
-    await expect(
-      row
-        .getByRole('list', { name: 'Insignias del suscriptor' })
-        .getByText('Servicio suspendido', { exact: true }),
-    ).toBeVisible();
+    await expect(row.getByText('Servicio suspendido', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Activos, 2 suscriptores' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Suspendidos, 3 suscriptores' })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`peek=${SUBSCRIBER_IDS[0]}`));
@@ -474,8 +469,7 @@ test.describe('MOD05 Fase 06 · lista operativa de suscriptores', () => {
 
     await page.goto('/dashboard/crm/subscribers');
     await page.getByRole('heading', { name: 'Suscriptores' }).waitFor();
-    // Desde 7bebb5eb «Más filtros» solo existe en móvil; en escritorio los
-    // filtros van en línea. Se usa otro control visible fuera de la tabla.
+    // Control visible fuera de la tabla que no abre ningún panel al recibir el foco.
     const outsideControl = page.getByRole('link', { name: 'Agenda de corte' });
     await outsideControl.focus();
     await page.keyboard.press('j');

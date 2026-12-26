@@ -187,8 +187,10 @@ function contractDisplayName(contract: Contract): string {
 
 function countCopy(action: LifecycleAction, count: number): string {
   const service = count === 1 ? 'servicio' : 'servicios';
-  if (action === 'SUSPEND') return `Se suspenderán ${count} ${service}.`;
-  if (action === 'REACTIVATE') return `Se reactivarán ${count} ${service}.`;
+  const one = count === 1;
+  if (action === 'SUSPEND') return `Se ${one ? 'suspenderá' : 'suspenderán'} ${count} ${service}.`;
+  if (action === 'REACTIVATE')
+    return `Se ${one ? 'reactivará' : 'reactivarán'} ${count} ${service}.`;
   return count === 1 ? 'Se terminará 1 servicio.' : `Se terminarán ${count} servicios.`;
 }
 
@@ -368,6 +370,9 @@ export function SubscriberLifecycleDialog({
       <SkeletonBlock className="h-12 rounded-xl" />
     </div>
   );
+
+  // Suspender y terminar cortan el servicio: su botón final lo dice (reactivar no).
+  const applyVariant = action === 'REACTIVATE' ? 'primary' : 'destructive';
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -651,6 +656,7 @@ export function SubscriberLifecycleDialog({
               {feedback && !feedback.closeOnly && (
                 <Button
                   type="button"
+                  variant={applyVariant}
                   loading={applying}
                   disabled={applying || !preview || preview.affectedContracts.length === 0}
                   onClick={() => void handleApply()}
@@ -661,6 +667,7 @@ export function SubscriberLifecycleDialog({
               {!feedback && (
                 <Button
                   type="button"
+                  variant={applyVariant}
                   loading={applying}
                   disabled={!canApply}
                   onClick={() => void handleApply()}

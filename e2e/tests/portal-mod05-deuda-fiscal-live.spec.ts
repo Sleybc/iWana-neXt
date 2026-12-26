@@ -951,7 +951,10 @@ test.describe('MOD05 deuda fiscal contra API real de un tenant', () => {
     ]) {
       await expect(page.getByRole('listitem').filter({ hasText: label })).toBeVisible();
     }
-    await expect(page.getByText('Responsabilidades del RUT pendientes de completar')).toBeVisible();
+    // Mientras la franja pide IVA o RUT, el aviso de IVA del encabezado no se repite.
+    await expect(page.getByText('Responsabilidades del RUT pendientes de completar')).toHaveCount(
+      0,
+    );
 
     // El estado del suscriptor es derivado; sin datos fiscales se bloquea el alta del contrato.
     const incompleteContract = await raw(

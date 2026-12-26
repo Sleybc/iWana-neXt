@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  AccessPermissionKey,
   CustomerSegment,
   DocumentType,
   PersonType,
@@ -9,7 +10,7 @@ import {
   VatTreatment,
 } from '@iwana/shared';
 import type { Contract, Subscriber360Response, SubscriberRecord } from '@/lib/api-client';
-import { billingApi, contractsApi, subscribersApi } from '@/lib/api-client';
+import { ApiError, billingApi, contractsApi, subscribersApi } from '@/lib/api-client';
 import { SubscriberDetailClient } from './SubscriberDetailClient';
 
 jest.mock('next/navigation', () => ({
@@ -22,10 +23,11 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+let mockGranted: string[] = [];
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: (() => {
     let ctx: Record<string, unknown> | undefined;
-    return () => (ctx ??= { hasPermission: () => false });
+    return () => (ctx ??= { hasPermission: (key: string) => mockGranted.includes(key) });
   })(),
 }));
 
@@ -158,6 +160,98 @@ describe('SubscriberDetailClient — MOD05 deuda CD-04', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    mockGranted = [];
+  });
+
+  it('error de carga: texto propio sin el mensaje del servidor, reintento que recarga y salida', async () => {
+    const get360 = jest
+      .spyOn(subscribersApi, 'get360')
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Internal server error'))
+      .mockResolvedValue(buildSubscriber360(buildSubscriber()));
+    const user = userEvent.setup();
+
+    render(<SubscriberDetailClient mode="detail" />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No fue posible cargar el suscriptor');
+    expect(alert).toHaveTextContent(
+      'Revisa tu conexión e intenta de nuevo. Si el problema continúa, avisa a soporte.',
+    );
+    expect(screen.queryByText(/Internal server error/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Volver a suscriptores' })).toHaveAttribute(
+      'href',
+      '/dashboard/crm/subscribers',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Titular sintético Apellido sintético' }),
+    ).toBeInTheDocument();
+    expect(get360).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('No fue posible cargar el suscriptor')).not.toBeInTheDocument();
+  });
+
+  it('404: dice que no existe, ofrece volver y no propone reintentar', async () => {
+    jest
+      .spyOn(subscribersApi, 'get360')
+      .mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Subscriber not found'));
+
+    render(<SubscriberDetailClient mode="detail" />);
+
+    expect(await screen.findByText('No encontramos este suscriptor')).toBeInTheDocument();
+    expect(screen.queryByText(/Subscriber not found/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Volver a suscriptores' })).toBeInTheDocument();
+  });
+
+  it('el aviso de la suspensión queda antes de las pestañas, se anuncia una vez y devuelve el foco', async () => {
+    mockGranted = [
+      AccessPermissionKey.CRM_SUBSCRIBERS_CREATE,
+      AccessPermissionKey.CRM_SUBSCRIBERS_STATUS_MANAGE,
+    ];
+    jest
+      .spyOn(subscribersApi, 'get360')
+      .mockResolvedValue(
+        buildSubscriber360(buildSubscriber({ hasLiveContracts: true }), [
+          { ...buildSuspendedContract(), status: 'ACTIVE' } as Contract,
+        ]),
+      );
+    jest.spyOn(subscribersApi, 'previewServices').mockResolvedValue({
+      action: 'SUSPEND',
+      affectedContracts: [
+        { id: 'contract-suspended', fromStatus: 'ACTIVE', toStatus: 'SUSPENDED' },
+      ],
+      subscriberStatus: { from: SubscriberStatus.ACTIVE, to: SubscriberStatus.SUSPENDED },
+      hasLiveContracts: true,
+      warnings: [],
+    });
+    jest.spyOn(subscribersApi, 'suspendServices').mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    render(<SubscriberDetailClient mode="detail" />);
+
+    const trigger = await screen.findByRole('button', { name: 'Suspender servicios' });
+    await user.click(trigger);
+    await user.click(await screen.findByRole('combobox', { name: 'Motivo *' }));
+    await user.click(await screen.findByRole('option', { name: 'Mora en el pago' }));
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    expect(screen.getByText('Se suspenderá 1 servicio.')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Suspender 1 servicio' }));
+
+    const title = await screen.findByText('Servicio suspendido');
+    const region = title.closest('[role="status"]') as HTMLElement;
+    expect(region).not.toBeNull();
+    expect(region.querySelector('[role="status"], [role="alert"]')).toBeNull();
+    expect(
+      title.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    await user.click(within(region).getByRole('button', { name: 'Cerrar aviso' }));
+    expect(screen.queryByText('Servicio suspendido')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('CA-UX-LC-P0-01: no muestra el skeleton si la ficha carga antes de 300 ms', async () => {
@@ -260,7 +354,9 @@ describe('SubscriberDetailClient — MOD05 deuda CD-04', () => {
       name: 'Completar datos fiscales',
     });
     expect(screen.getAllByText('Responsabilidad de IVA').length).toBeGreaterThan(0);
-    expect(screen.getByText('Gran contribuyente · Agente de retención de IVA')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Gran contribuyente · Agente de retención de IVA'),
+    ).not.toBeInTheDocument();
     await user.click(completeButton);
 
     expect(screen.getByRole('tab', { name: 'Tributario' })).toHaveAttribute(

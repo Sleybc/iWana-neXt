@@ -281,7 +281,14 @@ describe('SubscriberPeek', () => {
     expect(screen.getByText('Sede de prueba')).toBeInTheDocument();
     expect(screen.getByText('Fibra de prueba')).toBeInTheDocument();
     expect(screen.getByText(/Mora en el pago/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Suspender servicios' })).toBeInTheDocument();
+    // «Abrir ficha» es la única principal del panel; suspender va en peligro suave.
+    expect(screen.getByRole('button', { name: 'Suspender servicios' })).toHaveClass(
+      'text-error-700',
+    );
+    expect(screen.getByRole('button', { name: 'Suspender servicios' })).not.toHaveClass(
+      'bg-iwana-primary',
+    );
+    expect(screen.getByRole('link', { name: 'Abrir ficha' })).toHaveClass('bg-iwana-primary');
     expect(screen.queryByText('ACTIVE')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir ficha' })).toHaveAttribute(
       'href',
@@ -312,6 +319,25 @@ describe('SubscriberPeek', () => {
       expect(screen.queryByText('Teléfono sin formato válido')).not.toBeInTheDocument();
     },
   );
+
+  it('reactivar va como secundaria, no como principal', async () => {
+    getByIdMock.mockResolvedValue(subscriberFixture({ status: 'SUSPENDED' } as never));
+    listContractsMock.mockResolvedValue({ data: [contractFixture({ status: 'SUSPENDED' })] });
+    render(
+      <SubscriberPeek
+        open
+        subscriberId="00000000-0000-4000-8000-000000000001"
+        projectedContact={{}}
+        onClose={jest.fn()}
+        onChanged={jest.fn()}
+        onGoToServices={jest.fn()}
+      />,
+    );
+
+    const reactivate = await screen.findByRole('button', { name: 'Reactivar servicios' });
+    expect(reactivate).not.toHaveClass('bg-iwana-primary');
+    expect(reactivate).not.toHaveClass('text-error-700');
+  });
 
   it('mantiene solo plan y estado en un registro anonimizado', async () => {
     getByIdMock.mockResolvedValue(subscriberFixture({ anonymizedAt: '2026-10-19T10:00:00.000Z' }));

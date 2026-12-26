@@ -30,6 +30,11 @@ describe('SubscriberTagChips', () => {
     expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
   });
 
+  it('cada chip encoge dentro de su elemento para no montarse sobre el siguiente', () => {
+    render(<SubscriberTagChips tags={[chip(1)]} />);
+    expect(screen.getByText('Etiqueta 1').parentElement).toHaveClass('max-w-[min(10rem,100%)]');
+  });
+
   it('muestra 3 y resume el resto con «+N» accesible', () => {
     render(<SubscriberTagChips tags={[1, 2, 3, 4, 5].map((n) => chip(n))} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(4);

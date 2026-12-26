@@ -186,7 +186,7 @@ describe('ContractDetailDrawer — edición y transiciones', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
-    expect(screen.getByRole('heading', { name: 'Sede Principal' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sede principal' })).toBeInTheDocument();
     expect(screen.queryByText('Alias sin guardar')).toBeNull();
   });
 

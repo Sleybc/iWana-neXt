@@ -10,13 +10,13 @@ import {
   VatTreatment,
 } from '@iwana/shared';
 import { portalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
+import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { DEPARTAMENTOS } from '@/components/crm/expedientes/expediente-ui';
 import {
   isRestrictedValue,
   RESTRICTED_BY_PERMISSIONS_LABEL,
 } from '@/components/scheduling/visit-request-field-access';
 import { getCommercialActivationDetailLabel } from '@/components/network/network-provisioning-labels';
-import { DOCUMENT_RESTRICTED_LABEL, showsRestrictedDocument } from './subscriber-document-access';
 
 const LOCATION_CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'o', 'u']);
 
@@ -55,13 +55,15 @@ function toSentenceCaseLocation(value: string): string {
     .join(' ');
 }
 
-/** Alias de servicio legible: sin guiones bajos y con cada palabra en mayúscula inicial. */
+/**
+ * Alias de servicio legible. Con guion bajo (importado) o sin ninguna mayúscula se quitan los
+ * guiones y cada palabra queda con mayúscula inicial; lo que escribió una persona no se toca.
+ */
 export function formatContractAlias(value: string | null | undefined): string {
-  return (value ?? '')
-    .replace(/_+/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
+  const raw = value ?? '';
+  const words = raw.replace(/_+/g, ' ').split(/\s+/).filter(Boolean);
+  if (!raw.includes('_') && /\p{Lu}/u.test(raw)) return words.join(' ');
+  return words
     .map(
       (word) =>
         word.charAt(0).toLocaleUpperCase('es-CO') + word.slice(1).toLocaleLowerCase('es-CO'),
@@ -215,53 +217,26 @@ export function formatSubscriberName(
   return fullName || 'Sin nombre';
 }
 
-export function formatDocumentDisplay(
-  subscriber: Pick<
-    SubscriberListItem,
-    'personType' | 'documentType' | 'documentNumber' | 'nit' | 'nitVerificationDigit'
-  >,
+/** Nombre del titular en encabezados y migas: respeta el bloqueo y la anonimización. */
+export function formatSubscriberDisplayName(
+  subscriber: Parameters<typeof formatSubscriberName>[0] & {
+    anonymizedAt?: string | null | undefined;
+    privacyRestricted?: boolean | undefined;
+  },
 ): string {
-  if (subscriber.personType === PersonType.JURIDICA) {
-    const nit = subscriber.nit?.trim();
-    if (!nit) return 'Sin NIT';
-    return subscriber.nitVerificationDigit ? `${nit}-${subscriber.nitVerificationDigit}` : nit;
-  }
-
-  const typeLabel = DOCUMENT_TYPE_OPTIONS.find(
-    (item) => item.value === subscriber.documentType,
-  )?.label;
-  if (!subscriber.documentNumber) return typeLabel ? `${typeLabel} pendiente` : 'Sin documento';
-  return typeLabel ? `${typeLabel}: ${subscriber.documentNumber}` : subscriber.documentNumber;
+  return privacyDisplayValue(subscriber.anonymizedAt ? null : formatSubscriberName(subscriber), {
+    privacyRestricted: Boolean(subscriber.privacyRestricted),
+    anonymizedAt: subscriber.anonymizedAt ?? null,
+  });
 }
 
-export function formatSubscriberListIdentityDetails(
-  subscriber: SubscriberListItem,
-  /** `documentRestricted`: el rol no tiene `document.list`; el número no llega y se avisa. */
-  options: { documentRestricted?: boolean } = {},
-): string {
-  if (subscriber.privacyRestricted || subscriber.anonymizedAt) return '';
-
-  const documentAvailable =
-    subscriber.personType === PersonType.JURIDICA
-      ? Boolean(subscriber.nit?.trim())
-      : Boolean(subscriber.documentNumber?.trim());
-
-  // Sin el permiso el número llega enmascarado: se muestra tal cual y se aclara por qué.
-  const documentDisplay = showsRestrictedDocument(subscriber)
-    ? `${formatDocumentDisplay(subscriber)} (${DOCUMENT_RESTRICTED_LABEL.toLowerCase()})`
-    : formatDocumentDisplay(subscriber);
-  // El NIT de persona jurídica no es parte del grupo Documento: no se restringe.
-  const documentRestrictedByRole =
-    options.documentRestricted === true &&
-    subscriber.personType !== PersonType.JURIDICA &&
-    !documentAvailable;
-
-  return [
-    ...(documentAvailable ? [documentDisplay] : []),
-    ...(documentRestrictedByRole ? [`Documento ${DOCUMENT_RESTRICTED_LABEL.toLowerCase()}`] : []),
-    PERSON_TYPE_META[subscriber.personType].label,
-    CUSTOMER_SEGMENT_META[subscriber.customerSegment].label,
-  ].join(' · ');
+/**
+ * Lo único del documento que se muestra fuera de la ficha: los últimos cuatro caracteres. Vacío si
+ * hay menos de cinco, porque la terminación sería casi todo el número.
+ */
+export function documentTail(value: string | null | undefined): string {
+  const number = value?.trim() ?? '';
+  return number.length >= 5 ? number.slice(-4) : '';
 }
 
 export interface MunicipalityAccess {

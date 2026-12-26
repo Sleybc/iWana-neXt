@@ -1,7 +1,9 @@
 'use client';
 
-import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '@iwana/ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock, PageHeader } from '@iwana/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey, PersonType } from '@iwana/shared';
 import type { LifecycleAction, TransitionStatusPayload } from '@iwana/shared';
@@ -25,6 +27,7 @@ import { SubscriberTabsContainer } from './SubscriberTabsContainer';
 import { TaxProfileBlock } from './TaxProfileBlock';
 import { ServiciosTab } from './ServiciosTab';
 import { SubscriberLifecycleDialog } from './SubscriberLifecycleDialog';
+import { lifecycleSuccessMessage } from './subscriber-lifecycle-ui';
 import { SubscriberOverviewTab } from './SubscriberOverviewTab';
 import { SubscriberInstalledEquipmentCard } from './SubscriberOverviewCards';
 import { SubscriberEquipmentTab } from './SubscriberEquipmentTab';
@@ -42,14 +45,6 @@ import { newContractHref } from './use-subscriber-360';
 
 interface SubscriberDetailClientProps {
   mode: 'create' | 'detail';
-}
-
-function mapError(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.message;
-  }
-
-  return 'No fue posible completar la operación del suscriptor.';
 }
 
 const SUBSCRIBER_TAB_IDS = [
@@ -100,7 +95,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
   const equipment = useSubscriberEquipment(subscriberId, mode === 'detail' && canReadEquipment);
   const [loading, setLoading] = useState(mode === 'detail');
   const [showLoadingSkeleton, setShowLoadingSkeleton] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // El mensaje crudo del servidor nunca llega a la pantalla: solo se distingue el 404.
+  const [error, setError] = useState<'not-found' | 'failed' | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [statusDialogMode, setStatusDialogMode] = useState<'advance' | 'cancel'>('advance');
   const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
@@ -109,10 +105,36 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
     title: string;
     description: string;
   } | null>(null);
+  // Al cerrar el aviso el foco vuelve a quien lanzó la acción, o al encabezado si ya no existe.
+  const lifecycleTriggerRef = useRef<HTMLElement | null>(null);
+  const headerBlockRef = useRef<HTMLDivElement | null>(null);
+  const openLifecycle = (action: LifecycleAction, contractId: string | null) => {
+    lifecycleTriggerRef.current = document.activeElement as HTMLElement | null;
+    setLifecycleAction(action);
+    setLifecycleContractId(contractId);
+    setLifecycleSuccess(null);
+  };
+  const closeLifecycleNotice = () => {
+    setLifecycleSuccess(null);
+    const trigger = lifecycleTriggerRef.current;
+    if (trigger?.isConnected && trigger !== document.body) trigger.focus();
+    else headerBlockRef.current?.focus();
+  };
   const [activeSubscriberTab, setActiveSubscriberTab] = useState(urlTab);
   const [fiscalDirty, setFiscalDirty] = useState(false);
   // «Registrar ▾ → Documento» abre la pestaña Documentos y lleva el foco a su título (§3 F).
   const [documentsFocusRequest, setDocumentsFocusRequest] = useState(0);
+  // Petición de «Registrar ▾» que la pestaña destino consume una sola vez.
+  const [registerRequest, setRegisterRequest] = useState<'pago' | 'ticket' | 'visita' | null>(null);
+  const consumeRegisterRequest = useCallback(() => setRegisterRequest(null), []);
+  // Si la persona cambia de pestaña antes de que se atienda (estado de cuenta cargando), se descarta.
+  useEffect(() => {
+    setRegisterRequest((current) =>
+      current && activeSubscriberTab !== (current === 'pago' ? 'facturacion' : 'soporte')
+        ? null
+        : current,
+    );
+  }, [activeSubscriberTab]);
   const selectSubscriberTab = useCallback(
     (tabId: string) => {
       setActiveSubscriberTab(tabId);
@@ -174,7 +196,9 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
         const response = await subscribersApi.get360(subscriberId);
         setSubscriber360(response);
       } catch (loadError) {
-        setError(mapError(loadError));
+        setError(
+          loadError instanceof ApiError && loadError.status === 404 ? 'not-found' : 'failed',
+        );
       } finally {
         setLoading(false);
       }
@@ -208,19 +232,28 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
         id: 'pago',
         label: 'Pago',
         allowed: canReadBilling && canRegisterPayment,
-        onSelect: () => selectSubscriberTab('facturacion'),
+        onSelect: () => {
+          selectSubscriberTab('facturacion');
+          setRegisterRequest('pago');
+        },
       },
       {
         id: 'ticket',
         label: 'Ticket',
         allowed: canManageTickets,
-        onSelect: () => selectSubscriberTab('soporte'),
+        onSelect: () => {
+          selectSubscriberTab('soporte');
+          setRegisterRequest('ticket');
+        },
       },
       {
         id: 'visita',
         label: 'Visita',
         allowed: canManageVisits,
-        onSelect: () => selectSubscriberTab('soporte'),
+        onSelect: () => {
+          selectSubscriberTab('soporte');
+          setRegisterRequest('visita');
+        },
       },
       {
         id: 'documento',
@@ -236,7 +269,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
         label: 'Servicio',
         // Alta de contrato: la API la exige con `crm.contracts.manage`, no con claves del suscriptor.
         allowed: canManageContracts,
-        onSelect: () => selectSubscriberTab('servicios'),
+        onSelect: () => router.push(newContractHref(subscriber.id)),
       },
     ];
     return options
@@ -251,6 +284,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
     canManageExpedientes,
     canManageContracts,
     selectSubscriberTab,
+    router,
   ]);
 
   const tabs = useMemo(() => {
@@ -307,11 +341,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
                 // drawer abierto y su estado tras cambiar el plan o activar.
                 await loadSubscriber(true);
               }}
-              onOpenLifecycle={(action, contractId) => {
-                setLifecycleAction(action);
-                setLifecycleContractId(contractId ?? null);
-                setLifecycleSuccess(null);
-              }}
+              onOpenLifecycle={(action, contractId) => openLifecycle(action, contractId ?? null)}
             />
             {canReadNetworkProvisioning ? (
               <SubscriberTechnicalServiceSection subscriberId={subscriber.id} />
@@ -341,6 +371,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
                   subscriberId={subscriber.id}
                   contracts={subscriber360?.contracts ?? []}
                   statement={statement}
+                  paymentRequested={registerRequest === 'pago'}
+                  onPaymentRequestHandled={consumeRegisterRequest}
                 />
               ),
             },
@@ -353,6 +385,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
           <SubscriberSupportTab
             subscriber={subscriber}
             contracts={subscriber360?.contracts ?? []}
+            registerRequest={registerRequest === 'pago' ? null : registerRequest}
+            onRegisterRequestHandled={consumeRegisterRequest}
           />
         ),
       },
@@ -450,6 +484,8 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
     statement,
     anonymized,
     documentsFocusRequest,
+    registerRequest,
+    consumeRegisterRequest,
   ]);
 
   if (mode === 'create') {
@@ -511,15 +547,46 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
       )}
 
       {error && (
-        <Alert variant="error">
-          <AlertTitle>No fue posible cargar el suscriptor</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+        <div className="space-y-4">
+          <Button asChild variant="link" size="sm">
+            <Link href="/dashboard/crm/subscribers">
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Volver a suscriptores
+            </Link>
+          </Button>
+          {error === 'not-found' ? (
+            <Alert variant="warning">
+              <AlertTitle>No encontramos este suscriptor</AlertTitle>
+              <AlertDescription>
+                Es posible que el enlace esté incompleto o que el suscriptor ya no exista.
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <Alert
+              variant="error"
+              live="assertive"
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void loadSubscriber(Boolean(subscriber360))}
+                >
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No fue posible cargar el suscriptor</AlertTitle>
+              <AlertDescription>
+                Revisa tu conexión e intenta de nuevo. Si el problema continúa, avisa a soporte.
+              </AlertDescription>
+            </Alert>
+          )}
+        </div>
       )}
 
       {!loading && subscriber && (
         <>
-          <div>
+          <div ref={headerBlockRef} tabIndex={-1}>
             <SubscriberHeader
               subscriber={subscriber}
               contracts={subscriber360?.contracts ?? []}
@@ -529,11 +596,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
                 setStatusDialogMode('advance');
                 setDialogOpen(true);
               }}
-              onOpenLifecycle={(action) => {
-                setLifecycleAction(action);
-                setLifecycleContractId(null);
-                setLifecycleSuccess(null);
-              }}
+              onOpenLifecycle={(action) => openLifecycle(action, null)}
               onCancelSubscriber={() => {
                 setStatusDialogMode('cancel');
                 setDialogOpen(true);
@@ -575,6 +638,15 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
                 }
               />
             ) : null}
+            {/* Región persistente (§3.4): existe antes del aviso, que entra sin `role` propio. */}
+            <div role="status" aria-atomic="true">
+              {lifecycleSuccess ? (
+                <Alert variant="success" live="off" className="mt-2" onClose={closeLifecycleNotice}>
+                  <AlertTitle>{lifecycleSuccess.title}</AlertTitle>
+                  <AlertDescription>{lifecycleSuccess.description}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           </div>
 
           <div>
@@ -617,35 +689,9 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
               onGoToServices={() => selectSubscriberTab('servicios')}
               onSuccess={async (action, affectedCount) => {
                 await loadSubscriber(true);
-                const subject = affectedCount === 1 ? 'servicio' : 'servicios';
-                const verb = affectedCount === 1 ? 'suspendió' : 'suspendieron';
-                const title =
-                  action === 'SUSPEND'
-                    ? 'Servicios suspendidos'
-                    : action === 'REACTIVATE'
-                      ? 'Servicios reactivados'
-                      : affectedCount === 1
-                        ? 'Servicio terminado'
-                        : 'Servicios terminados';
-                const description =
-                  action === 'SUSPEND'
-                    ? `Se ${verb} ${affectedCount} ${subject}.`
-                    : action === 'REACTIVATE'
-                      ? affectedCount === 1
-                        ? 'Se reactivó 1 servicio.'
-                        : `Se reactivaron ${affectedCount} servicios.`
-                      : affectedCount === 1
-                        ? 'Se terminó 1 servicio.'
-                        : `Se terminaron ${affectedCount} servicios.`;
-                setLifecycleSuccess({ title, description });
+                setLifecycleSuccess(lifecycleSuccessMessage(action, affectedCount));
               }}
             />
-          )}
-          {lifecycleSuccess && (
-            <Alert variant="success">
-              <AlertTitle>{lifecycleSuccess.title}</AlertTitle>
-              <AlertDescription>{lifecycleSuccess.description}</AlertDescription>
-            </Alert>
           )}
         </>
       )}

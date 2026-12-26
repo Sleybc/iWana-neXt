@@ -2,6 +2,7 @@
 
 import { formatCivilDay } from '@/lib/agenda-time';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   Building2,
   Calendar,
@@ -26,7 +27,8 @@ import {
   OperationalSidePeek,
   Select,
   Textarea,
-  PageHeader,
+  EntityHeader,
+  type EntityHeaderCrumb,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -137,6 +139,8 @@ interface ContractDetailDrawerProps {
 export interface ContractDetailViewProps extends Omit<ContractDetailDrawerProps, 'onClose'> {
   layout: 'drawer' | 'page';
   onClose?: () => void;
+  /** Página: migas hasta el titular; la del servicio la agrega la vista. */
+  pageBreadcrumbs?: readonly EntityHeaderCrumb[];
   /** Página: acción de la cabecera (volver a los servicios del suscriptor). */
   pageBackAction?: ReactNode;
   /** Página: mapa del punto de servicio dentro de «Servicio e instalación». */
@@ -255,6 +259,7 @@ export function ContractDetailDrawer(props: ContractDetailDrawerProps) {
 /** Estado y acciones del contrato, compuestos como panel lateral o como página. */
 export function ContractDetailView({
   layout,
+  pageBreadcrumbs,
   pageBackAction,
   installationMap,
   pageAside,
@@ -716,7 +721,7 @@ export function ContractDetailView({
             value={
               currentContract.titularAnonymizedAt
                 ? null
-                : privacyDisplayValue(contract.alias, {
+                : privacyDisplayValue(formatContractAlias(contract.alias), {
                     anonymizedAt: currentContract.titularAnonymizedAt,
                   })
             }
@@ -1309,18 +1314,22 @@ export function ContractDetailView({
       <div className="space-y-4">
         {announcer}
         <div ref={pageRef} inert={changingPlan || undefined} className="space-y-4">
-          <PageHeader
-            title={contractTitle}
-            description={
-              <span className="flex flex-wrap items-center gap-2">
-                <span>Contrato de servicio</span>
+          <EntityHeader
+            name={contractTitle}
+            {...(pageBreadcrumbs
+              ? { breadcrumbs: [...pageBreadcrumbs, { label: contractTitle }] }
+              : {})}
+            linkComponent={Link}
+            subtitle="Contrato de servicio"
+            status={
+              <>
                 <ContractStatusBadge status={contract.status} />
                 <PrivacyAnonymizedBadge
                   anonymizedAt={currentContract.titularAnonymizedAt}
                   anonymizedRequestId={anonymizedRequestId}
                   canReadPrivacy={canReadPrivacy}
                 />
-              </span>
+              </>
             }
             actions={pageBackAction}
           />

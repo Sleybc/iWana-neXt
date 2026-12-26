@@ -68,8 +68,9 @@ export function deriveSubscriberBadges(input: SubscriberBadgeInput): SubscriberD
     badges.push({ id: 'overdue-debt', label: 'Deuda vencida', variant: 'error' });
   }
 
+  // Con el suscriptor suspendido ya lo dice su estado: la insignia solo avisa lo que no se ve.
   if (
-    input.status === SubscriberStatus.SUSPENDED ||
+    input.status !== SubscriberStatus.SUSPENDED &&
     input.serviceStatuses?.some((status) => status === 'SUSPENDED')
   ) {
     badges.push({ id: 'service-suspended', label: 'Servicio suspendido', variant: 'error' });

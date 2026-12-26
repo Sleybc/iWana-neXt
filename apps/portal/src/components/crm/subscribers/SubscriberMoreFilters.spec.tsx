@@ -1,3 +1,4 @@
+import { useState, type ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CustomerSegment, PersonType, SubscriberStatus } from '@iwana/shared';
@@ -9,10 +10,6 @@ const baseProps = {
   personType: '',
   segment: '',
   stratum: '',
-  onStatusChange: jest.fn(),
-  onPersonTypeChange: jest.fn(),
-  onSegmentChange: jest.fn(),
-  onStratumChange: jest.fn(),
   activeFilters: [],
   onRemoveFilter: jest.fn(),
   onClearFilters: jest.fn(),
@@ -27,25 +24,53 @@ const baseProps = {
   onApply: jest.fn(),
 };
 
+type HarnessProps = Omit<ComponentProps<typeof SubscriberMoreFilters>, 'open' | 'onOpenChange'>;
+
+// El disparador es de `ListToolbar`: aquí se simula con un botón propio.
+function Harness(props: HarnessProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Más filtros
+      </button>
+      <SubscriberMoreFilters {...props} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+async function openPanel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Más filtros' }));
+  return screen.getByRole('dialog', { name: 'Más filtros' });
+}
+
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  panel: HTMLElement,
+  field: string,
+  option: string,
+) {
+  await user.click(within(panel).getByRole('combobox', { name: field }));
+  await user.click(screen.getByRole('option', { name: option }));
+}
+
 describe('SubscriberMoreFilters', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
   });
 
-  it('muestra los desplegables de escritorio desde el inicio y reserva el botón para móvil', () => {
-    render(<SubscriberMoreFilters {...baseProps} />);
-    for (const name of ['Estado', 'Tipo de persona', 'Segmento', 'Estrato']) {
-      expect(screen.getByRole('combobox', { name })).toBeInTheDocument();
-    }
-    expect(screen.getByRole('button', { name: 'Más filtros' })).toHaveClass('md:hidden');
+  it('no deja campos en línea: los filtros solo existen dentro del panel, en cualquier ancho', () => {
+    render(<Harness {...baseProps} />);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Filtros activos' })).not.toBeInTheDocument();
   });
 
   it('muestra los filtros seleccionados y permite retirar uno o limpiar varios', () => {
     const onRemoveFilter = jest.fn();
     const onClearFilters = jest.fn();
     render(
-      <SubscriberMoreFilters
+      <Harness
         {...baseProps}
         hasActiveFilters
         status={SubscriberStatus.ACTIVE}
@@ -62,6 +87,7 @@ describe('SubscriberMoreFilters', () => {
       />,
     );
 
+    expect(screen.getByRole('group', { name: 'Filtros activos' })).not.toHaveClass('md:hidden');
     expect(
       screen.getByRole('button', { name: 'Quitar filtro: Estado: Activo' }),
     ).toBeInTheDocument();
@@ -73,49 +99,53 @@ describe('SubscriberMoreFilters', () => {
 
   it('ofrece solamente Activo, Suspendido y Cancelado en Estado', async () => {
     const user = userEvent.setup();
-    render(<SubscriberMoreFilters {...baseProps} />);
-    await user.click(screen.getByRole('combobox', { name: 'Estado' }));
+    render(<Harness {...baseProps} />);
+    const panel = await openPanel(user);
+    await user.click(within(panel).getByRole('combobox', { name: 'Estado' }));
     const options = screen.getAllByRole('option').map((option) => option.textContent);
     expect(options).toEqual(['Todos los estados', 'Activo', 'Suspendido', 'Cancelado']);
   });
 
-  it('envía el valor elegido en cada filtro de escritorio', async () => {
+  it('entrega con Aplicar el valor elegido en cada filtro', async () => {
     const user = userEvent.setup();
-    const onStatusChange = jest.fn();
-    const onPersonTypeChange = jest.fn();
-    const onSegmentChange = jest.fn();
-    const onStratumChange = jest.fn();
+    const onApply = jest.fn();
+    render(<Harness {...baseProps} onApply={onApply} />);
+    const panel = await openPanel(user);
 
-    render(
-      <SubscriberMoreFilters
-        {...baseProps}
-        onStatusChange={onStatusChange}
-        onPersonTypeChange={onPersonTypeChange}
-        onSegmentChange={onSegmentChange}
-        onStratumChange={onStratumChange}
-      />,
-    );
+    await choose(user, panel, 'Estado', 'Suspendido');
+    await choose(user, panel, 'Tipo de persona', 'Persona jurídica');
+    await choose(user, panel, 'Segmento', 'PyME');
+    await choose(user, panel, 'Estrato', 'Estrato 4');
+    await user.click(within(panel).getByRole('button', { name: 'Aplicar' }));
 
-    await user.click(screen.getByRole('combobox', { name: 'Estado' }));
-    await user.click(screen.getByRole('option', { name: 'Suspendido' }));
-    await user.click(screen.getByRole('combobox', { name: 'Tipo de persona' }));
-    await user.click(screen.getByRole('option', { name: 'Persona jurídica' }));
-    await user.click(screen.getByRole('combobox', { name: 'Segmento' }));
-    await user.click(screen.getByRole('option', { name: 'PyME' }));
-    await user.click(screen.getByRole('combobox', { name: 'Estrato' }));
-    await user.click(screen.getByRole('option', { name: 'Estrato 4' }));
+    expect(onApply).toHaveBeenCalledWith({
+      status: SubscriberStatus.SUSPENDED,
+      personType: PersonType.JURIDICA,
+      segment: CustomerSegment.PYME,
+      stratum: '4',
+      tag: '',
+      sortValue: 'name:asc',
+    });
+  });
 
-    expect(onStatusChange).toHaveBeenCalledWith(SubscriberStatus.SUSPENDED);
-    expect(onPersonTypeChange).toHaveBeenCalledWith(PersonType.JURIDICA);
-    expect(onSegmentChange).toHaveBeenCalledWith(CustomerSegment.PYME);
-    expect(onStratumChange).toHaveBeenCalledWith('4');
+  it('descarta el borrador al cerrar y al reabrir muestra los filtros vigentes', async () => {
+    const user = userEvent.setup();
+    const onApply = jest.fn();
+    render(<Harness {...baseProps} status={SubscriberStatus.ACTIVE} onApply={onApply} />);
+    const panel = await openPanel(user);
+    await choose(user, panel, 'Estado', 'Suspendido');
+    await user.click(within(panel).getByRole('button', { name: 'Cerrar filtros' }));
+
+    const reopened = await openPanel(user);
+    expect(within(reopened).getByRole('combobox', { name: 'Estado' })).toHaveTextContent('Activo');
+    expect(onApply).not.toHaveBeenCalled();
   });
 
   it('permite retirar un filtro activo y limpiar todos incluso con uno solo', async () => {
     const user = userEvent.setup();
     const onRemoveFilter = jest.fn();
     render(
-      <SubscriberMoreFilters
+      <Harness
         {...baseProps}
         hasActiveFilters
         activeFilters={[{ key: 'status', label: 'Estado', value: 'Activo' }]}
@@ -128,18 +158,17 @@ describe('SubscriberMoreFilters', () => {
     expect(onRemoveFilter).toHaveBeenCalledWith('status');
   });
 
-  it('abre el panel móvil modal, contiene el foco y lo devuelve al cerrar', async () => {
+  it('abre el panel modal, contiene el foco y lo devuelve al cerrar', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     const user = userEvent.setup();
-    render(<SubscriberMoreFilters {...baseProps} />);
+    render(<Harness {...baseProps} />);
 
     const trigger = screen.getByRole('button', { name: 'Más filtros' });
     await user.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Más filtros' });
 
-    // El `Dialog` estructurado ya es hoja en móvil: no lleva clases de pantalla completa locales.
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(within(dialog).getByRole('button', { name: 'Cerrar Más filtros' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cerrar filtros' })).toBeInTheDocument();
     expect(within(dialog).getByRole('combobox', { name: 'Ordenar por' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Aplicar' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Limpiar' })).toBeInTheDocument();
@@ -150,14 +179,11 @@ describe('SubscriberMoreFilters', () => {
     expect(baseProps.onApply).not.toHaveBeenCalled();
   });
 
-  it('aplica una sola vez los filtros y el orden móvil como borrador', async () => {
+  it('aplica una sola vez los filtros y el orden como borrador', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     const user = userEvent.setup();
     const onApply = jest.fn();
-    const onStatusChange = jest.fn();
-    render(
-      <SubscriberMoreFilters {...baseProps} onApply={onApply} onStatusChange={onStatusChange} />,
-    );
+    render(<Harness {...baseProps} onApply={onApply} />);
 
     await user.click(screen.getByRole('button', { name: 'Más filtros' }));
     const dialog = screen.getByRole('dialog', { name: 'Más filtros' });
@@ -166,7 +192,6 @@ describe('SubscriberMoreFilters', () => {
     await user.click(within(dialog).getByRole('combobox', { name: 'Ordenar por' }));
     await user.click(screen.getByRole('option', { name: 'Nombre · descendente' }));
 
-    expect(onStatusChange).not.toHaveBeenCalled();
     expect(onApply).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Aplicar' }));
 
@@ -176,21 +201,23 @@ describe('SubscriberMoreFilters', () => {
       personType: '',
       segment: '',
       stratum: '',
+      tag: '',
       sortValue: 'name:desc',
     });
   });
 
-  it('limpia únicamente el borrador móvil y espera Aplicar para confirmarlo', async () => {
+  it('limpia únicamente el borrador y espera Aplicar para confirmarlo', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     const user = userEvent.setup();
     const onApply = jest.fn();
     render(
-      <SubscriberMoreFilters
+      <Harness
         {...baseProps}
         status={SubscriberStatus.ACTIVE}
         personType={PersonType.NATURAL}
         segment={CustomerSegment.RESIDENTIAL}
         stratum="3"
+        hasActiveFilters
         activeFilters={[
           { key: 'status', label: 'Estado', value: 'Activo' },
           { key: 'personType', label: 'Tipo de persona', value: 'Persona natural' },
@@ -210,8 +237,9 @@ describe('SubscriberMoreFilters', () => {
       'Orden por defecto',
     );
     expect(onApply).not.toHaveBeenCalled();
+    // La franja queda detrás del panel modal: sigue ahí, sin cambios.
     expect(
-      screen.getByRole('button', { name: /Quitar filtro: Estado: Activo/ }),
+      screen.getByRole('button', { name: /Quitar filtro: Estado: Activo/, hidden: true }),
     ).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Aplicar' }));
@@ -220,14 +248,15 @@ describe('SubscriberMoreFilters', () => {
       personType: '',
       segment: '',
       stratum: '',
+      tag: '',
       sortValue: '',
     });
   });
 
-  it('omite el orden móvil cuando el servidor no declara campos ordenables', async () => {
+  it('omite el orden cuando el servidor no declara campos ordenables', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     const user = userEvent.setup();
-    render(<SubscriberMoreFilters {...baseProps} showSort={false} sortOptions={[]} />);
+    render(<Harness {...baseProps} showSort={false} sortOptions={[]} />);
 
     await user.click(screen.getByRole('button', { name: 'Más filtros' }));
     const dialog = screen.getByRole('dialog', { name: 'Más filtros' });
@@ -240,59 +269,38 @@ describe('SubscriberMoreFilters', () => {
       { value: '00000000-0000-4000-8000-000000000002', label: 'Moroso' },
     ];
 
-    it('sin catálogo no muestra el filtro', () => {
-      render(<SubscriberMoreFilters {...baseProps} onTagChange={jest.fn()} />);
-      expect(screen.queryByRole('combobox', { name: 'Etiqueta' })).not.toBeInTheDocument();
+    it('sin catálogo no muestra el filtro', async () => {
+      const user = userEvent.setup();
+      render(<Harness {...baseProps} />);
+      const panel = await openPanel(user);
+      expect(within(panel).queryByRole('combobox', { name: 'Etiqueta' })).not.toBeInTheDocument();
     });
 
     it('permite quitar una etiqueta de un enlace antiguo aunque ya no exista en el catálogo', async () => {
-      const onTagChange = jest.fn();
-      const user = userEvent.setup();
-      render(
-        <SubscriberMoreFilters {...baseProps} tag="etiqueta-anterior" onTagChange={onTagChange} />,
-      );
-      const select = screen.getByRole('combobox', { name: 'Etiqueta' });
-      expect(select).toHaveTextContent('Etiqueta eliminada');
-      await user.click(select);
-      await user.click(screen.getByRole('option', { name: 'Todas las etiquetas' }));
-      expect(onTagChange).toHaveBeenCalledWith('');
-    });
-
-    it('lista el catálogo y avisa la etiqueta elegida', async () => {
-      const onTagChange = jest.fn();
-      render(
-        <SubscriberMoreFilters
-          {...baseProps}
-          tag=""
-          tagOptions={tagOptions}
-          onTagChange={onTagChange}
-        />,
-      );
-      const select = screen.getByRole('combobox', { name: 'Etiqueta' });
-      expect(select).toHaveTextContent('Todas las etiquetas');
-      await userEvent.click(select);
-      await userEvent.click(screen.getByRole('option', { name: 'Moroso' }));
-      expect(onTagChange).toHaveBeenCalledWith(tagOptions[1]?.value);
-    });
-
-    it('en móvil aplica la etiqueta junto con el resto del borrador', async () => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
       const onApply = jest.fn();
-      render(
-        <SubscriberMoreFilters
-          {...baseProps}
-          tag=""
-          tagOptions={tagOptions}
-          onTagChange={jest.fn()}
-          onApply={onApply}
-        />,
+      const user = userEvent.setup();
+      render(<Harness {...baseProps} tag="etiqueta-anterior" onApply={onApply} />);
+      const panel = await openPanel(user);
+      expect(within(panel).getByRole('combobox', { name: 'Etiqueta' })).toHaveTextContent(
+        'Etiqueta eliminada',
       );
-      await userEvent.click(screen.getByRole('button', { name: 'Más filtros' }));
-      const dialog = await screen.findByRole('dialog');
-      await userEvent.click(within(dialog).getByRole('combobox', { name: 'Etiqueta' }));
-      await userEvent.click(screen.getByRole('option', { name: 'VIP' }));
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Aplicar' }));
-      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ tag: tagOptions[0]?.value }));
+      await choose(user, panel, 'Etiqueta', 'Todas las etiquetas');
+      await user.click(within(panel).getByRole('button', { name: 'Aplicar' }));
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ tag: '' }));
+    });
+
+    it('lista el catálogo y aplica la etiqueta junto con el resto del borrador', async () => {
+      const onApply = jest.fn();
+      const user = userEvent.setup();
+      render(<Harness {...baseProps} tagOptions={tagOptions} onApply={onApply} />);
+      const panel = await openPanel(user);
+      expect(within(panel).getByRole('combobox', { name: 'Etiqueta' })).toHaveTextContent(
+        'Todas las etiquetas',
+      );
+      await choose(user, panel, 'Etiqueta', 'Moroso');
+      expect(onApply).not.toHaveBeenCalled();
+      await user.click(within(panel).getByRole('button', { name: 'Aplicar' }));
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ tag: tagOptions[1]?.value }));
     });
   });
 });

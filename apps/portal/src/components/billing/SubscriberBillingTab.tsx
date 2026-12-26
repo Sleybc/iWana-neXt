@@ -28,6 +28,7 @@ import {
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { billingApi, type Contract } from '@/lib/api-client';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
+import { formatContractAlias } from '@/components/crm/subscribers/subscriber-ui';
 import { BillingContractPolicy } from './BillingContractPolicy';
 import { BillingNotStartedNotice } from './BillingNotStartedNotice';
 import { BillingDocumentList } from './BillingDocumentsClient';
@@ -79,10 +80,15 @@ export function SubscriberBillingTab({
   subscriberId,
   contracts,
   statement,
+  paymentRequested = false,
+  onPaymentRequestHandled,
 }: {
   subscriberId: string;
   contracts: Contract[];
   statement: SubscriberStatementLoad;
+  /** «Registrar ▾ → Pago»: abre el diálogo cuando el estado de cuenta está listo. */
+  paymentRequested?: boolean;
+  onPaymentRequestHandled?: () => void;
 }) {
   const { hasPermission } = usePermissions();
   const canRegister = hasPermission(AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
@@ -100,6 +106,12 @@ export function SubscriberBillingTab({
   const urlSub = billingSubtab(params.get('sub'));
   const [sub, setSub] = useState<BillingSubtabId>(urlSub);
   useEffect(() => setSub(urlSub), [urlSub]);
+  const statementReady = Boolean(data);
+  useEffect(() => {
+    if (!paymentRequested || !statementReady) return;
+    if (canRegister) setPay(true);
+    onPaymentRequestHandled?.();
+  }, [paymentRequested, statementReady, canRegister, onPaymentRequestHandled]);
 
   function selectSub(next: BillingSubtabId) {
     setSub(next);
@@ -212,7 +224,7 @@ export function SubscriberBillingTab({
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
                       <div>
-                        <p className="text-sm font-semibold">{item.alias}</p>
+                        <p className="text-sm font-semibold">{formatContractAlias(item.alias)}</p>
                         <p className="text-sm">
                           {item.billingCycleDay
                             ? `Ciclo: día ${item.billingCycleDay}`
@@ -302,7 +314,7 @@ export function SubscriberBillingTab({
       {contract ? (
         <BillingContractPolicy
           contractId={contract.id}
-          contractLabel={contract.alias}
+          contractLabel={formatContractAlias(contract.alias)}
           canManage={canManagePolicy}
           returnFocusFallbackRef={servicesTitleRef}
           onClose={() => setContract(undefined)}

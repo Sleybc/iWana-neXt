@@ -2,18 +2,7 @@
 
 import { useId, useState } from 'react';
 import { ACTIVATED_SUBSCRIBER_STATUSES } from '@iwana/shared';
-import {
-  Button,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  FilterChip,
-  Select,
-} from '@iwana/ui';
-import { ChevronDown } from 'lucide-react';
+import { Button, FilterChip, OperationalSidePeek, Select } from '@iwana/ui';
 import {
   CUSTOMER_SEGMENT_OPTIONS,
   PERSON_TYPE_OPTIONS,
@@ -32,8 +21,7 @@ export interface SubscriberMoreFiltersDraft {
   personType: string;
   segment: string;
   stratum: string;
-  /** Solo cuando el filtro por etiqueta está disponible. */
-  tag?: string;
+  tag: string;
   sortValue: string;
 }
 
@@ -42,22 +30,30 @@ export interface SubscriberMoreFiltersSortOption {
   label: string;
 }
 
-interface SubscriberFilterFieldsProps {
+interface SubscriberFilterValues {
   status: string;
   personType: string;
   segment: string;
   stratum: string;
-  onStatusChange: (value: string) => void;
-  onPersonTypeChange: (value: string) => void;
-  onSegmentChange: (value: string) => void;
-  onStratumChange: (value: string) => void;
-  /** Catálogo de etiquetas (ADR-110 D8); sin opciones, el filtro no se muestra. */
-  tag?: string;
-  tagOptions?: ReadonlyArray<{ value: string; label: string }>;
-  onTagChange?: (value: string) => void;
+  tag: string;
 }
 
-interface SubscriberMoreFiltersProps extends SubscriberFilterFieldsProps {
+interface SubscriberFilterFieldsProps {
+  values: SubscriberFilterValues;
+  onChange: (patch: Partial<SubscriberFilterValues>) => void;
+  /** Catálogo de etiquetas (ADR-110 D8); sin opciones ni etiqueta aplicada, no se muestra. */
+  tagOptions: ReadonlyArray<{ value: string; label: string }>;
+}
+
+interface SubscriberMoreFiltersProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  status: string;
+  personType: string;
+  segment: string;
+  stratum: string;
+  tag?: string;
+  tagOptions?: ReadonlyArray<{ value: string; label: string }>;
   hasActiveFilters: boolean;
   activeFilters: SubscriberActiveFilter[];
   onRemoveFilter: (key: string) => void;
@@ -69,31 +65,18 @@ interface SubscriberMoreFiltersProps extends SubscriberFilterFieldsProps {
   onApply: (draft: SubscriberMoreFiltersDraft) => void;
 }
 
-function SubscriberFilterFields({
-  status,
-  personType,
-  segment,
-  stratum,
-  onStatusChange,
-  onPersonTypeChange,
-  onSegmentChange,
-  onStratumChange,
-  tag = '',
-  tagOptions = [],
-  onTagChange,
-}: SubscriberFilterFieldsProps) {
+function SubscriberFilterFields({ values, onChange, tagOptions }: SubscriberFilterFieldsProps) {
   const id = useId();
-  const showTag = Boolean(onTagChange && (tag || tagOptions.length > 0));
+  const { tag } = values;
+  const showTag = Boolean(tag) || tagOptions.length > 0;
   const missingTag = tag && !tagOptions.some(({ value }) => value === tag);
   return (
-    <div
-      className={`grid min-w-0 gap-2 sm:grid-cols-2 ${showTag ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}
-    >
+    <>
       <Select
         id={`${id}-status`}
         label="Estado"
-        value={status}
-        onChange={(event) => onStatusChange(event.target.value)}
+        value={values.status}
+        onChange={(event) => onChange({ status: event.target.value })}
         options={[
           { value: '', label: 'Todos los estados' },
           ...ACTIVATED_SUBSCRIBER_STATUSES.map((value) => ({
@@ -105,22 +88,22 @@ function SubscriberFilterFields({
       <Select
         id={`${id}-person-type`}
         label="Tipo de persona"
-        value={personType}
-        onChange={(event) => onPersonTypeChange(event.target.value)}
+        value={values.personType}
+        onChange={(event) => onChange({ personType: event.target.value })}
         options={[{ value: '', label: 'Todos los tipos' }, ...PERSON_TYPE_OPTIONS]}
       />
       <Select
         id={`${id}-segment`}
         label="Segmento"
-        value={segment}
-        onChange={(event) => onSegmentChange(event.target.value)}
+        value={values.segment}
+        onChange={(event) => onChange({ segment: event.target.value })}
         options={[{ value: '', label: 'Todos los segmentos' }, ...CUSTOMER_SEGMENT_OPTIONS]}
       />
       <Select
         id={`${id}-stratum`}
         label="Estrato"
-        value={stratum}
-        onChange={(event) => onStratumChange(event.target.value)}
+        value={values.stratum}
+        onChange={(event) => onChange({ stratum: event.target.value })}
         options={[{ value: '', label: 'Todos los estratos' }, ...STRATUM_OPTIONS]}
       />
       {showTag ? (
@@ -128,7 +111,7 @@ function SubscriberFilterFields({
           id={`${id}-tag`}
           label="Etiqueta"
           value={tag}
-          onChange={(event) => onTagChange?.(event.target.value)}
+          onChange={(event) => onChange({ tag: event.target.value })}
           options={[
             { value: '', label: 'Todas las etiquetas' },
             ...tagOptions,
@@ -136,23 +119,21 @@ function SubscriberFilterFields({
           ]}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
+/** Panel lateral «Más filtros» y franja de filtros activos; el disparador es de `ListToolbar`. */
 export function SubscriberMoreFilters({
-  hasActiveFilters,
+  open,
+  onOpenChange,
   status,
   personType,
   segment,
   stratum,
-  onStatusChange,
-  onPersonTypeChange,
-  onSegmentChange,
-  onStratumChange,
   tag = '',
   tagOptions = [],
-  onTagChange,
+  hasActiveFilters,
   activeFilters,
   onRemoveFilter,
   onClearFilters,
@@ -162,145 +143,79 @@ export function SubscriberMoreFilters({
   sortDisabled = false,
   onApply,
 }: SubscriberMoreFiltersProps) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [draft, setDraft] = useState<SubscriberMoreFiltersDraft>({
-    status,
-    personType,
-    segment,
-    stratum,
-    ...(onTagChange ? { tag } : {}),
-    sortValue,
-  });
-  const panelId = useId();
-
-  function getCurrentDraft(): SubscriberMoreFiltersDraft {
-    return {
-      status,
-      personType,
-      segment,
-      stratum,
-      ...(onTagChange ? { tag } : {}),
-      sortValue,
-    };
-  }
-
-  function openMobileFilters() {
-    setDraft(getCurrentDraft());
-    setMobileOpen(true);
-  }
+  // `null` = sin tocar: el panel muestra los filtros vigentes. Cerrar descarta lo no aplicado.
+  const [edits, setEdits] = useState<SubscriberMoreFiltersDraft | null>(null);
+  const draft = edits ?? { status, personType, segment, stratum, tag, sortValue };
 
   function updateDraft(patch: Partial<SubscriberMoreFiltersDraft>) {
-    setDraft((current) => ({ ...current, ...patch }));
+    setEdits({ ...draft, ...patch });
   }
 
-  function clearDraft() {
-    setDraft({
-      status: '',
-      personType: '',
-      segment: '',
-      stratum: '',
-      ...(onTagChange ? { tag: '' } : {}),
-      sortValue: '',
-    });
+  function close() {
+    setEdits(null);
+    onOpenChange(false);
   }
-
-  function applyDraft() {
-    onApply(draft);
-    setMobileOpen(false);
-  }
-
-  const fieldCallbacks = {
-    onStatusChange,
-    onPersonTypeChange,
-    onSegmentChange,
-    onStratumChange,
-    ...(onTagChange ? { onTagChange } : {}),
-  };
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="hidden min-w-0 md:block">
-          <SubscriberFilterFields
-            status={status}
-            personType={personType}
-            segment={segment}
-            stratum={stratum}
-            tag={tag}
-            tagOptions={tagOptions}
-            {...fieldCallbacks}
-          />
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          aria-haspopup="dialog"
-          aria-expanded={mobileOpen}
-          aria-controls={mobileOpen ? panelId : undefined}
-          onClick={openMobileFilters}
-          className="md:hidden"
-        >
-          Más filtros
-          <ChevronDown aria-hidden="true" />
-        </Button>
-        {hasActiveFilters ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onClearFilters}>
-            Limpiar filtros
-          </Button>
-        ) : null}
-      </div>
-
-      <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogContent id={panelId} size="md">
-          <DialogHeader>
-            <DialogTitle>Más filtros</DialogTitle>
-          </DialogHeader>
-
-          <DialogBody className="space-y-5">
-            <SubscriberFilterFields
-              status={draft.status}
-              personType={draft.personType}
-              segment={draft.segment}
-              stratum={draft.stratum}
-              onStatusChange={(value) => updateDraft({ status: value })}
-              onPersonTypeChange={(value) => updateDraft({ personType: value })}
-              onSegmentChange={(value) => updateDraft({ segment: value })}
-              onStratumChange={(value) => updateDraft({ stratum: value })}
-              tag={draft.tag ?? ''}
-              tagOptions={tagOptions}
-              {...(onTagChange
-                ? { onTagChange: (value: string) => updateDraft({ tag: value }) }
-                : {})}
-            />
-            {showSort ? (
-              <Select
-                id="subscriber-mobile-sort-filter"
-                label="Ordenar por"
-                className="min-w-0"
-                value={draft.sortValue}
-                disabled={sortDisabled}
-                onChange={(event) => updateDraft({ sortValue: event.target.value })}
-                options={[...sortOptions]}
-              />
-            ) : null}
-          </DialogBody>
-
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={clearDraft}>
+    <>
+      <OperationalSidePeek
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) close();
+        }}
+        title="Más filtros"
+        closeLabel="Cerrar filtros"
+        className="md:max-w-sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                setEdits({
+                  status: '',
+                  personType: '',
+                  segment: '',
+                  stratum: '',
+                  tag: '',
+                  sortValue: '',
+                })
+              }
+            >
               Limpiar
             </Button>
-            <Button type="button" variant="primary" onClick={applyDraft}>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                onApply(draft);
+                close();
+              }}
+            >
               Aplicar
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-4">
+          <SubscriberFilterFields values={draft} onChange={updateDraft} tagOptions={tagOptions} />
+          {showSort ? (
+            <Select
+              id="subscriber-sort-filter"
+              label="Ordenar por"
+              value={draft.sortValue}
+              disabled={sortDisabled}
+              onChange={(event) => updateDraft({ sortValue: event.target.value })}
+              options={[...sortOptions]}
+            />
+          ) : null}
+        </div>
+      </OperationalSidePeek>
 
-      {activeFilters.length > 0 ? (
+      {hasActiveFilters ? (
         <div
           role="group"
-          className="flex flex-wrap items-center gap-2 md:hidden"
+          className="flex flex-wrap items-center gap-2"
           aria-label="Filtros activos"
         >
           {activeFilters.map((filter) => (
@@ -313,8 +228,11 @@ export function SubscriberMoreFilters({
               {filter.label}: {filter.value}
             </FilterChip>
           ))}
+          <Button type="button" variant="ghost" size="sm" onClick={onClearFilters}>
+            Limpiar filtros
+          </Button>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

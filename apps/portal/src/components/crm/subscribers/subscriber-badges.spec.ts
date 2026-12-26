@@ -45,8 +45,10 @@ describe('insignias derivadas del suscriptor (spec §3 G, CA-6)', () => {
     expect(ids({ ...base, documentPaymentStates: ['PENDIENTE', 'PAGADO'] })).toEqual([]);
   });
 
-  it('servicio suspendido por el titular o por cualquiera de sus servicios', () => {
-    expect(ids({ ...base, status: SubscriberStatus.SUSPENDED })).toEqual(['service-suspended']);
+  it('servicio suspendido solo si el estado del suscriptor no lo dice ya', () => {
+    expect(
+      ids({ ...base, status: SubscriberStatus.SUSPENDED, serviceStatuses: ['SUSPENDED'] }),
+    ).toEqual([]);
     expect(ids({ ...base, serviceStatuses: ['ACTIVE', 'SUSPENDED'] })).toEqual([
       'service-suspended',
     ]);

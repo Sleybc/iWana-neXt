@@ -317,7 +317,7 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
     });
     await chooseReason(user, 'Pago registrado');
     await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    await screen.findByText('Se reactivarán 1 servicio.');
+    await screen.findByText('Se reactivará 1 servicio.');
     await user.click(screen.getByRole('button', { name: 'Reactivar 1 servicio' }));
 
     expect(await screen.findByText('No puedes crear ni activar servicios')).toBeInTheDocument();
@@ -344,6 +344,9 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
     await chooseReason(user);
     await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
     await screen.findByRole('button', { name: 'Suspender 2 servicios' });
+    expect(screen.getByRole('button', { name: 'Suspender 2 servicios' })).toHaveClass(
+      'bg-error-600',
+    );
     await user.click(screen.getByRole('button', { name: 'Suspender 2 servicios' }));
 
     expect(await screen.findByRole('button', { name: 'Suspendiendo…' })).toBeDisabled();
@@ -355,6 +358,20 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
 
     resolveApply();
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('el «Reintentar» tras un fallo al aplicar la suspensión sigue siendo destructivo', async () => {
+    jest.spyOn(subscribersApi, 'previewServices').mockResolvedValue(previewFixture());
+    jest
+      .spyOn(subscribersApi, 'suspendServices')
+      .mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'Fallo sintético'));
+    const user = userEvent.setup();
+    renderDialog();
+    await chooseReason(user);
+    await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
+    await user.click(await screen.findByRole('button', { name: 'Suspender 2 servicios' }));
+
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toHaveClass('bg-error-600');
   });
 
   it('reactiva el servicio seleccionado desde el flujo de dos pasos', async () => {
@@ -380,7 +397,10 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
     );
     await chooseReason(user, 'Pago registrado');
     await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
-    await screen.findByText('Se reactivarán 1 servicio.');
+    await screen.findByText('Se reactivará 1 servicio.');
+    expect(screen.getByRole('button', { name: 'Reactivar 1 servicio' })).toHaveClass(
+      'bg-iwana-primary',
+    );
     await user.click(screen.getByRole('button', { name: 'Reactivar 1 servicio' }));
 
     expect(previewRequest).toHaveBeenCalledWith('subscriber-1', {
@@ -412,6 +432,7 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
     await chooseReason(user, 'Servicio duplicado');
     await user.click(screen.getByRole('button', { name: 'Ver vista previa' }));
     await screen.findByText('Se terminará 1 servicio.');
+    expect(screen.getByRole('button', { name: 'Terminar servicio' })).toHaveClass('bg-error-600');
     await user.click(screen.getByRole('button', { name: 'Terminar servicio' }));
 
     expect(previewRequest).toHaveBeenCalledWith('subscriber-1', {

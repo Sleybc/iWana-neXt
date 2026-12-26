@@ -26,13 +26,12 @@ import type { Contract, SubscriberRecord } from '@/lib/api-client';
 import type { PrivacyMark } from '@iwana/shared';
 import { PrivacyMarks } from '@/components/privacy/PrivacyMarks';
 import { PrivacyAnonymizedBadge } from '@/components/privacy/PrivacyAnonymizedBadge';
-import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { filterRutResponsibilities } from './subscriber-fiscal';
 import {
   CUSTOMER_SEGMENT_META,
   PERSON_TYPE_META,
   SUBSCRIBER_STATUS_META,
-  formatSubscriberName,
+  formatSubscriberDisplayName,
 } from './subscriber-ui';
 import { FiscalDataIncompleteAlert } from './FiscalDataIncompleteAlert';
 import { VatTreatmentBanner } from './VatTreatmentBanner';
@@ -81,13 +80,7 @@ export function SubscriberHeader({
   canChangeStatus = true,
   canEditData = true,
 }: SubscriberHeaderProps) {
-  const name = privacyDisplayValue(
-    subscriber.anonymizedAt ? null : formatSubscriberName(subscriber),
-    {
-      privacyRestricted: subscriber.privacyRestricted,
-      anonymizedAt: subscriber.anonymizedAt,
-    },
-  );
+  const name = formatSubscriberDisplayName(subscriber);
   const statusMeta = SUBSCRIBER_STATUS_META[subscriber.status as SubscriberStatus];
   const personMeta = PERSON_TYPE_META[subscriber.personType as PersonType];
   const canEditSubscriber = !subscriber.privacyRestricted && !subscriber.anonymizedAt;
@@ -97,6 +90,12 @@ export function SubscriberHeader({
     !subscriber.anonymizedAt &&
     subscriber.status !== SubscriberStatus.CANCELLED &&
     subscriber.fiscalCompleteness?.complete === false;
+  // La franja ya pide IVA o RUT: el aviso de IVA del encabezado lo repetiría.
+  const fiscalStripCoversVat =
+    fiscalIncomplete &&
+    subscriber.fiscalCompleteness.missing.some(
+      (field) => field === 'VAT_RESPONSIBILITY' || field === 'RUT_RESPONSIBILITIES',
+    );
   const hasActiveServices = contracts.some((contract) =>
     isEligibleLifecycleContract(contract, 'SUSPEND'),
   );
@@ -133,17 +132,23 @@ export function SubscriberHeader({
           <>
             {/* Etiquetas en la fila de avisos existente: no agregan una línea al encabezado. */}
             {(subscriber.tags?.length ?? 0) > 0 || tagEditor ? (
-              <div className="flex min-w-0 max-w-full items-center gap-1">
-                <SubscriberTagChips tags={subscriber.tags} />
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+                {/* En la ficha las etiquetas se leen completas, aunque pasen a varias líneas. */}
+                <SubscriberTagChips
+                  tags={subscriber.tags}
+                  className="flex-wrap overflow-visible [&>li>span]:max-w-full"
+                />
                 {tagEditor}
               </div>
             ) : null}
-            <VatTreatmentBanner
-              variant="inline"
-              personType={subscriber.personType}
-              vatResponsibility={subscriber.vatResponsibility}
-              rutResponsibilities={filterRutResponsibilities(subscriber.rutResponsibilities)}
-            />
+            {fiscalStripCoversVat ? null : (
+              <VatTreatmentBanner
+                variant="inline"
+                personType={subscriber.personType}
+                vatResponsibility={subscriber.vatResponsibility}
+                rutResponsibilities={filterRutResponsibilities(subscriber.rutResponsibilities)}
+              />
+            )}
             <PrivacyMarks marks={marks} />
           </>
         }

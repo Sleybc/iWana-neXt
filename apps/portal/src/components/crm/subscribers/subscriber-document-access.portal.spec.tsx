@@ -23,7 +23,7 @@ import {
   isSegmentChangeForbidden,
   SEGMENT_CHANGE_FORBIDDEN_MESSAGE,
 } from './subscriber-document-access';
-import { formatSubscriberListIdentityDetails } from './subscriber-ui';
+import { SubscriberListIdentity } from './SubscriberListIdentity';
 
 const DOCUMENT_READ = 'crm.subscribers.document.read';
 // Una sola identidad por prueba (como el hook real): se reconstruye en `grantPermissions`.
@@ -178,26 +178,64 @@ describe('acceso al número de documento — lectura', () => {
     expect(within(row).queryByText('Restringido por tu rol')).not.toBeInTheDocument();
   });
 
-  it('la lista muestra el valor enmascarado con la indicación y el completo sin ella', () => {
-    const restricted = listItem(subscriberFixture(RESTRICTED));
-    const full = listItem(subscriberFixture());
+  const lineFor = (item: SubscriberListItem) =>
+    render(<SubscriberListIdentity subscriber={item} />).container.textContent;
 
-    expect(formatSubscriberListIdentityDetails(restricted)).toBe(
-      'Cédula de ciudadanía: ••••••4050 (restringido por tu rol) · Persona natural · Residencial',
-    );
-    expect(formatSubscriberListIdentityDetails(full)).toBe(
-      'Cédula de ciudadanía: 1234564050 · Persona natural · Residencial',
-    );
+  it.each<[string, Partial<SubscriberRecord>, string, string]>([
+    [
+      'persona natural',
+      {},
+      'Cédula de ciudadanía ••••4050 · Persona natural · Residencial',
+      '1234564050',
+    ],
+    [
+      'persona jurídica, sin dígito de verificación',
+      { personType: PersonType.JURIDICA, nit: '900000001', nitVerificationDigit: '7' },
+      'NIT ••••0001 · Persona jurídica · Residencial',
+      '900000001',
+    ],
+    [
+      'valor ya enmascarado por la API',
+      RESTRICTED,
+      'Cédula de ciudadanía ••••4050 (restringido por tu rol) · Persona natural · Residencial',
+      '••••••4050',
+    ],
+  ])('la lista enmascara el documento: %s', (_case, overrides, visible, hidden) => {
+    render(<SubscriberListIdentity subscriber={listItem(subscriberFixture(overrides))} />);
+
+    const dots = screen.getByText(/^••••/);
+    expect(dots).toHaveAttribute('aria-hidden', 'true');
+    const tail = dots.textContent!.slice(-4);
+    expect(screen.getByText(`terminado en ${tail}`)).toHaveClass('sr-only');
+
+    const line = dots.parentElement!;
+    // Lo que se ve: sin el texto para lector de pantalla.
+    const seen = line.cloneNode(true) as HTMLElement;
+    seen.querySelector('.sr-only')!.remove();
+    expect(seen).toHaveTextContent(visible, { normalizeWhitespace: true });
+    // Lo que se oye: sin los puntos.
+    const heard = line.cloneNode(true) as HTMLElement;
+    heard.querySelector('[aria-hidden]')!.remove();
+    expect(heard.textContent).toContain(`terminado en ${tail}`);
+    expect(heard.textContent).not.toContain('•');
+    expect(line.textContent).not.toContain(hidden);
+  });
+
+  it('un documento de menos de cinco caracteres no se revela', () => {
+    const text = lineFor(listItem(subscriberFixture({ documentNumber: '9876' })));
+
+    expect(screen.getByText('oculto')).toHaveClass('sr-only');
+    expect(screen.getByText('••••')).toHaveAttribute('aria-hidden', 'true');
+    expect(text).not.toContain('9876');
   });
 
   it('la lista omite el documento cuando el perfil solo recibe el indicador', () => {
+    grantPermissions([DOCUMENT_READ, 'crm.subscribers.document.list']);
     const { documentNumber: _omitted, ...withoutDocument } = subscriberFixture({
       documentNumberRestricted: true,
     });
 
-    expect(formatSubscriberListIdentityDetails(listItem(withoutDocument))).toBe(
-      'Persona natural · Residencial',
-    );
+    expect(lineFor(listItem(withoutDocument))).toBe('Persona natural · Residencial');
   });
 });
 

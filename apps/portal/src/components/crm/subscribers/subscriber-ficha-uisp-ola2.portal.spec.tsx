@@ -2,7 +2,7 @@
  * Ola 2 de la ficha estilo UISP (spec 2026-11-10 §3 A, B y G; CA-2, CA-3, CA-4, CA-6).
  * Complementa el inventario W0: aquí se fija lo nuevo, allí que nada desaparece.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,
@@ -26,6 +26,7 @@ import {
 import type { Contract, Subscriber360Response, SubscriberRecord } from '@/lib/api-client';
 import { SubscriberDetailClient } from './SubscriberDetailClient';
 import { SubscriberDerivedBadges } from './SubscriberDerivedBadges';
+import { newContractHref } from './use-subscriber-360';
 
 const mockGranted = { current: new Set<AccessPermissionKey>() };
 // Sin `ready` los permisos cuentan como sin resolver y la UI no esconde nada (ADR-120 ola 1).
@@ -502,6 +503,116 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
       },
     );
 
+    describe('cada opción abre su flujo, una sola vez', () => {
+      async function register(
+        user: ReturnType<typeof userEvent.setup>,
+        option: string,
+        ...keys: AccessPermissionKey[]
+      ) {
+        mockGranted.current = new Set([...READ_PERMISSIONS, ...keys]);
+        await renderFicha();
+        await user.click(screen.getByRole('button', { name: 'Registrar' }));
+        await user.click(await screen.findByRole('menuitem', { name: option }));
+      }
+
+      /** Cierra el diálogo, comprueba el foco y que ir y volver de pestaña no lo reabre. */
+      async function closeAndReturn(user: ReturnType<typeof userEvent.setup>, tab: string) {
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Registrar' })).toHaveFocus(),
+        );
+        await user.click(screen.getByRole('tab', { name: 'Vista general' }));
+        await user.click(screen.getByRole('tab', { name: tab }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      }
+
+      it('Pago abre «Registrar pago» cuando el estado de cuenta termina de cargar', async () => {
+        let resolve!: (value: BillingAccountStatement) => void;
+        jest.spyOn(billingApi, 'statement').mockReturnValue(
+          new Promise<BillingAccountStatement>((done) => {
+            resolve = done;
+          }),
+        );
+        const user = userEvent.setup();
+        await register(user, 'Pago', AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await act(async () => resolve(STATEMENT));
+        expect(await screen.findByRole('dialog', { name: 'Registrar pago' })).toBeInTheDocument();
+        await closeAndReturn(user, 'Facturación');
+      });
+
+      it('si se cambia de pestaña antes de que cargue, Pago ya no se abre', async () => {
+        let resolve!: (value: BillingAccountStatement) => void;
+        jest.spyOn(billingApi, 'statement').mockReturnValue(
+          new Promise<BillingAccountStatement>((done) => {
+            resolve = done;
+          }),
+        );
+        const user = userEvent.setup();
+        await register(user, 'Pago', AccessPermissionKey.BILLING_PAYMENTS_REGISTER);
+        await user.click(screen.getByRole('tab', { name: 'Vista general' }));
+        await act(async () => resolve(STATEMENT));
+        await user.click(screen.getByRole('tab', { name: 'Facturación' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+
+      it('Ticket abre «Crear ticket» sin visita pedida', async () => {
+        const user = userEvent.setup();
+        await register(user, 'Ticket', AccessPermissionKey.ASSURANCE_TICKETS_MANAGE);
+        const dialog = await screen.findByRole('dialog', { name: /Crear ticket para/ });
+        expect(
+          within(dialog).getByRole('combobox', { name: 'Visita técnica' }),
+        ).not.toHaveTextContent('Requiere visita');
+        await closeAndReturn(user, 'Soporte');
+      });
+
+      it('devuelve el foco a «Registrar» aunque antes estuviera dentro del panel', async () => {
+        const user = userEvent.setup();
+        mockGranted.current = new Set([
+          ...READ_PERMISSIONS,
+          AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+        ]);
+        await renderFicha();
+        act(() => screen.getByRole('button', { name: 'Ver datos' }).focus());
+        await user.click(screen.getByRole('button', { name: 'Registrar' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Ticket' }));
+        await screen.findByRole('dialog', { name: /Crear ticket para/ });
+        await closeAndReturn(user, 'Soporte');
+      });
+
+      it('Visita abre el mismo diálogo con la visita requerida y «Agendar ahora»', async () => {
+        const user = userEvent.setup();
+        await register(
+          user,
+          'Visita',
+          AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
+          AccessPermissionKey.WFM_SCHEDULE_MANAGE,
+        );
+        const dialog = await screen.findByRole('dialog', { name: /Crear ticket para/ });
+        expect(within(dialog).getByRole('combobox', { name: 'Siguiente paso' })).toHaveTextContent(
+          'Agendar ahora',
+        );
+        await closeAndReturn(user, 'Soporte');
+        // El botón propio de la pestaña vuelve a abrirlo sin visita.
+        await user.click(screen.getByRole('button', { name: 'Crear ticket' }));
+        expect(
+          within(await screen.findByRole('dialog')).queryByRole('combobox', {
+            name: 'Siguiente paso',
+          }),
+        ).not.toBeInTheDocument();
+      });
+
+      it('Visita sin permiso de tickets lleva el foco al panel de visitas', async () => {
+        const user = userEvent.setup();
+        await register(user, 'Visita', AccessPermissionKey.WFM_SCHEDULE_MANAGE);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() =>
+          expect(document.activeElement?.closest('#subscriber-visits-panel')).not.toBeNull(),
+        );
+      });
+    });
+
     it('las claves de escritura del suscriptor (create, status.manage, annotate) no ofrecen Servicio: el alta de contrato es de crm.contracts.manage (ADR-120)', async () => {
       mockGranted.current = new Set([
         ...READ_PERMISSIONS,
@@ -525,7 +636,7 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
       expect(items.map((item) => item.textContent)).toEqual([label]);
     });
 
-    it('con crm.expedientes.manage y crm.contracts.manage ofrece Documento y Servicio, y Servicio lleva a la pestaña Servicios', async () => {
+    it('con crm.expedientes.manage y crm.contracts.manage ofrece Documento y Servicio, y Servicio lleva al alta del servicio', async () => {
       const user = userEvent.setup();
       mockGranted.current = new Set([
         ...READ_PERMISSIONS,
@@ -545,10 +656,7 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
       );
       await user.click(screen.getByRole('button', { name: 'Registrar' }));
       await user.click((await screen.findAllByRole('menuitem'))[1]!);
-      expect(mockRouter.replace).toHaveBeenLastCalledWith(
-        expect.stringContaining('tab=servicios'),
-        { scroll: false },
-      );
+      expect(mockRouter.push).toHaveBeenLastCalledWith(newContractHref('subscriber-synthetic'));
     });
 
     it('el editor de etiquetas del encabezado exige crm.subscribers.annotate, no las demás claves de escritura (ADR-120)', async () => {
