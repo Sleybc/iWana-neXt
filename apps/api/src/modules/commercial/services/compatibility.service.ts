@@ -16,7 +16,8 @@ import {
   buildDateIdNextCursor,
   clampCommercialLimit,
   CommercialPaginatedResult,
-  decodeDateIdCursor,
+  dateIdDescCursorParams,
+  dateIdDescCursorWhere,
 } from '../../../common/pagination';
 
 export interface CompatibilityValidationResult {
@@ -49,10 +50,9 @@ export class CompatibilityService {
       const total = await qb.clone().getCount();
 
       if (cursor) {
-        const decoded = decodeDateIdCursor(cursor);
         qb.andWhere(
-          '(cr.created_at < :cursorDate OR (cr.created_at = :cursorDate AND cr.id < :cursorId))',
-          { cursorDate: decoded.d, cursorId: decoded.i },
+          dateIdDescCursorWhere('catalog_compatibility_rules', 'cr', 'created_at'),
+          dateIdDescCursorParams(cursor),
         );
       }
 

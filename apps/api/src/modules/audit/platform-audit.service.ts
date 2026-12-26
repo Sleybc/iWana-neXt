@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource, type EntityManager, SelectQueryBuilder } from 'typeorm';
+import { DataSource, type EntityManager, SelectQueryBuilder } from 'typeorm';
 import { PlatformAuditLog, summarizeErrorForLog } from '@iwana/db';
 import { AUDIT_SESSION_ACTIONS, AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import {
@@ -23,7 +23,11 @@ import {
   AuditCsvExportResult,
   buildAuditCsv,
 } from './helpers/audit-export.helper';
-import { encodeAuditCursor, decodeAuditCursor } from '../../common/pagination';
+import {
+  dateIdDescCursorParams,
+  dateIdDescCursorWhere,
+  encodeAuditCursor,
+} from '../../common/pagination';
 
 /**
  * Servicio de audit trail para operaciones de plataforma.
@@ -132,16 +136,9 @@ export class PlatformAuditService {
 
     // Cursor compuesto (DEF-3)
     if (dto.cursor) {
-      const { d: cursorDate, i: cursorId } = decodeAuditCursor(dto.cursor);
       qb.andWhere(
-        new Brackets((innerQb) => {
-          innerQb
-            .where('audit.createdAt < :cursorDate', { cursorDate })
-            .orWhere('audit.createdAt = :cursorDate AND audit.id < :cursorId', {
-              cursorDate,
-              cursorId,
-            });
-        }),
+        dateIdDescCursorWhere('public.platform_audit_logs', 'audit', 'created_at'),
+        dateIdDescCursorParams(dto.cursor),
       );
     }
 

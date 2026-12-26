@@ -22,7 +22,8 @@ import {
   buildDateIdNextCursor,
   clampCommercialLimit,
   CommercialPaginatedResult,
-  decodeDateIdCursor,
+  dateIdDescCursorParams,
+  dateIdDescCursorWhere,
 } from '../../../common/pagination';
 
 @Injectable()
@@ -58,10 +59,9 @@ export class PromotionService {
       const total = await qb.clone().getCount();
 
       if (cursor) {
-        const decoded = decodeDateIdCursor(cursor);
         qb.andWhere(
-          '(promo.valid_from < :cursorDate OR (promo.valid_from = :cursorDate AND promo.id < :cursorId))',
-          { cursorDate: decoded.d, cursorId: decoded.i },
+          dateIdDescCursorWhere('catalog_promotions', 'promo', 'valid_from'),
+          dateIdDescCursorParams(cursor),
         );
       }
 

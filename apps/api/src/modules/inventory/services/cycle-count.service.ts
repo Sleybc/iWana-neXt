@@ -253,7 +253,7 @@ export class CycleCountService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('count', 'created_at'),
+          dateIdDescCursorWhere('stock_counts', 'count', 'created_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }

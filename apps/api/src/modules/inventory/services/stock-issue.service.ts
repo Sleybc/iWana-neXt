@@ -995,7 +995,7 @@ export class StockIssueService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('issue', 'created_at'),
+          dateIdDescCursorWhere('stock_issues', 'issue', 'created_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }

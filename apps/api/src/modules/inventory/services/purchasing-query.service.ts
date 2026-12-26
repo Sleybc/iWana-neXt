@@ -380,7 +380,7 @@ export class PurchasingQueryService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('request', 'created_at'),
+          dateIdDescCursorWhere('purchase_requests', 'request', 'created_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }

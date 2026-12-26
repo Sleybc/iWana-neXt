@@ -215,7 +215,7 @@ export class SerializedAssetService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('asset', 'updated_at'),
+          dateIdDescCursorWhere('serialized_assets', 'asset', 'updated_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }

@@ -14,7 +14,8 @@ import {
   buildDateIdNextCursor,
   clampTaxationLimit,
   CommercialPaginatedResult,
-  decodeDateIdCursor,
+  dateIdDescCursorParams,
+  dateIdDescCursorWhere,
 } from '../../../common/pagination';
 
 /**
@@ -282,10 +283,9 @@ export class TaxApplicationService extends ITaxApplicationReadPort {
       const total = await qb.clone().getCount();
 
       if (cursor) {
-        const decoded = decodeDateIdCursor(cursor);
         qb.andWhere(
-          '(app.created_at < :cursorDate OR (app.created_at = :cursorDate AND app.id < :cursorId))',
-          { cursorDate: decoded.d, cursorId: decoded.i },
+          dateIdDescCursorWhere('tax_rule_applications', 'app', 'created_at'),
+          dateIdDescCursorParams(cursor),
         );
       }
 
@@ -384,10 +384,9 @@ export class TaxApplicationService extends ITaxApplicationReadPort {
       const total = await qb.clone().getCount();
 
       if (cursor) {
-        const decoded = decodeDateIdCursor(cursor);
         qb.andWhere(
-          '(rule.created_at < :cursorDate OR (rule.created_at = :cursorDate AND rule.id < :cursorId))',
-          { cursorDate: decoded.d, cursorId: decoded.i },
+          dateIdDescCursorWhere('tax_rules', 'rule', 'created_at'),
+          dateIdDescCursorParams(cursor),
         );
       }
 

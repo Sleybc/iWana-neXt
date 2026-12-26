@@ -39,7 +39,8 @@ const buildQueryBuilderMock = (items: unknown[], total: number) => {
     orderBy: jest.fn().mockReturnThis(),
     addOrderBy: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    offset: jest.fn().mockReturnThis(),
     leftJoin: jest.fn().mockReturnThis(),
     innerJoin: jest.fn().mockReturnThis(),
     clone: jest.fn(),
@@ -146,8 +147,8 @@ describe('CatalogService', () => {
       );
 
       const result = await service.findAll({ page: 2, limit: 10 } as any);
-      expect(qb.skip).toHaveBeenCalledWith(10);
-      expect(qb.take).toHaveBeenCalledWith(10);
+      expect(qb.offset).toHaveBeenCalledWith(10);
+      expect(qb.limit).toHaveBeenCalledWith(10);
       expect(result.meta).toMatchObject({
         mode: 'page',
         page: 2,
@@ -187,8 +188,8 @@ describe('CatalogService', () => {
       );
 
       const result = await service.findAll({ page: 1, limit: 100 } as any);
-      expect(qb.skip).toHaveBeenCalledWith(0);
-      expect(qb.take).toHaveBeenCalledWith(100);
+      expect(qb.offset).toHaveBeenCalledWith(0);
+      expect(qb.limit).toHaveBeenCalledWith(100);
       expect(result.meta).toMatchObject({
         mode: 'page',
         page: 1,
@@ -206,11 +207,11 @@ describe('CatalogService', () => {
       );
 
       await service.findAll({ page: 1, limit: 101 } as any);
-      expect(qb.take).toHaveBeenCalledWith(100);
+      expect(qb.limit).toHaveBeenCalledWith(100);
 
-      qb.take.mockClear();
+      qb.limit.mockClear();
       await service.findAll({ page: 1, limit: 999 } as any);
-      expect(qb.take).toHaveBeenCalledWith(100);
+      expect(qb.limit).toHaveBeenCalledWith(100);
     });
 
     it('catálogo: honra limit=5 en modo page', async () => {
@@ -220,8 +221,8 @@ describe('CatalogService', () => {
       );
 
       await service.findAll({ page: 1, limit: 5 } as any);
-      expect(qb.skip).toHaveBeenCalledWith(0);
-      expect(qb.take).toHaveBeenCalledWith(5);
+      expect(qb.offset).toHaveBeenCalledWith(0);
+      expect(qb.limit).toHaveBeenCalledWith(5);
     });
 
     it('rechaza page+cursor juntos', async () => {
@@ -371,7 +372,7 @@ describe('CatalogService', () => {
       );
 
       await service.findAll({} as any);
-      expect(qb.take).toHaveBeenCalledWith(21); // limit+1
+      expect(qb.limit).toHaveBeenCalledWith(21); // limit+1
     });
 
     it('aplica missingPrice con NOT EXISTS de precio vigente RESIDENTIAL', async () => {
@@ -454,7 +455,7 @@ describe('CatalogService', () => {
       await service.findAll({ sort, cursor, limit: 10 } as any);
 
       expect(qb.andWhere).toHaveBeenCalledWith(
-        expect.stringContaining('cursor'),
+        expect.stringMatching(/:(inv)?cursor/i),
         expect.any(Object),
       );
       expect(qb.orderBy).toHaveBeenCalled();

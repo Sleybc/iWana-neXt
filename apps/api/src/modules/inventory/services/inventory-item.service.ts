@@ -696,7 +696,7 @@ export class InventoryItemService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('item', 'created_at'),
+          dateIdDescCursorWhere('inventory_items', 'item', 'created_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }

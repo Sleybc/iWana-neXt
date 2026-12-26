@@ -172,7 +172,7 @@ export class StockBalanceService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('balance', 'updated_at'),
+          dateIdDescCursorWhere('stock_balances', 'balance', 'updated_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }

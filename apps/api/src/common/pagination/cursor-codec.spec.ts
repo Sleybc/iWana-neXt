@@ -12,7 +12,6 @@ import {
   decodeCodeIdCursor,
   buildCodeIdNextCursor,
   encodeAuditCursor,
-  decodeAuditCursor,
   dateIdDescCursorWhere,
   dateIdDescCursorParams,
   sortNameIdAscCursorWhere,
@@ -78,9 +77,9 @@ describe('DateId cursor', () => {
   });
 
   it('dateIdDescCursorWhere genera SQL correcto', () => {
-    const where = dateIdDescCursorWhere('item', 'created_at');
-    expect(where).toContain('item.created_at < :invCursorDate');
-    expect(where).toContain('item.id < :invCursorId');
+    const where = dateIdDescCursorWhere('inventory_items', 'item', 'created_at');
+    expect(where).toContain('(item.created_at, item.id) <');
+    expect(where).toContain('SELECT cur.created_at FROM inventory_items cur');
   });
 
   it('dateIdDescCursorParams extrae parámetros del cursor', () => {
@@ -176,20 +175,20 @@ describe('CategoryRankNameId cursor', () => {
 describe('Audit cursor (DEF-3)', () => {
   it('encode/decode con Date', () => {
     const cursor = encodeAuditCursor(new Date('2024-06-15T10:00:00Z'), 'audit-uuid');
-    const decoded = decodeAuditCursor(cursor);
+    const decoded = decodeDateIdCursor(cursor);
     expect(decoded.d).toBe('2024-06-15T10:00:00.000Z');
     expect(decoded.i).toBe('audit-uuid');
   });
 
   it('encode/decode con string ISO', () => {
     const cursor = encodeAuditCursor('2024-12-31T23:59:59.000Z', 'uuid-last');
-    const decoded = decodeAuditCursor(cursor);
+    const decoded = decodeDateIdCursor(cursor);
     expect(decoded.d).toBe('2024-12-31T23:59:59.000Z');
     expect(decoded.i).toBe('uuid-last');
   });
 
-  it('decodeAuditCursor lanza para payload malformado', () => {
+  it('decodeDateIdCursor lanza para payload malformado', () => {
     const badCursor = encodePayload({ x: '1' }); // falta 'd' e 'i'
-    expect(() => decodeAuditCursor(badCursor)).toThrow(BadRequestException);
+    expect(() => decodeDateIdCursor(badCursor)).toThrow(BadRequestException);
   });
 });

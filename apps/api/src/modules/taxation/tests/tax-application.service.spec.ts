@@ -553,12 +553,12 @@ describe('TaxApplicationService', () => {
       await service.listApplications({ cursor, limit: 10 });
 
       expect(ruleQb.andWhere).toHaveBeenCalledWith(
-        '(rule.created_at < :cursorDate OR (rule.created_at = :cursorDate AND rule.id < :cursorId))',
-        { cursorDate: '2026-10-10T00:00:00.000Z', cursorId: 'rule-cursor' },
+        expect.stringContaining('(rule.created_at, rule.id) <'),
+        { invCursorDate: '2026-10-10T00:00:00.000Z', invCursorId: 'rule-cursor' },
       );
       expect(applicationQb.andWhere).toHaveBeenCalledWith(
-        '(app.created_at < :cursorDate OR (app.created_at = :cursorDate AND app.id < :cursorId))',
-        { cursorDate: '2026-10-10T00:00:00.000Z', cursorId: 'rule-cursor' },
+        expect.stringContaining('(app.created_at, app.id) <'),
+        { invCursorDate: '2026-10-10T00:00:00.000Z', invCursorId: 'rule-cursor' },
       );
     });
 

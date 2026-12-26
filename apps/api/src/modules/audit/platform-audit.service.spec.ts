@@ -354,8 +354,10 @@ describe('PlatformAuditService', () => {
         'utf8',
       ).toString('base64url');
       await service.query({ limit: 50, cursor });
-      // El cursor aplica un Brackets con where/orWhere
-      expect(qbMock.andWhere).toHaveBeenCalled();
+      expect(qbMock.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('(audit.created_at, audit.id) <'),
+        { invCursorDate: '2026-01-01T00:00:00.000Z', invCursorId: 'entry-uuid-5' },
+      );
     });
 
     it('aplica filtro fromDate/toDate como BETWEEN en query', async () => {

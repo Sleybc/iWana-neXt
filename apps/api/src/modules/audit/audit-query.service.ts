@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { And, Brackets, DataSource, Equal, In, Not, SelectQueryBuilder } from 'typeorm';
+import { And, DataSource, Equal, In, Not, SelectQueryBuilder } from 'typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
 import { AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
 import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
@@ -14,7 +14,11 @@ import {
   buildAuditCsv,
   buildCreatedAtFilter,
 } from './helpers/audit-export.helper';
-import { encodeAuditCursor, decodeAuditCursor } from '../../common/pagination';
+import {
+  dateIdDescCursorParams,
+  dateIdDescCursorWhere,
+  encodeAuditCursor,
+} from '../../common/pagination';
 
 /**
  * Servicio de consulta de audit logs del tenant.
@@ -39,9 +43,7 @@ export class AuditQueryService {
    * Consulta el audit log del tenant activo con filtros opcionales y paginacion cursor.
    *
    * Estrategia cursor (DEF-3): el cursor codifica `{ d: createdAt ISO, i: id }`.
-   * Predicado:
-   *   (created_at < :cursorDate) OR (created_at = :cursorDate AND id < :cursorId)
-   * ordenados por created_at DESC, id DESC.
+   * Predicado común `dateIdDescCursorWhere`, ordenado por created_at DESC, id DESC.
    */
   async query(dto: QueryAuditLogsDto): Promise<AuditLogListResponseDto> {
     const { schemaName } = TenantContext.getOrThrow();
@@ -58,16 +60,9 @@ export class AuditQueryService {
 
       // Cursor compuesto (DEF-3)
       if (dto.cursor) {
-        const { d: cursorDate, i: cursorId } = decodeAuditCursor(dto.cursor);
         qb.andWhere(
-          new Brackets((innerQb) => {
-            innerQb
-              .where('audit.createdAt < :cursorDate', { cursorDate })
-              .orWhere('audit.createdAt = :cursorDate AND audit.id < :cursorId', {
-                cursorDate,
-                cursorId,
-              });
-          }),
+          dateIdDescCursorWhere('audit_logs', 'audit', 'created_at'),
+          dateIdDescCursorParams(dto.cursor),
         );
       }
 

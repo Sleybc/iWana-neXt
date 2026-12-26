@@ -79,10 +79,26 @@ export function buildDateIdNextCursor(
 
 /**
  * Predicado keyset para orden date DESC, id DESC.
- * `dateColumn` es el nombre de columna SQL (p. ej. `created_at`).
+ *
+ * El cursor viaja con milisegundos y `timestamptz` guarda microsegundos: la fecha exacta se relee de
+ * la fila del cursor para no saltar las de su mismo milisegundo. Si esa fila se borró o cambió de
+ * fecha, corta al final del milisegundo: puede repetir filas, no perderlas. La columna no se trunca
+ * para que el índice (fecha, id) siga sirviendo el orden y el corte.
+ *
+ * `table` y `dateColumn` son nombres SQL fijos del código (p. ej. `stock_issues`, `created_at`).
  */
-export function dateIdDescCursorWhere(alias: string, dateColumn: string): string {
-  return `(${alias}.${dateColumn} < :invCursorDate OR (${alias}.${dateColumn} = :invCursorDate AND ${alias}.id < :invCursorId))`;
+export function dateIdDescCursorWhere(table: string, alias: string, dateColumn: string): string {
+  const from = `CAST(:invCursorDate AS timestamptz)`;
+  const to = `${from} + INTERVAL '1 millisecond'`;
+  const id = `CAST(:invCursorId AS uuid)`;
+  return `(${alias}.${dateColumn}, ${alias}.id) < (
+    COALESCE(
+      (SELECT cur.${dateColumn} FROM ${table} cur
+        WHERE cur.id = ${id} AND cur.${dateColumn} >= ${from} AND cur.${dateColumn} < ${to}),
+      ${to}
+    ),
+    ${id}
+  )`;
 }
 
 export function dateIdDescCursorParams(cursor: string): {
@@ -251,17 +267,7 @@ export function buildCategoryRankNameIdNextCursor(
 // Auditoría: cursor compuesto (createdAt, id) — DEF-3
 // ---------------------------------------------------------------------------
 
-export type AuditCursor = { d: string; i: string };
-
 export function encodeAuditCursor(createdAt: Date | string, id: string): string {
   const d = typeof createdAt === 'string' ? createdAt : createdAt.toISOString();
   return encodePayload({ d, i: id });
-}
-
-export function decodeAuditCursor(cursor: string): AuditCursor {
-  const parsed = decodePayload(cursor);
-  if (typeof parsed.d !== 'string' || typeof parsed.i !== 'string') {
-    throw new BadRequestException('Cursor de paginación inválido');
-  }
-  return { d: parsed.d, i: parsed.i };
 }

@@ -41,7 +41,8 @@ import {
   clampPickerSearchLimit,
   decodeActiveNameIdCursor,
   decodeCategoryRankNameIdCursor,
-  decodeDateIdCursor,
+  dateIdDescCursorParams,
+  dateIdDescCursorWhere,
   decodeNameIdCursor,
   escapePickerLikePattern,
   normalizePickerQuery,
@@ -218,9 +219,12 @@ export class CatalogService {
           this._applySortAndCursor(qb, sort, undefined, categoryRankSql);
         }
 
+        // `offset`/`limit` y no `skip`/`take`: con joins, estos envuelven la consulta en un
+        // SELECT DISTINCT que no resuelve columnas SQL ni expresiones en el ORDER BY. Los
+        // detalles son 1:1 (UNIQUE item_id), así que el join no multiplica filas.
         const rows = await qb
-          .skip((page - 1) * limit)
-          .take(limit)
+          .offset((page - 1) * limit)
+          .limit(limit)
           .getMany();
         const hydrated = await this._hydratePage(qr.manager, rows);
         return {
@@ -239,7 +243,7 @@ export class CatalogService {
 
       this._applySortAndCursor(qb, sort, cursor, categoryRankSql);
 
-      const rows = await qb.take(limit + 1).getMany();
+      const rows = await qb.limit(limit + 1).getMany();
 
       const hasNext = rows.length > limit;
       const pageRows = hasNext ? rows.slice(0, limit) : rows;
@@ -482,8 +486,7 @@ export class CatalogService {
 
   /**
    * Columna de plan_details para ORDER BY.
-   * Sin JOIN: skip/take + JOIN hace que TypeORM envuelva en SELECT DISTINCT e
-   * proyecte el ORDER BY como distinctAlias.pld_*, columnas ausentes del SELECT interno.
+   * Subconsulta: no depende de los joins que agregan los filtros de `findAll`.
    */
   private _planDetailSortExpr(column: 'technology' | 'download_speed_mbps'): string {
     return `(SELECT pld.${column} FROM plan_details pld WHERE pld.item_id = ci.id LIMIT 1)`;
@@ -540,10 +543,9 @@ export class CatalogService {
   ): void {
     if (sort === 'RECENTLY_UPDATED') {
       if (cursor) {
-        const decoded = decodeDateIdCursor(cursor);
         qb.andWhere(
-          '(ci.updated_at < :cursorUpdated OR (ci.updated_at = :cursorUpdated AND ci.id < :cursorId))',
-          { cursorUpdated: decoded.d, cursorId: decoded.i },
+          dateIdDescCursorWhere('catalog_items', 'ci', 'updated_at'),
+          dateIdDescCursorParams(cursor),
         );
       }
       qb.orderBy('ci.updated_at', 'DESC').addOrderBy('ci.id', 'DESC');

@@ -128,7 +128,7 @@ export class StockLocationService {
 
       if (validated.cursor) {
         qb.andWhere(
-          dateIdDescCursorWhere('location', 'created_at'),
+          dateIdDescCursorWhere('stock_locations', 'location', 'created_at'),
           dateIdDescCursorParams(validated.cursor),
         );
       }
