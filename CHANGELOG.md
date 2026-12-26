@@ -2,6 +2,15 @@
 
 Generado por `pnpm release` desde packages/shared/src/release/release-notes.json; no editar a mano.
 
+## v0.2.0 — 2026-12-26
+
+- Inventario muestra por producto cuánto hay disponible, reservado y no disponible. Los equipos dañados o en pruebas no cuentan como disponibles hasta que se reparen o terminen sus pruebas.
+- Un equipo devuelto por un cliente se puede probar, reparar y asignar a otro cliente, y conserva su historial.
+- En Compras puedes recibir una orden por partes y registrar faltantes y dañados. Quien solicita una compra ya no puede aprobarla.
+- Los costos de inventario solo los ven las personas con ese permiso.
+- Al cerrar una orden de trabajo, un aviso te dice si queda material sin confirmar.
+- Ya puedes agendar visitas en empresas que tienen sedes con horario propio.
+
 ## v0.1.5 — 2026-12-22
 
 - Una oportunidad se cierra sola cuando el suscriptor queda activo, y su etapa sigue a la visita de instalación: pasa a Instalación agendada al agendarla y vuelve a Listo para instalación si la visita no se realiza.

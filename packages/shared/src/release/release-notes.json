@@ -1,13 +1,18 @@
 {
-  "unreleased": [
-    "Inventario muestra por producto cuánto hay disponible, reservado y no disponible. Los equipos dañados o en pruebas no cuentan como disponibles hasta que se reparen o terminen sus pruebas.",
-    "Un equipo devuelto por un cliente se puede probar, reparar y asignar a otro cliente, y conserva su historial.",
-    "En Compras puedes recibir una orden por partes y registrar faltantes y dañados. Quien solicita una compra ya no puede aprobarla.",
-    "Los costos de inventario solo los ven las personas con ese permiso.",
-    "Al cerrar una orden de trabajo, un aviso te dice si queda material sin confirmar.",
-    "Ya puedes agendar visitas en empresas que tienen sedes con horario propio."
-  ],
+  "unreleased": [],
   "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-26",
+      "highlights": [
+        "Inventario muestra por producto cuánto hay disponible, reservado y no disponible. Los equipos dañados o en pruebas no cuentan como disponibles hasta que se reparen o terminen sus pruebas.",
+        "Un equipo devuelto por un cliente se puede probar, reparar y asignar a otro cliente, y conserva su historial.",
+        "En Compras puedes recibir una orden por partes y registrar faltantes y dañados. Quien solicita una compra ya no puede aprobarla.",
+        "Los costos de inventario solo los ven las personas con ese permiso.",
+        "Al cerrar una orden de trabajo, un aviso te dice si queda material sin confirmar.",
+        "Ya puedes agendar visitas en empresas que tienen sedes con horario propio."
+      ]
+    },
     {
       "version": "0.1.5",
       "date": "2026-12-22",
