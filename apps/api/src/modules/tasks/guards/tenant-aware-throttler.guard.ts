@@ -61,9 +61,9 @@ type HttpResponse = {
  * límite sea consistente entre réplicas de la API.
  *
  * Carpetas:
- * - lightweight-read: 120 req/min (GET)
+ * - lightweight-read: 120 req/min (GET, también la lista de evidencias)
  * - sensitive-command: 20 req/min (POST mutaciones)
- * - evidence-media: 10 req/min (POST evidencia/media)
+ * - evidence-media: 10 req/min (subir, registrar, consultar el estado y descargar evidencias)
  */
 @Injectable()
 export class TenantAwareThrottlerGuard implements CanActivate {
@@ -171,7 +171,13 @@ export class TenantAwareThrottlerGuard implements CanActivate {
       return 'network-provisioning-command';
     }
 
-    // Endpoints de evidencia/media
+    // La lista de evidencias solo trae datos: es una lectura ligera.
+    const path = url.split('?')[0]!;
+    if ((method === 'GET' || method === 'HEAD') && /\/evidences\/?$/.test(path)) {
+      return 'eo-lightweight-read';
+    }
+
+    // Subir, registrar, consultar el estado y descargar evidencias
     if (url.includes('/evidence-assets') || url.includes('/evidence')) {
       return 'eo-evidence-media';
     }

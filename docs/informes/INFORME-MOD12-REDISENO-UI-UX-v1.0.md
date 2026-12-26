@@ -317,16 +317,17 @@ Decisiones del dueño (2026-12-25). Reglas en [PRD de existencias](../prds/PRD-M
 
 ### Encontrado por los recorridos y revisiones posteriores
 
-| Falla                                                                                    | Corrección                                                                       |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Un consumo rechazado contaba como equipo instalado y dejaba la OT sin salida             | Rechazado o revertido no cuenta en requisitos, firma ni cierre no ejecutado      |
-| La orden de compra manual no quedaba ligada a la solicitud: 3 pedidos, 6 ordenados       | Se liga a su línea y su tope es lo que falta (ADR-087, precisión del 2026-12-26) |
-| Un consumo de OT sin serial, o de un equipo reacondicionado, se aceptaba o rechazaba mal | El serial es obligatorio y se reparte entre condiciones utilizables              |
-| Pérdida en tránsito sin forma de registrarse; bajas repetidas sin aviso                  | RF-WO-11 y RF-WO-12, migración 251                                               |
-| Productos «sin control de inventario» en sugerencias de compra                           | Salen de Reposición y de los niveles; decisión del dueño                         |
-| El motivo del consumo interno no llegaba al Kardex                                       | Se guarda y se muestra; los movimientos anteriores no se modifican               |
-| Una OT se cerraba con material sin confirmar y sin aviso                                 | Aviso que no bloquea; decisión del dueño (2026-12-26)                            |
-| Con la lectura de evidencias fallida, el cierre afirmaba que no había firma              | Conserva la última lista y ofrece reintentar                                     |
+| Falla                                                                                    | Corrección                                                                                                        |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Un consumo rechazado contaba como equipo instalado y dejaba la OT sin salida             | Rechazado o revertido no cuenta en requisitos, firma ni cierre no ejecutado                                       |
+| La orden de compra manual no quedaba ligada a la solicitud: 3 pedidos, 6 ordenados       | Se liga a su línea y su tope es lo que falta (ADR-087, precisión del 2026-12-26)                                  |
+| Un consumo de OT sin serial, o de un equipo reacondicionado, se aceptaba o rechazaba mal | El serial es obligatorio y se reparte entre condiciones utilizables                                               |
+| Pérdida en tránsito sin forma de registrarse; bajas repetidas sin aviso                  | RF-WO-11 y RF-WO-12, migración 251                                                                                |
+| Productos «sin control de inventario» en sugerencias de compra                           | Salen de Reposición y de los niveles; decisión del dueño                                                          |
+| El motivo del consumo interno no llegaba al Kardex                                       | Se guarda y se muestra; los movimientos anteriores no se modifican                                                |
+| Una OT se cerraba con material sin confirmar y sin aviso                                 | Aviso que no bloquea; decisión del dueño (2026-12-26)                                                             |
+| Con la lectura de evidencias fallida, el cierre afirmaba que no había firma              | Conserva la última lista y ofrece reintentar                                                                      |
+| Consultar la lista de evidencias gastaba el límite de subirlas (10 por minuto)           | La lista usa 120 por minuto; subir, consultar el estado y descargar siguen en 10. Decisión del dueño (2026-12-26) |
 
 ### Instalación
 

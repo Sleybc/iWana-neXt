@@ -308,7 +308,7 @@ Para la liberación, una segunda OT queda `IN_PROGRESS` y recibe una segunda res
 
 ### Ajuste por límite de evidencia
 
-La inspección del guard confirmó un bucket `eo-evidence-media` de 10 solicitudes/minuto por actor y tenant. Todas las rutas con `/evidence` en el path, incluidos los GET de estado, consumen el mismo bucket. El spec dejó de sondear el recibo entre la carga y el registro: espera diez segundos al análisis, confirma `AVAILABLE` en la respuesta del POST de registro y lee después el detalle/completion con el GET normal de la OT. También elimina un reload manual tras iniciar la ejecución; la interfaz actualiza el detalle al completar la mutación. No se reintentan escrituras ni se hacen sondas de evidencia.
+La inspección del guard confirmó un bucket `eo-evidence-media` de 10 solicitudes/minuto por actor y tenant. Todas las rutas con `/evidence` en el path, incluidos los GET de estado, consumen el mismo bucket. (Desde el 2026-12-26, la lista `GET …/evidences` usa `eo-lightweight-read`, 120/min; el resto no cambia.) El spec dejó de sondear el recibo entre la carga y el registro: espera diez segundos al análisis, confirma `AVAILABLE` en la respuesta del POST de registro y lee después el detalle/completion con el GET normal de la OT. También elimina un reload manual tras iniciar la ejecución; la interfaz actualiza el detalle al completar la mutación. No se reintentan escrituras ni se hacen sondas de evidencia.
 
 ### Historial de intentos y residuos
 

@@ -107,11 +107,16 @@ describe('TenantAwareThrottlerGuard', () => {
       return { eval: evalMock, counters };
     }
 
-    function buildContext(sub: string, tenantId: string) {
+    function buildContext(
+      sub: string,
+      tenantId: string,
+      method = 'GET',
+      url = '/tasks/execution-orders/order-001',
+    ) {
       const setHeader = jest.fn();
       const request = {
-        method: 'GET',
-        url: '/tasks/execution-orders/order-001',
+        method,
+        url,
         user: {
           sub,
           email: 'hash',
@@ -189,6 +194,37 @@ describe('TenantAwareThrottlerGuard', () => {
       expect(tenantB.setHeader).toHaveBeenCalledWith('X-RateLimit-Remaining', '119');
     });
 
+    it('consultar la lista de evidencias y subirlas no comparten cuota', async () => {
+      const { eval: evalMock } = createCountingRedis(false);
+      const guard = new TenantAwareThrottlerGuard({ eval: evalMock } as never);
+      const order = '/api/v1/tasks/execution-orders/order-001';
+      const as = (actor: string) => ({
+        list: buildContext(actor, 'tenant-1', 'GET', `${order}/evidences?page=1&limit=25`),
+        upload: buildContext(actor, 'tenant-1', 'POST', `${order}/evidence-assets`),
+      });
+      const exhaust = async ({ context }: ReturnType<typeof buildContext>, limit: number) => {
+        for (let i = 0; i < limit; i += 1) {
+          await expect(guard.canActivate(context)).resolves.toBe(true);
+        }
+        await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 429 });
+      };
+
+      await TenantContext.run(
+        { tenantId: 'tenant-1', schemaName: 'tenant_1', tenantSlug: 'tenant-one' },
+        async () => {
+          const reader = as('actor-lee');
+          await exhaust(reader.list, 120);
+          await expect(guard.canActivate(reader.upload.context)).resolves.toBe(true);
+          expect(reader.upload.setHeader).toHaveBeenCalledWith('X-RateLimit-Remaining', '9');
+
+          const uploader = as('actor-sube');
+          await exhaust(uploader.upload, 10);
+          await expect(guard.canActivate(uploader.list.context)).resolves.toBe(true);
+          expect(uploader.list.setHeader).toHaveBeenCalledWith('X-RateLimit-Remaining', '119');
+        },
+      );
+    });
+
     it('falla cerrado con 503 y sin headers cuando Redis no responde', async () => {
       const { eval: evalMock } = createCountingRedis(true);
       const guard = new TenantAwareThrottlerGuard({ eval: evalMock } as never);
@@ -224,12 +260,35 @@ describe('Autoridad de cuota en rutas operativas', () => {
     expect(Reflect.getMetadata(THROTTLER_SKIP_GLOBAL, controller)).toBe(true);
   });
 
-  it('todo bucket resuelto tiene límite: saltarse el global no deja hueco', () => {
-    const guard = new TenantAwareThrottlerGuard();
-    const resolve = (
-      guard as unknown as { resolveBucket: (req: { url?: string; method?: string }) => string }
-    ).resolveBucket.bind(guard);
+  const guard = new TenantAwareThrottlerGuard();
+  const resolve = (
+    guard as unknown as { resolveBucket: (req: { url?: string; method?: string }) => string }
+  ).resolveBucket.bind(guard);
 
+  it.each([
+    ['GET', '/1/evidences', 'eo-lightweight-read'],
+    ['GET', '/1/evidences?page=2', 'eo-lightweight-read'],
+    ['HEAD', '/1/evidences', 'eo-lightweight-read'],
+    ['POST', '/1/evidences', 'eo-evidence-media'],
+    ['POST', '/1/evidence', 'eo-evidence-media'],
+    ['POST', '/1/evidence-assets', 'eo-evidence-media'],
+    ['GET', '/1/evidence-assets/2', 'eo-evidence-media'],
+    ['GET', '/1/evidence-assets/2/content', 'eo-evidence-media'],
+    ['GET', '/1/evidence-assets/2/content?x=/evidences', 'eo-evidence-media'],
+    ['GET', '/1', 'eo-lightweight-read'],
+    ['POST', '/1/start', 'eo-sensitive-command'],
+    ['DELETE', '/1', 'eo-sensitive-command'],
+  ])('%s %s usa %s', (method, path, bucket) => {
+    expect(resolve({ method, url: `/api/v1/tasks/execution-orders${path}` })).toBe(bucket);
+  });
+
+  it('aprovisionar red conserva su propio bucket', () => {
+    expect(resolve({ method: 'POST', url: '/api/v1/network/provisioning/1/run' })).toBe(
+      'network-provisioning-command',
+    );
+  });
+
+  it('todo bucket resuelto tiene límite: saltarse el global no deja hueco', () => {
     const casos = [
       { url: '/tasks/execution-orders/1', method: 'GET' },
       { url: '/tasks/execution-orders/1/start', method: 'POST' },
