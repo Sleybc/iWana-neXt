@@ -315,6 +315,8 @@ describe('Calendar -> WFM operating window HTTP contract', () => {
       .set('Authorization', 'Bearer admin-token')
       .send({
         businessHours: buildWeekdayHours(BusinessHoursWeekday.FRIDAY, true, '09:00', '17:00'),
+        // Precondición de edición simultánea (spec 2026-12-26 §15): lo que hay al cargar.
+        expectedBusinessHours: await organizationServiceMock.getCompanyHours(),
       })
       .expect(200);
 
@@ -339,6 +341,7 @@ describe('Calendar -> WFM operating window HTTP contract', () => {
       .set('Authorization', 'Bearer admin-token')
       .send({
         businessHours: buildWeekdayHours(BusinessHoursWeekday.FRIDAY, false, null, null),
+        expectedBusinessHours: await organizationServiceMock.getCompanyHours(),
       })
       .expect(200);
 
@@ -364,6 +367,7 @@ describe('Calendar -> WFM operating window HTTP contract', () => {
       .set('Authorization', 'Bearer admin-token')
       .send({
         businessHours: buildWeekdayHours(BusinessHoursWeekday.FRIDAY, true, '07:00', '18:00'),
+        expectedBusinessHours: await organizationServiceMock.getCompanyHours(),
       })
       .expect(200);
 
