@@ -74,8 +74,7 @@ Siguiendo `system-vocabulary-review` y el PRD §8, se prohíbe el uso de enums c
          > _«El corte en día fijo solo es compatible con cobro anticipado, porque en cobro vencido el corte ocurriría antes de emitir el cobro. Utilice corte por plazo de pago más gracia.»_
        - Campo «Plazo para pagar»: de 0 a 60 días (solo editable en modo plazo más gracia; en día fijo se informa como día anterior al corte).
        - Campo «Días de gracia tras vencimiento»: de 0 a 30 días. Con 0 días, el corte se programa al día siguiente del vencimiento.
-       - Casilla «Habilitar corte programado»: activa/desactiva la inclusión de contratos con deuda en la agenda de corte.
-       - Campo «Monto mínimo impago para corte»: valor numérico en COP (por defecto $0).
+       - «Habilitar corte programado» y «Monto mínimo impago para corte»: retirados de la pantalla el 2026-12-27 por decisión del dueño, hasta que exista el corte automático. La API conserva ambos valores.
      - **Automatización y emisión:**
        - Casilla «Generación automática diaria»: interruptor sí/no (por defecto apagado en Fase 01, D-BIL-5).
        - Selector «Aprobación de documentos generados»: «En borrador (revisión manual obligatoria)» (`BORRADOR`) o «Aprobación automática (emisión directa)» (`AUTOMATICA`).

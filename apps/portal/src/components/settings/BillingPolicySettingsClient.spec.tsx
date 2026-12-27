@@ -354,16 +354,63 @@ describe('BillingPolicySettingsClient', () => {
     expect(tryToLeave()).not.toBeInTheDocument();
   });
 
-  it('las ayudas de corte y monto mínimo dicen lo que hace el sistema', async () => {
+  it('no ofrece monto mínimo para corte ni casilla de corte programado', async () => {
     await renderLoaded();
 
+    expect(screen.queryByLabelText('Monto mínimo impago para corte')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('checkbox', { name: 'Habilitar corte programado' }),
-    ).toHaveAccessibleDescription(
-      'Guarda en cada factura una fecha de corte informativa. La agenda de corte sigue el día del ciclo de cada contrato y no suspende el servicio.',
+      screen.queryByRole('checkbox', { name: 'Habilitar corte programado' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('al guardar otro campo envía intactos el corte y el monto guardados', async () => {
+    mockGetPolicy.mockResolvedValue({
+      ...POLICY,
+      cutoffEnabled: false,
+      minimumUnpaidForCutoff: '20000.00',
+    });
+    const prefix = await renderLoaded();
+    await waitFor(() =>
+      expect(mockPreviewPolicy).toHaveBeenCalledWith({
+        policy: expect.objectContaining({ cutoffEnabled: false }),
+      }),
     );
-    expect(screen.getByLabelText('Monto mínimo impago para corte')).toHaveAccessibleDescription(
-      'Todavía no se usa.',
+    expect(screen.getByText('No se guarda fecha de corte')).toBeInTheDocument();
+
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(saveButton());
+
+    await screen.findByText('Cambios guardados');
+    expect(mockUpdatePolicy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentPrefix: 'OLD',
+        cutoffEnabled: false,
+        minimumUnpaidForCutoff: '20000.00',
+      }),
+    );
+  });
+
+  it('tras un conflicto conserva el corte y el monto de la versión del servidor', async () => {
+    mockGetPolicy
+      .mockResolvedValueOnce(POLICY)
+      .mockResolvedValueOnce(theirs({ cutoffEnabled: false, minimumUnpaidForCutoff: '35000.00' }));
+    rejectOnce();
+    const prefix = await renderLoaded();
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(saveButton());
+    await findConflict();
+
+    fireEvent.click(loadButton());
+    await waitFor(() => expect(screen.queryByText(/Otra persona cambió/)).not.toBeInTheDocument());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(mockUpdatePolicy).toHaveBeenCalledTimes(2));
+    expect(mockUpdatePolicy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        documentPrefix: 'OLD',
+        cutoffEnabled: false,
+        minimumUnpaidForCutoff: '35000.00',
+      }),
     );
   });
 
@@ -410,21 +457,6 @@ describe('BillingPolicySettingsClient', () => {
     expect(summary).toHaveTextContent('El prefijo se usará en las próximas facturas');
     expect(summary).not.toHaveTextContent(/VENCIDO|Rige el proceso diario/);
     expect(screen.getByText('3 cambios sin guardar')).toBeInTheDocument();
-  });
-
-  it('con solo el monto mínimo dice que no se usa, y al volver al valor original se vacía', async () => {
-    await renderLoaded();
-    const minimum = screen.getByLabelText('Monto mínimo impago para corte');
-
-    fireEvent.change(minimum, { target: { value: '20000' } });
-    expect(screen.getByRole('group', { name: 'Antes → Después' })).toHaveTextContent(
-      'Todavía no se usa: el sistema solo guarda el valor.',
-    );
-    expect(screen.getByText('1 cambio sin guardar')).toBeInTheDocument();
-
-    fireEvent.change(minimum, { target: { value: '0' } });
-    expect(screen.queryByRole('group', { name: 'Antes → Después' })).not.toBeInTheDocument();
-    expect(saveButton()).toHaveAccessibleDescription('No hay cambios por guardar.');
   });
 
   it('un valor fuera de rango bloquea el guardado y se anuncia', async () => {

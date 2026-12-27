@@ -650,23 +650,25 @@ export function BillingPolicySettingsClient() {
                   <div className="md:col-span-2">
                     <LiveSentence parts={sentences.due} />
                   </div>
-                  <SelectField
-                    id="billing-cutoff-mode"
-                    label={FIELD_LABELS.cutoffMode}
-                    value={draft.cutoffMode}
-                    disabled={!canEdit}
-                    description={incompatible ? INCOMPATIBLE_CUTOFF_COPY : undefined}
-                    onChange={(value) =>
-                      updateDraft('cutoffMode', value as BillingPolicyDraft['cutoffMode'])
-                    }
-                  >
-                    <option value="DIA_FIJO_CICLO" disabled={draft.periodTiming === 'VENCIDO'}>
-                      {CUTOFF_MODE_OPTIONS.DIA_FIJO_CICLO}
-                    </option>
-                    <option value="VENCIMIENTO_MAS_GRACIA">
-                      {CUTOFF_MODE_OPTIONS.VENCIMIENTO_MAS_GRACIA}
-                    </option>
-                  </SelectField>
+                  <div className="md:col-span-2">
+                    <SelectField
+                      id="billing-cutoff-mode"
+                      label={FIELD_LABELS.cutoffMode}
+                      value={draft.cutoffMode}
+                      disabled={!canEdit}
+                      description={incompatible ? INCOMPATIBLE_CUTOFF_COPY : undefined}
+                      onChange={(value) =>
+                        updateDraft('cutoffMode', value as BillingPolicyDraft['cutoffMode'])
+                      }
+                    >
+                      <option value="DIA_FIJO_CICLO" disabled={draft.periodTiming === 'VENCIDO'}>
+                        {CUTOFF_MODE_OPTIONS.DIA_FIJO_CICLO}
+                      </option>
+                      <option value="VENCIMIENTO_MAS_GRACIA">
+                        {CUTOFF_MODE_OPTIONS.VENCIMIENTO_MAS_GRACIA}
+                      </option>
+                    </SelectField>
+                  </div>
                   <NumberField
                     id="billing-payment-term-days"
                     label={FIELD_LABELS.paymentTermDays}
@@ -694,40 +696,6 @@ export function BillingPolicySettingsClient() {
                     readOnly={!canEdit}
                     onChange={(value) => updateNumber('graceDays', value)}
                   />
-                  <FormField label={FIELD_LABELS.minimumUnpaidForCutoff} hint="Todavía no se usa.">
-                    <Input
-                      id="billing-minimum-unpaid"
-                      type="number"
-                      min="0"
-                      max="999999999999.99"
-                      step="0.01"
-                      inputMode="decimal"
-                      value={draft.minimumUnpaidForCutoff}
-                      readOnly={!canEdit}
-                      onChange={(event) =>
-                        updateDraft('minimumUnpaidForCutoff', event.target.value)
-                      }
-                      startIcon={
-                        <span
-                          aria-hidden="true"
-                          className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                        >
-                          $
-                        </span>
-                      }
-                      endAdornment={<UnitText>COP</UnitText>}
-                    />
-                  </FormField>
-                  <div className="md:col-span-2">
-                    <CheckboxField
-                      id="billing-cutoff-enabled"
-                      checked={draft.cutoffEnabled}
-                      disabled={!canEdit}
-                      onChange={(checked) => updateDraft('cutoffEnabled', checked)}
-                      label={FIELD_LABELS.cutoffEnabled}
-                      description="Guarda en cada factura una fecha de corte informativa. La agenda de corte sigue el día del ciclo de cada contrato y no suspende el servicio."
-                    />
-                  </div>
                 </div>
               </Panel>
 

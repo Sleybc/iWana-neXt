@@ -1,10 +1,5 @@
 import { render } from '@testing-library/react';
-import {
-  billingSentences,
-  changedFields,
-  changeEffect,
-  type BillingPolicyDraft,
-} from './billing-policy-copy';
+import { billingSentences, changeEffect, type BillingPolicyDraft } from './billing-policy-copy';
 import { LiveSentence } from './LiveSentence';
 
 const BASE: BillingPolicyDraft = {
@@ -89,14 +84,6 @@ describe('frases vivas de facturación', () => {
     );
     expect(Array.from(container.querySelectorAll('[data-changed]'), (n) => n.textContent)).toEqual([
       '8 días',
-    ]);
-  });
-
-  it('compara el monto por valor', () => {
-    const saved = { ...BASE, minimumUnpaidForCutoff: '0.00' };
-    expect(changedFields(BASE, saved)).toEqual([]);
-    expect(changedFields({ ...BASE, minimumUnpaidForCutoff: '0.5' }, saved)).toEqual([
-      'minimumUnpaidForCutoff',
     ]);
   });
 

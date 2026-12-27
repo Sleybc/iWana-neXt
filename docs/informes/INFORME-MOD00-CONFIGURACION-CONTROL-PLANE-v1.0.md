@@ -2124,7 +2124,7 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 - Marca: el foco quedaba bajo la barra fija; subir una imagen borraba lo no guardado, y una dirección pendiente reemplazaba la imagen recién subida.
 - Facturación: dos ayudas prometían efectos que el servidor no tiene.
 
-**Decisión pendiente del dueño.** «Monto mínimo impago para corte» no tiene consumidor y «Habilitar corte programado» solo guarda una fecha informativa. Las ayudas ya lo dicen; falta decidir si se conectan o se retiran.
+**Decisión del dueño (2026-12-27).** «Monto mínimo impago para corte» no tiene consumidor y «Habilitar corte programado» solo guarda una fecha informativa: se retiran de la pantalla. La API y los valores guardados no cambian, y la ficha del contrato conserva su «Corte programado». `pnpm prepush --full` sobre `5fe7aba4`: 832 suites y 12647 pruebas pasadas (1 omitida); portal con API simulada, 58 pasadas y 8 omitidas; `portal-billing-flow` con API real, 8 de 8.
 
 **Abierto, bajo.** Un «atrás» en los milisegundos posteriores a guardar puede perderse (`use-leave-guard.tsx`). `CompanyProfileForm` y `OperationalSettingsForm` usan `disabled` nativo y podrían perder el foco al guardar. A 390 px, con doce cambios, el pie de Facturación ocupa 405 de 844 px. «También la tuya» no se muestra en dos pasos: la sesión no trae el dato.
 

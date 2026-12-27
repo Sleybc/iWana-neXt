@@ -1,5 +1,4 @@
 import type { BillingPolicy } from '@iwana/shared';
-import { formatBillingMoney, moneyCents } from '@/components/billing/billing-copy';
 import type { LiveSentencePart } from './LiveSentence';
 
 export type BillingPolicyDraft = {
@@ -19,7 +18,8 @@ export type BillingPolicyDraft = {
   documentPrefix: string;
 };
 
-type Field = keyof BillingPolicyDraft;
+/** `cutoffEnabled` y `minimumUnpaidForCutoff` no se editan: viajan como llegaron del servidor. */
+type Field = Exclude<keyof BillingPolicyDraft, 'cutoffEnabled' | 'minimumUnpaidForCutoff'>;
 
 export const PERIOD_TIMING_OPTIONS = {
   ANTICIPADO: 'Cobro anticipado',
@@ -50,8 +50,6 @@ export const FIELD_LABELS: Record<Field, string> = {
   cutoffMode: 'Modo de fecha de corte',
   paymentTermDays: 'Plazo para pagar',
   graceDays: 'Días de gracia tras vencimiento',
-  minimumUnpaidForCutoff: 'Monto mínimo impago para corte',
-  cutoffEnabled: 'Habilitar corte programado',
   automaticGeneration: 'Generación automática diaria',
   approvalMode: 'Aprobación de facturas generadas',
   generationHour: 'Hora de ejecución del proceso diario',
@@ -89,10 +87,6 @@ function fieldText(draft: BillingPolicyDraft, field: Field): string {
       const value = draft[field];
       return value === '' ? '' : days(value);
     }
-    case 'minimumUnpaidForCutoff': {
-      const value = draft.minimumUnpaidForCutoff;
-      return value.trim() === '' || Number.isNaN(Number(value)) ? value : formatBillingMoney(value);
-    }
     case 'generationHour':
       return hourText(draft.generationHour);
     case 'documentPrefix':
@@ -103,14 +97,7 @@ function fieldText(draft: BillingPolicyDraft, field: Field): string {
 }
 
 export function changedFields(draft: BillingPolicyDraft, baseline: BillingPolicyDraft): Field[] {
-  return FIELD_ORDER.filter((field) => {
-    if (field === 'minimumUnpaidForCutoff') {
-      // Por valor: la API responde «0.00» y la persona escribe «0».
-      const after = moneyCents(draft[field]);
-      if (!Number.isNaN(after)) return after !== moneyCents(baseline[field]);
-    }
-    return draft[field] !== baseline[field];
-  });
+  return FIELD_ORDER.filter((field) => draft[field] !== baseline[field]);
 }
 
 export function changeItems(draft: BillingPolicyDraft, baseline: BillingPolicyDraft) {
@@ -124,12 +111,9 @@ export function changeItems(draft: BillingPolicyDraft, baseline: BillingPolicyDr
 
 /** Efectos de §6, una línea por fila que aplique. */
 export function changeEffect(fields: readonly Field[]): string {
-  if (fields.length === 1 && fields[0] === 'minimumUnpaidForCutoff') {
-    return 'Todavía no se usa: el sistema solo guarda el valor.';
-  }
   const lines: string[] = [];
   const process: Field[] = ['automaticGeneration', 'generationHour'];
-  const others: Field[] = [...process, 'documentPrefix', 'minimumUnpaidForCutoff'];
+  const others: Field[] = [...process, 'documentPrefix'];
   if (fields.some((field) => !others.includes(field))) {
     lines.push(
       'Se aplicará a los periodos que se generen desde ahora. Los borradores y las facturas emitidas conservan sus condiciones, y los contratos con condiciones propias mantienen las suyas.',
@@ -150,7 +134,6 @@ const RANGES: Partial<Record<Field, string>> = {
   generationLeadDays: 'escribe un número entero entre 0 y 15.',
   paymentTermDays: 'escribe un número entero entre 0 y 60.',
   graceDays: 'escribe un número entero entre 0 y 30.',
-  minimumUnpaidForCutoff: 'escribe un monto válido, con máximo dos decimales.',
   documentPrefix: 'escribe de 1 a 10 caracteres.',
 };
 
@@ -191,7 +174,7 @@ export function billingSentences(
     '.',
   ];
 
-  const noCutoff = [part('No se guarda fecha de corte', 'cutoffEnabled'), '.'];
+  const noCutoff = [part('No se guarda fecha de corte'), '.'];
   const due: LiveSentencePart[] =
     draft.cutoffMode === 'DIA_FIJO_CICLO'
       ? [
@@ -211,7 +194,6 @@ export function billingSentences(
                   days(draft.graceDays === '' ? '' : Math.max(1, draft.graceDays)),
                   'graceDays',
                   'cutoffMode',
-                  'cutoffEnabled',
                 ),
                 ' después.',
               ]

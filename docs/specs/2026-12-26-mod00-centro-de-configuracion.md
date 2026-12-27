@@ -103,7 +103,6 @@ Horarios no tiene solo lectura (sus lecturas exigen `organization.hours.manage`)
 | Facturación: cobro, anticipación, plazo, gracia, corte, prorrateo, primer periodo, aprobación o saldo a favor | Se aplicará a los periodos que se generen desde ahora. Los borradores y las facturas emitidas conservan sus condiciones, y los contratos con condiciones propias mantienen las suyas. |
 | Facturación: generación automática u hora                                                                     | Rige el proceso diario desde ahora.                                                                                                                                                   |
 | Facturación: prefijo                                                                                          | El prefijo se usará en las próximas facturas que emitas, incluidos los borradores.                                                                                                    |
-| Facturación: solo «Monto mínimo impago para corte»                                                            | Todavía no se usa: el sistema solo guarda el valor.                                                                                                                                   |
 | Horarios de la empresa o de una sede                                                                          | Se usará al programar visitas desde ahora; las ya programadas no se mueven.                                                                                                           |
 | Horario de la empresa, si se abre el sábado (línea aparte)                                                    | Abrir el sábado acorta los plazos de las PQR abiertas.                                                                                                                                |
 | Verificación en dos pasos, al exigirla                                                                        | Quien no la tenga deberá configurarla. Las sesiones abiertas sin ella se cerrarán en unos minutos, también la tuya.                                                                   |
@@ -114,8 +113,7 @@ Los efectos se comprobaron en el servidor el 2026-12-26 (bloque 2F: `billing-gen
 
 **Ayudas que hoy prometen de más** y se corrigen en 2B y 2C:
 
-- «Habilitar corte programado»: «Guarda en cada factura una fecha de corte informativa. La agenda de corte sigue el día del ciclo de cada contrato y no suspende el servicio.»
-- «Monto mínimo impago para corte»: «Todavía no se usa.»
+- «Habilitar corte programado» y «Monto mínimo impago para corte» se retiran de la pantalla (dueño, 2026-12-27): no cortan ningún servicio. Lo guardado se conserva y se envía sin cambios; vuelven cuando exista el corte automático, que se define en MOD14.
 - «Días hábiles para PQR» en Datos de la empresa: solo abrir el sábado acorta plazos abiertos; cambiar sus horas o cerrarlo no los altera.
 
 **Horario heredado:** una sede sin horario propio muestra el de la empresa y se compara contra él; guardar envía la semana completa. Si el horario de la empresa no carga, la sede no se edita. **Imágenes de Marca:** se guardan al subirlas o eliminarlas, sin pasar por el resumen; lo demás que esté sin guardar se conserva.
@@ -124,7 +122,7 @@ Los efectos se comprobaron en el servidor el 2026-12-26 (bloque 2F: `billing-gen
 
 - **Periodo:** «Cobramos {por anticipado | al final del periodo}. Un primer periodo incompleto se calcula por {días calendario reales | mes comercial de 30 días} y {va en una factura separada | se une al siguiente}.»
 - **Vencimiento, corte en día fijo del ciclo:** «El pago vence el día anterior al corte de cada ciclo.» El plazo solo cuenta en cobros tardíos.
-- **Vencimiento, corte por plazo:** «El cliente tiene {N días} para pagar; la fecha de corte queda {N días} después.» (mínimo 1 día). Sin corte programado, en los dos modos: «No se guarda fecha de corte.»
+- **Vencimiento, corte por plazo:** «El cliente tiene {N días} para pagar; la fecha de corte queda {N días} después.» (mínimo 1 día). Si la empresa tiene guardado el corte programado como inactivo, en los dos modos: «No se guarda fecha de corte.»
 - **Emisión:** «Las facturas mensuales {se generan solas N días antes de que empiece {el periodo, si se cobra por anticipado | el siguiente, si se cobra al final}, a las HH:00 | se generan a mano} y {quedan en borrador | se emiten sin revisión, salvo que falten datos del cliente}. El saldo a favor {se aplica solo | no se aplica solo}. Numeración con prefijo {XX}.» Si se generan a mano, añade al final: «La primera factura se crea al activar el contrato.»
 
 Con 0 días dice «el día en que empieza». El criterio es el de `computeGenerationDate` y `computeDueAndCutoff` (`packages/shared/src/calendar/billing-calendar.ts`).

@@ -918,9 +918,6 @@ test.describe('Centro de configuración · pie de guardado', () => {
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toHaveAccessibleDescription('No hay cambios por guardar.');
     await expect(summary(page)).toHaveCount(0);
-    // El monto se compara por valor: otra escritura del mismo número no es un cambio.
-    await page.getByLabel('Monto mínimo impago para corte').fill('0.00');
-    await expect(summary(page)).toHaveCount(0);
 
     await grace.fill('5');
     await expect(changes(page)).toHaveText([
@@ -1557,7 +1554,7 @@ test.describe('Centro de configuración · foco con el pie fijo', () => {
       name: 'Facturación',
       path: '/dashboard/settings/billing',
       first: '#billing-period-timing',
-      fields: 14,
+      fields: 12,
       change: async (page: Page) => {
         await page.getByLabel('Días de gracia tras vencimiento').fill('5');
         await page.getByLabel('Prefijo de las facturas').fill('FE');
