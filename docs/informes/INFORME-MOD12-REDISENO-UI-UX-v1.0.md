@@ -1,6 +1,6 @@
 # INFORME — MOD12 Rediseño UI/UX de Inventario
 
-**Versión:** 1.0 · **Fecha:** 2026-12-26 · **Estado:** G6 GO para cerrar el módulo (§2), con los límites de §4; publicado en v0.2.0 (`dc9d1449`), sin desplegar; G6.5 pendiente (§2, «CI tras publicar») · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-26 · **Estado:** módulo cerrado: G6 GO y G6.5 GO (§2), con los límites de §4; publicado en v0.2.0 (`dc9d1449`), sin desplegar · **Emitido por:** AI-EM-ARCH
 **Definición:** [contrato visual](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.21 y lámina `docs/prototipo/prototipo_lenguaje_visual_unico.html` (`#inventario`)
 
 ## 1. Entregado
@@ -90,13 +90,14 @@ Migraciones 243 → 251 sobre una base con datos: saldos, Kardex y costos idént
 
 ### CI tras publicar (2026-12-26 y 2026-12-27)
 
-Ningún rojo fue un defecto de Inventario. G6.5 se declara con la primera corrida completa en verde.
+**G6.5: GO** el 2026-12-27 sobre `6b5d2656`, CI [52123688316](https://github.com/Sleybc/iWana-neXt/actions/runs/52123688316), en el segundo intento: el usuario ordenó repetir los dos trabajos fallidos. Integración de la API, 2448 pasan y 21 omitidas; R4.1, 1303 y 2 omitidas declaradas; E2E del portal, 1228 y 77 omitidas; unitarias, API 12408 y portal 8263. Ningún rojo fue un defecto de Inventario:
 
-| Corrida                  | Rojo                                                                                                                                                    | Corrección                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 52020890650 (`dc9d1449`) | Dos pruebas de integración sin clave, un contrato sin compilar y un foco medido con traza; la parte 2 de R4.1 agotó su tiempo con 48 pruebas sin correr | `bc62c666`, `236a777e` y `9aeff9a2` (tres partes)                                                 |
-| 52095488217 (`9aeff9a2`) | El control de B5 exigía 20 pruebas y ya hay 41; la agenda de corte se probaba con la fecha larga                                                        | `cc3c66a5` y `f7d6f782`                                                                           |
-| 52112707214 (`f7d6f782`) | «Unit tests (portal)» cortado a los 15 min; foco tardío del calendario en `portal-wfm-scheduling:1485`                                                  | Límite de 25 min y espera del foco, con el arreglo de la limpieza E2E (un tenant por transacción) |
+| Corrida                             | Rojo                                                                                                                                                    | Corrección                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 52020890650 (`dc9d1449`)            | Dos pruebas de integración sin clave, un contrato sin compilar y un foco medido con traza; la parte 2 de R4.1 agotó su tiempo con 48 pruebas sin correr | `bc62c666`, `236a777e` y `9aeff9a2` (tres partes)                                 |
+| 52095488217 (`9aeff9a2`)            | El control de B5 exigía 20 pruebas y ya hay 41; la agenda de corte se probaba con la fecha larga                                                        | `cc3c66a5` y `f7d6f782`                                                           |
+| 52112707214 (`f7d6f782`)            | «Unit tests (portal)» cortado a los 15 min; foco tardío del calendario en `portal-wfm-scheduling:1485`                                                  | `4ffa93da` y `75d1f0d1`                                                           |
+| 52123688316, intento 1 (`6b5d2656`) | Integración de la API cortada a los 12 min sin fallos; `portal-commercial-alerts-gate:1147` pulsaba antes de cargar                                     | Pasó al repetir; límites recalibrados y espera de la cifra, después de este verde |
 
 ### Construcción del bloque visual (2026-12-24 y 2026-12-25)
 

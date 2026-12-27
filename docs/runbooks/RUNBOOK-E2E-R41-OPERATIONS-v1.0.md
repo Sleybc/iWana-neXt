@@ -156,7 +156,7 @@ producción.
 [spec de shards](../specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md)
 (opción A, CTO 2026-11-25, 2 partes; la tercera aplica la cláusula de su §3,
 ratificada por el CTO el 2026-12-27). El job es una matriz `shard: [1, 2, 3]`
-(`fail-fast: false`, 30 min por parte), visible como «E2E operativo R4.1 (parte
+(`fail-fast: false`, 40 min por parte), visible como «E2E operativo R4.1 (parte
 N/3)». Cada parte corre en su propio runner con infraestructura, credenciales,
 cuenta de plataforma y limpieza propias, con 1 worker y `--retries=0`.
 
@@ -212,8 +212,9 @@ El job `e2e-operativo-gate` («E2E operativo R4.1», 5 min,
 - el grupo de privacidad no corrió completo y en su orden.
 
 Publica el consolidado `e2e-r41-summary` con la duración por parte y por archivo.
-Si el desvío entre partes supera el 20 %, o una parte pasa de 965 s de Playwright
-(80 % del tope más bajo medido, 1206 s), se reequilibra el manifiesto. Para
+Si el desvío entre partes supera el 20 %, o una parte pasa de 1445 s de Playwright
+(80 % del tope calculado, 1806 s: el más bajo medido, 1206 s, más los 10 min
+que ganó el trabajo), se reequilibra el manifiesto. Para
 G6.5 cuentan las tres partes y `e2e-operativo-gate` en verde sobre el mismo SHA.
 
 Para correr una parte en local: `E2E_R41_SHARD=2

@@ -789,9 +789,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # Suma medida de sus pasos: ~9 min en 45667228690 y ~13 min en el runner lento de
-    # 45651093995. Recalibrar tras el primer verde.
-    timeout-minutes: 25
+    # Paso de integración de la API (24) más 4-5 min del resto; máximo completo 16,8 min (51347240345).
+    timeout-minutes: 35
 
     # Ephemeral CI DB only — passwords are disposable lab values, not production secrets.
     # GSEC-N1: POSTGRES_USER (bootstrap) ≠ DB_APP_USER / DB_MIGRATOR_USER / DB_USER.
@@ -1071,20 +1070,10 @@ jobs:
       # Jest deja un JSON temporal para detectar archivos ausentes y suites
       # omitidas completas. No se publica el reporte bruto.
       - name: Integration tests — API (PostgreSQL real)
-        # Medido en CI sobre 5d6a366b (2026-11-07): 3 min 56 s (12:57:02 a 13:00:58);
-        # el comentario anterior decía «máximo 62 s» y quedó obsoleto. 10 min da
-        # margen ante variación de runner/DB (el barrido añade unas 6 suites) y evita cuelgues largos.
-        # Sobre 965bf5e5 (P3-5, 2026-11-09, en serie) tardó 8 min 10 s. Desde la opción A
-        # corre con 4 workers (IWANA_IT_WORKERS) y una base por worker (paso anterior).
-        # Opción A con N = 4 workers (2026-11-09): 3 min 39 s en 6c96342d (CI 42708735995)
-        # y 4 min 58 s en 6427486c (CI 42712398219). El mismo código varía un 36 % según el
-        # runner, y la lentitud se repartió por igual entre todas las suites y pasos.
-        # Regla: timeout = ceil(1,5 × máximo observado), con un mínimo de 6 min:
-        # 45651093995 (2026-11-25) tardó 7 min 59 s: ceil(1,5 × 7,98) = 12. Recalibrar con
-        # el máximo de al menos 5 runs de main.
-        # Cada suite debe ser autónoma dentro de su base: no puede depender del orden
-        # ni del estado que deje otra suite.
-        timeout-minutes: 12
+        # Regla: ceil(1,5 × máximo observado), mínimo 6 min. Máximo completo 660 s (51347240345);
+        # 52123688316 se cortó a los 733 s con 162 de 211 suites y sin fallos: ~955 s proyectados.
+        # Cada suite es autónoma en su base: no depende del orden ni del estado que deje otra.
+        timeout-minutes: 24
         shell: bash
         env:
           IWANA_IT_WORKERS: 4
@@ -1362,8 +1351,8 @@ jobs:
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     # Provisional (spec §4.3): se recalibra con ceil(1,5 × máximo) de 5 corridas.
-    # 30: el aprovisionamiento ya ocupa ~14 de 25 min y dejaba ~7 para Playwright.
-    timeout-minutes: 30
+    # 40: la parte 1/3 de 52123688316 llegó a 23,6 min, con 1126 s de Playwright.
+    timeout-minutes: 40
     # Mínimo privilegio: leer el código y, para el resumen saneado, el estado de
     # los jobs del run (`gh api …/actions/runs/<id>/jobs`).
     permissions:
@@ -1410,11 +1399,11 @@ jobs:
       MINIO_MC_IMAGE: 'docker.io/pgsty/mc:RELEASE.2026-09-16T00-00-00Z@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd'
 
     steps:
-      # Límite de Playwright = inicio del job + 30 min - 4 min para verificar, resumir,
+      # Límite de Playwright = inicio del job + 40 min - 4 min para verificar, resumir,
       # subir artefactos y limpiar. El provisionador lo convierte en --global-timeout.
       - name: Set Playwright deadline
         shell: bash
-        run: echo "E2E_PLAYWRIGHT_DEADLINE_MS=$(( $(date +%s%3N) + 26 * 60 * 1000 ))" >> "$GITHUB_ENV"
+        run: echo "E2E_PLAYWRIGHT_DEADLINE_MS=$(( $(date +%s%3N) + 36 * 60 * 1000 ))" >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@v4
