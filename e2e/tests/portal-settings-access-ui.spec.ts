@@ -505,7 +505,10 @@ test.describe('Portal settings access UI', () => {
     await creationPeek.getByRole('button', { name: 'Cerrar' }).click();
     await expect(creationPeek).toHaveCount(0);
 
-    const mfaHeading = page.getByRole('heading', { name: 'Verificación en dos pasos global' });
+    const mfaHeading = page.getByRole('heading', {
+      name: 'Verificación en dos pasos',
+      exact: true,
+    });
     await mfaHeading.scrollIntoViewIfNeeded();
     await expect(mfaHeading).toBeVisible();
 
@@ -636,7 +639,7 @@ test.describe('Portal settings access UI', () => {
     await page.waitForLoadState('networkidle');
 
     const mfaPanel = page
-      .getByRole('heading', { name: 'Verificación en dos pasos global' })
+      .getByRole('heading', { name: 'Verificación en dos pasos', exact: true })
       .locator('xpath=ancestor::*[@role="region"][1]');
     const hint = mfaPanel.getByText(
       'Este ajuste aplica a toda la empresa y requiere el acceso para cambiar la política de autenticación.',
@@ -653,7 +656,15 @@ test.describe('Portal settings access UI', () => {
     expect(hintBox).toBeTruthy();
     expect(saveBox).toBeTruthy();
     expect(saveBox!.y).toBeGreaterThanOrEqual(hintBox!.y + hintBox!.height);
-    expect(saveBox!.width).toBeGreaterThanOrEqual(panelBox!.width * 0.9);
+    // El CTA vive en el pie de guardado: el pie ocupa el panel y el CTA todo el ancho del pie.
+    const saveBar = mfaPanel.locator('[data-form-action-bar]');
+    const barWidth = (await saveBar.boundingBox())!.width;
+    expect(barWidth).toBeGreaterThanOrEqual(panelBox!.width * 0.85);
+    const barContentWidth = await saveBar.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    expect(saveBox!.width).toBeGreaterThanOrEqual(barContentWidth - 1);
   });
 
   test('en mobile el peek de creación tiene filas de 44px y footer alcanzable sin solape', async ({

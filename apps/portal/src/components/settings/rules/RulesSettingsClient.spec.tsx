@@ -124,7 +124,7 @@ describe('RulesSettingsClient', () => {
   it('muestra los cuatro destinos y aterriza en Impuestos', async () => {
     render(<RulesSettingsClient />);
 
-    expect(screen.getByRole('heading', { name: 'Reglas' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Impuestos' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Reemplazos' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Impuestos' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Aplicación de impuestos' })).toBeInTheDocument();

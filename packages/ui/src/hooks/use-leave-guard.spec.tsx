@@ -38,6 +38,25 @@ async function traverse(run: () => void) {
   runFrames();
 }
 
+function TwoForms({ a, b }: { a: boolean; b: boolean }) {
+  const first = useLeaveGuard(a);
+  const second = useLeaveGuard(b);
+  return (
+    <>
+      {first.dialog}
+      {second.dialog}
+    </>
+  );
+}
+
+/** Deja correr los recorridos de historial pendientes, lleguen uno o varios. */
+async function settle() {
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 30));
+  });
+  runFrames();
+}
+
 function Harness({
   dirty,
   onNavigate,
@@ -94,8 +113,11 @@ beforeEach(() => {
   root = createRoot(container);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  jest.useRealTimers();
   act(() => root.unmount());
+  // El desmontaje retira la centinela: se deja llegar su `popstate` antes del caso siguiente.
+  await settle();
   container.remove();
   jest.restoreAllMocks();
 });
@@ -302,6 +324,105 @@ describe('useLeaveGuard (§3.41.6)', () => {
     const unload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it('dirty que vuelve antes del popstate propio no pregunta y deja una sola centinela', async () => {
+    const before = window.history.length;
+    render(true);
+    render(false);
+    render(true);
+    await settle();
+    expect(alertDialog()).toBeNull();
+    expect(isSentinel()).toBe(true);
+    expect(window.history.length).toBe(before + 1);
+
+    // Un «atrás» real sí pregunta, y confirmarlo cae en la página anterior.
+    await traverse(() => window.history.back());
+    expect(alertDialog()).not.toBeNull();
+    await traverseConfirm(() => button('Salir sin guardar').click());
+    expect(window.location.pathname).toBe('/inicio');
+  });
+
+  it('varias alternancias seguidas acaban con una centinela y sin diálogo', async () => {
+    const before = window.history.length;
+    for (const dirty of [true, false, true, false, true, false, true]) render(dirty);
+    await settle();
+    expect(alertDialog()).toBeNull();
+    expect(isSentinel()).toBe(true);
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  it('dirty que queda en false antes del popstate no repone la centinela', async () => {
+    render(true);
+    render(false);
+    render(true);
+    render(false);
+    await settle();
+    expect(alertDialog()).toBeNull();
+    expect(isSentinel()).toBe(false);
+    expect(window.location.pathname).toBe('/ficha');
+  });
+
+  it('desmontar con la retirada en vuelo no repone nada ni deja la marca colgada', async () => {
+    render(true);
+    render(false);
+    render(true);
+    act(() => root.unmount());
+    await settle();
+    expect(isSentinel()).toBe(false);
+
+    root = createRoot(container);
+    render(true);
+    expect(isSentinel()).toBe(true);
+    await traverse(() => window.history.back());
+    expect(alertDialog()).not.toBeNull();
+  });
+
+  it('si el popstate propio no llega, la marca caduca y la centinela se repone', async () => {
+    jest.useFakeTimers();
+    render(true);
+    const go = jest.spyOn(window.history, 'go').mockImplementation(() => undefined);
+    render(false);
+    window.history.replaceState({}, '', '/ficha');
+    render(true);
+    expect(isSentinel()).toBe(false);
+    act(() => jest.advanceTimersByTime(1000));
+    expect(isSentinel()).toBe(true);
+    go.mockRestore();
+  });
+
+  it('dos formularios con cambios: al guardar uno, el «atrás» del otro sigue preguntando', async () => {
+    const forms = (a: boolean) => {
+      act(() => root.render(<TwoForms a={a} b />));
+      runFrames();
+    };
+    forms(true);
+    forms(false);
+    await settle();
+
+    await traverse(() => window.history.back());
+    expect(alertDialog()).not.toBeNull();
+    expect(window.location.pathname).toBe('/ficha');
+    await traverseConfirm(() => button('Salir sin guardar').click());
+    expect(window.location.pathname).toBe('/inicio');
+  });
+
+  it('«Salir sin guardar» con un popstate lento ejecuta la salida cuando llega, una sola vez', async () => {
+    const onNavigate = render(true);
+    act(() => button('Cancelar').click());
+    runFrames();
+    jest.useFakeTimers();
+    const go = window.history.go.bind(window.history);
+    const spy = jest.spyOn(window.history, 'go').mockImplementation(() => undefined);
+    act(() => button('Salir sin guardar').click());
+    act(() => jest.advanceTimersByTime(1500));
+    expect(onNavigate).not.toHaveBeenCalled();
+
+    jest.useRealTimers();
+    spy.mockRestore();
+    await traverse(() => go(-1));
+    await settle();
+    expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 });
 

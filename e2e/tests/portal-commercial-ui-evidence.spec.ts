@@ -355,7 +355,7 @@ async function captureCommercialEvidence(page: Page, viewport: 'desktop' | 'mobi
     {
       route: '/dashboard/settings/rules?tab=tax-simulator',
       filename: `commercial-tax-simulator-${viewport}.png`,
-      heading: 'Reglas',
+      heading: 'Simulador',
     },
   ];
 
@@ -419,7 +419,7 @@ test.describe('Portal Comercial — evidencia visual UI alineada', () => {
     await page.goto('/dashboard/commercial?tab=taxation/tax-simulator');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveURL(/\/dashboard\/settings\/rules\?tab=tax-simulator/);
-    await expect(page.getByRole('heading', { name: 'Reglas', exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Simulador' })).toBeVisible();
     await expect(page.getByRole('tablist', { name: 'Secciones de reglas' })).toBeVisible();
 
     await page.goto('/dashboard/commercial?tab=compatibility');

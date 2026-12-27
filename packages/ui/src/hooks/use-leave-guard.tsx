@@ -55,6 +55,57 @@ function pushSentinel(): void {
   window.history.pushState({ ...state, [SENTINEL_KEY]: true }, '', window.location.href);
 }
 
+/*
+ * Recorridos propios en vuelo. `history.go` es asíncrono y el historial es uno para todas las
+ * guardias, así que la marca es del módulo y su escucha no depende de ningún formulario.
+ */
+type Traversal = { then: (() => void) | undefined; timer: number };
+
+/** Si el `popstate` no llega, la marca caduca; no la de un recorrido con `then`, que se perdería. */
+const TRAVERSAL_TIMEOUT_MS = 1000;
+const inFlight: Traversal[] = [];
+/** Centinelas que esperan a que termine el recorrido para reponerse. */
+const waiting = new Set<() => void>();
+const ownPopStates = new WeakSet<Event>();
+
+function settle(traversal: Traversal | undefined, arrived: boolean): void {
+  const index = traversal ? inFlight.indexOf(traversal) : -1;
+  if (!traversal || index < 0) return;
+  inFlight.splice(index, 1);
+  window.clearTimeout(traversal.timer);
+  if (arrived) traversal.then?.();
+  if (inFlight.length > 0) return;
+  window.removeEventListener('popstate', markOwn, true);
+  window.removeEventListener('popstate', onArrive);
+  const arms = Array.from(waiting);
+  waiting.clear();
+  arms.forEach((arm) => arm());
+}
+
+// En captura: marca el evento antes de que lo vean las guardias, que escuchan en burbuja.
+function markOwn(event: PopStateEvent): void {
+  ownPopStates.add(event);
+}
+
+function onArrive(): void {
+  settle(inFlight[0], true);
+}
+
+/** Recorrido propio: ninguna guardia lo toma por un «atrás»; `then` corre en su `popstate`. */
+function traverse(delta: number, then?: () => void): void {
+  const traversal: Traversal = { then, timer: 0 };
+  if (!then) {
+    traversal.timer = window.setTimeout(() => settle(traversal, false), TRAVERSAL_TIMEOUT_MS);
+  }
+  inFlight.push(traversal);
+  window.addEventListener('popstate', markOwn, true);
+  // Se vuelve a registrar para quedar detrás de los escuchas ya puestos (el del router): `then`
+  // navega cuando ellos ya atendieron el `popstate`.
+  window.removeEventListener('popstate', onArrive);
+  window.addEventListener('popstate', onArrive);
+  window.history.go(delta);
+}
+
 export function useLeaveGuard(dirty: boolean): {
   guarded: (go: () => void) => void;
   dialog: React.ReactNode;
@@ -66,25 +117,27 @@ export function useLeaveGuard(dirty: boolean): {
   const releasedRef = React.useRef(false);
   const bypassClickRef = React.useRef(false);
 
-  // Recorrido propio: `then` corre en su `popstate`. La centinela ya está marcada como retirada, así
-  // que la escucha de la guardia no lo toma por un «atrás» de la persona.
-  const traverse = React.useCallback((delta: number, then?: () => void) => {
-    if (then) window.addEventListener('popstate', then, { once: true });
-    window.history.go(delta);
+  const retireSentinel = React.useCallback((then?: () => void) => {
+    if (sentinelRef.current && isOnSentinel()) {
+      sentinelRef.current = false;
+      traverse(-1, then);
+      return;
+    }
+    sentinelRef.current = false;
+    then?.();
   }, []);
 
-  const retireSentinel = React.useCallback(
-    (then?: () => void) => {
-      if (sentinelRef.current && isOnSentinel()) {
-        sentinelRef.current = false;
-        traverse(-1, then);
-        return;
-      }
-      sentinelRef.current = false;
-      then?.();
-    },
-    [traverse],
-  );
+  // Con una retirada propia en vuelo, la centinela espera a su `popstate`.
+  const armSentinel = React.useCallback(() => {
+    if (!dirtyRef.current || sentinelRef.current) return;
+    if (inFlight.length > 0) {
+      waiting.add(armSentinel);
+      return;
+    }
+    // Cada guarda pone la suya: si compartieran una, la que guarda dejaría a la otra sin ella.
+    pushSentinel();
+    sentinelRef.current = true;
+  }, []);
 
   const request = React.useCallback((go: () => void) => {
     if (!dirtyRef.current || releasedRef.current) {
@@ -101,24 +154,27 @@ export function useLeaveGuard(dirty: boolean): {
     if (!dirty) setPending(null);
     if (dirty) {
       releasedRef.current = false;
-      if (!sentinelRef.current) {
-        pushSentinel();
-        sentinelRef.current = true;
-      }
+      armSentinel();
     } else if (sentinelRef.current) {
       // Ya no hay nada que proteger: «atrás» no debe quedar «muerto».
       retireSentinel();
     }
-  }, [dirty, retireSentinel]);
+  }, [dirty, armSentinel, retireSentinel]);
 
   // Al desmontar con centinela puesta, y solo si seguimos sobre ella, se retira.
-  React.useEffect(() => () => retireSentinel(), [retireSentinel]);
+  React.useEffect(
+    () => () => {
+      waiting.delete(armSentinel);
+      retireSentinel();
+    },
+    [armSentinel, retireSentinel],
+  );
 
   React.useEffect(() => {
     if (!dirty) return;
 
-    const onPopState = () => {
-      if (!sentinelRef.current || releasedRef.current) return;
+    const onPopState = (event: PopStateEvent) => {
+      if (ownPopStates.has(event) || !sentinelRef.current || releasedRef.current) return;
       // «Atrás» consumió la centinela: se repone y se pregunta.
       pushSentinel();
       setPending({ kind: 'back' });

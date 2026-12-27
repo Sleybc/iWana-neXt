@@ -186,7 +186,13 @@ export const ACCESS_SETTINGS_COPY = {
   pageSubtitle:
     'Crear un perfil aquí no cambia a quién lo usa. Para que alguien deje el perfil sugerido, debes reemplazarlo en Usuarios.',
   authPolicyEyebrow: 'Políticas de autenticación',
-  authPolicyTitle: 'Verificación en dos pasos global',
+  authPolicyTitle: 'Verificación en dos pasos',
+  authPolicyRequiredValue: 'Obligatoria',
+  authPolicyOptionalValue: 'Opcional',
+  authPolicyRequireEffect:
+    'Quien no la tenga deberá configurarla. Las sesiones abiertas sin ella se cerrarán en unos minutos.',
+  authPolicyOptionalEffect:
+    'Quien ya la configuró la seguirá usando; podrá quitarla si su cuenta no la exige.',
   authPolicyDescription:
     'Define si toda la empresa debe configurar verificación en dos pasos antes de entrar al portal.',
   authPolicyToggleTitle: 'Verificación en dos pasos obligatoria para toda la empresa',
@@ -311,7 +317,7 @@ export const OPERATIONAL_EVENTUALITY_STATUS_LABELS = {
 } as const;
 
 export const CALENDAR_SETTINGS_COPY = {
-  pageTitle: 'Calendario operativo y jornadas',
+  pageTitle: 'Horarios y calendario',
   loadingSubtitle: 'Cargando tu calendario',
   pageSubtitle:
     'Consulta en una sola vista los horarios habituales y los cambios por fecha que afectan la operación.',
@@ -338,6 +344,12 @@ export const CALENDAR_SETTINGS_COPY = {
   organizationStatusDescription:
     'Las sedes sin ajuste propio usarán este horario como base operativa.',
   organizationSaveAction: 'Guardar horario base',
+  hoursEffect: 'Se usará al programar visitas desde ahora; las ya programadas no se mueven.',
+  hoursSaturdayEffect: 'Abrir el sábado acorta los plazos de las PQR abiertas.',
+  hoursClosedValue: 'Cerrado',
+  hoursMissingTime: 'sin hora',
+  hoursOpenNoTimesValue: 'Abierto, sin horas',
+  hoursNeverDefinedReason: 'Abre al menos un día para definir el horario',
   organizationSaveSuccess: 'Horario base actualizado correctamente.',
   organizationSaveError: 'No fue posible guardar el horario base. Intenta nuevamente.',
   organizationHoursValidationError:
@@ -364,6 +376,7 @@ export const CALENDAR_SETTINGS_COPY = {
     'Tienes cambios pendientes en esta sede. Si cambias ahora, se descartarán. Puedes cancelar y guardarlos primero.',
   siteChangeDialogConfirm: 'Descartar y cambiar de sede',
   siteSaveAction: 'Guardar horario de la sede',
+  siteInheritedUnavailable: 'No pudimos cargar el horario base que hereda esta sede.',
   siteSaveSuccess: 'Horario personalizado guardado correctamente.',
   siteSaveError: 'No fue posible guardar el horario personalizado. Intenta nuevamente.',
   siteHoursValidationError:
@@ -538,8 +551,21 @@ export const RULES_SETTINGS_COPY = {
   navAriaLabel: 'Secciones de reglas',
 } as const;
 
+/** Pie de guardado común (spec MOD00 2026-12-26 §6). */
+export const SETTINGS_SAVE_COPY = {
+  noChanges: 'No hay cambios por guardar',
+  unsaved: (count: number) =>
+    count === 0 ? '' : count === 1 ? '1 cambio sin guardar' : `${count} cambios sin guardar`,
+} as const;
+
 export const BRANDING_SETTINGS_COPY = {
   pageTitle: 'Marca',
+  saveEffect:
+    'Se verá en el ingreso y en el portal. Facturas, documentos y correos no usan tu logo.',
+  uploadEffect: 'Cada imagen se guarda al subirla.',
+  currentImage: 'Imagen actual',
+  validationError: 'Revisa los campos marcados.',
+  showTenantNameChange: 'Nombre junto al sello',
   loadingSubtitle: 'Cargando identidad visual de la empresa',
   errorSubtitle: 'Error al cargar la vista',
   pageSubtitle:
@@ -572,7 +598,7 @@ export const BRANDING_SETTINGS_COPY = {
 } as const;
 
 export const ORGANIZATION_SETTINGS_COPY = {
-  pageTitle: 'Perfil empresarial y organización',
+  pageTitle: 'Datos de la empresa',
   pageSubtitle:
     'Revisa los datos de tu empresa, sus preferencias regionales y las sedes registradas.',
   companyProfileTitle: 'Perfil empresarial',
@@ -614,7 +640,7 @@ export const ORGANIZATION_SETTINGS_COPY = {
   operationalPqrBusinessDaysWithoutSaturday:
     'Días hábiles para PQR: lunes a viernes, según tu horario de atención.',
   operationalPqrBusinessDaysHelp:
-    'Domingos y festivos nunca cuentan. Si cambias el horario del sábado, se recalculan los plazos de las PQR abiertas; un plazo en curso nunca se alarga.',
+    'Domingos y festivos nunca cuentan. Solo abrir el sábado acorta plazos de PQR abiertas; cambiar sus horas o cerrarlo no los altera.',
   operationalPqrBusinessDaysAction: 'Cambiar horario de atención',
   /** Sin acceso al horario de la empresa (permiso o red): la regla, sin el día concreto. */
   operationalPqrBusinessDaysUnknown:

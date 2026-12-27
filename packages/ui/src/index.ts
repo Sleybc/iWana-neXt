@@ -109,6 +109,7 @@ export * from './components/ChartCard';
 export * from './components/ModuleDashboard';
 export * from './components/PageHeader';
 export * from './components/SettingsLayout';
+export * from './components/ChangeSummary';
 export * from './components/ModalLayer';
 export * from './components/ShellSearchSheet';
 export * from './components/OperationalSidePeek';

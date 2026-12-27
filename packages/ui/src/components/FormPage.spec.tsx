@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act } from 'react';
+import { act, type MouseEvent } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Button } from './Button';
@@ -199,6 +199,165 @@ describe('FormPage, FormPageSection y FormActionBar (§3.13)', () => {
     const guarded = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(guarded);
     expect(guarded.defaultPrevented).toBe(true);
+  });
+
+  const primary = () => bar().querySelector<HTMLButtonElement>('[type="submit"]')!;
+  const submit = () =>
+    act(() => {
+      form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+  const shortScreen = () =>
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (media: string) => ({
+        matches: media.includes('max-height'),
+        media,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+  const reachStuck = () => {
+    observe(form(), { isIntersecting: true });
+    observe(bar().previousElementSibling!, {
+      isIntersecting: false,
+      boundingClientRect: { top: 900 } as DOMRectReadOnly,
+    });
+  };
+
+  it('sin las props nuevas la barra no cambia: clases, estructura, envío y pantalla baja', () => {
+    shortScreen();
+    const onSubmit = jest.fn();
+    // `preventDefault`: jsdom no implementa el envío nativo del formulario.
+    const onClick = jest.fn((event: MouseEvent) => event.preventDefault());
+    // `RegularizeProvisioningClient` ya pone `aria-disabled` a mano: no lo bloquea la barra.
+    render(
+      {
+        primary: (
+          <Button type="submit" aria-disabled onClick={onClick}>
+            Regularizar
+          </Button>
+        ),
+      },
+      { onSubmit },
+    );
+
+    expect(bar().className).toContain('sticky bottom-0 z-(--z-sticky) -mx-4 border-t');
+    expect(bar().children).toHaveLength(1);
+    expect(bar().hasAttribute('data-blocked')).toBe(false);
+    expect(primary().hasAttribute('aria-describedby')).toBe(false);
+    reachStuck();
+    expect(bar().getAttribute('data-stuck')).toBe('true');
+    act(() => primary().click());
+    expect(onClick).toHaveBeenCalledTimes(1);
+    submit();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('blocked con motivo: visible, enlazado, sin clic ni envío y sin perder el foco', () => {
+    const onSubmit = jest.fn();
+    const onClick = jest.fn();
+    render(
+      {
+        blocked: 'No hay cambios para guardar',
+        primary: (
+          <Button type="submit" onClick={onClick}>
+            Guardar cambios
+          </Button>
+        ),
+      },
+      { onSubmit },
+    );
+
+    expect(primary().getAttribute('aria-disabled')).toBe('true');
+    expect(primary().disabled).toBe(false);
+    const reason = document.getElementById(primary().getAttribute('aria-describedby')!)!;
+    expect(reason.textContent).toBe('No hay cambios para guardar');
+    expect(reason.className).not.toContain('sr-only');
+    primary().focus();
+    act(() => primary().click());
+    submit();
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(primary());
+
+    // Enter en un campo: ni envía ni mueve el foco.
+    const field = container.querySelector<HTMLInputElement>('input')!;
+    field.focus();
+    submit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('blocked={true}: conserva el aria-describedby de la primaria y no repite el motivo', () => {
+    render({
+      blocked: true,
+      primary: (
+        <Button type="submit" aria-describedby="error-resumen">
+          Guardar cambios
+        </Button>
+      ),
+    });
+
+    expect(primary().getAttribute('aria-describedby')).toBe('error-resumen');
+    expect(bar().querySelectorAll('p')).toHaveLength(1);
+  });
+
+  it('summary va encima de los botones y --bar-h incluye su alto', () => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.querySelector('[data-resumen]') ? 200 : 72;
+      },
+    });
+    render({ summary: <div data-resumen="">Resumen</div> });
+
+    expect(bar().firstElementChild!.textContent).toBe('Resumen');
+    reachStuck();
+    expect(document.documentElement.style.getPropertyValue('--bar-h')).toBe('200px');
+    delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
+  });
+
+  it('pinned={false}: va en el flujo y no se fija', () => {
+    render({ pinned: false });
+
+    expect(bar().className).not.toContain('sticky');
+    expect(observers).toHaveLength(0);
+    expect(bar().getAttribute('data-stuck')).toBe('false');
+
+    render({ pinned: true });
+    reachStuck();
+    expect(bar().getAttribute('data-stuck')).toBe('true');
+    render({ pinned: false });
+    expect(document.documentElement.style.getPropertyValue('--bar-h')).toBe('0px');
+  });
+
+  it('con menos de 480 px de alto, pinned o summary no fijan la barra', () => {
+    shortScreen();
+    render({ pinned: true });
+    expect(bar().className).not.toContain('sticky');
+
+    render({ summary: <p>Resumen</p> });
+    expect(bar().className).not.toContain('sticky');
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('la columna deja su límite de 768 px solo dentro de SettingsLayout', () => {
+    render();
+
+    const column = form().firstElementChild!;
+    expect(column.classList).toContain('max-w-3xl');
+    expect(column.classList).toContain('in-data-settings-content:max-w-none');
+  });
+
+  it('dentro de SettingsLayout resumen, motivo y botones usan todo el ancho de la barra', () => {
+    render({ summary: <p>Resumen</p>, blocked: 'No hay cambios para guardar' });
+
+    expect(bar().children).toHaveLength(3);
+    Array.from(bar().children).forEach((child) => {
+      expect(child.classList).toContain('max-w-3xl');
+      expect(child.classList).toContain('in-data-settings-content:max-w-none');
+    });
   });
 
   it('FormPageSection: el título es h3 por defecto y titleAs lo cambia', () => {

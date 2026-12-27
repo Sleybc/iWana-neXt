@@ -520,7 +520,7 @@ describe('AccessControlSettingsClient', () => {
     ).toBeInTheDocument();
     // Decisión B2-1: el `Panel` del DS no lleva sobretítulo («Políticas de autenticación»).
     expect(
-      await screen.findByRole('heading', { name: 'Verificación en dos pasos global' }),
+      await screen.findByRole('heading', { name: 'Verificación en dos pasos' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('Políticas de autenticación')).not.toBeInTheDocument();
     expect(screen.queryByText('Verificación en dos pasos global opcional')).not.toBeInTheDocument();
@@ -1595,23 +1595,68 @@ describe('AccessControlSettingsClient', () => {
     ).toBeInTheDocument();
   });
 
-  it('stacks the MFA footer on mobile and returns to a row from sm', async () => {
+  it.each([
+    [
+      false,
+      'Opcional',
+      'Obligatoria',
+      'Quien no la tenga deberá configurarla. Las sesiones abiertas sin ella se cerrarán en unos minutos.',
+    ],
+    [
+      true,
+      'Obligatoria',
+      'Opcional',
+      'Quien ya la configuró la seguirá usando; podrá quitarla si su cuenta no la exige.',
+    ],
+  ])(
+    'con la exigencia en %s resume el cambio de %s a %s y su efecto',
+    async (required, before, after, effect) => {
+      const { tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+        tenantSelfApi: { getSettings: jest.Mock };
+      };
+      tenantSelfApi.getSettings.mockResolvedValueOnce({ features: { mfa_required_all: required } });
+      useAuthMock.mockReturnValue({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        isLoading: false,
+      });
+
+      render(<AccessControlSettingsClient />);
+
+      const toggle = await screen.findByLabelText('Activar verificación en dos pasos obligatoria');
+      await waitFor(() => expect(toggle).toBeEnabled());
+      const save = screen.getByRole('button', { name: 'Guardar política' });
+      expect(save).toHaveAccessibleDescription('No hay cambios por guardar');
+
+      fireEvent.click(toggle);
+
+      const summary = screen.getByRole('group', { name: 'Antes → Después' });
+      expect(summary).toHaveTextContent(`antes ${before} → , ahora ${after}`);
+      expect(summary).toHaveTextContent(effect);
+      expect(save).not.toHaveAttribute('aria-disabled');
+    },
+  );
+
+  it('mientras guarda la política no la envía dos veces', async () => {
+    const { tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+      tenantSelfApi: { updateSettings: jest.Mock };
+    };
+    tenantSelfApi.updateSettings.mockClear();
+    tenantSelfApi.updateSettings.mockReturnValueOnce(new Promise(() => undefined));
     useAuthMock.mockReturnValue({
       user: { id: 'admin-1', role: UserRole.ADMIN },
       isLoading: false,
     });
-
     render(<AccessControlSettingsClient />);
+    const toggle = await screen.findByLabelText('Activar verificación en dos pasos obligatoria');
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+    const save = screen.getByRole('button', { name: 'Guardar política' });
 
-    const savePolicy = await screen.findByRole('button', { name: 'Guardar política' });
-    const footer = savePolicy.parentElement;
+    fireEvent.click(save);
+    fireEvent.click(save);
+    fireEvent.submit(save.closest('form')!);
 
-    expect(footer?.className).toContain('flex-col');
-    expect(footer?.className).toContain('items-stretch');
-    expect(footer?.className).toContain('sm:flex-row');
-    expect(footer?.className).toContain('sm:items-center');
-    expect(savePolicy.className).toContain('w-full');
-    expect(savePolicy.className).toContain('sm:w-auto');
+    expect(tenantSelfApi.updateSettings).toHaveBeenCalledTimes(1);
   });
 
   it('does not expose template or category-base copy on the access screen', async () => {

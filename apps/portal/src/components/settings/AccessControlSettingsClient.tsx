@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from 'react';
 import Link from 'next/link';
 import {
   Controller,
@@ -21,6 +29,7 @@ import {
   Button,
   Card,
   CardContent,
+  ChangeSummary,
   Checkbox,
   CheckboxCard,
   ConfirmDialog,
@@ -35,6 +44,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  FormActionBar,
   Input,
   ListRow,
   OperationalSidePeek,
@@ -80,6 +90,7 @@ import { getPortalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { PORTAL_TENANT_ASSIGNABLE_ROLES } from '@/lib/user-labels';
 import {
   ACCESS_SETTINGS_COPY,
+  SETTINGS_SAVE_COPY,
   getAccessModuleLabel,
   formatAccessCount,
 } from './mod00-settings-labels';
@@ -385,6 +396,7 @@ export function AccessControlSettingsClient() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [nextStepBanner, setNextStepBanner] = useState<NextStepBannerState | null>(null);
   const [policyError, setPolicyError] = useState<string | null>(null);
+  const policyErrorId = useId();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [creationPeekOpen, setCreationPeekOpen] = useState(false);
   const [creationPeekDetailId, setCreationPeekDetailId] = useState<string | null>(null);
@@ -1485,22 +1497,60 @@ export function AccessControlSettingsClient() {
                     </Alert>
                   ) : null}
 
-                  <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                      {ACCESS_SETTINGS_COPY.authPolicyAdminHint}
-                    </p>
-                    {canManagePolicy ? (
-                      <Button
-                        type="button"
-                        className="w-full sm:w-auto"
-                        onClick={() => void handleSaveAuthenticationPolicy()}
-                        disabled={!tenantSettings || !isPolicyDirty || isPolicySaving}
-                        loading={isPolicySaving}
-                      >
-                        {ACCESS_SETTINGS_COPY.authPolicySaveAction}
-                      </Button>
-                    ) : null}
-                  </div>
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {ACCESS_SETTINGS_COPY.authPolicyAdminHint}
+                  </p>
+
+                  {canManagePolicy ? (
+                    <form
+                      noValidate
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        // La barra bloquea el clic; `requestSubmit` entra por aquí.
+                        if (isPolicyDirty && !isPolicySaving) {
+                          void handleSaveAuthenticationPolicy();
+                        }
+                      }}
+                    >
+                      <FormActionBar
+                        pinned={false}
+                        className="mx-0 rounded-2xl border md:mx-0 md:px-4"
+                        message={SETTINGS_SAVE_COPY.unsaved(isPolicyDirty ? 1 : 0)}
+                        blocked={isPolicyDirty ? false : SETTINGS_SAVE_COPY.noChanges}
+                        summary={
+                          <ChangeSummary
+                            items={
+                              isPolicyDirty
+                                ? [
+                                    {
+                                      id: 'mfa',
+                                      label: ACCESS_SETTINGS_COPY.authPolicyTitle,
+                                      before: tenantMfaRequiredAll
+                                        ? ACCESS_SETTINGS_COPY.authPolicyRequiredValue
+                                        : ACCESS_SETTINGS_COPY.authPolicyOptionalValue,
+                                      after: draftMfaRequiredAll
+                                        ? ACCESS_SETTINGS_COPY.authPolicyRequiredValue
+                                        : ACCESS_SETTINGS_COPY.authPolicyOptionalValue,
+                                    },
+                                  ]
+                                : []
+                            }
+                            effect={
+                              draftMfaRequiredAll
+                                ? ACCESS_SETTINGS_COPY.authPolicyRequireEffect
+                                : ACCESS_SETTINGS_COPY.authPolicyOptionalEffect
+                            }
+                            errorId={policyErrorId}
+                          />
+                        }
+                        primary={
+                          <Button type="submit" loading={isPolicySaving}>
+                            {ACCESS_SETTINGS_COPY.authPolicySaveAction}
+                          </Button>
+                        }
+                      />
+                    </form>
+                  ) : null}
                 </div>
               </Panel>
             </div>

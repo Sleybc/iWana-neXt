@@ -707,9 +707,7 @@ async function setupCalendarMocks(page: Page) {
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 test.describe('portal-settings-calendar', () => {
-  test('ADMIN navega desde /dashboard/settings a Calendario operativo y jornadas', async ({
-    page,
-  }) => {
+  test('ADMIN navega desde /dashboard/settings a Horarios y calendario', async ({ page }) => {
     await setAdminSession(page);
     await setupCalendarMocks(page);
 
@@ -733,7 +731,9 @@ test.describe('portal-settings-calendar', () => {
 
     await page.goto('/dashboard/settings/calendar');
 
-    await expect(page.getByRole('heading', { name: /calendario operativo/i })).toBeVisible({
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Horarios y calendario' }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 

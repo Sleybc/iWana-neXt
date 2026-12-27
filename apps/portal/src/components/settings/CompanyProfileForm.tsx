@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button, FormSectionTitle, FormStatus, Input, Panel } from '@iwana/ui';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
-import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
+import { ORGANIZATION_SETTINGS_COPY, SETTINGS_SAVE_COPY } from './mod00-settings-labels';
 import { invalidateSettingsSource } from './settings-cache';
 
 const profileSchema = z.object({
@@ -105,6 +105,9 @@ export function CompanyProfileForm({
       website: profile.website ?? '',
     });
   }, [profile, reset]);
+
+  const saveReason = canEdit && !isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : '';
+  const saveHintId = useId();
 
   const onSubmit = async (values: CompanyProfileFormValues) => {
     setServerError(null);
@@ -261,9 +264,12 @@ export function CompanyProfileForm({
 
         {canEdit || !hideReadOnlyHint ? (
           <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            <p
+              id={saveHintId}
+              className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+            >
               {canEdit
-                ? ORGANIZATION_SETTINGS_COPY.companyProfileEditableHint
+                ? saveReason || ORGANIZATION_SETTINGS_COPY.companyProfileEditableHint
                 : ORGANIZATION_SETTINGS_COPY.companyProfileReadOnlyHint}
             </p>
             {canEdit && (
@@ -272,6 +278,7 @@ export function CompanyProfileForm({
                 className="w-full shrink-0 sm:w-auto"
                 loading={isSubmitting}
                 disabled={isSubmitting || !isDirty}
+                aria-describedby={saveReason ? saveHintId : undefined}
               >
                 {ORGANIZATION_SETTINGS_COPY.companyProfileSaveAction}
               </Button>

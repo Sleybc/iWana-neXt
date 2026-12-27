@@ -358,7 +358,7 @@ describe('OrganizationSettingsClient', () => {
 
     const pageTitle = screen.getByRole('heading', {
       level: 1,
-      name: 'Perfil empresarial y organización',
+      name: 'Datos de la empresa',
     });
     const pageHeader = pageTitle.closest('div.rounded-2xl') ?? pageTitle.parentElement;
     expect(
@@ -743,7 +743,7 @@ describe('OrganizationSettingsClient', () => {
     render(<OrganizationSettingsClient />);
 
     expect(await screen.findByText('Sedes registradas')).toBeInTheDocument();
-    expect(screen.getByText('Perfil empresarial y organización')).toBeInTheDocument();
+    expect(screen.getByText('Datos de la empresa')).toBeInTheDocument();
     expect(
       screen.getByText(
         'Revisa los datos de tu empresa, sus preferencias regionales y las sedes registradas.',
@@ -1503,7 +1503,9 @@ describe('OrganizationSettingsClient', () => {
       expect(
         screen.getByRole('button', { name: 'Guardar perfil empresarial' }),
       ).toBeInTheDocument();
-      expect(screen.getByText('Los cambios se aplicarán de inmediato al portal.')).toBeVisible();
+      expect(
+        screen.getByRole('button', { name: 'Guardar configuración operativa' }),
+      ).toHaveAccessibleDescription('No hay cambios por guardar');
     });
 
     it('con la categoría ADMIN pero sin las claves, ambos formularios quedan de solo lectura', async () => {

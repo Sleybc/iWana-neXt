@@ -135,6 +135,12 @@ interface MockOptions {
   failing?: string[];
   /** Ruta del API cuya respuesta se retiene hasta liberar. */
   holding?: { path: string; until: Promise<void> };
+  /** Respuesta propia del caso; sin ella vale la del simulado. */
+  override?: (
+    method: string,
+    path: string,
+    body: Record<string, unknown>,
+  ) => { status?: number; body: unknown } | undefined;
 }
 
 function buildAccessToken(): string {
@@ -273,6 +279,8 @@ test.afterEach(() => {
 async function setup(page: Page, options: MockOptions = {}) {
   /** Rutas del API pedidas, sin consulta. */
   const requests: string[] = [];
+  /** Lo que la pantalla mandó a guardar. */
+  const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   const pending = options.pending ?? [];
   const items = pending.map(({ key, level, sectionKey, targetPath }) => ({
     key,
@@ -294,7 +302,14 @@ async function setup(page: Page, options: MockOptions = {}) {
     const data = (value: unknown, meta?: unknown) =>
       json(meta ? { data: value, meta } : { data: value });
 
+    const method = route.request().method();
+    const isJson = route.request().headers()['content-type']?.includes('json');
+    const sent = (isJson ? route.request().postDataJSON() : {}) as Record<string, unknown>;
+    if (method === 'PUT' || method === 'PATCH') writes.push({ method, path, body: sent });
     if (options.holding?.path === path) await options.holding.until;
+    const own = options.override?.(method, path, sent);
+    if (own) return json(own.body, own.status);
+
     if (options.failing?.includes(path)) {
       return json({ code: 'E2E_SOURCE_DOWN', message: 'Fuente caída' }, 500);
     }
@@ -373,7 +388,7 @@ async function setup(page: Page, options: MockOptions = {}) {
     }
   });
 
-  return { requests };
+  return { requests, writes };
 }
 
 function toProfile({ id }: { id: string }) {
@@ -724,7 +739,9 @@ test.describe('Centro de configuración · subpantallas', () => {
     await expect(page.getByRole('link', { name: 'Volver a Configuración' })).toBeHidden();
 
     await rail(page).getByRole('link', { name: 'Política de facturación' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Facturación' })).toBeFocused();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Política de facturación' }),
+    ).toBeFocused();
     await expect(current).toHaveText('Política de facturación');
   });
 
@@ -815,7 +832,7 @@ test.describe('Centro de configuración · subpantallas', () => {
 
     await expect(page).toHaveURL(/\/dashboard\/settings\/calendar$/);
     await expect(
-      page.getByRole('heading', { level: 1, name: /calendario operativo/i }),
+      page.getByRole('heading', { level: 1, name: 'Horarios y calendario' }),
     ).toBeVisible();
   });
 
@@ -854,6 +871,735 @@ test.describe('Centro de configuración · subpantallas', () => {
     );
     expect(editable).toEqual([]);
   });
+});
+
+test.describe('Centro de configuración · pie de guardado', () => {
+  const NEW_STAMP = '2026-05-22T09:00:00.000Z';
+  const POLICY_EFFECT = 'Se aplicará a los periodos que se generen desde ahora.';
+  const HOURS_EFFECT =
+    'Se usará al programar visitas desde ahora; las ya programadas no se mueven.';
+  const SATURDAY_EFFECT = 'Abrir el sábado acorta los plazos de las PQR abiertas.';
+  /** Texto de una línea de «Antes → Después», con lo que oye un lector de pantalla. */
+  const change = (label: string, before: string, after: string) =>
+    `${label}:antes ${before} → , ahora ${after}`;
+  const summary = (page: Page) => page.getByRole('group', { name: 'Antes → Después' });
+  const changes = (page: Page) => summary(page).locator('dl > div');
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+  const policyOverride =
+    (current: () => Record<string, unknown>): MockOptions['override'] =>
+    (method, path, body) => {
+      if (path !== '/billing/policy') return undefined;
+      if (method === 'GET') return { body: { data: current() } };
+      if (body.expectedUpdatedAt !== current().updatedAt) {
+        return { status: 409, body: { code: 'BILLING_POLICY_CHANGED', message: 'cambió' } };
+      }
+      const { expectedUpdatedAt: _sent, ...values } = body;
+      return { body: { data: { ...current(), ...values, updatedAt: NEW_STAMP } } };
+    };
+
+  async function openBilling(page: Page, options: MockOptions = {}) {
+    const mock = await setup(
+      page,
+      Object.assign(options, {
+        override: options.override ?? policyOverride(() => BILLING_POLICY),
+      }),
+    );
+    await page.goto('/dashboard/settings/billing');
+    const grace = page.getByLabel('Días de gracia tras vencimiento');
+    await expect(grace).toHaveValue('2');
+    return { ...mock, grace, save: button(page, 'Guardar cambios') };
+  }
+
+  test('Facturación: resumen, efecto y frase antes de guardar; después queda vacío', async ({
+    page,
+  }) => {
+    const { writes, grace, save } = await openBilling(page);
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(save).toHaveAccessibleDescription('No hay cambios por guardar.');
+    await expect(summary(page)).toHaveCount(0);
+    // El monto se compara por valor: otra escritura del mismo número no es un cambio.
+    await page.getByLabel('Monto mínimo impago para corte').fill('0.00');
+    await expect(summary(page)).toHaveCount(0);
+
+    await grace.fill('5');
+    await expect(changes(page)).toHaveText([
+      change('Días de gracia tras vencimiento', '2 días', '5 días'),
+    ]);
+    await expect(summary(page)).toContainText(POLICY_EFFECT);
+    await expect(page.getByText('1 cambio sin guardar')).toBeVisible();
+    await expect(main(page).locator('strong[data-changed]')).toHaveText(['5 días']);
+
+    await page.getByLabel('Prefijo de las facturas').fill('FE');
+    await expect(changes(page)).toHaveCount(2);
+    await expect(summary(page)).toContainText(
+      'El prefijo se usará en las próximas facturas que emitas, incluidos los borradores.',
+    );
+
+    await save.click();
+    await expect(page.getByText('Cambios guardados')).toBeVisible();
+    await expect(summary(page)).toHaveCount(0);
+    await expect(save).toBeFocused();
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(writes).toEqual([
+      {
+        method: 'PUT',
+        path: '/billing/policy',
+        body: expect.objectContaining({
+          graceDays: 5,
+          documentPrefix: 'FE',
+          expectedUpdatedAt: STAMP,
+        }),
+      },
+    ]);
+  });
+
+  test('Enter sin cambios o con error no envía nada y el botón bloqueado conserva el foco', async ({
+    page,
+  }) => {
+    const { writes, grace, save } = await openBilling(page);
+    await grace.press('Enter');
+
+    await grace.fill('99');
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Días de gracia tras vencimiento: escribe un número entero entre 0 y 30.',
+      }),
+    ).toBeVisible();
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await grace.press('Enter');
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    // `aria-disabled`: sin `force`, Playwright esperaría a que se habilitara.
+    await save.click({ force: true });
+    await expect(save).toBeFocused();
+
+    // Barrera: el primer envío que llega es el válido.
+    await grace.fill('6');
+    await grace.press('Enter');
+    await expect(page.getByText('Cambios guardados')).toBeVisible();
+    expect(writes.map((write) => write.body.graceDays)).toEqual([6]);
+  });
+
+  test('conflicto de edición: no guarda, enfoca la alerta y reaplica sobre la versión actual', async ({
+    page,
+  }) => {
+    let current: Record<string, unknown> = { ...BILLING_POLICY };
+    const options: MockOptions = { override: policyOverride(() => current) };
+    const { writes, grace, save } = await openBilling(page, options);
+    const term = page.getByLabel('Plazo para pagar');
+    const prefix = page.getByLabel('Prefijo de las facturas');
+    await grace.fill('5');
+    await term.fill('15');
+    // Otra persona guarda mientras tanto.
+    current = { ...current, graceDays: 3, documentPrefix: 'FE', updatedAt: NEW_STAMP };
+    await save.click();
+
+    const conflict = page
+      .getByRole('alert')
+      .filter({ hasText: 'Otra persona cambió esta política mientras la editabas' });
+    await expect(conflict).toBeFocused();
+    await expect(conflict).toContainText('No guardamos nada');
+    await expect(grace).toHaveValue('5');
+    await expect(term).toHaveValue('15');
+    await expect(prefix).toHaveValue('FV');
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(save).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+    await grace.press('Enter');
+
+    let release = () => {};
+    options.holding = {
+      path: '/billing/policy',
+      until: new Promise<void>((done) => {
+        release = done;
+      }),
+    };
+    await conflict.getByRole('button', { name: 'Cargar la versión actual' }).click();
+    await term.fill('20');
+    release();
+    await expect(conflict).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Política de facturación' }),
+    ).toBeFocused();
+    await expect(grace).toHaveValue('5');
+    await expect(term).toHaveValue('20');
+    await expect(prefix).toHaveValue('FE');
+    await expect(changes(page)).toHaveText([
+      change('Plazo para pagar', '10 días', '20 días'),
+      change('Días de gracia tras vencimiento', '3 días', '5 días'),
+    ]);
+
+    await save.click();
+    await expect(page.getByText('Cambios guardados')).toBeVisible();
+    expect(writes.map((write) => write.body)).toEqual([
+      expect.objectContaining({ expectedUpdatedAt: STAMP }),
+      expect.objectContaining({
+        expectedUpdatedAt: NEW_STAMP,
+        graceDays: 5,
+        paymentTermDays: 20,
+        documentPrefix: 'FE',
+      }),
+    ]);
+  });
+
+  const OWN_SITE = {
+    ...SITES[0],
+    businessHoursMode: 'OVERRIDE',
+    businessHours: COMPANY_HOURS,
+    businessHoursResolved: COMPANY_HOURS,
+  };
+  /** Sede sin horario propio: parte del horario de la empresa que carga la página. */
+  const INHERITED_SITE = { ...OWN_SITE, businessHoursMode: 'BASE', businessHours: [] };
+  const hoursOverride =
+    (site: typeof OWN_SITE = OWN_SITE): MockOptions['override'] =>
+    (method, path, body) => {
+      if (path === '/organization/business-hours/company' && method === 'PUT') {
+        return { body: { data: body.businessHours } };
+      }
+      if (path === '/organization/sites/site-1') return { body: { data: site } };
+      if (path === '/organization/sites/site-1/business-hours') {
+        const hours = body.businessHours;
+        return {
+          body: {
+            data: {
+              ...site,
+              businessHoursMode: 'OVERRIDE',
+              businessHours: hours,
+              businessHoursResolved: hours,
+            },
+          },
+        };
+      }
+      return undefined;
+    };
+
+  test('Horario de la empresa: resumen con sábado, error sin horas y guardado', async ({
+    page,
+  }) => {
+    const { writes } = await setup(page, { override: hoursOverride() });
+    await page.goto('/dashboard/settings/calendar');
+    const panel = page.locator('#horario-base');
+    const save = button(page, 'Guardar horario base');
+    await expect(save).toHaveAccessibleDescription('No hay cambios por guardar');
+
+    await panel.getByTestId('bh-open-saturday').click();
+    await expect(changes(page)).toHaveText([change('Sábado', 'Cerrado', 'Abierto, sin horas')]);
+    await expect(summary(page)).toContainText(HOURS_EFFECT);
+    await expect(summary(page)).toContainText(SATURDAY_EFFECT);
+    await save.click();
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+
+    for (const [control, hour] of [
+      ['opens', '08:00'],
+      ['closes', '12:00'],
+    ]) {
+      await panel.getByTestId(`bh-${control}-saturday`).click();
+      await page.getByRole('option', { name: hour, exact: true }).click();
+    }
+    await expect(changes(page)).toHaveText([change('Sábado', 'Cerrado', '08:00 a 12:00')]);
+    expect(writes).toEqual([]);
+
+    await save.click();
+    await expect(summary(page)).toHaveCount(0);
+    await expect(save).toBeFocused();
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.body.businessHours).toContainEqual({
+      weekday: 'SATURDAY',
+      isOpen: true,
+      opensAt: '08:00',
+      closesAt: '12:00',
+    });
+  });
+
+  test('Horario de una sede: resumen y efecto sin la línea de PQR, y guardado', async ({
+    page,
+  }) => {
+    const { writes } = await setup(page, { override: hoursOverride() });
+    await page.goto('/dashboard/settings/calendar');
+    const panel = page.getByTestId('calendar-step-2');
+    await panel.getByTestId('bh-open-monday').click();
+
+    await expect(changes(page)).toHaveText([change('Lunes', '08:00 a 17:00', 'Cerrado')]);
+    await expect(summary(page)).toContainText(HOURS_EFFECT);
+    await expect(summary(page)).not.toContainText(SATURDAY_EFFECT);
+    await button(page, 'Guardar horario de la sede').click();
+
+    await expect(summary(page)).toHaveCount(0);
+    expect(writes.map((write) => write.path)).toEqual([
+      '/organization/sites/site-1/business-hours',
+    ]);
+  });
+
+  test('Sede con horario heredado: el resumen marca solo el día cambiado y viaja la semana', async ({
+    page,
+  }) => {
+    const { writes } = await setup(page, { override: hoursOverride(INHERITED_SITE) });
+    await page.goto('/dashboard/settings/calendar');
+    const panel = page.getByTestId('calendar-step-2');
+    await expect(panel.getByTestId('bh-opens-monday')).toHaveText(/08:00/);
+    await expect(summary(page)).toHaveCount(0);
+
+    await panel.getByTestId('bh-open-monday').click();
+    await expect(changes(page)).toHaveText([change('Lunes', '08:00 a 17:00', 'Cerrado')]);
+    await button(page, 'Guardar horario de la sede').click();
+
+    await expect(summary(page)).toHaveCount(0);
+    expect(writes.map((write) => write.body.businessHours)).toEqual([
+      COMPANY_HOURS.map((day) =>
+        day.weekday === 'MONDAY'
+          ? { weekday: 'MONDAY', isOpen: false, opensAt: null, closesAt: null }
+          : day,
+      ),
+    ]);
+  });
+
+  test('Sede heredada sin horario de la empresa: avisa y no deja editar', async ({ page }) => {
+    const bare = { id: 'site-1', name: 'Sede centro', isActive: true };
+    await setup(page, {
+      // Sin acceso a las sedes, el detalle llega sin el horario ya resuelto.
+      permissions: ALL_PERMISSIONS.filter((key) => key !== 'organization.sites.read'),
+      failing: ['/organization/business-hours/company'],
+      override: (_method, path) => {
+        if (path === '/organization/business-hours/sites') {
+          return {
+            body: { data: [bare], meta: { page: 1, limit: 100, total: 1, totalPages: 1 } },
+          };
+        }
+        return path === '/organization/business-hours/sites/site-1'
+          ? { body: { data: { ...bare, businessHoursMode: 'BASE', businessHours: [] } } }
+          : undefined;
+      },
+    });
+    await page.goto('/dashboard/settings/calendar');
+    const panel = page.getByTestId('calendar-step-2');
+
+    await expect(
+      panel.getByText('No pudimos cargar el horario base que hereda esta sede.'),
+    ).toBeVisible();
+    await expect(panel.getByTestId('bh-open-monday')).toHaveCount(0);
+    await expect(button(page, 'Guardar horario de la sede')).toHaveCount(0);
+  });
+
+  test('Verificación en dos pasos: resumen y efecto en los dos sentidos, y guardado', async ({
+    page,
+  }) => {
+    let features: Record<string, unknown> = TENANT_SETTINGS.features;
+    const { writes } = await setup(page, {
+      override: (method, path, body) => {
+        if (path !== '/tenants/me/settings') return undefined;
+        if (method === 'PATCH') features = { ...features, ...(body.features as object) };
+        return { body: { data: { ...TENANT_SETTINGS, features } } };
+      },
+    });
+    await page.goto('/dashboard/settings/access#politicas-de-autenticacion');
+    const toggle = page.getByRole('checkbox', {
+      name: 'Activar verificación en dos pasos obligatoria',
+    });
+    const save = button(page, 'Guardar política');
+    await expect(toggle).toBeChecked();
+    await expect(save).toHaveAccessibleDescription('No hay cambios por guardar');
+
+    await toggle.click();
+    await expect(changes(page)).toHaveText([
+      change('Verificación en dos pasos', 'Obligatoria', 'Opcional'),
+    ]);
+    await expect(summary(page)).toContainText('Quien ya la configuró la seguirá usando');
+    await save.click();
+    await expect(summary(page)).toHaveCount(0);
+    await expect(save).toBeFocused();
+
+    await toggle.click();
+    await expect(changes(page)).toHaveText([
+      change('Verificación en dos pasos', 'Opcional', 'Obligatoria'),
+    ]);
+    await expect(summary(page)).toContainText(
+      'Las sesiones abiertas sin ella se cerrarán en unos minutos',
+    );
+    expect(writes.map((write) => write.body)).toEqual([{ features: { mfa_required_all: false } }]);
+  });
+
+  test('Marca: subir o eliminar una imagen conserva lo pendiente y no pide salir', async ({
+    page,
+  }) => {
+    let profile: Record<string, unknown> = { ...PROFILE };
+    const { writes } = await setup(page, {
+      override: (method, path, body) => {
+        if (path === '/tenants/me/branding/assets') {
+          profile = { ...profile, sealLightUrl: '/sello.png', sealLightAssetId: 'asset-1' };
+          return { status: 201, body: { data: { id: 'asset-1', publicUrl: '/sello.png' } } };
+        }
+        if (path === '/tenants/me/branding') {
+          profile = { ...profile, ...body };
+          return { body: { data: profile } };
+        }
+        return path === '/tenants/me' && method === 'GET' ? { body: { data: profile } } : undefined;
+      },
+    });
+    await page.goto('/dashboard/settings/branding');
+    await page.getByRole('button', { name: /Nombres e identidad/ }).click();
+    const name = page.getByLabel('Nombre comercial', { exact: true });
+    const save = button(page, 'Guardar marca');
+    await expect(save).toHaveAccessibleDescription('No hay cambios por guardar');
+    await name.press('Enter');
+
+    await name.fill('Fibra Demo');
+    const lightUrl = page.getByLabel('URL HTTPS para sello compacto · variante clara');
+    const darkUrl = page.getByLabel('URL HTTPS para sello compacto · variante oscura');
+    await lightUrl.fill('https://cdn.example.com/claro.png');
+    await darkUrl.fill('https://cdn.example.com/oscuro.png');
+    const pending = [
+      change(
+        'Sello compacto, variante oscura',
+        'Sin definir',
+        'https://cdn.example.com/oscuro.png',
+      ),
+      change('Nombre comercial', 'Sin definir', 'Fibra Demo'),
+    ];
+    await expect(changes(page)).toHaveCount(3);
+    await expect(summary(page)).toContainText(
+      'Se verá en el ingreso y en el portal. Facturas, documentos y correos no usan tu logo.',
+    );
+
+    await page.locator('#seal-light-file').setInputFiles({
+      name: 'sello.png',
+      mimeType: 'image/png',
+      buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 128, height: 128 } }),
+    });
+    await expect(page.getByText('El activo se subió y asignó correctamente.').last()).toBeVisible();
+    await expect(name).toHaveValue('Fibra Demo');
+    await expect(lightUrl).toHaveValue('');
+    await expect(darkUrl).toHaveValue('https://cdn.example.com/oscuro.png');
+    await expect(changes(page)).toHaveText(pending);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    expect(writes).toEqual([]);
+
+    // Eliminar la imagen también se guarda solo: lo demás sigue pendiente y nadie pregunta por salir.
+    await lightUrl
+      .locator('xpath=ancestor::div[.//button[contains(., "Eliminar imagen")]][1]')
+      .getByRole('button', { name: 'Eliminar imagen' })
+      .click();
+    await expect(page.getByText(/Se eliminó la imagen de/).last()).toBeVisible();
+    await expect(name).toHaveValue('Fibra Demo');
+    await expect(darkUrl).toHaveValue('https://cdn.example.com/oscuro.png');
+    await expect(changes(page)).toHaveText(pending);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    expect(writes).toEqual([
+      {
+        method: 'PATCH',
+        path: '/tenants/me/branding',
+        body: { sealLightUrl: null, sealLightAssetId: null },
+      },
+    ]);
+
+    await name.press('Enter');
+    await expect(summary(page)).toHaveCount(0);
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(writes.slice(1)).toEqual([
+      {
+        method: 'PATCH',
+        path: '/tenants/me/branding',
+        body: expect.objectContaining({
+          brandingProductName: 'Fibra Demo',
+          sealDarkUrl: 'https://cdn.example.com/oscuro.png',
+        }),
+      },
+    ]);
+    expect(writes[1]!.body).not.toHaveProperty('sealLightUrl');
+  });
+
+  test.describe('guarda de salida', () => {
+    const leaveDialog = (page: Page) => page.getByRole('alertdialog');
+    const leave = (page: Page) =>
+      leaveDialog(page).getByRole('button', { name: 'Salir sin guardar' });
+    const stay = (page: Page) => leaveDialog(page).getByRole('button', { name: 'Seguir editando' });
+
+    async function expectHome(page: Page) {
+      await expect(page).toHaveURL(/\/dashboard\/settings$/);
+      await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeVisible();
+      await expect(leaveDialog(page)).toHaveCount(0);
+    }
+
+    /**
+     * La guarda se retira con un `history.go(-1)` propio, posterior al aviso de guardado: un «atrás»
+     * enviado en ese intervalo de milisegundos, que una persona no alcanza, se funde con él.
+     */
+    const guardRetired = (page: Page) =>
+      page.waitForFunction(() => !window.history.state?.__iwanaLeaveGuard);
+
+    /** Llega desde el inicio de Configuración, para que «atrás» tenga a dónde volver. */
+    async function fromHome(page: Page, href: string, options: MockOptions = {}) {
+      const mock = await setup(page, options);
+      await openHome(page);
+      await row(page, href).click();
+      await expect(page).toHaveURL(new RegExp(`${href}$`));
+      return mock;
+    }
+
+    test('«atrás» con cambios pregunta y confirmar cae en la página anterior', async ({ page }) => {
+      await fromHome(page, '/dashboard/settings/billing');
+      await page.getByLabel('Días de gracia tras vencimiento').fill('5');
+
+      await page.goBack();
+      await expect(leaveDialog(page)).toHaveCount(1);
+      await leave(page).click();
+      await expectHome(page);
+    });
+
+    test('un enlace del menú pregunta y confirmar lo sigue', async ({ page }) => {
+      await fromHome(page, '/dashboard/settings/billing');
+      const grace = page.getByLabel('Días de gracia tras vencimiento');
+      await grace.fill('5');
+      const home = page.getByRole('link', { name: 'Inicio', exact: true });
+
+      await home.click();
+      await stay(page).click();
+      await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
+      await expect(grace).toHaveValue('5');
+
+      await home.click();
+      await leave(page).click();
+      await expect(page).toHaveURL(/\/dashboard$/);
+    });
+
+    test('tras guardar, «atrás» funciona a la primera', async ({ page }) => {
+      await fromHome(page, '/dashboard/settings/billing', {
+        override: policyOverride(() => BILLING_POLICY),
+      });
+      await page.getByLabel('Días de gracia tras vencimiento').fill('5');
+      await button(page, 'Guardar cambios').click();
+      await expect(page.getByText('Cambios guardados')).toBeVisible();
+      await guardRetired(page);
+
+      await page.goBack();
+      await expectHome(page);
+    });
+
+    const forms = {
+      empresa: { panel: '#horario-base', save: 'Guardar horario base' },
+      sede: {
+        panel: '[data-testid="calendar-step-2"]',
+        save: 'Guardar horario de la sede',
+      },
+    };
+
+    async function dirtyBothHours(page: Page) {
+      await fromHome(page, '/dashboard/settings/calendar', { override: hoursOverride() });
+      for (const { panel } of Object.values(forms)) {
+        await page.locator(panel).getByTestId('bh-open-monday').click();
+      }
+      await expect(summary(page)).toHaveCount(2);
+    }
+
+    for (const [saved, pending] of [
+      ['empresa', 'sede'],
+      ['sede', 'empresa'],
+    ] as const) {
+      test(`dos horarios con cambios: guardar ${saved} deja la guarda de ${pending}`, async ({
+        page,
+      }) => {
+        await dirtyBothHours(page);
+        await button(page, forms[saved].save).click();
+        await expect(summary(page)).toHaveCount(1);
+        await expect(leaveDialog(page)).toHaveCount(0);
+
+        await page.goBack();
+        await expect(leaveDialog(page)).toHaveCount(1);
+        await stay(page).click();
+        await expect(page).toHaveURL(/\/dashboard\/settings\/calendar$/);
+        await expect(
+          page.locator(forms[pending].panel).getByTestId('bh-open-monday'),
+        ).not.toBeChecked();
+        await expect(summary(page)).toHaveCount(1);
+
+        await page.goBack();
+        await leave(page).click();
+        await expectHome(page);
+      });
+    }
+
+    test('dos horarios con cambios: «atrás» pregunta una sola vez y cae atrás', async ({
+      page,
+    }) => {
+      await dirtyBothHours(page);
+
+      await page.goBack();
+      await expect(leaveDialog(page)).toHaveCount(1);
+      await leave(page).click();
+      await expectHome(page);
+    });
+
+    test('dos horarios guardados: «atrás» funciona a la primera', async ({ page }) => {
+      await dirtyBothHours(page);
+      for (const [index, { save }] of Object.values(forms).entries()) {
+        await button(page, save).click();
+        await expect(summary(page)).toHaveCount(1 - index);
+      }
+      await guardRetired(page);
+
+      await page.goBack();
+      await expectHome(page);
+    });
+
+    test('Marca: tras subir una imagen con cambios, «atrás» pregunta y cae atrás', async ({
+      page,
+    }) => {
+      await fromHome(page, '/dashboard/settings/branding', {
+        override: (_method, path) =>
+          path === '/tenants/me/branding/assets'
+            ? { status: 201, body: { data: { id: 'asset-1', publicUrl: '/sello.png' } } }
+            : undefined,
+      });
+      await page.getByRole('button', { name: /Nombres e identidad/ }).click();
+      const name = page.getByLabel('Nombre comercial', { exact: true });
+      await name.fill('Fibra Demo');
+      await page.locator('#seal-light-file').setInputFiles({
+        name: 'sello.png',
+        mimeType: 'image/png',
+        buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 128, height: 128 } }),
+      });
+      await expect(
+        page.getByText('El activo se subió y asignó correctamente.').last(),
+      ).toBeVisible();
+      await expect(leaveDialog(page)).toHaveCount(0);
+      await expect(name).toHaveValue('Fibra Demo');
+
+      await page.goBack();
+      await expect(leaveDialog(page)).toHaveCount(1);
+      await leave(page).click();
+      await expectHome(page);
+    });
+  });
+});
+
+test.describe('Centro de configuración · ancho de columna', () => {
+  test('el alto publicado de la barra sigue al real cuando el resumen crece', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await setup(page);
+    await page.goto('/dashboard/settings/branding');
+    await page.getByRole('button', { name: /Nombres e identidad/ }).click();
+    const bar = page.locator('[data-form-action-bar]');
+    const difference = () =>
+      bar.evaluate(
+        (el) =>
+          parseFloat(document.documentElement.style.getPropertyValue('--bar-h')) - el.offsetHeight,
+      );
+
+    for (const label of ['Nombre comercial', 'Nombre del portal', 'Título en navegador']) {
+      await page.getByLabel(label, { exact: true }).fill('Fibra Demo');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(bar).toHaveAttribute('data-stuck', 'true');
+      await expect.poll(difference).toBe(0);
+    }
+  });
+
+  test('Facturación conserva 768 px y Marca usa todo el ancho', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await setup(page);
+    const column = page.locator('[data-settings-content]');
+    await page.goto('/dashboard/settings/billing');
+    await expect(page.getByLabel('Días de gracia tras vencimiento')).toBeVisible();
+    expect((await column.boundingBox())!.width).toBe(768);
+    const panel = (await page.locator('[data-form-action-bar]').boundingBox())!;
+    expect(panel.width).toBeLessThanOrEqual(768);
+
+    await page.goto('/dashboard/settings/branding');
+    const bar = page.locator('[data-form-action-bar]');
+    await expect(bar).toBeVisible();
+    const wide = (await column.boundingBox())!.width;
+    expect(wide).toBeGreaterThan(1000);
+    expect((await bar.boundingBox())!.width).toBeGreaterThanOrEqual(wide - 1);
+  });
+});
+
+test.describe('Centro de configuración · foco con el pie fijo', () => {
+  /** Recorre con Tab hasta llegar al pie; devuelve lo visitado y lo que la barra tapa. */
+  async function tabToSaveBar(page: Page) {
+    const visited: string[] = [];
+    const covered: string[] = [];
+    for (let step = 0; step < 60; step += 1) {
+      const focus = await page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const active = document.activeElement as HTMLInputElement;
+        const bar = document.querySelector('[data-form-action-bar]')!;
+        if (bar.contains(active)) return null;
+        // Casillas y archivos se ven por su etiqueta.
+        const shown = active.matches('[type="checkbox"], [type="file"]')
+          ? (active.labels?.[0] ?? active)
+          : active;
+        const box = shown.getBoundingClientRect();
+        const cover = bar.getBoundingClientRect();
+        const name =
+          active.getAttribute('aria-label') ??
+          active.labels?.[0]?.textContent ??
+          active.textContent ??
+          active.id;
+        return {
+          name: name.trim().slice(0, 60),
+          covered:
+            box.bottom > cover.top + 1 &&
+            box.top < cover.bottom - 1 &&
+            box.right > cover.left &&
+            box.left < cover.right,
+        };
+      });
+      if (!focus) return { visited, covered };
+      visited.push(focus.name);
+      if (focus.covered) covered.push(focus.name);
+      await page.keyboard.press('Tab');
+    }
+    throw new Error('El recorrido no llegó al pie de guardado');
+  }
+
+  const forms = [
+    {
+      name: 'Facturación',
+      path: '/dashboard/settings/billing',
+      first: '#billing-period-timing',
+      fields: 14,
+      change: async (page: Page) => {
+        await page.getByLabel('Días de gracia tras vencimiento').fill('5');
+        await page.getByLabel('Prefijo de las facturas').fill('FE');
+      },
+    },
+    {
+      name: 'Marca',
+      path: '/dashboard/settings/branding',
+      first: 'main form summary',
+      fields: 14,
+      change: async (page: Page) => {
+        await page.getByRole('button', { name: /Nombres e identidad/ }).click();
+        await page.getByLabel('Nombre comercial', { exact: true }).fill('Fibra Demo');
+        await page.getByLabel('Nombre del portal', { exact: true }).fill('Portal Demo');
+      },
+    },
+  ];
+
+  for (const form of forms) {
+    for (const [width, height] of [
+      [1280, 800],
+      [390, 844],
+    ] as const) {
+      test(`${form.name} a ${width} px: el campo con foco no queda bajo el pie`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await setup(page);
+        await page.goto(form.path);
+        await form.change(page);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        // Fijado: es cuando el pie puede tapar.
+        await expect(page.locator('[data-form-action-bar]')).toHaveAttribute('data-stuck', 'true');
+        await page.locator(form.first).first().focus();
+
+        const { visited, covered } = await tabToSaveBar(page);
+        expect(visited.length).toBeGreaterThanOrEqual(form.fields);
+        expect(covered).toEqual([]);
+      });
+    }
+  }
 });
 
 test.describe('Centro de configuración · anchos, temas y accesibilidad', () => {

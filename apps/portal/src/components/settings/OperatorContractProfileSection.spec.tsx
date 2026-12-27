@@ -147,6 +147,21 @@ describe('OperatorContractProfileSection', () => {
     expect(organizationApi.updateContractProfile).not.toHaveBeenCalled();
   });
 
+  it('sin cambios dice el motivo y al editar muestra la ayuda', async () => {
+    render(<OperatorContractProfileSection canEdit />);
+    const url = await screen.findByLabelText('Web de calidad y cobertura');
+    const save = screen.getByRole('button', { name: 'Guardar datos del operador' });
+    const hint = 'Los cambios aplican a los contratos que se generen desde ahora.';
+
+    expect(save).toHaveAccessibleDescription('No hay cambios por guardar');
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+
+    fireEvent.change(url, { target: { value: 'https://empresa.co/calidad-nueva' } });
+
+    expect(save).not.toHaveAccessibleDescription();
+    expect(screen.getByText(hint)).toBeInTheDocument();
+  });
+
   it('guarda con PUT y actualiza los faltantes con la respuesta', async () => {
     organizationApi.getContractProfile.mockResolvedValue({
       data: emptyProfile,

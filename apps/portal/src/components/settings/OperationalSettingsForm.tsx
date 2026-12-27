@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ import {
   type OrganizationCompanyBusinessHoursDay,
   type TenantSelfSettings,
 } from '@/lib/api-client';
-import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
+import { ORGANIZATION_SETTINGS_COPY, SETTINGS_SAVE_COPY } from './mod00-settings-labels';
 
 /** El IO del CUN no se puede borrar una vez configurado: vacío solo mientras no exista. */
 function buildOperationalSettingsSchema(hasOperatorCode: boolean) {
@@ -175,6 +175,9 @@ export function OperationalSettingsForm({
       </CardContent>
     </Card>
   );
+
+  const saveReason = canEdit && !isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : '';
+  const saveHintId = useId();
 
   const onSubmit = async ({ pqrOperatorCode, ...values }: OperationalSettingsFormValues) => {
     setServerError(null);
@@ -434,14 +437,18 @@ export function OperationalSettingsForm({
 
             {/* Footer y CTA */}
             <div className="flex min-w-0 flex-col gap-3 @xl/settings:flex-row @xl/settings:items-center @xl/settings:justify-between">
-              <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 @xl/settings:flex-1">
-                {ORGANIZATION_SETTINGS_COPY.operationalEditableHint}
+              <p
+                id={saveHintId}
+                className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 @xl/settings:flex-1"
+              >
+                {saveReason || ORGANIZATION_SETTINGS_COPY.operationalEditableHint}
               </p>
               <Button
                 type="submit"
                 className="w-full @xl/settings:w-auto @xl/settings:shrink-0"
                 loading={isSubmitting}
                 disabled={isSubmitting || !isDirty}
+                aria-describedby={saveReason ? saveHintId : undefined}
               >
                 {ORGANIZATION_SETTINGS_COPY.operationalSaveAction}
               </Button>

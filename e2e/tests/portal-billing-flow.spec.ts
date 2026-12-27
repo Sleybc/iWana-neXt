@@ -577,10 +577,14 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
       page.getByRole('option', { name: 'Corte en día fijo del ciclo', exact: true }),
     ).toBeDisabled();
     await page.keyboard.press('Escape');
+    // El mismo texto sale en el pie fijo como error: aquí se comprueba la ayuda del campo.
+    const cutoffExplanation =
+      'El corte en día fijo solo es compatible con cobro anticipado, porque en cobro vencido el corte ocurriría antes de emitir la factura. Usa el corte por plazo de pago más gracia.';
     await expect(
-      page.getByText(
-        'El corte en día fijo solo es compatible con cobro anticipado, porque en cobro vencido el corte ocurriría antes de emitir la factura. Usa el corte por plazo de pago más gracia.',
-      ),
+      page.getByRole('combobox', { name: 'Modo de fecha de corte' }),
+    ).toHaveAccessibleDescription(cutoffExplanation);
+    await expect(
+      page.getByRole('region', { name: 'Vencimiento y corte' }).getByText(cutoffExplanation),
     ).toBeVisible();
     // Punto 4: guardar un cambio desde el portal y comprobar que persiste.
     // (El plazo solo es editable en modo plazo-más-gracia; la gracia no
@@ -590,6 +594,8 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     await page.getByLabel('Días de gracia tras vencimiento').fill('1');
     await page.getByRole('button', { name: 'Guardar cambios' }).click();
     await expect(page.getByText('Cambios guardados')).toBeVisible();
+    // La guarda de salida se retira con un `history.go(-1)` posterior al aviso; recargar antes aborta.
+    await page.waitForFunction(() => !window.history.state?.__iwanaLeaveGuard);
     await page.reload();
     await expect(page.getByLabel('Días de gracia tras vencimiento')).toHaveValue('1');
   });

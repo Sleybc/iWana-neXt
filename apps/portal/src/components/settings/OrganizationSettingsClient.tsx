@@ -289,7 +289,7 @@ export function OrganizationSettingsClient() {
       fallback={
         <div className="space-y-6">
           <PageHeader
-            title="Perfil empresarial y organización"
+            title={ORGANIZATION_SETTINGS_COPY.pageTitle}
             description="Cargando información de la empresa y sus sedes"
           />
           <SkeletonBlock className="h-36" />
@@ -673,7 +673,7 @@ function OrganizationSettingsClientInner() {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Perfil empresarial y organización"
+          title={ORGANIZATION_SETTINGS_COPY.pageTitle}
           description="Cargando información de la empresa y sus sedes"
         />
         <SkeletonBlock className="h-36" />
@@ -685,7 +685,10 @@ function OrganizationSettingsClientInner() {
   if (!user) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Perfil empresarial y organización" description="Sesión no disponible" />
+        <PageHeader
+          title={ORGANIZATION_SETTINGS_COPY.pageTitle}
+          description="Sesión no disponible"
+        />
         <Alert variant="error">
           <AlertTitle>No fue posible abrir la vista</AlertTitle>
           <AlertDescription>

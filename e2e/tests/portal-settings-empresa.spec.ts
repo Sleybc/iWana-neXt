@@ -899,7 +899,7 @@ test.describe('Configuración empresarial del portal', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(
-      page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
+      page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
     ).toBeVisible();
     await expect(page.getByLabel('Correo de contacto')).toHaveValue('contacto@test-isp.co');
 
@@ -972,7 +972,7 @@ test.describe('Configuración empresarial del portal', () => {
 
     await expect(page.getByRole('heading', { name: /Perfiles de acceso/i })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+      page.getByRole('heading', { name: 'Verificación en dos pasos', exact: true }),
     ).toBeVisible();
 
     const mfaToggle = page.getByLabel('Activar verificación en dos pasos obligatoria');
@@ -1000,7 +1000,7 @@ test.describe('Configuración empresarial del portal', () => {
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
     await expect(page.getByRole('heading', { name: /Perfiles de acceso/i })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+      page.getByRole('heading', { name: 'Verificación en dos pasos', exact: true }),
     ).toBeVisible();
   });
 
@@ -1105,7 +1105,7 @@ test.describe('Configuración empresarial del portal', () => {
     await row('/dashboard/settings/organization').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/organization$/);
     await expect(
-      page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
+      page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Preferencias regionales' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Cobertura comercial' })).toHaveCount(0);
@@ -1118,13 +1118,13 @@ test.describe('Configuración empresarial del portal', () => {
       page.getByRole('heading', { level: 1, name: /Perfiles de acceso/i }),
     ).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+      page.getByRole('heading', { name: 'Verificación en dos pasos', exact: true }),
     ).toBeVisible();
 
     await page.goto('/dashboard/settings/security');
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
     await expect(
-      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+      page.getByRole('heading', { name: 'Verificación en dos pasos', exact: true }),
     ).toBeVisible();
 
     await page.goto('/dashboard/settings', { waitUntil: 'domcontentloaded' });

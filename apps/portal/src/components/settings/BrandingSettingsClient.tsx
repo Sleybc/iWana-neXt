@@ -7,7 +7,7 @@ import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { ApiError, tenantSelfApi, type TenantSelf } from '@/lib/api-client';
-import { BrandingForm } from './BrandingForm';
+import { BRANDING_HEADING_ID, BrandingForm } from './BrandingForm';
 import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
 
 function mapBrandingError(error: unknown): string {
@@ -86,6 +86,7 @@ export function BrandingSettingsClient() {
       <PageHeader
         title={BRANDING_SETTINGS_COPY.pageTitle}
         description={BRANDING_SETTINGS_COPY.pageSubtitle}
+        headingId={BRANDING_HEADING_ID}
       />
       <BrandingForm
         profile={profile}

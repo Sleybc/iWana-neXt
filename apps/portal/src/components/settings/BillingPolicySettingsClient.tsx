@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import {
   BillingPolicyPreviewRequestSchema,
   BillingPolicyUpdateSchema,
@@ -15,46 +23,45 @@ import {
   Button,
   Card,
   CardContent,
+  ChangeSummary,
   Checkbox,
   EmptyState,
+  FormActionBar,
   FormField,
+  FormPage,
   Input,
   Panel,
   Select,
   SkeletonBlock,
   PageHeader,
-  useLeaveGuard,
 } from '@iwana/ui';
 import { CheckCircle2, CircleAlert, TriangleAlert } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { ApiError, billingApi } from '@/lib/api-client';
 import { AccessPermissionKey } from '@iwana/shared';
+import {
+  APPROVAL_OPTIONS,
+  CUTOFF_MODE_OPTIONS,
+  FIELD_LABELS,
+  FIRST_PERIOD_OPTIONS,
+  INCOMPATIBLE_CUTOFF_COPY,
+  PERIOD_TIMING_OPTIONS,
+  PRORATION_OPTIONS,
+  billingSentences,
+  changeEffect,
+  changeItems,
+  changedFields,
+  fieldErrorCopy,
+  type BillingPolicyDraft,
+} from './billing-policy-copy';
+import { LiveSentence } from './LiveSentence';
 import { invalidateSettingsSource } from './settings-cache';
 import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
 const PAGE_SUBTITLE =
   'Define las reglas de emisión de facturas, plazos de vencimiento y cálculo de cortes para la cartera de tus clientes';
-const INCOMPATIBLE_CUTOFF_COPY =
-  'El corte en día fijo solo es compatible con cobro anticipado, porque en cobro vencido el corte ocurriría antes de emitir la factura. Usa el corte por plazo de pago más gracia.';
-const CONFLICT_COPY =
-  'La política fue modificada recientemente por otro usuario. Se recargaron los valores más recientes para evitar sobrescrituras';
-
-type BillingPolicyDraft = {
-  periodTiming: BillingPolicy['periodTiming'];
-  generationLeadDays: number | '';
-  prorationMethod: BillingPolicy['prorationMethod'];
-  firstPeriodMode: BillingPolicy['firstPeriodMode'];
-  cutoffMode: BillingPolicy['cutoffMode'];
-  paymentTermDays: number | '';
-  graceDays: number | '';
-  cutoffEnabled: boolean;
-  minimumUnpaidForCutoff: string;
-  automaticGeneration: boolean;
-  approvalMode: BillingPolicy['approvalMode'];
-  generationHour: number | '';
-  autoApplyCredit: boolean;
-  documentPrefix: string;
-};
+const HEADING_ID = 'billing-policy-title';
+const ERROR_ID = 'billing-policy-error';
 
 type NumericDraftField = 'generationLeadDays' | 'paymentTermDays' | 'graceDays' | 'generationHour';
 
@@ -139,6 +146,7 @@ function NumberField({
   minimum,
   maximum,
   disabled,
+  readOnly,
   onChange,
   unit,
   description,
@@ -148,7 +156,8 @@ function NumberField({
   value: number | '';
   minimum: number;
   maximum: number;
-  disabled: boolean;
+  disabled?: boolean;
+  readOnly: boolean;
   onChange: (value: number | '') => void;
   unit?: string;
   description?: string;
@@ -163,6 +172,7 @@ function NumberField({
         step={1}
         value={value}
         disabled={disabled}
+        readOnly={readOnly}
         onChange={(event) => onChange(event.target.value === '' ? '' : Number(event.target.value))}
         {...(unit ? { endAdornment: <UnitText>{unit}</UnitText> } : {})}
       />
@@ -219,20 +229,39 @@ export function BillingPolicySettingsClient() {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [hasConflict, setHasConflict] = useState(false);
+  const [isReloading, setIsReloading] = useState(false);
+  const [reloadError, setReloadError] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const conflictRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<BillingPolicyPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const [previewRetry, setPreviewRetry] = useState(0);
 
-  const applyPolicy = useCallback((policy: BillingPolicy) => {
-    const nextDraft = toDraft(policy);
-    setDraft(nextDraft);
-    setBaseline(nextDraft);
-    setExpectedUpdatedAt(expectedVersion(policy));
-    setEmptyPolicy(false);
-    setLoadError(false);
-  }, []);
+  /** Con `previousBase`, encima de la política quedan solo los campos cambiados respecto de ella. */
+  const applyPolicy = useCallback(
+    (policy: BillingPolicy, previousBase?: BillingPolicyDraft | null) => {
+      const nextDraft = toDraft(policy);
+      // Sobre el borrador vigente: incluye lo escrito mientras se cargaba.
+      setDraft((current) =>
+        current && previousBase
+          ? {
+              ...nextDraft,
+              ...Object.fromEntries(
+                changedFields(current, previousBase).map((field) => [field, current[field]]),
+              ),
+            }
+          : nextDraft,
+      );
+      setBaseline(nextDraft);
+      setExpectedUpdatedAt(expectedVersion(policy));
+      setEmptyPolicy(false);
+      setLoadError(false);
+    },
+    [],
+  );
 
   const loadPolicy = useCallback(async () => {
     setIsLoading(true);
@@ -337,64 +366,79 @@ export function BillingPolicySettingsClient() {
     setDraft((current) => (current ? { ...current, [key]: value } : current));
     setSaveError(false);
     setSaveSuccess(false);
-    setConflictMessage(null);
   }
 
   function updateNumber(key: NumericDraftField, value: number | '') {
     updateDraft(key, value);
   }
 
-  const changed = Boolean(draft && baseline && JSON.stringify(draft) !== JSON.stringify(baseline));
+  const fields = draft && baseline ? changedFields(draft, baseline) : [];
+  const changed = fields.length > 0;
   const updatePayload = useMemo(() => {
     if (!draft || !expectedUpdatedAt) return null;
     return BillingPolicyUpdateSchema.safeParse({ ...draft, expectedUpdatedAt });
   }, [draft, expectedUpdatedAt]);
-  const { dialog: leaveDialog } = useLeaveGuard(changed);
-  const canSave =
-    canEdit &&
-    Boolean(changed && expectedUpdatedAt && updatePayload?.success && !incompatible && !isSaving);
+  const validationError = incompatible
+    ? INCOMPATIBLE_CUTOFF_COPY
+    : changed && updatePayload && !updatePayload.success
+      ? fieldErrorCopy(updatePayload.error.issues[0]?.path[0])
+      : undefined;
+  // Texto: motivo visible en el pie. `true`: el motivo es el error del resumen.
+  const blocked: boolean | string = hasConflict
+    ? 'Carga la versión actual antes de guardar.'
+    : !expectedUpdatedAt
+      ? 'No se puede guardar sin la versión vigente de la política.'
+      : validationError
+        ? true
+        : !changed && !isSaving
+          ? 'No hay cambios por guardar.'
+          : false;
 
-  async function reloadAfterConflict() {
+  useEffect(() => {
+    if (hasConflict) conflictRef.current?.focus();
+  }, [hasConflict]);
+
+  async function loadCurrentVersion() {
+    setIsReloading(true);
+    setReloadError(false);
     try {
       const latest = await billingApi.getPolicy();
       if (!latest) {
-        setConflictMessage(
-          'La política cambió, pero no se pudo cargar una versión vigente. Intenta recargar la página.',
-        );
+        setReloadError(true);
         return;
       }
-      applyPolicy(latest);
-      setConflictMessage(CONFLICT_COPY);
-      setSaveError(false);
-      setSaveSuccess(false);
+      applyPolicy(latest, baseline);
+      setHasConflict(false);
+      headingRef.current?.focus();
     } catch {
-      setConflictMessage(
-        'La política cambió y no pudimos recargar sus valores. Intenta nuevamente.',
-      );
+      setReloadError(true);
+    } finally {
+      setIsReloading(false);
     }
+  }
+
+  function discardChanges() {
+    setDraft(baseline);
+    setSaveError(false);
+    saveRef.current?.focus();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !expectedUpdatedAt || !canEdit || incompatible) return;
-    const parsed = BillingPolicyUpdateSchema.safeParse({ ...draft, expectedUpdatedAt });
-    if (!parsed.success) {
-      setSaveError(true);
-      return;
-    }
+    if (!canEdit || blocked || !updatePayload?.success) return;
 
     setIsSaving(true);
     setSaveError(false);
     setSaveSuccess(false);
-    setConflictMessage(null);
     try {
-      const updated = await billingApi.updatePolicy(parsed.data);
+      const updated = await billingApi.updatePolicy(updatePayload.data);
       invalidateSettingsSource('billingPolicy');
       applyPolicy(updated);
       setSaveSuccess(true);
     } catch (error) {
       if (isPolicyConflict(error)) {
-        await reloadAfterConflict();
+        setReloadError(false);
+        setHasConflict(true);
       } else {
         setSaveError(true);
       }
@@ -403,24 +447,16 @@ export function BillingPolicySettingsClient() {
     }
   }
 
-  function controlDisabled(additional = false): boolean {
-    return !canEdit || isSaving || additional;
-  }
-
-  const saveButton = (
-    <Button type="submit" form="billing-policy-form" variant="primary" disabled={!canSave}>
-      {isSaving ? 'Guardando…' : 'Guardar cambios'}
-    </Button>
-  );
+  const sentences = draft && baseline ? billingSentences(draft, baseline) : null;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Facturación"
+        title="Política de facturación"
         description={PAGE_SUBTITLE}
-        {...(canEdit ? { actions: saveButton } : {})}
+        headingId={HEADING_ID}
+        headingRef={headingRef}
       />
-      {leaveDialog}
 
       {isLoading ? (
         <div className="grid gap-4" aria-busy="true">
@@ -443,7 +479,7 @@ export function BillingPolicySettingsClient() {
           <AlertTitle>No pudimos cargar la política de facturación</AlertTitle>
           <AlertDescription>Intenta nuevamente en unos segundos.</AlertDescription>
         </Alert>
-      ) : emptyPolicy || !draft ? (
+      ) : emptyPolicy || !draft || !baseline || !sentences ? (
         <Panel title="Política de facturación">
           <EmptyState
             variant="block"
@@ -452,24 +488,94 @@ export function BillingPolicySettingsClient() {
           />
         </Panel>
       ) : (
-        <>
-          {conflictMessage ? (
-            <Alert variant="warning" icon={<TriangleAlert />}>
-              <AlertTitle>{conflictMessage}</AlertTitle>
+        <FormPage
+          labelledBy={HEADING_ID}
+          dirty={changed}
+          busy={isSaving}
+          onSubmit={handleSubmit}
+          actions={
+            canEdit ? (
+              <FormActionBar
+                pinned={changed}
+                blocked={blocked}
+                message={
+                  changed
+                    ? `${fields.length} ${fields.length === 1 ? 'cambio' : 'cambios'} sin guardar`
+                    : ''
+                }
+                summary={
+                  <ChangeSummary
+                    items={changeItems(draft, baseline)}
+                    effect={changeEffect(fields)}
+                    error={validationError}
+                    errorId={ERROR_ID}
+                  />
+                }
+                secondary={
+                  changed ? (
+                    <Button type="button" variant="secondary" onClick={discardChanges}>
+                      Descartar cambios
+                    </Button>
+                  ) : null
+                }
+                primary={
+                  <Button
+                    ref={saveRef}
+                    type="submit"
+                    variant="primary"
+                    loading={isSaving}
+                    {...(validationError ? { 'aria-describedby': ERROR_ID } : {})}
+                  >
+                    {isSaving ? 'Guardando…' : 'Guardar cambios'}
+                  </Button>
+                }
+              />
+            ) : null
+          }
+        >
+          {hasConflict ? (
+            <Alert
+              ref={conflictRef}
+              tabIndex={-1}
+              variant="warning"
+              live="assertive"
+              icon={<TriangleAlert />}
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={isReloading}
+                  onClick={() => void loadCurrentVersion()}
+                >
+                  Cargar la versión actual
+                </Button>
+              }
+            >
+              <AlertTitle>Otra persona cambió esta política mientras la editabas</AlertTitle>
+              <AlertDescription>
+                No guardamos nada. Al cargar la versión actual conservamos lo que cambiaste, para
+                que lo revises antes de guardar.
+                {reloadError ? ' No pudimos cargar la versión actual. Intenta de nuevo.' : ''}
+              </AlertDescription>
             </Alert>
           ) : null}
           {saveError ? (
             <Alert variant="error" icon={<CircleAlert />}>
-              <AlertTitle>No pudimos guardar los cambios</AlertTitle>
-              <AlertDescription>Revisa la conexión e intenta nuevamente.</AlertDescription>
+              <AlertTitle>No se pudo guardar la política de facturación</AlertTitle>
+              <AlertDescription>
+                Lo que escribiste sigue aquí. Revisa la conexión e intenta de nuevo.
+              </AlertDescription>
             </Alert>
           ) : null}
-          {saveSuccess ? (
-            <Alert variant="success" icon={<CheckCircle2 />}>
-              <AlertTitle>Cambios guardados</AlertTitle>
-              <AlertDescription>La política de facturación se actualizó.</AlertDescription>
-            </Alert>
-          ) : null}
+          <div role="status" className="empty:sr-only">
+            {saveSuccess ? (
+              <Alert variant="success" live="off" icon={<CheckCircle2 />}>
+                <AlertTitle>Cambios guardados</AlertTitle>
+                <AlertDescription>La política de facturación se actualizó.</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
           {canEdit ? null : <SettingsReadOnlyNotice />}
           {!expectedUpdatedAt ? (
             <Alert variant="warning" icon={<TriangleAlert />}>
@@ -479,229 +585,222 @@ export function BillingPolicySettingsClient() {
               </AlertDescription>
             </Alert>
           ) : null}
-          {!incompatible && updatePayload && !updatePayload.success && changed ? (
-            <Alert variant="warning" icon={<TriangleAlert />}>
-              <AlertTitle>Hay campos por corregir</AlertTitle>
-              <AlertDescription>
-                Revisa los valores permitidos antes de guardar los cambios.
-              </AlertDescription>
-            </Alert>
-          ) : null}
 
           <div className="grid items-start gap-4">
-            <form id="billing-policy-form" onSubmit={handleSubmit} noValidate className="space-y-4">
-              <fieldset
-                disabled={!canEdit || isSaving}
-                className="m-0 min-w-0 space-y-4 border-0 p-0"
-              >
-                <Panel title="Periodo y momento de cobro">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <SelectField
-                      id="billing-period-timing"
-                      label="Momento del cobro"
-                      value={draft.periodTiming}
-                      disabled={controlDisabled()}
-                      onChange={(value) =>
-                        updateDraft('periodTiming', value as BillingPolicyDraft['periodTiming'])
-                      }
-                    >
-                      <option value="ANTICIPADO">Cobro anticipado</option>
-                      <option value="VENCIDO">Cobro al final del periodo</option>
-                    </SelectField>
-                    <NumberField
-                      id="billing-generation-lead-days"
-                      label="Días de anticipación para generar"
-                      value={draft.generationLeadDays}
-                      minimum={0}
-                      maximum={15}
-                      unit="días"
-                      description="De 0 a 15 días."
-                      disabled={controlDisabled()}
-                      onChange={(value) => updateNumber('generationLeadDays', value)}
-                    />
-                    <SelectField
-                      id="billing-proration-method"
-                      label="Prorrateo de fracción de mes"
-                      value={draft.prorationMethod}
-                      disabled={controlDisabled()}
-                      onChange={(value) =>
-                        updateDraft(
-                          'prorationMethod',
-                          value as BillingPolicyDraft['prorationMethod'],
-                        )
-                      }
-                    >
-                      <option value="DIAS_REALES">Días calendario reales</option>
-                      <option value="MES_30">Mes comercial de 30 días</option>
-                    </SelectField>
-                    <SelectField
-                      id="billing-first-period-mode"
-                      label="Primer periodo incompleto"
-                      value={draft.firstPeriodMode}
-                      disabled={controlDisabled()}
-                      onChange={(value) =>
-                        updateDraft(
-                          'firstPeriodMode',
-                          value as BillingPolicyDraft['firstPeriodMode'],
-                        )
-                      }
-                    >
-                      <option value="SEPARADO">Factura inicial separada</option>
-                      <option value="JUNTO_AL_SIGUIENTE">Unir al siguiente periodo</option>
-                    </SelectField>
+            <div className="space-y-4">
+              <Panel title="Periodo y momento de cobro">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <LiveSentence parts={sentences.period} />
                   </div>
-                </Panel>
+                  <SelectField
+                    id="billing-period-timing"
+                    label={FIELD_LABELS.periodTiming}
+                    value={draft.periodTiming}
+                    disabled={!canEdit}
+                    onChange={(value) =>
+                      updateDraft('periodTiming', value as BillingPolicyDraft['periodTiming'])
+                    }
+                  >
+                    <option value="ANTICIPADO">{PERIOD_TIMING_OPTIONS.ANTICIPADO}</option>
+                    <option value="VENCIDO">{PERIOD_TIMING_OPTIONS.VENCIDO}</option>
+                  </SelectField>
+                  <NumberField
+                    id="billing-generation-lead-days"
+                    label={FIELD_LABELS.generationLeadDays}
+                    value={draft.generationLeadDays}
+                    minimum={0}
+                    maximum={15}
+                    unit="días"
+                    description="De 0 a 15 días."
+                    readOnly={!canEdit}
+                    onChange={(value) => updateNumber('generationLeadDays', value)}
+                  />
+                  <SelectField
+                    id="billing-proration-method"
+                    label={FIELD_LABELS.prorationMethod}
+                    value={draft.prorationMethod}
+                    disabled={!canEdit}
+                    onChange={(value) =>
+                      updateDraft('prorationMethod', value as BillingPolicyDraft['prorationMethod'])
+                    }
+                  >
+                    <option value="DIAS_REALES">{PRORATION_OPTIONS.DIAS_REALES}</option>
+                    <option value="MES_30">{PRORATION_OPTIONS.MES_30}</option>
+                  </SelectField>
+                  <SelectField
+                    id="billing-first-period-mode"
+                    label={FIELD_LABELS.firstPeriodMode}
+                    value={draft.firstPeriodMode}
+                    disabled={!canEdit}
+                    onChange={(value) =>
+                      updateDraft('firstPeriodMode', value as BillingPolicyDraft['firstPeriodMode'])
+                    }
+                  >
+                    <option value="SEPARADO">{FIRST_PERIOD_OPTIONS.SEPARADO}</option>
+                    <option value="JUNTO_AL_SIGUIENTE">
+                      {FIRST_PERIOD_OPTIONS.JUNTO_AL_SIGUIENTE}
+                    </option>
+                  </SelectField>
+                </div>
+              </Panel>
 
-                <Panel title="Vencimiento y corte">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <SelectField
-                      id="billing-cutoff-mode"
-                      label="Modo de fecha de corte"
-                      value={draft.cutoffMode}
-                      disabled={controlDisabled()}
-                      description={incompatible ? INCOMPATIBLE_CUTOFF_COPY : undefined}
-                      onChange={(value) =>
-                        updateDraft('cutoffMode', value as BillingPolicyDraft['cutoffMode'])
-                      }
-                    >
-                      <option value="DIA_FIJO_CICLO" disabled={draft.periodTiming === 'VENCIDO'}>
-                        Corte en día fijo del ciclo
-                      </option>
-                      <option value="VENCIMIENTO_MAS_GRACIA">
-                        Corte por plazo de pago más gracia
-                      </option>
-                    </SelectField>
-                    <NumberField
-                      id="billing-payment-term-days"
-                      label="Plazo para pagar"
-                      value={draft.paymentTermDays}
-                      minimum={0}
-                      maximum={60}
-                      unit="días"
-                      disabled={controlDisabled(draft.cutoffMode === 'DIA_FIJO_CICLO')}
-                      description={
-                        draft.cutoffMode === 'DIA_FIJO_CICLO'
-                          ? 'De 0 a 60 días. En el modo de día fijo, el corte se toma del día definido para cada ciclo.'
-                          : 'De 0 a 60 días.'
-                      }
-                      onChange={(value) => updateNumber('paymentTermDays', value)}
-                    />
-                    <NumberField
-                      id="billing-grace-days"
-                      label="Días de gracia tras vencimiento"
-                      value={draft.graceDays}
-                      minimum={0}
-                      maximum={30}
-                      unit="días"
-                      description="De 0 a 30 días."
-                      disabled={controlDisabled()}
-                      onChange={(value) => updateNumber('graceDays', value)}
-                    />
-                    <FormField label="Monto mínimo impago para corte">
-                      <Input
-                        id="billing-minimum-unpaid"
-                        type="number"
-                        min="0"
-                        max="999999999999.99"
-                        step="0.01"
-                        inputMode="decimal"
-                        value={draft.minimumUnpaidForCutoff}
-                        disabled={controlDisabled()}
-                        onChange={(event) =>
-                          updateDraft('minimumUnpaidForCutoff', event.target.value)
-                        }
-                        startIcon={
-                          <span
-                            aria-hidden="true"
-                            className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                          >
-                            $
-                          </span>
-                        }
-                        endAdornment={<UnitText>COP</UnitText>}
-                      />
-                    </FormField>
-                    <div className="md:col-span-2">
-                      <CheckboxField
-                        id="billing-cutoff-enabled"
-                        checked={draft.cutoffEnabled}
-                        disabled={controlDisabled()}
-                        onChange={(checked) => updateDraft('cutoffEnabled', checked)}
-                        label="Habilitar corte programado"
-                        description="Incluye contratos con deuda en la agenda de corte."
-                      />
-                    </div>
+              <Panel title="Vencimiento y corte">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <LiveSentence parts={sentences.due} />
                   </div>
-                </Panel>
+                  <SelectField
+                    id="billing-cutoff-mode"
+                    label={FIELD_LABELS.cutoffMode}
+                    value={draft.cutoffMode}
+                    disabled={!canEdit}
+                    description={incompatible ? INCOMPATIBLE_CUTOFF_COPY : undefined}
+                    onChange={(value) =>
+                      updateDraft('cutoffMode', value as BillingPolicyDraft['cutoffMode'])
+                    }
+                  >
+                    <option value="DIA_FIJO_CICLO" disabled={draft.periodTiming === 'VENCIDO'}>
+                      {CUTOFF_MODE_OPTIONS.DIA_FIJO_CICLO}
+                    </option>
+                    <option value="VENCIMIENTO_MAS_GRACIA">
+                      {CUTOFF_MODE_OPTIONS.VENCIMIENTO_MAS_GRACIA}
+                    </option>
+                  </SelectField>
+                  <NumberField
+                    id="billing-payment-term-days"
+                    label={FIELD_LABELS.paymentTermDays}
+                    value={draft.paymentTermDays}
+                    minimum={0}
+                    maximum={60}
+                    unit="días"
+                    disabled={draft.cutoffMode === 'DIA_FIJO_CICLO'}
+                    readOnly={!canEdit}
+                    description={
+                      draft.cutoffMode === 'DIA_FIJO_CICLO'
+                        ? 'De 0 a 60 días. En el modo de día fijo, el pago vence el día anterior al corte y el plazo solo cuenta para facturas generadas tarde.'
+                        : 'De 0 a 60 días.'
+                    }
+                    onChange={(value) => updateNumber('paymentTermDays', value)}
+                  />
+                  <NumberField
+                    id="billing-grace-days"
+                    label={FIELD_LABELS.graceDays}
+                    value={draft.graceDays}
+                    minimum={0}
+                    maximum={30}
+                    unit="días"
+                    description="De 0 a 30 días."
+                    readOnly={!canEdit}
+                    onChange={(value) => updateNumber('graceDays', value)}
+                  />
+                  <FormField label={FIELD_LABELS.minimumUnpaidForCutoff} hint="Todavía no se usa.">
+                    <Input
+                      id="billing-minimum-unpaid"
+                      type="number"
+                      min="0"
+                      max="999999999999.99"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={draft.minimumUnpaidForCutoff}
+                      readOnly={!canEdit}
+                      onChange={(event) =>
+                        updateDraft('minimumUnpaidForCutoff', event.target.value)
+                      }
+                      startIcon={
+                        <span
+                          aria-hidden="true"
+                          className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                        >
+                          $
+                        </span>
+                      }
+                      endAdornment={<UnitText>COP</UnitText>}
+                    />
+                  </FormField>
+                  <div className="md:col-span-2">
+                    <CheckboxField
+                      id="billing-cutoff-enabled"
+                      checked={draft.cutoffEnabled}
+                      disabled={!canEdit}
+                      onChange={(checked) => updateDraft('cutoffEnabled', checked)}
+                      label={FIELD_LABELS.cutoffEnabled}
+                      description="Guarda en cada factura una fecha de corte informativa. La agenda de corte sigue el día del ciclo de cada contrato y no suspende el servicio."
+                    />
+                  </div>
+                </div>
+              </Panel>
 
-                <Panel title="Automatización y emisión">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="md:col-span-2">
-                      <CheckboxField
-                        id="billing-automatic-generation"
-                        checked={draft.automaticGeneration}
-                        disabled={controlDisabled()}
-                        onChange={(checked) => updateDraft('automaticGeneration', checked)}
-                        label="Generación automática diaria"
-                        description="Cuando está activa, el proceso diario prepara las facturas según esta política."
-                      />
-                    </div>
-                    {/* Su opción más larga no cabe en media columna bajo 768 px. */}
-                    <div className="md:col-span-2 @3xl/settings:col-span-1">
-                      <SelectField
-                        id="billing-approval-mode"
-                        label="Aprobación de facturas generadas"
-                        value={draft.approvalMode}
-                        disabled={controlDisabled()}
-                        onChange={(value) =>
-                          updateDraft('approvalMode', value as BillingPolicyDraft['approvalMode'])
-                        }
-                      >
-                        <option value="BORRADOR">En borrador (revisión manual obligatoria)</option>
-                        <option value="AUTOMATICA">Aprobación automática (emisión directa)</option>
-                      </SelectField>
-                    </div>
+              <Panel title="Automatización y emisión">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <LiveSentence parts={sentences.issue} />
+                  </div>
+                  <div className="md:col-span-2">
+                    <CheckboxField
+                      id="billing-automatic-generation"
+                      checked={draft.automaticGeneration}
+                      disabled={!canEdit}
+                      onChange={(checked) => updateDraft('automaticGeneration', checked)}
+                      label={FIELD_LABELS.automaticGeneration}
+                      description="Cuando está activa, el proceso diario prepara las facturas según esta política."
+                    />
+                  </div>
+                  {/* Su opción más larga no cabe en media columna bajo 768 px. */}
+                  <div className="md:col-span-2 @3xl/settings:col-span-1">
                     <SelectField
-                      id="billing-generation-hour"
-                      label="Hora de ejecución del proceso diario"
-                      value={draft.generationHour}
-                      disabled={controlDisabled()}
-                      description="Hora local de Colombia."
+                      id="billing-approval-mode"
+                      label={FIELD_LABELS.approvalMode}
+                      value={draft.approvalMode}
+                      disabled={!canEdit}
                       onChange={(value) =>
-                        updateNumber('generationHour', value === '' ? '' : Number(value))
+                        updateDraft('approvalMode', value as BillingPolicyDraft['approvalMode'])
                       }
                     >
-                      {Array.from({ length: 24 }, (_, hour) => (
-                        <option key={hour} value={hour}>
-                          {String(hour).padStart(2, '0')}:00
-                        </option>
-                      ))}
+                      <option value="BORRADOR">{APPROVAL_OPTIONS.BORRADOR}</option>
+                      <option value="AUTOMATICA">{APPROVAL_OPTIONS.AUTOMATICA}</option>
                     </SelectField>
-                    <div className="md:col-span-2">
-                      <CheckboxField
-                        id="billing-auto-apply-credit"
-                        checked={draft.autoApplyCredit}
-                        disabled={controlDisabled()}
-                        onChange={(checked) => updateDraft('autoApplyCredit', checked)}
-                        label="Aplicación automática de saldo a favor"
-                        description="Aplica el saldo a favor del cliente a las nuevas facturas al emitirlas."
-                      />
-                    </div>
-                    <FormField label="Prefijo de las facturas" hint="De 1 a 10 caracteres.">
-                      <Input
-                        id="billing-document-prefix"
-                        type="text"
-                        minLength={1}
-                        maxLength={10}
-                        value={draft.documentPrefix}
-                        disabled={controlDisabled()}
-                        onChange={(event) => updateDraft('documentPrefix', event.target.value)}
-                      />
-                    </FormField>
                   </div>
-                </Panel>
-              </fieldset>
-            </form>
+                  <SelectField
+                    id="billing-generation-hour"
+                    label={FIELD_LABELS.generationHour}
+                    value={draft.generationHour}
+                    disabled={!canEdit}
+                    description="Hora local de Colombia."
+                    onChange={(value) =>
+                      updateNumber('generationHour', value === '' ? '' : Number(value))
+                    }
+                  >
+                    {Array.from({ length: 24 }, (_, hour) => (
+                      <option key={hour} value={hour}>
+                        {String(hour).padStart(2, '0')}:00
+                      </option>
+                    ))}
+                  </SelectField>
+                  <div className="md:col-span-2">
+                    <CheckboxField
+                      id="billing-auto-apply-credit"
+                      checked={draft.autoApplyCredit}
+                      disabled={!canEdit}
+                      onChange={(checked) => updateDraft('autoApplyCredit', checked)}
+                      label={FIELD_LABELS.autoApplyCredit}
+                      description="Aplica el saldo a favor del cliente a las nuevas facturas al emitirlas."
+                    />
+                  </div>
+                  <FormField label={FIELD_LABELS.documentPrefix} hint="De 1 a 10 caracteres.">
+                    <Input
+                      id="billing-document-prefix"
+                      type="text"
+                      minLength={1}
+                      maxLength={10}
+                      value={draft.documentPrefix}
+                      readOnly={!canEdit}
+                      onChange={(event) => updateDraft('documentPrefix', event.target.value)}
+                    />
+                  </FormField>
+                </div>
+              </Panel>
+            </div>
 
             <aside className="min-w-0">
               <Panel
@@ -814,7 +913,7 @@ export function BillingPolicySettingsClient() {
               </Panel>
             </aside>
           </div>
-        </>
+        </FormPage>
       )}
     </div>
   );

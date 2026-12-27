@@ -430,7 +430,7 @@ test.describe('Portal tributario — simulador', () => {
   test('simulador tributario muestra resultado para segmento RESIDENTIAL', async ({ page }) => {
     await openRulesTab(page, 'tax-simulator');
 
-    await expect(page.getByRole('heading', { name: 'Simulador' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Simulador' })).toBeVisible();
     await page.getByLabel('Estrato').fill('2');
     await page.getByRole('button', { name: 'Simular' }).click();
 

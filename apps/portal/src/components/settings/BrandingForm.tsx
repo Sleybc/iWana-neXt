@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -22,10 +22,13 @@ import {
   Button,
   Card,
   CardContent,
+  ChangeSummary,
   Checkbox,
   ConfirmDialog,
   Disclosure,
+  FormActionBar,
   FormField,
+  FormPage,
   FormStatus,
   InfoHint,
   Input,
@@ -33,7 +36,6 @@ import {
   cn,
   interactiveFocusClassName,
   Tooltip,
-  useLeaveGuard,
 } from '@iwana/ui';
 import {
   tenantSelfApi,
@@ -45,9 +47,12 @@ import {
 import { BRANDING_SLOT_RULES, validateBrandingFileForUpload } from '@/lib/branding-validation';
 import { TenantSeal } from '@/components/layout/TenantSeal';
 import { SettingsSectionPanel } from './SettingsSectionPanel';
-import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
+import { BRANDING_SETTINGS_COPY, SETTINGS_SAVE_COPY } from './mod00-settings-labels';
 import { invalidateSettingsSource } from './settings-cache';
 import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
+
+/** `id` del `h1` de la pantalla, que nombra el formulario. */
+export const BRANDING_HEADING_ID = 'branding-settings-title';
 
 const BRANDING_EVENT_NAME = 'tenant-branding-updated';
 
@@ -144,6 +149,13 @@ type BrandingEventDetail = Pick<
   | 'brandingMetadataTitle'
   | 'brandingMetadataDescription'
 >;
+
+const TEXT_FIELDS = [
+  ['brandingProductName', 'Nombre comercial'],
+  ['brandingSurfaceName', 'Nombre del portal'],
+  ['brandingMetadataTitle', 'Título en navegador'],
+  ['brandingMetadataDescription', 'Descripción pública'],
+] as const;
 
 const BRANDING_GROUPS: BrandingGroupConfig[] = [
   {
@@ -267,6 +279,44 @@ function buildDefaultValues(profile: TenantSelf): BrandingFormValues {
   };
 }
 
+/** Lo que guarda el botón. Las imágenes subidas no entran: se guardan al subirlas. */
+function buildBrandingChanges(profile: TenantSelf, values: BrandingFormValues) {
+  const changes: Array<{ id: string; label: string; before: string; after: string }> = [];
+
+  for (const group of BRANDING_GROUPS) {
+    for (const variant of group.variants) {
+      const hasAsset = Boolean(profile[variant.assetField]);
+      const currentUrl = hasAsset ? '' : (profile[variant.resolvedUrlField] ?? '');
+      const nextUrl = values[variant.urlField]?.trim() ?? '';
+      if (nextUrl === currentUrl) continue;
+      changes.push({
+        id: variant.urlField,
+        label: `${group.title}, ${variant.label.toLowerCase()}`,
+        before:
+          hasAsset || profile[variant.resolvedUrlField] ? BRANDING_SETTINGS_COPY.currentImage : '',
+        after: nextUrl,
+      });
+    }
+  }
+
+  for (const [field, label] of TEXT_FIELDS) {
+    const before = normalizeOptionalText(profile[field]);
+    const after = normalizeOptionalText(values[field]);
+    if (before !== after) changes.push({ id: field, label, before, after });
+  }
+
+  if (values.showTenantName !== profile.showTenantName) {
+    changes.push({
+      id: 'showTenantName',
+      label: BRANDING_SETTINGS_COPY.showTenantNameChange,
+      before: profile.showTenantName ? 'Sí' : 'No',
+      after: values.showTenantName ? 'Sí' : 'No',
+    });
+  }
+
+  return changes;
+}
+
 function emitBrandingUpdated(updated: TenantSelf): void {
   window.dispatchEvent(
     new CustomEvent<BrandingEventDetail>(BRANDING_EVENT_NAME, {
@@ -352,6 +402,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
     handleSubmit,
     watch,
     reset,
+    resetField,
     formState: { dirtyFields, errors, isDirty, isSubmitting },
   } = useForm<BrandingFormValues>({
     resolver: zodResolver(brandingSchema),
@@ -359,7 +410,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
   });
 
   useEffect(() => {
-    reset(buildDefaultValues(profile));
+    reset(buildDefaultValues(profile), { keepDirtyValues: true });
   }, [profile, reset]);
 
   const watchedValues = watch();
@@ -393,10 +444,21 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
 
   const faviconPreviewUrl = watchedValues.faviconLightUrl?.trim() || profile.faviconLightUrl || '';
 
-  const { dialog: leaveDialog } = useLeaveGuard(isDirty);
+  const summaryErrorId = useId();
+  const changes = buildBrandingChanges(profile, watchedValues);
+  const validationError =
+    Object.keys(errors).length > 0 ? BRANDING_SETTINGS_COPY.validationError : undefined;
+  const blocked = changes.length === 0 ? SETTINGS_SAVE_COPY.noChanges : Boolean(validationError);
 
-  const applyUpdatedProfile = (updated: TenantSelf, successMessage: string) => {
-    reset(buildDefaultValues(updated));
+  const applyUpdatedProfile = (
+    updated: TenantSelf,
+    successMessage: string,
+    // Subir o eliminar una imagen se guarda solo: lo demás sigue pendiente, salvo esa casilla.
+    savedSlot?: BrandingUrlField,
+  ) => {
+    const values = buildDefaultValues(updated);
+    reset(values, { keepDirtyValues: savedSlot !== undefined });
+    if (savedSlot) resetField(savedSlot, { defaultValue: values[savedSlot] ?? '' });
     onUpdated(updated);
     emitBrandingUpdated(updated);
     invalidateSettingsSource('profile');
@@ -502,7 +564,10 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
     try {
       await tenantSelfApi.uploadBrandingAsset({ usage, themeVariant, file });
       const updated = await tenantSelfApi.getProfile();
-      applyUpdatedProfile(updated, 'El activo se subió y asignó correctamente.');
+      const slot = BRANDING_GROUPS.find((group) => group.usage === usage)?.variants.find(
+        (variant) => variant.themeVariant === themeVariant,
+      );
+      applyUpdatedProfile(updated, 'El activo se subió y asignó correctamente.', slot?.urlField);
     } catch {
       const errorMessage =
         'No fue posible subir el activo. Revisa los requisitos del archivo y vuelve a intentar.';
@@ -524,7 +589,11 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
         [variant.urlField]: null,
         [variant.assetField]: null,
       } as UpdateTenantSelfBrandingDto);
-      applyUpdatedProfile(updated, `Se eliminó la imagen de ${variant.label.toLowerCase()}.`);
+      applyUpdatedProfile(
+        updated,
+        `Se eliminó la imagen de ${variant.label.toLowerCase()}.`,
+        variant.urlField,
+      );
     } catch {
       const errorMessage = 'No fue posible eliminar la imagen de esta variante.';
       setServerError(errorMessage);
@@ -598,34 +667,55 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
 
       {!canEdit && <SettingsReadOnlyNotice />}
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
+      <FormPage
+        labelledBy={BRANDING_HEADING_ID}
+        dirty={changes.length > 0}
+        busy={isSubmitting}
+        onSubmit={handleSubmit(onSubmit)}
+        actions={
+          canEdit ? (
+            <FormActionBar
+              pinned={changes.length > 0}
+              message={SETTINGS_SAVE_COPY.unsaved(changes.length)}
+              blocked={blocked}
+              summary={
+                <ChangeSummary
+                  items={changes}
+                  effect={BRANDING_SETTINGS_COPY.saveEffect}
+                  error={validationError}
+                  errorId={summaryErrorId}
+                />
+              }
+              primary={
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={isSubmitting}
+                  {...(validationError ? { 'aria-describedby': summaryErrorId } : {})}
+                >
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  Guardar marca
+                </Button>
+              }
+            />
+          ) : null
+        }
+      >
         <SettingsSectionPanel
           title="Identidad visual"
           description={BRANDING_SETTINGS_COPY.formDescription}
           toolbar={
             canEdit ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setRestoreDialogOpen(true)}
-                  disabled={!canEdit || isSubmitting || isResettingBase}
-                >
-                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Restaurar marca base
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  loading={isSubmitting}
-                  disabled={isSubmitting || !isDirty}
-                >
-                  <Save className="h-4 w-4" aria-hidden="true" />
-                  Guardar marca
-                </Button>
-              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setRestoreDialogOpen(true)}
+                disabled={!canEdit || isSubmitting || isResettingBase}
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                Restaurar marca base
+              </Button>
             ) : null
           }
         >
@@ -637,6 +727,9 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                 </h3>
                 <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Define las imágenes que verá tu empresa en el portal.
+                </p>
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {BRANDING_SETTINGS_COPY.uploadEffect} {BRANDING_SETTINGS_COPY.saveEffect}
                 </p>
                 <p
                   id="branding-source-precedence"
@@ -1108,7 +1201,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
             />
           </div>
         </SettingsSectionPanel>
-      </form>
+      </FormPage>
 
       <ConfirmDialog
         open={restoreDialogOpen}
@@ -1139,7 +1232,6 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
           />
         </div>
       </ConfirmDialog>
-      {leaveDialog}
     </div>
   );
 }

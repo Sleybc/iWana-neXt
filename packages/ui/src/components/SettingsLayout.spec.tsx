@@ -80,6 +80,8 @@ describe('SettingsLayout (contrato DS §3.18, spec MOD00 §13)', () => {
     expect(rail().classList).toContain('xl:overflow-y-auto');
     expect(rail().classList).toContain('xl:max-h-[calc(100vh-7rem)]');
     expect(rail().classList).toContain('rounded-2xl');
+    // La `FormActionBar` de la columna se redondea desde `xl` al verse dentro de ella.
+    expect(container.querySelector('[data-settings-content] h1')).not.toBeNull();
     // El `h1` lo pone la página.
     expect(container.querySelectorAll('h1')).toHaveLength(1);
   });

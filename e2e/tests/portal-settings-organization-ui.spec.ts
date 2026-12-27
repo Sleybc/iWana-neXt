@@ -473,7 +473,7 @@ test.describe('Portal settings organization UI', () => {
 
     await page.goto('/dashboard/settings/organization');
     await expect(
-      page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
+      page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
     ).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
     await expect(page.getByRole('row', { name: /Sede centro/i })).toBeVisible();
@@ -484,7 +484,7 @@ test.describe('Portal settings organization UI', () => {
     await expect(sitesPanel.getByRole('button', { name: 'Crear sede' })).toBeVisible();
     await expect(
       page
-        .getByRole('heading', { level: 1, name: 'Perfil empresarial y organización' })
+        .getByRole('heading', { level: 1, name: 'Datos de la empresa' })
         .locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]')
         .getByRole('button', { name: 'Crear sede' }),
     ).toHaveCount(0);
@@ -542,7 +542,7 @@ test.describe('Portal settings organization UI', () => {
 
     await page.goto('/dashboard/settings/organization');
     await expect(
-      page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
+      page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
     ).toBeVisible();
     await expect(page.getByRole('row', { name: /Sede centro/i })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Acciones' })).toHaveCount(0);
@@ -632,7 +632,7 @@ test.describe('Portal settings organization UI', () => {
         await page.goto('/dashboard/settings/organization');
         await page.waitForLoadState('networkidle');
         await expect(
-          page.getByRole('heading', { name: 'Perfil empresarial y organización' }),
+          page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
         ).toBeVisible();
         await expect(page.getByRole('table')).toBeVisible();
         const operatorHeading = page.getByRole('heading', {

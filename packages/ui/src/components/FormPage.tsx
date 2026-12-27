@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useLeaveGuard } from '../hooks/use-leave-guard';
+import { useMediaQuery } from '../hooks/use-media-query';
 import { cn } from '../lib/utils';
 import { Button, type ButtonProps } from './Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './Card';
@@ -10,7 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './Car
  * Formulario de página (contrato DS 2026-12-08 §3.13): `FormPage` (la columna), `FormPageSection`
  * (una `Card` por decisión de negocio) y `FormActionBar` (el pie). Los campos son los de §3.2 y
  * `FormField`; `FormErrorSummary` va como primer hijo de la columna. Un formulario que necesite más
- * de 768 px (`max-w-3xl`) no es `FormPage`: pide veredicto del DS-OWNER.
+ * de 768 px (`max-w-3xl`) no es `FormPage`: pide veredicto del DS-OWNER. Dentro de `SettingsLayout`
+ * no se limita aquí: el ancho lo pone el layout.
  */
 interface FormPageContextValue {
   formRef: React.RefObject<HTMLFormElement | null>;
@@ -59,6 +61,11 @@ export function FormPage({
       event.preventDefault();
       return;
     }
+    // `requestSubmit` no pasa por el clic que la barra bloquea.
+    if (formRef.current?.querySelector('[data-form-action-bar][data-blocked]')) {
+      event.preventDefault();
+      return;
+    }
     // Enter en un campo: el foco pasa al botón antes de que la columna vuelva `inert`.
     if (columnRef.current?.contains(document.activeElement)) {
       formRef.current
@@ -82,7 +89,7 @@ export function FormPage({
         <div
           ref={columnRef}
           inert={busy || undefined}
-          className="flex max-w-3xl flex-col gap-6 pb-6"
+          className={cn('flex flex-col gap-6 pb-6', PAGE_WIDTH)}
         >
           {children}
         </div>
@@ -137,35 +144,73 @@ export interface FormActionBarProps {
   secondary?: React.ReactNode;
   /** **Una** `Button variant="primary"` con `type="submit"`. */
   primary: React.ReactNode;
+  /** Encima de los botones (p. ej. `ChangeSummary`); entra en `--bar-h`. */
+  summary?: React.ReactNode;
+  /** `false`: la barra va en el flujo y no se fija. Por defecto `true`. */
+  pinned?: boolean | undefined;
+  /**
+   * La acción principal no se puede usar: queda `aria-disabled` y se bloquean clic, Enter y envío,
+   * sin perder el foco. Un texto es el motivo, visible sobre los botones; `true`, para cuando el
+   * motivo ya está a la vista (la primaria lo enlaza con su `aria-describedby`).
+   */
+  blocked?: boolean | string | undefined;
   className?: string;
 }
 
 const IN_FLOW = 'shadow-iwana-rest';
+const SHORT_QUERY = '(max-height: 479.98px)';
+/** Dentro de `SettingsLayout`, desde `xl`, la barra es una tarjeta que no sangra (§3.18). */
+const IN_SETTINGS =
+  'xl:in-data-settings-content:mx-0 xl:in-data-settings-content:rounded-2xl xl:in-data-settings-content:border xl:in-data-settings-content:px-4';
+
+/** 768 px; dentro de `SettingsLayout` el ancho lo pone su columna (`contentWidth`). */
+const PAGE_WIDTH = 'max-w-3xl in-data-settings-content:max-w-none';
+
+function blockClick(event: React.MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 /**
  * Pie de acciones de página (§3.13 «FormActionBar»). Se fija (`data-stuck="true"`, sombra
  * `stuck`) solo cuando el formulario está en pantalla y su final queda bajo el borde de la
  * ventana; mientras está fijada publica su alto en `--bar-h` (`scroll-padding-bottom` y `Toast`
  * lo usan). Los márgenes negativos igualan el padding del lienzo del shell. Sin `FormPage` nunca se
- * fija. // atajo: la variante dentro de `SettingsLayout` (§3.18, `xl:rounded-2xl xl:border`) no se
- * implementa; entra con ese bloque.
+ * fija. Quien pasa `summary` o `pinned` tampoco la fija con menos de 480 px de alto.
  */
 export function FormActionBar({
   message = '',
   destructive,
   secondary,
   primary,
+  summary,
+  pinned,
+  blocked,
   className,
 }: FormActionBarProps) {
   const context = React.useContext(FormPageContext);
   const barRef = React.useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = React.useState(false);
+  const reasonId = React.useId();
+  const short = useMediaQuery(SHORT_QUERY, false);
+  const inFlow = pinned === false || (short && (pinned !== undefined || summary !== undefined));
+  const isStuck = !inFlow && stuck;
+  const reason = typeof blocked === 'string' ? blocked : '';
+  const primaryNode =
+    blocked && React.isValidElement<React.AriaAttributes>(primary)
+      ? React.cloneElement(primary, {
+          'aria-disabled': true,
+          'aria-describedby':
+            [primary.props['aria-describedby'], reason && reasonId].filter(Boolean).join(' ') ||
+            undefined,
+        })
+      : primary;
 
   // Dos observadores: el formulario en pantalla y el centinela bajo el borde inferior.
   React.useEffect(() => {
     const form = context?.formRef.current;
     const sentinel = context?.sentinelRef.current;
-    if (!form || !sentinel || typeof IntersectionObserver === 'undefined') return;
+    if (inFlow || !form || !sentinel || typeof IntersectionObserver === 'undefined') return;
     let visible = false;
     let below = false;
     const update = () => setStuck(visible && below);
@@ -184,13 +229,13 @@ export function FormActionBar({
       formObserver.disconnect();
       sentinelObserver.disconnect();
     };
-  }, [context]);
+  }, [context, inFlow]);
 
   // `--bar-h` solo mientras está fijada; `0px` si no.
   React.useEffect(() => {
     const bar = barRef.current;
     const root = document.documentElement;
-    if (!bar || !stuck) {
+    if (!bar || !isStuck) {
       root.style.setProperty('--bar-h', '0px');
       return;
     }
@@ -202,7 +247,7 @@ export function FormActionBar({
       observer?.disconnect();
       root.style.setProperty('--bar-h', '0px');
     };
-  }, [stuck]);
+  }, [isStuck]);
 
   const {
     label,
@@ -217,15 +262,35 @@ export function FormActionBar({
     <div
       ref={barRef}
       data-form-action-bar=""
-      data-stuck={stuck}
+      data-stuck={isStuck}
+      data-blocked={blocked ? '' : undefined}
       className={cn(
-        'sticky bottom-0 z-(--z-sticky) -mx-4 border-t border-line bg-white px-4 py-3 md:-mx-6 md:px-6 dark:bg-dark-surface-2',
+        inFlow ? 'static' : 'sticky bottom-0 z-(--z-sticky)',
+        '-mx-4 border-t border-line bg-white px-4 py-3 md:-mx-6 md:px-6 dark:bg-dark-surface-2',
         IN_FLOW,
         'data-[stuck=true]:shadow-iwana-stuck dark:data-[stuck=true]:border-iwana-neutral-600',
+        IN_SETTINGS,
         className,
       )}
     >
-      <div className="flex max-w-3xl flex-wrap items-center gap-2 max-sm:[&_[data-slot=action]>*]:flex-1">
+      {summary ? <div className={PAGE_WIDTH}>{summary}</div> : null}
+      {reason ? (
+        <p
+          id={reasonId}
+          className={cn(
+            'mb-2 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400',
+            PAGE_WIDTH,
+          )}
+        >
+          {reason}
+        </p>
+      ) : null}
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=action]>*]:flex-1',
+          PAGE_WIDTH,
+        )}
+      >
         {destructive ? (
           <Button
             type="button"
@@ -251,8 +316,12 @@ export function FormActionBar({
         <div data-slot="action" className="contents">
           {secondary}
         </div>
-        <div data-slot="action" className="contents">
-          {primary}
+        <div
+          data-slot="action"
+          className={cn('contents', blocked && '*:cursor-not-allowed *:opacity-50')}
+          onClickCapture={blocked ? blockClick : undefined}
+        >
+          {primaryNode}
         </div>
       </div>
     </div>

@@ -97,7 +97,7 @@ describe('OperationalSettingsForm', () => {
       />,
     );
 
-    const note = screen.getByText('Los cambios se aplicarán de inmediato al portal.');
+    const note = screen.getByText('No hay cambios por guardar');
     const footer = note.closest('div.flex');
     const saveButton = screen.getByRole('button', { name: 'Guardar configuración operativa' });
 
@@ -258,6 +258,9 @@ describe('OperationalSettingsForm', () => {
       fireEvent.blur(combobox);
     }
 
+    expect(
+      screen.getByRole('button', { name: 'Guardar configuración operativa' }),
+    ).toHaveAccessibleDescription('No hay cambios por guardar');
     expect(screen.getByRole('button', { name: 'Guardar configuración operativa' })).toBeDisabled();
   });
 
@@ -415,7 +418,7 @@ describe('OperationalSettingsForm', () => {
       ).toBeVisible();
       expect(
         screen.getByText(
-          'Domingos y festivos nunca cuentan. Si cambias el horario del sábado, se recalculan los plazos de las PQR abiertas; un plazo en curso nunca se alarga.',
+          'Domingos y festivos nunca cuentan. Solo abrir el sábado acorta plazos de PQR abiertas; cambiar sus horas o cerrarlo no los altera.',
         ),
       ).toBeVisible();
       expect(screen.getByRole('link', { name: 'Cambiar horario de atención' })).toHaveAttribute(

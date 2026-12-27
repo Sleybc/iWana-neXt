@@ -128,6 +128,7 @@ export function SettingsLayout({
         </Card>
       </nav>
       <div
+        data-settings-content=""
         className={cn('@container/settings w-full min-w-0', contentWidth === 'form' && 'max-w-3xl')}
       >
         <Button asChild variant="ghost" size="sm" className="-ml-3 mb-1 xl:hidden">

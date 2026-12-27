@@ -48,6 +48,20 @@ jest.mock('./BusinessHoursWeekEditor', () => {
         >
           Cambiar draft
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChange(
+              days.map((day) =>
+                day.weekday === 'SATURDAY'
+                  ? { ...day, isOpen: true, opensAt: '08:00', closesAt: '12:00' }
+                  : { ...day, isOpen: day.weekday === 'MONDAY', closesAt: '18:00' },
+              ) as never,
+            )
+          }
+        >
+          Abrir sábado
+        </button>
       </div>
     ),
   };
@@ -161,11 +175,34 @@ describe('CalendarOrganizationHoursPanel', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar horario base' }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Cambiar draft' })).toBeDisabled();
     });
+  });
+
+  it('mientras guarda no envía dos veces', () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { replaceCompanyHours: jest.Mock };
+    };
+    organizationApi.replaceCompanyHours.mockReturnValue(new Promise(() => undefined));
+    render(
+      <CalendarOrganizationHoursPanel
+        companyHours={mondayHours}
+        canEdit={true}
+        onUpdated={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft' }));
+    const save = screen.getByRole('button', { name: 'Guardar horario base' });
+
+    fireEvent.click(save);
+    fireEvent.click(save);
+    fireEvent.submit(save.closest('form')!);
+
+    expect(organizationApi.replaceCompanyHours).toHaveBeenCalledTimes(1);
   });
 
   it('respeta el modo solo lectura en el editor del horario base', () => {
@@ -217,6 +254,7 @@ describe('CalendarOrganizationHoursPanel', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar horario base' }));
 
     await waitFor(() => {
@@ -224,6 +262,37 @@ describe('CalendarOrganizationHoursPanel', () => {
         screen.getByText('No fue posible guardar el horario base. Intenta nuevamente.'),
       ).toBeInTheDocument();
     });
+  });
+
+  it('al abrir el sábado avisa el efecto sobre los plazos de PQR', () => {
+    render(
+      <CalendarOrganizationHoursPanel
+        companyHours={mondayHours}
+        canEdit={true}
+        onUpdated={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir sábado' }));
+
+    expect(screen.getByText(/Abrir el sábado acorta los plazos de las PQR abiertas/)).toBeVisible();
+  });
+
+  it.each([
+    ['sin horario definido', [], 'Abre al menos un día para definir el horario'],
+    ['con días abiertos', mondayHours, 'No hay cambios por guardar'],
+  ])('%s y sin cambios, dice por qué no guarda', (_, companyHours, reason) => {
+    render(
+      <CalendarOrganizationHoursPanel
+        companyHours={companyHours}
+        canEdit={true}
+        onUpdated={jest.fn()}
+      />,
+    );
+
+    const save = screen.getByRole('button', { name: 'Guardar horario base' });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveAccessibleDescription(reason);
   });
 
   it('resincroniza el draft cuando cambian las props del horario base', async () => {

@@ -1,7 +1,7 @@
 # INFORME - MOD00 Configuracion Control Plane - Aprobacion y Handoff Fase 01
 
-**Version:** 1.95
-**Cambios:** v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
+**Version:** 1.96
+**Cambios:** v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
 **Ruta estable:** el sufijo `v1.0` del nombre es el del alta; la versión vigente es la de esta cabecera.
 **Estado:** Activo
 **Fecha:** 2026-08-29
@@ -740,7 +740,7 @@ Conversion del mini-spec de cierre en plan de implementacion y ejecucion directa
 **Cambios realizados:**
 
 - `mod00-settings-labels.ts`: agregada entrada `'access-control': 'Control de acceso'` al mapper `getAccessModuleLabel`. El modulo ya no aparece como clave tecnica cruda en las pestanas de permisos.
-- `AccessControlSettingsClient.tsx`: botones de plantilla con nombres accesibles contextuales — `aria-label={\`Ver accesos de ${profile.name}\`}` y `aria-label={\`Usar ${profile.name} como base\`}`. Texto visible sin cambio para mantener densidad de la card.
+- `AccessControlSettingsClient.tsx`: botones de plantilla con nombres accesibles contextuales — `aria-label={\`Ver accesos de ${profile.name}\`}`y`aria-label={\`Usar ${profile.name} como base\`}`. Texto visible sin cambio para mantener densidad de la card.
 - `AccessControlSettingsClient.tsx`: badge `Sistema` rebajado visualmente — eliminado fondo `bg-gray-100`, reducido a `text-[10px] font-normal uppercase tracking-wide text-gray-400`. Jerarquia visual ahora subordinada al nombre de la plantilla.
 - `AccessControlSettingsClient.tsx`: el panel de vista previa debajo de la grilla reemplazado por un **drawer lateral derecho** — patron identico a `AssuranceTicketDrawer.tsx`. Overlay `fixed inset-0 z-[1200] bg-black/45`, `aside` con `max-w-lg` posicionado `inset-y-0 right-0`. Escape cierra el drawer y restaura `overflow-hidden` del body. El drawer tiene header con nombre/descripcion/metadata, listado scrollable de permisos y footer con accion `Usar [nombre] como base` que abre el dialogo de creacion pre-relleno.
 
@@ -1495,11 +1495,11 @@ Se realizo una auditoria completa de la pagina `/settings` de `apps/web` bajo el
 
 **Hallazgos detectados:**
 
-| Severidad | Cantidad | Descripcion rapida |
-|---|---|---|
-| Bloqueante | 5 | Tabs sin ARIA (tablist/tab/tabpanel), inputs de contrasena sin aria-invalid/describedby, campo TOTP sin label/inputMode, bloques de exito sin role="alert", shadow hardcodeada fuera del token |
-| Importante | 9 | Formulario de branding operable durante carga con defaults hardcodeados, eliminacion de imagen sin confirmacion, mezcla Input/@iwana/ui vs nativo en SecuritySettings, sin autoComplete en campos de contrasena, carga MFA invisible, SecuritySettings sin cobertura de tests, tests faltantes en page.spec.tsx |
-| Menor | 10 | Inconsistencia de radios de borde (3 valores distintos), CardTitle con color hardcodeado, deuda en tab General sin TODO documentado, overlay upload sin role="status", otros |
+| Severidad  | Cantidad | Descripcion rapida                                                                                                                                                                                                                                                                                              |
+| ---------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bloqueante | 5        | Tabs sin ARIA (tablist/tab/tabpanel), inputs de contrasena sin aria-invalid/describedby, campo TOTP sin label/inputMode, bloques de exito sin role="alert", shadow hardcodeada fuera del token                                                                                                                  |
+| Importante | 9        | Formulario de branding operable durante carga con defaults hardcodeados, eliminacion de imagen sin confirmacion, mezcla Input/@iwana/ui vs nativo en SecuritySettings, sin autoComplete en campos de contrasena, carga MFA invisible, SecuritySettings sin cobertura de tests, tests faltantes en page.spec.tsx |
+| Menor      | 10       | Inconsistencia de radios de borde (3 valores distintos), CardTitle con color hardcodeado, deuda en tab General sin TODO documentado, overlay upload sin role="status", otros                                                                                                                                    |
 
 **Deuda documentada pero no resuelta en este ciclo:**
 
@@ -1516,15 +1516,15 @@ Se realizo una auditoria completa de la pagina `/settings` de `apps/web` bajo el
 
 **Documentos a actualizar o crear segun analisis:**
 
-| Documento | Accion | Justificacion |
-|---|---|---|
-| `docs/informes/INFORME-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md` | Actualizar (hecho) | Registro de auditoria y hallazgos |
-| `docs/plans/2026-06-12-web-settings-ui-audit-fixes.md` | Crear (hecho) | Plan de correccion ejecutable |
-| `docs/prds/PRD-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md` | Actualizar seccion frontend/UI | Documentar criterio de tabs accesibles y tab General como deuda pendiente de contenido real |
-| `docs/hlds/HLD-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md` | Revisar seccion de componentes UI | Verificar que la lista de componentes de @iwana/ui usados este actualizada (Tabs, OtpInput, Dialog) |
-| `docs/quality/CHECKLIST-MOD00-CONFIGURACION-FASE-01-v1.0.md` o nuevo | Crear checklist de revision UI | Agregar criterios de accesibilidad WCAG 2.2 AA para la superficie `apps/web /settings` |
-| ADR nuevo: ~~`ADR-046-Normalizacion-Tokens-Visuales-Settings`~~ ⚠️ **número ya ocupado** — ADR-046 existe y es *"Bounded Context Tasks / Ejecución Operativa"* (Aprobado). Esta propuesta quedó huérfana: si sigue vigente, **renumérese al siguiente libre** y escálese; si no, ciérrese. Detectado 2026-07-19 vía [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) | Crear (propuesto, escalar CTO) | Formalizar el uso de tokens de sombra y radio semanticos en `@iwana/ui` vs `form-styles.ts`; incluir decision sobre `CardTitle` con color hardcodeado |
-| `INFORME-WEB-SETTINGS-AUDITORIA-UI-v1.0.md` | Crear (recomendado) | Informe de auditoria standalone para trazabilidad, separado del informe vivo del modulo |
+| Documento                                                                                                                                                                                                                                                                                                                                                                          | Accion                            | Justificacion                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/informes/INFORME-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md`                                                                                                                                                                                                                                                                                                                  | Actualizar (hecho)                | Registro de auditoria y hallazgos                                                                                                                     |
+| `docs/plans/2026-06-12-web-settings-ui-audit-fixes.md`                                                                                                                                                                                                                                                                                                                             | Crear (hecho)                     | Plan de correccion ejecutable                                                                                                                         |
+| `docs/prds/PRD-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md`                                                                                                                                                                                                                                                                                                                          | Actualizar seccion frontend/UI    | Documentar criterio de tabs accesibles y tab General como deuda pendiente de contenido real                                                           |
+| `docs/hlds/HLD-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md`                                                                                                                                                                                                                                                                                                                          | Revisar seccion de componentes UI | Verificar que la lista de componentes de @iwana/ui usados este actualizada (Tabs, OtpInput, Dialog)                                                   |
+| `docs/quality/CHECKLIST-MOD00-CONFIGURACION-FASE-01-v1.0.md` o nuevo                                                                                                                                                                                                                                                                                                               | Crear checklist de revision UI    | Agregar criterios de accesibilidad WCAG 2.2 AA para la superficie `apps/web /settings`                                                                |
+| ADR nuevo: ~~`ADR-046-Normalizacion-Tokens-Visuales-Settings`~~ ⚠️ **número ya ocupado** — ADR-046 existe y es _"Bounded Context Tasks / Ejecución Operativa"_ (Aprobado). Esta propuesta quedó huérfana: si sigue vigente, **renumérese al siguiente libre** y escálese; si no, ciérrese. Detectado 2026-07-19 vía [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) | Crear (propuesto, escalar CTO)    | Formalizar el uso de tokens de sombra y radio semanticos en `@iwana/ui` vs `form-styles.ts`; incluir decision sobre `CardTitle` con color hardcodeado |
+| `INFORME-WEB-SETTINGS-AUDITORIA-UI-v1.0.md`                                                                                                                                                                                                                                                                                                                                        | Crear (recomendado)               | Informe de auditoria standalone para trazabilidad, separado del informe vivo del modulo                                                               |
 
 **Criterio de cierre de esta entrada:**
 
@@ -1890,12 +1890,12 @@ Al entrar a `/dashboard/settings/access` no hay camino visible para modificar lo
 
 #### Dictámenes
 
-| Rol | Veredicto |
-| --- | --- |
-| AI-PROD-UX | P0 de discoverability. Spec v1.8 y Fase 3 no cubren el empty post-corte. |
-| AI-FE-PLATFORM | Implementación fiel al contrato. No es bug de cableado. |
-| AI-SR-FULL | No es 403: `PATCH` / `PUT …/permissions` mutan `isSystem`; el seed lo revierte. No hay fork+reasignar. |
-| AI-SR-QA | **G6 NO-GO.** No firma G6.5 ni G7. v1.78/v1.79 no son evidencia de cierre. |
+| Rol            | Veredicto                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| AI-PROD-UX     | P0 de discoverability. Spec v1.8 y Fase 3 no cubren el empty post-corte.                               |
+| AI-FE-PLATFORM | Implementación fiel al contrato. No es bug de cableado.                                                |
+| AI-SR-FULL     | No es 403: `PATCH` / `PUT …/permissions` mutan `isSystem`; el seed lo revierte. No hay fork+reasignar. |
+| AI-SR-QA       | **G6 NO-GO.** No firma G6.5 ni G7. v1.78/v1.79 no son evidencia de cierre.                             |
 
 #### Decisiones del orquestador (congeladas)
 
@@ -2060,17 +2060,6 @@ Cerrado: intro `text-xs` y copy corto (POST-02 intacto); 9 filas en `divide-gray
 
 Las 9 filas van en `portalDataTableShellClassName` + `shadow-iwana-card`. El camino vacío usa el mismo `rounded-2xl` / `border-gray-200` / sombra dual, con relleno `iwana-surface-soft`. Sin galería de 9 cards. Spec Access **v1.13**.
 
-
-
-
-
-
-
-
-
-
-
-
 ## Código automático de sedes — 2026-10-28
 
 El alta de sede genera el código en la API con las iniciales del nombre y un consecutivo, por ejemplo `NS01` para «Nodo Santandercito»; colisiones avanzan a `NS02`. La asignación serializa cambios de código por tenant dentro de la transacción; se conserva la compatibilidad de clientes que envían un código. El formulario ya no solicita el código al crear y lo muestra en solo lectura al editar, sin reenviarlo al cambiar el nombre.
@@ -2081,21 +2070,21 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 
 ## Centro de configuración, ola 1 — 2026-12-26
 
-**Definición:** [spec](../specs/2026-12-26-mod00-centro-de-configuracion.md) y [plan](../plans/2026-12-26-mod00-centro-de-configuracion.md), aprobados por el dueño. **Estado:** ejecutada y en commit local; sin publicar ni desplegar.
+**Definición:** [spec](../specs/2026-12-26-mod00-centro-de-configuracion.md) y [plan](../plans/2026-12-26-mod00-centro-de-configuracion.md), aprobados por el dueño. **Estado:** publicada en `dc9d1449` (v0.2.0); sin desplegar.
 
 **Entregado.** Inicio de `/dashboard/settings` como índice por áreas con el valor vigente, todos los pendientes («Por resolver») y buscador; menú de secciones en las subpantallas (`SettingsLayout`), retorno en pantallas angostas, anclas, aviso único de solo lectura y aviso al salir con cambios. `settings/priority` devuelve `items`; `item` queda obsoleto. Sin migraciones ni permisos nuevos. `field-operations` redirige al calendario.
 
-| Evidencia | Resultado |
-| --- | --- |
-| Jest API (configuration, arquitectura, access-control) | 12 suites, 120 pruebas, 0 fallos |
-| Jest `@iwana/ui` completo | 118 suites, 1615 pruebas, 0 fallos |
-| Jest portal (settings, auth, commercial, rutas, arquitectura) | 98 suites, 1170 pruebas, 0 fallos |
-| E2E del portal compilado, con API simulada | 16 specs: 167 pasadas, 0 falladas, 8 omitidas (`portal-billing-flow` exige backend real) |
-| axe en seis pantallas, cuatro anchos, claro y oscuro | 48 pasadas, 0 violaciones |
-| Typecheck (shared, ui, api, portal) y ESLint | 0 errores; 2 avisos previos |
-| `pnpm prepush` solo con los archivos de la ola | Unit relacionado 2427 pasadas; E2E simulado 597 pasadas y 17 omitidas; E2E con API real 84 pasadas; 0 fallos. Un control estático señaló un sondeo inestable en `portal-settings-federated-shell`: corregido y repetido ×3 (105 pasadas) |
-| Seguridad (`sec-eng`) | GO; dos hallazgos bajos: uno corregido y otro aclarado en la spec §2 |
-| Peticiones del inicio con todos los permisos | 9 fuentes, caché de 60 s por empresa y persona |
+| Evidencia                                                     | Resultado                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jest API (configuration, arquitectura, access-control)        | 12 suites, 120 pruebas, 0 fallos                                                                                                                                                                                                         |
+| Jest `@iwana/ui` completo                                     | 118 suites, 1615 pruebas, 0 fallos                                                                                                                                                                                                       |
+| Jest portal (settings, auth, commercial, rutas, arquitectura) | 98 suites, 1170 pruebas, 0 fallos                                                                                                                                                                                                        |
+| E2E del portal compilado, con API simulada                    | 16 specs: 167 pasadas, 0 falladas, 8 omitidas (`portal-billing-flow` exige backend real)                                                                                                                                                 |
+| axe en seis pantallas, cuatro anchos, claro y oscuro          | 48 pasadas, 0 violaciones                                                                                                                                                                                                                |
+| Typecheck (shared, ui, api, portal) y ESLint                  | 0 errores; 2 avisos previos                                                                                                                                                                                                              |
+| `pnpm prepush` solo con los archivos de la ola                | Unit relacionado 2427 pasadas; E2E simulado 597 pasadas y 17 omitidas; E2E con API real 84 pasadas; 0 fallos. Un control estático señaló un sondeo inestable en `portal-settings-federated-shell`: corregido y repetido ×3 (105 pasadas) |
+| Seguridad (`sec-eng`)                                         | GO; dos hallazgos bajos: uno corregido y otro aclarado en la spec §2                                                                                                                                                                     |
+| Peticiones del inicio con todos los permisos                  | 9 fuentes, caché de 60 s por empresa y persona                                                                                                                                                                                           |
 
 **Pruebas.** Declaraciones `it`: API 19 → 20, UI 0 → 6, portal 327 → 390. Se retiraron con sus componentes, según el plan (bloque 1C), los specs de `SettingsSectionGrid`, `SettingsAccessShortcuts`, `FieldOperationsSettingsClient` y `settings-inventory-section`; los cubren CA-1, CA-10 y CA-12.
 
@@ -2108,3 +2097,39 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 **Corregido de paso.** Las tarjetas suaves de Horarios no tenían margen interior; el defecto era anterior. Queda un caso igual en `ConvertExpedienteToContractDialog.tsx:209`, de Suscriptores.
 
 **No verificado.** Suite completa del API y los E2E afectados solo por ruta (quedan para CI), capturas `win32`, Firefox, WebKit y lector de pantalla. A 390 px, la tabla de Sedes conserva su desplazamiento horizontal previo. La enmienda del contrato visual (spec §13) espera a que se libere ese documento.
+
+## Centro de configuración, ola 2 — 2026-12-26
+
+**Definición:** la de la ola 1. **Estado:** ejecutada, verificada y con commit en local; sin publicar ni desplegar.
+
+**Entregado.** Resumen «Antes → Después» con su efecto en Facturación, Horarios (empresa y sede), Verificación en dos pasos y Marca; frases vivas en Facturación; motivo visible al no poder guardar, también en Datos de la empresa; títulos iguales a los del menú. Tras un conflicto en Facturación, cargar la versión actual conserva lo cambiado. Sin cambios en API, base de datos ni contratos compartidos.
+
+| Evidencia                                        | Resultado                                                                                                                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jest `@iwana/ui` completo                        | 119 suites, 1633 pruebas, 0 fallos (CI de `dc9d1449`: 118 y 1615)                                                                                                 |
+| Jest `@iwana/portal` completo                    | 592 suites, 8263 pasadas, 1 omitida, 0 fallos (CI: 590 y 8212 en total)                                                                                           |
+| Jest `@iwana/web`, solo Configuración            | 2 suites, 43 pruebas, 0 fallos                                                                                                                                    |
+| E2E del portal compilado, con API simulada       | 1304: 1224 pasadas, 77 omitidas, 3 falladas: una carrera de la prueba, corregida, y dos por la compilación de la copia. Repetición de 119: 118 pasadas, 1 omitida |
+| `pnpm prepush` del commit, sobre `9aeff9a2`      | 0 fallos. Portal con API simulada: 625 pasadas, 8 omitidas. API real: 69 pasadas, 1 omitida                                                                       |
+| E2E de la consola                                | 200 pasadas, 1 omitida                                                                                                                                            |
+| Guarda de salida y alto de la barra, ×12         | 108 pasadas                                                                                                                                                       |
+| Recorrido visual (390 a 1440 px, 450 px de alto) | 21 pasadas; axe sin violaciones; anterior al último arreglo de la guarda                                                                                          |
+| Cobertura (líneas y ramas)                       | Piezas de UI 100 % y 88,9 %; Configuración 93,4 % y 86,4 %                                                                                                        |
+| Typecheck (ui, portal, web) y ESLint             | 0 errores; 2 avisos previos                                                                                                                                       |
+
+**Defectos corregidos en la ola**
+
+- Una sede sin horario propio se mostraba con la semana cerrada: abrir un día y guardar cerraba los demás. Anterior a la ola. Conviene revisar en la base las sedes con horario propio y días cerrados inesperados.
+- `useLeaveGuard` preguntaba «¿Salir sin guardar?» sin navegación si los cambios desaparecían y volvían enseguida (Marca, al subir una imagen). Compartido por unos 20 archivos.
+- Marca: el foco quedaba bajo la barra fija; subir una imagen borraba lo no guardado, y una dirección pendiente reemplazaba la imagen recién subida.
+- Facturación: dos ayudas prometían efectos que el servidor no tiene.
+
+**Decisión pendiente del dueño.** «Monto mínimo impago para corte» no tiene consumidor y «Habilitar corte programado» solo guarda una fecha informativa. Las ayudas ya lo dicen; falta decidir si se conectan o se retiran.
+
+**Abierto, bajo.** Un «atrás» en los milisegundos posteriores a guardar puede perderse (`use-leave-guard.tsx`). `CompanyProfileForm` y `OperationalSettingsForm` usan `disabled` nativo y podrían perder el foco al guardar. A 390 px, con doce cambios, el pie de Facturación ocupa 405 de 844 px. «También la tuya» no se muestra en dos pasos: la sesión no trae el dato.
+
+**Prueba de la ola 1 que fallaba con la traza de CI.** Con `IWANA_PORTAL_E2E_TRACE=1`, Playwright marca un gesto en la página y la primera carga parece una navegación. La comprobación pasa a `portal-settings-arrival-focus.spec.ts`, sin traza; no era un defecto del portal. Con la traza activa: 10 de 10 y `portal-settings-*` 91 de 91 sobre `dc9d1449`; 114 de 114 con la ola 2.
+
+**Prueba de Facturación con API real.** `portal-billing-flow.spec.ts` buscaba la explicación del corte en día fijo en toda la página; la ola 2 la repite en el pie. Ahora se comprueba como descripción del campo.
+
+**No verificado.** Capturas `win32`, Firefox, WebKit, lector de pantalla y CI de la ola 2. Con API real, de Configuración solo se guardó la política de facturación.

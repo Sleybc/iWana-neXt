@@ -17,13 +17,31 @@ import {
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useRulesAccess } from '@/components/commercial/commercial-access';
 import { RULES_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
+import { SETTINGS_AREAS, type SettingsRowId } from '../settings-map';
 import {
   getRulesSettingsNavGroups,
   getVisibleRulesSettingsTabs,
   isRulesSettingsNavId,
 } from './rules-settings-nav';
 import { SettingsReadOnlyNotice } from '../SettingsReadOnlyNotice';
-import { buildRulesSettingsHref, parseRulesSettingsTab } from './rules-settings-params';
+import {
+  buildRulesSettingsHref,
+  parseRulesSettingsTab,
+  type RulesSettingsTab,
+} from './rules-settings-params';
+
+const TAB_ROWS: Record<RulesSettingsTab, SettingsRowId> = {
+  compatibility: 'reemplazos',
+  'tax-catalog': 'impuestos',
+  'tax-rules-app': 'aplicacion-impuestos',
+  'tax-simulator': 'simulador',
+};
+
+/** El título de la subpantalla es el rótulo de su fila en Configuración. */
+function getTabTitle(tab: RulesSettingsTab): string {
+  const rows = SETTINGS_AREAS.flatMap((area) => area.items);
+  return rows.find((row) => row.id === TAB_ROWS[tab])?.label ?? RULES_SETTINGS_COPY.pageTitle;
+}
 
 function TabPanelFallback() {
   return (
@@ -85,13 +103,12 @@ export function RulesSettingsClient() {
     [router],
   );
 
+  const pageTitle = getTabTitle(activeTab ?? requestedTab);
+
   if (authLoading || access.loading) {
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={RULES_SETTINGS_COPY.pageTitle}
-          description={RULES_SETTINGS_COPY.loadingSubtitle}
-        />
+        <PageHeader title={pageTitle} description={RULES_SETTINGS_COPY.loadingSubtitle} />
         <TabPanelFallback />
       </div>
     );
@@ -100,10 +117,7 @@ export function RulesSettingsClient() {
   if (!user || !activeTab) {
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={RULES_SETTINGS_COPY.pageTitle}
-          description={RULES_SETTINGS_COPY.restrictedTitle}
-        />
+        <PageHeader title={pageTitle} description={RULES_SETTINGS_COPY.restrictedTitle} />
         <Alert variant="warning">
           <AlertTitle>{RULES_SETTINGS_COPY.restrictedTitle}</AlertTitle>
           <AlertDescription>{RULES_SETTINGS_COPY.restrictedDescription}</AlertDescription>
@@ -114,10 +128,7 @@ export function RulesSettingsClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={RULES_SETTINGS_COPY.pageTitle}
-        description={RULES_SETTINGS_COPY.pageSubtitle}
-      />
+      <PageHeader title={pageTitle} description={RULES_SETTINGS_COPY.pageSubtitle} />
 
       <Tabs variant="underline" value={activeTab} onValueChange={handleNavChange}>
         <TabsList aria-label={RULES_SETTINGS_COPY.navAriaLabel}>

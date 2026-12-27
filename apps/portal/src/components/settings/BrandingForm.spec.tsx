@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { BrandingForm } from './BrandingForm';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
@@ -420,14 +420,156 @@ describe('BrandingForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar marca' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('La URL debe usar HTTPS.');
+      expect(document.getElementById('sealLightUrl-error')).toHaveTextContent(
+        'La URL debe usar HTTPS.',
+      );
     });
 
-    const alert = screen.getByRole('alert');
+    const alert = document.getElementById('sealLightUrl-error')!;
     const describedByIds = (urlInput.getAttribute('aria-describedby') ?? '').split(/\s+/);
 
     expect(describedByIds).toContain(alert.id);
     expect(document.getElementById(alert.id)).toBeInTheDocument();
+  });
+
+  it('resume lo que cambia y dice por qué no puede guardar sin cambios', () => {
+    render(<BrandingForm profile={buildProfile()} canEdit onUpdated={jest.fn()} />);
+    const save = screen.getByRole('button', { name: 'Guardar marca' });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveAccessibleDescription('No hay cambios por guardar');
+
+    const url = screen.getByLabelText('URL HTTPS para sello compacto · variante clara');
+    fireEvent.change(url, { target: { value: 'https://cdn.demo.co/seal.svg' } });
+
+    const summary = screen.getByRole('group', { name: 'Antes → Después' });
+    expect(summary).toHaveTextContent('Sello compacto, variante clara:');
+    expect(summary).toHaveTextContent('Sin definir');
+    expect(summary).toHaveTextContent('https://cdn.demo.co/seal.svg');
+    expect(summary).toHaveTextContent(
+      'Se verá en el ingreso y en el portal. Facturas, documentos y correos no usan tu logo.',
+    );
+    expect(save).not.toHaveAttribute('aria-disabled');
+
+    fireEvent.change(url, { target: { value: '' } });
+    expect(screen.queryByRole('group', { name: 'Antes → Después' })).not.toBeInTheDocument();
+  });
+
+  it.each(['subir', 'eliminar'])(
+    'al %s una imagen conserva los textos y casillas sin guardar',
+    async (action) => {
+      const profile = buildProfile({ sealLightUrl: 'https://cdn.demo.co/seal.svg' });
+      const updated = buildProfile({ sealLightAssetId: 'asset-1' });
+      tenantSelfApiMock.uploadBrandingAsset.mockResolvedValue({});
+      tenantSelfApiMock.getProfile.mockResolvedValue(updated);
+      tenantSelfApiMock.updateBranding.mockResolvedValue(updated);
+      const onUpdated = jest.fn();
+      const view = render(<BrandingForm profile={profile} canEdit onUpdated={onUpdated} />);
+      await expandIdentityAccordion();
+
+      fireEvent.change(screen.getByLabelText('Nombre comercial'), {
+        target: { value: 'Red Norte' },
+      });
+      fireEvent.click(screen.getByRole('checkbox', { name: /Mostrar nombre comercial/ }));
+
+      if (action === 'subir') {
+        fireEvent.change(screen.getByLabelText('Subir archivo para Favicon, variante clara'), {
+          target: { files: [new File(['x'], 'f.png', { type: 'image/png' })] },
+        });
+      } else {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Eliminar imagen' })[0]!);
+      }
+      await waitFor(() => expect(onUpdated).toHaveBeenCalled());
+      view.rerender(<BrandingForm profile={updated} canEdit onUpdated={onUpdated} />);
+
+      expect(screen.getByLabelText('Nombre comercial')).toHaveValue('Red Norte');
+      expect(screen.getByRole('checkbox', { name: /Mostrar nombre comercial/ })).not.toBeChecked();
+      // La base sí se actualiza: la URL que no se tocó no queda como cambio pendiente.
+      expect(screen.getByRole('group', { name: 'Antes → Después' })).not.toHaveTextContent(
+        'Sello compacto',
+      );
+    },
+  );
+
+  it('al subir en una casilla con URL sin guardar no la reenvía y conserva las demás', async () => {
+    const updated = buildProfile({ sealLightAssetId: 'asset-1', sealLightUrl: '/assets/1' });
+    tenantSelfApiMock.uploadBrandingAsset.mockResolvedValue({});
+    tenantSelfApiMock.getProfile.mockResolvedValue(updated);
+    tenantSelfApiMock.updateBranding.mockResolvedValue(updated);
+    const onUpdated = jest.fn();
+    const view = render(<BrandingForm profile={buildProfile()} canEdit onUpdated={onUpdated} />);
+    const seal = () => screen.getByLabelText('URL HTTPS para sello compacto · variante clara');
+
+    fireEvent.change(seal(), { target: { value: 'https://cdn.demo.co/viejo.svg' } });
+    fireEvent.change(screen.getByLabelText('URL HTTPS para logo horizontal · variante clara'), {
+      target: { value: 'https://cdn.demo.co/logo.svg' },
+    });
+    fireEvent.change(screen.getByLabelText('Subir archivo para Sello compacto, variante clara'), {
+      target: { files: [new File(['x'], 's.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => expect(onUpdated).toHaveBeenCalled());
+    view.rerender(<BrandingForm profile={updated} canEdit onUpdated={onUpdated} />);
+
+    expect(seal()).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar marca' }));
+
+    await waitFor(() =>
+      expect(tenantSelfApiMock.updateBranding).toHaveBeenCalledWith({
+        logoLightUrl: 'https://cdn.demo.co/logo.svg',
+        logoLightAssetId: null,
+      }),
+    );
+  });
+
+  it('mientras guarda no envía dos veces', async () => {
+    tenantSelfApiMock.updateBranding.mockReturnValue(new Promise(() => undefined));
+    render(<BrandingForm profile={buildProfile()} canEdit onUpdated={jest.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mostrar nombre comercial/ }));
+    const save = screen.getByRole('button', { name: 'Guardar marca' });
+
+    fireEvent.click(save);
+    await waitFor(() => expect(tenantSelfApiMock.updateBranding).toHaveBeenCalled());
+    fireEvent.click(save);
+    await act(async () => {
+      fireEvent.submit(save.closest('form')!);
+    });
+
+    expect(tenantSelfApiMock.updateBranding).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin cambios, Enter no envía', () => {
+    render(<BrandingForm profile={buildProfile()} canEdit onUpdated={jest.fn()} />);
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Guardar marca' }).closest('form')!);
+
+    expect(tenantSelfApiMock.updateBranding).not.toHaveBeenCalled();
+  });
+
+  it('escribir solo espacios no cuenta como cambio ni activa la guarda', async () => {
+    render(<BrandingForm profile={buildProfile()} canEdit onUpdated={jest.fn()} />);
+    await expandIdentityAccordion();
+
+    fireEvent.change(screen.getByLabelText('Nombre comercial'), { target: { value: '   ' } });
+
+    expect(screen.queryByRole('group', { name: 'Antes → Después' })).not.toBeInTheDocument();
+    expect(tryToLeave()).not.toBeInTheDocument();
+  });
+
+  it('tras guardar, salir ya no pide confirmación', async () => {
+    const updated = buildProfile({ showTenantName: false });
+    tenantSelfApiMock.updateBranding.mockResolvedValue(updated);
+    const onUpdated = jest.fn();
+    const view = render(<BrandingForm profile={buildProfile()} canEdit onUpdated={onUpdated} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mostrar nombre comercial/ }));
+    expect(tryToLeave()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Seguir editando' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar marca' }));
+    await screen.findByText('La marca se actualizó correctamente.', { selector: 'span' });
+
+    // Como la pantalla: el perfil guardado vuelve como base.
+    view.rerender(<BrandingForm profile={updated} canEdit onUpdated={onUpdated} />);
+
+    expect(tryToLeave()).not.toBeInTheDocument();
   });
 
   it('muestra la fuente activa y la precedencia una sola vez sin términos técnicos', () => {

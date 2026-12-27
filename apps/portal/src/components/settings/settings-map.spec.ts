@@ -1,6 +1,12 @@
 import { AccessPermissionKey as P } from '@iwana/shared';
 import { getVisibleSettingsAreas, SETTINGS_AREAS } from './settings-map';
-import { MIGRATION_PAGE_PERMISSIONS } from './migration/migration-labels';
+import { MIGRATION_COPY, MIGRATION_PAGE_PERMISSIONS } from './migration/migration-labels';
+import {
+  ACCESS_SETTINGS_COPY,
+  BRANDING_SETTINGS_COPY,
+  CALENDAR_SETTINGS_COPY,
+  ORGANIZATION_SETTINGS_COPY,
+} from './mod00-settings-labels';
 
 const rows = SETTINGS_AREAS.flatMap((area) => area.items);
 const visible = (...granted: P[]) =>
@@ -10,6 +16,25 @@ const visible = (...granted: P[]) =>
   }));
 
 describe('mapa de Configuración (spec §2)', () => {
+  it('cada subpantalla se titula como su fila', () => {
+    const label = (id: string) => rows.find((row) => row.id === id)?.label;
+    expect({
+      datos: ORGANIZATION_SETTINGS_COPY.pageTitle,
+      horarios: CALENDAR_SETTINGS_COPY.pageTitle,
+      marca: BRANDING_SETTINGS_COPY.pageTitle,
+      perfiles: ACCESS_SETTINGS_COPY.pageTitle,
+      verificacion: ACCESS_SETTINGS_COPY.authPolicyTitle,
+      importaciones: MIGRATION_COPY.pageTitle,
+    }).toEqual({
+      datos: label('datos'),
+      horarios: label('horarios'),
+      marca: label('marca'),
+      perfiles: label('perfiles'),
+      verificacion: label('verificacion'),
+      importaciones: label('importaciones'),
+    });
+  });
+
   it('contiene solo las filas con pantalla hoy, con su ruta y su permiso exacto', () => {
     expect(rows.map((row) => [row.id, row.href, row.permission])).toEqual([
       ['datos', '/dashboard/settings/organization', { all: [P.TENANT_READ] }],

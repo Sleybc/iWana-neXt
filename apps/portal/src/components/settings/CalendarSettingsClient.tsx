@@ -382,6 +382,7 @@ export function CalendarSettingsClient() {
               <CalendarSiteHoursPanel
                 sites={sites}
                 hoursRouteOnly={!canListAllSites}
+                companyHours={loadedResources.companyHours ? companyHours : undefined}
                 canEdit={canEdit && !isRefreshing}
                 onDirtyChange={handleSiteDirtyChange}
               />

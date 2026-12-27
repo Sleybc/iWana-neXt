@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { Plus, RefreshCcw, Trash2 } from 'lucide-react';
 import {
@@ -26,6 +26,7 @@ import {
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
 import { ApiError, organizationApi } from '@/lib/api-client';
+import { SETTINGS_SAVE_COPY } from './mod00-settings-labels';
 
 /** Máximo de medios de atención (esquema compartido). */
 export const MAX_CUSTOMER_SERVICE_CHANNELS = 10;
@@ -186,6 +187,9 @@ export function OperatorContractProfileSection({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const saveReason = canEdit && !isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : '';
+  const saveHintId = useId();
 
   const onSubmit = async (values: ContractProfileFormValues) => {
     setServerError(null);
@@ -438,9 +442,12 @@ export function OperatorContractProfileSection({
 
           {canEdit || !hideReadOnlyHint ? (
             <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              <p
+                id={saveHintId}
+                className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
                 {canEdit
-                  ? 'Los cambios aplican a los contratos que se generen desde ahora.'
+                  ? saveReason || 'Los cambios aplican a los contratos que se generen desde ahora.'
                   : 'Para cambiar estos datos necesitas acceso para gestionar sedes.'}
               </p>
               {canEdit ? (
@@ -449,6 +456,7 @@ export function OperatorContractProfileSection({
                   className="w-full shrink-0 sm:w-auto"
                   loading={isSubmitting}
                   disabled={isSubmitting || !isDirty}
+                  aria-describedby={saveReason ? saveHintId : undefined}
                 >
                   Guardar datos del operador
                 </Button>

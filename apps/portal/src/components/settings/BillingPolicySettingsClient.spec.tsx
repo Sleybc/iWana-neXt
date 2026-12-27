@@ -42,7 +42,7 @@ const POLICY: BillingPolicy = {
   paymentTermDays: 14,
   graceDays: 0,
   cutoffEnabled: true,
-  minimumUnpaidForCutoff: 0,
+  minimumUnpaidForCutoff: '0.00',
   prorationMethod: 'DIAS_REALES',
   firstPeriodMode: 'SEPARADO',
   automaticGeneration: false,
@@ -84,6 +84,13 @@ const PREVIEW: BillingPolicyPreview = {
     },
   ],
 };
+
+const saveButton = () => screen.getByRole('button', { name: 'Guardar cambios' });
+
+async function renderLoaded() {
+  render(<BillingPolicySettingsClient />);
+  return screen.findByLabelText('Prefijo de las facturas', {}, { timeout: 5000 });
+}
 
 describe('BillingPolicySettingsClient', () => {
   beforeEach(() => {
@@ -136,46 +143,317 @@ describe('BillingPolicySettingsClient', () => {
     await user.click(screen.getByRole('combobox', { name: 'Modo de fecha de corte' }));
 
     expect(screen.getByRole('option', { name: 'Corte en día fijo del ciclo' })).toBeDisabled();
-    expect(screen.getByText(/El corte en día fijo solo es compatible/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
+    expect(
+      screen.getAllByRole('alert').some((node) => /día fijo/.test(node.textContent ?? '')),
+    ).toBe(true);
+    const save = screen.getByRole('button', { name: 'Guardar cambios' });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveAccessibleDescription(/El corte en día fijo solo es compatible/);
     await waitFor(() => expect(mockPreviewPolicy).not.toHaveBeenCalled());
   });
 
-  it('envía expectedUpdatedAt y recarga los valores vigentes cuando recibe 409', async () => {
-    const user = userEvent.setup();
-    const latestPolicy = {
-      ...POLICY,
-      documentPrefix: 'NW',
-      updatedAt: '2026-11-01T19:10:00.654321Z',
-    };
-    mockGetPolicy.mockResolvedValueOnce(POLICY).mockResolvedValueOnce(latestPolicy);
+  const rejectOnce = () => {
     const actual = jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client');
-    mockUpdatePolicy.mockRejectedValue(
+    mockUpdatePolicy.mockRejectedValueOnce(
       new actual.ApiError(409, 'BILLING_POLICY_CHANGED', 'Conflict'),
     );
-    render(<BillingPolicySettingsClient />);
+  };
+  const theirs = (change: Partial<BillingPolicy>) => ({
+    ...POLICY,
+    ...change,
+    updatedAt: '2026-11-01T19:10:00.654321Z',
+  });
+  const loadButton = () => screen.getByRole('button', { name: 'Cargar la versión actual' });
+  const findConflict = () =>
+    screen.findByText('Otra persona cambió esta política mientras la editabas');
 
-    await screen.findByText('Ciclo día 1 · corte día 10', {}, { timeout: 5000 });
-    const prefix = screen.getByLabelText('Prefijo de las facturas');
+  it('ante un cambio de otra persona no guarda, conserva lo escrito y enfoca la alerta', async () => {
+    const user = userEvent.setup();
+    rejectOnce();
+    const prefix = await renderLoaded();
+
     await user.clear(prefix);
     await user.type(prefix, 'OLD');
-    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await user.click(saveButton());
 
-    expect(
-      await screen.findByText(
-        /La política fue modificada recientemente por otro usuario/,
-        {},
-        { timeout: 5000 },
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Prefijo de las facturas')).toHaveValue('NW');
-    expect(mockUpdatePolicy).toHaveBeenCalledWith(
+    expect((await findConflict()).closest('[role="alert"]')).toHaveFocus();
+    expect(prefix).toHaveValue('OLD');
+    expect(mockGetPolicy).toHaveBeenCalledTimes(1);
+    // Sigue bloqueado aunque se siga editando.
+    await user.type(prefix, 'X');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(saveButton()).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+    await user.type(prefix, '{Enter}');
+    expect(mockUpdatePolicy).toHaveBeenCalledTimes(1);
+  });
+
+  it('al cargar la versión actual reaplica solo lo cambiado y guarda contra esa versión', async () => {
+    const user = userEvent.setup();
+    mockGetPolicy.mockResolvedValueOnce(POLICY).mockResolvedValueOnce(theirs({ graceDays: 3 }));
+    rejectOnce();
+    const prefix = await renderLoaded();
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    await user.click(saveButton());
+    await findConflict();
+
+    await user.click(loadButton());
+
+    await waitFor(() => expect(screen.queryByText(/Otra persona cambió/)).not.toBeInTheDocument());
+    expect(prefix).toHaveValue('OLD');
+    expect(screen.getByLabelText('Días de gracia tras vencimiento')).toHaveValue(3);
+    expect(screen.getByText('1 cambio sin guardar')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    await user.click(saveButton());
+    expect(mockUpdatePolicy).toHaveBeenLastCalledWith(
       expect.objectContaining({
         documentPrefix: 'OLD',
-        expectedUpdatedAt: '2026-10-31T18:15:30.123456Z',
+        graceDays: 3,
+        expectedUpdatedAt: '2026-11-01T19:10:00.654321Z',
       }),
     );
-    expect(mockGetPolicy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['NW', 'antes NW → , ahora OLD'],
+    ['OLD', null],
+  ])(
+    'si la otra persona guardó «%s» en el mismo campo, compara contra eso',
+    async (saved, diff) => {
+      mockGetPolicy
+        .mockResolvedValueOnce(POLICY)
+        .mockResolvedValueOnce(theirs({ documentPrefix: saved }));
+      rejectOnce();
+      const prefix = await renderLoaded();
+      fireEvent.change(prefix, { target: { value: 'OLD' } });
+      fireEvent.click(saveButton());
+      await findConflict();
+
+      fireEvent.click(loadButton());
+
+      await waitFor(() =>
+        expect(screen.queryByText(/Otra persona cambió/)).not.toBeInTheDocument(),
+      );
+      expect(prefix).toHaveValue('OLD');
+      const summary = screen.queryByRole('group', { name: 'Antes → Después' });
+      if (diff) expect(summary).toHaveTextContent(diff);
+      else expect(summary).not.toBeInTheDocument();
+    },
+  );
+
+  it('si no se puede cargar la versión actual siguen el aviso y lo escrito', async () => {
+    mockGetPolicy.mockResolvedValueOnce(POLICY).mockRejectedValueOnce(new Error('red'));
+    rejectOnce();
+    const prefix = await renderLoaded();
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(saveButton());
+    await findConflict();
+
+    fireEvent.click(loadButton());
+
+    expect(await screen.findByText(/No pudimos cargar la versión actual/)).toBeInTheDocument();
+    expect(prefix).toHaveValue('OLD');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('lo escrito mientras carga la versión actual no se pierde', async () => {
+    let resolve: (policy: BillingPolicy) => void = () => undefined;
+    mockGetPolicy
+      .mockResolvedValueOnce(POLICY)
+      .mockReturnValueOnce(new Promise<BillingPolicy>((done) => (resolve = done)));
+    rejectOnce();
+    const prefix = await renderLoaded();
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(saveButton());
+    await findConflict();
+
+    fireEvent.click(loadButton());
+    const grace = screen.getByLabelText('Días de gracia tras vencimiento');
+    fireEvent.change(grace, { target: { value: '7' } });
+    resolve(theirs({ paymentTermDays: 20 }));
+
+    await waitFor(() => expect(screen.queryByText(/Otra persona cambió/)).not.toBeInTheDocument());
+    expect(prefix).toHaveValue('OLD');
+    expect(grace).toHaveValue(7);
+    expect(screen.getByLabelText('Plazo para pagar')).toHaveValue(20);
+  });
+
+  it('tras dos conflictos seguidos guarda contra la última versión cargada', async () => {
+    const third = { ...theirs({ graceDays: 4 }), updatedAt: '2026-11-02T10:00:00.000000Z' };
+    mockGetPolicy
+      .mockResolvedValueOnce(POLICY)
+      .mockResolvedValueOnce(theirs({ graceDays: 3 }))
+      .mockResolvedValueOnce(third);
+    rejectOnce();
+    rejectOnce();
+    const prefix = await renderLoaded();
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+
+    for (const grace of [3, 4]) {
+      fireEvent.click(saveButton());
+      await findConflict();
+      fireEvent.click(loadButton());
+      await waitFor(() =>
+        expect(screen.getByLabelText('Días de gracia tras vencimiento')).toHaveValue(grace),
+      );
+    }
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(mockUpdatePolicy).toHaveBeenCalledTimes(3));
+    expect(mockUpdatePolicy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ documentPrefix: 'OLD', expectedUpdatedAt: third.updatedAt }),
+    );
+  });
+
+  it('si lo reaplicado es incompatible con la versión nueva, bloquea y no pierde nada', async () => {
+    const user = userEvent.setup();
+    const base = { ...POLICY, cutoffMode: 'VENCIMIENTO_MAS_GRACIA' as const };
+    mockGetPolicy
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce(theirs({ cutoffMode: 'DIA_FIJO_CICLO' }));
+    rejectOnce();
+    await renderLoaded();
+    await user.click(screen.getByRole('combobox', { name: 'Momento del cobro' }));
+    await user.click(screen.getByRole('option', { name: 'Cobro al final del periodo' }));
+    await user.click(saveButton());
+    await findConflict();
+
+    await user.click(loadButton());
+
+    await waitFor(() => expect(screen.queryByText(/Otra persona cambió/)).not.toBeInTheDocument());
+    expect(screen.getByRole('combobox', { name: 'Momento del cobro' })).toHaveTextContent(
+      'Cobro al final del periodo',
+    );
+    expect(saveButton()).toHaveAccessibleDescription(/El corte en día fijo solo es compatible/);
+    await user.click(saveButton());
+    expect(mockUpdatePolicy).toHaveBeenCalledTimes(1);
+  });
+
+  it('mientras guarda no envía dos veces', async () => {
+    mockUpdatePolicy.mockReturnValue(new Promise(() => undefined));
+    const prefix = await renderLoaded();
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+
+    fireEvent.click(saveButton());
+    const saving = screen.getByRole('button', { name: 'Guardando…' });
+    fireEvent.click(saving);
+    fireEvent.submit(saving.closest('form') as HTMLFormElement);
+
+    expect(mockUpdatePolicy).toHaveBeenCalledTimes(1);
+  });
+
+  it('tras guardar o descartar, salir no pide confirmación', async () => {
+    const prefix = await renderLoaded();
+
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }));
+    expect(tryToLeave()).not.toBeInTheDocument();
+
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(saveButton());
+    await screen.findByText('Cambios guardados');
+    expect(tryToLeave()).not.toBeInTheDocument();
+  });
+
+  it('las ayudas de corte y monto mínimo dicen lo que hace el sistema', async () => {
+    await renderLoaded();
+
+    expect(
+      screen.getByRole('checkbox', { name: 'Habilitar corte programado' }),
+    ).toHaveAccessibleDescription(
+      'Guarda en cada factura una fecha de corte informativa. La agenda de corte sigue el día del ciclo de cada contrato y no suspende el servicio.',
+    );
+    expect(screen.getByLabelText('Monto mínimo impago para corte')).toHaveAccessibleDescription(
+      'Todavía no se usa.',
+    );
+  });
+
+  it('si guardar falla conserva lo escrito', async () => {
+    mockUpdatePolicy.mockRejectedValue(new Error('red'));
+    const prefix = await renderLoaded();
+
+    fireEvent.change(prefix, { target: { value: 'OLD' } });
+    fireEvent.click(saveButton());
+
+    expect(
+      await screen.findByText('No se pudo guardar la política de facturación'),
+    ).toBeInTheDocument();
+    expect(prefix).toHaveValue('OLD');
+  });
+
+  it('al guardar anuncia el éxito y el foco sigue en el botón', async () => {
+    const user = userEvent.setup();
+    const prefix = await renderLoaded();
+
+    await user.type(prefix, 'X');
+    await user.click(saveButton());
+
+    const title = await screen.findByText('Cambios guardados');
+    expect(title.closest('[role="status"]')).not.toBeNull();
+    expect(saveButton()).toHaveFocus();
+  });
+
+  it('resume los cambios con etiquetas visibles y una línea de efecto por fila', async () => {
+    const user = userEvent.setup();
+    const prefix = await renderLoaded();
+
+    await user.click(screen.getByRole('combobox', { name: 'Momento del cobro' }));
+    await user.click(screen.getByRole('option', { name: 'Cobro al final del periodo' }));
+    await user.click(screen.getByRole('combobox', { name: 'Modo de fecha de corte' }));
+    await user.click(screen.getByRole('option', { name: 'Corte por plazo de pago más gracia' }));
+    await user.type(prefix, 'X');
+
+    const summary = screen.getByRole('group', { name: 'Antes → Después' });
+    expect(summary).toHaveTextContent(
+      'Momento del cobro:antes Cobro anticipado → , ahora Cobro al final del periodo',
+    );
+    expect(summary).toHaveTextContent('Se aplicará a los periodos que se generen desde ahora.');
+    expect(summary).toHaveTextContent('El prefijo se usará en las próximas facturas');
+    expect(summary).not.toHaveTextContent(/VENCIDO|Rige el proceso diario/);
+    expect(screen.getByText('3 cambios sin guardar')).toBeInTheDocument();
+  });
+
+  it('con solo el monto mínimo dice que no se usa, y al volver al valor original se vacía', async () => {
+    await renderLoaded();
+    const minimum = screen.getByLabelText('Monto mínimo impago para corte');
+
+    fireEvent.change(minimum, { target: { value: '20000' } });
+    expect(screen.getByRole('group', { name: 'Antes → Después' })).toHaveTextContent(
+      'Todavía no se usa: el sistema solo guarda el valor.',
+    );
+    expect(screen.getByText('1 cambio sin guardar')).toBeInTheDocument();
+
+    fireEvent.change(minimum, { target: { value: '0' } });
+    expect(screen.queryByRole('group', { name: 'Antes → Después' })).not.toBeInTheDocument();
+    expect(saveButton()).toHaveAccessibleDescription('No hay cambios por guardar.');
+  });
+
+  it('un valor fuera de rango bloquea el guardado y se anuncia', async () => {
+    const user = userEvent.setup();
+    await renderLoaded();
+    const grace = screen.getByLabelText('Días de gracia tras vencimiento');
+
+    fireEvent.change(grace, { target: { value: '31' } });
+
+    const message = 'Días de gracia tras vencimiento: escribe un número entero entre 0 y 30.';
+    expect(screen.getAllByRole('alert').map((node) => node.textContent)).toContain(message);
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(saveButton()).toHaveAccessibleDescription(message);
+    await user.type(grace, '{Enter}');
+    expect(mockUpdatePolicy).not.toHaveBeenCalled();
+  });
+
+  it('Enter sin cambios no guarda y descartar devuelve los valores', async () => {
+    const user = userEvent.setup();
+    const prefix = await renderLoaded();
+
+    await user.type(prefix, '{Enter}');
+    expect(mockUpdatePolicy).not.toHaveBeenCalled();
+
+    await user.type(prefix, 'X');
+    await user.click(screen.getByRole('button', { name: 'Descartar cambios' }));
+    expect(prefix).toHaveValue('DC');
+    expect(saveButton()).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Descartar cambios' })).not.toBeInTheDocument();
   });
 
   it('sin la clave de cambio avisa la solo lectura, sin guardar ni campos editables', async () => {
@@ -185,9 +463,10 @@ describe('BillingPolicySettingsClient', () => {
     const prefix = await screen.findByLabelText('Prefijo de las facturas', {}, { timeout: 5000 });
 
     expect(screen.getByText('Solo puedes consultar esta configuración')).toBeInTheDocument();
-    expect(prefix).toBeDisabled();
+    expect(prefix).toHaveAttribute('readonly');
     expect(screen.getByRole('combobox', { name: 'Momento del cobro' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Cobramos/)).toBeInTheDocument();
   });
 
   it('al guardar invalida lo que el inicio tiene de facturación', async () => {

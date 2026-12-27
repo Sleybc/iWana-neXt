@@ -67,17 +67,17 @@ Orden: cabecera «Configuración», buscador, «Por resolver», índice. Índice
 
 **«Por resolver».** Enmienda a la spec 2026-08-15: muestra **todos** los motivos activos, no solo el primero, en el orden de sus reglas. Siguen los cinco motivos del servidor, sin cantidades (§2 de esa spec no cambia) y con su copy de §4. Máximo cuatro a la vez, porque los dos de verificación se excluyen. Un motivo solo se pinta si la sesión ve su sección. Sin pendientes, con `UNKNOWN` o con error del endpoint, el panel no se pinta; con `PARTIAL`, muestra los conocidos. Privacidad no aporta pendientes. Bajo 640 px cada pendiente es título y flecha, con objetivo de 44 px.
 
-| Estado               | Comportamiento                                                                                                                                                                                |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Carga                | Las filas se pintan de inmediato; cada valor tiene su esqueleto y texto «Cargando valor» para lector de pantalla. Subpágina: esqueleto con forma de contenido; el raíl permanece              |
-| Fuente caída         | Solo esa fila queda sin valor (muestra su descripción). Subpágina: «No pudimos cargar esta sección» + «Reintentar»                                                                            |
-| Vacío                | Sin ninguna sección permitida: el menú no pinta «Configuración» y la ruta muestra `StatusPage forbidden` (§3.18)                                                                              |
-| Sin permiso por URL  | `StatusPage forbidden` dentro del layout, sin `aria-current`                                                                                                                                  |
-| Solo lectura         | Aviso neutro «Solo puedes consultar esta configuración / Tu cuenta no incluye el acceso para cambiarla. Pídelo a una persona administradora.», controles deshabilitados, sin pie de guardado  |
-| Guardado             | Alerta de éxito arriba en región `role="status"` persistente; el foco sigue en «Guardar cambios» (§3.13)                                                                                      |
-| Error al guardar     | «No se pudo guardar <la entidad>»; conserva lo escrito                                                                                                                                        |
-| Conflicto de edición | «Otra persona cambió esta política mientras la editabas. No guardamos nada…» + «Cargar la versión actual». El foco va a la alerta. Hoy solo facturación lo detecta (`BILLING_POLICY_CHANGED`) |
-| Sin resultados       | «Sin resultados para «…»», chips IVA, mora, logo, festivos, verificación y «Ver toda la configuración»                                                                                        |
+| Estado               | Comportamiento                                                                                                                                                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Carga                | Las filas se pintan de inmediato; cada valor tiene su esqueleto y texto «Cargando valor» para lector de pantalla. Subpágina: esqueleto con forma de contenido; el raíl permanece                                                                                                                                     |
+| Fuente caída         | Solo esa fila queda sin valor (muestra su descripción). Subpágina: «No pudimos cargar esta sección» + «Reintentar»                                                                                                                                                                                                   |
+| Vacío                | Sin ninguna sección permitida: el menú no pinta «Configuración» y la ruta muestra `StatusPage forbidden` (§3.18)                                                                                                                                                                                                     |
+| Sin permiso por URL  | `StatusPage forbidden` dentro del layout, sin `aria-current`                                                                                                                                                                                                                                                         |
+| Solo lectura         | Aviso neutro «Solo puedes consultar esta configuración / Tu cuenta no incluye el acceso para cambiarla. Pídelo a una persona administradora.», controles deshabilitados, sin pie de guardado                                                                                                                         |
+| Guardado             | Alerta de éxito arriba en región `role="status"` persistente; el foco sigue en «Guardar cambios» (§3.13)                                                                                                                                                                                                             |
+| Error al guardar     | «No se pudo guardar <la entidad>»; conserva lo escrito                                                                                                                                                                                                                                                               |
+| Conflicto de edición | «Otra persona cambió esta política mientras la editabas. No guardamos nada…» + «Cargar la versión actual», que trae lo vigente y reaplica encima los campos que la persona había cambiado; el resumen compara contra esa versión. El foco va a la alerta. Hoy solo facturación lo detecta (`BILLING_POLICY_CHANGED`) |
+| Sin resultados       | «Sin resultados para «…»», chips IVA, mora, logo, festivos, verificación y «Ver toda la configuración»                                                                                                                                                                                                               |
 
 Horarios no tiene solo lectura (sus lecturas exigen `organization.hours.manage`), ni Importaciones: sin la clave, no se pintan. En las demás, sin la clave de cambio de su módulo se aplica solo lectura.
 
@@ -98,26 +98,36 @@ Horarios no tiene solo lectura (sus lecturas exigen `organization.hours.manage`)
 
 **Antes → Después** vive en el resumen del pie, sobre «Guardar cambios», y aparece solo con cambios: `<campo>: <antes> → <después>` por cada campo, más una línea de efecto (y la del prefijo, si cambia). Bajo el efecto va el error de validación; con error o sin cambios, «Guardar cambios» queda `aria-disabled`. El pie es fijo solo mientras hay cambios y su resumen se desplaza si pasa del 28 % del alto.
 
-| Formulario                                       | Efecto                                                                                                                   |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Facturación                                      | Se aplicará a los periodos que se generen desde ahora. Los borradores y las facturas emitidas conservan sus condiciones. |
-| Facturación, si cambia el prefijo (línea aparte) | El prefijo se usará en las próximas facturas que emitas, incluidos los borradores.                                       |
-| Horarios                                         | Orienta las jornadas y la atención. _Por confirmar con el dueño del dato_                                                |
-| Verificación en dos pasos                        | Se pedirá a cada persona en su siguiente ingreso. _Por confirmar con el dueño del dato_                                  |
-| Marca                                            | Se verá en el portal. Las facturas y los documentos siguen con el logo de iWana.                                         |
-| Tiempos de atención                              | Se aplicará a los casos nuevos; los abiertos conservan sus plazos. _Por confirmar con el dueño del dato_                 |
-| Duración de visitas                              | Se aplicará a las visitas que se programen desde ahora. _Por confirmar con el dueño del dato_                            |
-| Aprobación de compras                            | Se aplicará a las órdenes de compra nuevas. _Por confirmar con el dueño del dato_                                        |
+| Formulario y cambio                                                                                           | Efecto                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Facturación: cobro, anticipación, plazo, gracia, corte, prorrateo, primer periodo, aprobación o saldo a favor | Se aplicará a los periodos que se generen desde ahora. Los borradores y las facturas emitidas conservan sus condiciones, y los contratos con condiciones propias mantienen las suyas. |
+| Facturación: generación automática u hora                                                                     | Rige el proceso diario desde ahora.                                                                                                                                                   |
+| Facturación: prefijo                                                                                          | El prefijo se usará en las próximas facturas que emitas, incluidos los borradores.                                                                                                    |
+| Facturación: solo «Monto mínimo impago para corte»                                                            | Todavía no se usa: el sistema solo guarda el valor.                                                                                                                                   |
+| Horarios de la empresa o de una sede                                                                          | Se usará al programar visitas desde ahora; las ya programadas no se mueven.                                                                                                           |
+| Horario de la empresa, si se abre el sábado (línea aparte)                                                    | Abrir el sábado acorta los plazos de las PQR abiertas.                                                                                                                                |
+| Verificación en dos pasos, al exigirla                                                                        | Quien no la tenga deberá configurarla. Las sesiones abiertas sin ella se cerrarán en unos minutos, también la tuya.                                                                   |
+| Verificación en dos pasos, al dejar de exigirla                                                               | Quien ya la configuró la seguirá usando; podrá quitarla si su cuenta no la exige.                                                                                                     |
+| Marca                                                                                                         | Se verá en el ingreso y en el portal. Facturas, documentos y correos no usan tu logo.                                                                                                 |
 
-Los marcados se confirman antes de publicarse; si no, se omiten. Facturación se comprobó en `billing-documents.service.ts` y `billing-generation.service.ts` (cada periodo congela su política).
+Los efectos se comprobaron en el servidor el 2026-12-26 (bloque 2F: `billing-generation.service.ts:462-600`, `billing-generation.processor.ts`, `billing-documents.service.ts:562-575`, `schedule-events.service.ts`, `pqr-deadline-shorten.service.ts:40-52`, `auth.service.ts:755,939`, `pdf-branding.ts:66`). Si cambian campos de varias filas, se muestra una línea por fila. «También la tuya» solo aparece si la persona no la tiene configurada; si ese dato no está en la sesión, se omite. Los textos de la ola 3 (tiempos de atención, duración de visitas y compras) los confirma 3U.
+
+**Ayudas que hoy prometen de más** y se corrigen en 2B y 2C:
+
+- «Habilitar corte programado»: «Guarda en cada factura una fecha de corte informativa. La agenda de corte sigue el día del ciclo de cada contrato y no suspende el servicio.»
+- «Monto mínimo impago para corte»: «Todavía no se usa.»
+- «Días hábiles para PQR» en Datos de la empresa: solo abrir el sábado acorta plazos abiertos; cambiar sus horas o cerrarlo no los altera.
+
+**Horario heredado:** una sede sin horario propio muestra el de la empresa y se compara contra él; guardar envía la semana completa. Si el horario de la empresa no carga, la sede no se edita. **Imágenes de Marca:** se guardan al subirlas o eliminarlas, sin pasar por el resumen; lo demás que esté sin guardar se conserva.
 
 **Frase viva:** una por panel, encima de sus campos; se reescribe al editar y subraya el valor cambiado (no depende del color). No es región viva: el cambio lo anuncia el mensaje del pie («N cambios sin guardar»).
 
-- «Cobramos {por anticipado | al final del periodo}. Un primer periodo incompleto se calcula por {días calendario reales | mes comercial de 30 días} y {va en una factura separada | se une al siguiente}.»
-- «El cliente tiene {N días} para pagar y {N días} de gracia. Si debe {$ monto} o más, queda programada la fecha de corte {al vencer el plazo más la gracia | en el día fijo del ciclo}.» Sin corte: «… No se programan fechas de corte.» Ayuda del panel: «Hoy el sistema calcula la fecha; no suspende el servicio.» (ADR-103).
-- «Las facturas {se generan solas N días antes del periodo, a las HH:00, y quedan en borrador | se emiten sin revisión | se generan a mano}. El saldo a favor {se aplica solo | no se aplica solo}. Numeración con prefijo {XX}.»
-- «Reservamos {N minutos} para una instalación y {N minutos} para una visita de soporte.»
-- «Las compras desde {$ monto} necesitan aprobación antes de emitir la orden.»
+- **Periodo:** «Cobramos {por anticipado | al final del periodo}. Un primer periodo incompleto se calcula por {días calendario reales | mes comercial de 30 días} y {va en una factura separada | se une al siguiente}.»
+- **Vencimiento, corte en día fijo del ciclo:** «El pago vence el día anterior al corte de cada ciclo.» El plazo solo cuenta en cobros tardíos.
+- **Vencimiento, corte por plazo:** «El cliente tiene {N días} para pagar; la fecha de corte queda {N días} después.» (mínimo 1 día). Sin corte programado, en los dos modos: «No se guarda fecha de corte.»
+- **Emisión:** «Las facturas mensuales {se generan solas N días antes de que empiece {el periodo, si se cobra por anticipado | el siguiente, si se cobra al final}, a las HH:00 | se generan a mano} y {quedan en borrador | se emiten sin revisión, salvo que falten datos del cliente}. El saldo a favor {se aplica solo | no se aplica solo}. Numeración con prefijo {XX}.» Si se generan a mano, añade al final: «La primera factura se crea al activar el contrato.»
+
+Con 0 días dice «el día en que empieza». El criterio es el de `computeGenerationDate` y `computeDueAndCutoff` (`packages/shared/src/calendar/billing-calendar.ts`).
 
 ## 7. Anclas rotas
 
@@ -175,7 +185,6 @@ Inventario y todo lo marcado «Propuesta»; contratos de datos de esas propuesta
 
 ## 12. No verificado
 
-- «Monto mínimo impago para corte»: sin consumidor encontrado fuera de la propia política.
 - Totales y filtro «activas» de los listados usados como valor de fila.
 - Que Marca e Historial respeten hoy, en su pantalla, el permiso de la tabla.
 - Persona del «Último cambio» (§3.18, riesgo 36) y detección de conflicto fuera de facturación.
@@ -237,7 +246,7 @@ interface LiveSentenceProps {
 - **Ancho (2026-12-26):** `SettingsLayout` admite `contentWidth` (defecto `'form'`, 768 px; `'wide'`, sin tope, en Marca, Horarios, Perfiles de acceso y Reglas) y declara `@container/settings` en la columna. La maqueta de esas pantallas responde a ese contenedor. En Impuestos, Aplicación de impuestos y Reemplazos, bajo 768 px de columna (896 px en Impuestos, que a 864 px desborda), la tabla pasa a tarjetas con sus acciones visibles. En Horarios, los paneles van en una columna bajo 1152 px de contenedor y «Cambios puntuales» usa tarjetas cuando no caben sus acciones: con el raíl, a 1440 px, son una columna y tarjetas.
 - **Fila:** `ListRow asChild size="lg"`, `min-h-14`, chevron. Sin `value` o con la fuente caída muestra la descripción. `loading`: `SkeletonBlock` y `sr-only` «Cargando valor». `attention`: `warning-700` / `warning-400`, icono y `sr-only` «Pendiente:».
 - **ChangeSummary:** título «Antes → Después»; `dl` con `del`/`ins`, flecha `aria-hidden` y `sr-only` «antes»/«ahora»; `rounded-xl bg-iwana-surface-soft dark:bg-dark-surface-3`. Lista y efecto: `max-h-[28dvh]`, desplazables, `tabIndex={0}`, grupo nombrado. El error va fuera del desplazamiento, en `role="alert"` siempre montado. Sin cambios no se ve.
-- **Pie:** `message` anuncia «N cambios sin guardar». `pinned={dirty}`; con alto menor de 480 px no se fija. Sin cambios o con error: `aria-disabled`, atenuado, `aria-describedby`, y se bloquean clic y envío. Dentro de `SettingsLayout`, desde `xl`: `xl:mx-0 xl:rounded-2xl xl:border xl:px-4`.
+- **Pie:** `message` anuncia «N cambios sin guardar». `pinned={dirty}` si el formulario es la página (Facturación, Marca, con `FormPage`); `pinned={false}` si es un panel que la comparte con otros (Horarios, Verificación en dos pasos). Con alto menor de 480 px no se fija. Sin cambios o con error: `aria-disabled`, atenuado, `aria-describedby`, y se bloquean clic y envío. Dentro de `SettingsLayout`, desde `xl`: `xl:mx-0 xl:rounded-2xl xl:border xl:px-4`.
 - **LiveSentence:** `p` en `surface-soft`, valores en `strong`, el cambiado con subrayado de 2 px.
 - **Fijado por norma:** `Badge neutral` con candado `aria-hidden`, texto «Fijado por norma» y la fuente visible junto a él. La primera entrega no la usa.
 - **Solo lectura:** campos `readOnly`; `Switch` y `Select` `disabled`; sin pie.

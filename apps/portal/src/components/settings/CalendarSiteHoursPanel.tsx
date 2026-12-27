@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, CircleAlert, Info, Save } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Info } from 'lucide-react';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import {
   Alert,
@@ -35,6 +35,7 @@ import {
   type BusinessHoursValidationErrors,
   type BusinessHourDay,
 } from './BusinessHoursWeekEditor';
+import { BusinessHoursSaveBar } from './BusinessHoursSaveBar';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 
 /** Sede del selector: con `hours.manage` sola el API manda solo id, nombre y estado (F-23). */
@@ -42,14 +43,22 @@ export type CalendarSiteOption = Pick<OrganizationSiteSummary, 'id' | 'name'> & 
   code?: string | undefined;
 };
 
-/** Detalle del horario de una sede; `code` falta cuando viene de la ruta de `hours.manage`. */
-type CalendarSiteDetail = OrganizationHoursSiteDetail & { code?: string | undefined };
+/**
+ * Detalle del horario de una sede; `code` y `businessHoursResolved` faltan cuando viene de la ruta
+ * de `hours.manage`.
+ */
+type CalendarSiteDetail = OrganizationHoursSiteDetail & {
+  code?: string | undefined;
+  businessHoursResolved?: BusinessHourDay[] | undefined;
+};
 
 interface Props {
   sites: CalendarSiteOption[];
   /** Sin `organization.sites.read`: el detalle se pide por la ruta de horarios (F-23). */
   hoursRouteOnly?: boolean | undefined;
   canEdit: boolean;
+  /** Horario de la empresa, lo que hereda una sede sin horario propio; ausente si no cargó. */
+  companyHours?: BusinessHourDay[] | undefined;
   onDirtyChange?: (isDirty: boolean) => void;
   className?: string | undefined;
 }
@@ -58,6 +67,7 @@ export function CalendarSiteHoursPanel({
   sites,
   hoursRouteOnly = false,
   canEdit,
+  companyHours,
   onDirtyChange,
   className,
 }: Props) {
@@ -67,7 +77,8 @@ export function CalendarSiteHoursPanel({
   }));
   const [selectedSiteId, setSelectedSiteId] = useState<string>(sites[0]?.id ?? '');
   const [siteDetail, setSiteDetail] = useState<CalendarSiteDetail | null>(null);
-  const [draft, setDraft] = useState<BusinessHourDay[]>(() => buildBusinessHoursDraft([]));
+  // Solo los días que la persona cambió; el resto sigue a lo guardado o a lo heredado.
+  const [edits, setEdits] = useState<BusinessHourDay[]>([]);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -86,12 +97,31 @@ export function CalendarSiteHoursPanel({
   const hasSelectedSite = Boolean(
     selectedSiteId && sites.some((site) => site.id === selectedSiteId),
   );
-  const isDraftDirty =
-    siteDetail !== null && !areBusinessHoursEqual(draft, siteDetail.businessHours);
+  // En una sede sin horario propio el API manda `businessHours` vacío: la base es lo que hereda.
+  const savedHours =
+    siteDetail?.businessHoursMode === 'BASE'
+      ? (companyHours ?? siteDetail.businessHoursResolved)
+      : siteDetail?.businessHours;
+  const baseline = buildBusinessHoursDraft(savedHours ?? []);
+  const draft = baseline.map((day) => edits.find((edit) => edit.weekday === day.weekday) ?? day);
+  const isDraftDirty = !areBusinessHoursEqual(draft, baseline);
+
+  function handleDraftChange(next: BusinessHourDay[]) {
+    setEdits(
+      next.filter((day) =>
+        baseline.some(
+          (saved) => saved.weekday === day.weekday && !areBusinessHoursEqual([saved], [day]),
+        ),
+      ),
+    );
+    setValidationErrors({});
+    setError(null);
+    setFeedback(null);
+  }
 
   useEffect(() => {
-    onDirtyChange?.(siteDetail !== null && !areBusinessHoursEqual(draft, siteDetail.businessHours));
-  }, [draft, onDirtyChange, siteDetail]);
+    onDirtyChange?.(isDraftDirty);
+  }, [isDraftDirty, onDirtyChange]);
 
   function syncSelectedSiteId(nextSiteId: string) {
     selectedSiteIdRef.current = nextSiteId;
@@ -112,7 +142,7 @@ export function CalendarSiteHoursPanel({
     setSiteChangePendingId(null);
     syncSelectedSiteId(nextSiteId);
     setSiteDetail(null);
-    setDraft(buildBusinessHoursDraft([]));
+    setEdits([]);
     setValidationErrors({});
     setFeedback(null);
     setError(null);
@@ -146,7 +176,7 @@ export function CalendarSiteHoursPanel({
         }
 
         setSiteDetail(detail);
-        setDraft(buildBusinessHoursDraft(detail.businessHours));
+        setEdits([]);
       } catch {
         if (!isActiveRequest(siteId, requestId)) {
           return;
@@ -154,7 +184,7 @@ export function CalendarSiteHoursPanel({
 
         setError(CALENDAR_SETTINGS_COPY.siteDetailLoadError);
         setSiteDetail(null);
-        setDraft(buildBusinessHoursDraft([]));
+        setEdits([]);
       } finally {
         if (isActiveRequest(siteId, requestId)) {
           setIsLoadingDetail(false);
@@ -168,7 +198,7 @@ export function CalendarSiteHoursPanel({
     if (sites.length === 0) {
       syncSelectedSiteId('');
       setSiteDetail(null);
-      setDraft(buildBusinessHoursDraft([]));
+      setEdits([]);
       setIsLoadingDetail(false);
       setFeedback(null);
       setError(null);
@@ -185,7 +215,7 @@ export function CalendarSiteHoursPanel({
 
       syncSelectedSiteId(firstSite.id);
       setSiteDetail(null);
-      setDraft(buildBusinessHoursDraft([]));
+      setEdits([]);
       setFeedback(null);
       setError(null);
       setValidationErrors({});
@@ -203,7 +233,7 @@ export function CalendarSiteHoursPanel({
     const nextValidationErrors = validateBusinessHours(draft);
     if (Object.keys(nextValidationErrors).length > 0) {
       setValidationErrors(nextValidationErrors);
-      setError(CALENDAR_SETTINGS_COPY.siteHoursValidationError);
+      setError(null);
       const firstErrorDay = Object.keys(nextValidationErrors)[0];
       const firstField = nextValidationErrors[firstErrorDay as keyof BusinessHoursValidationErrors]
         ?.opensAt
@@ -243,7 +273,7 @@ export function CalendarSiteHoursPanel({
       }
 
       setSiteDetail(updated);
-      setDraft(buildBusinessHoursDraft(updated.businessHours));
+      setEdits([]);
       onDirtyChange?.(false);
       setFeedback(CALENDAR_SETTINGS_COPY.siteSaveSuccess);
     } catch {
@@ -276,7 +306,7 @@ export function CalendarSiteHoursPanel({
       }
 
       setSiteDetail(updated);
-      setDraft(buildBusinessHoursDraft(updated.businessHours));
+      setEdits([]);
       setValidationErrors({});
       onDirtyChange?.(false);
       setFeedback(CALENDAR_SETTINGS_COPY.siteClearSuccess);
@@ -335,14 +365,6 @@ export function CalendarSiteHoursPanel({
         titleRef={panelTitleRef}
         title={CALENDAR_SETTINGS_COPY.sitePanelTitle}
         description={CALENDAR_SETTINGS_COPY.sitePanelDescription}
-        actions={
-          canEdit && siteDetail && siteDetail.id === selectedSiteId && !isLoadingDetail ? (
-            <Button type="button" onClick={() => void handleSaveOverride()} disabled={isSaving}>
-              <Save aria-hidden={true} />
-              {CALENDAR_SETTINGS_COPY.siteSaveAction}
-            </Button>
-          ) : undefined
-        }
       >
         <div className="space-y-4">
           <FormSectionTitle>{CALENDAR_SETTINGS_COPY.siteEyebrow}</FormSectionTitle>
@@ -410,6 +432,10 @@ export function CalendarSiteHoursPanel({
 
           {isLoadingDetail ? (
             <SkeletonBlock className="h-48" />
+          ) : siteDetail && siteDetail.id === selectedSiteId && !savedHours ? (
+            <Alert variant="warning">
+              <AlertTitle>{CALENDAR_SETTINGS_COPY.siteInheritedUnavailable}</AlertTitle>
+            </Alert>
           ) : siteDetail && siteDetail.id === selectedSiteId ? (
             <>
               <Card variant="soft" density="compact">
@@ -465,12 +491,23 @@ export function CalendarSiteHoursPanel({
                 canEdit={canEdit && !isSaving}
                 validationErrors={validationErrors}
                 idPrefix="site"
-                onChange={(nextDraft) => {
-                  setDraft(nextDraft);
-                  setValidationErrors({});
-                  setError(null);
-                }}
+                onChange={handleDraftChange}
               />
+
+              {canEdit || isSaving ? (
+                <BusinessHoursSaveBar
+                  baseline={baseline}
+                  draft={draft}
+                  actionLabel={CALENDAR_SETTINGS_COPY.siteSaveAction}
+                  saving={isSaving}
+                  validationError={
+                    Object.keys(validationErrors).length > 0
+                      ? CALENDAR_SETTINGS_COPY.siteHoursValidationError
+                      : undefined
+                  }
+                  onSave={() => void handleSaveOverride()}
+                />
+              ) : null}
             </>
           ) : null}
         </div>

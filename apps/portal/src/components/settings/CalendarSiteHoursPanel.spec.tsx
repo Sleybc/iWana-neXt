@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BusinessHoursWeekday, OrganizationSiteType } from '@iwana/shared';
 import { CalendarSiteHoursPanel } from './CalendarSiteHoursPanel';
+import { buildBusinessHoursDraft } from './BusinessHoursWeekEditor';
 
 jest.mock('@iwana/ui', () => {
   const actual = jest.requireActual('@iwana/ui');
@@ -106,17 +107,31 @@ jest.mock('./BusinessHoursWeekEditor', () => {
           type="button"
           disabled={!canEdit}
           onClick={() =>
-            onChange([
-              {
-                weekday: 'MONDAY',
-                isOpen: true,
-                opensAt: '10:00',
-                closesAt: '19:00',
-              },
-            ])
+            onChange(
+              days.map((day) =>
+                day.weekday === 'MONDAY'
+                  ? { ...day, isOpen: true, opensAt: '10:00', closesAt: '19:00' }
+                  : day,
+              ) as never,
+            )
           }
         >
           Cambiar draft de sede
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChange(
+              days.map((day) => ({
+                ...day,
+                isOpen: false,
+                opensAt: null,
+                closesAt: null,
+              })) as never,
+            )
+          }
+        >
+          Cerrar todo
         </button>
       </div>
     ),
@@ -136,6 +151,9 @@ const baseSite = {
 };
 
 function buildSiteDetail(siteId: string, opensAt: string) {
+  const hours = [
+    { weekday: BusinessHoursWeekday.MONDAY, isOpen: true, opensAt, closesAt: '18:00' },
+  ];
   return {
     id: siteId,
     name: siteId === 'site-2' ? 'Sede norte' : 'Sede centro',
@@ -147,16 +165,19 @@ function buildSiteDetail(siteId: string, opensAt: string) {
     municipality: null,
     department: null,
     isPrimary: siteId === 'site-1',
-    businessHours: [
-      {
-        weekday: BusinessHoursWeekday.MONDAY,
-        isOpen: true,
-        opensAt,
-        closesAt: '18:00',
-      },
-    ],
-    businessHoursResolved: [],
+    // Sin horario propio el API no manda horas: lo heredado llega resuelto.
+    businessHours: [] as typeof hours,
+    businessHoursResolved: hours,
     businessHoursMode: 'BASE' as const,
+  };
+}
+
+function buildOwnHoursSite(siteId: string, opensAt: string) {
+  const detail = buildSiteDetail(siteId, opensAt);
+  return {
+    ...detail,
+    businessHoursMode: 'OVERRIDE' as const,
+    businessHours: detail.businessHoursResolved,
   };
 }
 
@@ -217,15 +238,15 @@ describe('CalendarSiteHoursPanel', () => {
       name: 'Sede norte',
       isActive: true,
       businessHoursMode: 'BASE' as const,
-      businessHours: [
-        { weekday: BusinessHoursWeekday.MONDAY, isOpen: true, opensAt: '07:00', closesAt: '16:00' },
-      ],
+      // En BASE el API no manda horas propias.
+      businessHours: [],
     });
 
     render(
       <CalendarSiteHoursPanel
         sites={[{ id: 'site-min', name: 'Sede norte' }]}
         hoursRouteOnly={true}
+        companyHours={buildSiteDetail('site-1', '07:00').businessHoursResolved}
         canEdit={true}
       />,
     );
@@ -277,10 +298,7 @@ describe('CalendarSiteHoursPanel', () => {
   });
 
   it('relega la acción de volver al horario base cuando la sede usa horario propio', async () => {
-    getMock.mockResolvedValueOnce({
-      ...buildSiteDetail('site-1', '08:00'),
-      businessHoursMode: 'OVERRIDE' as const,
-    });
+    getMock.mockResolvedValueOnce(buildOwnHoursSite('site-1', '08:00'));
 
     render(<CalendarSiteHoursPanel sites={[baseSite]} canEdit={true} />);
 
@@ -351,14 +369,9 @@ describe('CalendarSiteHoursPanel', () => {
 
     await waitFor(() => {
       expect(replaceBusinessHoursMock).toHaveBeenCalledWith('site-1', {
-        businessHours: [
-          {
-            weekday: 'MONDAY',
-            isOpen: true,
-            opensAt: '10:00',
-            closesAt: '19:00',
-          },
-        ],
+        businessHours: expect.arrayContaining([
+          { weekday: 'MONDAY', isOpen: true, opensAt: '10:00', closesAt: '19:00' },
+        ]),
       });
       expect(screen.getByText('Horario personalizado guardado correctamente.')).toBeInTheDocument();
     });
@@ -430,6 +443,7 @@ describe('CalendarSiteHoursPanel', () => {
       ).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft de sede' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar horario de la sede' }));
 
     expect(screen.getByLabelText('Sede')).toBeDisabled();
@@ -446,14 +460,8 @@ describe('CalendarSiteHoursPanel', () => {
   });
 
   it('permite volver al horario base confirmando en el diálogo y muestra feedback visible', async () => {
-    getMock.mockResolvedValueOnce({
-      ...buildSiteDetail('site-1', '08:00'),
-      businessHoursMode: 'OVERRIDE' as const,
-    });
-    clearSiteOverrideMock.mockResolvedValueOnce({
-      ...buildSiteDetail('site-1', '08:00'),
-      businessHoursMode: 'BASE' as const,
-    });
+    getMock.mockResolvedValueOnce(buildOwnHoursSite('site-1', '08:00'));
+    clearSiteOverrideMock.mockResolvedValueOnce(buildSiteDetail('site-1', '08:00'));
 
     render(<CalendarSiteHoursPanel sites={[baseSite]} canEdit={true} />);
 
@@ -481,10 +489,7 @@ describe('CalendarSiteHoursPanel', () => {
   });
 
   it('cancela el diálogo de quitar horario sin llamar al API', async () => {
-    getMock.mockResolvedValueOnce({
-      ...buildSiteDetail('site-1', '08:00'),
-      businessHoursMode: 'OVERRIDE' as const,
-    });
+    getMock.mockResolvedValueOnce(buildOwnHoursSite('site-1', '08:00'));
 
     render(<CalendarSiteHoursPanel sites={[baseSite]} canEdit={true} />);
 
@@ -504,10 +509,7 @@ describe('CalendarSiteHoursPanel', () => {
   });
 
   it('oculta las acciones cuando el panel está en solo lectura', async () => {
-    getMock.mockResolvedValueOnce({
-      ...buildSiteDetail('site-1', '08:00'),
-      businessHoursMode: 'OVERRIDE' as const,
-    });
+    getMock.mockResolvedValueOnce(buildOwnHoursSite('site-1', '08:00'));
 
     render(<CalendarSiteHoursPanel sites={[baseSite]} canEdit={false} />);
 
@@ -634,6 +636,122 @@ describe('CalendarSiteHoursPanel', () => {
       expect(
         screen.getByRole('heading', { name: 'Sede norte (NORTE)', level: 3 }),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe('sede que hereda el horario de la empresa', () => {
+    const week = (open: Record<string, [string, string]>) =>
+      buildBusinessHoursDraft(
+        Object.entries(open).map(([weekday, [opensAt, closesAt]]) => ({
+          weekday: weekday as BusinessHoursWeekday,
+          isOpen: true,
+          opensAt,
+          closesAt,
+        })),
+      );
+    const company = week({ MONDAY: ['08:00', '17:00'], TUESDAY: ['08:00', '17:00'] });
+    const inherited = buildSiteDetail('site-1', '08:00');
+    const draft = () =>
+      JSON.parse(screen.getByTestId('site-draft').textContent ?? '[]') as typeof company;
+    const day = (weekday: string) => draft().find((entry) => entry.weekday === weekday);
+    const save = () => screen.getByRole('button', { name: 'Guardar horario de la sede' });
+    const summary = () => screen.getByRole('group', { name: 'Antes → Después' });
+
+    async function renderInherited(detail: object = { ...inherited }) {
+      getMock.mockResolvedValue({ ...detail, businessHoursResolved: company });
+      const view = render(
+        <CalendarSiteHoursPanel sites={[baseSite]} companyHours={company} canEdit />,
+      );
+      await screen.findByTestId('site-draft');
+      return view;
+    }
+
+    it('parte de lo heredado, resume solo el día cambiado y envía la semana completa', async () => {
+      replaceBusinessHoursMock.mockReturnValue(new Promise(() => undefined));
+      await renderInherited();
+      expect(day('TUESDAY')).toMatchObject({ isOpen: true, opensAt: '08:00' });
+      expect(save()).toHaveAccessibleDescription('No hay cambios por guardar');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft de sede' }));
+
+      expect(summary()).toHaveTextContent('Lunes:');
+      expect(summary()).not.toHaveTextContent('Martes:');
+
+      fireEvent.click(save());
+      fireEvent.click(save());
+      fireEvent.submit(save().closest('form')!);
+
+      expect(replaceBusinessHoursMock).toHaveBeenCalledTimes(1);
+      const sent = replaceBusinessHoursMock.mock.calls[0]![1].businessHours;
+      expect(sent).toHaveLength(7);
+      expect(sent).toEqual(
+        expect.arrayContaining([
+          { weekday: 'TUESDAY', isOpen: true, opensAt: '08:00', closesAt: '17:00' },
+        ]),
+      );
+    });
+
+    it('cerrar todo es un cambio válido', async () => {
+      await renderInherited();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar todo' }));
+
+      expect(summary()).toHaveTextContent('Cerrado');
+      expect(save()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('al volver al horario base muestra las horas heredadas', async () => {
+      const own = {
+        ...inherited,
+        businessHoursMode: 'OVERRIDE' as const,
+        businessHours: week({ FRIDAY: ['09:00', '12:00'] }),
+      };
+      clearSiteOverrideMock.mockResolvedValue({ ...inherited, businessHoursResolved: company });
+      await renderInherited(own);
+      expect(day('TUESDAY')).toMatchObject({ isOpen: false });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Volver al horario base' }));
+      fireEvent.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Volver al horario base',
+        }),
+      );
+
+      await waitFor(() => expect(day('TUESDAY')).toMatchObject({ isOpen: true }));
+    });
+
+    it('refleja el nuevo horario de la empresa sin perder el borrador en curso', async () => {
+      const view = await renderInherited();
+      fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft de sede' }));
+
+      view.rerender(
+        <CalendarSiteHoursPanel
+          sites={[baseSite]}
+          companyHours={week({ MONDAY: ['08:00', '17:00'], SATURDAY: ['08:00', '12:00'] })}
+          canEdit
+        />,
+      );
+
+      expect(day('MONDAY')).toMatchObject({ opensAt: '10:00' });
+      expect(day('TUESDAY')).toMatchObject({ isOpen: false });
+      expect(day('SATURDAY')).toMatchObject({ isOpen: true });
+      expect(summary()).not.toHaveTextContent('Sábado:');
+    });
+
+    it('sin el horario de la empresa no deja editar una semana que no conoce', async () => {
+      getHoursSiteMock.mockResolvedValue({
+        id: 'site-1',
+        name: 'Sede centro',
+        isActive: true,
+        businessHoursMode: 'BASE',
+        businessHours: [],
+      });
+      render(<CalendarSiteHoursPanel sites={[baseSite]} hoursRouteOnly canEdit />);
+
+      expect(
+        await screen.findByText('No pudimos cargar el horario base que hereda esta sede.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('site-draft')).not.toBeInTheDocument();
     });
   });
 });

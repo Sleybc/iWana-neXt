@@ -172,7 +172,7 @@ describe('CalendarSettingsClient', () => {
     render(<CalendarSettingsClient />);
 
     // El título aparece incluso en estado de carga
-    expect(screen.getByText('Calendario operativo y jornadas')).toBeInTheDocument();
+    expect(screen.getByText('Horarios y calendario')).toBeInTheDocument();
   });
 
   it('renderiza el título de la sección tras cargar los datos', async () => {
@@ -328,7 +328,7 @@ describe('CalendarSettingsClient', () => {
 
   it('no muestra Actualizar dentro del contenedor del título', async () => {
     render(<CalendarSettingsClient />);
-    await screen.findByText('Calendario operativo y jornadas');
+    await screen.findByText('Horarios y calendario');
 
     expect(screen.queryByRole('button', { name: 'Actualizar' })).not.toBeInTheDocument();
     expect(screen.queryByText('Resumen del calendario')).not.toBeInTheDocument();

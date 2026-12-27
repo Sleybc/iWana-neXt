@@ -63,9 +63,7 @@ describe('CompanyProfileForm', () => {
     expect(screen.getByText('Datos legales y de contacto de la empresa.')).toBeInTheDocument();
     expect(screen.getByText('Perfil y contacto')).toBeInTheDocument();
     expect(screen.getByText('Identificación y ubicación')).toBeInTheDocument();
-    expect(
-      screen.getByText('Solo se guardan los campos que puedes editar en esta sección.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('No hay cambios por guardar')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar perfil empresarial' })).toBeInTheDocument();
     expect(screen.getByLabelText('Dígito de verificación (DV)')).toBeInTheDocument();
     expect(screen.getByLabelText('País de registro')).toBeInTheDocument();
@@ -86,10 +84,12 @@ describe('CompanyProfileForm', () => {
     const verificationDigit = screen.getByLabelText('Dígito de verificación (DV)');
     const identityGrid = screen.getByLabelText('NIT').closest('div.grid');
     const verificationDigitColumn = verificationDigit.closest('div[class*="xl:col-span"]');
-    const footer = screen
-      .getByText('Solo se guardan los campos que puedes editar en esta sección.')
-      .closest('div.flex');
     const saveButton = screen.getByRole('button', { name: 'Guardar perfil empresarial' });
+    const footer = saveButton.parentElement;
+    expect(saveButton).toHaveAccessibleDescription('No hay cambios por guardar');
+    expect(
+      screen.queryByText('Solo se guardan los campos que puedes editar en esta sección.'),
+    ).not.toBeInTheDocument();
     const card = saveButton.closest('.rounded-2xl');
 
     expect(identityGrid).toHaveClass('xl:grid-cols-6');

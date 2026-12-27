@@ -368,7 +368,7 @@ test.describe('Portal settings field operations', () => {
 
     await expect(page).toHaveURL(/\/dashboard\/settings\/calendar$/);
     await expect(
-      page.getByRole('heading', { level: 1, name: /calendario operativo/i }),
+      page.getByRole('heading', { level: 1, name: 'Horarios y calendario' }),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Operaciones de campo' })).toHaveCount(0);
     expect(requestLog.legacyOperatingSiteRequests).toBe(0);

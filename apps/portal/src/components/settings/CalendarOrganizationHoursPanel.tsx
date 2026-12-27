@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, CircleAlert, Info, Save } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Info } from 'lucide-react';
 import { BusinessHoursWeekday } from '@iwana/shared';
-import { Alert, AlertTitle, Button, Card, CardContent, FormSectionTitle, Panel } from '@iwana/ui';
+import { Alert, AlertTitle, Card, CardContent, FormSectionTitle, Panel } from '@iwana/ui';
 import { organizationApi, type OrganizationCompanyBusinessHoursDay } from '@/lib/api-client';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 import {
@@ -15,6 +15,7 @@ import {
   type BusinessHoursValidationErrors,
   type BusinessHourDay,
 } from './BusinessHoursWeekEditor';
+import { BusinessHoursSaveBar } from './BusinessHoursSaveBar';
 import { invalidateSettingsSource } from './settings-cache';
 
 interface Props {
@@ -68,7 +69,7 @@ export function CalendarOrganizationHoursPanel({
     const nextValidationErrors = validateBusinessHours(draft);
     if (Object.keys(nextValidationErrors).length > 0) {
       setValidationErrors(nextValidationErrors);
-      setError(CALENDAR_SETTINGS_COPY.organizationHoursValidationError);
+      setError(null);
       const firstErrorDay = Object.keys(nextValidationErrors)[0];
       const firstField = nextValidationErrors[firstErrorDay as keyof BusinessHoursValidationErrors]
         ?.opensAt
@@ -120,14 +121,6 @@ export function CalendarOrganizationHoursPanel({
       {...(className ? { className } : {})}
       title={CALENDAR_SETTINGS_COPY.organizationTitle}
       description={CALENDAR_SETTINGS_COPY.organizationDescription}
-      actions={
-        canEdit ? (
-          <Button type="button" onClick={() => void handleSave()} disabled={isSaving}>
-            <Save aria-hidden={true} />
-            {CALENDAR_SETTINGS_COPY.organizationSaveAction}
-          </Button>
-        ) : undefined
-      }
     >
       <div className="space-y-4">
         <FormSectionTitle>{CALENDAR_SETTINGS_COPY.organizationEyebrow}</FormSectionTitle>
@@ -163,6 +156,27 @@ export function CalendarOrganizationHoursPanel({
           idPrefix="organization"
           onChange={handleDraftChange}
         />
+
+        {canEdit || isSaving ? (
+          <BusinessHoursSaveBar
+            baseline={companyHours}
+            draft={draft}
+            actionLabel={CALENDAR_SETTINGS_COPY.organizationSaveAction}
+            saving={isSaving}
+            validationError={
+              Object.keys(validationErrors).length > 0
+                ? CALENDAR_SETTINGS_COPY.organizationHoursValidationError
+                : undefined
+            }
+            warnSaturday
+            unchangedReason={
+              companyHours.some((day) => day.isOpen)
+                ? undefined
+                : CALENDAR_SETTINGS_COPY.hoursNeverDefinedReason
+            }
+            onSave={() => void handleSave()}
+          />
+        ) : null}
       </div>
     </Panel>
   );
