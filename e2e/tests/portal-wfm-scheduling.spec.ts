@@ -1414,6 +1414,16 @@ async function tabTo(
   );
 }
 
+/**
+ * El TimePicker enfoca su disparador al elegir y Radix lo repite unos ms después (`setTimeout(0)`):
+ * `toBeFocused` pasa con la primera vez, y la segunda le quita el foco a lo ya alcanzado con Tab.
+ */
+async function timePickerFocusSettled(page: import('@playwright/test').Page) {
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  // Un temporizador encolado después del de Radix corre después de él.
+  await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
 test('B6b · recorrido solo con teclado: menú, Agenda, Día, celda, página «Nueva visita» y crear', async ({
   page,
 }) => {
@@ -1474,7 +1484,7 @@ test('B6b · recorrido solo con teclado: menú, Agenda, Día, celda, página «N
   await expect(page.getByRole('listbox')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await timePickerFocusSettled(page);
 
   await tabTo(page, /^button\|Crear tarea y visita$/);
   await page.keyboard.press('Enter');
@@ -1508,19 +1518,22 @@ test('B6b · CA 4: una solicitud pendiente se programa desde su panel sin arrast
 
   await tabTo(page, /^button\|Fecha/);
   await page.keyboard.press('Enter');
-  const tomorrow = buildDateInput(1);
-  const day = Number(tomorrow.slice(8, 10));
   await expect(page.getByRole('grid').last()).toBeVisible();
-  // El calendario abre en el mes de hoy: ArrowRight mueve el foco al día siguiente.
+  // El calendario abre en la fecha preferida de la solicitud (mañana): ArrowRight pasa al día siguiente.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
-  expect(day).toBeGreaterThan(0);
+  const dateButton = page.getByRole('button', { name: 'Fecha', exact: true });
+  // Radix devuelve el foco tarde, al cerrar la animación: sin esperar, lo roba a la lista de horas.
+  await expect(dateButton).toBeFocused();
+  const [year, month, day] = buildDateInput(2).split('-');
+  await expect(dateButton).toContainText(`${day}/${month}/${year}`);
 
   await tabTo(page, /\|Hora de inicio/);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('listbox')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
+  await timePickerFocusSettled(page);
 
   await tabTo(page, /^button\|Revisar agenda manual$/);
   await page.keyboard.press('Enter');
