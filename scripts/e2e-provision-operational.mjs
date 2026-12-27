@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validateQuarantine } from './check-e2e-quarantine.mjs';
+import { cleanupFailureDetail, cleanupPsqlArgs } from './lib/e2e-cleanup.mjs';
 import {
   MOD13_SPEC_FILE,
   collectReportTests,
@@ -2205,14 +2206,6 @@ function runPlaywright(env, quarantineCount) {
 }
 
 function cleanupWithDocker() {
-  const sql = [
-    ...tenantSlugs.map(
-      (slug) => `DROP SCHEMA IF EXISTS "tenant_${slug.replaceAll('-', '_')}" CASCADE`,
-    ),
-    `DELETE FROM public.tenants WHERE slug IN (${tenantSlugs
-      .map((slug) => `'${slug.replaceAll("'", "''")}'`)
-      .join(', ')})`,
-  ].join('; ');
   const result = spawnSync(
     'docker',
     [
@@ -2223,16 +2216,14 @@ function cleanupWithDocker() {
       bootstrapUser,
       '-d',
       databaseName,
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-c',
-      `${sql};`,
+      ...cleanupPsqlArgs(tenantSlugs),
     ],
     { cwd: process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   );
 
   if (result.status !== 0) {
     console.error('E2E_CLEANUP=FAILED');
+    console.error(cleanupFailureDetail(result));
     return false;
   }
 

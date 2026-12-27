@@ -12,6 +12,7 @@ import {
   SUMMARY_FILE,
 } from './e2e-r41-gate.mjs';
 import { redactSecrets } from './lib/redact-secrets.mjs';
+import { cleanupFailureDetail, cleanupPsqlArgs } from './lib/e2e-cleanup.mjs';
 import {
   MOD13_SPEC_FILE,
   collectReportTests,
@@ -27,6 +28,7 @@ import {
   verifyManifestCoverage,
   verifyShardSelection,
 } from './lib/e2e-r41-shards.mjs';
+import { parseProvisionerMarkers } from './lib/prepush-checks.mjs';
 
 const A = 'portal-a.spec.ts';
 const B = 'portal-b-live.spec.ts';
@@ -586,4 +588,24 @@ test('el manifiesto versionado separa MOD13 de las demás specs del tenant opera
   ]);
   assert.equal(shardByFile.get(MOD13_SPEC_FILE), 2);
   assert.equal(shardByFile.get('portal-mod05-cierre-venta-live.spec.ts'), 1);
+});
+
+test('la limpieza E2E va en una transacción por sentencia y registra el motivo saneado', () => {
+  const args = cleanupPsqlArgs(['e2e-a', 'e2e-b', 'e2e-c']);
+  const commands = args.filter((_, index) => args[index - 1] === '-c');
+  assert.deepEqual(args.slice(0, 2), ['-v', 'ON_ERROR_STOP=1']);
+  assert.equal(commands.length, 4);
+  for (const command of commands) assert.equal(command.split(';').filter(Boolean).length, 1);
+  assert.equal(commands[0], 'DROP SCHEMA IF EXISTS "tenant_e2e_a" CASCADE;');
+  assert.match(commands[3], /^DELETE FROM public\.tenants WHERE slug IN \('e2e-a', /u);
+
+  const detail = cleanupFailureDetail({
+    status: 1,
+    stderr: `NOTICE:  drop cascades to ${'t'.repeat(400)}\nERROR:  out of shared memory\nHINT:  a@b.co password=abc ${'x'.repeat(500)}`,
+  });
+  assert.match(detail, /^E2E_CLEANUP_DETAIL=ERROR: out of shared memory HINT: \[correo/u);
+  assert.doesNotMatch(detail, /\n|abc |a@b\.co/u);
+  assert.ok(detail.length <= 'E2E_CLEANUP_DETAIL='.length + 300);
+  assert.match(cleanupFailureDetail({ status: null, signal: 'SIGKILL' }), /SIGKILL$/u);
+  assert.equal(parseProvisionerMarkers(`${detail}\nE2E_CLEANUP=FAILED`).cleanup, 'FAILED');
 });
