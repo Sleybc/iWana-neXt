@@ -1223,22 +1223,22 @@ jobs:
           }
 
           const b5Spec = 'apps/api/src/modules/crm/subscribers/b5-identity-conversion.postgres.integration.spec.ts';
+          // Mínimo medido contra PostgreSQL real. Añadir pruebas no rompe el gate; borrarlas o
+          // saltarlas sí. Si la suite crece, subirlo protege también las nuevas.
+          const b5MinTests = 41;
           const b5 = results.get(b5Spec);
           const b5Assertions = b5?.assertionResults ?? [];
           const b5Passed = b5Assertions.filter((assertion) => assertion.status === 'passed').length;
-          const b5Failed = b5Assertions.filter((assertion) => assertion.status === 'failed').length;
-          const b5Pending = b5Assertions.filter((assertion) => assertion.status === 'pending').length;
-          const b5Todo = b5Assertions.filter((assertion) => assertion.status === 'todo').length;
+          // Todo lo que no sea `passed` (failed, pending, todo, skipped) deja el gate en rojo.
           if (
             !b5 ||
             b5.status !== 'passed' ||
-            b5Assertions.length !== 20 ||
-            b5Passed !== 20 ||
-            b5Failed !== 0 ||
-            b5Pending !== 0 ||
-            b5Todo !== 0
+            b5Assertions.length < b5MinTests ||
+            b5Passed !== b5Assertions.length
           ) {
-            errors.push('B5 debe aparecer ejecutada con exactamente 20/20 tests aprobados y 0 omitidos.');
+            errors.push(
+              `B5 debe aparecer ejecutada con al menos ${b5MinTests} tests, todos aprobados (0 fallidos, pendientes, todo u omitidos); reporte: ${b5Passed}/${b5Assertions.length}.`,
+            );
           }
 
           const k2Spec = 'apps/api/src/cli/reencrypt-aes.pii.postgres.integration.spec.ts';
@@ -1282,7 +1282,7 @@ jobs:
           const omittedCount = missingFromReport.size + completelySkipped.size;
           const omittedLabel = omittedCount === 1 ? 'omisión declarada' : 'omisiones declaradas';
           console.log(
-            `Gate de omisiones de integración API: PASS (${discovered.size} specs; ${omittedCount} ${omittedLabel}; B5 20/20; K2 5/5)`,
+            `Gate de omisiones de integración API: PASS (${discovered.size} specs; ${omittedCount} ${omittedLabel}; B5 ${b5Passed}/${b5Assertions.length}; K2 5/5)`,
           );
           API_INTEGRATION_GATE
           gate_status=$?
