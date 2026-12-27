@@ -467,9 +467,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # La pata más lenta (api) tardó 5 min 52 s de suite en 45667228690 y unas 1,5× en un
-    # runner lento (45651093995). Recalibrar tras el primer verde.
-    timeout-minutes: 15
+    # La pata más lenta es portal: «Unit tests (portal)» tarda 10-14 min y se canceló a los 15
+    # (52112707214, 50649258891). Partirla si lo habitual supera unos 18 min; al partir, unir
+    # la cobertura antes de medir el umbral.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
