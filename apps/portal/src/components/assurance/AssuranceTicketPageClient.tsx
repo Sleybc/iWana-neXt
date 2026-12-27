@@ -9,6 +9,7 @@ import { Button, Card, EmptyState, SkeletonBlock, PageHeader } from '@iwana/ui';
 import type { InternalUser } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import { buildLinkedTaskHref } from '@/components/operations/task-return-to';
 import { AssuranceTicketDetail } from './AssuranceTicketDetail';
 import {
@@ -59,14 +60,26 @@ export function AssuranceTicketPageClient() {
   const ticketDetail = useAssuranceTicketDetail();
   const { open } = ticketDetail;
 
+  const [assigneesFailed, setAssigneesFailed] = useState(false);
+  const ticketUser = useSessionUser(user, Boolean(ticketDetail.detailProps.error));
+  const assigneesUser = useSessionUser(user, assigneesFailed);
+
   useEffect(() => {
-    if (authLoading || !user || !canView || !ticketId) return;
+    if (authLoading || !ticketUser || !canView || !ticketId) return;
     void open(ticketId);
-    // Igual que la bandeja: los responsables se cargan para cualquier rol con acceso.
+  }, [authLoading, canView, open, ticketId, ticketUser]);
+
+  // Igual que la bandeja: los responsables se cargan para cualquier rol con acceso.
+  useEffect(() => {
+    if (authLoading || !assigneesUser || !canView || !ticketId) return;
+    setAssigneesFailed(false);
     loadOperationalUsers()
       .then(setAssignees)
-      .catch(() => setAssignees([]));
-  }, [authLoading, canView, open, ticketId, user]);
+      .catch(() => {
+        setAssignees([]);
+        setAssigneesFailed(true);
+      });
+  }, [assigneesUser, authLoading, canView, ticketId]);
 
   if (authLoading) {
     return (

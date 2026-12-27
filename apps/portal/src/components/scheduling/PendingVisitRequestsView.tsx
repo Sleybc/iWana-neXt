@@ -26,6 +26,7 @@ import {
 } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import {
   INSTALLATION_SCHEDULING_MIN_PROGRESS,
   canScheduleInstallation,
@@ -310,6 +311,14 @@ function PendingVisitRequestsContent() {
     null,
   );
   const [isLoadingInbox, setIsLoadingInbox] = useState(false);
+  // Una marca por lectura: que fallen los filtros o los técnicos no recarga la bandeja, que
+  // reescribiría el contexto sin guardar del despacho.
+  const [inboxReadFailed, setInboxReadFailed] = useState(false);
+  const [filterOptionsReadFailed, setFilterOptionsReadFailed] = useState(false);
+  const [assigneesReadFailed, setAssigneesReadFailed] = useState(false);
+  const inboxUser = useSessionUser(user, inboxReadFailed);
+  const filterOptionsUser = useSessionUser(user, filterOptionsReadFailed);
+  const assigneesUser = useSessionUser(user, assigneesReadFailed);
   const [isLoadingMoreInbox, setIsLoadingMoreInbox] = useState(false);
   const [isLoadingFilterOptions, setIsLoadingFilterOptions] = useState(false);
   const [isSavingContext, setIsSavingContext] = useState(false);
@@ -569,6 +578,7 @@ function PendingVisitRequestsContent() {
       setIsLoadingInbox(true);
     }
     setError(null);
+    setInboxReadFailed(false);
 
     try {
       const nextResponse = await wfmApi.visitRequests.list({
@@ -635,6 +645,7 @@ function PendingVisitRequestsContent() {
     } catch (loadError) {
       if (loadSequence === inboxLoadSequenceRef.current) {
         setError(mapPendingVisitError(loadError));
+        setInboxReadFailed(true);
       }
     } finally {
       if (loadSequence === inboxLoadSequenceRef.current) {
@@ -650,6 +661,7 @@ function PendingVisitRequestsContent() {
     }
 
     setIsLoadingFilterOptions(true);
+    setFilterOptionsReadFailed(false);
     try {
       const nextOptions = await wfmApi.visitRequests.filterOptions(
         nextMunicipality ? { municipality: nextMunicipality } : undefined,
@@ -657,6 +669,7 @@ function PendingVisitRequestsContent() {
       setFilterOptions(nextOptions);
     } catch (loadError) {
       setError(mapPendingVisitError(loadError));
+      setFilterOptionsReadFailed(true);
     } finally {
       setIsLoadingFilterOptions(false);
     }
@@ -739,21 +752,21 @@ function PendingVisitRequestsContent() {
   }
 
   useEffect(() => {
-    if (authLoading || !user || !canAccess) {
+    if (authLoading || !inboxUser || !canAccess) {
       return;
     }
 
     // Con solo `visit_requests.read` la API entrega las solicitudes de origen CRM (ADR-120 D2).
     void loadInbox();
-  }, [authLoading, canAccess, filters, user]);
+  }, [authLoading, canAccess, filters, inboxUser]);
 
   useEffect(() => {
-    if (authLoading || !user || !canAccess || isCrmOnlyAccess) {
+    if (authLoading || !filterOptionsUser || !canAccess || isCrmOnlyAccess) {
       return;
     }
 
     void loadFilterOptions(filters.municipality);
-  }, [authLoading, canAccess, filters.municipality, user]);
+  }, [authLoading, canAccess, filters.municipality, filterOptionsUser]);
 
   useEffect(() => {
     const items = response?.items ?? [];
@@ -974,7 +987,7 @@ function PendingVisitRequestsContent() {
   }, [selectedVisitRequest]);
 
   useEffect(() => {
-    if (authLoading || !user || !canAccess) {
+    if (authLoading || !assigneesUser || !canAccess) {
       return;
     }
 
@@ -982,6 +995,7 @@ function PendingVisitRequestsContent() {
 
     void (async () => {
       setIsLoadingEligibleAssignees(true);
+      setAssigneesReadFailed(false);
       try {
         const collected = await loadEligibleAssignees();
         if (!cancelled) {
@@ -990,6 +1004,7 @@ function PendingVisitRequestsContent() {
       } catch (loadError) {
         if (!cancelled) {
           setRecommendationError(mapPendingVisitError(loadError));
+          setAssigneesReadFailed(true);
         }
       } finally {
         if (!cancelled) {
@@ -1001,7 +1016,7 @@ function PendingVisitRequestsContent() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, canAccess, loadEligibleAssignees, user]);
+  }, [assigneesUser, authLoading, canAccess, loadEligibleAssignees]);
 
   function resetRecommendationState() {
     setRecommendations([]);

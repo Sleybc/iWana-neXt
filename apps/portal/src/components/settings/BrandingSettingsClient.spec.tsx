@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { BrandingSettingsClient } from './BrandingSettingsClient';
 
@@ -16,7 +16,10 @@ jest.mock('@/components/access-control/permissions-context', () => ({
 
 jest.mock('./BrandingForm', () => ({
   BrandingForm: ({ canEdit }: { canEdit: boolean }) => (
-    <div data-can-edit={String(canEdit)}>Formulario de marca</div>
+    <div data-can-edit={String(canEdit)}>
+      Formulario de marca
+      <input aria-label="Borrador de marca" />
+    </div>
   ),
 }));
 
@@ -195,5 +198,48 @@ describe('BrandingSettingsClient', () => {
     expect(
       await screen.findByText('No fue posible cargar la configuración de marca.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('BrandingSettingsClient · identidad de la sesión', () => {
+  const { tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+    tenantSelfApi: { getProfile: jest.Mock };
+  };
+  const session = () => ({ user: { id: 'user-1', role: UserRole.ADMIN }, isLoading: false });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAuthMock.mockReturnValue(session());
+    grant(AccessPermissionKey.TENANT_BRANDING_MANAGE);
+    tenantSelfApi.getProfile.mockResolvedValue(buildProfile());
+  });
+
+  it('conserva lo editado al llegar el nombre y al recuperar la sesión', async () => {
+    const { rerender } = render(<BrandingSettingsClient />);
+    fireEvent.change(await screen.findByLabelText('Borrador de marca'), {
+      target: { value: 'sin guardar' },
+    });
+
+    for (let i = 0; i < 2; i += 1) {
+      useAuthMock.mockReturnValue(session());
+      rerender(<BrandingSettingsClient />);
+    }
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Borrador de marca')).toHaveValue('sin guardar'),
+    );
+    expect(tenantSelfApi.getProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la lectura había fallado, al recuperar la sesión vuelve a pedir', async () => {
+    tenantSelfApi.getProfile.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<BrandingSettingsClient />);
+    await screen.findByText('Vista temporalmente no disponible');
+
+    useAuthMock.mockReturnValue(session());
+    rerender(<BrandingSettingsClient />);
+
+    expect(await screen.findByLabelText('Borrador de marca')).toBeInTheDocument();
+    expect(tenantSelfApi.getProfile).toHaveBeenCalledTimes(2);
   });
 });

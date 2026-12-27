@@ -48,6 +48,7 @@ import {
   type ListMeta,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
   ApiError,
@@ -319,6 +320,8 @@ function OrganizationSettingsClientInner() {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sitesError, setSitesError] = useState<string | null>(null);
+  // `error` también lo escriben las acciones sobre sedes: la lectura de la empresa se marca aparte.
+  const [organizationReadFailed, setOrganizationReadFailed] = useState(false);
   const [siteDialogError, setSiteDialogError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -446,6 +449,7 @@ function OrganizationSettingsClientInner() {
     setIsLoading(true);
     setError(null);
     setSitesError(null);
+    setOrganizationReadFailed(false);
 
     try {
       const [profileResult, settingsResult, companyHoursResult] = await Promise.allSettled([
@@ -472,20 +476,29 @@ function OrganizationSettingsClientInner() {
 
       if (sectionError) {
         setError(sectionError);
+        setOrganizationReadFailed(true);
       }
     } catch (loadError) {
       setError(mapOrganizationError(loadError));
+      setOrganizationReadFailed(true);
     } finally {
       setIsLoading(false);
     }
   }, [canReadHours, canReadTenant]);
+
+  // Con cambios sin guardar la empresa no se recarga sola: queda «Reintentar».
+  const organizationUser = useSessionUser(
+    user,
+    organizationReadFailed && !profileDirty && !preferencesDirty && !contractDirty,
+  );
+  const sitesUser = useSessionUser(user, sitesError !== null);
 
   useEffect(() => {
     if (authLoading) {
       return;
     }
 
-    if (!user) {
+    if (!organizationUser) {
       setIsLoading(false);
       setError('No pudimos validar tu sesión. Inicia sesión de nuevo.');
       return;
@@ -496,15 +509,15 @@ function OrganizationSettingsClientInner() {
     }
 
     void loadOrganization();
-  }, [authLoading, loadOrganization, permissionsResolved, user]);
+  }, [authLoading, loadOrganization, organizationUser, permissionsResolved]);
 
   useEffect(() => {
-    if (authLoading || isLoading || !user || !canRead) {
+    if (authLoading || isLoading || !sitesUser || !canRead) {
       return;
     }
 
     void loadSites({ soft: true });
-  }, [authLoading, canRead, isLoading, loadSites, user]);
+  }, [authLoading, canRead, isLoading, loadSites, sitesUser]);
 
   function openCreateDialog() {
     setSitePendingDeactivation(null);

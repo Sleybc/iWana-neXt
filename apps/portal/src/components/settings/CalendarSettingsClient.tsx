@@ -15,6 +15,7 @@ import {
   useLeaveGuard,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
   organizationApi,
@@ -159,16 +160,23 @@ export function CalendarSettingsClient() {
     [canListAllSites],
   );
 
+  // Con cambios sin guardar no se recarga sola, igual que «Actualizar».
+  const readFailed = error !== null || Object.values(resourceErrors).some(Boolean);
+  const sessionUser = useSessionUser(
+    user,
+    readFailed && !pendingChanges.organization && !pendingChanges.site,
+  );
+
   useEffect(() => {
     if (authLoading || !permissionsResolved) return;
 
-    if (!user || !canRead) {
+    if (!sessionUser || !canRead) {
       setIsLoading(false);
       return;
     }
 
     void loadData({ initial: true });
-  }, [authLoading, canRead, loadData, permissionsResolved, user]);
+  }, [authLoading, canRead, loadData, permissionsResolved, sessionUser]);
 
   function handleRefresh() {
     if (pendingChanges.organization || pendingChanges.site) {

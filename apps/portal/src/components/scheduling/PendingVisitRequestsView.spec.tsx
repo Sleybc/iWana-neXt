@@ -985,4 +985,43 @@ describe('PendingVisitRequestsView', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     await waitFor(() => expect(wfmApi.visitRequests.list).toHaveBeenCalled());
   });
+
+  describe('identidad de la sesión', () => {
+    const session = () => ({ user: buildAuthUser(), isLoading: false });
+
+    it('conserva el contexto sin guardar al llegar el nombre y al recuperar la sesión', async () => {
+      const { rerender } = render(<PendingVisitRequestsView />);
+      fireEvent.click((await screen.findAllByRole('button', { name: /Abrir despacho para/ }))[0]!);
+      fireEvent.click(await screen.findByRole('button', { name: /Ajustes de contexto/ }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Dirección operativa' }), {
+        target: { value: 'Calle sin guardar' },
+      });
+
+      for (let i = 0; i < 2; i += 1) {
+        useAuthMock.mockReturnValue(session());
+        rerender(<PendingVisitRequestsView />);
+      }
+      await act(async () => undefined);
+
+      expect(wfmApi.visitRequests.list).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('textbox', { name: 'Dirección operativa' })).toHaveValue(
+        'Calle sin guardar',
+      );
+    });
+
+    it('si la bandeja había fallado, al recuperar la sesión vuelve a pedir', async () => {
+      wfmApi.visitRequests.list.mockRejectedValueOnce(new Error('x'));
+      const { rerender } = render(<PendingVisitRequestsView />);
+      await waitFor(() => expect(wfmApi.visitRequests.list).toHaveBeenCalledTimes(1));
+      await act(async () => undefined);
+
+      useAuthMock.mockReturnValue(session());
+      rerender(<PendingVisitRequestsView />);
+
+      expect(
+        (await screen.findAllByRole('button', { name: /Abrir despacho para/ })).length,
+      ).toBeGreaterThan(0);
+      expect(wfmApi.visitRequests.list).toHaveBeenCalledTimes(2);
+    });
+  });
 });

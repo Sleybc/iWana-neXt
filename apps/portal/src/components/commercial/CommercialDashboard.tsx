@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AttentionQueue,
   Button,
@@ -13,6 +13,7 @@ import {
 } from '@iwana/ui';
 import { commercialApi, type CommercialDashboardSummary } from '@/lib/api-client';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import { useCommercialAccess, useRulesAccess } from '@/components/commercial/commercial-access';
 import { buildCommercialAttentionRows } from '@/components/commercial/commercial-attention';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
@@ -66,30 +67,23 @@ export function CommercialDashboard() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [readAt, setReadAt] = useState<Date | null>(null);
   const timeZone = useOptionalCompanyTimeZone();
-  // El proveedor cambia el objeto `user` de la misma persona (llega el nombre, o recupera la
-  // sesión): solo se vuelve a pedir con otra persona o si la última lectura falló.
-  const requestedForRef = useRef<string | null>(null);
-  const failedRef = useRef(false);
 
   const load = useCallback(async () => {
-    failedRef.current = false;
     setState('loading');
     try {
       setSummary(await commercialApi.getDashboardSummary());
       setReadAt(new Date());
       setState('ready');
     } catch {
-      failedRef.current = true;
       setSummary(null);
       setState('error');
     }
   }, []);
 
+  const sessionUser = useSessionUser(user, state === 'error');
   useEffect(() => {
-    if (!user || (requestedForRef.current === user.id && !failedRef.current)) return;
-    requestedForRef.current = user.id;
-    void load();
-  }, [load, user]);
+    if (sessionUser) void load();
+  }, [load, sessionUser]);
 
   // Sin permisos resueltos no se sabe si la tercera tarjeta y la cola nombran ofertas.
   const cardState =

@@ -6,6 +6,7 @@ import { AccessPermissionKey } from '@iwana/shared';
 import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import { ApiError, tenantSelfApi, type TenantSelf } from '@/lib/api-client';
 import { BRANDING_HEADING_ID, BrandingForm } from './BrandingForm';
 import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
@@ -27,8 +28,10 @@ export function BrandingSettingsClient() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const sessionUser = useSessionUser(user, error !== null);
+
   const loadProfile = useCallback(async () => {
-    if (!user) {
+    if (!sessionUser) {
       setIsLoading(false);
       setError(BRANDING_SETTINGS_COPY.sessionUnavailable);
       return;
@@ -44,7 +47,7 @@ export function BrandingSettingsClient() {
     } finally {
       setIsLoading(false);
     }
-  }, [user]);
+  }, [sessionUser]);
 
   useEffect(() => {
     if (authLoading) {

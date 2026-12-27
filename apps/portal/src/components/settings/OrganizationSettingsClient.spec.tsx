@@ -1634,3 +1634,74 @@ describe('OrganizationSettingsClient', () => {
     expect(tryToLeave()).toBeInTheDocument();
   });
 });
+
+describe('OrganizationSettingsClient · identidad de la sesión', () => {
+  const { organizationApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+    organizationApi: Record<'list' | 'getCompanyHours', jest.Mock>;
+    tenantSelfApi: Record<'getProfile' | 'getSettings', jest.Mock>;
+  };
+  const session = () => ({ user: { id: 'user-1', role: UserRole.ADMIN }, isLoading: false });
+  const sitesPage = {
+    data: organizationSummary,
+    meta: emptyPageListMeta({
+      page: 1,
+      limit: 20,
+      total: organizationSummary.length,
+      totalPages: 1,
+      hasMore: false,
+    }),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    useAuthMock.mockReturnValue(session());
+    mockPermissions(SITES_READ_AND_MANAGE);
+    tenantSelfApi.getProfile.mockResolvedValue(tenantProfile);
+    tenantSelfApi.getSettings.mockResolvedValue(tenantSettings);
+    organizationApi.getCompanyHours.mockResolvedValue([]);
+    organizationApi.list.mockResolvedValue(sitesPage);
+  });
+
+  it('conserva los datos editados al llegar el nombre y al recuperar la sesión', async () => {
+    const { rerender } = render(<OrganizationSettingsClient />);
+    await screen.findByRole('row', { name: /Sede centro/ });
+    fireEvent.change(screen.getByLabelText('Razón social'), { target: { value: 'Sin guardar' } });
+
+    for (let i = 0; i < 2; i += 1) {
+      useAuthMock.mockReturnValue(session());
+      rerender(<OrganizationSettingsClient />);
+    }
+
+    await screen.findByRole('row', { name: /Sede centro/ });
+    expect(screen.getByLabelText('Razón social')).toHaveValue('Sin guardar');
+    expect(tenantSelfApi.getProfile).toHaveBeenCalledTimes(1);
+    expect(organizationApi.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la lectura de la empresa había fallado, al recuperar la sesión vuelve a pedir', async () => {
+    tenantSelfApi.getProfile.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<OrganizationSettingsClient />);
+    await screen.findByRole('button', { name: 'Reintentar' });
+
+    useAuthMock.mockReturnValue(session());
+    rerender(<OrganizationSettingsClient />);
+
+    expect(await screen.findByLabelText('Razón social')).toBeInTheDocument();
+    expect(tenantSelfApi.getProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('si solo fallaron las sedes, se repiten sin recargar la empresa', async () => {
+    organizationApi.list.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<OrganizationSettingsClient />);
+    await screen.findByText('Sedes no disponibles');
+    fireEvent.change(screen.getByLabelText('Razón social'), { target: { value: 'Sin guardar' } });
+
+    useAuthMock.mockReturnValue(session());
+    rerender(<OrganizationSettingsClient />);
+
+    expect(await screen.findByRole('row', { name: /Sede centro/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Razón social')).toHaveValue('Sin guardar');
+    expect(tenantSelfApi.getProfile).toHaveBeenCalledTimes(1);
+  });
+});

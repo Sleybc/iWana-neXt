@@ -79,6 +79,7 @@ jest.mock('./CalendarOrganizationHoursPanel', () => ({
   }) => (
     <section data-testid="organization-hours-panel" data-can-edit={String(canEdit)}>
       <p>Base empresarial</p>
+      <input aria-label="Borrador de horario" />
       <h2>Horario base de la empresa</h2>
       <p>
         Define el horario semanal que servirá como referencia para toda la empresa y para las sedes
@@ -496,5 +497,59 @@ describe('CalendarSettingsClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simular cambios pendientes' }));
 
     expect(tryToLeave()).toBeInTheDocument();
+  });
+});
+
+describe('CalendarSettingsClient · identidad de la sesión', () => {
+  const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+    organizationApi: Record<'getCompanyHours' | 'list' | 'getExceptions', jest.Mock>;
+  };
+  const session = () => ({ user: { id: 'user-1', role: UserRole.ADMIN }, isLoading: false });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPermissions(HOURS_AND_SITES);
+    useAuthMock.mockReturnValue(session());
+    organizationApi.getCompanyHours.mockResolvedValue(mockCompanyHours);
+    organizationApi.list.mockResolvedValue({ data: mockSites });
+    organizationApi.getExceptions.mockResolvedValue(mockExceptions);
+  });
+
+  it('conserva lo editado al llegar el nombre y al recuperar la sesión', async () => {
+    const { rerender } = render(<CalendarSettingsClient />);
+    const draft = await screen.findByLabelText('Borrador de horario');
+    fireEvent.change(draft, { target: { value: '09:00' } });
+
+    for (let i = 0; i < 2; i += 1) {
+      useAuthMock.mockReturnValue(session());
+      rerender(<CalendarSettingsClient />);
+    }
+
+    expect(organizationApi.getCompanyHours).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Borrador de horario')).toHaveValue('09:00');
+  });
+
+  it('si una lectura había fallado, al recuperar la sesión vuelve a pedir', async () => {
+    organizationApi.getCompanyHours.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<CalendarSettingsClient />);
+    await waitFor(() => expect(organizationApi.getCompanyHours).toHaveBeenCalledTimes(1));
+    await screen.findByText('Cambios puntuales');
+
+    useAuthMock.mockReturnValue(session());
+    rerender(<CalendarSettingsClient />);
+
+    expect(await screen.findByLabelText('Borrador de horario')).toBeInTheDocument();
+    expect(organizationApi.getCompanyHours).toHaveBeenCalledTimes(2);
+  });
+
+  it('con cambios sin guardar no recarga por una lectura fallida de otra sección', async () => {
+    organizationApi.getExceptions.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<CalendarSettingsClient />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Simular cambios pendientes' }));
+
+    useAuthMock.mockReturnValue(session());
+    rerender(<CalendarSettingsClient />);
+
+    expect(organizationApi.getCompanyHours).toHaveBeenCalledTimes(1);
   });
 });
