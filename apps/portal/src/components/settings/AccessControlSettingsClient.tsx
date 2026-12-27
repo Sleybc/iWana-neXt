@@ -71,6 +71,7 @@ import {
   accessProfileRequiresPurpose,
   isAdminOnlyPermissionKey,
   isCompanyWideOnlyPermissionKey,
+  SECTION_CHANGED,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -93,7 +94,9 @@ import {
   SETTINGS_SAVE_COPY,
   getAccessModuleLabel,
   formatAccessCount,
+  SECTION_CHANGED_COPY,
 } from './mod00-settings-labels';
+import { mergeKeys, SectionChangedAlert, useSectionConflict } from './section-conflict';
 import { invalidateSettingsSource } from './settings-cache';
 import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
@@ -416,6 +419,13 @@ export function AccessControlSettingsClient() {
   const shouldFocusNameRef = useRef(false);
   const creationDraftRef = useRef<CreationDraftState | null>(null);
   const selectedProfileIdRef = useRef<string | null>(null);
+  const permissionsTitleRef = useRef<HTMLHeadingElement>(null);
+  // Tras «Cargar la versión actual»: la sección abierta y la finalidad escrita no se pierden.
+  const keepModuleRef = useRef(false);
+  const purposeToKeepRef = useRef<string | null>(null);
+  const [purposeWasSaved, setPurposeWasSaved] = useState(false);
+  const conflict = useSectionConflict();
+  const clearConflict = conflict.clear;
 
   // ADR-120 ola 7, D-9: leer sale de las lecturas de access-control, escribir de las `ADMIN_ONLY`
   // (perfiles y política de autenticación). El API sigue siendo la autoridad.
@@ -522,6 +532,7 @@ export function AccessControlSettingsClient() {
   const loadAccessControl = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    clearConflict();
 
     try {
       const [permissionsCatalog, accessProfiles] = await Promise.all([
@@ -556,7 +567,7 @@ export function AccessControlSettingsClient() {
     // Sin `selectedProfileId` en las dependencias: la selección se lee por ref. Con ella, cada cambio
     // de selección recreaba el callback, relanzaba el efecto de carga y dos cargas en vuelo se
     // devolvían la selección una a la otra sin parar.
-  }, []);
+  }, [clearConflict]);
 
   const loadAuthenticationPolicy = useCallback(async () => {
     setPolicyError(null);
@@ -674,7 +685,8 @@ export function AccessControlSettingsClient() {
       return;
     }
 
-    setValue('purpose', selectedProfile?.purpose ?? '');
+    setValue('purpose', purposeToKeepRef.current ?? selectedProfile?.purpose ?? '');
+    purposeToKeepRef.current = null;
     clearErrors('purpose');
   }, [
     clearErrors,
@@ -863,16 +875,21 @@ export function AccessControlSettingsClient() {
         return best;
       }, null) ?? null;
 
-    setActivePermissionModule(
-      preferredModule?.selectedCount
-        ? preferredModule.moduleKey
-        : (permissionModules[0]?.moduleKey ?? null),
-    );
+    const nextModule = preferredModule?.selectedCount
+      ? preferredModule.moduleKey
+      : (permissionModules[0]?.moduleKey ?? null);
+    const keepModule = keepModuleRef.current;
+    keepModuleRef.current = false;
+    setActivePermissionModule((current) => (keepModule && current ? current : nextModule));
   }, [creationDraft, permissionModules, profileForPermissions, selectedProfile]);
 
   useEffect(() => {
     setPermissionSearch('');
   }, [activePermissionModule, creationDraft, selectedProfileId]);
+
+  useEffect(() => {
+    clearConflict();
+  }, [clearConflict, selectedProfileId]);
 
   const handleSaveAuthenticationPolicy = useCallback(async () => {
     if (!tenantSettings) {
@@ -1121,14 +1138,18 @@ export function AccessControlSettingsClient() {
     setError(null);
     setFeedback(null);
 
+    // El API valida los accesos contra la finalidad ya guardada: primero se guarda la nueva.
+    const nextPurpose = getValues('purpose').trim() || null;
+    let purposeSaved = false;
+
     try {
-      // El API valida los accesos contra la finalidad ya guardada: primero se guarda la nueva.
-      const nextPurpose = getValues('purpose').trim() || null;
       if (nextPurpose !== (selectedProfile.purpose ?? null)) {
         await accessControlApi.updateProfile(selectedProfile.id, { purpose: nextPurpose });
+        purposeSaved = true;
       }
       const updated = await accessControlApi.replaceProfilePermissions(selectedProfile.id, {
         permissionKeys,
+        expectedPermissionKeys: selectedProfile.permissions,
       });
       setProfiles((current) =>
         current.map((profile) => (profile.id === updated.id ? updated : profile)),
@@ -1138,10 +1159,50 @@ export function AccessControlSettingsClient() {
       setFeedback('Accesos del perfil actualizados correctamente.');
     } catch (saveError) {
       setNextStepBanner(null);
-      reportSaveError(saveError);
+      // La persona pudo cambiar de perfil con el guardado en curso: el aviso es solo del suyo.
+      const stillSelected = selectedProfileIdRef.current === selectedProfile.id;
+      const changedByOther = (saveError as { code?: unknown }).code === SECTION_CHANGED;
+      if (changedByOther && !stillSelected) {
+        setError(SECTION_CHANGED_COPY.profileNotSaved(selectedProfile.name, purposeSaved));
+      } else if (!conflict.report(saveError)) {
+        reportSaveError(saveError);
+        return;
+      } else {
+        setPurposeWasSaved(purposeSaved);
+      }
+      if (purposeSaved) {
+        if (stillSelected) keepModuleRef.current = true;
+        setProfiles((current) =>
+          current.map((profile) =>
+            profile.id === selectedProfile.id ? { ...profile, purpose: nextPurpose } : profile,
+          ),
+        );
+      }
     } finally {
       setIsSaving(false);
     }
+  }
+
+  async function loadCurrentPermissions() {
+    if (!selectedProfile) return undefined;
+
+    const list = await accessControlApi.listProfiles();
+    if (selectedProfileIdRef.current !== selectedProfile.id) return undefined;
+    const latest = list.find((profile) => profile.id === selectedProfile.id);
+    if (!latest) return SECTION_CHANGED_COPY.profileGone;
+
+    const base = selectedProfile.permissions;
+    const basePurpose = selectedProfile.purpose ?? '';
+    const typedPurpose = getValues('purpose');
+    if (typedPurpose !== basePurpose && (latest.purpose ?? '') !== basePurpose) {
+      purposeToKeepRef.current = typedPurpose;
+    }
+    keepModuleRef.current = true;
+    setProfiles(list);
+    // Cada clave marcada o quitada se aplica sobre el conjunto vigente.
+    setDraftPermissionKeys((current) => mergeKeys(base, current, latest.permissions));
+    permissionsTitleRef.current?.focus();
+    return undefined;
   }
 
   function togglePermission(permissionKey: AccessPermissionKey) {
@@ -1559,6 +1620,7 @@ export function AccessControlSettingsClient() {
 
         <div className="space-y-4">
           <Panel
+            titleRef={permissionsTitleRef}
             density={!profileForPermissions ? 'compact' : 'default'}
             title={creationDraft ? 'Accesos del nuevo perfil' : 'Accesos del perfil'}
             description={
@@ -1572,6 +1634,18 @@ export function AccessControlSettingsClient() {
             {profileForPermissions ? (
               permissionModules.length > 0 ? (
                 <div className="space-y-4">
+                  {conflict.hasConflict && !creationDraft ? (
+                    <SectionChangedAlert
+                      {...conflict.alert}
+                      title={SECTION_CHANGED_COPY.permissionsTitle}
+                      text={
+                        purposeWasSaved
+                          ? SECTION_CHANGED_COPY.textPurposeSaved
+                          : SECTION_CHANGED_COPY.text
+                      }
+                      onReload={() => void conflict.reload(loadCurrentPermissions)}
+                    />
+                  ) : null}
                   {canWrite && showPanelPurpose ? (
                     <ProfilePurposeField
                       id="profile-purpose-panel"
@@ -1639,8 +1713,11 @@ export function AccessControlSettingsClient() {
 
                             void handleSaveProfilePermissions();
                           }}
-                          disabled={isSaving}
+                          disabled={isSaving || conflict.hasConflict}
                           loading={isSaving}
+                          {...(conflict.hasConflict
+                            ? { 'aria-describedby': 'access-permissions-save-blocked' }
+                            : {})}
                         >
                           {isSaving ? null : <Save aria-hidden={true} />}
                           {creationDraft
@@ -1650,6 +1727,15 @@ export function AccessControlSettingsClient() {
                       </div>
                     ) : null}
                   </div>
+
+                  {conflict.blockedReason && !creationDraft ? (
+                    <p
+                      id="access-permissions-save-blocked"
+                      className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                    >
+                      {conflict.blockedReason}
+                    </p>
+                  ) : null}
 
                   {activePermissionModuleConfig ? (
                     <div

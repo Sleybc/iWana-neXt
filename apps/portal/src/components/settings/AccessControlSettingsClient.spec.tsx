@@ -2848,3 +2848,122 @@ describe('AccessControlSettingsClient', () => {
     expect(tryToLeave()).toBeInTheDocument();
   });
 });
+
+describe('AccessControlSettingsClient, edición simultánea de permisos', () => {
+  const { accessControlApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+    accessControlApi: {
+      listPermissions: jest.Mock;
+      listProfiles: jest.Mock;
+      updateProfile: jest.Mock;
+      replaceProfilePermissions: jest.Mock;
+    };
+    tenantSelfApi: { getSettings: jest.Mock };
+  };
+  const title = 'Otra persona cambió los accesos del perfil mientras los editabas';
+  const conflict = () =>
+    Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' });
+  const withKeys = (keys: AccessPermissionKey[]) =>
+    profiles.map((p) => (p.id === 'profile-1' ? { ...p, permissions: keys } : p));
+
+  async function openOrganizationSection() {
+    const select = await screen.findByRole('combobox', { name: 'Sección de accesos' });
+    fireEvent.click(select);
+    fireEvent.click(await screen.findByRole('option', { name: 'Sedes y horarios' }));
+    return select;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAuthMock.mockReturnValue({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
+      isLoading: false,
+    });
+    grantPermissions(...Object.values(AccessPermissionKey));
+    accessControlApi.listPermissions.mockResolvedValue(permissionsCatalog);
+    tenantSelfApi.getSettings.mockResolvedValue(tenantSettings);
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: jest.fn(),
+    });
+  });
+
+  it('conserva lo marcado sobre el conjunto vigente y guarda con las claves nuevas', async () => {
+    // Otra persona quitó «Ver centro de Configuración» y agregó la ejecución de órdenes.
+    const latest = withKeys([AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE]);
+    accessControlApi.listProfiles.mockResolvedValueOnce(profiles).mockResolvedValueOnce(latest);
+    accessControlApi.replaceProfilePermissions
+      .mockRejectedValueOnce(conflict())
+      .mockResolvedValueOnce(latest[2]);
+    render(<AccessControlSettingsClient />);
+    const section = await openOrganizationSection();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' }));
+    const save = screen.getByRole('button', { name: ACCESS_SETTINGS_COPY.saveChangesAction });
+    fireEvent.click(save);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(
+      accessControlApi.replaceProfilePermissions.mock.calls[0][1].expectedPermissionKeys,
+    ).toEqual([AccessPermissionKey.SETTINGS_READ]);
+    expect(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' })).toBeChecked();
+    expect(save).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(section).toHaveTextContent('Sedes y horarios');
+
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalledTimes(2),
+    );
+    const sent = accessControlApi.replaceProfilePermissions.mock.calls[1][1];
+    expect(sent.expectedPermissionKeys).toEqual([AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE]);
+    expect([...sent.permissionKeys].sort()).toEqual(
+      [
+        AccessPermissionKey.ORGANIZATION_SITES_READ,
+        AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
+      ].sort(),
+    );
+  });
+
+  it('si el perfil ya no existe al releer, lo dice sin perder lo marcado', async () => {
+    accessControlApi.listProfiles
+      .mockResolvedValueOnce(profiles)
+      .mockResolvedValueOnce(profiles.filter((p) => p.id !== 'profile-1'));
+    accessControlApi.replaceProfilePermissions.mockRejectedValueOnce(conflict());
+    render(<AccessControlSettingsClient />);
+    await openOrganizationSection();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' }));
+    fireEvent.click(screen.getByRole('button', { name: ACCESS_SETTINGS_COPY.saveChangesAction }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar la versión actual' }));
+
+    expect(await screen.findByText(/El perfil ya no existe\./)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' })).toBeChecked();
+  });
+
+  it('si cambió de perfil antes del 409, no bloquea el que tiene abierto', async () => {
+    let reject!: (reason: unknown) => void;
+    accessControlApi.listProfiles.mockResolvedValue(profiles);
+    accessControlApi.replaceProfilePermissions.mockReturnValueOnce(
+      new Promise((_resolve, rej) => {
+        reject = rej;
+      }),
+    );
+    render(<AccessControlSettingsClient />);
+    await openOrganizationSection();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' }));
+    fireEvent.click(screen.getByRole('button', { name: ACCESS_SETTINGS_COPY.saveChangesAction }));
+    await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })[0]!,
+    );
+    await act(async () => reject(conflict()));
+
+    expect(
+      await screen.findByText(/Otra persona cambió los accesos del perfil «Perfil NOC lectura»/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Cargar la versión actual' }),
+    ).not.toBeInTheDocument();
+  });
+});

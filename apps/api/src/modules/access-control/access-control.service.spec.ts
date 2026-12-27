@@ -16,7 +16,9 @@ import {
   AccessPermissionCatalogVersion,
   AccessPermissionKey,
   UserRole,
+  SECTION_CHANGED,
 } from '@iwana/shared';
+import { replaceProfilePermissionsSchema } from './dto/access-control.dto';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService } from './access-control.service';
 import { requestChangedFields } from '../audit/audit-changed-fields';
@@ -1162,6 +1164,7 @@ describe('AccessControlService', () => {
 
     await expect(
       service.replaceProfilePermissions('template-admin', {
+        expectedPermissionKeys: [],
         permissionKeys: [AccessPermissionKey.USERS_MANAGE],
       }),
     ).rejects.toMatchObject({
@@ -1229,6 +1232,7 @@ describe('AccessControlService', () => {
 
       await expect(
         service.replaceProfilePermissions('profile-site', {
+          expectedPermissionKeys: [],
           permissionKeys: [AccessPermissionKey.WFM_DISPATCH_MANAGE],
         }),
       ).rejects.toMatchObject(companyWideRejection);
@@ -1298,7 +1302,10 @@ describe('AccessControlService', () => {
       it('reemplazar sus permisos sin la clave pasa', async () => {
         const manager = legacySiteProfile();
 
-        await service.replaceProfilePermissions('profile-legacy', { permissionKeys: [] });
+        await service.replaceProfilePermissions('profile-legacy', {
+          expectedPermissionKeys: [AccessPermissionKey.WFM_DISPATCH_READ],
+          permissionKeys: [],
+        });
 
         expect(manager.delete).toHaveBeenCalled();
       });
@@ -1308,6 +1315,7 @@ describe('AccessControlService', () => {
 
         await expect(
           service.replaceProfilePermissions('profile-legacy', {
+            expectedPermissionKeys: [],
             permissionKeys: [AccessPermissionKey.WFM_DISPATCH_READ],
           }),
         ).rejects.toMatchObject({ status: 400, ...companyWideRejection });
@@ -1439,6 +1447,61 @@ describe('AccessControlService', () => {
       expect(requestChangedFields({ profileIds: ['profile-162'] }, await assign())).toEqual([]);
     });
 
+    describe('edición simultánea (spec 2026-12-26 §15)', () => {
+      const loaded = [
+        AccessPermissionKey.NETWORK_CATALOG_READ,
+        AccessPermissionKey.NETWORK_PROVISIONING_READ,
+      ];
+      // `confirmationManager` añade SETTINGS_READ a las claves guardadas.
+      const stored = [...loaded, AccessPermissionKey.SETTINGS_READ];
+
+      it.each([
+        ['falta una clave que hay', loaded],
+        ['sobra una que ya no está', [...stored, AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE]],
+        ['otra clave', [...loaded, AccessPermissionKey.NETWORK_PROVISIONING_EXECUTE]],
+      ])('409 sin escribir ni auditar si %s', async (_case, expectedPermissionKeys) => {
+        const manager = confirmationManager(loaded);
+        const auditLog = jest.spyOn(
+          (service as unknown as { auditService: AuditService }).auditService,
+          'log',
+        );
+
+        await expect(
+          service.replaceProfilePermissions('profile-162', {
+            permissionKeys: [],
+            expectedPermissionKeys,
+          }),
+        ).rejects.toMatchObject({ status: 409, response: { code: SECTION_CHANGED } });
+
+        expect(manager.delete).not.toHaveBeenCalled();
+        expect(manager.save).not.toHaveBeenCalledWith(AccessProfilePermission, expect.anything());
+        expect(auditLog).not.toHaveBeenCalled();
+      });
+
+      it('el orden no cuenta y la fila del perfil se bloquea', async () => {
+        const manager = confirmationManager(loaded);
+
+        await service.replaceProfilePermissions('profile-162', {
+          permissionKeys: [],
+          expectedPermissionKeys: [...stored].reverse(),
+        });
+
+        expect(manager.findOne).toHaveBeenCalledWith(
+          AccessProfile,
+          expect.objectContaining({ lock: { mode: 'for_no_key_update' } }),
+        );
+      });
+
+      it('400 sin expectedPermissionKeys', () => {
+        const body = { permissionKeys: [] };
+        expect(replaceProfilePermissionsSchema.safeParse(body).success).toBe(false);
+        expect(
+          replaceProfilePermissionsSchema.safeParse({ ...body, expectedPermissionKeys: [] })
+            .success,
+        ).toBe(true);
+      });
+    });
+
     it('auditoría: los permisos de un rol de empresa se nombran permissions', async () => {
       const manager = confirmationManager([AccessPermissionKey.NETWORK_CATALOG_READ]);
       // Tras borrar, la relectura ya no ve las claves anteriores.
@@ -1451,6 +1514,10 @@ describe('AccessControlService', () => {
 
       const result = await service.replaceProfilePermissions('profile-162', {
         permissionKeys: [],
+        expectedPermissionKeys: [
+          AccessPermissionKey.NETWORK_CATALOG_READ,
+          AccessPermissionKey.SETTINGS_READ,
+        ],
       });
       const changed = requestChangedFields({ permissionKeys: [] }, result);
 
@@ -1499,7 +1566,10 @@ describe('AccessControlService', () => {
 
       await service.replaceProfilePermissions(
         'profile-162',
-        { permissionKeys: NETWORK_KEYS },
+        {
+          permissionKeys: NETWORK_KEYS,
+          expectedPermissionKeys: [AccessPermissionKey.NETWORK_CATALOG_READ],
+        },
         { userId: 'admin' },
       );
 

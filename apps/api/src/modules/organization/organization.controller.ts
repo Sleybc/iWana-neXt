@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiExtraModels,
   ApiOperation,
   ApiQuery,
@@ -48,6 +49,10 @@ import {
   UpdateBusinessHoursExceptionDto,
   UpdateOrganizationSiteDto,
 } from './dto/organization-site.dto';
+import {
+  replaceCompanyBusinessHoursRequestSchema,
+  replaceSiteBusinessHoursRequestSchema,
+} from './organization.openapi';
 import { OrganizationService } from './organization.service';
 import type { OrganizationSiteSummary } from './ports/organization-site-read.port';
 import { AudienceGuard } from '../auth/guards/audience.guard';
@@ -128,6 +133,11 @@ export class OrganizationController {
   @ApiOperation({ summary: 'Actualizar datos básicos de una sede' })
   @ApiResponse({ status: 200, description: 'Sede actualizada correctamente.' })
   @ApiResponse({
+    status: 409,
+    description:
+      '`SECTION_CHANGED`: otra persona cambió la sede después de cargarla. También: código de sede repetido o ya hay una sede primaria.',
+  })
+  @ApiResponse({
     status: 403,
     description:
       'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN: con acceso solo a esta sede no se cambia el código ni la sede primaria.',
@@ -160,7 +170,12 @@ export class OrganizationController {
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
   @SiteScopedPermissions({ from: 'params', key: 'siteId' })
   @ApiOperation({ summary: 'Reemplazar el horario institucional de una sede' })
+  @ApiBody({ schema: replaceSiteBusinessHoursRequestSchema })
   @ApiResponse({ status: 200, description: 'Horario actualizado.' })
+  @ApiResponse({
+    status: 409,
+    description: '`SECTION_CHANGED`: otra persona cambió este horario después de cargarlo.',
+  })
   async replaceBusinessHours(
     @Param('siteId', ParseUUIDPipe) siteId: string,
     @Body(new ZodValidationPipe(replaceSiteBusinessHoursSchema)) dto: ReplaceSiteBusinessHoursDto,
@@ -270,7 +285,12 @@ export class OrganizationController {
   @Put('business-hours/company')
   @Permissions(AccessPermissionKey.ORGANIZATION_HOURS_MANAGE)
   @ApiOperation({ summary: 'Reemplazar horario base de atención y recaudo a nivel empresa' })
+  @ApiBody({ schema: replaceCompanyBusinessHoursRequestSchema })
   @ApiResponse({ status: 200, description: 'Horario base de empresa actualizado.' })
+  @ApiResponse({
+    status: 409,
+    description: '`SECTION_CHANGED`: otra persona cambió este horario después de cargarlo.',
+  })
   async replaceCompanyHours(
     @Body(new ZodValidationPipe(replaceCompanyBusinessHoursSchema))
     dto: ReplaceCompanyBusinessHoursDto,

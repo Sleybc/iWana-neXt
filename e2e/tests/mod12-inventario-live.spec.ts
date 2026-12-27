@@ -576,6 +576,7 @@ async function installationCategory(): Promise<{ id: string }> {
 /** Todos los días abierto: la visita de instalación debe caer dentro del horario. */
 async function openBusinessHours(): Promise<void> {
   await ok('PUT', '/organization/business-hours/company', {
+    expectedBusinessHours: await ok('GET', '/organization/business-hours/company'),
     businessHours: [
       'MONDAY',
       'TUESDAY',
@@ -5880,7 +5881,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const weekday = new Date(`${openDay}T12:00:00Z`)
         .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
         .toUpperCase();
+      // Sede recién creada: hereda, así que lo cargado es la semana de la empresa.
       await ok('PUT', `/organization/sites/${own}/business-hours`, {
+        expectedBusinessHours: await ok('GET', '/organization/business-hours/company'),
         businessHours: [{ weekday, isOpen: true, opensAt: '08:00', closesAt: '12:00' }],
       });
       await ok('POST', '/organization/business-hours/exceptions', {

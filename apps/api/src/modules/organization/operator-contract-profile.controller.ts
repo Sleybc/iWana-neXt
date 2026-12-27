@@ -3,6 +3,7 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
@@ -76,6 +77,9 @@ export class OperatorContractProfileController {
     schema: operatorContractProfileResponseSchema,
   })
   @ApiBadRequestResponse({ description: 'El cuerpo no cumple el contrato.' })
+  @ApiConflictResponse({
+    description: '`SECTION_CHANGED`: otra persona guardó estos datos después de cargarlos.',
+  })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({ description: 'Falta el permiso organization.sites.manage.' })
   async update(

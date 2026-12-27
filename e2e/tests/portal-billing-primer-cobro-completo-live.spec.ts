@@ -333,9 +333,22 @@ async function createDisposableTenant(): Promise<void> {
   adminToken = admin.accessToken;
 
   // RS-13: sin identidad fiscal del emisor no se emite; el contrato también la exige.
+  // Edición simultánea (spec 2026-12-26 §15): se envía lo que se cargó.
+  const company = await expectJson<Record<string, unknown>>('/tenants/me', 'GET', 200, {
+    headers: tenantHeaders(),
+  });
   await expectJson('/tenants/me/profile', 'PATCH', 200, {
     headers: tenantHeaders(),
-    data: { legalName: 'Operador Sintético E2E', nit: '900000001', nitDv: '7' },
+    data: {
+      legalName: 'Operador Sintético E2E',
+      nit: '900000001',
+      nitDv: '7',
+      expected: {
+        legalName: company.legalName ?? null,
+        nit: company.nit ?? null,
+        nitDv: company.nitDv ?? null,
+      },
+    },
   });
 }
 
@@ -438,9 +451,18 @@ async function seedSiteAndCoordinator(): Promise<void> {
       responsibilities: [{ userId: coordinator.userId, responsibility: 'FIELD_OPERATIONS' }],
     },
   });
+  const companyHours = await expectJson<unknown[]>(
+    '/organization/business-hours/company',
+    'GET',
+    200,
+    {
+      headers,
+    },
+  );
   await expectJson('/organization/business-hours/company', 'PUT', [200, 201], {
     headers,
     data: {
+      expectedBusinessHours: companyHours,
       businessHours: [
         'MONDAY',
         'TUESDAY',
@@ -484,6 +506,12 @@ async function seedLegalAndOperator(): Promise<void> {
       legalApprovalDeclaration: 'APROBADO_POR_ASESORIA_JURIDICA',
     },
   });
+  const contract = await expectJson<{ updatedAt: string | null }>(
+    '/organization/contract-profile',
+    'GET',
+    200,
+    { headers },
+  );
   await expectJson('/organization/contract-profile', 'PUT', 200, {
     headers,
     data: {
@@ -493,6 +521,7 @@ async function seedLegalAndOperator(): Promise<void> {
       annualIncreaseCapPercent: 5,
       equipmentIncidentReportChannel: 'Línea 6010000000',
       otherConditions: null,
+      expectedUpdatedAt: contract.updatedAt,
     },
   });
 }

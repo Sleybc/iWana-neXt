@@ -55,9 +55,12 @@ import {
   TenantStatus,
   TenantStatusSummaryQuerySchema,
   UserRole,
+  TENANT_PROFILE_SECTION_FIELDS,
+  TENANT_SETTINGS_SECTION_FIELDS,
 } from '@iwana/shared';
 import type { TenantStatusSummaryQuery } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { requireSectionPrecondition } from './section-precondition';
 import { TenantService } from './tenant.service';
 import { TenantProvisioningService } from './tenant-provisioning.service';
 import { DashboardSummaryService } from './dashboard-summary.service';
@@ -149,6 +152,10 @@ const MEDIA_ASSET_RESPONSE_EXAMPLE = {
 /** 409 común a toda escritura de la empresa (`TenantService.writeTenant`). */
 const TENANT_UPDATE_IN_PROGRESS_DESCRIPTION =
   'Otra operación retiene los datos de la empresa; se puede reintentar (code=TENANT_UPDATE_IN_PROGRESS).';
+
+const SELF_SECTION_CONFLICT_DESCRIPTION =
+  '`SECTION_CHANGED`: otra persona cambió alguno de los campos enviados. También: ' +
+  TENANT_UPDATE_IN_PROGRESS_DESCRIPTION;
 
 /**
  * Controlador de gestion de tenants.
@@ -260,11 +267,12 @@ export class TenantController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar perfil empresarial del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Perfil empresarial actualizado.' })
-  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
+  @ApiResponse({ status: 409, description: SELF_SECTION_CONFLICT_DESCRIPTION })
   async patchMeProfile(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfProfileDto,
   ): Promise<{ data: TenantSelfResponseDto }> {
+    requireSectionPrecondition(TENANT_PROFILE_SECTION_FIELDS, dto);
     const data = await this.tenantService.updateTenantSelfProfile(user.tenantId!, dto, user.sub);
     return { data };
   }
@@ -280,11 +288,12 @@ export class TenantController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar configuración operativa del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Configuración actualizada.' })
-  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
+  @ApiResponse({ status: 409, description: SELF_SECTION_CONFLICT_DESCRIPTION })
   async patchMeSettings(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfSettingsDto,
   ): Promise<{ data: TenantSelfSettingsResponseDto }> {
+    requireSectionPrecondition(TENANT_SETTINGS_SECTION_FIELDS, dto);
     const data = await this.tenantService.updateTenantSelfSettings(user.tenantId!, dto, user.sub);
     return { data };
   }

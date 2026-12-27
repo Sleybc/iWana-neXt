@@ -1062,7 +1062,7 @@ test.describe('Centro de configuración · pie de guardado', () => {
     businessHours: COMPANY_HOURS,
     businessHoursResolved: COMPANY_HOURS,
   };
-  /** Sede sin horario propio: parte del horario de la empresa que carga la página. */
+  /** Sede sin horario propio: parte del horario de la empresa que llega resuelto. */
   const INHERITED_SITE = { ...OWN_SITE, businessHoursMode: 'BASE', businessHours: [] };
   const hoursOverride =
     (site: typeof OWN_SITE = OWN_SITE): MockOptions['override'] =>
@@ -1118,6 +1118,7 @@ test.describe('Centro de configuración · pie de guardado', () => {
     await expect(save).toBeFocused();
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     expect(writes).toHaveLength(1);
+    expect(writes[0]!.body.expectedBusinessHours).toEqual(COMPANY_HOURS);
     expect(writes[0]!.body.businessHours).toContainEqual({
       weekday: 'SATURDAY',
       isOpen: true,
@@ -1143,6 +1144,8 @@ test.describe('Centro de configuración · pie de guardado', () => {
     expect(writes.map((write) => write.path)).toEqual([
       '/organization/sites/site-1/business-hours',
     ]);
+    // Sede con horario propio: la precondición son sus filas.
+    expect(writes[0]!.body.expectedBusinessHours).toEqual(COMPANY_HOURS);
   });
 
   test('Sede con horario heredado: el resumen marca solo el día cambiado y viaja la semana', async ({
@@ -1166,6 +1169,74 @@ test.describe('Centro de configuración · pie de guardado', () => {
           : day,
       ),
     ]);
+    // Sin horario propio, la precondición es la semana heredada que estaba a la vista (§15).
+    expect(writes[0]!.body.expectedBusinessHours).toEqual(COMPANY_HOURS);
+  });
+
+  test('Horario de la empresa: conflicto por teclado, conserva el día tocado y reaplica', async ({
+    page,
+  }) => {
+    let current = COMPANY_HOURS;
+    const same = (sent: unknown) => JSON.stringify(sent) === JSON.stringify(current);
+    const { writes } = await setup(page, {
+      override: (method, path, body) => {
+        if (path !== '/organization/business-hours/company') {
+          return hoursOverride()!(method, path, body);
+        }
+        if (method === 'GET') return { body: { data: current } };
+        if (!same(body.expectedBusinessHours)) {
+          return { status: 409, body: { code: 'SECTION_CHANGED', message: 'cambió' } };
+        }
+        current = body.businessHours as typeof COMPANY_HOURS;
+        return { body: { data: current } };
+      },
+    });
+    await page.goto('/dashboard/settings/calendar');
+    const panel = page.locator('#horario-base');
+    const save = button(page, 'Guardar horario base');
+    const monday = panel.getByTestId('bh-open-monday');
+    await monday.focus();
+    await page.keyboard.press('Space');
+    await expect(changes(page)).toHaveText([change('Lunes', '08:00 a 17:00', 'Cerrado')]);
+
+    // Otra persona cierra el martes mientras tanto.
+    current = COMPANY_HOURS.map((day) =>
+      day.weekday === 'TUESDAY' ? { ...day, isOpen: false, opensAt: null, closesAt: null } : day,
+    );
+    await save.focus();
+    await page.keyboard.press('Enter');
+
+    const conflict = page.getByRole('alert').filter({
+      hasText: 'Otra persona cambió el horario de la empresa mientras lo editabas',
+    });
+    await expect(conflict).toBeFocused();
+    await expect(conflict).toContainText('No guardamos nada');
+    await expect(changes(page)).toHaveText([change('Lunes', '08:00 a 17:00', 'Cerrado')]);
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(save).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+
+    await page.keyboard.press('Tab');
+    const reload = conflict.getByRole('button', { name: 'Cargar la versión actual' });
+    await expect(reload).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(conflict).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Horario base de la empresa', exact: true }),
+    ).toBeFocused();
+    await expect(monday).not.toBeChecked();
+    await expect(panel.getByTestId('bh-open-tuesday')).not.toBeChecked();
+    await expect(changes(page)).toHaveText([change('Lunes', '08:00 a 17:00', 'Cerrado')]);
+
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await expect(summary(page)).toHaveCount(0);
+    expect(writes).toHaveLength(2);
+    expect(writes[1]!.body.expectedBusinessHours).toEqual(
+      COMPANY_HOURS.map((day) =>
+        day.weekday === 'TUESDAY' ? { ...day, isOpen: false, opensAt: null, closesAt: null } : day,
+      ),
+    );
   });
 
   test('Sede heredada sin horario de la empresa: avisa y no deja editar', async ({ page }) => {

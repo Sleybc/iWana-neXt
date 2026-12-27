@@ -165,6 +165,8 @@ export class AccessProfileResponseDto {
 export const replaceProfilePermissionsSchema = z
   .object({
     permissionKeys: z.array(z.nativeEnum(AccessPermissionKey)).max(MAX_PERMISSION_KEYS),
+    // Claves cargadas (edición simultánea). Texto libre: puede traer claves ya retiradas.
+    expectedPermissionKeys: z.array(z.string().max(160)).max(1000),
   })
   .superRefine((value, ctx) => {
     if (hasDuplicates(value.permissionKeys)) {

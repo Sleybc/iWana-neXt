@@ -1705,3 +1705,157 @@ describe('OrganizationSettingsClient · identidad de la sesión', () => {
     expect(tenantSelfApi.getProfile).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('OrganizationSettingsClient, edición simultánea de una sede', () => {
+  const { organizationApi, tenantSelfApi, ApiError } = jest.requireMock('@/lib/api-client') as {
+    organizationApi: {
+      list: jest.Mock;
+      get: jest.Mock;
+      getCompanyHours: jest.Mock;
+      update: jest.Mock;
+    };
+    tenantSelfApi: { getProfile: jest.Mock; getSettings: jest.Mock };
+    ApiError: new (status: number, message: string) => Error;
+  };
+  const title = 'Otra persona cambió los datos de la sede mientras los editabas';
+  const loaded = {
+    ...organizationDetail,
+    contactName: 'Contacto cargado',
+    contactPhone: '+573001112233',
+    updatedAt: '2026-12-27T10:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    useAuthMock.mockReturnValue({ user: { id: 'user-1', role: UserRole.ADMIN }, isLoading: false });
+    mockPermissions(SITES_READ_AND_MANAGE);
+    tenantSelfApi.getProfile.mockResolvedValue(tenantProfile);
+    tenantSelfApi.getSettings.mockResolvedValue(tenantSettings);
+    organizationApi.getCompanyHours.mockResolvedValue([]);
+    organizationApi.list.mockResolvedValue({
+      data: organizationSummary,
+      meta: emptyPageListMeta({ page: 1, limit: 20, total: 1, totalPages: 1, hasMore: false }),
+    });
+  });
+
+  async function openAndEdit() {
+    render(<OrganizationSettingsClient />);
+    fireEvent.click(await screen.findByRole('button', { name: /Editar sede Sede centro/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Sede renombrada' } });
+    return dialog;
+  }
+
+  it('avisa dentro del diálogo, mezcla por campo y guarda con la versión nueva', async () => {
+    const latest = {
+      ...loaded,
+      name: 'Nombre ajeno',
+      municipality: 'Soacha',
+      capabilities: [OrganizationSiteCapability.NOC],
+      updatedAt: '2026-12-27T11:00:00.000Z',
+    };
+    organizationApi.get.mockResolvedValueOnce(loaded).mockResolvedValueOnce(latest);
+    organizationApi.update
+      .mockRejectedValueOnce(
+        Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' }),
+      )
+      .mockResolvedValueOnce(latest);
+    const dialog = await openAndEdit();
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await dialog.findByText(title)).toBeInTheDocument();
+    expect(organizationApi.update.mock.calls[0][1].expectedUpdatedAt).toBe(loaded.updatedAt);
+    expect(dialog.getByLabelText('Nombre')).toHaveValue('Sede renombrada');
+    expect(dialog.queryByText(/Ya existe una sede con ese código/)).not.toBeInTheDocument();
+    const save = dialog.getByRole('button', { name: 'Guardar cambios' });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(dialog.queryByText(title)).not.toBeInTheDocument());
+    expect(dialog.getByLabelText('Nombre')).toHaveValue('Sede renombrada');
+    expect(dialog.getByLabelText('Municipio')).toHaveValue('Soacha');
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(organizationApi.update).toHaveBeenCalledTimes(2));
+    expect(organizationApi.update.mock.calls[1][1]).toMatchObject({
+      name: 'Sede renombrada',
+      municipality: 'Soacha',
+      capabilities: [OrganizationSiteCapability.NOC],
+      expectedUpdatedAt: latest.updatedAt,
+    });
+  });
+
+  it('conserva cada servicio marcado o quitado sobre los vigentes', async () => {
+    const latest = {
+      ...loaded,
+      capabilities: [...(loaded.capabilities ?? []), OrganizationSiteCapability.NOC],
+      updatedAt: '2026-12-27T11:00:00.000Z',
+    };
+    organizationApi.get.mockResolvedValueOnce(loaded).mockResolvedValueOnce(latest);
+    organizationApi.update
+      .mockRejectedValueOnce(
+        Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' }),
+      )
+      .mockResolvedValueOnce(latest);
+    const dialog = await openAndEdit();
+    fireEvent.click(dialog.getByRole('tab', { name: 'Servicios' }));
+    const unchecked = dialog
+      .getAllByRole('checkbox')
+      .find(
+        (box) =>
+          !(box as HTMLInputElement).checked && !box.closest('label')?.textContent?.includes('NOC'),
+      )!;
+    fireEvent.click(unchecked);
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+    await dialog.findByText(title);
+    fireEvent.click(dialog.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(dialog.queryByText(title)).not.toBeInTheDocument());
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(organizationApi.update).toHaveBeenCalledTimes(2));
+
+    const [first, second] = organizationApi.update.mock.calls.map((call) => call[1].capabilities);
+    expect(first).toHaveLength((loaded.capabilities ?? []).length + 1);
+    expect([...second].sort()).toEqual([...first, OrganizationSiteCapability.NOC].sort());
+  });
+
+  it('si el diálogo se cierra con el guardado en curso, avisa en la pantalla', async () => {
+    let reject!: (reason: unknown) => void;
+    organizationApi.get.mockResolvedValue(loaded);
+    organizationApi.update.mockReturnValueOnce(
+      new Promise((_resolve, rej) => {
+        reject = rej;
+      }),
+    );
+    const dialog = await openAndEdit();
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(organizationApi.update).toHaveBeenCalled());
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+    reject(Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' }));
+
+    expect(
+      await screen.findByText(/Otra persona cambió los datos de la sede «Sede centro»/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Editar sede Sede centro/i }));
+    const reopened = within(await screen.findByRole('dialog'));
+    expect(reopened.queryByText(title)).not.toBeInTheDocument();
+    expect(reopened.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled();
+  });
+
+  it('un 409 por código repetido conserva su mensaje y no ofrece cargar', async () => {
+    organizationApi.get.mockResolvedValue(loaded);
+    organizationApi.update.mockRejectedValueOnce(new ApiError(409, 'repetido'));
+    const dialog = await openAndEdit();
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(
+      await dialog.findByText('Ya existe una sede con ese código. Usa uno diferente.'),
+    ).toBeInTheDocument();
+    expect(dialog.queryByText(title)).not.toBeInTheDocument();
+    expect(
+      dialog.queryByRole('button', { name: 'Cargar la versión actual' }),
+    ).not.toBeInTheDocument();
+  });
+});

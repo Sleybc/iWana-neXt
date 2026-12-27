@@ -260,6 +260,7 @@ describe('OrganizationService', () => {
         ...(Array.isArray(value) ? value[0] : value),
       })),
       delete: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue(undefined),
     };
     mockTenantRun(manager);
 
@@ -321,12 +322,14 @@ describe('OrganizationService', () => {
       longitude: null,
       isPrimary: false,
       isActive: true,
+      updatedAt: new Date('2026-05-23T00:00:00.000Z'),
     };
     const manager = {
       findOne: jest.fn().mockResolvedValueOnce(existingSite).mockResolvedValueOnce(existingSite),
       create: jest.fn((_entity, value) => value),
       save: jest.fn().mockImplementation(async (_entity, value) => value),
       delete: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue(undefined),
     };
     mockTenantRun(manager);
 
@@ -340,6 +343,7 @@ describe('OrganizationService', () => {
       );
 
     const result = await service.update('site-1', {
+      expectedUpdatedAt: '2026-05-23T00:00:00.000Z',
       capabilities: [OrganizationSiteCapability.TECH_DISPATCH],
     });
 
@@ -387,12 +391,14 @@ describe('OrganizationService', () => {
       longitude: null,
       isPrimary: false,
       isActive: true,
+      updatedAt: new Date('2026-05-23T00:00:00.000Z'),
     };
     const manager = {
       findOne: jest.fn().mockResolvedValue(existingSite),
       create: jest.fn((_entity, value) => value),
       save: jest.fn().mockImplementation(async (_entity, value) => value),
       delete: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue(undefined),
     };
     mockTenantRun(manager);
 
@@ -405,7 +411,10 @@ describe('OrganizationService', () => {
         createSiteDetail({ capabilities: [OrganizationSiteCapability.CUSTOMER_SERVICE] }) as never,
       );
 
-    await service.update('site-1', { name: 'Sede norte actualizada' });
+    await service.update('site-1', {
+      expectedUpdatedAt: '2026-05-23T00:00:00.000Z',
+      name: 'Sede norte actualizada',
+    });
 
     expect(manager.delete).not.toHaveBeenCalledWith(OrganizationSiteCapabilityEntity, {
       tenantId: 'tenant-test',
@@ -432,12 +441,14 @@ describe('OrganizationService', () => {
       longitude: null,
       isPrimary: false,
       isActive: true,
+      updatedAt: new Date('2026-05-23T00:00:00.000Z'),
     };
     const manager = {
       findOne: jest.fn().mockResolvedValueOnce(existingSite).mockResolvedValueOnce(existingSite),
       create: jest.fn((_entity, value) => value),
       save: jest.fn().mockImplementation(async (_entity, value) => value),
       delete: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue(undefined),
     };
     mockTenantRun(manager);
 
@@ -448,7 +459,10 @@ describe('OrganizationService', () => {
       )
       .mockResolvedValueOnce(createSiteDetail({ capabilities: [] }) as never);
 
-    const result = await service.update('site-1', { capabilities: [] });
+    const result = await service.update('site-1', {
+      expectedUpdatedAt: '2026-05-23T00:00:00.000Z',
+      capabilities: [],
+    });
 
     expect(manager.delete).toHaveBeenCalledWith(OrganizationSiteCapabilityEntity, {
       tenantId: 'tenant-test',
@@ -518,12 +532,14 @@ describe('OrganizationService', () => {
       longitude: null,
       isPrimary: false,
       isActive: true,
+      updatedAt: new Date('2026-05-23T00:00:00.000Z'),
     };
     const manager = {
       findOne: jest.fn().mockResolvedValue(existingSite),
       create: jest.fn((_entity, value) => value),
       save: jest.fn().mockImplementation(async (_entity, value) => value),
       delete: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue(undefined),
     };
     mockTenantRun(manager);
 
@@ -543,6 +559,7 @@ describe('OrganizationService', () => {
       );
 
     const result = await service.update('site-1', {
+      expectedUpdatedAt: '2026-05-23T00:00:00.000Z',
       contactName: 'Mesa tecnica actualizada',
       contactPhone: '+573009998877',
     });
@@ -792,6 +809,7 @@ describe('OrganizationService', () => {
       code: 'NORTE',
       isPrimary: false,
       isActive: true,
+      updatedAt: new Date('2026-05-23T00:00:00.000Z'),
     };
     let manager: { findOne: jest.Mock; save: jest.Mock; query: jest.Mock; delete: jest.Mock };
 
@@ -820,7 +838,11 @@ describe('OrganizationService', () => {
       arrange(siteProfile);
 
       await expect(
-        service.update(siteId, { code: 'NORTE' }, { userId: 'actor', actorType: 'tenant' }),
+        service.update(
+          siteId,
+          { code: 'NORTE', expectedUpdatedAt: '2026-05-23T00:00:00.000Z' },
+          { userId: 'actor', actorType: 'tenant' },
+        ),
       ).rejects.toMatchObject({ response: { code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN' } });
 
       expect(codeQueries()).toHaveLength(0);
@@ -832,7 +854,11 @@ describe('OrganizationService', () => {
       arrange(siteProfile);
 
       await expect(
-        service.update(siteId, { isPrimary: false }, { userId: 'actor', actorType: 'tenant' }),
+        service.update(
+          siteId,
+          { isPrimary: false, expectedUpdatedAt: '2026-05-23T00:00:00.000Z' },
+          { userId: 'actor', actorType: 'tenant' },
+        ),
       ).rejects.toMatchObject({ response: { code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN' } });
 
       expect(manager.findOne).not.toHaveBeenCalled();
@@ -842,7 +868,11 @@ describe('OrganizationService', () => {
       arrange(siteProfile);
 
       await expect(
-        service.update(siteId, { name: 'Sede norte 2' }, { userId: 'actor', actorType: 'tenant' }),
+        service.update(
+          siteId,
+          { name: 'Sede norte 2', expectedUpdatedAt: '2026-05-23T00:00:00.000Z' },
+          { userId: 'actor', actorType: 'tenant' },
+        ),
       ).resolves.toBeDefined();
     });
 
@@ -850,16 +880,20 @@ describe('OrganizationService', () => {
       arrange(new Error('sin conexión'));
 
       await expect(
-        service.update(siteId, { code: 'OTRO' }, { userId: 'actor', actorType: 'tenant' }),
+        service.update(
+          siteId,
+          { code: 'OTRO', expectedUpdatedAt: '2026-05-23T00:00:00.000Z' },
+          { userId: 'actor', actorType: 'tenant' },
+        ),
       ).rejects.toMatchObject({ response: { code: 'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN' } });
     });
 
     it('sin actor se deniega', async () => {
       arrange(null);
 
-      await expect(service.update(siteId, { code: 'OTRO' })).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
+      await expect(
+        service.update(siteId, { code: 'OTRO', expectedUpdatedAt: '2026-05-23T00:00:00.000Z' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it.each([
@@ -872,7 +906,11 @@ describe('OrganizationService', () => {
         .mockResolvedValueOnce({ ...existing, id: 'site-2', code: 'SUR' });
 
       await expect(
-        service.update(siteId, { code: 'SUR' }, { userId: 'actor', actorType: 'tenant' }),
+        service.update(
+          siteId,
+          { code: 'SUR', expectedUpdatedAt: '2026-05-23T00:00:00.000Z' },
+          { userId: 'actor', actorType: 'tenant' },
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
     });
   });
@@ -904,12 +942,13 @@ describe('OrganizationService', () => {
     }
 
     // La decisión sale del horario leído antes y después de guardar, no del DTO.
-    const dto = { businessHours: [] } as never;
+    const dtoFor = (loaded: object[]) =>
+      ({ businessHours: [], expectedBusinessHours: loaded }) as never;
 
     it('emite el cambio del sábado tras guardar cuando pasa de cerrado a abierto', async () => {
       mockHours([monday, saturday(false)], [monday, saturday(true)]);
 
-      await service.replaceCompanyHours(dto);
+      await service.replaceCompanyHours(dtoFor([monday, saturday(false)]));
 
       expect(eventEmitterMock.emitAsync).toHaveBeenCalledWith(COMPANY_SATURDAY_CHANGED_EVENT, {
         tenantId: 'tenant-test',
@@ -920,7 +959,7 @@ describe('OrganizationService', () => {
     it('emite también al cerrar el sábado', async () => {
       mockHours([monday, saturday(true)], [monday]);
 
-      await service.replaceCompanyHours(dto);
+      await service.replaceCompanyHours(dtoFor([monday, saturday(true)]));
 
       expect(eventEmitterMock.emitAsync).toHaveBeenCalledTimes(1);
     });
@@ -928,7 +967,7 @@ describe('OrganizationService', () => {
     it('emite con el sábado abierto aunque no cambie: guardar de nuevo repara un evento perdido', async () => {
       mockHours([monday, saturday(true)], [{ ...monday, closesAt: '18:00:00' }, saturday(true)]);
 
-      await service.replaceCompanyHours(dto);
+      await service.replaceCompanyHours(dtoFor([monday, saturday(true)]));
 
       expect(eventEmitterMock.emitAsync).toHaveBeenCalledWith(COMPANY_SATURDAY_CHANGED_EVENT, {
         tenantId: 'tenant-test',
@@ -939,7 +978,7 @@ describe('OrganizationService', () => {
     it('no emite si el sábado sigue cerrado', async () => {
       mockHours([monday, saturday(false)], [{ ...monday, closesAt: '18:00:00' }]);
 
-      await service.replaceCompanyHours(dto);
+      await service.replaceCompanyHours(dtoFor([monday, saturday(false)]));
 
       expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
     });
@@ -950,7 +989,7 @@ describe('OrganizationService', () => {
 
       const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-      await expect(service.replaceCompanyHours(dto)).resolves.toHaveLength(2);
+      await expect(service.replaceCompanyHours(dtoFor([monday]))).resolves.toHaveLength(2);
       expect(logError).toHaveBeenCalledWith(
         expect.stringContaining(
           'organization.company_saturday_listener_failed tenantId=tenant-test',
@@ -994,9 +1033,10 @@ describe('OrganizationService', () => {
         .mockResolvedValueOnce(site as never)
         .mockResolvedValueOnce(createSiteDetail(dto) as never);
 
-      const result = await service.update('site-1', dto);
+      const body = { ...dto, expectedUpdatedAt: '2026-05-23T00:00:00.000Z' };
+      const result = await service.update('site-1', body);
 
-      expect(requestChangedFields(dto, result)).toEqual(expected);
+      expect(requestChangedFields(body, result)).toEqual(expected);
     });
   });
 });

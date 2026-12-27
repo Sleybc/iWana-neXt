@@ -597,7 +597,7 @@ describe('OrganizationController HTTP', () => {
     await request(app.getHttpServer())
       .patch('/api/v1/organization/sites/243f5a18-4adc-4ca5-8cce-f55b70a3412e')
       .set('Authorization', 'Bearer admin-token')
-      .send({ capabilities: [] })
+      .send({ capabilities: [], expectedUpdatedAt: '2026-05-23T00:00:00.000Z' })
       .expect(200)
       .expect(({ body }) => {
         expect(body.data.capabilities).toEqual([]);
@@ -619,7 +619,8 @@ describe('OrganizationController HTTP', () => {
     await request(app.getHttpServer())
       .patch('/api/v1/organization/sites/243f5a18-4adc-4ca5-8cce-f55b70a3412e')
       .set('Authorization', 'Bearer admin-token')
-      .send({ name: 'Sede centro actualizada' })
+      // PATCH de sede: la precondición es obligatoria desde la spec 2026-12-26 §15.
+      .send({ name: 'Sede centro actualizada', expectedUpdatedAt: '2026-05-23T00:00:00.000Z' })
       .expect(200)
       .expect(({ body }) => {
         expect(body.data.capabilities).toEqual([OrganizationSiteCapability.NOC]);

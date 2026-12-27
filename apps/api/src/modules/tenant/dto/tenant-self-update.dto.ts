@@ -1,4 +1,4 @@
-import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -87,6 +87,54 @@ class BrandingSourceXorConstraint implements ValidatorConstraintInterface {
   }
 }
 
+/** Valores cargados de `GET /tenants/me`: se comparan, no se validan ni se guardan. */
+class TenantProfileExpectedDto {
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  contactEmail?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  legalName?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  nit?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  nitDv?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  city?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  department?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  countryCode?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  phone?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  website?: string | null;
+}
+
 export class UpdateTenantSelfProfileDto {
   @IsOptional()
   @Transform(trimString)
@@ -150,6 +198,17 @@ export class UpdateTenantSelfProfileDto {
   )
   @MaxLength(255)
   website?: string | null;
+
+  @ApiPropertyOptional({
+    type: TenantProfileExpectedDto,
+    description:
+      'Obligatorio si se envía algún campo: el valor cargado de cada campo enviado (edición simultánea).',
+  })
+  @WhenProvided()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TenantProfileExpectedDto)
+  expected?: TenantProfileExpectedDto;
 }
 
 /**
@@ -314,6 +373,34 @@ export class UpdateTenantSelfBrandingDto {
   brandingMetadataDescription?: string | null;
 }
 
+/** Valores cargados de `GET /tenants/me/settings`; `features` queda fuera. */
+class TenantSettingsExpectedDto {
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  timezone?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  currency?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  language?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  country?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  pqrOperatorCode?: string | null;
+}
+
 export class UpdateTenantSelfSettingsDto {
   @IsOptional()
   @Transform(trimString)
@@ -360,4 +447,15 @@ export class UpdateTenantSelfSettingsDto {
   @ValidateNested()
   @Type(() => UpdateTenantSelfFeaturesDto)
   features?: UpdateTenantSelfFeaturesDto;
+
+  @ApiPropertyOptional({
+    type: TenantSettingsExpectedDto,
+    description:
+      'Obligatorio si se envía algún campo distinto de `features`: el valor cargado de cada uno (edición simultánea).',
+  })
+  @WhenProvided()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TenantSettingsExpectedDto)
+  expected?: TenantSettingsExpectedDto;
 }

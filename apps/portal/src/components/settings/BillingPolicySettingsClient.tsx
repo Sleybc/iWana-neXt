@@ -55,6 +55,7 @@ import {
   type BillingPolicyDraft,
 } from './billing-policy-copy';
 import { LiveSentence } from './LiveSentence';
+import { SectionChangedAlert } from './section-conflict';
 import { invalidateSettingsSource } from './settings-cache';
 import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
@@ -534,31 +535,15 @@ export function BillingPolicySettingsClient() {
           }
         >
           {hasConflict ? (
-            <Alert
+            <SectionChangedAlert
               ref={conflictRef}
-              tabIndex={-1}
-              variant="warning"
-              live="assertive"
-              icon={<TriangleAlert />}
-              action={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  loading={isReloading}
-                  onClick={() => void loadCurrentVersion()}
-                >
-                  Cargar la versión actual
-                </Button>
+              title="Otra persona cambió esta política mientras la editabas"
+              reloading={isReloading}
+              problem={
+                reloadError ? 'No pudimos cargar la versión actual. Intenta de nuevo.' : null
               }
-            >
-              <AlertTitle>Otra persona cambió esta política mientras la editabas</AlertTitle>
-              <AlertDescription>
-                No guardamos nada. Al cargar la versión actual conservamos lo que cambiaste, para
-                que lo revises antes de guardar.
-                {reloadError ? ' No pudimos cargar la versión actual. Intenta de nuevo.' : ''}
-              </AlertDescription>
-            </Alert>
+              onReload={() => void loadCurrentVersion()}
+            />
           ) : null}
           {saveError ? (
             <Alert variant="error" icon={<CircleAlert />}>

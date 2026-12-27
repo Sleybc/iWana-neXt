@@ -218,6 +218,7 @@ describe('TenantController — contratos self-service del tenant', () => {
         contactEmail: 'nuevo-contacto@empresa-test.co',
         legalName: 'Empresa Test SAS',
         city: 'Cali',
+        expected: { contactEmail: null, legalName: null, city: null },
       };
 
       const result = await controller.patchMeProfile(adminJwt, payload);
@@ -236,6 +237,7 @@ describe('TenantController — contratos self-service del tenant', () => {
       const payload = {
         timezone: 'America/Lima',
         features: { mfa_required_all: true },
+        expected: { timezone: 'America/Bogota' },
       };
 
       const result = await controller.patchMeSettings(adminJwt, payload);

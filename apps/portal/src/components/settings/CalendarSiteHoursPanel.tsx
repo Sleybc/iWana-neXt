@@ -32,11 +32,13 @@ import {
   buildBusinessHoursDraft,
   getBusinessHoursFieldId,
   validateBusinessHours,
+  toExpectedBusinessHours,
   type BusinessHoursValidationErrors,
   type BusinessHourDay,
 } from './BusinessHoursWeekEditor';
 import { BusinessHoursSaveBar } from './BusinessHoursSaveBar';
-import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
+import { CALENDAR_SETTINGS_COPY, SECTION_CHANGED_COPY } from './mod00-settings-labels';
+import { SectionChangedAlert, useSectionConflict } from './section-conflict';
 
 /** Sede del selector: con `hours.manage` sola el API manda solo id, nombre y estado (F-23). */
 export type CalendarSiteOption = Pick<OrganizationSiteSummary, 'id' | 'name'> & {
@@ -45,7 +47,7 @@ export type CalendarSiteOption = Pick<OrganizationSiteSummary, 'id' | 'name'> & 
 
 /**
  * Detalle del horario de una sede; `code` y `businessHoursResolved` faltan cuando viene de la ruta
- * de `hours.manage`.
+ * de `hours.manage`, y ahí lo heredado es el horario de la empresa.
  */
 type CalendarSiteDetail = OrganizationHoursSiteDetail & {
   code?: string | undefined;
@@ -94,17 +96,33 @@ export function CalendarSiteHoursPanel({
   const selectedSiteIdRef = useRef(selectedSiteId);
   const loadRequestIdRef = useRef(0);
   const mutationRequestIdRef = useRef(0);
+  const conflict = useSectionConflict();
+  const clearConflict = conflict.clear;
   const hasSelectedSite = Boolean(
     selectedSiteId && sites.some((site) => site.id === selectedSiteId),
   );
-  // En una sede sin horario propio el API manda `businessHours` vacío: la base es lo que hereda.
+  // En una sede sin horario propio el API manda `businessHours` vacío: rige lo que hereda. Lo que
+  // se ve, lo que se envía como esperado y la base de la mezcla salen de este mismo dato.
   const savedHours =
     siteDetail?.businessHoursMode === 'BASE'
-      ? (companyHours ?? siteDetail.businessHoursResolved)
+      ? (siteDetail.businessHoursResolved ?? companyHours)
       : siteDetail?.businessHours;
   const baseline = buildBusinessHoursDraft(savedHours ?? []);
   const draft = baseline.map((day) => edits.find((edit) => edit.weekday === day.weekday) ?? day);
   const isDraftDirty = !areBusinessHoursEqual(draft, baseline);
+
+  // El horario de la empresa guardado o recargado en esta pantalla llega a la sede que hereda.
+  const companyHoursRef = useRef(companyHours);
+  useEffect(() => {
+    if (companyHours === companyHoursRef.current) return;
+    companyHoursRef.current = companyHours;
+    if (!companyHours) return;
+    setSiteDetail((detail) =>
+      detail?.businessHoursMode === 'BASE'
+        ? { ...detail, businessHoursResolved: companyHours }
+        : detail,
+    );
+  }, [companyHours]);
 
   function handleDraftChange(next: BusinessHourDay[]) {
     setEdits(
@@ -146,6 +164,7 @@ export function CalendarSiteHoursPanel({
     setValidationErrors({});
     setFeedback(null);
     setError(null);
+    clearConflict();
   }
 
   function isActiveRequest(siteId: string, requestId: number) {
@@ -166,6 +185,7 @@ export function CalendarSiteHoursPanel({
       setIsLoadingDetail(true);
       setError(null);
       setFeedback(null);
+      clearConflict();
 
       try {
         const detail = hoursRouteOnly
@@ -191,7 +211,7 @@ export function CalendarSiteHoursPanel({
         }
       }
     },
-    [hoursRouteOnly],
+    [clearConflict, hoursRouteOnly],
   );
 
   useEffect(() => {
@@ -203,6 +223,7 @@ export function CalendarSiteHoursPanel({
       setFeedback(null);
       setError(null);
       setValidationErrors({});
+      clearConflict();
       return;
     }
 
@@ -219,8 +240,9 @@ export function CalendarSiteHoursPanel({
       setFeedback(null);
       setError(null);
       setValidationErrors({});
+      clearConflict();
     }
-  }, [selectedSiteId, sites]);
+  }, [clearConflict, selectedSiteId, sites]);
 
   useEffect(() => {
     if (selectedSiteId && hasSelectedSite) {
@@ -260,6 +282,7 @@ export function CalendarSiteHoursPanel({
 
     try {
       const updated = await organizationApi.replaceBusinessHours(siteId, {
+        expectedBusinessHours: toExpectedBusinessHours(savedHours ?? []),
         businessHours: draft.map((entry) => ({
           weekday: entry.weekday,
           isOpen: entry.isOpen,
@@ -276,12 +299,12 @@ export function CalendarSiteHoursPanel({
       setEdits([]);
       onDirtyChange?.(false);
       setFeedback(CALENDAR_SETTINGS_COPY.siteSaveSuccess);
-    } catch {
+    } catch (saveError) {
       if (!isActiveMutation(siteId, requestId)) {
         return;
       }
 
-      setError(CALENDAR_SETTINGS_COPY.siteSaveError);
+      if (!conflict.report(saveError)) setError(CALENDAR_SETTINGS_COPY.siteSaveError);
     } finally {
       setIsSaving(false);
     }
@@ -308,6 +331,7 @@ export function CalendarSiteHoursPanel({
       setSiteDetail(updated);
       setEdits([]);
       setValidationErrors({});
+      clearConflict();
       onDirtyChange?.(false);
       setFeedback(CALENDAR_SETTINGS_COPY.siteClearSuccess);
       requestAnimationFrame(() => panelTitleRef.current?.focus());
@@ -320,6 +344,35 @@ export function CalendarSiteHoursPanel({
     } finally {
       setIsSaving(false);
     }
+  }
+
+  async function loadCurrentVersion() {
+    if (!siteDetail) return;
+
+    const siteId = siteDetail.id;
+    let detail: CalendarSiteDetail = hoursRouteOnly
+      ? await organizationApi.getHoursSite(siteId)
+      : await organizationApi.get(siteId);
+    // La ruta de horarios no resuelve la herencia: se lee la empresa en el mismo momento.
+    if (detail.businessHoursMode === 'BASE' && !detail.businessHoursResolved) {
+      detail = { ...detail, businessHoursResolved: await organizationApi.getCompanyHours() };
+    }
+    if (selectedSiteIdRef.current !== siteId) return;
+
+    const nextBaseline = buildBusinessHoursDraft(
+      (detail.businessHoursMode === 'BASE' ? detail.businessHoursResolved : detail.businessHours) ??
+        [],
+    );
+    // Un día editado que ya coincide con lo vigente deja de ser un cambio.
+    setEdits((current) =>
+      current.filter((edit) =>
+        nextBaseline.some(
+          (saved) => saved.weekday === edit.weekday && !areBusinessHoursEqual([saved], [edit]),
+        ),
+      ),
+    );
+    setSiteDetail(detail);
+    panelTitleRef.current?.focus();
   }
 
   function handleRetryDetail() {
@@ -424,6 +477,16 @@ export function CalendarSiteHoursPanel({
             </Alert>
           ) : null}
 
+          {conflict.hasConflict ? (
+            <SectionChangedAlert
+              {...conflict.alert}
+              title={SECTION_CHANGED_COPY.siteHoursTitle}
+              onReload={() =>
+                void conflict.reload(loadCurrentVersion, SECTION_CHANGED_COPY.siteGone)
+              }
+            />
+          ) : null}
+
           {!canEdit ? (
             <Alert variant="primary" icon={<Info />}>
               <AlertTitle>{CALENDAR_SETTINGS_COPY.calendarReadOnlyHint}</AlertTitle>
@@ -505,6 +568,7 @@ export function CalendarSiteHoursPanel({
                       ? CALENDAR_SETTINGS_COPY.siteHoursValidationError
                       : undefined
                   }
+                  blockedReason={conflict.blockedReason}
                   onSave={() => void handleSaveOverride()}
                 />
               ) : null}

@@ -251,9 +251,22 @@ async function createDisposableTenant(): Promise<void> {
   adminToken = admin.accessToken;
 
   // RS-13: sin identidad fiscal del emisor no se emite.
+  // Edición simultánea (spec 2026-12-26 §15): se envía lo que se cargó.
+  const company = await expectJson<Record<string, unknown>>('/tenants/me', 'GET', 200, {
+    headers: tenantHeaders(),
+  });
   await expectJson('/tenants/me/profile', 'PATCH', 200, {
     headers: tenantHeaders(),
-    data: { legalName: 'Operador Sintético E2E', nit: '900000001', nitDv: '7' },
+    data: {
+      legalName: 'Operador Sintético E2E',
+      nit: '900000001',
+      nitDv: '7',
+      expected: {
+        legalName: company.legalName ?? null,
+        nit: company.nit ?? null,
+        nitDv: company.nitDv ?? null,
+      },
+    },
   });
 }
 

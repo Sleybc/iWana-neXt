@@ -193,6 +193,7 @@ describe('OperatorContractProfileSection', () => {
         annualIncreaseCapPercent: null,
         equipmentIncidentReportChannel: null,
         otherConditions: null,
+        expectedUpdatedAt: null,
       }),
     );
     expect(
@@ -248,5 +249,126 @@ describe('OperatorContractProfileSection', () => {
         'No tienes permiso para consultar los datos del operador para contratos.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+/** El 409 de edición simultánea tal como lo entrega `ApiError`. */
+const sectionChanged = () =>
+  Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' });
+
+describe('OperatorContractProfileSection, edición simultánea', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const title = 'Otra persona cambió los datos del operador mientras los editabas';
+  const latest: OperatorContractProfile = {
+    ...completeProfile,
+    reconnectionFee: 22000,
+    annualIncreaseCapPercent: 7,
+    updatedAt: '2026-12-27T15:00:00.000Z',
+  };
+
+  it('conserva lo tocado, con la lista de canales entera, y guarda con la versión nueva', async () => {
+    organizationApi.getContractProfile
+      .mockResolvedValueOnce({ data: completeProfile, meta: { missingFields: [] } })
+      .mockResolvedValueOnce({ data: latest, meta: { missingFields: [] } });
+    organizationApi.updateContractProfile
+      .mockRejectedValueOnce(sectionChanged())
+      .mockResolvedValueOnce({ data: latest, meta: { missingFields: [] } });
+    render(<OperatorContractProfileSection canEdit />);
+
+    fireEvent.change(await screen.findByLabelText('Dato de contacto'), {
+      target: { value: '6017770000' },
+    });
+    fireEvent.change(screen.getByLabelText('Costo de reconexión (COP)'), {
+      target: { value: '18000' },
+    });
+    const save = screen.getByRole('button', { name: 'Guardar datos del operador' });
+    fireEvent.click(save);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(organizationApi.updateContractProfile.mock.calls[0][0].expectedUpdatedAt).toBe(
+      completeProfile.updatedAt,
+    );
+    expect(save).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Dato de contacto')).toHaveValue('6017770000');
+    expect(screen.getByLabelText('Costo de reconexión (COP)')).toHaveValue('18000');
+    expect(screen.getByLabelText('Tope de incremento anual (%)')).toHaveValue('7');
+
+    fireEvent.click(save);
+    await waitFor(() => expect(organizationApi.updateContractProfile).toHaveBeenCalledTimes(2));
+    expect(organizationApi.updateContractProfile.mock.calls[1][0]).toMatchObject({
+      expectedUpdatedAt: latest.updatedAt,
+      reconnectionFee: 18000,
+      annualIncreaseCapPercent: 7,
+      customerServiceChannels: [{ kind: 'PHONE', value: '6017770000', label: 'Línea' }],
+    });
+  });
+
+  const phone = { kind: 'PHONE' as const, value: '6015550000', label: 'Línea' };
+  const second = { kind: 'PHONE' as const, value: '6016660000', label: 'Ventas' };
+  const contactValues = () =>
+    screen
+      .queryAllByLabelText('Dato de contacto')
+      .map((input) => (input as HTMLInputElement).value);
+
+  it.each([
+    {
+      name: 'agregó un canal',
+      initial: [phone],
+      edit: () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar medio de atención' }));
+        fireEvent.change(screen.getAllByLabelText('Dato de contacto')[1]!, {
+          target: { value: '6017770000' },
+        });
+      },
+      expected: [phone, { kind: 'PHONE', value: '6017770000', label: null }],
+    },
+    {
+      name: 'quitó un canal',
+      initial: [phone, second],
+      edit: () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Quitar medio de atención 1' })),
+      expected: [second],
+    },
+    {
+      name: 'quitó el único canal',
+      initial: [phone],
+      edit: () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Quitar medio de atención 1' })),
+      expected: [],
+    },
+  ])('si la persona $name, las filas visibles son lo que se envía', async (scenario) => {
+    const loaded = { ...completeProfile, customerServiceChannels: scenario.initial };
+    const current = { ...latest, customerServiceChannels: scenario.initial };
+    organizationApi.getContractProfile
+      .mockResolvedValueOnce({ data: loaded, meta: { missingFields: [] } })
+      .mockResolvedValueOnce({ data: current, meta: { missingFields: [] } });
+    organizationApi.updateContractProfile
+      .mockRejectedValueOnce(sectionChanged())
+      .mockResolvedValueOnce({ data: current, meta: { missingFields: [] } });
+    render(<OperatorContractProfileSection canEdit />);
+    await screen.findByLabelText('Razón social');
+    scenario.edit();
+    const save = screen.getByRole('button', { name: 'Guardar datos del operador' });
+    fireEvent.click(save);
+    await screen.findByText(title);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(contactValues()).toEqual(scenario.expected.map((channel) => channel.value));
+    expect(save).toBeEnabled();
+    expect(screen.queryByText('No hay cambios por guardar')).not.toBeInTheDocument();
+
+    fireEvent.click(save);
+    await waitFor(() => expect(organizationApi.updateContractProfile).toHaveBeenCalledTimes(2));
+    expect(organizationApi.updateContractProfile.mock.calls[1][0]).toMatchObject({
+      reconnectionFee: 22000,
+      customerServiceChannels: scenario.expected,
+    });
   });
 });

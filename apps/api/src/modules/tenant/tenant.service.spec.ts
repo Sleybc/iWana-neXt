@@ -934,7 +934,11 @@ describe('TenantService', () => {
     redisMulti.exec.mockRejectedValue(new Error('Redis caído'));
 
     await expect(
-      service.updateTenantSelfProfile('tenant-uuid-001', { city: 'Cali' }, 'usr-1'),
+      service.updateTenantSelfProfile(
+        'tenant-uuid-001',
+        { city: 'Cali', expected: { city: tenant.city ?? null } },
+        'usr-1',
+      ),
     ).rejects.toThrow('Redis caído');
 
     expect(auditServiceMock.log).toHaveBeenCalledWith(
@@ -943,6 +947,19 @@ describe('TenantService', () => {
         newValue: expect.objectContaining({ city: 'Cali' }),
       }),
     );
+  });
+
+  it('updateTenantSelfProfile guarda el dígito de verificación del NIT', async () => {
+    repo.findOne.mockResolvedValue(buildTenant({ status: TenantStatus.ACTIVE, nitDv: null }));
+    repo.save.mockImplementation(async (updated) => updated as Tenant);
+
+    const result = await service.updateTenantSelfProfile('tenant-uuid-001', {
+      nitDv: '7',
+      expected: { nitDv: null },
+    });
+
+    expect(result.nitDv).toBe('7');
+    expect(repo.save).toHaveBeenCalledWith(expect.objectContaining({ nitDv: '7' }));
   });
 
   describe('fila de la empresa ocupada', () => {

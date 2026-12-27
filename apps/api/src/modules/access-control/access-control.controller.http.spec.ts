@@ -441,6 +441,8 @@ describe('AccessControlController HTTP', () => {
       .set('Authorization', 'Bearer admin-token')
       .send({
         permissionKeys: [AccessPermissionKey.SETTINGS_READ, AccessPermissionKey.SETTINGS_READ],
+        // Con la precondición presente, el 400 solo puede venir del duplicado.
+        expectedPermissionKeys: [],
       })
       .expect(400);
   });
@@ -461,7 +463,11 @@ describe('AccessControlController HTTP', () => {
     await request(app.getHttpServer())
       [verb](url)
       .set('Authorization', 'Bearer admin-token')
-      .send(method === 'POST' ? { name: 'Rol amplio', permissionKeys } : { permissionKeys })
+      .send({
+        permissionKeys,
+        ...(method === 'POST' ? { name: 'Rol amplio' } : {}),
+        ...(method === 'PUT' ? { expectedPermissionKeys: permissionKeys } : {}),
+      })
       .expect(status);
   });
 

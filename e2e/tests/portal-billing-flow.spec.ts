@@ -229,9 +229,22 @@ async function createDisposableTenant(): Promise<void> {
   adminToken = admin.accessToken;
 
   // Identidad fiscal del emisor (RS-13): sin razón social y NIT no se emite.
+  // Edición simultánea (spec 2026-12-26 §15): se envía lo que se cargó.
+  const company = await expectJson<Record<string, unknown>>(api, '/tenants/me', 'GET', 200, {
+    headers: apiHeaders(adminToken, TENANT_SLUG),
+  });
   await expectJson(api, '/tenants/me/profile', 'PATCH', 200, {
     headers: apiHeaders(adminToken, TENANT_SLUG),
-    data: { legalName: 'Operador Sintético E2E', nit: '900000001', nitDv: '7' },
+    data: {
+      legalName: 'Operador Sintético E2E',
+      nit: '900000001',
+      nitDv: '7',
+      expected: {
+        legalName: company.legalName ?? null,
+        nit: company.nit ?? null,
+        nitDv: company.nitDv ?? null,
+      },
+    },
   });
 
   // Punto 8: el ciclo se elige según la fecha de la corrida, no por calendario fijo.

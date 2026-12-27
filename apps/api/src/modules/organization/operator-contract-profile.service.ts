@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import {
   AuditAction,
   OperatorContractProfileSchema,
+  SECTION_CHANGED,
+  SECTION_CHANGED_MESSAGE,
   missingOperatorContractFields,
   type OperatorContractProfile,
   type OperatorContractRequiredField,
@@ -74,7 +76,18 @@ export class OperatorContractProfileService implements OperatorContractProfileRe
       this.dataSource,
       ctx.schemaName,
       async (qr) => {
+        // `FOR UPDATE` no bloquea una fila que aún no existe: dos primeros guardados.
+        await qr.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
+          'operator-contract-profile',
+          ctx.tenantId,
+        ]);
         const before = await this.readRow(qr, ctx.tenantId, true);
+        const savedAt = before?.updated_at ? new Date(before.updated_at).getTime() : null;
+        const loadedAt =
+          input.expectedUpdatedAt === null ? null : Date.parse(input.expectedUpdatedAt);
+        if (savedAt !== loadedAt) {
+          throw new ConflictException({ code: SECTION_CHANGED, message: SECTION_CHANGED_MESSAGE });
+        }
         await qr.query(
           `INSERT INTO operator_contract_profile
              (tenant_id, quality_and_coverage_url, customer_service_channels, reconnection_fee,

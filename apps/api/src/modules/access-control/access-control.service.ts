@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -29,6 +30,8 @@ import {
   isPlatformOnlyRole,
   type UpdateAccessProfileRequest,
   UserRole,
+  SECTION_CHANGED,
+  SECTION_CHANGED_MESSAGE,
 } from '@iwana/shared';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
@@ -449,7 +452,8 @@ export class AccessControlService {
     const result = await runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.ensurePermissionCatalogSeeded(qr.manager, ctx.tenantId);
 
-      const profile = await this.findProfileEntity(qr.manager, ctx.tenantId, id);
+      // Con la fila bloqueada, dos guardados del mismo perfil van uno detrás del otro.
+      const profile = await this.findProfileEntity(qr.manager, ctx.tenantId, id, true);
       await this.validatePermissionKeys(qr.manager, ctx.tenantId, {
         permissionKeys: dto.permissionKeys,
         baseRoleConstraint: profile.baseRoleConstraint,
@@ -460,6 +464,13 @@ export class AccessControlService {
       this.accessEscalationService.assertKeysWithin(ceiling, dto.permissionKeys);
 
       const before = await this.loadProfileView(qr.manager, ctx.tenantId, id);
+      const loaded = new Set<string>(dto.expectedPermissionKeys);
+      if (
+        loaded.size !== before.permissions.length ||
+        !before.permissions.every((key) => loaded.has(key))
+      ) {
+        throw new ConflictException({ code: SECTION_CHANGED, message: SECTION_CHANGED_MESSAGE });
+      }
       const assignees = await this.activeAssigneeIds(qr.manager, ctx.tenantId, id);
       const keysBefore = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
       await this.replaceProfilePermissionsInternal(
@@ -508,8 +519,16 @@ export class AccessControlService {
       // `permissionKeys` del cuerpo no informa: cuenta `permissions`, y solo si cambió el conjunto.
       return declareAuditChanges(
         after,
-        { permissionKeys: null, permissions: [...before.permissions].sort() },
-        { permissionKeys: null, permissions: [...after.permissions].sort() },
+        {
+          permissionKeys: null,
+          expectedPermissionKeys: null,
+          permissions: [...before.permissions].sort(),
+        },
+        {
+          permissionKeys: null,
+          expectedPermissionKeys: null,
+          permissions: [...after.permissions].sort(),
+        },
       );
     });
 
@@ -1504,8 +1523,12 @@ export class AccessControlService {
     manager: EntityManager,
     tenantId: string,
     id: string,
+    forUpdate = false,
   ): Promise<AccessProfile> {
-    const profile = await manager.findOne(AccessProfile, { where: { tenantId, id } });
+    const profile = await manager.findOne(AccessProfile, {
+      where: { tenantId, id },
+      ...(forUpdate ? { lock: { mode: 'for_no_key_update' as const } } : {}),
+    });
     if (!profile) {
       throw new NotFoundException(`Perfil ${id} no encontrado.`);
     }

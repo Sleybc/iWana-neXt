@@ -248,6 +248,7 @@ describe('Tenant settings', () => {
     const data = await service.updateTenantSelfSettings(tenant.id, {
       timezone: 'America/Guayaquil',
       features: { mfa_required_all: true },
+      expected: { timezone: 'America/Bogota' },
     });
 
     expect(data.timezone).toBe('America/Guayaquil');
@@ -278,6 +279,12 @@ describe('Tenant settings', () => {
         legalName: 'ISP Renovado SAS',
         city: 'Medellín',
         phone: '+573009998877',
+        expected: {
+          contactEmail: 'ops@example.test',
+          legalName: 'ISP Test SAS',
+          city: 'Bogotá',
+          phone: '+573001112233',
+        },
       },
       'actor-1',
     );
@@ -359,7 +366,7 @@ describe('Tenant settings', () => {
 
       const result = await service.updateTenantSelfSettings(
         tenant.id,
-        { pqrOperatorCode: '0042' },
+        { pqrOperatorCode: '0042', expected: { pqrOperatorCode: null } },
         actorId,
       );
 
@@ -384,7 +391,11 @@ describe('Tenant settings', () => {
       repo.findOne.mockResolvedValue(tenant);
       repo.save.mockImplementation(async (entity) => entity as Tenant);
 
-      await service.updateTenantSelfSettings(tenant.id, { currency: 'USD' }, actorId);
+      await service.updateTenantSelfSettings(
+        tenant.id,
+        { currency: 'USD', expected: { currency: 'COP' } },
+        actorId,
+      );
 
       expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
     });
@@ -397,7 +408,7 @@ describe('Tenant settings', () => {
 
       const result = await service.updateTenantSelfSettings(
         tenant.id,
-        { pqrOperatorCode: '0042' },
+        { pqrOperatorCode: '0042', expected: { pqrOperatorCode: null } },
         actorId,
       );
 

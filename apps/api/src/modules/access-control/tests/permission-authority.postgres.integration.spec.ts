@@ -308,6 +308,39 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
     expect(JSON.stringify(audit?.new_value)).not.toMatch(/@example\.test/u);
   });
 
+  it('edición simultánea de permisos: uno gana, el otro 409 sin escribir ni auditar', async () => {
+    const profile = await run(() =>
+      accessControl.createProfile(
+        { name: 'Simultáneo', permissionKeys: [AccessPermissionKey.ORGANIZATION_HOURS_MANAGE] },
+        { userId: adminId },
+      ),
+    );
+    const save = (key: AccessPermissionKey) =>
+      run(() =>
+        accessControl.replaceProfilePermissions(
+          profile.id,
+          { permissionKeys: [key], expectedPermissionKeys: profile.permissions },
+          { userId: adminId },
+        ),
+      );
+
+    const results = await Promise.allSettled([
+      save(AccessPermissionKey.SETTINGS_MANAGE),
+      save(AccessPermissionKey.SETTINGS_READ),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+      reason: { status: 409, response: { code: 'SECTION_CHANGED' } },
+    });
+    const audited = await sql<{ total: number }>(
+      `SELECT COUNT(*)::int AS total FROM audit_logs
+        WHERE entity_type = 'access_profile_permissions' AND entity_id = $1`,
+      [profile.id],
+    );
+    expect(audited[0]?.total).toBe(1);
+  });
+
   it('RF-ACC-30: asignar y editar un rol de empresa audita el delta de claves por usuario', async () => {
     const hr = await createUser(UserRole.HR);
     const profile = await run(() =>
@@ -320,7 +353,10 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
     await run(() =>
       accessControl.replaceProfilePermissions(
         profile.id,
-        { permissionKeys: [AccessPermissionKey.SETTINGS_MANAGE] },
+        {
+          permissionKeys: [AccessPermissionKey.SETTINGS_MANAGE],
+          expectedPermissionKeys: profile.permissions,
+        },
         { userId: adminId },
       ),
     );

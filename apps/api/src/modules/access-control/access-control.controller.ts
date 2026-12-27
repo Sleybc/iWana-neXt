@@ -169,6 +169,28 @@ export class AccessControlController {
   @Roles(UserRole.ADMIN)
   @Permissions(AccessPermissionKey.ACCESS_PROFILES_MANAGE)
   @ApiOperation({ summary: 'Reemplazar permisos activos de un perfil' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['permissionKeys', 'expectedPermissionKeys'],
+      properties: {
+        permissionKeys: {
+          type: 'array',
+          items: { type: 'string', enum: Object.values(AccessPermissionKey) },
+        },
+        expectedPermissionKeys: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Claves del perfil tal como se cargaron, en cualquier orden (edición simultánea).',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 409,
+    description: '`SECTION_CHANGED`: otra persona cambió los permisos después de cargarlos.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Permisos del perfil actualizados (envuelto en `data`).',

@@ -751,3 +751,28 @@ export function getAccessModuleLabel(moduleKey: string): string {
 
   return labels[moduleKey] ?? 'Sección';
 }
+
+/** Edición simultánea (spec 2026-12-26 §15). */
+export const SECTION_CHANGED_COPY = {
+  companyHoursTitle: 'Otra persona cambió el horario de la empresa mientras lo editabas',
+  siteHoursTitle: 'Otra persona cambió el horario de la sede mientras lo editabas',
+  profileTitle: 'Otra persona cambió los datos de la empresa mientras los editabas',
+  settingsTitle: 'Otra persona cambió las preferencias de operación mientras las editabas',
+  contractTitle: 'Otra persona cambió los datos del operador mientras los editabas',
+  siteTitle: 'Otra persona cambió los datos de la sede mientras los editabas',
+  permissionsTitle: 'Otra persona cambió los accesos del perfil mientras los editabas',
+  text: 'No guardamos nada. Al cargar la versión actual conservamos lo que cambiaste, para que lo revises antes de guardar.',
+  textPurposeSaved:
+    'Guardamos la finalidad, pero no los accesos. Al cargar la versión actual conservamos lo que cambiaste, para que lo revises antes de guardar.',
+  action: 'Cargar la versión actual',
+  blocked: 'Carga la versión actual antes de guardar.',
+  reloadFailed: 'No pudimos cargar la versión actual. Intenta de nuevo.',
+  siteGone: 'La sede ya no existe. Lo que cambiaste sigue aquí, pero no se puede guardar.',
+  siteNotSaved: (name: string) =>
+    `Otra persona cambió los datos de la sede «${name}» mientras la guardabas. No guardamos nada. Ábrela de nuevo para ver la versión actual.`,
+  profileNotSaved: (name: string, purposeSaved: boolean) =>
+    `Otra persona cambió los accesos del perfil «${name}» mientras lo guardabas. ${
+      purposeSaved ? 'Guardamos la finalidad, pero no los accesos.' : 'No guardamos nada.'
+    } Vuelve a ese perfil y guarda de nuevo para ver la versión actual.`,
+  profileGone: 'El perfil ya no existe. Lo que marcaste sigue aquí, pero no se puede guardar.',
+} as const;

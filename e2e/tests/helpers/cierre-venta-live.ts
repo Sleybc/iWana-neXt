@@ -106,9 +106,11 @@ export async function publishApprovedContractTemplate(
   adminToken: string,
   suffix: string,
 ): Promise<void> {
+  const company = await api<Record<string, unknown>>(page, adminToken, 'GET', '/tenants/me');
   await api(page, adminToken, 'PATCH', '/tenants/me/profile', {
     legalName: 'Operador Sintético QA S.A.S.',
     nit: '900000001',
+    expected: { legalName: company['legalName'] ?? null, nit: company['nit'] ?? null },
   });
   const html = readFileSync(
     resolve(
@@ -144,6 +146,7 @@ export async function completeOperatorContractProfile(page: Page, adminToken: st
     annualIncreaseCapPercent: 5,
     equipmentIncidentReportChannel: 'Línea 6010000000 o soporte@operador-qa.example.invalid',
     otherConditions: profile['otherConditions'] ?? null,
+    expectedUpdatedAt: profile['updatedAt'] ?? null,
   });
 }
 

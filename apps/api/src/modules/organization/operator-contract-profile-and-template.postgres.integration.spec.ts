@@ -108,6 +108,7 @@ describeWithDb('Datos del operador y plantilla de contrato (PostgreSQL real)', (
       annualIncreaseCapPercent: 5.25,
       equipmentIncidentReportChannel: 'Línea de soporte',
       otherConditions: null,
+      expectedUpdatedAt: null,
     };
     const created = await asTenant(() => profiles.update(input, { userId: publisherId }));
     expect(created.missingFields).toEqual([]);
@@ -117,7 +118,10 @@ describeWithDb('Datos del operador y plantilla de contrato (PostgreSQL real)', (
     });
 
     const updated = await asTenant(() =>
-      profiles.update({ ...input, reconnectionFee: null }, { userId: publisherId }),
+      profiles.update(
+        { ...input, reconnectionFee: null, expectedUpdatedAt: created.profile.updatedAt },
+        { userId: publisherId },
+      ),
     );
     expect(updated.missingFields).toEqual(['reconnectionFee']);
     const rows = (await dataSource.query(

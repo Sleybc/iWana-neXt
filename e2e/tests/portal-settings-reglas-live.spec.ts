@@ -147,6 +147,7 @@ test.describe('Centro de configuración ola 3 contra API real', () => {
         'SUNDAY',
       ];
       await api(page, 'PUT', '/organization/business-hours/company', {
+        expectedBusinessHours: await api(page, 'GET', '/organization/business-hours/company'),
         businessHours: weekdays.map((weekday) => ({
           weekday,
           isOpen: true,

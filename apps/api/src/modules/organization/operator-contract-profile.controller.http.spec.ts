@@ -85,6 +85,7 @@ const body = {
   annualIncreaseCapPercent: 4,
   equipmentIncidentReportChannel: 'Línea de soporte',
   otherConditions: null,
+  expectedUpdatedAt: null,
 };
 
 describe('OperatorContractProfileController HTTP', () => {

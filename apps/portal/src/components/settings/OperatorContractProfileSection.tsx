@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { Plus, RefreshCcw, Trash2 } from 'lucide-react';
 import {
@@ -26,7 +26,8 @@ import {
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
 import { ApiError, organizationApi } from '@/lib/api-client';
-import { SETTINGS_SAVE_COPY } from './mod00-settings-labels';
+import { SECTION_CHANGED_COPY, SETTINGS_SAVE_COPY } from './mod00-settings-labels';
+import { rebaseForm, SectionChangedAlert, useSectionConflict } from './section-conflict';
 
 /** Máximo de medios de atención (esquema compartido). */
 export const MAX_CUSTOMER_SERVICE_CHANNELS = 10;
@@ -110,7 +111,9 @@ function nullableNumber(value: string): number | null {
   return Number.isNaN(parsed) ? Number.NaN : parsed;
 }
 
-function toPayload(values: ContractProfileFormValues): UpdateOperatorContractProfileInput {
+function toPayload(
+  values: ContractProfileFormValues,
+): Omit<UpdateOperatorContractProfileInput, 'expectedUpdatedAt'> {
   return {
     qualityAndCoverageUrl: nullableText(values.qualityAndCoverageUrl),
     customerServiceChannels: values.customerServiceChannels.map((channel) => ({
@@ -152,6 +155,7 @@ export function OperatorContractProfileSection({
     register,
     handleSubmit,
     reset,
+    getValues,
     setError,
     clearErrors,
     formState: { errors, isDirty, isSubmitting },
@@ -188,7 +192,21 @@ export function OperatorContractProfileSection({
     void load();
   }, [load]);
 
-  const saveReason = canEdit && !isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : '';
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const conflict = useSectionConflict();
+
+  async function loadCurrentVersion() {
+    if (!profile) return;
+    const response = await organizationApi.getContractProfile();
+    rebaseForm({ getValues, reset }, toFormValues(profile), toFormValues(response.data));
+    setProfile(response.data);
+    setMissingFields(response.meta?.missingFields ?? []);
+    titleRef.current?.focus();
+  }
+
+  const saveReason = canEdit
+    ? (conflict.blockedReason ?? (!isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : ''))
+    : '';
   const saveHintId = useId();
 
   const onSubmit = async (values: ContractProfileFormValues) => {
@@ -196,7 +214,10 @@ export function OperatorContractProfileSection({
     setSuccess(null);
     clearErrors();
 
-    const parsed = UpdateOperatorContractProfileSchema.safeParse(toPayload(values));
+    const parsed = UpdateOperatorContractProfileSchema.safeParse({
+      ...toPayload(values),
+      expectedUpdatedAt: profile?.updatedAt ?? null,
+    });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const [root, index, leaf] = issue.path;
@@ -227,6 +248,7 @@ export function OperatorContractProfileSection({
       reset(toFormValues(response.data));
       setSuccess('Los datos del operador para contratos quedaron guardados.');
     } catch (error) {
+      if (conflict.report(error)) return;
       setServerError(
         error instanceof ApiError && error.status === 403
           ? 'No tienes permiso para cambiar estos datos.'
@@ -239,6 +261,7 @@ export function OperatorContractProfileSection({
 
   return (
     <Panel
+      titleRef={titleRef}
       title="Datos del operador para contratos"
       description="Información que se imprime en el contrato único de servicios. Sin los datos obligatorios no se puede generar el contrato."
       busy={loadState === 'loading'}
@@ -273,6 +296,14 @@ export function OperatorContractProfileSection({
 
       {loadState === 'ready' && profile ? (
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="min-w-0 space-y-6">
+          {conflict.hasConflict ? (
+            <SectionChangedAlert
+              {...conflict.alert}
+              title={SECTION_CHANGED_COPY.contractTitle}
+              onReload={() => void conflict.reload(loadCurrentVersion)}
+            />
+          ) : null}
+
           {missingFields.length > 0 ? (
             <Alert variant="warning">
               <AlertTitle>Faltan datos obligatorios para generar contratos</AlertTitle>
@@ -455,7 +486,7 @@ export function OperatorContractProfileSection({
                   type="submit"
                   className="w-full shrink-0 sm:w-auto"
                   loading={isSubmitting}
-                  disabled={isSubmitting || !isDirty}
+                  disabled={isSubmitting || !isDirty || conflict.hasConflict}
                   aria-describedby={saveReason ? saveHintId : undefined}
                 >
                   Guardar datos del operador

@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CompanyProfileForm } from './CompanyProfileForm';
 import type { TenantSelf } from '@/lib/api-client';
 
 const updateMeProfileMock = jest.fn();
+const getProfileMock = jest.fn();
 import * as settingsCache from './settings-cache';
 
 jest.mock('@/lib/api-client', () => ({
   tenantSelfApi: {
+    getProfile: () => getProfileMock(),
     updateMeProfile: (...args: unknown[]) => updateMeProfileMock(...args),
   },
 }));
@@ -198,5 +201,79 @@ describe('CompanyProfileForm', () => {
     const region = screen.getByRole('status');
     expect(region).toBeInTheDocument();
     expect(region).toHaveTextContent('');
+  });
+});
+
+/** El 409 de edición simultánea tal como lo entrega `ApiError`. */
+const sectionChanged = () =>
+  Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' });
+
+describe('CompanyProfileForm, edición simultánea', () => {
+  const title = 'Otra persona cambió los datos de la empresa mientras los editabas';
+
+  function Harness() {
+    const [profile, setProfile] = useState(buildProfile);
+    return <CompanyProfileForm profile={profile} canEdit onUpdated={setProfile} />;
+  }
+
+  it('envía lo cargado, conserva lo tocado, toma lo vigente y guarda con la base nueva', async () => {
+    const latest = { ...buildProfile(), city: 'Cali', phone: '+573009998877' };
+    updateMeProfileMock.mockReset();
+    updateMeProfileMock
+      .mockRejectedValueOnce(sectionChanged())
+      .mockResolvedValueOnce({ ...latest, city: 'Medellín' });
+    getProfileMock.mockResolvedValue(latest);
+    render(<Harness />);
+    const save = screen.getByRole('button', { name: 'Guardar perfil empresarial' });
+
+    fireEvent.change(screen.getByLabelText('Ciudad'), { target: { value: 'Medellín' } });
+    fireEvent.click(save);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(updateMeProfileMock.mock.calls[0]?.[0].expected).toEqual({
+      contactEmail: 'admin@isp-demo.com',
+      legalName: 'ISP Demo S.A.S.',
+      nit: '900123456',
+      nitDv: '1',
+      city: 'Bogotá',
+      department: 'Cundinamarca',
+      countryCode: 'CO',
+      phone: '+573001112233',
+      website: 'https://empresa.co',
+    });
+    expect(screen.getByLabelText('Ciudad')).toHaveValue('Medellín');
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+    expect(
+      screen.queryByText('No fue posible guardar el perfil empresarial. Intenta de nuevo.'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Ciudad')).toHaveValue('Medellín');
+    expect(screen.getByLabelText('Teléfono')).toHaveValue('+573009998877');
+    expect(save).toBeEnabled();
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMeProfileMock).toHaveBeenCalledTimes(2));
+    expect(updateMeProfileMock.mock.calls[1]?.[0]).toMatchObject({
+      city: 'Medellín',
+      phone: '+573009998877',
+      expected: { city: 'Cali', phone: '+573009998877' },
+    });
+  });
+
+  it('deja el formulario sin cambios si lo vigente ya es lo que se escribió', async () => {
+    updateMeProfileMock.mockReset();
+    updateMeProfileMock.mockRejectedValueOnce(sectionChanged());
+    getProfileMock.mockResolvedValue({ ...buildProfile(), city: 'Medellín' });
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText('Ciudad'), { target: { value: 'Medellín' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil empresarial' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar la versión actual' }));
+
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Guardar perfil empresarial' })).toBeDisabled();
+    expect(screen.getByText('No hay cambios por guardar')).toBeInTheDocument();
   });
 });

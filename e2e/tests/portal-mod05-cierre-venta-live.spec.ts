@@ -240,6 +240,7 @@ test.describe('MOD05 · Cierre de venta con contrato firmado en la OT (live)', (
       annualIncreaseCapPercent: 5,
       equipmentIncidentReportChannel: null,
       otherConditions: profile['otherConditions'] ?? null,
+      expectedUpdatedAt: profile['updatedAt'] ?? null,
     });
 
     // ── Plan, contrato DRAFT, OT de instalación y aprovisionamiento CERTIFIED ──

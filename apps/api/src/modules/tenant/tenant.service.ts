@@ -26,6 +26,9 @@ import {
   isTenantStatusSummaryPeriodMonths,
   TENANT_ATTENTION_STATUSES,
   TENANT_STATUS_SUMMARY_DEFAULT_PERIOD_MONTHS,
+  SECTION_CHANGED,
+  TENANT_PROFILE_SECTION_FIELDS,
+  TENANT_SETTINGS_SECTION_FIELDS,
   TenantStatus,
 } from '@iwana/shared';
 import type {
@@ -47,6 +50,7 @@ import type { MediaAssetResponseDto } from '../media/dto/media-asset-response.dt
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { CreateTenantDto, TenantResponseDto, UpdateTenantDto } from './dto/tenant.dto';
 import { TenantSettingsResponseDto, UpdateTenantSettingsDto } from './dto/tenant-settings.dto';
+import { assertSectionUnchanged } from './section-precondition';
 import {
   TenantPublicBrandingResponseDto,
   TenantSelfResponseDto,
@@ -595,13 +599,17 @@ export class TenantService {
     if (dto.contactEmail !== undefined) patch.contactEmail = dto.contactEmail;
     if (dto.legalName !== undefined) patch.legalName = dto.legalName ?? null;
     if (dto.nit !== undefined) patch.nit = dto.nit ?? null;
+    if (dto.nitDv !== undefined) patch.nitDv = dto.nitDv ?? null;
     if (dto.city !== undefined) patch.city = dto.city ?? null;
     if (dto.department !== undefined) patch.department = dto.department ?? null;
     if (dto.countryCode !== undefined) patch.countryCode = dto.countryCode ?? null;
     if (dto.phone !== undefined) patch.phone = dto.phone ?? null;
     if (dto.website !== undefined) patch.website = dto.website ?? null;
 
-    const { previous, saved } = await this.writeTenant(tenantId, () => patch);
+    const { previous, saved } = await this.writeTenantSection(tenantId, (current) => {
+      assertSectionUnchanged(TENANT_PROFILE_SECTION_FIELDS, dto, this.toSelfResponseDto(current));
+      return patch;
+    });
 
     const oldValue = this.toSelfResponseDto(previous);
     const newValue = this.toSelfResponseDto(saved);
@@ -619,7 +627,8 @@ export class TenantService {
     // Después del asiento: un fallo de Redis no debe dejar sin auditar lo ya confirmado.
     await this.invalidateTenantCache(saved.id, saved.slug);
 
-    return newValue;
+    // La precondición viaja en el cuerpo: que la auditoría no la cuente como campo cambiado.
+    return declareAuditChanges(newValue, { expected: null }, { expected: null });
   }
 
   /**
@@ -635,26 +644,29 @@ export class TenantService {
       this.assertValidTimezone(dto.timezone);
     }
 
-    const { previous, saved } = await this.writeTenant(tenantId, (current) => ({
-      settings: {
-        ...this.asRecord(current.settings),
-        ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
-        ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
-        ...(dto.language !== undefined ? { language: dto.language } : {}),
-        ...(dto.country !== undefined ? { country: dto.country } : {}),
-        ...(dto.pqrOperatorCode !== undefined ? { pqrOperatorCode: dto.pqrOperatorCode } : {}),
-        ...(dto.features
-          ? {
-              features: {
-                ...this.storedFeatures(current),
-                ...(dto.features.mfa_required_all !== undefined
-                  ? { mfa_required_all: dto.features.mfa_required_all }
-                  : {}),
-              },
-            }
-          : {}),
-      },
-    }));
+    const { previous, saved } = await this.writeTenantSection(tenantId, (current) => {
+      assertSectionUnchanged(TENANT_SETTINGS_SECTION_FIELDS, dto, this.toSelfSettingsDto(current));
+      return {
+        settings: {
+          ...this.asRecord(current.settings),
+          ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
+          ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
+          ...(dto.language !== undefined ? { language: dto.language } : {}),
+          ...(dto.country !== undefined ? { country: dto.country } : {}),
+          ...(dto.pqrOperatorCode !== undefined ? { pqrOperatorCode: dto.pqrOperatorCode } : {}),
+          ...(dto.features
+            ? {
+                features: {
+                  ...this.storedFeatures(current),
+                  ...(dto.features.mfa_required_all !== undefined
+                    ? { mfa_required_all: dto.features.mfa_required_all }
+                    : {}),
+                },
+              }
+            : {}),
+        },
+      };
+    });
     await this.invalidateTenantCache(saved.id, saved.slug);
 
     const oldValue = this.toSelfSettingsDto(previous);
@@ -679,7 +691,11 @@ export class TenantService {
       await this.emitPqrOperatorCodeSet(saved);
     }
 
-    return declareAuditChanges(newValue, before, after);
+    return declareAuditChanges(
+      newValue,
+      { ...before, expected: null },
+      { ...after, expected: null },
+    );
   }
 
   /**
@@ -2365,6 +2381,33 @@ export class TenantService {
       });
     } catch (error) {
       if (this.extractPgErrorCode(error) === '55P03') throw tenantUpdateInProgressConflict();
+      throw error;
+    }
+  }
+
+  /**
+   * `writeTenant` de una sección con precondición. Ante un `SECTION_CHANGED` suelta la copia en
+   * caché: el cliente va a releer y no debe recibir otra vez lo que ya tenía.
+   */
+  private async writeTenantSection(
+    id: string,
+    buildPatch: (current: Tenant) => Partial<Tenant>,
+  ): Promise<{ previous: Tenant; saved: Tenant }> {
+    let slug: string | undefined;
+    try {
+      return await this.writeTenant(id, (current) => {
+        slug = current.slug;
+        return buildPatch(current);
+      });
+    } catch (error) {
+      const response = error instanceof ConflictException ? error.getResponse() : null;
+      if (slug && (response as { code?: string } | null)?.code === SECTION_CHANGED) {
+        await this.invalidateTenantCache(id, slug).catch((cacheError) =>
+          this.logger.warn(
+            `tenant_cache.invalidate_failed tenantId=${id} ${summarizeErrorForLog(cacheError)}`,
+          ),
+        );
+      }
       throw error;
     }
   }

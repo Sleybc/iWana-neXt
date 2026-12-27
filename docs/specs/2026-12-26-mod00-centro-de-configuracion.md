@@ -411,3 +411,25 @@ Descartado: elegir columnas o formato, exportaciones programadas, envío por cor
 **Deuda registrada:** la exportación propia de la consola de plataforma no tiene límite de 10 por minuto, `no-store` ni auditoría; el `PATCH` de conservación no bloquea la fila ni guarda el valor anterior; la regla elegida en un caso no se comprueba contra su tipo y prioridad.
 
 **No verificado:** prueba con lector de pantalla y con usuarios; nombres visibles de acciones y entidades del archivo; duplicados ya existentes en las reglas activas; el fallo del listado de conservación contra una base real (se deduce del código).
+
+## 15. Edición simultánea
+
+**Aprobado por el dueño el 2026-12-27.** Al guardar, si otra persona cambió esa misma sección después de que se cargó, el servidor no guarda y responde 409 con el código `SECTION_CHANGED` (constante en `@iwana/shared`; los demás 409 conservan el suyo). Sin migración: `public.tenants` guarda varias secciones en una fila, así que su `updated_at` daría avisos falsos; ahí y en los horarios se compara el contenido que la persona tenía cargado.
+
+| Sección                        | Ruta                                         | Qué envía el cliente                                                                                |
+| ------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Horario de la empresa          | `PUT /organization/business-hours/company`   | `expectedBusinessHours`: la semana cargada (`[]` si no había)                                       |
+| Horario de una sede            | `PUT /organization/sites/:id/business-hours` | `expectedBusinessHours`: la semana que rige en la sede, propia o heredada (`businessHoursResolved`) |
+| Datos de la empresa            | `PATCH /tenants/me/profile`                  | `expected`: el valor cargado de cada campo enviado                                                  |
+| Preferencias de operación      | `PATCH /tenants/me/settings`                 | `expected`: igual, salvo `features`                                                                 |
+| Datos del operador (contratos) | `PUT /organization/contract-profile`         | `expectedUpdatedAt` (`null` si nunca se guardó)                                                     |
+| Datos de una sede              | `PATCH /organization/sites/:id`              | `expectedUpdatedAt`; cambiar solo capacidades también lo renueva                                    |
+| Permisos de un perfil          | `PUT` de permisos del perfil de acceso       | `expectedPermissionKeys`: las claves cargadas, sin importar el orden                                |
+
+- La precondición es obligatoria: sin ella, 400. Se compara con la fila o la sección ya bloqueada, en la misma transacción que escribe; dos primeros guardados a la vez tampoco se pisan.
+- Un 409 no escribe, no audita un cambio y no emite eventos. Permisos y validaciones se resuelven antes. La respuesta no trae los datos de la otra persona: el portal los vuelve a leer con su permiso. Los valores esperados no van a logs ni a la auditoría.
+- **Aviso:** título «Otra persona cambió {la sección} mientras {lo/la/los} editabas»; texto «No guardamos nada. Al cargar la versión actual conservamos lo que cambiaste, para que lo revises antes de guardar.»; acción «Cargar la versión actual». Mismo patrón, foco y bloqueo de «Guardar cambios» que `BillingPolicySettingsClient`. En los permisos, si la finalidad del perfil ya se guardó en la petición previa, el texto empieza por «Guardamos la finalidad, pero no los accesos.».
+- **Al cargar:** lo que la persona no tocó toma el valor vigente; lo que tocó se conserva, por campo, y en los horarios por día. En los permisos del perfil y en los servicios de una sede se conserva cada clave que marcó o quitó; la lista de canales de los datos del operador se conserva entera.
+- **Fuera:** marca (solo envía lo tocado), verificación en dos pasos (un solo valor), volver al horario de la empresa, días especiales (se crean o se borran) y consola de plataforma.
+- **Escrituras internas:** la precondición es de las rutas. Al cambiar el correo de acceso del administrador principal, el contacto de la empresa se sincroniza sin ella.
+- **Corrección asociada:** `PATCH /tenants/me/profile` descartaba `nitDv` y la pantalla decía que quedaba guardado.

@@ -489,7 +489,8 @@ async function setupSettingsMocks(page: Page, role: 'ADMIN' | 'NOC' = 'ADMIN') {
     if (url.includes('/tenants/me/profile') && method === 'PATCH') {
       const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
       requestLog.profilePatches.push(body);
-      Object.assign(tenantProfile, body);
+      const { expected: _loaded, ...changes } = body;
+      Object.assign(tenantProfile, changes);
 
       await route.fulfill({
         status: 200,
@@ -915,6 +916,7 @@ test.describe('Configuración empresarial del portal', () => {
         contactEmail: 'gestion@test-isp.co',
         legalName: 'ISP Prueba SAS',
         nit: '900123456',
+        expected: expect.objectContaining({ contactEmail: 'contacto@test-isp.co' }),
       }),
     );
     expect(requestLog.profilePatches[0]).not.toHaveProperty('name');
@@ -932,6 +934,7 @@ test.describe('Configuración empresarial del portal', () => {
         timezone: 'America/Guayaquil',
         currency: 'USD',
         country: 'EC',
+        expected: expect.objectContaining({ country: 'CO' }),
       }),
     );
     expect(requestLog.settingsPatches[0]).not.toHaveProperty('maxSubscribers');

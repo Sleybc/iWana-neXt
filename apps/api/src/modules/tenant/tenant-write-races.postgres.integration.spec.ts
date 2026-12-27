@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, Repository } from 'typeorm';
 import type Redis from 'ioredis';
 import { dataSourceOptions, MediaUsage, Tenant } from '@iwana/db';
-import { TenantStatus } from '@iwana/shared';
+import { SECTION_CHANGED, TenantStatus } from '@iwana/shared';
 import { TenantMfaPolicyReadAdapter } from './ports/tenant-mfa-policy-read.adapter';
 import { TenantService } from './tenant.service';
 
@@ -192,12 +192,62 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
     if (dataSource?.isInitialized) await dataSource.destroy();
   });
 
+  describe('edición simultánea de secciones (spec 2026-12-26 §15)', () => {
+    const conflict = { status: 409, response: { code: SECTION_CHANGED } };
+    const profile = (city: string) =>
+      service.updateTenantSelfProfile(tenantId, { city, expected: { city: null } }, actorId);
+
+    it('dos guardados simultáneos del mismo campo: uno gana y el otro 409 sin auditar', async () => {
+      const results = await Promise.allSettled([profile('Cali'), profile('Tunja')]);
+
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+        reason: conflict,
+      });
+      expect(audit.log).toHaveBeenCalledTimes(1);
+    });
+
+    it('un 409 no escribe ni audita y la relectura no sale de la caché vieja', async () => {
+      await dataSource.query(`UPDATE public.tenants SET city = 'Pasto' WHERE id = $1`, [tenantId]);
+
+      await expect(profile('Cali')).rejects.toMatchObject(conflict);
+
+      expect((await row()).city).toBe('Pasto');
+      expect(audit.log).not.toHaveBeenCalled();
+      await expect(service.getTenantSelf(tenantId)).resolves.toMatchObject({ city: 'Pasto' });
+    });
+
+    it('cambiar otra sección de la misma fila no da 409', async () => {
+      const loaded = await service.getTenantSelfSettings(tenantId);
+      await profile('Cali');
+      await service.updateTenantSelfBranding(tenantId, { brandingProductName: 'Marca' }, actorId);
+      await service.updateTenantSelfSettings(
+        tenantId,
+        { features: { mfa_required_all: true } },
+        actorId,
+      );
+
+      await expect(
+        service.updateTenantSelfSettings(
+          tenantId,
+          { currency: 'USD', expected: { currency: loaded.currency } },
+          actorId,
+        ),
+      ).resolves.toMatchObject({ currency: 'USD', features: { mfa_required_all: true } });
+    });
+  });
+
   describe('la política activada a mitad de otra escritura sigue activa', () => {
     const principal = randomUUID();
     const writes: Array<[string, () => Promise<unknown>, Partial<Tenant>]> = [
       [
         'perfil',
-        () => service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId),
+        () =>
+          service.updateTenantSelfProfile(
+            tenantId,
+            { city: 'Cali', expected: { city: null } },
+            actorId,
+          ),
         { city: 'Cali' },
       ],
       [
@@ -286,7 +336,12 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
     ],
     [
       'empresa primero',
-      () => service.updateTenantSelfSettings(tenantId, { currency: 'USD' }, actorId),
+      () =>
+        service.updateTenantSelfSettings(
+          tenantId,
+          { currency: 'USD', expected: { currency: 'COP' } },
+          actorId,
+        ),
       () => service.updateSettings(tenantId, { features: { mfa_required_all: true } }, actorId),
     ],
   ])('dos cambios de settings simultáneos se conservan (%s)', async (_name, first, second) => {
@@ -325,7 +380,15 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
   });
 
   it.each([
-    ['perfil', () => service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId)],
+    [
+      'perfil',
+      () =>
+        service.updateTenantSelfProfile(
+          tenantId,
+          { city: 'Cali', expected: { city: null } },
+          actorId,
+        ),
+    ],
     [
       'marca',
       () => service.updateTenantSelfBranding(tenantId, { brandingProductName: 'Marca' }, actorId),
@@ -384,7 +447,11 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
     it.each(rivals)('otra escritura que confirmó antes de %s', async (_name, rival, status) => {
       beforeCacheWrite = rival;
 
-      await service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId);
+      await service.updateTenantSelfProfile(
+        tenantId,
+        { city: 'Cali', expected: { city: null } },
+        actorId,
+      );
 
       expect(await row()).toMatchObject({ status, city: 'Cali' });
       expect(await nextStatuses()).toEqual([status, status]);
@@ -432,7 +499,11 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
     const safety = setTimeout(() => void release(), 10_000);
     try {
       await expect(
-        service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId),
+        service.updateTenantSelfProfile(
+          tenantId,
+          { city: 'Cali', expected: { city: null } },
+          actorId,
+        ),
       ).rejects.toMatchObject({
         status: 409,
         response: { code: 'TENANT_UPDATE_IN_PROGRESS', message: expect.any(String) },
@@ -445,7 +516,11 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
 
     expect((await row()).city).toBeNull();
     // El tope es de la transacción: la conexión vuelve al pool sin él.
-    await service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId);
+    await service.updateTenantSelfProfile(
+      tenantId,
+      { city: 'Cali', expected: { city: null } },
+      actorId,
+    );
     expect((await row()).city).toBe('Cali');
   });
 

@@ -1271,6 +1271,11 @@ async function configureBusinessHours(token) {
     closesAt: '23:59',
   }));
 
+  // Edición simultánea (spec 2026-12-26 §15): se envía el horario cargado.
+  const current = await api('/organization/business-hours/company', {
+    headers: authHeaders(token),
+  });
+
   await api(
     '/organization/business-hours/company',
     {
@@ -1278,7 +1283,7 @@ async function configureBusinessHours(token) {
       headers: {
         ...authHeaders(token, { 'Content-Type': 'application/json' }),
       },
-      body: JSON.stringify({ businessHours }),
+      body: JSON.stringify({ businessHours, expectedBusinessHours: current.data }),
     },
     [200, 201],
   );

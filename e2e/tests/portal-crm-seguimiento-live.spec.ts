@@ -430,6 +430,7 @@ async function seedTenant(): Promise<void> {
   );
   admin.name = 'Seg Gestora';
   await ok('PUT', '/organization/business-hours/company', {
+    expectedBusinessHours: await ok('GET', '/organization/business-hours/company'),
     businessHours: [
       'MONDAY',
       'TUESDAY',

@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import { CalendarOrganizationHoursPanel } from './CalendarOrganizationHoursPanel';
 import * as settingsCache from './settings-cache';
+import type { OrganizationCompanyBusinessHoursDay } from '@/lib/api-client';
 
 jest.mock('@/lib/api-client', () => ({
   organizationApi: {
     replaceCompanyHours: jest.fn(),
+    getCompanyHours: jest.fn(),
   },
 }));
 
@@ -139,6 +142,7 @@ describe('CalendarOrganizationHoursPanel', () => {
             closesAt: '18:00',
           },
         ],
+        expectedBusinessHours: mondayHours,
       });
       expect(onUpdated).toHaveBeenCalledWith(updatedHours);
     });
@@ -326,5 +330,83 @@ describe('CalendarOrganizationHoursPanel', () => {
     await waitFor(() => {
       expect(screen.getByTestId('organization-draft')).toHaveTextContent('09:00');
     });
+  });
+});
+
+/** El 409 de edición simultánea tal como lo entrega `ApiError`. */
+const sectionChanged = () =>
+  Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' });
+
+describe('CalendarOrganizationHoursPanel, edición simultánea', () => {
+  const day = (weekday: BusinessHoursWeekday, opensAt: string) => ({
+    weekday,
+    isOpen: true,
+    opensAt,
+    closesAt: '18:00',
+  });
+  const latest = [
+    day(BusinessHoursWeekday.MONDAY, '07:00'),
+    day(BusinessHoursWeekday.TUESDAY, '09:00'),
+  ];
+
+  function Harness() {
+    const [hours, setHours] = useState<OrganizationCompanyBusinessHoursDay[]>(mondayHours);
+    return <CalendarOrganizationHoursPanel companyHours={hours} canEdit onUpdated={setHours} />;
+  }
+
+  it('avisa sin perder lo escrito, carga por día y guarda con la base nueva', async () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { replaceCompanyHours: jest.Mock; getCompanyHours: jest.Mock };
+    };
+    organizationApi.replaceCompanyHours
+      .mockRejectedValueOnce(sectionChanged())
+      .mockResolvedValueOnce(latest);
+    organizationApi.getCompanyHours.mockResolvedValue(latest);
+    render(<Harness />);
+    const draft = () => JSON.parse(screen.getByTestId('organization-draft').textContent ?? '[]');
+    const save = screen.getByRole('button', { name: 'Guardar horario base' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft' }));
+    fireEvent.click(save);
+
+    const title = 'Otra persona cambió el horario de la empresa mientras lo editabas';
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(title).closest('[role="alert"]')).toHaveFocus();
+    expect(draft()[0].opensAt).toBe('10:00');
+    expect(
+      screen.queryByText('No fue posible actualizar el horario base. Intenta nuevamente.'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Carga la versión actual antes de guardar.')).toBeInTheDocument();
+    fireEvent.click(save);
+    expect(organizationApi.replaceCompanyHours).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    const merged = draft();
+    expect(merged.find((d: { weekday: string }) => d.weekday === 'MONDAY').opensAt).toBe('10:00');
+    expect(merged.find((d: { weekday: string }) => d.weekday === 'TUESDAY').opensAt).toBe('09:00');
+
+    fireEvent.click(save);
+    await waitFor(() => expect(organizationApi.replaceCompanyHours).toHaveBeenCalledTimes(2));
+    expect(organizationApi.replaceCompanyHours.mock.calls[1][0].expectedBusinessHours).toEqual(
+      latest,
+    );
+  });
+
+  it('si la recarga falla, lo dice y conserva el aviso y el borrador', async () => {
+    const { organizationApi } = jest.requireMock('@/lib/api-client') as {
+      organizationApi: { replaceCompanyHours: jest.Mock; getCompanyHours: jest.Mock };
+    };
+    organizationApi.replaceCompanyHours.mockRejectedValueOnce(sectionChanged());
+    organizationApi.getCompanyHours.mockRejectedValue(new Error('red'));
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar horario base' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar la versión actual' }));
+
+    expect(
+      await screen.findByText(/No pudimos cargar la versión actual\. Intenta de nuevo\./),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('organization-draft')).toHaveTextContent('10:00');
   });
 });

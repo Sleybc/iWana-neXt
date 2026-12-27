@@ -31,6 +31,9 @@ import {
   OrganizationSiteResponsibility,
   OrganizationSiteType,
   isPqrSaturdayBusinessDay,
+  SECTION_CHANGED,
+  SECTION_CHANGED_MESSAGE,
+  type ExpectedBusinessHour,
   type ListResponse,
 } from '@iwana/shared';
 import { DataSource, EntityManager, In, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
@@ -121,6 +124,27 @@ export interface OrganizationSiteDetail extends OrganizationSiteSummary {
   responsibilities: OrganizationSiteResponsibilitySnapshot[];
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** `HH:mm` y `HH:mm:ss` son la misma hora; un día cerrado no tiene horas que comparar. */
+function businessHoursFingerprint(hours: readonly ExpectedBusinessHour[]): string {
+  const time = (value: string | null | undefined) =>
+    !value ? null : value.length === 5 ? `${value}:00` : value;
+  return hours
+    .map(({ weekday, isOpen, opensAt, closesAt }) =>
+      JSON.stringify([weekday, isOpen, ...(isOpen ? [time(opensAt), time(closesAt)] : [])]),
+    )
+    .sort()
+    .join();
+}
+
+function sectionChangedConflict(): ConflictException {
+  return new ConflictException({ code: SECTION_CHANGED, message: SECTION_CHANGED_MESSAGE });
+}
+
+/** La precondición viaja en el cuerpo: que la auditoría no la cuente como campo cambiado. */
+function withoutPreconditionInAudit<T extends object>(result: T, field: string): T {
+  return declareAuditChanges(result, { [field]: null }, { [field]: null });
 }
 
 @Injectable()
@@ -335,7 +359,10 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.assertCompanyScopeForSiteIdentity(qr.manager, ctx.tenantId, dto, auditContext);
-      const existing = await this.findSiteEntity(qr.manager, ctx.tenantId, id);
+      const existing = await this.findSiteEntity(qr.manager, ctx.tenantId, id, true);
+      if (existing.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)) {
+        throw sectionChangedConflict();
+      }
       const before = await this.loadSiteDetail(qr.manager, ctx.tenantId, id);
 
       if (dto.code && dto.code.trim().toUpperCase() !== existing.code) {
@@ -365,6 +392,14 @@ export class OrganizationService {
 
       if (dto.capabilities !== undefined) {
         await this.replaceCapabilitiesInTransaction(qr.manager, ctx.tenantId, id, dto.capabilities);
+        // Las capacidades viven en otra tabla: sin esto la sede no cambia de versión.
+        if ([...dto.capabilities].sort().join() !== [...before.capabilities].sort().join()) {
+          await qr.manager.update(
+            OrganizationSite,
+            { tenantId: ctx.tenantId, id },
+            { updatedAt: () => 'CURRENT_TIMESTAMP' },
+          );
+        }
       }
 
       const after = await this.loadSiteDetail(qr.manager, ctx.tenantId, id);
@@ -383,7 +418,11 @@ export class OrganizationService {
         requestId: auditContext?.requestId ?? null,
       });
 
-      return declareAuditChanges(after, before, after);
+      return declareAuditChanges(
+        after,
+        { ...before, expectedUpdatedAt: null },
+        { ...after, expectedUpdatedAt: null },
+      );
     });
   }
 
@@ -423,11 +462,30 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.findSiteEntity(qr.manager, ctx.tenantId, id);
+      await this.lockSection(
+        qr.manager,
+        'organization-site-business-hours',
+        `${ctx.tenantId}:${id}`,
+      );
 
       const previous = await qr.manager.find(OrganizationSiteBusinessHour, {
         where: { tenantId: ctx.tenantId, siteId: id },
         order: { weekday: 'ASC' },
       });
+      // Se compara la semana que rige en la sede (§15). Si hereda, el candado de la empresa,
+      // siempre después del de la sede, impide que cambie entre la comparación y la escritura.
+      let resolved: readonly ExpectedBusinessHour[] = previous;
+      if (previous.length === 0) {
+        await this.lockSection(qr.manager, 'organization-company-business-hours', ctx.tenantId);
+        resolved = await qr.manager.find(OrganizationCompanyBusinessHours, {
+          where: { tenantId: ctx.tenantId },
+        });
+      }
+      if (
+        businessHoursFingerprint(resolved) !== businessHoursFingerprint(dto.expectedBusinessHours)
+      ) {
+        throw sectionChangedConflict();
+      }
 
       await qr.manager.delete(OrganizationSiteBusinessHour, { tenantId: ctx.tenantId, siteId: id });
 
@@ -463,7 +521,7 @@ export class OrganizationService {
         requestId: auditContext?.requestId ?? null,
       });
 
-      return after;
+      return withoutPreconditionInAudit(after, 'expectedBusinessHours');
     });
   }
 
@@ -746,8 +804,12 @@ export class OrganizationService {
     manager: EntityManager,
     tenantId: string,
     id: string,
+    forUpdate = false,
   ): Promise<OrganizationSite> {
-    const site = await manager.findOne(OrganizationSite, { where: { tenantId, id } });
+    const site = await manager.findOne(OrganizationSite, {
+      where: { tenantId, id },
+      ...(forUpdate ? { lock: { mode: 'for_no_key_update' as const } } : {}),
+    });
     if (!site) {
       throw new NotFoundException(`Sede ${id} no encontrada.`);
     }
@@ -755,10 +817,12 @@ export class OrganizationService {
   }
 
   private async lockSiteCodeAllocation(manager: EntityManager, tenantId: string): Promise<void> {
-    await manager.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
-      'organization-site-code',
-      tenantId,
-    ]);
+    await this.lockSection(manager, 'organization-site-code', tenantId);
+  }
+
+  /** Candado hasta el fin de la transacción. */
+  private async lockSection(manager: EntityManager, section: string, key: string): Promise<void> {
+    await manager.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [section, key]);
   }
 
   private async generateSiteCode(
@@ -952,10 +1016,17 @@ export class OrganizationService {
       this.dataSource,
       ctx.schemaName,
       async (qr) => {
+        // Candado y no `FOR UPDATE`: en el primer guardado no hay filas que bloquear.
+        await this.lockSection(qr.manager, 'organization-company-business-hours', ctx.tenantId);
         const previous = await qr.manager.find(OrganizationCompanyBusinessHours, {
           where: { tenantId: ctx.tenantId },
           order: { weekday: 'ASC' },
         });
+        if (
+          businessHoursFingerprint(previous) !== businessHoursFingerprint(dto.expectedBusinessHours)
+        ) {
+          throw sectionChangedConflict();
+        }
 
         await qr.manager.delete(OrganizationCompanyBusinessHours, { tenantId: ctx.tenantId });
 
@@ -1027,7 +1098,7 @@ export class OrganizationService {
     if (notifyPqr) {
       await this.emitSaturdayChanged({ tenantId: ctx.tenantId, schemaName: ctx.schemaName });
     }
-    return hours;
+    return withoutPreconditionInAudit(hours, 'expectedBusinessHours');
   }
 
   /** Un fallo al recalcular plazos PQR no revierte el horario ya guardado y auditado. */
@@ -1051,6 +1122,12 @@ export class OrganizationService {
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.findSiteEntity(qr.manager, ctx.tenantId, siteId);
+      // Sin precondición, pero en fila con el guardado del horario de la sede (§15).
+      await this.lockSection(
+        qr.manager,
+        'organization-site-business-hours',
+        `${ctx.tenantId}:${siteId}`,
+      );
 
       const previous = await qr.manager.find(OrganizationSiteBusinessHour, {
         where: { tenantId: ctx.tenantId, siteId },

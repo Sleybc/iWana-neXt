@@ -1,12 +1,18 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { TENANT_PROFILE_SECTION_FIELDS, type TenantProfileExpected } from '@iwana/shared';
 import { Button, FormSectionTitle, FormStatus, Input, Panel } from '@iwana/ui';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
-import { ORGANIZATION_SETTINGS_COPY, SETTINGS_SAVE_COPY } from './mod00-settings-labels';
+import {
+  ORGANIZATION_SETTINGS_COPY,
+  SECTION_CHANGED_COPY,
+  SETTINGS_SAVE_COPY,
+} from './mod00-settings-labels';
+import { rebaseForm, SectionChangedAlert, useSectionConflict } from './section-conflict';
 import { invalidateSettingsSource } from './settings-cache';
 
 const profileSchema = z.object({
@@ -58,6 +64,26 @@ function nullable(value: string | undefined): string | null {
   return normalized ? normalized : null;
 }
 
+function toFormValues(profile: TenantSelf): CompanyProfileFormValues {
+  return {
+    contactEmail: profile.contactEmail,
+    legalName: profile.legalName ?? '',
+    nit: profile.nit ?? '',
+    nitDv: profile.nitDv ?? '',
+    city: profile.city ?? '',
+    department: profile.department ?? '',
+    countryCode: profile.countryCode ?? '',
+    phone: profile.phone ?? '',
+    website: profile.website ?? '',
+  };
+}
+
+function toExpected(profile: TenantSelf): TenantProfileExpected {
+  return Object.fromEntries(
+    TENANT_PROFILE_SECTION_FIELDS.map((field) => [field, profile[field] ?? null]),
+  );
+}
+
 export function CompanyProfileForm({
   profile,
   canEdit,
@@ -68,24 +94,21 @@ export function CompanyProfileForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  // Lo cargado: es la precondición del guardado y la base de «Cargar la versión actual».
+  const loadedRef = useRef(profile);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const conflict = useSectionConflict();
+  const clearConflict = conflict.clear;
+
   const {
     register,
     handleSubmit,
     reset,
+    getValues,
     formState: { errors, isDirty, isSubmitting },
   } = useForm<CompanyProfileFormValues>({
     resolver: zodResolver(profileSchema),
-    defaultValues: {
-      contactEmail: profile.contactEmail,
-      legalName: profile.legalName ?? '',
-      nit: profile.nit ?? '',
-      nitDv: profile.nitDv ?? '',
-      city: profile.city ?? '',
-      department: profile.department ?? '',
-      countryCode: profile.countryCode ?? '',
-      phone: profile.phone ?? '',
-      website: profile.website ?? '',
-    },
+    defaultValues: toFormValues(profile),
   });
 
   useEffect(() => {
@@ -93,20 +116,24 @@ export function CompanyProfileForm({
   }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
-    reset({
-      contactEmail: profile.contactEmail,
-      legalName: profile.legalName ?? '',
-      nit: profile.nit ?? '',
-      nitDv: profile.nitDv ?? '',
-      city: profile.city ?? '',
-      department: profile.department ?? '',
-      countryCode: profile.countryCode ?? '',
-      phone: profile.phone ?? '',
-      website: profile.website ?? '',
-    });
-  }, [profile, reset]);
+    // Lo guardado o recargado aquí ya es la base; solo una lectura ajena rehace el formulario.
+    if (profile === loadedRef.current) return;
+    loadedRef.current = profile;
+    reset(toFormValues(profile));
+    clearConflict();
+  }, [clearConflict, profile, reset]);
 
-  const saveReason = canEdit && !isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : '';
+  async function loadCurrentVersion() {
+    const latest = await tenantSelfApi.getProfile();
+    rebaseForm({ getValues, reset }, toFormValues(loadedRef.current), toFormValues(latest));
+    loadedRef.current = latest;
+    onUpdated(latest);
+    titleRef.current?.focus();
+  }
+
+  const saveReason = canEdit
+    ? (conflict.blockedReason ?? (!isDirty && !isSubmitting ? SETTINGS_SAVE_COPY.noChanges : ''))
+    : '';
   const saveHintId = useId();
 
   const onSubmit = async (values: CompanyProfileFormValues) => {
@@ -124,23 +151,36 @@ export function CompanyProfileForm({
         countryCode: nullable(values.countryCode)?.toUpperCase() ?? null,
         phone: nullable(values.phone),
         website: nullable(values.website),
+        expected: toExpected(loadedRef.current),
       });
 
+      loadedRef.current = updated;
+      reset(toFormValues(updated));
       onUpdated(updated);
       invalidateSettingsSource('profile');
       setSuccess(ORGANIZATION_SETTINGS_COPY.companyProfileSaveSuccess);
-    } catch {
-      setServerError(ORGANIZATION_SETTINGS_COPY.companyProfileSaveError);
+    } catch (error) {
+      if (!conflict.report(error)) {
+        setServerError(ORGANIZATION_SETTINGS_COPY.companyProfileSaveError);
+      }
     }
   };
 
   return (
     <Panel
+      titleRef={titleRef}
       title={ORGANIZATION_SETTINGS_COPY.companyProfileTitle}
       description={ORGANIZATION_SETTINGS_COPY.companyProfileDescription}
       className="min-w-0 w-full"
     >
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="min-w-0 space-y-6">
+        {conflict.hasConflict ? (
+          <SectionChangedAlert
+            {...conflict.alert}
+            title={SECTION_CHANGED_COPY.profileTitle}
+            onReload={() => void conflict.reload(loadCurrentVersion)}
+          />
+        ) : null}
         <div className="space-y-6">
           <section className="min-w-0 space-y-4">
             <FormSectionTitle>
@@ -277,7 +317,7 @@ export function CompanyProfileForm({
                 type="submit"
                 className="w-full shrink-0 sm:w-auto"
                 loading={isSubmitting}
-                disabled={isSubmitting || !isDirty}
+                disabled={isSubmitting || !isDirty || conflict.hasConflict}
                 aria-describedby={saveReason ? saveHintId : undefined}
               >
                 {ORGANIZATION_SETTINGS_COPY.companyProfileSaveAction}

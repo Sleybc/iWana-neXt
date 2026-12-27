@@ -15,9 +15,10 @@ const editable = {
 
 describe('datos del operador para el contrato', () => {
   it('acepta la actualización sin razón social ni NIT', () => {
-    expect(UpdateOperatorContractProfileSchema.safeParse(editable).success).toBe(true);
+    const update = { ...editable, expectedUpdatedAt: null };
+    expect(UpdateOperatorContractProfileSchema.safeParse(update).success).toBe(true);
     expect(
-      UpdateOperatorContractProfileSchema.safeParse({ ...editable, legalName: 'X' }).success,
+      UpdateOperatorContractProfileSchema.safeParse({ ...update, legalName: 'X' }).success,
     ).toBe(false);
   });
 
@@ -29,9 +30,8 @@ describe('datos del operador para el contrato', () => {
       { customerServiceChannels: [{ kind: 'WHATSAPP', value: '300', label: null }] },
     ];
     for (const patch of invalid) {
-      expect(UpdateOperatorContractProfileSchema.safeParse({ ...editable, ...patch }).success).toBe(
-        false,
-      );
+      const update = { ...editable, expectedUpdatedAt: null, ...patch };
+      expect(UpdateOperatorContractProfileSchema.safeParse(update).success).toBe(false);
     }
   });
 

@@ -1,6 +1,6 @@
 # INFORME — MOD12 Rediseño UI/UX de Inventario
 
-**Versión:** 1.0 · **Fecha:** 2026-12-26 · **Estado:** módulo cerrado: G6 GO y G6.5 GO (§2), con los límites de §4; publicado en v0.2.0 (`dc9d1449`), sin desplegar · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-26 · **Estado:** módulo cerrado: G6 GO y G6.5 GO (§2), con los límites de §4; publicado en v0.2.0 (`dc9d1449`) y desplegado en el estable el 2026-12-27 con `3f5ed1a3` · **Emitido por:** AI-EM-ARCH
 **Definición:** [contrato visual](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.21 y lámina `docs/prototipo/prototipo_lenguaje_visual_unico.html` (`#inventario`)
 
 ## 1. Entregado
@@ -61,7 +61,7 @@
 - Su código no se puede cambiar ni la categoría desactivar (409); nombre, descripción y orden sí. Una que ya esté inactiva se puede reactivar.
 - El panel del técnico muestra siempre carga, error con «Reintentar» o qué falta y a quién pedirlo.
 
-**Despliegue:** en §5, «Instalación». Nada de este módulo está aplicado en desarrollo ni en el estable.
+**Despliegue:** en §5, «Instalación». Aplicado en el estable el 2026-12-27 (`3f5ed1a3`, migraciones 244 a 252); las consultas de §4 dieron 0 casos, sobre un inventario sin saldos ni movimientos. En desarrollo no está aplicado.
 
 ## 2. Evidencia
 

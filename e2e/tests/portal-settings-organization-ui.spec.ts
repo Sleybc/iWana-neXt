@@ -518,6 +518,7 @@ test.describe('Portal settings organization UI', () => {
       expect.objectContaining({
         country: 'CO',
         address: 'Cra 7 # 7-07',
+        expectedUpdatedAt: '2026-05-21T00:00:00.000Z',
       }),
     );
     expect(deleteIds).toHaveLength(0);

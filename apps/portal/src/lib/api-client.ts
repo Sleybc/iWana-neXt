@@ -15,6 +15,9 @@ import {
   type PortalSearchResult,
   type SignedContractDocument,
   type UpdateOperatorContractProfileInput,
+  type ExpectedBusinessHour,
+  type TenantProfileExpected,
+  type TenantSettingsExpected,
   type PurchaseRequestSummary,
   type StockIssueSummary,
 } from '@iwana/shared';
@@ -1824,6 +1827,8 @@ export interface MediaAsset {
 }
 
 export interface UpdateTenantSelfProfileDto {
+  /** Valor cargado de cada campo enviado (edición simultánea). */
+  expected?: TenantProfileExpected;
   contactEmail?: string;
   legalName?: string | null;
   nit?: string | null;
@@ -2681,6 +2686,8 @@ async function setCommercialCatalogActive(
 }
 
 export interface UpdateTenantSelfSettingsDto {
+  /** Obligatorio si se envía algo distinto de `features` (edición simultánea). */
+  expected?: TenantSettingsExpected;
   timezone?: string;
   currency?: string;
   language?: string;
@@ -5466,10 +5473,13 @@ export interface CreateOrganizationSiteDto {
   isActive?: boolean;
 }
 
-export interface UpdateOrganizationSiteDto extends Partial<CreateOrganizationSiteDto> {}
+export interface UpdateOrganizationSiteDto extends Partial<CreateOrganizationSiteDto> {
+  expectedUpdatedAt: string;
+}
 
 export interface ReplaceSiteBusinessHoursDto {
   businessHours: OrganizationSiteBusinessHourSnapshot[];
+  expectedBusinessHours: ExpectedBusinessHour[];
 }
 
 export interface ReplaceSiteAssignmentsDto {
@@ -5535,6 +5545,7 @@ export interface UpdateAccessProfileDto extends Partial<CreateAccessProfileDto> 
 
 export interface ReplaceProfilePermissionsDto {
   permissionKeys: AccessPermissionKey[];
+  expectedPermissionKeys: AccessPermissionKey[];
 }
 
 export interface ReplaceUserProfilesDto {
@@ -5717,7 +5728,10 @@ export const organizationApi = {
     ),
 
   replaceCompanyHours: (
-    dto: { businessHours: OrganizationCompanyBusinessHoursDay[] },
+    dto: {
+      businessHours: OrganizationCompanyBusinessHoursDay[];
+      expectedBusinessHours: ExpectedBusinessHour[];
+    },
     tenantSlug?: string,
   ) =>
     request<OrganizationCompanyBusinessHoursDay[]>(

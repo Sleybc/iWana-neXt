@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BusinessHoursWeekday } from '@iwana/shared';
+import { BusinessHoursWeekday, type ExpectedBusinessHour } from '@iwana/shared';
 import {
   Card,
   Checkbox,
@@ -348,4 +348,29 @@ export function BusinessHoursWeekEditor({
       </Table>
     </Card>
   );
+}
+
+/** Edición simultánea: la precondición es la semana tal como se cargó (`[]` si no había). */
+export function toExpectedBusinessHours(
+  days: ReadonlyArray<BusinessHourDay>,
+): ExpectedBusinessHour[] {
+  return days.map(({ weekday, isOpen, opensAt, closesAt }) => ({
+    weekday: weekday as ExpectedBusinessHour['weekday'],
+    isOpen,
+    opensAt,
+    closesAt,
+  }));
+}
+
+/** Por día: lo que la persona cambió frente a `base` se conserva; el resto toma lo vigente. */
+export function keepEditedDays(
+  base: BusinessHourDay[],
+  draft: BusinessHourDay[],
+  latest: BusinessHourDay[],
+): BusinessHourDay[] {
+  return latest.map((day) => {
+    const mine = draft.find((entry) => entry.weekday === day.weekday);
+    const was = base.find((entry) => entry.weekday === day.weekday);
+    return mine && was && !areBusinessHoursEqual([was], [mine]) ? mine : day;
+  });
 }

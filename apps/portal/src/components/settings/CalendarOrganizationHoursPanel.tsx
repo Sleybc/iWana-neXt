@@ -5,13 +5,16 @@ import { CheckCircle2, CircleAlert, Info } from 'lucide-react';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import { Alert, AlertTitle, Card, CardContent, FormSectionTitle, Panel } from '@iwana/ui';
 import { organizationApi, type OrganizationCompanyBusinessHoursDay } from '@/lib/api-client';
-import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
+import { CALENDAR_SETTINGS_COPY, SECTION_CHANGED_COPY } from './mod00-settings-labels';
+import { SectionChangedAlert, useSectionConflict } from './section-conflict';
 import {
   BusinessHoursWeekEditor,
   areBusinessHoursEqual,
   buildBusinessHoursDraft,
   getBusinessHoursFieldId,
   validateBusinessHours,
+  keepEditedDays,
+  toExpectedBusinessHours,
   type BusinessHoursValidationErrors,
   type BusinessHourDay,
 } from './BusinessHoursWeekEditor';
@@ -40,23 +43,34 @@ export function CalendarOrganizationHoursPanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<BusinessHoursValidationErrors>({});
-  const preserveFeedbackOnNextSyncRef = useRef(false);
+  // Lo cargado: es la precondición del guardado y la base de «Cargar la versión actual».
+  const loadedRef = useRef(companyHours);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const conflict = useSectionConflict();
+  const clearConflict = conflict.clear;
 
   useEffect(() => {
     onDirtyChange?.(!areBusinessHoursEqual(draft, companyHours));
   }, [companyHours, draft, onDirtyChange]);
 
   useEffect(() => {
+    // Lo guardado o recargado aquí ya es la base; solo una lectura ajena rehace el borrador.
+    if (companyHours === loadedRef.current) return;
+    loadedRef.current = companyHours;
     setDraft(buildBusinessHoursDraft(companyHours));
     setError(null);
-
-    if (preserveFeedbackOnNextSyncRef.current) {
-      preserveFeedbackOnNextSyncRef.current = false;
-      return;
-    }
-
     setFeedback(null);
-  }, [companyHours]);
+    clearConflict();
+  }, [clearConflict, companyHours]);
+
+  async function loadCurrentVersion() {
+    const latest = await organizationApi.getCompanyHours();
+    const base = buildBusinessHoursDraft(loadedRef.current);
+    loadedRef.current = latest;
+    setDraft((current) => keepEditedDays(base, current, buildBusinessHoursDraft(latest)));
+    onUpdated(latest);
+    titleRef.current?.focus();
+  }
 
   function handleDraftChange(nextDraft: BusinessHourDay[]) {
     setDraft(nextDraft);
@@ -96,6 +110,7 @@ export function CalendarOrganizationHoursPanel({
 
     try {
       const updated = await organizationApi.replaceCompanyHours({
+        expectedBusinessHours: toExpectedBusinessHours(loadedRef.current),
         businessHours: draft.map((entry) => ({
           weekday: entry.weekday,
           isOpen: entry.isOpen,
@@ -105,12 +120,12 @@ export function CalendarOrganizationHoursPanel({
       });
       invalidateSettingsSource('hours');
       setDraft(buildBusinessHoursDraft(updated));
-      preserveFeedbackOnNextSyncRef.current = true;
+      loadedRef.current = updated;
       onUpdated(updated);
       onDirtyChange?.(false);
       setFeedback(CALENDAR_SETTINGS_COPY.organizationSaveSuccess);
-    } catch {
-      setError(CALENDAR_SETTINGS_COPY.organizationSaveError);
+    } catch (saveError) {
+      if (!conflict.report(saveError)) setError(CALENDAR_SETTINGS_COPY.organizationSaveError);
     } finally {
       setIsSaving(false);
     }
@@ -119,6 +134,7 @@ export function CalendarOrganizationHoursPanel({
   return (
     <Panel
       {...(className ? { className } : {})}
+      titleRef={titleRef}
       title={CALENDAR_SETTINGS_COPY.organizationTitle}
       description={CALENDAR_SETTINGS_COPY.organizationDescription}
     >
@@ -133,6 +149,13 @@ export function CalendarOrganizationHoursPanel({
           <Alert variant="error" live="polite" icon={<CircleAlert />}>
             <AlertTitle>{error}</AlertTitle>
           </Alert>
+        ) : null}
+        {conflict.hasConflict ? (
+          <SectionChangedAlert
+            {...conflict.alert}
+            title={SECTION_CHANGED_COPY.companyHoursTitle}
+            onReload={() => void conflict.reload(loadCurrentVersion)}
+          />
         ) : null}
         {!canEdit ? (
           <Alert variant="primary" icon={<Info />}>
@@ -169,6 +192,7 @@ export function CalendarOrganizationHoursPanel({
                 : undefined
             }
             warnSaturday
+            blockedReason={conflict.blockedReason}
             unchangedReason={
               companyHours.some((day) => day.isOpen)
                 ? undefined

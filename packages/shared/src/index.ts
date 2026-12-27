@@ -83,6 +83,7 @@ export * from './contracts/operations/operational-tasks';
 export * from './contracts/operations/subscriber-upcoming-visits';
 export * from './contracts/operations/reschedule-visit';
 export * from './contracts/configuration/settings-priority.contract';
+export * from './contracts/configuration/section-changed.contract';
 export * from './contracts/inventory/executor-custody';
 export * from './contracts/inventory';
 export * from './contracts/network';

@@ -7,6 +7,7 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -153,7 +154,30 @@ export class CreateOrganizationSiteDto {
   capabilities?: OrganizationSiteCapability[];
 }
 
-export class UpdateOrganizationSiteDto extends PartialType(CreateOrganizationSiteDto) {}
+export class UpdateOrganizationSiteDto extends PartialType(CreateOrganizationSiteDto) {
+  @ApiProperty({
+    format: 'date-time',
+    description: '`updatedAt` de la sede tal como se cargó (edición simultánea).',
+  })
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt: string;
+}
+
+/**
+ * Lo que el cliente tenía cargado: se compara, no se guarda. Sin las reglas de negocio del horario,
+ * para que un valor ya guardado que hoy no las cumpla no bloquee el guardado. En la sede es la
+ * semana que rige, propia o heredada (`businessHoursResolved`).
+ */
+const expectedBusinessHoursSchema = z
+  .array(
+    z.object({
+      weekday: z.nativeEnum(BusinessHoursWeekday),
+      isOpen: z.boolean(),
+      opensAt: z.string().max(16).nullable().optional(),
+      closesAt: z.string().max(16).nullable().optional(),
+    }),
+  )
+  .max(7);
 
 const businessHourItemSchema = z
   .object({
@@ -191,6 +215,7 @@ const businessHourItemSchema = z
 export const replaceSiteBusinessHoursSchema = z
   .object({
     businessHours: z.array(businessHourItemSchema).max(7),
+    expectedBusinessHours: expectedBusinessHoursSchema,
   })
   .superRefine((value, ctx) => {
     const weekdays = value.businessHours.map((entry) => entry.weekday);
@@ -310,6 +335,7 @@ const companyBusinessHourItemSchema = z
 export const replaceCompanyBusinessHoursSchema = z
   .object({
     businessHours: z.array(companyBusinessHourItemSchema).max(7),
+    expectedBusinessHours: expectedBusinessHoursSchema,
   })
   .superRefine((value, ctx) => {
     const weekdays = value.businessHours.map((entry) => entry.weekday);

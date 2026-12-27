@@ -46,6 +46,7 @@ import {
   OrganizationSiteCapability,
   OrganizationSiteType,
   type ListMeta,
+  SECTION_CHANGED,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useSessionUser } from '@/components/auth/use-session-user';
@@ -73,7 +74,9 @@ import {
   ORGANIZATION_SETTINGS_COPY,
   getOrganizationSiteCapabilityLabel,
   getOrganizationSiteTypeLabel,
+  SECTION_CHANGED_COPY,
 } from './mod00-settings-labels';
+import { mergeKeys, rebaseForm, SectionChangedAlert, useSectionConflict } from './section-conflict';
 import { countryOptionsWithCurrent } from './organization-settings-options';
 import { invalidateSettingsSource } from './settings-cache';
 
@@ -337,6 +340,10 @@ function OrganizationSettingsClientInner() {
   const hasLoadedSitesOnceRef = useRef(false);
   // Valor de «sede principal» con el que se abrió la edición: solo se envía si cambia.
   const initialIsPrimaryRef = useRef(false);
+  // La lectura que alimenta el formulario: de ella sale también la versión que se envía.
+  const loadedSiteRef = useRef<OrganizationSiteDetail | null>(null);
+  const siteDialogTitleRef = useRef<HTMLHeadingElement>(null);
+  const siteConflict = useSectionConflict();
 
   const {
     page: sitesPage,
@@ -386,6 +393,7 @@ function OrganizationSettingsClientInner() {
     register,
     handleSubmit,
     reset,
+    getValues,
     setError: setFieldError,
     setFocus,
     formState: { errors },
@@ -523,6 +531,8 @@ function OrganizationSettingsClientInner() {
     setSitePendingDeactivation(null);
     setEditingSiteId(null);
     setSiteDialogError(null);
+    loadedSiteRef.current = null;
+    siteConflict.clear();
     reset(createDefaultSiteFormValues(profile?.countryCode ?? settings?.country ?? 'CO'));
     setDraftCapabilities([]);
     setDialogTab('informacion');
@@ -539,6 +549,8 @@ function OrganizationSettingsClientInner() {
       const site = await organizationApi.get(siteId);
       setEditingSiteId(site.id);
       initialIsPrimaryRef.current = site.isPrimary;
+      loadedSiteRef.current = site;
+      siteConflict.clear();
       reset(toSiteFormValues(site));
       setDraftCapabilities(site.capabilities);
       setDialogTab('informacion');
@@ -553,15 +565,36 @@ function OrganizationSettingsClientInner() {
     setSiteDialogError(null);
 
     if (!open) {
+      loadedSiteRef.current = null;
+      siteConflict.clear();
       setDialogTab('informacion');
     }
   }
 
+  async function loadCurrentSite() {
+    const base = loadedSiteRef.current;
+    if (!base) return;
+    const latest = await organizationApi.get(base.id);
+    // El diálogo se cerró o cambió de sede mientras llegaba la respuesta.
+    if (loadedSiteRef.current !== base) return;
+
+    rebaseForm({ getValues, reset }, toSiteFormValues(base), toSiteFormValues(latest));
+    setDraftCapabilities((current) => mergeKeys(base.capabilities, current, latest.capabilities));
+    loadedSiteRef.current = latest;
+    initialIsPrimaryRef.current = latest.isPrimary;
+    siteDialogTitleRef.current?.focus();
+  }
+
   async function onSubmit(values: SiteFormValues) {
+    if (siteConflict.hasConflict) return;
     setIsSaving(true);
     setError(null);
     setFeedback(null);
     setSiteDialogError(null);
+
+    // La sede puede cerrarse o cambiar mientras se guarda: la respuesta ya no es de este diálogo.
+    const loadedSite = loadedSiteRef.current;
+    const dialogChanged = () => loadedSiteRef.current !== loadedSite;
 
     try {
       const coordinates = parseCoordinatePair(values.coordinates);
@@ -574,7 +607,7 @@ function OrganizationSettingsClientInner() {
         return;
       }
 
-      const payload: CreateOrganizationSiteDto | UpdateOrganizationSiteDto = {
+      const payload: CreateOrganizationSiteDto = {
         name: values.name.trim(),
         siteType: values.siteType,
         capabilities: draftCapabilities,
@@ -595,17 +628,34 @@ function OrganizationSettingsClientInner() {
         if (values.isPrimary === initialIsPrimaryRef.current) {
           delete payload.isPrimary;
         }
-        await organizationApi.update(editingSiteId, payload);
+        if (!loadedSite) return;
+        const update: UpdateOrganizationSiteDto = {
+          ...payload,
+          expectedUpdatedAt: loadedSite.updatedAt,
+        };
+        await organizationApi.update(editingSiteId, update);
       } else {
-        await organizationApi.create(payload as CreateOrganizationSiteDto);
+        await organizationApi.create(payload);
       }
 
-      setIsDialogOpen(false);
-      setSiteDialogError(null);
+      if (!dialogChanged()) {
+        setIsDialogOpen(false);
+        setSiteDialogError(null);
+      }
       invalidateSettingsSource('sites');
       setFeedback(editingSiteId ? 'Sede actualizada correctamente.' : 'Sede creada correctamente.');
       await loadSites({ soft: true });
     } catch (submitError) {
+      // El 409 de edición simultánea se distingue por `code`; el otro 409 es el código repetido.
+      if (dialogChanged()) {
+        setError(
+          loadedSite && (submitError as { code?: unknown }).code === SECTION_CHANGED
+            ? SECTION_CHANGED_COPY.siteNotSaved(loadedSite.name)
+            : mapSiteSubmitError(Boolean(editingSiteId), submitError),
+        );
+        return;
+      }
+      if (siteConflict.report(submitError)) return;
       setSiteDialogError(mapSiteSubmitError(Boolean(editingSiteId), submitError));
     } finally {
       setIsSaving(false);
@@ -613,7 +663,7 @@ function OrganizationSettingsClientInner() {
   }
 
   function requestSiteDeactivation(site: OrganizationSiteSummary) {
-    setIsDialogOpen(false);
+    handleDialogOpenChange(false);
     setSitePendingDeactivation(site);
   }
 
@@ -1010,7 +1060,11 @@ function OrganizationSettingsClientInner() {
             noValidate
           >
             <DialogHeader {...(editingSiteId ? {} : { closeLabel: 'Cerrar formulario de sede' })}>
-              <DialogTitle id="organization-site-dialog-title">
+              <DialogTitle
+                ref={siteDialogTitleRef}
+                tabIndex={-1}
+                id="organization-site-dialog-title"
+              >
                 {editingSiteId
                   ? ORGANIZATION_SETTINGS_COPY.editDialogTitle
                   : ORGANIZATION_SETTINGS_COPY.createDialogTitle}
@@ -1022,6 +1076,15 @@ function OrganizationSettingsClientInner() {
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="space-y-4">
+              {siteConflict.hasConflict ? (
+                <SectionChangedAlert
+                  {...siteConflict.alert}
+                  title={SECTION_CHANGED_COPY.siteTitle}
+                  onReload={() =>
+                    void siteConflict.reload(loadCurrentSite, SECTION_CHANGED_COPY.siteGone)
+                  }
+                />
+              ) : null}
               {siteDialogError ? (
                 <Alert variant="error" live="assertive">
                   <AlertTitle>{ORGANIZATION_SETTINGS_COPY.siteDialogErrorTitle}</AlertTitle>
@@ -1202,12 +1265,26 @@ function OrganizationSettingsClientInner() {
               </Tabs>
             </DialogBody>
             <DialogFooter>
+              {siteConflict.blockedReason ? (
+                <p
+                  id="organization-site-save-blocked"
+                  className="min-w-0 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 max-sm:basis-full! sm:mr-auto sm:self-center"
+                >
+                  {siteConflict.blockedReason}
+                </p>
+              ) : null}
               <DialogClose asChild>
                 <Button type="button" variant="ghost">
                   Cancelar
                 </Button>
               </DialogClose>
-              <Button type="submit" disabled={isSaving}>
+              <Button
+                type="submit"
+                disabled={isSaving || siteConflict.hasConflict}
+                {...(siteConflict.hasConflict
+                  ? { 'aria-describedby': 'organization-site-save-blocked' }
+                  : {})}
+              >
                 {editingSiteId ? 'Guardar cambios' : 'Crear sede'}
               </Button>
             </DialogFooter>

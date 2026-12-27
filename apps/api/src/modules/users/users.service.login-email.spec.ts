@@ -288,6 +288,55 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
     );
   });
 
+  // La unión users→tenant con el servicio real: la escritura interna no lleva la precondición de
+  // las pantallas (spec 2026-12-26 §15).
+  it('C-2: el contacto de la empresa se guarda con el TenantService real', async () => {
+    const actorId = 'usr-00000000-0000-4000-a000-000000000001';
+    const entity = buildUserEntity({ id: actorId });
+    setupRunInTenantSchema({
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce(entity)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(buildUserEntity({ id: actorId, email: 'nuevo@empresa.com' })),
+    });
+    (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
+    const row = {
+      id: MOCK_TENANT_CTX.tenantId,
+      slug: 'isp',
+      schemaName: MOCK_TENANT_CTX.schemaName,
+      contactEmail: 'anterior@empresa.com',
+      principalAdminUserId: actorId,
+      settings: {},
+    };
+    const repo = {
+      findOne: jest.fn(async () => ({ ...row })),
+      save: jest.fn(async (value: typeof row) => Object.assign(row, value)),
+    };
+    const multi = { set: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue([]) };
+    (service as unknown as { tenantService: TenantService }).tenantService = new TenantService(
+      repo as never,
+      {
+        transaction: async (work: (manager: unknown) => unknown) =>
+          work({ query: jest.fn(), getRepository: () => repo }),
+      } as never,
+      { get: jest.fn(), set: jest.fn(), multi: () => multi } as never,
+      auditServiceMock as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const result = await service.changeLoginEmail(
+      actorId,
+      { email: 'nuevo@empresa.com', currentPassword: 'Actual1!Segura' },
+      actorId,
+    );
+
+    expect(result).toMatchObject({ companyContactSync: 'SYNCED' });
+    expect(row.contactEmail).toBe('nuevo@empresa.com');
+  });
+
   it('C-2: no sincroniza cuando no es principal aunque el flag sea true', async () => {
     const actorId = 'usr-00000000-0000-4000-a000-000000000001';
     const entity = buildUserEntity({ id: actorId });

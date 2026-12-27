@@ -27,6 +27,7 @@ const input: UpdateOperatorContractProfileInput = {
   annualIncreaseCapPercent: 5.5,
   equipmentIncidentReportChannel: 'Línea de soporte',
   otherConditions: null,
+  expectedUpdatedAt: null,
 };
 
 function setup(
@@ -98,14 +99,16 @@ describe('OperatorContractProfileService (A0, CA-11)', () => {
   it('guarda con consulta parametrizada y el usuario del JWT, y audita la creación', async () => {
     const { service, query, audit } = setup();
     query
+      .mockResolvedValueOnce([]) // candado de la sección
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce([fullRow]);
 
     const view = await service.update(input, { userId: USER_ID, ipAddress: '127.0.0.1' });
 
-    expect(query.mock.calls[0]?.[0]).toContain('FOR UPDATE');
-    const [sql, params] = query.mock.calls[1] as [string, unknown[]];
+    expect(query.mock.calls[0]?.[0]).toContain('pg_advisory_xact_lock');
+    expect(query.mock.calls[1]?.[0]).toContain('FOR UPDATE');
+    const [sql, params] = query.mock.calls[2] as [string, unknown[]];
     expect(sql).toContain('ON CONFLICT (tenant_id) DO UPDATE');
     expect(params).toEqual([
       TENANT_ID,
@@ -132,12 +135,17 @@ describe('OperatorContractProfileService (A0, CA-11)', () => {
   it('audita como actualización cuando ya existía la fila', async () => {
     const { service, query, audit } = setup();
     query
+      .mockResolvedValueOnce([]) // candado de la sección
       .mockResolvedValueOnce([fullRow])
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce([{ ...fullRow, other_conditions: 'Condición sintética' }]);
 
     const view = await service.update(
-      { ...input, otherConditions: 'Condición sintética' },
+      {
+        ...input,
+        otherConditions: 'Condición sintética',
+        expectedUpdatedAt: '2026-11-11T12:00:00.000Z',
+      },
       { userId: USER_ID },
     );
 

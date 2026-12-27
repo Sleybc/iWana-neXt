@@ -50,7 +50,13 @@ const editableFields = {
 };
 
 /** Cuerpo de `PUT organization/contract-profile`; permiso de configuración. */
-export const UpdateOperatorContractProfileSchema = z.object(editableFields).strict();
+export const UpdateOperatorContractProfileSchema = z
+  .object({
+    ...editableFields,
+    /** `updatedAt` cargado; `null` si nunca se guardó (spec 2026-12-26 §15). */
+    expectedUpdatedAt: z.string().datetime({ offset: true }).nullable(),
+  })
+  .strict();
 export type UpdateOperatorContractProfileInput = z.infer<
   typeof UpdateOperatorContractProfileSchema
 >;

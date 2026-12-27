@@ -33,8 +33,16 @@ const editable: Record<string, SchemaObject> = {
 export const updateOperatorContractProfileRequestSchema: SchemaObject = {
   type: 'object',
   additionalProperties: false,
-  required: Object.keys(editable),
-  properties: editable,
+  required: [...Object.keys(editable), 'expectedUpdatedAt'],
+  properties: {
+    ...editable,
+    expectedUpdatedAt: {
+      type: 'string',
+      format: 'date-time',
+      nullable: true,
+      description: '`updatedAt` cargado; `null` si nunca se guardó.',
+    },
+  },
 };
 
 const profile: SchemaObject = {

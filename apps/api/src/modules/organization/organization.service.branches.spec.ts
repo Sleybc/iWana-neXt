@@ -92,6 +92,9 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
     escalation.ceilingFor.mockResolvedValue(null);
   });
 
+  /** Versión cargada de `siteRow` (edición simultánea). */
+  const LOADED = { expectedUpdatedAt: '2026-01-01T00:00:00.000Z' };
+
   const entityOf = (name: string) =>
     manager.save.mock.calls.filter((call) => (call[0] as { name: string }).name === name);
 
@@ -176,6 +179,7 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
       await service.update(
         'site-1',
         {
+          expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
           name: ' Nueva ',
           siteType: OrganizationSiteType.WAREHOUSE,
           address: ' Calle 1 ',
@@ -212,13 +216,13 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
     it('cambiar el código a uno ajeno responde 409; el mismo código no consulta', async () => {
       findOnes['OrganizationSite'] = [siteRow(), siteRow(), siteRow({ id: 'otra', code: 'SUR' })];
       await expect(
-        service.update('site-1', { code: 'NORTE' } as never, { userId: 'u1' } as never),
+        service.update('site-1', { code: 'NORTE', ...LOADED } as never, { userId: 'u1' } as never),
       ).resolves.toBeDefined();
       expect(manager.query).not.toHaveBeenCalled();
 
       findOnes['OrganizationSite'] = [siteRow(), siteRow(), siteRow({ id: 'otra', code: 'SUR' })];
       await expect(
-        service.update('site-1', { code: 'sur' } as never, { userId: 'u1' } as never),
+        service.update('site-1', { code: 'sur', ...LOADED } as never, { userId: 'u1' } as never),
       ).rejects.toBeInstanceOf(ConflictException);
     });
 
@@ -229,14 +233,22 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
         siteRow({ id: 'otra', isPrimary: true }),
       ];
       await expect(
-        service.update('site-1', { isPrimary: true } as never, { userId: 'u1' } as never),
+        service.update(
+          'site-1',
+          { isPrimary: true, ...LOADED } as never,
+          { userId: 'u1' } as never,
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('marcar primaria sin otra primaria la guarda', async () => {
       const entity = siteRow();
       findOnes['OrganizationSite'] = [entity];
-      await service.update('site-1', { isPrimary: true } as never, { userId: 'u1' } as never);
+      await service.update(
+        'site-1',
+        { isPrimary: true, ...LOADED } as never,
+        { userId: 'u1' } as never,
+      );
       expect(entity.isPrimary).toBe(true);
     });
   });
@@ -269,6 +281,7 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
       await service.replaceBusinessHours(
         'site-1',
         {
+          expectedBusinessHours: [],
           businessHours: [
             {
               weekday: BusinessHoursWeekday.MONDAY,
@@ -299,7 +312,10 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
     });
 
     it('con lista vacía borra el override y no inserta', async () => {
-      await service.replaceBusinessHours('site-1', { businessHours: [] } as never);
+      await service.replaceBusinessHours('site-1', {
+        businessHours: [],
+        expectedBusinessHours: [],
+      } as never);
       expect(manager.delete).toHaveBeenCalledTimes(1);
       expect(entityOf('OrganizationSiteBusinessHour')).toHaveLength(0);
     });
@@ -354,14 +370,15 @@ describe('OrganizationService: ramas de sedes, horarios y excepciones', () => {
     });
 
     it('replaceCompanyHours con lista vacía no inserta y devuelve vacío', async () => {
-      await expect(service.replaceCompanyHours({ businessHours: [] } as never)).resolves.toEqual(
-        [],
-      );
+      await expect(
+        service.replaceCompanyHours({ businessHours: [], expectedBusinessHours: [] } as never),
+      ).resolves.toEqual([]);
       expect(entityOf('OrganizationCompanyBusinessHours')).toHaveLength(0);
     });
 
     it('replaceCompanyHours anula las horas de los días cerrados', async () => {
       await service.replaceCompanyHours({
+        expectedBusinessHours: [],
         businessHours: [
           {
             weekday: BusinessHoursWeekday.SUNDAY,

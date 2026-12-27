@@ -28,6 +28,8 @@ interface Props {
   warnSaturday?: boolean;
   /** Motivo sin cambios, si hay uno más útil que «No hay cambios por guardar». */
   unchangedReason?: string | undefined;
+  /** Motivo ajeno al borrador (edición simultánea); manda sobre los demás. */
+  blockedReason?: string | null | undefined;
   onSave: () => void;
 }
 
@@ -40,6 +42,7 @@ export function BusinessHoursSaveBar({
   validationError,
   warnSaturday = false,
   unchangedReason = SETTINGS_SAVE_COPY.noChanges,
+  blockedReason,
   onSave,
 }: Props) {
   const errorId = useId();
@@ -54,7 +57,8 @@ export function BusinessHoursSaveBar({
     ({ previous, day }) =>
       day.weekday === BusinessHoursWeekday.SATURDAY && !previous.isOpen && day.isOpen,
   );
-  const blocked = changes.length === 0 ? unchangedReason : Boolean(validationError);
+  const blocked =
+    blockedReason ?? (changes.length === 0 ? unchangedReason : Boolean(validationError));
 
   return (
     <form

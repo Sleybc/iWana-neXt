@@ -22,10 +22,12 @@ const mockAuth: { user: { id: string; displayName?: string }; isLoading: boolean
   user: { id: 'user-1' },
   isLoading: false,
 };
+// El hook real devuelve el mismo router entre renders; solo `mockAuth.user` cambia a propósito.
+const mockRouter = { push: jest.fn() };
 jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => mockAuth }));
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'ticket-1' }),
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => mockRouter,
 }));
 jest.mock('@/components/access-control/permissions-context', () => {
   const permissions = { hasPermission: () => true };

@@ -150,7 +150,7 @@ describe('Cableado de TenantMiddleware en /tenants/me (ADR-120 ola 7)', () => {
     await request(app.getHttpServer())
       .patch('/api/v1/tenants/me/profile')
       .set('Authorization', `Bearer ${tenantToken}`)
-      .send({ legalName: 'Empresa de prueba' })
+      .send({ legalName: 'Empresa de prueba', expected: { legalName: null } })
       .expect(200);
 
     expect(tenantService.findById).toHaveBeenCalledTimes(1);
@@ -167,7 +167,7 @@ describe('Cableado de TenantMiddleware en /tenants/me (ADR-120 ola 7)', () => {
       .patch('/api/v1/tenants/me/profile')
       .set('Authorization', `Bearer ${tenantToken}`)
       .set('X-Tenant-Slug', 'otra-empresa')
-      .send({ legalName: 'Empresa de prueba' })
+      .send({ legalName: 'Empresa de prueba', expected: { legalName: null } })
       .expect(200);
 
     expect(tenantService.findBySlug).not.toHaveBeenCalled();
@@ -179,7 +179,7 @@ describe('Cableado de TenantMiddleware en /tenants/me (ADR-120 ola 7)', () => {
     await request(app.getHttpServer())
       .patch('/api/v1/tenants/me/profile')
       .set('Authorization', `Bearer ${tenantToken}`)
-      .send({ legalName: 'Empresa de prueba' })
+      .send({ legalName: 'Empresa de prueba', expected: { legalName: null } })
       .expect(403);
 
     expect(tenantService.updateTenantSelfProfile).not.toHaveBeenCalled();

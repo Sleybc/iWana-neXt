@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BusinessHoursWeekday } from '@iwana/shared';
 import { OperationalSettingsForm } from './OperationalSettingsForm';
+import type { TenantSelfSettings } from '@/lib/api-client';
 
 const updateSettingsMock = jest.fn();
+const getSettingsMock = jest.fn();
 
 jest.mock('@/lib/api-client', () => ({
   tenantSelfApi: {
+    getSettings: () => getSettingsMock(),
     updateSettings: (...args: unknown[]) => updateSettingsMock(...args),
   },
 }));
@@ -452,5 +456,65 @@ describe('OperationalSettingsForm', () => {
         screen.queryByRole('link', { name: 'Cambiar horario de atención' }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+/** El 409 de edición simultánea tal como lo entrega `ApiError`. */
+const sectionChanged = () =>
+  Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' });
+
+describe('OperationalSettingsForm, edición simultánea', () => {
+  const title = 'Otra persona cambió las preferencias de operación mientras las editabas';
+  const loaded = {
+    timezone: 'America/Bogota',
+    currency: 'COP',
+    language: 'es-CO',
+    country: 'CO',
+    fiberInstallationThresholdMeters: 200,
+    pqrOperatorCode: null,
+    features: { billing: false, mfa_required_all: true },
+  };
+
+  function Harness() {
+    const [settings, setSettings] = useState<TenantSelfSettings>(loaded);
+    return <OperationalSettingsForm settings={settings} canEdit onUpdated={setSettings} />;
+  }
+
+  it('envía lo cargado, conserva lo tocado, toma lo vigente y guarda con la base nueva', async () => {
+    const latest = { ...loaded, currency: 'USD', pqrOperatorCode: '0042' };
+    updateSettingsMock.mockReset();
+    updateSettingsMock
+      .mockRejectedValueOnce(sectionChanged())
+      .mockResolvedValueOnce({ ...latest, country: 'EC' });
+    getSettingsMock.mockResolvedValue(latest);
+    render(<Harness />);
+    const save = screen.getByRole('button', { name: 'Guardar configuración operativa' });
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'País operativo' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Ecuador' }));
+    fireEvent.click(save);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(updateSettingsMock.mock.calls[0]?.[0].expected).toEqual({
+      timezone: 'America/Bogota',
+      currency: 'COP',
+      language: 'es-CO',
+      country: 'CO',
+    });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Código de operador (CUN)')).toHaveValue('0042');
+    expect(screen.getByRole('combobox', { name: 'País operativo' })).toHaveTextContent('Ecuador');
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updateSettingsMock).toHaveBeenCalledTimes(2));
+    expect(updateSettingsMock.mock.calls[1]?.[0]).toMatchObject({
+      country: 'EC',
+      currency: 'USD',
+      expected: { country: 'CO', currency: 'USD' },
+    });
+    expect(updateSettingsMock.mock.calls[1]?.[0]).not.toHaveProperty('pqrOperatorCode');
   });
 });
