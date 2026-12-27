@@ -1,7 +1,7 @@
 # INFORME - MOD00 Configuracion Control Plane - Aprobacion y Handoff Fase 01
 
-**Version:** 1.97
-**Cambios:** v1.97 (2026-12-27) añade la ola 3 del centro de configuración: tiempos de atención, plantillas, conservación y exportación. v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
+**Version:** 1.98
+**Cambios:** v1.98 (2026-12-27) añade la edición simultánea y el cierre de la fase en v0.2.1. v1.97 (2026-12-27) añade la ola 3 del centro de configuración: tiempos de atención, plantillas, conservación y exportación. v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
 **Ruta estable:** el sufijo `v1.0` del nombre es el del alta; la versión vigente es la de esta cabecera.
 **Estado:** Activo
 **Fecha:** 2026-08-29
@@ -2070,7 +2070,7 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 
 ## Centro de configuración, ola 1 — 2026-12-26
 
-**Definición:** [spec](../specs/2026-12-26-mod00-centro-de-configuracion.md) y [plan](../plans/2026-12-26-mod00-centro-de-configuracion.md), aprobados por el dueño. **Estado:** publicada en `dc9d1449` (v0.2.0); sin desplegar.
+**Definición:** [spec](../specs/2026-12-26-mod00-centro-de-configuracion.md) y [plan](../plans/2026-12-26-mod00-centro-de-configuracion.md), aprobados por el dueño. **Estado:** publicada en `dc9d1449`; entra en v0.2.1. Desplegada en el estable el 2026-12-27 con `3f5ed1a3`.
 
 **Entregado.** Inicio de `/dashboard/settings` como índice por áreas con el valor vigente, todos los pendientes («Por resolver») y buscador; menú de secciones en las subpantallas (`SettingsLayout`), retorno en pantallas angostas, anclas, aviso único de solo lectura y aviso al salir con cambios. `settings/priority` devuelve `items`; `item` queda obsoleto. Sin migraciones ni permisos nuevos. `field-operations` redirige al calendario.
 
@@ -2096,11 +2096,11 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 
 **Corregido de paso.** Las tarjetas suaves de Horarios no tenían margen interior; el defecto era anterior. Queda un caso igual en `ConvertExpedienteToContractDialog.tsx:209`, de Suscriptores.
 
-**No verificado.** Suite completa del API y los E2E afectados solo por ruta (quedan para CI), capturas `win32`, Firefox, WebKit y lector de pantalla. A 390 px, la tabla de Sedes conserva su desplazamiento horizontal previo. La enmienda del contrato visual (spec §13) espera a que se libere ese documento.
+**No verificado.** Suite completa del API y los E2E afectados solo por ruta (quedan para CI), capturas `win32`, Firefox, WebKit y lector de pantalla. A 390 px, la tabla de Sedes conserva su desplazamiento horizontal previo. La enmienda del contrato visual (spec §13) quedó en su v2.67.
 
 ## Centro de configuración, ola 2 — 2026-12-26
 
-**Definición:** la de la ola 1. **Estado:** publicada; CI en verde en `6b5d2656` (corrida 52123688316, segundo intento). Sin desplegar.
+**Definición:** la de la ola 1. **Estado:** publicada; CI en verde en `6b5d2656` (corrida 52123688316, segundo intento). Desplegada en el estable el 2026-12-27 con `3f5ed1a3`.
 
 **Entregado.** Resumen «Antes → Después» con su efecto en Facturación, Horarios (empresa y sede), Verificación en dos pasos y Marca; frases vivas en Facturación; motivo visible al no poder guardar, también en Datos de la empresa; títulos iguales a los del menú. Tras un conflicto en Facturación, cargar la versión actual conserva lo cambiado. Sin cambios en API, base de datos ni contratos compartidos.
 
@@ -2136,7 +2136,7 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 
 ## Centro de configuración, ola 3 — 2026-12-27
 
-Diseño aprobado por el dueño el 2026-12-27 (spec §14, con D1 y D2). Reglas, deuda y decisiones de construcción: spec §14.8.
+**Estado:** publicada; G6.5 GO en `3f5ed1a3` (CI 52146994562, todos los trabajos en verde al primer intento). Desplegada en el estable el 2026-12-27. Diseño aprobado por el dueño el 2026-12-27 (spec §14, con D1 y D2). Reglas, deuda y decisiones de construcción: spec §14.8.
 
 | Pieza                                           | Resultado                                                                                                                      |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -2154,6 +2154,26 @@ Diseño aprobado por el dueño el 2026-12-27 (spec §14, con D1 y D2). Reglas, d
 
 **Decisión del dueño (2026-12-27).** La cifra «Vencidos» de la ficha del suscriptor se muestra también sin reglas activas, si hay algún caso abierto con plazo (enmienda a D5 de `docs/specs/2026-11-17-mod05-pestana-soporte-rediseno-ux.md`).
 
-**Antes de desplegar, por cada empresa (solo lectura):** contar reglas activas repetidas, que la 252 desactiva, y plantillas en uso con requisitos no editables mal formados, que impedirían publicar.
+**Despliegue al estable (2026-12-27, `3f5ed1a3`).** Incluye las olas 1 a 3 y MOD12. Datos revisados antes: 0 reglas repetidas, 0 plantillas mal formadas, 0 equipos registrados de más. Migraciones de empresa 244 a 252 (nueve; el total aplicado pasó de 238 a 247); interrupción de 28 s; 9 servicios sanos; CA-11 remoto 93 de 93. Sin probar con sesión iniciada.
 
-**No verificado.** Lector de pantalla, Firefox, WebKit, capturas `win32`, pruebas con usuarios y CI de la ola 3.
+**Edición simultánea (`a1ad508c`, publicado el 2026-12-27 y desplegado en el estable ese día con `188c9d79`).** Reglas en la [spec §15](../specs/2026-12-26-mod00-centro-de-configuracion.md#15-edición-simultánea). API y portal se despliegan juntos: sus siete rutas exigen una precondición. Sin migraciones. CI 52170250018 en rojo solo en «Unit tests (api)»: `wfm-calendar-operating-window.http.spec.ts` guarda el horario sin la precondición nueva (2 pruebas, 400 esperado por la regla). Corregida en `188c9d79`; G6.5 GO en ese commit, CI 52179458032. Pruebas: portal 8387 y API 12503 unitarias; integración del alcance, 187; `pnpm prepush`, 28 comprobaciones sin fallos, con 67 E2E de API real. Revisión de contrato: cinco hallazgos corregidos, sin segunda pasada del revisor. **Deuda:** OpenAPI declara el 409 en las siete rutas, pero el 400 solo en dos. **No verificado:** dos navegadores a la vez contra el servidor real, tema oscuro y tableta. Despliegue: portal 9 s y API 3 s sin servicio, sin migraciones, CA-11 remoto 93 de 93; sin probar un guardado con sesión real.
+
+**Cierre de la fase (2026-12-27).** Autorizado por el dueño; versión 0.2.1. El estable corre ese código, pero muestra 0.2.0 hasta el siguiente despliegue. El G6.5 del commit de versión se anota en el siguiente commit funcional.
+
+**Revisiones de cierre de la edición simultánea (`3f5ed1a3..188c9d79`, por lectura, 2026-12-27).** `sec-eng`: aprobado. `boundary-reviewer`: sin violaciones nuevas. `test-change-reviewer`: ajustes justificados por la spec §15.
+
+| Deuda                                                                                                                                                                                             | Gravedad | Origen     | Dónde                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------- | ------------------------------------------------------------------------------------- |
+| Si otra persona entra desde otra pestaña y se cancela el aviso de salir, la pantalla conserva los datos de la anterior y lo que se guarde va con la sesión nueva. Falta reproducirlo en navegador | Media    | Anterior   | `apps/portal/src/lib/tenant-resolution.ts` (`reloadPortalAt`) y `use-leave-guard.tsx` |
+| WFM lee el horario de la empresa y las excepciones en tablas de Organización; no se halló un ADR que lo exceptúe                                                                                  | Boundary | Anterior   | `operating-window-resolver.service.ts:80`, `:106`                                     |
+| La recuperación de administradores bloquea `public.tenants` con SQL propio                                                                                                                        | Boundary | Anterior   | `tenant-admin-recovery.service.ts:439`                                                |
+| Quien recupera la sesión con menos permisos sigue viendo lo que ya había cargado                                                                                                                  | Baja     | `61b30b8b` | `use-session-user.ts:18`, `permissions-context.tsx:182`                               |
+| Editar un perfil no bloquea su fila, y su finalidad se puede pisar sin aviso                                                                                                                      | Baja     | Anterior   | `access-control.service.ts:313`                                                       |
+| Las esperas nuevas no tienen `lock_timeout`: con muchos guardados a la vez se puede perder un asiento de auditoría                                                                                | Baja     | `a1ad508c` | `organization.service.ts:465`, `:1020`; `access-control.service.ts:456`               |
+| Faltan pruebas: la precondición fuera de «campos cambiados» en permisos, preferencias y horarios; el 400 de los datos del operador; el 409 de teléfono y sitio web                                | Baja     | `a1ad508c` | specs de `access-control`, `tenant` y `organization`                                  |
+
+**Pendiente de Jurídica (spec §14.8), abierto:** la política publicada guarda a los interesados sin contrato hasta atender su solicitud, salvo autorización comercial; el catálogo de conservación fija 2 años.
+
+**Antes de migrar cualquier otro entorno, por cada empresa (solo lectura):** contar reglas activas repetidas, que la 252 desactiva, y plantillas en uso con requisitos no editables mal formados, que impedirían publicar.
+
+**No verificado.** Lector de pantalla, Firefox, WebKit, capturas `win32`, pruebas con usuarios y lo que lista la spec §14.8.

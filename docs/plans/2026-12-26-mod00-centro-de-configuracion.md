@@ -28,6 +28,8 @@ Cada ola cierra con commits locales y despliegue al estable; el push sale por tr
 | **2 Cambiar con confianza** | «Antes → Después» en los formularios de reglas y frase viva en facturación                                                                                    | CA-7, CA-9                       | Ola 1 en G6                                                           |
 | **3 Lo que faltaba**        | Pantallas para capacidades que el servidor ya tiene: tiempos de atención, plantillas de órdenes de trabajo, conservación de datos y exportación del historial | Los fija 3U                      | Olas 1 y 2 cerradas y visto bueno del dueño a 3U                      |
 
+**Cierre (2026-12-27):** las tres olas están entregadas; estado y evidencia en el [informe](../informes/INFORME-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md). La edición simultánea (spec §15) se añadió fuera de las olas.
+
 ### Ola 1, detalle
 
 - **1A Pendientes.** `settings-priority.contract.ts`, `settings-priority-evaluator.ts:24-80` (acumula en vez de retornar la primera regla), DTO y OpenAPI. Mismo orden, mismas reglas, sin cantidades. Prueba de tres pendientes a la vez, de una fuente caída y de `item === items[0]`.

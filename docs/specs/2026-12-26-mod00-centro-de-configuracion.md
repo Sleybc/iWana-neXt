@@ -1,6 +1,6 @@
 # MOD00 — Centro de configuración del portal
 
-**Versión:** 1.0 · **Estado:** Aprobado por el dueño el 2026-12-26 · **Fecha:** 2026-12-26 · **Módulo:** MOD00
+**Versión:** 1.0 · **Estado:** Aprobado por el dueño el 2026-12-26 (§1 a §13) y el 2026-12-27 (§14 y §15) · **Fecha:** 2026-12-26 · **Módulo:** MOD00
 **Rector:** `docs/adrs/ADR-040-Configuracion-Control-Plane-Organizacion-Acceso.md` (D1), ADR-084, ADR-120
 **Base:** contrato DS `2026-12-08-lenguaje-visual-unico-ds-contrato.md` §3.13, §3.18 · spec `2026-08-15-mod00-settings-priority-dynamic-design.md`
 **Informe vivo:** `docs/informes/INFORME-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md`
