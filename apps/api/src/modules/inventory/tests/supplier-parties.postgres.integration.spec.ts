@@ -38,6 +38,8 @@ const tenant = {
   slug: `inv-suppliers-${id.slice(0, 8)}`,
 };
 const ADDRESS = 'Calle Sintética 1 # 2-3';
+/** Clave sintética de la huella: la suite no depende del `.env`, que en CI no existe. */
+const PII_KEY = '5a'.repeat(32);
 
 (enabled ? describe : describe.skip)('proveedores y Parties (DB real)', () => {
   let dataSource: DataSource;
@@ -45,6 +47,7 @@ const ADDRESS = 'Calle Sintética 1 # 2-3';
   let suppliers: SupplierProfileService;
   let queries: PurchasingQueryService;
   let documentNumber = 900_000_000;
+  const previousHashKey = process.env['PII_HASH_KEY'];
 
   const inSchema = <T>(fn: Parameters<typeof runInTenantSchema<T>>[2]) =>
     runInTenantSchema(dataSource, tenant.schemaName, fn);
@@ -53,6 +56,7 @@ const ADDRESS = 'Calle Sintética 1 # 2-3';
     (await inSchema((qr) => qr.query(text, params))) as T[];
 
   beforeAll(async () => {
+    process.env['PII_HASH_KEY'] = PII_KEY;
     dataSource = new DataSource({
       ...dataSourceOptions,
       entities: [
@@ -89,6 +93,8 @@ const ADDRESS = 'Calle Sintética 1 # 2-3';
   }, 300_000);
 
   afterAll(async () => {
+    if (previousHashKey === undefined) delete process.env['PII_HASH_KEY'];
+    else process.env['PII_HASH_KEY'] = previousHashKey;
     if (dataSource?.isInitialized) {
       await dataSource.query(`DROP SCHEMA IF EXISTS "${tenant.schemaName}" CASCADE`);
       await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [id]);

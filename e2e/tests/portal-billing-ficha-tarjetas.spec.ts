@@ -13,10 +13,13 @@ import { chooseSelectOption } from './helpers/select-option';
  * Los datos son sintéticos.
  */
 
-// El simulador se valida contra el contrato compartido para que no se aleje de la API.
+// El simulador se valida contra el contrato compartido para que no se aleje de la API. Se carga la
+// fuente, no `dist`: CI no compila los paquetes (mismo cargador que `portal-dashboard-empresa.spec`).
 const { BillingAccountStatementSchema, BillingStatementLedgerSchema } = createRequire(
   import.meta.url,
-)('../../packages/shared/dist/index.js') as typeof import('@iwana/shared');
+)(
+  '../../packages/shared/src/contracts/billing/billing-accounts.contract',
+) as typeof import('../../packages/shared/src/contracts/billing/billing-accounts.contract');
 
 const SUBSCRIBER_ID = '55555555-5555-4555-8555-555555555555';
 const TENANT_ID = '22222222-2222-4222-8222-222222222222';

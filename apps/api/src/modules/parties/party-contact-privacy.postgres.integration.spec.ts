@@ -45,6 +45,8 @@ const describeWithDb = dbAvailable ? describe : describe.skip;
 
 const VALUE = 'contacto.sintetico@example.invalid';
 const METADATA = 'metadato-sintetico';
+/** Clave sintética de la huella: la suite no depende del `.env`, que en CI no existe. */
+const PII_KEY = '5a'.repeat(32);
 
 /** Contactos de un tercero frente a bloqueo y supresión, y lo que sale por la API y la auditoría. */
 describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
@@ -60,6 +62,7 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
   let writer: PartyWriteAdapter;
   let reader: PartyReadAdapter;
   const config = new ConfigService();
+  const previousHashKey = process.env['PII_HASH_KEY'];
 
   const inTenant = <T>(work: Parameters<typeof runInTenantSchema<T>>[2]) =>
     runInTenantSchema(dataSource, tenant.schemaName, work);
@@ -117,6 +120,7 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
   };
 
   beforeAll(async () => {
+    process.env['PII_HASH_KEY'] = PII_KEY;
     dataSource = new DataSource({
       ...dataSourceOptions,
       entities: [
@@ -191,6 +195,8 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
   }, 300_000);
 
   afterAll(async () => {
+    if (previousHashKey === undefined) delete process.env['PII_HASH_KEY'];
+    else process.env['PII_HASH_KEY'] = previousHashKey;
     await app?.close();
     if (dataSource?.isInitialized) {
       await dataSource.query(`DROP SCHEMA IF EXISTS "${tenant.schemaName}" CASCADE`);
