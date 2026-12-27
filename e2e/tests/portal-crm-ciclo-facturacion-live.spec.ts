@@ -291,6 +291,12 @@ function formatCivilDate(value: string): string {
   return `${Number(day)} de ${monthName} de ${year}`;
 }
 
+/** Fecha de las tablas: «15 ene 2027» (contrato DS 2026-12-08, celda «Fecha»). */
+function formatTableDate(value: string): string {
+  const [day, month, year] = formatCivilDate(value).split(' de ');
+  return `${day} ${month!.slice(0, 3)} ${year}`;
+}
+
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 test.describe('MOD05 ciclo de facturación — CA-CF-12 contra Portal y API reales', () => {
@@ -423,7 +429,7 @@ test.describe('MOD05 ciclo de facturación — CA-CF-12 contra Portal y API real
     ).toBeVisible();
     await expect(page.getByRole('cell', { name: fixture.planName, exact: true })).toBeVisible();
     await expect(
-      page.getByRole('cell', { name: formatCivilDate(nextCutoffDate), exact: true }),
+      page.getByRole('cell', { name: formatTableDate(nextCutoffDate), exact: true }),
     ).toBeVisible();
   });
 });
