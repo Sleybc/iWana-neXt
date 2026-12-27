@@ -712,23 +712,16 @@ test.describe('Centro de configuración · buscador', () => {
 });
 
 test.describe('Centro de configuración · subpantallas', () => {
-  test('raíl con la sección actual a la vista y foco en el título solo al navegar', async ({
-    page,
-  }) => {
+  // La primera carga sin foco se prueba en portal-settings-arrival-focus, sin traza.
+  test('raíl con la sección actual a la vista y foco en el título al navegar', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await setup(page);
 
-    await page.goto('/dashboard/settings/rules?tab=tax-simulator', {
-      // Sin evaluaciones antes de que la pantalla monte: Playwright las marca como gesto y el foco
-      // de llegada tomaría la primera carga por una navegación.
-      waitUntil: 'networkidle',
-    });
+    await page.goto('/dashboard/settings/rules?tab=tax-simulator');
     const current = rail(page).locator('[aria-current="page"]');
     await expect(current).toHaveText('Simulador');
     await expect(current).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('link', { name: 'Volver a Configuración' })).toBeHidden();
-    // Primera carga: el foco no se mueve.
-    await expect(page.getByRole('heading', { level: 1 })).not.toBeFocused();
 
     await rail(page).getByRole('link', { name: 'Política de facturación' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Facturación' })).toBeFocused();

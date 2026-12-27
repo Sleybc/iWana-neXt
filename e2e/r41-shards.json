@@ -340,6 +340,10 @@
       "shard": 2
     },
     {
+      "file": "portal-settings-arrival-focus.spec.ts",
+      "shard": 1
+    },
+    {
       "file": "portal-settings-branding-smoke.spec.ts",
       "shard": 2
     },
