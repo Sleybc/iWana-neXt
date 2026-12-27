@@ -7,10 +7,12 @@ import { setTestCompanyTimeZone } from '@/components/shared/company-zone.test-do
 import { formatInstantTime } from '@/lib/agenda-time';
 
 const mockHasPermission = jest.fn().mockReturnValue(true);
-const mockAuth = {
-  user: { id: 'user-1', role: UserRole.ADMIN, tenantId: 'tenant-1' },
-  isLoading: false,
+const mockUser: { id: string; role: UserRole; tenantId: string; displayName?: string } = {
+  id: 'user-1',
+  role: UserRole.ADMIN,
+  tenantId: 'tenant-1',
 };
+const mockAuth = { user: mockUser, isLoading: false };
 const mockPermissions = { hasPermission: mockHasPermission };
 
 jest.mock('@/components/shared/company-zone', () =>
@@ -86,7 +88,50 @@ const seriesOf = (card: HTMLElement) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockHasPermission.mockReturnValue(true);
+  mockAuth.user = mockUser;
   getSummary.mockResolvedValue(SUMMARY);
+});
+
+describe('AssuranceDashboard · identidad de la sesión', () => {
+  it('al llegar el nombre de la misma persona no vuelve a pedir ni pierde el foco', async () => {
+    const { rerender } = render(<AssuranceDashboard />);
+    const group = await findGroup();
+    const link = cardOf(group, 'Abiertos');
+    link.focus();
+
+    mockAuth.user = { ...mockUser, displayName: 'Persona de prueba' };
+    rerender(<AssuranceDashboard />);
+
+    expect(getSummary).toHaveBeenCalledTimes(1);
+    expect(cardOf(group, 'Abiertos')).toBe(link);
+    expect(link).toHaveFocus();
+  });
+
+  it('con otra persona vuelve a pedir el resumen', async () => {
+    const { rerender } = render(<AssuranceDashboard />);
+    await findGroup();
+
+    mockAuth.user = { ...mockUser, id: 'user-2' };
+    rerender(<AssuranceDashboard />);
+
+    await waitFor(() => expect(getSummary).toHaveBeenCalledTimes(2));
+    await findGroup();
+  });
+
+  it('si había fallado, al recuperar la sesión la misma persona vuelve a pedir', async () => {
+    getSummary.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<AssuranceDashboard />);
+    expect(
+      (await screen.findAllByRole('button', { name: 'Volver a cargar' })).length,
+    ).toBeGreaterThan(0);
+
+    mockAuth.user = { ...mockUser };
+    rerender(<AssuranceDashboard />);
+
+    await waitFor(() => expect(getSummary).toHaveBeenCalledTimes(2));
+    const group = await findGroup();
+    await waitFor(() => expect(within(group).getByText('42')).toBeInTheDocument());
+  });
 });
 
 describe('AssuranceDashboard · tablero de Mesa de ayuda (contrato §3.36)', () => {

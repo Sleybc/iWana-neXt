@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessPermissionKey, TicketPriority } from '@iwana/shared';
 import {
   AttentionQueue,
@@ -297,8 +297,13 @@ export function AssuranceDashboard() {
   const [readAt, setReadAt] = useState<Date | null>(null);
   const timeZone = useOptionalCompanyTimeZone();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // El proveedor cambia el objeto `user` de la misma persona (llega el nombre, o recupera la
+  // sesión): solo se vuelve a pedir con otra persona o si la última lectura falló.
+  const requestedForRef = useRef<string | null>(null);
+  const failedRef = useRef(false);
 
   const load = useCallback(async () => {
+    failedRef.current = false;
     setState('loading');
     setErrorMessage(null);
     try {
@@ -306,6 +311,7 @@ export function AssuranceDashboard() {
       setReadAt(new Date());
       setState('ready');
     } catch (error) {
+      failedRef.current = true;
       setErrorMessage(mapAssuranceError(error));
       setState('error');
     }
@@ -313,6 +319,8 @@ export function AssuranceDashboard() {
 
   useEffect(() => {
     if (authLoading || !user || !canViewDashboard) return;
+    if (requestedForRef.current === user.id && !failedRef.current) return;
+    requestedForRef.current = user.id;
     void load();
   }, [authLoading, canViewDashboard, load, user]);
 

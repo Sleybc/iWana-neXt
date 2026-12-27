@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AttentionQueue,
   Button,
@@ -66,21 +66,29 @@ export function CommercialDashboard() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [readAt, setReadAt] = useState<Date | null>(null);
   const timeZone = useOptionalCompanyTimeZone();
+  // El proveedor cambia el objeto `user` de la misma persona (llega el nombre, o recupera la
+  // sesión): solo se vuelve a pedir con otra persona o si la última lectura falló.
+  const requestedForRef = useRef<string | null>(null);
+  const failedRef = useRef(false);
 
   const load = useCallback(async () => {
+    failedRef.current = false;
     setState('loading');
     try {
       setSummary(await commercialApi.getDashboardSummary());
       setReadAt(new Date());
       setState('ready');
     } catch {
+      failedRef.current = true;
       setSummary(null);
       setState('error');
     }
   }, []);
 
   useEffect(() => {
-    if (user) void load();
+    if (!user || (requestedForRef.current === user.id && !failedRef.current)) return;
+    requestedForRef.current = user.id;
+    void load();
   }, [load, user]);
 
   // Sin permisos resueltos no se sabe si la tercera tarjeta y la cola nombran ofertas.

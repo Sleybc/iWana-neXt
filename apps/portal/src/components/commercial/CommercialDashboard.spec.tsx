@@ -14,10 +14,8 @@ jest.mock('@/components/shared/company-zone', () =>
 jest.mock('@/lib/api-client', () => ({
   commercialApi: { getDashboardSummary: (...args: unknown[]) => mockGetSummary(...args) },
 }));
-jest.mock('@/components/auth/AuthProvider', () => {
-  const auth = { user: { id: 'u1' } };
-  return { useAuth: () => auth };
-});
+const mockAuth: { user: { id: string; displayName?: string } } = { user: { id: 'u1' } };
+jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => mockAuth }));
 jest.mock('@/components/commercial/commercial-access', () => ({
   useCommercialAccess: () => mockAccess,
   useRulesAccess: () => ({ canReadTax: mockCanReadTax }),
@@ -49,7 +47,44 @@ describe('CommercialDashboard', () => {
     jest.clearAllMocks();
     mockAccess = { loading: false, canReadOffers: true };
     mockCanReadTax = true;
+    mockAuth.user = { id: 'u1' };
     mockGetSummary.mockResolvedValue(summary);
+  });
+
+  it('al llegar el nombre de la misma persona no vuelve a pedir ni pierde el foco', async () => {
+    const { rerender } = render(<CommercialDashboard />);
+    const link = await screen.findByRole('link', { name: /^Ver planes activos/ });
+    link.focus();
+
+    mockAuth.user = { id: 'u1', displayName: 'Persona de prueba' };
+    rerender(<CommercialDashboard />);
+
+    expect(mockGetSummary).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('link', { name: /^Ver planes activos/ })).toBe(link);
+    expect(link).toHaveFocus();
+  });
+
+  it('con otra persona vuelve a pedir el resumen', async () => {
+    const { rerender } = render(<CommercialDashboard />);
+    await screen.findByText('De 5 del catálogo');
+
+    mockAuth.user = { id: 'u2' };
+    rerender(<CommercialDashboard />);
+
+    await waitFor(() => expect(mockGetSummary).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('De 5 del catálogo')).toBeInTheDocument();
+  });
+
+  it('si había fallado, al recuperar la sesión la misma persona vuelve a pedir', async () => {
+    mockGetSummary.mockRejectedValueOnce(new Error('x'));
+    const { rerender } = render(<CommercialDashboard />);
+    await screen.findByText('No pudimos cargar el tablero.');
+
+    mockAuth.user = { id: 'u1' };
+    rerender(<CommercialDashboard />);
+
+    expect(await screen.findByText('De 5 del catálogo')).toBeInTheDocument();
+    expect(mockGetSummary).toHaveBeenCalledTimes(2);
   });
 
   it('pinta las cuatro tarjetas y la cola desde los conteos', async () => {
