@@ -1349,14 +1349,14 @@ jobs:
           bash scripts/db/verify-app-cannot-drop-audit-trigger.sh
 
   # Spec docs/specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md (opción A, CTO
-  # 2026-11-25): la suite se reparte en 2 partes por el manifiesto versionado
-  # e2e/r41-shards.json (archivo → parte), no con `--shard` nativo. Cada parte corre
+  # 2026-11-25): la suite se reparte en 3 partes (§3, cláusula de A') por el manifiesto
+  # versionado e2e/r41-shards.json (archivo → parte), no con `--shard` nativo. Cada parte corre
   # en su runner con infraestructura, credenciales y limpieza propias, 1 worker y
   # --retries=0. Ninguna prueba sale de la suite: `e2e-operativo-gate` compara la
   # unión de las partes con `playwright test --list` completo y con la línea base.
   # Si cambia `shard`, cambia también `shards` en el manifiesto (dev.test.mjs).
   execution-orders-e2e:
-    name: E2E operativo R4.1 (parte ${{ matrix.shard }}/2) — API + storage + BullMQ reales
+    name: E2E operativo R4.1 (parte ${{ matrix.shard }}/3) — API + storage + BullMQ reales
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -1373,7 +1373,7 @@ jobs:
       # evidencia queda completa para diagnosticar.
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     # ── Cross-platform lockfile ──────────────────────────────────────────────
     # El lockfile de este monorepo se genera típicamente en Windows y contiene
@@ -1675,7 +1675,7 @@ jobs:
               --jq '.jobs[] | "  \(.name): \(.conclusion // "in_progress")"' 2>/dev/null \
               || echo "  (no disponible — fallback local, no bloquea)"
             echo ""
-            echo "parte: ${{ matrix.shard }}/2"
+            echo "parte: ${{ matrix.shard }}/3"
             echo ""
             echo "outcomes de pasos de este job:"
             echo "  e2e provision: ${{ steps.e2e.outcome }}"

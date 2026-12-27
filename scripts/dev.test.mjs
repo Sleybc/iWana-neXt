@@ -482,6 +482,14 @@ test('R4.1 reparte tantas partes como declara el manifiesto e2e/r41-shards.json'
     Array.from({ length: manifest.shards }, (_, index) => index + 1),
     'la matriz de R4.1 debe cubrir las partes 1..N del manifiesto',
   );
+  const labels = [...operationalE2e.matchAll(/matrix\.shard \}\}\/(\d+)/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(
+    labels,
+    [String(manifest.shards), String(manifest.shards)],
+    'el nombre del job y su resumen deben rotular N partes',
+  );
   assert.doesNotMatch(
     operationalE2e,
     /--shard/,
