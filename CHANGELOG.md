@@ -2,6 +2,15 @@
 
 Generado por `pnpm release` desde packages/shared/src/release/release-notes.json; no editar a mano.
 
+## v0.2.1 — 2026-12-27
+
+- Configuración tiene un inicio nuevo, con un buscador y avisos de lo que falta por completar.
+- En Configuración puedes definir los tiempos de atención de los casos de soporte y las plantillas de las órdenes de trabajo, y consultar cuánto tiempo se conservan los datos.
+- El historial de actividad se puede exportar.
+- Si otra persona cambió la misma sección de Configuración mientras la editabas, el sistema te avisa antes de guardar y no borra sus cambios.
+- Si tu sesión se cierra y vuelves a entrar, conservas lo que escribías en un caso de soporte, en el despacho de visitas y en los horarios, los datos y la marca de tu empresa.
+- La lista de Suscriptores muestra solo los últimos cuatro caracteres del documento de identidad.
+
 ## v0.2.0 — 2026-12-26
 
 - Inventario muestra por producto cuánto hay disponible, reservado y no disponible. Los equipos dañados o en pruebas no cuentan como disponibles hasta que se reparen o terminen sus pruebas.
