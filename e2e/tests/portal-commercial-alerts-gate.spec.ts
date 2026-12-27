@@ -1199,7 +1199,13 @@ test.describe('Tablero comercial — las cuatro tarjetas y sus repartos', () => 
     );
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/dashboard/commercial');
-    await cardsOf(page).nth(0).press('Enter');
+    // El tablero vuelve a cargar cuando llega el nombre de la persona, y la tarjeta cambia de nodo.
+    await expect(page.getByRole('button', { name: 'Menú de usuario' })).toContainText('Ana Gate');
+    // En carga la tarjeta todavía no es enlace: Enter se perdería.
+    const activePlans = cardsOf(page).nth(0);
+    await expect(activePlans.locator('.text-kpi')).toHaveText('7');
+    await expect(activePlans).toHaveAttribute('href', /status=ACTIVE/);
+    await activePlans.press('Enter');
 
     await expect(page).toHaveURL(/tab=plans&status=ACTIVE/);
     await expect(
