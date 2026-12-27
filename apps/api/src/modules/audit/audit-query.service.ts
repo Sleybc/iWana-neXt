@@ -1,10 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { And, DataSource, Equal, In, Not, SelectQueryBuilder } from 'typeorm';
+import { DataSource, QueryRunner, SelectQueryBuilder } from 'typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
-import { AUDIT_ACCESS_ACTIONS } from '@iwana/shared';
+import {
+  AUDIT_ACCESS_ACTIONS,
+  AuditAction,
+  auditEntityTypeLabel,
+  PlatformRole,
+} from '@iwana/shared';
 import { QueryAuditLogsDto } from './dto/query-audit-logs.dto';
 import { AuditActorResolver } from './audit-actor.resolver';
+import { PlatformAuditService } from './platform-audit.service';
+import { AuditService } from './audit.service';
 import {
   applyAuditHistoryFilter,
   resolveAuditHistoryRange,
@@ -18,16 +25,31 @@ import { splitChangedFields } from './audit-changed-fields.storage';
 import { AuditLogListResponseDto, AuditLogResponseDto } from './dto/audit-log-response.dto';
 import {
   AUDIT_EXPORT_MAX_ROWS,
+  applyAuditExportRange,
   applyCreatedAtFilter,
   AuditCsvExportResult,
   buildAuditCsv,
-  buildCreatedAtFilter,
+  resolveAuditExportRange,
 } from './helpers/audit-export.helper';
 import {
   dateIdDescCursorParams,
   dateIdDescCursorWhere,
   encodeAuditCursor,
 } from '../../common/pagination';
+
+/** Quien descarga la exportación; IP y agente van al registro, nunca al archivo. */
+export interface AuditExportActor {
+  id: string;
+  type: 'tenant' | 'platform';
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+/** En el historial de la empresa (listado y archivo), el personal de plataforma sale por categoría, sin su nombre. */
+const PLATFORM_ACTOR_LABELS: Record<PlatformRole, string> = {
+  [PlatformRole.SYSTEM_ADMIN]: 'Administrador de plataforma',
+  [PlatformRole.IWANA_SUPPORT]: 'Soporte iWana',
+};
 
 /**
  * Servicio de consulta de audit logs del tenant.
@@ -46,6 +68,8 @@ export class AuditQueryService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly auditActorResolver: AuditActorResolver,
+    private readonly auditService: AuditService,
+    private readonly platformAuditService: PlatformAuditService,
   ) {}
 
   /**
@@ -93,9 +117,9 @@ export class AuditQueryService {
       const nextCursor =
         hasNext && lastItem ? encodeAuditCursor(lastItem.createdAt, lastItem.id) : null;
 
-      const actors = await this.auditActorResolver.resolveMany(
+      const actors = await this.resolveActors(
         items.map((entry) => entry.userId),
-        { source: 'tenant', queryRunner: qr },
+        qr,
       );
 
       return {
@@ -124,35 +148,32 @@ export class AuditQueryService {
   }
 
   /**
-   * Export CSV sync con los mismos filtros que `query` (sin cursor/limit).
-   * Máximo {@link AUDIT_EXPORT_MAX_ROWS} filas; `truncated=true` si hay más.
+   * Export CSV sync con los mismos filtros que `query` (sin cursor/limit), más reciente primero.
+   * Máximo {@link AUDIT_EXPORT_MAX_ROWS} filas; `truncated=true` si hay más. La descarga queda
+   * auditada en la misma transacción (también en plataforma si quien descarga es de plataforma):
+   * si una auditoría falla, no sale el archivo.
    */
-  async exportCsv(dto: ListAuditLogsDto): Promise<AuditCsvExportResult> {
-    const { schemaName } = TenantContext.getOrThrow();
+  async exportCsv(dto: ListAuditLogsDto, actor: AuditExportActor): Promise<AuditCsvExportResult> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const range = resolveAuditExportRange(dto.fromDate, dto.toDate);
+    // Las fechas las pone el rango de la exportación, en hora de Colombia.
+    const filters = { ...dto };
+    delete filters.fromDate;
+    delete filters.toDate;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      // El filtro por tarjeta solo existe en SQL: con él se exporta con la consulta del listado.
-      const data =
-        dto.group || dto.part
-          ? await applyAuditHistoryFilter(
-              this.applyFilters(qr.manager.createQueryBuilder(AuditLog, 'audit'), dto),
-              dto,
-            )
-              .orderBy('audit.createdAt', 'DESC')
-              .addOrderBy('audit.id', 'DESC')
-              .take(AUDIT_EXPORT_MAX_ROWS + 1)
-              .getMany()
-          : await qr.manager.getRepository(AuditLog).find({
-              where: this.buildExportWhere(dto),
-              order: { createdAt: 'DESC', id: 'DESC' },
-              take: AUDIT_EXPORT_MAX_ROWS + 1,
-            });
+      const qb = this.applyFilters(qr.manager.createQueryBuilder(AuditLog, 'audit'), filters);
+      const data = await applyAuditHistoryFilter(applyAuditExportRange(qb, 'audit', range), dto)
+        .orderBy('audit.createdAt', 'DESC')
+        .addOrderBy('audit.id', 'DESC')
+        .take(AUDIT_EXPORT_MAX_ROWS + 1)
+        .getMany();
 
       const truncated = data.length > AUDIT_EXPORT_MAX_ROWS;
       const rows = truncated ? data.slice(0, AUDIT_EXPORT_MAX_ROWS) : data;
-      const actors = await this.auditActorResolver.resolveMany(
+      const actors = await this.resolveActors(
         rows.map((entry) => entry.userId),
-        { source: 'tenant', queryRunner: qr },
+        qr,
       );
 
       const csv = buildAuditCsv(
@@ -162,11 +183,49 @@ export class AuditQueryService {
           entityType: entry.entityType,
           entityId: entry.entityId,
           actorLabel: this.resolveActorLabel(entry.userId, actors),
-          ipAddress: entry.ipAddress,
           requestId: entry.requestId,
         })),
-        { truncated, maxRows: AUDIT_EXPORT_MAX_ROWS },
       );
+
+      // La fila de la empresa la lee quien tiene `audit.logs.read`: del personal de plataforma,
+      // IP y navegador quedan solo en la auditoría de plataforma.
+      const fromPlatform = actor.type === 'platform';
+      // Sin PII: `entityType` llega libre por query y solo se guarda si es un código conocido;
+      // de los identificadores, solo que se filtró por ellos.
+      const download = {
+        action: AuditAction.LIST_ACCESS,
+        entityType: 'AuditExport',
+        entityId: 'N/A',
+        userId: actor.id,
+        ipAddress: actor.ipAddress,
+        userAgent: actor.userAgent,
+        tenantId,
+        schemaName,
+        newValue: {
+          actorType: actor.type,
+          totalServed: rows.length,
+          truncated,
+          fromDate: range.from?.toISOString() ?? null,
+          toDate: range.to?.toISOString() ?? null,
+          toDateExclusive: range.toExclusive,
+          actionFilter: dto.action ?? null,
+          entityTypeFilter:
+            dto.entityType && auditEntityTypeLabel(dto.entityType) ? dto.entityType : null,
+          entityTypeApplied: Boolean(dto.entityType),
+          entityIdApplied: Boolean(dto.entityId),
+          actorFilterApplied: Boolean(dto.userId),
+          groupFilter: dto.group ?? null,
+          partFilter: dto.part ?? null,
+          accessEventsExcluded: Boolean(dto.excludeAccessEvents),
+        },
+      };
+      await this.auditService.logWithin(
+        fromPlatform ? { ...download, ipAddress: null, userAgent: null } : download,
+        qr.manager,
+      );
+      if (fromPlatform) {
+        await this.platformAuditService.logWithin({ ...download, entityId: tenantId }, qr.manager);
+      }
 
       return { csv, truncated, rowCount: rows.length };
     });
@@ -191,25 +250,29 @@ export class AuditQueryService {
     return qb;
   }
 
-  private buildExportWhere(dto: QueryAuditLogsDto): Record<string, unknown> {
-    const where: Record<string, unknown> = {};
+  /**
+   * Actores del historial de la empresa. Los ids que no son de la empresa se buscan en plataforma
+   * (una consulta por lote) y salen solo con su categoría, sin nombre ni estado de la persona.
+   */
+  private async resolveActors(
+    userIds: Array<string | null>,
+    queryRunner: QueryRunner,
+  ): Promise<Map<string, AuditLogResponseDto['actor']>> {
+    const actors = await this.auditActorResolver.resolveMany(userIds, {
+      source: 'tenant',
+      queryRunner,
+    });
+    const unresolved = [...new Set(userIds)].filter(
+      (id): id is string => id !== null && !actors.has(id),
+    );
+    if (unresolved.length === 0) return actors;
 
-    const accessActions = Not(In([...AUDIT_ACCESS_ACTIONS]));
-    if (dto.action) {
-      where['action'] = dto.excludeAccessEvents
-        ? And(Equal(dto.action), accessActions)
-        : dto.action;
-    } else if (dto.excludeAccessEvents) {
-      where['action'] = accessActions;
+    const platform = await this.auditActorResolver.resolveMany(unresolved, { source: 'platform' });
+    for (const [id, { role }] of platform) {
+      const displayName = PLATFORM_ACTOR_LABELS[role as PlatformRole];
+      if (displayName) actors.set(id, { id, type: 'platform', displayName });
     }
-    if (dto.entityType) where['entityType'] = dto.entityType;
-    if (dto.entityId) where['entityId'] = dto.entityId;
-    if (dto.userId) where['userId'] = dto.userId;
-
-    const createdAt = buildCreatedAtFilter(dto.fromDate, dto.toDate);
-    if (createdAt) where['createdAt'] = createdAt;
-
-    return where;
+    return actors;
   }
 
   private resolveActorLabel(
@@ -219,7 +282,7 @@ export class AuditQueryService {
     if (!userId) {
       return this.auditActorResolver.systemActor().displayName;
     }
-    return actors.get(userId)?.displayName ?? userId;
+    return (actors.get(userId) ?? this.auditActorResolver.unknownActor(userId)).displayName;
   }
 
   private toResponseDto(

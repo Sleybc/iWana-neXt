@@ -22,6 +22,9 @@ const READING_OMIT_FIELDS = new Set(['slug', 'schemaname']);
 
 const ENTITY_TYPE_LABELS: Record<string, string> = {
   User: 'usuario interno',
+  AuditExport: 'exportación del historial',
+  TicketSlaPolicy: 'regla de tiempos de atención',
+  ExecutionOrderTemplates: 'plantilla de orden de trabajo',
   Tenant: 'empresa',
   TenantAdmin: 'administrador inicial de empresa',
   PlatformUser: 'usuario interno',

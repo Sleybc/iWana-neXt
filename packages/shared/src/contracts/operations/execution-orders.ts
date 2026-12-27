@@ -475,40 +475,6 @@ export interface RedriveExecutionOrderEventCommand {
   ticketId: string;
 }
 
-export interface CreateExecutionOrderTemplateCommand {
-  key: string;
-  label: string;
-  workType: WfmWorkType;
-  requirements: ExecutionOrderTemplateRequirement[];
-  reasonCatalogs?: string[];
-}
-
-/** Resumen de plantilla para catálogos y listados de administración. */
-export interface ExecutionOrderTemplateSummary {
-  id: string;
-  key: string;
-  label: string;
-  workType: WfmWorkType;
-  status: 'DRAFT' | 'PUBLISHED' | 'RETIRED';
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CreateExecutionOrderTemplateVersionCommand {
-  label: string;
-  requirements: ExecutionOrderTemplateRequirement[];
-  reasonCatalogs?: string[];
-  effectiveFrom?: string;
-}
-
-export interface PublishExecutionOrderTemplateVersionCommand {
-  versionId: string;
-}
-
-export interface RetireExecutionOrderTemplateVersionCommand {
-  versionId: string;
-}
-
 export type OperationalEventTypeV1 =
   | 'VisitScheduledV1'
   | 'VisitWindowChangedV1'

@@ -1515,21 +1515,17 @@ async function verifyNocNetworkPermissions(token, userId) {
 }
 
 async function provisionInventoryFixture(token, technicianId) {
-  const inventoryCategoryCode = `E2E-CPE-${suffix}`;
-  const categoryBody = await api(
-    '/inventory/categories',
-    jsonRequest(token, {
-      code: inventoryCategoryCode,
-      codePrefix: 'E2E',
-      name: `E2E CPE ${suffix}`,
-    }),
-    [200, 201],
-  );
-  const category = responseData(categoryBody);
-  const categoryId = category.id;
+  // La instalación sembrada exige equipos `CPE` y publicar una plantilla no deja cambiarlo.
+  const inventoryCategoryCode = 'CPE';
+  const categoriesBody = await api('/inventory/categories?limit=100', {
+    headers: authHeaders(token),
+  });
+  const categoryId = (categoriesBody.data ?? categoriesBody).find(
+    (category) => category.code === inventoryCategoryCode,
+  )?.id;
 
   if (typeof categoryId !== 'string') {
-    throw new Error('El fixture de inventario no obtuvo categoryId.');
+    throw new Error('El fixture de inventario no encontró la categoría CPE.');
   }
 
   await api(
@@ -2392,6 +2388,12 @@ try {
         finalDisposition: 'INSTALLED_AT_CUSTOMER',
       },
       {
+        key: 'service-provisioning',
+        label: 'Aprovisionamiento certificado',
+        required: true,
+        kind: 'PROVISIONING',
+      },
+      {
         key: 'service-test',
         label: 'Prueba de servicio en el sitio',
         required: true,
@@ -2418,7 +2420,9 @@ try {
     idempotencyKey: idempotencyKey(),
     templateKey: 'E2E_CONCURRENCY',
     workType: 'SUPPORT',
-    requirements: [],
+    requirements: [
+      { key: 'foto', label: 'Foto', required: true, kind: 'EVIDENCE', evidenceType: 'PHOTO' },
+    ],
   });
   console.log(`E2E_TEMPLATE=OK|happy_path_template_id=${happyPathTemplateId}`);
 

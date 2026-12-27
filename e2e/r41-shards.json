@@ -28,14 +28,15 @@
   "groups": [
     {
       "name": "tenant-privacidad",
-      "reason": "Comparten E2E_PRIVACY_1B_TENANT_SLUG; equipos busca su suscriptor y solo lo crea si no lo halla (findOrCreateSubscriber), así que hereda datos de specs previas. Spec §4.1: juntas en una parte y en el mismo orden relativo hasta probar cada una sola.",
+      "reason": "Comparten E2E_PRIVACY_1B_TENANT_SLUG; equipos busca su suscriptor y solo lo crea si no lo halla (findOrCreateSubscriber), así que hereda datos de specs previas. Spec §4.1: juntas en una parte y en el mismo orden relativo hasta probar cada una sola. portal-settings-reglas-live publica la plantilla de Instalación sobre la sembrada y cambia el horario de la empresa: va la última.",
       "files": [
         "portal-crm-suscriptores-ux-qw-live.spec.ts",
         "portal-mod05-deuda-fiscal-live.spec.ts",
         "portal-mod05-equipos-suscriptor-live.spec.ts",
         "portal-mod05-ficha-uisp-live.spec.ts",
         "portal-privacy-fase-1b-live.spec.ts",
-        "portal-privacy-live.spec.ts"
+        "portal-privacy-live.spec.ts",
+        "portal-settings-reglas-live.spec.ts"
       ]
     }
   ],
@@ -366,6 +367,14 @@
     },
     {
       "file": "portal-settings-organization-ui.spec.ts",
+      "shard": 1
+    },
+    {
+      "file": "portal-settings-reglas-live.spec.ts",
+      "shard": 2
+    },
+    {
+      "file": "portal-settings-reglas-plantillas.spec.ts",
       "shard": 1
     },
     {

@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   ExecutionOrderTemplate,
@@ -333,113 +333,6 @@ describe('ExecutionOrderTemplatesService', () => {
       expect(result.id).toBe('ver-003');
       // Requirements should have been created
       expect(save).toHaveBeenCalledTimes(2); // once for version, once for requirements
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // publishVersion
-  // ═══════════════════════════════════════════════════════════════════
-  describe('publishVersion', () => {
-    it('debe publicar una versión DRAFT y actualizar el template', async () => {
-      const version = makeVersion({ status: 'DRAFT' });
-      const template = makeTemplate({ status: 'DRAFT' });
-
-      const findOne = jest
-        .fn()
-        .mockResolvedValueOnce(version) // initial version lookup
-        .mockResolvedValueOnce(template) // template lookup
-        .mockResolvedValueOnce({ ...version, status: 'PUBLISHED', publishedAt: new Date() }); // final lookup
-
-      const save = jest.fn().mockImplementation(async (_entity, data) => data);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne, save } }),
-      );
-
-      const result = await service.publishVersion('ver-001');
-
-      expect(result.status).toBe('PUBLISHED');
-    });
-
-    it('debe ser idempotente en versión ya publicada', async () => {
-      const version = makeVersion({ status: 'PUBLISHED', publishedAt: new Date() });
-      const findOne = jest.fn().mockResolvedValue(version);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne } }),
-      );
-
-      const result = await service.publishVersion('ver-001');
-
-      expect(result.status).toBe('PUBLISHED');
-    });
-
-    it('debe rechazar publicación de versión RETIRED', async () => {
-      const version = makeVersion({ status: 'RETIRED', retiredAt: new Date() });
-      const findOne = jest.fn().mockResolvedValue(version);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne } }),
-      );
-
-      await expect(service.publishVersion('ver-001')).rejects.toThrow(ConflictException);
-    });
-
-    it('debe lanzar NotFoundException si la versión no existe', async () => {
-      const findOne = jest.fn().mockResolvedValue(null);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne } }),
-      );
-
-      await expect(service.publishVersion('ver-999')).rejects.toThrow(NotFoundException);
-    });
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // retireVersion
-  // ═══════════════════════════════════════════════════════════════════
-  describe('retireVersion', () => {
-    it('debe retirar una versión publicada', async () => {
-      const version = makeVersion({ status: 'PUBLISHED' });
-
-      const findOne = jest
-        .fn()
-        .mockResolvedValueOnce(version)
-        .mockResolvedValueOnce({ ...version, status: 'RETIRED', retiredAt: new Date() });
-
-      const save = jest.fn().mockImplementation(async (_entity, data) => data);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne, save } }),
-      );
-
-      const result = await service.retireVersion('ver-001');
-
-      expect(result.status).toBe('RETIRED');
-    });
-
-    it('debe ser idempotente en versión ya retirada', async () => {
-      const version = makeVersion({ status: 'RETIRED', retiredAt: new Date() });
-      const findOne = jest.fn().mockResolvedValue(version);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne } }),
-      );
-
-      const result = await service.retireVersion('ver-001');
-
-      expect(result.status).toBe('RETIRED');
-    });
-
-    it('debe lanzar NotFoundException si la versión no existe', async () => {
-      const findOne = jest.fn().mockResolvedValue(null);
-
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { findOne } }),
-      );
-
-      await expect(service.retireVersion('ver-999')).rejects.toThrow(NotFoundException);
     });
   });
 

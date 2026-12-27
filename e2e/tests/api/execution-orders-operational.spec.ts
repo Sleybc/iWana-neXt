@@ -128,6 +128,7 @@ type InventoryCatalogItem = {
   id: string;
   categoryCode?: string;
   category?: string;
+  trackingMode?: string;
 };
 
 type InventoryCatalogCategory = {
@@ -176,6 +177,80 @@ async function uploadEvidenceMultipart(
     },
     data: body,
   });
+}
+
+/**
+ * Sube un archivo, espera su análisis y lo registra como evidencia de `requirementKey`. Cada
+ * registro incrementa la versión de la OT. Si el límite `eo-evidence-media` responde 429, espera su
+ * reinicio y reintenta: no se relaja el límite.
+ */
+async function registerEvidence(
+  page: Page,
+  ctx: TestCtx,
+  orderId: string,
+  version: number,
+  requirementKey: string,
+  evidenceType: 'PHOTO' | 'SIGNATURE' = 'PHOTO',
+): Promise<string> {
+  const headers = (step: string) => ({
+    Authorization: `Bearer ${ctx.techToken}`,
+    'If-Match': String(version),
+    'Idempotency-Key': `e2e-${requirementKey}-${step}-${orderId}`,
+  });
+  let mediaAssetId = '';
+
+  await expect(async () => {
+    const upload = await uploadEvidenceMultipart(
+      page,
+      `${API_PREFIX}/tasks/execution-orders/${orderId}/evidence-assets`,
+      headers('upload'),
+      { name: 'e2e-evidence.jpg', mimeType: 'image/jpeg', buffer: VALID_EVIDENCE_JPEG },
+    );
+    expect(upload.status(), await upload.text()).toBe(202);
+    mediaAssetId = ((await upload.json()) as { mediaAssetId: string }).mediaAssetId;
+  }).toPass({ timeout: 70_000, intervals: [1_000, 5_000, 10_000] });
+  await waitForEvidenceAssetAvailable(page, orderId, mediaAssetId, ctx.nocToken);
+
+  await expect(async () => {
+    const register = await authedPost(
+      page,
+      `/tasks/execution-orders/${orderId}/evidence`,
+      {
+        mediaAssetId,
+        evidenceType,
+        requirementKey,
+        expiresAt: nowIso(1440),
+        capturedAt: nowIso(),
+      },
+      ctx.techToken,
+      headers('register'),
+    );
+    expect(register.status(), await register.text()).toBe(201);
+  }).toPass({ timeout: 70_000, intervals: [1_000, 5_000, 10_000] });
+
+  return mediaAssetId;
+}
+
+/**
+ * El artículo consumible de la categoría `CPE`. El listado llega del más nuevo al más viejo y trae
+ * primero el serializado, cuyo consumo sin serial Inventario rechaza después: según cuándo llegue
+ * ese rechazo, el cierre pasa o falla.
+ */
+async function findConsumableCpe(page: Page, token: string): Promise<InventoryCatalogItem> {
+  const response = await authedGet(page, '/inventory/items?limit=100', token);
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as
+    | { data?: InventoryCatalogItem[] }
+    | InventoryCatalogItem[];
+  const item = (Array.isArray(body) ? body : (body.data ?? [])).find(
+    (candidate) =>
+      (candidate.categoryCode ?? candidate.category) === 'CPE' &&
+      candidate.trackingMode === 'CONSUMABLE',
+  );
+  if (!item?.id) {
+    throw new Error('El tenant E2E no tiene un artículo consumible de la categoría CPE.');
+  }
+  return item;
 }
 
 /**
@@ -825,21 +900,7 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
 
     test('1d. Registrar consumo de ítem', async ({ page }) => {
       expect(ctx.executionOrderId).toBeTruthy();
-      // Buscar ítems en el inventario del tenant
-      const itemsRes = await authedGet(page, '/inventory/items?limit=1', ctx.nocToken);
-      let itemId = '';
-      if (itemsRes.status() === 200) {
-        const itemsBody = await itemsRes.json();
-        const items = itemsBody.data || itemsBody;
-        if (Array.isArray(items) && items.length > 0) {
-          itemId = items[0].id || '';
-        }
-      }
-
-      // Fixture operativo compartido con el flujo E2E de inventario.
-      if (!itemId) {
-        itemId = 'ONT-HG8245';
-      }
+      const { id: itemId } = await findConsumableCpe(page, ctx.nocToken);
 
       // technicianCustodyId debe ser el user ID del técnico asignado a la OT
       // (assertCustodyAssignment compara contra assignedTechnicianId, no contra location code)
@@ -1066,6 +1127,14 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
       ctx.otVersion = ctx.otVersion + 1;
     });
 
+    test('1e-ter. Registrar las fotos que la plantilla exige para cerrar', async ({ page }) => {
+      expect(ctx.executionOrderId).toBeTruthy();
+      for (const requirementKey of ['service-test', 'work-photo']) {
+        await registerEvidence(page, ctx, ctx.executionOrderId, ctx.otVersion, requirementKey);
+        ctx.otVersion += 1;
+      }
+    });
+
     test('1f. Cerrar OT exitosamente', async ({ page }) => {
       expect(ctx.executionOrderId).toBeTruthy();
       // Sin fallback: si la evidencia de firma no se registró, el fallo debe
@@ -1277,6 +1346,10 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
       const startBody = await startRes.json();
       expectMutationHeaders(startRes, startBody.version);
       concurrencyOtVersion = startBody.version || concurrencyOtVersion + 1;
+
+      // La plantilla de soporte exige una foto: sin ella ningún cierre del caso 3b pasaría.
+      await registerEvidence(page, ctx, concurrencyOtId, concurrencyOtVersion, 'foto');
+      concurrencyOtVersion += 1;
     });
 
     test('3b. Cierre concurrente con misma idempotency-key → solo uno succeede', async ({
@@ -1777,6 +1850,10 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
       const startBody = await startRes.json();
       expectMutationHeaders(startRes, startBody.version);
       evidenceOtVersion = startBody.version || evidenceOtVersion + 1;
+
+      // La plantilla de soporte exige una foto para el cierre del caso 7d.
+      await registerEvidence(page, ctx, evidenceOtId, evidenceOtVersion, 'foto');
+      evidenceOtVersion += 1;
     });
 
     test('7b. Verificar relay health endpoint', async ({ page }) => {
@@ -1835,20 +1912,8 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
     test('8a. cierra con material correcto y rechaza material de otra categoría', async ({
       page,
     }, testInfo) => {
-      const itemsRes = await authedGet(page, '/inventory/items?limit=100', ctx.nocToken);
-      expect(itemsRes.status()).toBe(200);
-      const itemsBody = (await itemsRes.json()) as
-        | { data?: InventoryCatalogItem[] }
-        | InventoryCatalogItem[];
-      const catalogItems = Array.isArray(itemsBody) ? itemsBody : (itemsBody.data ?? []);
-      const categorizedItems = catalogItems.filter((item) =>
-        Boolean(item.id && (item.categoryCode ?? item.category)),
-      );
-      const correctItem = categorizedItems[0];
-      expect(correctItem).toBeDefined();
-      if (!correctItem) {
-        throw new Error('El tenant E2E no tiene un artículo categorizado.');
-      }
+      // La instalación exige equipos de la categoría `CPE` y publicar no deja cambiarla.
+      const correctItem = await findConsumableCpe(page, ctx.nocToken);
 
       const correctCategory = correctItem.categoryCode ?? correctItem.category;
       expect(correctCategory).toBeTruthy();
@@ -1885,21 +1950,41 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
       // finally para restaurar el template activo (ver getActiveVersionForWorkType).
       const materialVersionIds: string[] = [];
 
-      const createVersion = async (itemCategory: string) => {
+      // Publicar exige conservar tal cual lo que la pantalla no edita, también el material que
+      // agregó la versión anterior; la segunda suma uno de otra categoría que el consumo no cubre.
+      const protectedRequirements = [
+        {
+          key: 'installed-equipment',
+          label: 'Equipos instalados en el sitio del cliente',
+          required: true,
+          kind: 'MATERIAL',
+          itemCategory: 'CPE',
+          finalDisposition: 'INSTALLED_AT_CUSTOMER',
+        },
+        {
+          key: 'service-provisioning',
+          label: 'Aprovisionamiento certificado',
+          required: true,
+          kind: 'PROVISIONING',
+        },
+      ];
+
+      const material = (key: string, label: string, itemCategory: string) => ({
+        key,
+        label,
+        required: true,
+        kind: 'MATERIAL',
+        itemCategory,
+      });
+      const correctMaterial = material('material-required', 'Material requerido', correctCategory);
+
+      const createVersion = async (materials: ReturnType<typeof material>[]) => {
         const response = await authedPost(
           page,
           `/tasks/execution-order-templates/${templateId}/versions`,
           {
-            label: `E2E material ${itemCategory}`,
-            requirements: [
-              {
-                key: 'material-required',
-                label: 'Material requerido',
-                required: true,
-                kind: 'MATERIAL',
-                itemCategory,
-              },
-            ],
+            label: `E2E material ${materials.map((item) => item.itemCategory).join(' ')}`,
+            requirements: [...protectedRequirements, ...materials],
           },
           ctx.tenantAdminToken,
         );
@@ -1912,7 +1997,7 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
       };
 
       try {
-        const versionOne = await createVersion(String(correctCategory));
+        const versionOne = await createVersion([correctMaterial]);
         const versionOneId = String(versionOne.id ?? '');
         expect(versionOneId).toBeTruthy();
         const publishOne = await authedPost(
@@ -1946,11 +2031,11 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
           page,
           `/tasks/execution-orders/${correctOrder.id}/item-usage`,
           {
-            itemId: correctItem?.id,
+            itemId: correctItem.id,
             quantity: 1,
             technicianCustodyId: ctx.techUserId,
-            action: 'CONSUME',
-            finalDisposition: 'INTERNAL_CONSUMPTION',
+            action: 'INSTALL',
+            finalDisposition: 'INSTALLED_AT_CUSTOMER',
           },
           ctx.techToken,
           {
@@ -1960,19 +2045,36 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
         );
         expect(usageCorrect.status()).toBe(202);
 
+        // Instalar en el sitio del cliente obliga a adjuntar su firma.
+        const signatureAssetId = await registerEvidence(
+          page,
+          ctx,
+          correctOrder.id,
+          startedCorrect.version + 1,
+          CUSTOMER_SIGNATURE_REQUIREMENT_KEY,
+          'SIGNATURE',
+        );
+
         const closeCorrect = await authedPost(
           page,
           `/tasks/execution-orders/${correctOrder.id}/close`,
-          { result: 'EXECUTED', summary: 'Material canónico validado' },
+          {
+            result: 'EXECUTED',
+            summary: 'Material canónico validado',
+            customerAcceptance: { artifactId: signatureAssetId, method: 'SIGNATURE' },
+          },
           ctx.techToken,
           {
-            'If-Match': String(startedCorrect.version + 1),
+            'If-Match': String(startedCorrect.version + 2),
             'Idempotency-Key': `e2e-r23-close-correct-${correctOrder.id}`,
           },
         );
         expect(closeCorrect.status()).toBe(200);
 
-        const versionTwo = await createVersion(String(wrongCategory));
+        const versionTwo = await createVersion([
+          correctMaterial,
+          material('material-wrong', 'Material de otra categoría', String(wrongCategory)),
+        ]);
         const versionTwoId = String(versionTwo.id ?? '');
         const publishTwo = await authedPost(
           page,
@@ -1980,7 +2082,7 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
           {},
           ctx.tenantAdminToken,
         );
-        expect(publishTwo.status()).toBe(200);
+        expect(publishTwo.status(), await publishTwo.text()).toBe(200);
 
         const incorrectOrder = await createScheduledOrder(
           page,
@@ -2005,11 +2107,11 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
           page,
           `/tasks/execution-orders/${incorrectOrder.id}/item-usage`,
           {
-            itemId: correctItem?.id,
+            itemId: correctItem.id,
             quantity: 1,
             technicianCustodyId: ctx.techUserId,
-            action: 'CONSUME',
-            finalDisposition: 'INTERNAL_CONSUMPTION',
+            action: 'INSTALL',
+            finalDisposition: 'INSTALLED_AT_CUSTOMER',
           },
           ctx.techToken,
           {
@@ -2030,24 +2132,11 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
           },
         );
         expect(closeIncorrect.status()).toBe(422);
-        // El 422 del gate llega como JSON (filtro de excepciones de Nest) o
-        // como HTML del default handler de Express cuando la excepción escapa
-        // del pipeline (stack sin frames Nest dentro de runInTenantSchema).
-        const closeIncorrectText = await closeIncorrect.text();
-        let closeIncorrectBody: Record<string, unknown> = {};
-        try {
-          closeIncorrectBody = JSON.parse(closeIncorrectText) as Record<string, unknown>;
-        } catch {
-          // HTML: el código CLOSURE_GATE_INCOMPLETE no viaja en el body; el
-          // mensaje canónico del gate es el proxy verificable del código.
-        }
-        const errorBody = closeIncorrectBody.error as { code?: unknown } | undefined;
-        const gateCode = closeIncorrectBody.code ?? errorBody?.code;
-        if (gateCode === undefined) {
-          expect(closeIncorrectText).toContain('No se puede cerrar la OT: requisitos pendientes');
-        } else {
-          expect(gateCode).toBe('CLOSURE_GATE_INCOMPLETE');
-        }
+        // Solo falta el material de otra categoría: los otros tres requisitos ya se cumplen.
+        expect(await closeIncorrect.json()).toMatchObject({
+          code: 'CLOSURE_GATE_INCOMPLETE',
+          missingRequirements: ['Material de otra categoría'],
+        });
       } finally {
         // Restaurar el template activo: getActiveVersionForWorkType elige la
         // versión PUBLISHED más reciente del template con la publicación más
@@ -2088,13 +2177,35 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
         authedPost(
           page,
           `/tasks/execution-order-templates/${template.id}/versions`,
-          { label: 'Versión concurrente A', requirements: [] },
+          {
+            label: 'Versión concurrente A',
+            requirements: [
+              {
+                key: 'foto',
+                label: 'Foto',
+                required: true,
+                kind: 'EVIDENCE',
+                evidenceType: 'PHOTO',
+              },
+            ],
+          },
           ctx.tenantAdminToken,
         ),
         authedPost(
           page,
           `/tasks/execution-order-templates/${template.id}/versions`,
-          { label: 'Versión concurrente B', requirements: [] },
+          {
+            label: 'Versión concurrente B',
+            requirements: [
+              {
+                key: 'foto',
+                label: 'Foto',
+                required: true,
+                kind: 'EVIDENCE',
+                evidenceType: 'PHOTO',
+              },
+            ],
+          },
           ctx.tenantAdminToken,
         ),
       ]);

@@ -151,10 +151,15 @@ describeWithDb('Cursor (fecha, id) con microsegundos en PostgreSQL real', () => 
       'created_at',
       'idx_pag_audit_logs_created_id',
       async (query) => {
-        const service = new AuditQueryService(dataSource, {
-          resolveMany: async () => new Map(),
-          systemActor: () => ({ id: null, type: 'system', displayName: 'Sistema' }),
-        } as never);
+        const service = new AuditQueryService(
+          dataSource,
+          {
+            resolveMany: async () => new Map(),
+            systemActor: () => ({ id: null, type: 'system', displayName: 'Sistema' }),
+          } as never,
+          {} as never,
+          {} as never,
+        );
         const result = await service.query(query);
         return page({ data: result.data, meta: result });
       },

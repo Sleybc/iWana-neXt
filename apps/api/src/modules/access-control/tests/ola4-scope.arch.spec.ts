@@ -230,6 +230,11 @@ describe('Clave por ruta y categorías que la reciben (ADR-120 ola 4)', () => {
     ],
     ['POST /assurance/sla-policies', AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE, ['ADMIN']],
     [
+      'PATCH /assurance/sla-policies/:id',
+      AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE,
+      ['ADMIN'],
+    ],
+    [
       'GET /assurance/dashboard/series',
       AccessPermissionKey.ASSURANCE_DASHBOARD_SERIES_READ,
       ['ADMIN', 'NOC', 'SUPPORT'],

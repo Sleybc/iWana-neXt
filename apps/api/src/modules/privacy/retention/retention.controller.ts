@@ -63,7 +63,10 @@ export class RetentionController {
     description: 'Periodo ampliado o sin cambios.',
     schema: retentionPolicyResponseSchema,
   })
-  @ApiBadRequestResponse({ description: 'No se permite acortar el periodo legal.' })
+  @ApiBadRequestResponse({
+    description:
+      'Plazo mayor que el máximo, menor que el actual, o categoría sin plazo definido (0 años).',
+  })
   @ApiNotFoundResponse({ description: 'La categoría de conservación no existe.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })

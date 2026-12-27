@@ -78,4 +78,15 @@ describe('AuditController Swagger', () => {
       nullable: true,
     });
   });
+
+  it('la exportación documenta sus errores y la cabecera de archivo incompleto', () => {
+    const { responses } = paths['/audit-logs/export']?.['get'] as unknown as {
+      responses: Record<string, { headers?: Record<string, unknown> }>;
+    };
+
+    expect(Object.keys(responses)).toEqual(
+      expect.arrayContaining(['200', '400', '401', '403', '429']),
+    );
+    expect(responses['200']?.headers).toHaveProperty('X-Export-Truncated');
+  });
 });

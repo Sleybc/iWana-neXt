@@ -213,11 +213,31 @@ describe('SubscriberSupportTab — rediseño (spec 2026-11-17)', () => {
     expect(rows()[1]).toHaveTextContent('Numa Patrón');
   });
 
-  it('franja: «Vencidos» se oculta sin políticas de plazo (D5)', async () => {
+  it('franja: «Vencidos» se oculta sin políticas ni casos con plazo (D5)', async () => {
+    (assuranceApi.tickets.list as jest.Mock).mockResolvedValue({ data: [closed, low, critical] });
     render(<SubscriberSupportTab subscriber={subscriber} />);
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(screen.getByRole('button', { name: 'Ver 3 tickets abiertos' })).toBeInTheDocument();
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Ver 2 tickets abiertos' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /tickets vencidos/ })).not.toBeInTheDocument();
+  });
+
+  it('franja: sin reglas, el plazo de un caso cerrado no muestra «Vencidos»', async () => {
+    (assuranceApi.tickets.list as jest.Mock).mockResolvedValue({
+      data: [{ ...closed, slaResolveByAt: '2026-01-01T10:00:00.000Z' }],
+    });
+    render(<SubscriberSupportTab subscriber={subscriber} />);
+    expect(
+      await screen.findByRole('button', { name: 'Ver 0 tickets abiertos' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /vencido/ })).not.toBeInTheDocument();
+  });
+
+  it('franja: con las reglas desactivadas, un caso con plazo mantiene «Vencidos» y su filtro', async () => {
+    const user = userEvent.setup();
+    render(<SubscriberSupportTab subscriber={subscriber} />);
+    await user.click(await screen.findByRole('button', { name: 'Ver 1 tickets vencidos' }));
+    expect(rows()).toHaveLength(1);
+    expect(window.location.search).toContain('tickets=vencidos');
   });
 
   it('franja con políticas: «Vencidos» filtra, va a la URL y lleva el foco a la lista', async () => {

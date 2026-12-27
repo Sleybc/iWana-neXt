@@ -7,6 +7,9 @@ import {
   CALENDAR_SETTINGS_COPY,
   ORGANIZATION_SETTINGS_COPY,
 } from './mod00-settings-labels';
+import { RETENTION_COPY } from './retention-catalog';
+import { SERVICE_TIMES_COPY } from './service-times-model';
+import { WORK_TEMPLATES_COPY } from './work-templates-model';
 
 const rows = SETTINGS_AREAS.flatMap((area) => area.items);
 const visible = (...granted: P[]) =>
@@ -25,6 +28,9 @@ describe('mapa de Configuración (spec §2)', () => {
       perfiles: ACCESS_SETTINGS_COPY.pageTitle,
       verificacion: ACCESS_SETTINGS_COPY.authPolicyTitle,
       importaciones: MIGRATION_COPY.pageTitle,
+      tiempos: SERVICE_TIMES_COPY.title,
+      plantillas: WORK_TEMPLATES_COPY.title,
+      conservacion: RETENTION_COPY.title,
     }).toEqual({
       datos: label('datos'),
       horarios: label('horarios'),
@@ -32,6 +38,9 @@ describe('mapa de Configuración (spec §2)', () => {
       perfiles: label('perfiles'),
       verificacion: label('verificacion'),
       importaciones: label('importaciones'),
+      tiempos: label('tiempos'),
+      plantillas: label('plantillas'),
+      conservacion: label('conservacion'),
     });
   });
 
@@ -60,6 +69,12 @@ describe('mapa de Configuración (spec §2)', () => {
         '/dashboard/settings/rules?tab=compatibility',
         { all: [P.COMMERCIAL_COMPATIBILITY_READ] },
       ],
+      ['tiempos', '/dashboard/settings/service-times', { all: [P.ASSURANCE_SLA_POLICIES_READ] }],
+      [
+        'plantillas',
+        '/dashboard/settings/work-templates',
+        { all: [P.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ] },
+      ],
       ['facturacion', '/dashboard/settings/billing', { all: [P.BILLING_INVOICES_READ] }],
       ['impuestos', '/dashboard/settings/rules', { all: [P.TAXATION_READ] }],
       [
@@ -71,6 +86,7 @@ describe('mapa de Configuración (spec §2)', () => {
       ['red', '/dashboard/network/settings', { all: [P.NETWORK_CATALOG_READ] }],
       ['importaciones', '/dashboard/settings/imports', { any: MIGRATION_PAGE_PERMISSIONS }],
       ['privacidad', '/dashboard/privacy', { all: [P.PRIVACY_READ] }],
+      ['conservacion', '/dashboard/settings/retention', { all: [P.PRIVACY_READ] }],
     ]);
   });
 
@@ -79,6 +95,8 @@ describe('mapa de Configuración (spec §2)', () => {
       'Empresa',
       'Equipo y seguridad',
       'Clientes y ventas',
+      'Atención',
+      'Campo',
       'Facturación e impuestos',
       'Red',
       'Datos y cumplimiento',
@@ -95,6 +113,8 @@ describe('mapa de Configuración (spec §2)', () => {
       'perfiles',
       'verificacion',
       'etiquetas',
+      'tiempos',
+      'plantillas',
       'facturacion',
       'impuestos',
     ]);

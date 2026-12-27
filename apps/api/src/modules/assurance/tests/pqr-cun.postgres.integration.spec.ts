@@ -178,7 +178,7 @@ describeWithDb('Assurance PQR — CUN en PostgreSQL real', () => {
     listener = new PqrOperatorCodeListener(dataSource, pqrCunService);
     service = new TicketsService(
       dataSource,
-      new SlaService(dataSource),
+      new SlaService(dataSource, {} as never),
       new PqrService(dataSource),
       pqrCunService,
       new TimelineService(dataSource),

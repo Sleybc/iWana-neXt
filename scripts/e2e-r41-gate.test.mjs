@@ -447,7 +447,9 @@ test('el manifiesto versionado asigna exactamente las specs del portal en disco'
   assert.deepEqual([...shardByFile.keys()].sort(), onDisk);
   const privacy = manifest.groups.find((group) => group.name === 'tenant-privacidad');
   assert.ok(privacy, 'falta el grupo del tenant de privacidad (spec §4.1)');
-  assert.equal(privacy.files.length, 6);
+  assert.equal(privacy.files.length, 7);
+  // Publica la plantilla sembrada y cambia el horario de ese tenant: nadie puede correr detrás.
+  assert.equal(privacy.files.at(-1), 'portal-settings-reglas-live.spec.ts');
   assert.ok(manifest.baseline.passed >= 30);
 });
 

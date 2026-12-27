@@ -17,6 +17,8 @@ import {
   AuditLog,
   dataSourceOptions,
   PlatformAuditLog,
+  PlatformUser,
+  User,
   runInTenantSchema,
   TenantContext,
 } from '@iwana/db';
@@ -40,8 +42,8 @@ import { declareAuditChanges } from './audit-changed-fields';
 import { AUDIT_CHANGED_FIELDS_KEY, splitChangedFields } from './audit-changed-fields.storage';
 import { AuditInterceptor } from './audit.interceptor';
 import { AUDIT_ENTITY_KEY } from './decorators/audit-entity.decorator';
-import type { AuditService } from './audit.service';
 import { AuditQueryService } from './audit-query.service';
+import { AuditService } from './audit.service';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
 import { PlatformAuditService } from './platform-audit.service';
 
@@ -170,6 +172,13 @@ function seedPlan(): Array<Event & { at: string; where: string }> {
 const SEED = seedPlan();
 const CURRENT = SEED.filter((row) => row.where === 'current');
 const PREVIOUS = SEED.filter((row) => row.where === 'previous');
+
+const tenantActor = () => ({
+  id: randomUUID(),
+  type: 'tenant' as const,
+  ipAddress: null,
+  userAgent: null,
+});
 
 interface History {
   summary: (query: Record<string, unknown>) => Promise<AuditHistorySummary>;
@@ -312,7 +321,7 @@ const actors = {
 const buildDataSource = async () => {
   const dataSource = new DataSource({
     ...dataSourceOptions,
-    entities: [AuditLog, PlatformAuditLog],
+    entities: [AuditLog, PlatformAuditLog, PlatformUser, User],
     migrations: [],
     logging: false,
     extra: { ...dataSourceOptions.extra, max: 4, min: 1 },
@@ -407,7 +416,12 @@ describeWithDb('Historial por empresa por tarjetas, PostgreSQL real', () => {
         }
       });
     }
-    service = new AuditQueryService(dataSource, actors);
+    service = new AuditQueryService(
+      dataSource,
+      actors,
+      new AuditService(dataSource, {} as never),
+      new PlatformAuditService(dataSource, actors),
+    );
   }, 180_000);
 
   afterAll(async () => {
@@ -425,7 +439,7 @@ describeWithDb('Historial por empresa por tarjetas, PostgreSQL real', () => {
   const scoped = (company: typeof own): History => ({
     summary: (query) => TenantContext.run(company, () => service.summary(query)),
     query: (query) => TenantContext.run(company, () => service.query(query)),
-    exportCsv: (query) => TenantContext.run(company, () => service.exportCsv(query)),
+    exportCsv: (query) => TenantContext.run(company, () => service.exportCsv(query, tenantActor())),
   });
 
   itBehavesLikeHistory(
@@ -441,6 +455,108 @@ describeWithDb('Historial por empresa por tarjetas, PostgreSQL real', () => {
     expect((await scoped(own).summary(query)).total).toBe(CURRENT.length);
     const foreign = new Set(theirs.data.map((entry) => entry.id));
     expect(mine.data.some((entry) => foreign.has(entry.id))).toBe(false);
+  });
+
+  it('el archivo de una empresa no trae filas de otra y la descarga queda auditada', async () => {
+    const [theirs] = await runInTenantSchema(dataSource, other.schemaName, (qr) =>
+      qr.query(`SELECT entity_id FROM audit_logs WHERE entity_type = 'User' LIMIT 1`),
+    );
+    const actorId = randomUUID();
+    const exports = (schemaName: string) =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.query(
+          `SELECT action, new_value FROM audit_logs
+            WHERE entity_type = 'AuditExport' AND user_id = $1`,
+          [actorId],
+        ),
+      );
+
+    const exported = await TenantContext.run(own, () =>
+      service.exportCsv({ entityId: theirs.entity_id }, { ...tenantActor(), id: actorId }),
+    );
+
+    expect(exported.rowCount).toBe(0);
+    expect(await exports(own.schemaName)).toEqual([
+      {
+        action: 'LIST_ACCESS',
+        new_value: expect.objectContaining({
+          totalServed: 0,
+          truncated: false,
+          entityIdApplied: true,
+        }),
+      },
+    ]);
+    expect(await exports(other.schemaName)).toEqual([]);
+  });
+
+  it('la descarga desde plataforma queda en la empresa y en plataforma, o en ninguna', async () => {
+    const actor = {
+      id: randomUUID(),
+      type: 'platform' as const,
+      ipAddress: '203.0.113.7',
+      userAgent: 'Navegador sintético',
+    };
+    const inTenantLog = () =>
+      runInTenantSchema(dataSource, own.schemaName, (qr) =>
+        qr.query(
+          `SELECT ip_address, user_agent, new_value ->> 'actorType' AS actor_type
+             FROM audit_logs WHERE entity_type = 'AuditExport' AND user_id = $1`,
+          [actor.id],
+        ),
+      );
+    const inPlatformLog = () =>
+      dataSource.query(
+        `SELECT entity_id, ip_address, new_value ->> 'actorType' AS actor_type
+           FROM public.platform_audit_logs WHERE entity_type = 'AuditExport' AND user_id = $1`,
+        [actor.id],
+      );
+    const failing = new AuditQueryService(
+      dataSource,
+      actors,
+      new AuditService(dataSource, {} as never),
+      { logWithin: () => Promise.reject(new Error('plataforma caída')) } as never,
+    );
+
+    await expect(TenantContext.run(own, () => failing.exportCsv({}, actor))).rejects.toThrow(
+      'plataforma caída',
+    );
+    expect(await inTenantLog()).toEqual([]);
+
+    await TenantContext.run(own, () => service.exportCsv({}, actor));
+
+    expect(await inTenantLog()).toEqual([
+      { ip_address: null, user_agent: null, actor_type: 'platform' },
+    ]);
+    expect(await inPlatformLog()).toEqual([
+      { entity_id: own.tenantId, ip_address: '203.0.113.7', actor_type: 'platform' },
+    ]);
+  });
+
+  it('el listado nombra por su categoría al personal de plataforma', async () => {
+    const platformId = randomUUID();
+    await dataSource.query(
+      `INSERT INTO public.platform_users (id, email, email_hmac, password_hash, role, first_name)
+       VALUES ($1, $2, $3, $4, 'IWANA_SUPPORT', 'Persona')`,
+      [platformId, `${platformId}@example.invalid`, platformId.replace(/-/g, ''), 'x'.repeat(60)],
+    );
+    const reader = new AuditQueryService(
+      dataSource,
+      new AuditActorResolver(dataSource),
+      new AuditService(dataSource, {} as never),
+      new PlatformAuditService(dataSource, actors),
+    );
+    try {
+      await TenantContext.run(own, () =>
+        reader.exportCsv({}, { ...tenantActor(), id: platformId, type: 'platform' }),
+      );
+      const { data } = await TenantContext.run(own, () => reader.query({ userId: platformId }));
+
+      expect(data.map((entry) => entry.actor)).toEqual([
+        { id: platformId, type: 'platform', displayName: 'Soporte iWana' },
+      ]);
+    } finally {
+      await dataSource.query('DELETE FROM public.platform_users WHERE id = $1', [platformId]);
+    }
   });
 
   it('los registros guardados con costos se leen sin ellos si falta el permiso, y no cambian', async () => {

@@ -6,6 +6,25 @@ import {
 } from './platform-audit-vocabulary';
 
 describe('describePlatformActivityLine', () => {
+  it.each([
+    ['AuditExport', 'exportación del historial', 'la exportación del historial'],
+    ['TicketSlaPolicy', 'regla de tiempos de atención', 'una regla de tiempos de atención'],
+    [
+      'ExecutionOrderTemplates',
+      'plantilla de orden de trabajo',
+      'una plantilla de orden de trabajo',
+    ],
+  ])('nombra %s en la línea corta y en la frase', (entityType, label, phrase) => {
+    expect(describePlatformFeedSummary('UPDATE', entityType)).toContain(`· ${label}`);
+    expect(
+      describePlatformActivityLine({
+        action: 'UPDATE',
+        entityType,
+        actor: { displayName: 'Ana Ruiz' },
+      }),
+    ).toBe(`Ana Ruiz actualizó ${phrase}`);
+  });
+
   it('defecto 1: la lectura auditada del uso por empresa no cae en la frase genérica', () => {
     const line = describePlatformActivityLine({
       action: 'LIST_ACCESS',

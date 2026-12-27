@@ -1,6 +1,19 @@
-import { Controller, Get, Header, Query, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  Query,
+  Req,
+  Res,
+  StreamableFile,
+  UseGuards,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { resolveRouteRateLimit } from '../../common/rate-limit-env';
 import { AuditQueryService } from './audit-query.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -91,24 +104,59 @@ export class AuditController {
   @Get('export')
   @Permissions(AccessPermissionKey.AUDIT_LOGS_EXPORT)
   @ApiOperation({
-    summary: 'Exportar audit log del tenant a CSV',
+    summary: 'Exportar el historial de la empresa a CSV',
     description:
-      'Mismos filtros que el listado, incluidos group y part (sin cursor/limit). Máximo 5000 filas. ' +
-      'Si se trunca, responde con header X-Export-Truncated: true y una fila comentario en el CSV. ' +
-      'SYSTEM_ADMIN debe enviar X-Tenant-Slug. No disponible para AUDITOR.',
+      'Mismos filtros que el listado, incluidos group y part (sin cursor/limit), del más reciente ' +
+      'al más antiguo. Máximo 5000 filas; si hay más, responde con la cabecera ' +
+      'X-Export-Truncated: true. `fromDate` y `toDate` admiten `AAAA-MM-DD` (día completo en hora ' +
+      'de Colombia, ambos incluidos) o un instante ISO 8601. Columnas: Fecha (hora de Colombia), ' +
+      'Acción, Entidad, ID de entidad, Actor, ID de solicitud; sin dirección IP. UTF-8 con BOM. ' +
+      'Registra una auditoría LIST_ACCESS con IP y navegador (y otra en plataforma si descarga ' +
+      'alguien de plataforma); si no se puede registrar, no entrega el archivo. ' +
+      'Máximo 10 peticiones por minuto. SYSTEM_ADMIN debe enviar X-Tenant-Slug. No disponible ' +
+      'para AUDITOR.',
   })
   @ApiProduces('text/csv')
   @ApiResponse({
     status: 200,
-    description: 'Archivo CSV (text/csv). Header X-Export-Truncated si aplica.',
+    description: 'Archivo CSV.',
+    headers: {
+      'Content-Disposition': {
+        schema: { type: 'string' },
+        description: 'attachment; filename="historial-AAAA-MM-DD.csv"',
+      },
+      [AUDIT_EXPORT_TRUNCATED_HEADER]: {
+        schema: { type: 'string', enum: ['true'] },
+        description: 'Presente solo si el archivo quedó incompleto.',
+      },
+    },
   })
+  @ApiResponse({
+    status: 400,
+    description: 'Filtro o fecha no válidos, o fecha inicial posterior a la final.',
+  })
+  @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
+  @ApiResponse({ status: 403, description: 'Sin la clave audit.logs.export.' })
+  @ApiResponse({ status: 429, description: 'Demasiadas descargas en un minuto.' })
+  @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
   @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   async export(
     @Query() dto: ListAuditLogsDto,
+    @CurrentUser() actor: JwtPayload,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
-    const result = await this.auditQueryService.exportCsv(dto);
-    const filename = `audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    const userAgent = request.headers['user-agent'];
+    const result = await this.auditQueryService.exportCsv(dto, {
+      id: actor.sub,
+      type: actor.type === 'platform' ? 'platform' : 'tenant',
+      ipAddress: request.ip ?? request.socket?.remoteAddress ?? null,
+      userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 512) : null,
+    });
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format();
+    const filename = `historial-${today}.csv`;
     const headers: Record<string, string> = {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${filename}"`,

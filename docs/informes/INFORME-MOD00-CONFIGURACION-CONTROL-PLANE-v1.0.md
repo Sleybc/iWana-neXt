@@ -1,7 +1,7 @@
 # INFORME - MOD00 Configuracion Control Plane - Aprobacion y Handoff Fase 01
 
-**Version:** 1.96
-**Cambios:** v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
+**Version:** 1.97
+**Cambios:** v1.97 (2026-12-27) añade la ola 3 del centro de configuración: tiempos de atención, plantillas, conservación y exportación. v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
 **Ruta estable:** el sufijo `v1.0` del nombre es el del alta; la versión vigente es la de esta cabecera.
 **Estado:** Activo
 **Fecha:** 2026-08-29
@@ -2100,7 +2100,7 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 
 ## Centro de configuración, ola 2 — 2026-12-26
 
-**Definición:** la de la ola 1. **Estado:** ejecutada, verificada y con commit en local; sin publicar ni desplegar.
+**Definición:** la de la ola 1. **Estado:** publicada; CI en verde en `6b5d2656` (corrida 52123688316, segundo intento). Sin desplegar.
 
 **Entregado.** Resumen «Antes → Después» con su efecto en Facturación, Horarios (empresa y sede), Verificación en dos pasos y Marca; frases vivas en Facturación; motivo visible al no poder guardar, también en Datos de la empresa; títulos iguales a los del menú. Tras un conflicto en Facturación, cargar la versión actual conserva lo cambiado. Sin cambios en API, base de datos ni contratos compartidos.
 
@@ -2132,4 +2132,28 @@ Ensayo de concurrencia contra PostgreSQL real (2026-10-28): `organization-site-c
 
 **Prueba de Facturación con API real.** `portal-billing-flow.spec.ts` buscaba la explicación del corte en día fijo en toda la página; la ola 2 la repite en el pie. Ahora se comprueba como descripción del campo.
 
-**No verificado.** Capturas `win32`, Firefox, WebKit, lector de pantalla y CI de la ola 2. Con API real, de Configuración solo se guardó la política de facturación.
+**No verificado.** Capturas `win32`, Firefox, WebKit, lector de pantalla. Con API real, de Configuración solo se guardó la política de facturación.
+
+## Centro de configuración, ola 3 — 2026-12-27
+
+Diseño aprobado por el dueño el 2026-12-27 (spec §14, con D1 y D2). Reglas, deuda y decisiones de construcción: spec §14.8.
+
+| Pieza                                           | Resultado                                                                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Tiempos de atención (`/settings/service-times`) | Listar activas, crear, cambiar plazos y desactivar. `PATCH` nuevo, 409 por cambio ajeno o regla repetida, migración tenant 252 |
+| Plantillas (`/settings/work-templates`)         | `GET /in-use` y `POST /publications` en una operación; lo no editable lo copia el servidor                                     |
+| Conservación (`/settings/retention`)            | Solo consulta. El listado fallaba con el catálogo sembrado (`LOGS_IP_CONEXION` en 0 años); reproducido y corregido             |
+| Exportación (en «Historial de actividad»)       | Sin IP, hora de Colombia, nombres legibles, fórmulas neutralizadas, 10 por minuto y descarga auditada                          |
+| Casos de soporte                                | Una regla inactiva, ajena o inexistente ya no deja el caso sin plazos                                                          |
+
+**Revisiones.** `boundary-reviewer`: sin violaciones. `sec-eng`: sin críticos ni altos de seguridad; un fallo funcional alto (los id `md5` de las plantillas sembradas daban 400 al publicar) y cuatro medios, corregidos. `contract-drift-reviewer`: cinco menores; cuatro corregidos y uno pasa a comprobación previa al despliegue. `test-change-reviewer`: ningún ajuste oculta un cambio de plazos.
+
+**Pruebas (`sr-qa`).** CA-14 a CA-25 cubiertos. Con API real: recorrido nuevo en verde y `execution-orders-operational` 37 de 37 (no corre en CI; el caso 1f ya fallaba antes de la ola).
+
+**`pnpm prepush` del conjunto, sobre `3e6400d9` (22 min):** 28 comprobaciones, 0 fallos. Unitarias relacionadas: API 1347, portal 1923, web 486, worker 347, shared 154, ui 289, db 103. Portal con API simulada: 386 pasadas. API real: 13 pasadas, limpieza correcta. Quedan para CI 642 suites de API, 380 del portal y 88 recorridos afectados por ruta.
+
+**Decisión del dueño (2026-12-27).** La cifra «Vencidos» de la ficha del suscriptor se muestra también sin reglas activas, si hay algún caso abierto con plazo (enmienda a D5 de `docs/specs/2026-11-17-mod05-pestana-soporte-rediseno-ux.md`).
+
+**Antes de desplegar, por cada empresa (solo lectura):** contar reglas activas repetidas, que la 252 desactiva, y plantillas en uso con requisitos no editables mal formados, que impedirían publicar.
+
+**No verificado.** Lector de pantalla, Firefox, WebKit, capturas `win32`, pruebas con usuarios y CI de la ola 3.

@@ -20,11 +20,13 @@ jest.mock('@/components/access-control/permissions-context', () => ({
 }));
 jest.mock('@/lib/api-client', () => ({
   accessControlApi: { listProfiles: jest.fn() },
+  assuranceApi: { slaPolicies: { list: jest.fn() } },
   billingApi: { getPolicy: jest.fn() },
   commercialApi: { listTaxDefinitions: jest.fn() },
   configurationApi: { settingsPriority: { get: jest.fn() } },
   organizationApi: { list: jest.fn(), getCompanyHours: jest.fn() },
   subscriberTagsApi: { list: jest.fn() },
+  tasksApi: { executionOrderTemplates: { inUse: jest.fn() } },
   tenantSelfApi: { getProfile: jest.fn(), getSettings: jest.fn() },
 }));
 
@@ -36,6 +38,8 @@ const sources: jest.Mock[] = [
   api.organizationApi.getCompanyHours,
   api.accessControlApi.listProfiles,
   api.subscriberTagsApi.list,
+  api.assuranceApi.slaPolicies.list,
+  api.tasksApi.executionOrderTemplates.inUse,
   api.billingApi.getPolicy,
   api.commercialApi.listTaxDefinitions,
   api.configurationApi.settingsPriority.get,
@@ -94,6 +98,10 @@ describe('SettingsClient (inicio de Configuración)', () => {
       logoDarkUrl: null,
     });
     api.tenantSelfApi.getSettings.mockResolvedValue({ features: { mfa_required_all: false } });
+    api.assuranceApi.slaPolicies.list.mockResolvedValue([{}]);
+    api.tasksApi.executionOrderTemplates.inUse.mockResolvedValue({
+      data: [{ current: {} }, { current: null }, { current: null }],
+    });
     api.organizationApi.list.mockResolvedValue({
       data: [{ isActive: true }, { isActive: true }],
       meta: { total: 2 },
@@ -129,7 +137,11 @@ describe('SettingsClient (inicio de Configuración)', () => {
     expect(row('Etiquetas de suscriptor')).toHaveTextContent('1 etiqueta');
     expect(row('Política de facturación')).toHaveTextContent('Anticipada · 10 días para pagar');
     expect(row('Usuarios')).toHaveTextContent('Personas con acceso al portal');
-    expect(calls()).toBe(9);
+    expect(row('Tiempos de atención')).toHaveTextContent('1 regla');
+    expect(row('Plantillas de órdenes de trabajo')).toHaveTextContent(
+      '1 de 3 trabajos con plantilla',
+    );
+    expect(calls()).toBe(11);
   });
 
   it('CA-4: muestra todos los pendientes, con su copy y su destino, sin cantidades', async () => {
@@ -160,6 +172,7 @@ describe('SettingsClient (inicio de Configuración)', () => {
       '/dashboard/settings/rules',
       '/dashboard/settings/rules?tab=tax-rules-app',
       '/dashboard/privacy',
+      '/dashboard/settings/retention',
     ]);
     expect(screen.queryByRole('heading', { name: /Empresa/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Acceso restringido/)).not.toBeInTheDocument();
@@ -240,7 +253,7 @@ describe('SettingsClient (inicio de Configuración)', () => {
     render(<SettingsClient />);
 
     expect(row('Sedes')).toHaveTextContent('Cargando valor');
-    expect(screen.getAllByText('Cargando valor')).toHaveLength(9);
+    expect(screen.getAllByText('Cargando valor')).toHaveLength(11);
     expect(row('Usuarios')).not.toHaveTextContent('Cargando valor');
   });
 
@@ -253,15 +266,15 @@ describe('SettingsClient (inicio de Configuración)', () => {
 
     await visit();
     await visit();
-    expect(calls()).toBe(9);
+    expect(calls()).toBe(11);
 
     signIn('persona-2');
     await visit();
-    expect(calls()).toBe(18);
+    expect(calls()).toBe(22);
 
     signIn('persona-2', 'empresa-2');
     await visit();
-    expect(calls()).toBe(27);
+    expect(calls()).toBe(33);
   });
 
   it('al volver recupera la búsqueda y la posición, con el foco en el título', async () => {

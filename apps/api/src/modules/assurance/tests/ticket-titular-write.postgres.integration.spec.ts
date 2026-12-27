@@ -183,7 +183,7 @@ describeWithDb('Tickets — escrituras y titular anonimizado (PostgreSQL real)',
     const timeline = new TimelineService(dataSource);
     tickets = new TicketsService(
       dataSource,
-      new SlaService(dataSource),
+      new SlaService(dataSource, {} as never),
       new PqrService(dataSource),
       new PqrCunService({ getPqrOperatorCode: async () => null } as never),
       timeline,

@@ -5,7 +5,7 @@ describe('SlaService', () => {
   let service: SlaService;
 
   beforeEach(() => {
-    service = new SlaService(null as any);
+    service = new SlaService(null as any, {} as never);
   });
 
   describe('deriveBreachStatus', () => {

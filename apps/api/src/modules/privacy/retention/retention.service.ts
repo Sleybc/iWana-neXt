@@ -29,6 +29,11 @@ export class RetentionService {
       const repository = manager.getRepository(RetentionPolicyEntity);
       const policy = await repository.findOne({ where: { category: input.category } });
       if (!policy) throw new NotFoundException('No existe la categoría de retención indicada.');
+      if (policy.years === 0) {
+        throw new BadRequestException(
+          'Esta categoría está sin plazo definido y no se puede cambiar.',
+        );
+      }
       assertRetentionOnlyExtends(policy.years, input.years);
       if (input.years === policy.years) return policy;
       policy.years = input.years;

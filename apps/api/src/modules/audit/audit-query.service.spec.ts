@@ -1,4 +1,4 @@
-import { DataSource, In, Not } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { AccessPermissionKey, AuditAction } from '@iwana/shared';
 import { AuditQueryService } from './audit-query.service';
 import { AuditActorResolver } from './audit-actor.resolver';
@@ -44,7 +44,9 @@ describe('AuditQueryService', () => {
   const dataSource = {} as DataSource;
   let resolver: jest.Mocked<AuditActorResolver>;
   let service: AuditQueryService;
-  let find: jest.Mock;
+  let logWithin: jest.Mock;
+  let platformLogWithin: jest.Mock;
+  let manager: unknown;
   let queryBuilder: MockQueryBuilder;
   let countBuilder: MockQueryBuilder;
 
@@ -81,15 +83,12 @@ describe('AuditQueryService', () => {
       return callCount === 1 ? queryBuilder : countBuilder;
     });
 
-    find = jest.fn().mockResolvedValue([]);
+    logWithin = jest.fn().mockResolvedValue(undefined);
+    platformLogWithin = jest.fn().mockResolvedValue(undefined);
+    manager = { createQueryBuilder: mockCreateQueryBuilder };
     mockRunInTenantSchema.mockImplementation(
       async (_ds: DataSource, _schemaName: string, callback: (qr: unknown) => Promise<unknown>) =>
-        callback({
-          manager: {
-            createQueryBuilder: mockCreateQueryBuilder,
-            getRepository: jest.fn().mockReturnValue({ find }),
-          },
-        }),
+        callback({ manager }),
     );
     resolver = {
       resolveMany: jest.fn().mockResolvedValue(
@@ -110,7 +109,14 @@ describe('AuditQueryService', () => {
       systemActor: jest.fn().mockReturnValue({ id: null, type: 'system', displayName: 'Sistema' }),
       unknownActor: jest.fn((id: string) => ({ id, type: 'unknown', displayName: `Actor ${id}` })),
     } as unknown as jest.Mocked<AuditActorResolver>;
-    service = new AuditQueryService(dataSource, resolver);
+    service = new AuditQueryService(
+      dataSource,
+      resolver,
+      { logWithin } as never,
+      {
+        logWithin: platformLogWithin,
+      } as never,
+    );
   });
 
   it('enriquece cada audit log tenant con actor resuelto por lote', async () => {
@@ -315,6 +321,31 @@ describe('AuditQueryService', () => {
     );
   });
 
+  it('nombra en el listado al personal de plataforma por su categoría, en una consulta', async () => {
+    queryBuilder.getMany.mockResolvedValueOnce([
+      { ...baseEntry, id: 'a', userId: 'platform-1' },
+      { ...baseEntry, id: 'b', userId: 'platform-1' },
+    ]);
+    resolver.resolveMany
+      .mockResolvedValueOnce(new Map())
+      .mockResolvedValueOnce(
+        new Map([
+          ['platform-1', { role: 'SYSTEM_ADMIN', status: 'ACTIVE', displayName: 'Nombre Persona' }],
+        ]) as never,
+      );
+
+    const { data } = await service.query({ limit: 50 });
+
+    const actor = {
+      id: 'platform-1',
+      type: 'platform',
+      displayName: 'Administrador de plataforma',
+    };
+    expect(data.map((entry) => entry.actor)).toEqual([actor, actor]);
+    expect(resolver.resolveMany).toHaveBeenCalledTimes(2);
+    expect(resolver.resolveMany).toHaveBeenLastCalledWith(['platform-1'], { source: 'platform' });
+  });
+
   describe('exportCsv', () => {
     const baseEntry = {
       id: 'audit-1',
@@ -331,42 +362,188 @@ describe('AuditQueryService', () => {
       createdAt: new Date('2026-04-30T00:00:00.000Z'),
     };
 
-    it('genera CSV con filtros de fecha y sin truncar', async () => {
-      find.mockResolvedValueOnce([baseEntry]);
+    const actor = {
+      id: 'actor-1',
+      type: 'tenant' as const,
+      ipAddress: '203.0.113.7',
+      userAgent: 'Navegador sintético',
+    };
+    const exportCsv = (dto: Parameters<AuditQueryService['exportCsv']>[0], who = {}) =>
+      service.exportCsv(dto, { ...actor, ...who });
 
-      const result = await service.exportCsv({
-        fromDate: '2026-01-01T00:00:00.000Z',
-        toDate: '2026-12-31T23:59:59.999Z',
-      });
+    it('aplica el rango en hora de Colombia y audita la descarga sin PII', async () => {
+      queryBuilder.getMany.mockResolvedValueOnce([baseEntry]);
+
+      const result = await exportCsv({ fromDate: '2026-04-01', toDate: '2026-04-30' });
 
       expect(result.truncated).toBe(false);
       expect(result.rowCount).toBe(1);
+      expect(result.csv).toContain('"Actualización","Usuario"');
       expect(result.csv).toContain('Ana Operadora');
-      expect(result.csv).toContain('UPDATE');
-      expect(find).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ createdAt: expect.anything() }),
-          take: 5001,
-        }),
+      expect(result.csv).not.toContain('127.0.0.1');
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith('audit.createdAt >= :exportFrom', {
+        exportFrom: new Date('2026-04-01T05:00:00.000Z'),
+      });
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith('audit.createdAt < :exportTo', {
+        exportTo: new Date('2026-05-01T05:00:00.000Z'),
+      });
+      expect(queryBuilder.take).toHaveBeenCalledWith(5001);
+      expect(logWithin).toHaveBeenCalledWith(
+        {
+          action: AuditAction.LIST_ACCESS,
+          entityType: 'AuditExport',
+          entityId: 'N/A',
+          userId: 'actor-1',
+          ipAddress: '203.0.113.7',
+          userAgent: 'Navegador sintético',
+          tenantId: 'tenant-1',
+          schemaName: 'tenant_demo',
+          newValue: expect.objectContaining({
+            actorType: 'tenant',
+            totalServed: 1,
+            truncated: false,
+            fromDate: '2026-04-01T05:00:00.000Z',
+            toDate: '2026-05-01T05:00:00.000Z',
+          }),
+        },
+        manager,
       );
     });
 
-    it('marca truncated cuando hay más de 5000 filas', async () => {
-      find.mockResolvedValueOnce(
+    it.each([
+      ['desde', { fromDate: '2026-04-01' }, 'audit.createdAt >= :exportFrom', ':exportTo'],
+      ['hasta', { toDate: '2026-04-30' }, 'audit.createdAt < :exportTo', ':exportFrom'],
+    ])('exporta solo con «%s», sin acotar el otro extremo', async (_name, dto, clause, absent) => {
+      await exportCsv(dto);
+
+      const clauses = queryBuilder.andWhere.mock.calls.map(([sql]) => String(sql));
+      expect(clauses).toContain(clause);
+      expect(clauses.join(' ')).not.toContain(absent);
+      const [entry] = logWithin.mock.calls[0] as [{ newValue: Record<string, unknown> }];
+      expect(entry.newValue).toMatchObject(
+        'fromDate' in dto
+          ? { fromDate: '2026-04-01T05:00:00.000Z', toDate: null }
+          : { fromDate: null, toDate: '2026-05-01T05:00:00.000Z' },
+      );
+    });
+
+    it('no guarda en la auditoría el texto libre de los filtros', async () => {
+      await exportCsv({ entityType: 'texto libre', entityId: 'otro texto' });
+
+      const [entry] = logWithin.mock.calls[0] as [{ newValue: Record<string, unknown> }];
+      expect(entry.newValue).toMatchObject({
+        entityTypeFilter: null,
+        entityTypeApplied: true,
+        entityIdApplied: true,
+      });
+      expect(JSON.stringify(entry)).not.toContain('texto');
+    });
+
+    it('la descarga de un usuario de la empresa no escribe en la auditoría de plataforma', async () => {
+      await exportCsv({});
+
+      expect(platformLogWithin).not.toHaveBeenCalled();
+    });
+
+    it('la descarga desde plataforma queda en las dos auditorías, en la misma transacción', async () => {
+      const { csv } = await exportCsv({}, { type: 'platform' });
+
+      expect(csv).not.toContain('203.0.113.7');
+      // La fila de la empresa la lee quien tiene `audit.logs.read`: sin IP ni navegador.
+      expect(logWithin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'actor-1',
+          ipAddress: null,
+          userAgent: null,
+          newValue: expect.objectContaining({ actorType: 'platform' }),
+        }),
+        manager,
+      );
+      expect(platformLogWithin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.LIST_ACCESS,
+          entityType: 'AuditExport',
+          entityId: 'tenant-1',
+          userId: 'actor-1',
+          ipAddress: '203.0.113.7',
+          userAgent: 'Navegador sintético',
+          newValue: expect.objectContaining({ actorType: 'platform' }),
+        }),
+        manager,
+      );
+    });
+
+    it('si falla la auditoría de plataforma no entrega el archivo', async () => {
+      platformLogWithin.mockRejectedValueOnce(new Error('auditoría de plataforma caída'));
+
+      await expect(exportCsv({}, { type: 'platform' })).rejects.toThrow(
+        'auditoría de plataforma caída',
+      );
+    });
+
+    it('nombra al actor de plataforma por su categoría, no con un identificador', async () => {
+      queryBuilder.getMany.mockResolvedValueOnce([{ ...baseEntry, userId: 'platform-1' }]);
+      resolver.resolveMany
+        .mockResolvedValueOnce(new Map())
+        .mockResolvedValueOnce(
+          new Map([
+            ['platform-1', { role: 'IWANA_SUPPORT', displayName: 'Nombre Persona' }],
+          ]) as never,
+        );
+
+      const { csv } = await exportCsv({});
+
+      expect(resolver.resolveMany).toHaveBeenLastCalledWith(['platform-1'], { source: 'platform' });
+      expect(csv).toContain('"Soporte iWana"');
+      expect(csv).not.toContain('Nombre Persona');
+    });
+
+    it('si la auditoría falla no entrega el archivo', async () => {
+      logWithin.mockRejectedValueOnce(new Error('auditoría caída'));
+
+      await expect(exportCsv({})).rejects.toThrow('auditoría caída');
+    });
+
+    it('con fechas invertidas no consulta ni audita', async () => {
+      await expect(exportCsv({ fromDate: '2026-05-02', toDate: '2026-05-01' })).rejects.toThrow(
+        'La fecha inicial no puede ser posterior a la final.',
+      );
+      expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+      expect(logWithin).not.toHaveBeenCalled();
+    });
+
+    it('no muestra el identificador de un actor que no se resuelve', async () => {
+      const userId = 'f0000000-aaaa-bbbb-cccc-000000000000';
+      queryBuilder.getMany.mockResolvedValueOnce([{ ...baseEntry, userId }]);
+      // El nombre corto lo arma el resolutor real: se mira lo que queda en el archivo.
+      resolver.unknownActor.mockImplementationOnce(AuditActorResolver.prototype.unknownActor);
+
+      const { csv } = await exportCsv({});
+
+      expect(csv).toContain('"Actor f0000000"');
+      expect(csv).not.toContain(userId);
+    });
+
+    it('marca truncated cuando hay más de 5000 filas, sin fila de aviso', async () => {
+      queryBuilder.getMany.mockResolvedValueOnce(
         Array.from({ length: 5001 }, (_, i) => ({ ...baseEntry, id: `audit-${i}` })),
       );
 
-      const result = await service.exportCsv({});
+      const result = await exportCsv({});
 
       expect(result.truncated).toBe(true);
       expect(result.rowCount).toBe(5000);
-      expect(result.csv.startsWith('"Export limitado a 5000 registros"')).toBe(true);
+      expect(result.csv.split('\r\n')).toHaveLength(5001);
+      expect(result.csv).not.toContain('Export limitado');
     });
-    it('excludeAccessEvents también saca las consultas de la exportación', async () => {
-      await service.exportCsv({ excludeAccessEvents: true });
 
-      const where = (find.mock.calls[0]?.[0] as { where: { action?: unknown } }).where;
-      expect(where.action).toEqual(Not(In([AuditAction.LIST_ACCESS, AuditAction.RECORD_ACCESS])));
+    it('excludeAccessEvents también saca las consultas de la exportación', async () => {
+      await exportCsv({ excludeAccessEvents: true });
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'audit.action NOT IN (:...accessActions)',
+        { accessActions: [AuditAction.LIST_ACCESS, AuditAction.RECORD_ACCESS] },
+      );
     });
   });
 });

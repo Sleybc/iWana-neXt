@@ -14,6 +14,7 @@ import { ExecutionOrderAccessGuard } from '../guards/execution-order-access.guar
 import { TenantAwareThrottlerGuard } from '../guards/tenant-aware-throttler.guard';
 import { ExecutionOrderResponseHeadersInterceptor } from '../interceptors/execution-order-response-headers.interceptor';
 import { ExecutionOrderTemplatesService } from '../services/execution-order-templates.service';
+import { ExecutionOrderTemplatePublicationService } from '../services/execution-order-template-publication.service';
 import { ExecutionOrderProjectionConvergenceService } from '../services/execution-order-projection-convergence.service';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { TaskAssignmentService } from '../services/task-assignment.service';
@@ -95,6 +96,7 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
         { provide: TaskTimelineService, useValue: {} },
         { provide: ExecutionOrdersService, useValue: { list: listExecutionOrders, redriveEvent } },
         { provide: ExecutionOrderTemplatesService, useValue: { listTemplates } },
+        { provide: ExecutionOrderTemplatePublicationService, useValue: {} },
         {
           provide: ExecutionOrderProjectionConvergenceService,
           useValue: { getRelayHealth },

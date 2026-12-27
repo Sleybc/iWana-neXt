@@ -13,6 +13,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { AssuranceController } from '../../assurance/assurance.controller';
 import { AssuranceDashboardSeriesController } from '../../assurance/dashboard/assurance-dashboard-series.controller';
 import { ExecutionOrdersController } from '../../tasks/execution-orders.controller';
+import { ExecutionOrderTemplatesController } from '../../tasks/execution-order-templates.controller';
 import { PermissionsGuard } from '../guards/permissions.guard';
 import { categoryKeys } from './category-keys';
 
@@ -58,7 +59,7 @@ const series = AssuranceDashboardSeriesController.prototype;
 const orders = ExecutionOrdersController.prototype;
 
 describe('Ola 4: acceso por permiso en las rutas retiradas del techo de roles', () => {
-  describe('claves de ADMIN solamente: corregir la presentación de una PQR y crear políticas de SLA', () => {
+  describe('claves de ADMIN solamente: corregir la presentación de una PQR y crear o cambiar políticas de SLA', () => {
     it.each([
       [
         'PATCH tickets/:id/pqr-received-at',
@@ -66,6 +67,7 @@ describe('Ola 4: acceso por permiso en las rutas retiradas del techo de roles', 
         K.ASSURANCE_TICKETS_PQR_RECEIVED_AT_CORRECT,
       ],
       ['POST sla-policies', 'createSlaPolicy', K.ASSURANCE_SLA_POLICIES_MANAGE],
+      ['PATCH sla-policies/:id', 'updateSlaPolicy', K.ASSURANCE_SLA_POLICIES_MANAGE],
     ])(
       '%s: NOC recibe 403, ADMIN pasa y un rol de empresa con la clave pasa',
       async (_route, method, key) => {
@@ -74,6 +76,25 @@ describe('Ola 4: acceso por permiso en las rutas retiradas del techo de roles', 
         expect(await passes(assurance, method, UserRole.SUPPORT, new Set([key]))).toBe(true);
       },
     );
+  });
+
+  describe('plantillas de órdenes de trabajo', () => {
+    const templates = ExecutionOrderTemplatesController.prototype;
+
+    it('publicar exige el permiso de cambio; ver la plantilla en uso, el de consulta', async () => {
+      const onlyRead = new Set([K.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ]);
+      expect(await passes(templates, 'publishTemplate', UserRole.SUPPORT, onlyRead)).toBe(false);
+      expect(await passes(templates, 'listInUse', UserRole.SUPPORT, onlyRead)).toBe(true);
+      expect(await passes(templates, 'listInUse', UserRole.TECHNICIAN, new Set())).toBe(false);
+      expect(
+        await passes(
+          templates,
+          'publishTemplate',
+          UserRole.SUPPORT,
+          new Set([K.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE]),
+        ),
+      ).toBe(true);
+    });
   });
 
   describe('serie del tablero de aseguramiento', () => {

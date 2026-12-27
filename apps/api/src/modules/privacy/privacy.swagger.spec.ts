@@ -165,6 +165,12 @@ describe('Privacy OpenAPI', () => {
 
     expect(getBodySchema(legalTextCreate)?.required).toEqual(['type', 'version', 'content']);
     expect(getBodySchema(retentionUpdate)?.required).toEqual(['category', 'years']);
+    expect(getBodySchema(retentionUpdate)).toMatchObject({
+      properties: { years: { minimum: 1, maximum: 20 } },
+    });
+    expect(getResponseSchema(retentionUpdate, '200')).toMatchObject({
+      properties: { data: { properties: { years: { minimum: 0 } } } },
+    });
     expect(getBodySchema(incidentCreate)?.required).toEqual(['description', 'affectedCategories']);
     expect(getResponseSchema(legalTextCreate, '201')).toBeDefined();
     expect(getResponseSchema(retentionUpdate, '200')).toBeDefined();

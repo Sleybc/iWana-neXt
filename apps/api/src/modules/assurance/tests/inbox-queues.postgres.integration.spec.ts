@@ -228,7 +228,7 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
    * sin cambios como oráculo: el resumen SQL debe dar las mismas cifras sobre los mismos datos.
    */
   async function legacyInMemorySummary() {
-    const sla = new SlaService(single);
+    const sla = new SlaService(single, {} as never);
     return inTenant(() =>
       runInTenantSchema(single, schemaName, async (qr) => {
         const all = await qr.manager.find(SupportTicket, { where: { tenantId } });
@@ -430,7 +430,7 @@ describeWithDb('MOD10 bandeja con colas — PostgreSQL real', () => {
 
     tickets = new TicketsService(
       single,
-      new SlaService(single),
+      new SlaService(single, {} as never),
       new PqrService(single),
       {} as never,
       new TimelineService(single),

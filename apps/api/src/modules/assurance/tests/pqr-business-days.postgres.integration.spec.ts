@@ -220,7 +220,7 @@ describeWithDb(
         requestFieldService: jest.fn().mockResolvedValue(undefined),
       } as unknown as AssuranceFieldServicePort;
       const businessDays = new PqrBusinessDaysReadAdapter(dataSource);
-      const sla = new SlaService(dataSource);
+      const sla = new SlaService(dataSource, {} as never);
       const pqr = new PqrService(dataSource);
       const timeline = new TimelineService(dataSource);
       deadlineShorten = new PqrDeadlineShortenService(dataSource, sla, pqr, timeline);

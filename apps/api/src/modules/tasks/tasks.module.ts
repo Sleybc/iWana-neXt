@@ -19,6 +19,7 @@ import {
   ExecutionOrderAuditIntent,
   ExecutionOrderStatusTransition,
 } from '@iwana/db';
+import { AuditModule } from '../audit/audit.module';
 import { AccessControlModule } from '../access-control/access-control.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { AssuranceModule } from '../assurance/assurance.module';
@@ -36,6 +37,7 @@ import { ExecutionOrderInventoryReconciliationService } from './services/executi
 import { ExecutionOrdersService } from './services/execution-orders.service';
 import { ExecutionOrderConsoleLinksService } from './services/execution-order-console-links.service';
 import { ExecutionOrderTemplatesService } from './services/execution-order-templates.service';
+import { ExecutionOrderTemplatePublicationService } from './services/execution-order-template-publication.service';
 import { ClosureGateEvaluatorService } from './services/closure-gate-evaluator.service';
 import { ExecutionOrderReliabilityService } from './services/execution-order-reliability.service';
 import { ExecutionOrderProjectionConvergenceService } from './services/execution-order-projection-convergence.service';
@@ -69,6 +71,7 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     WfmNonRealizationCauseReadModule,
     UsersModule,
     AccessControlModule,
+    AuditModule,
     MediaModule,
     OrganizationModule,
     RedisModule,
@@ -120,6 +123,7 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     ExecutionOrdersService,
     ExecutionOrderConsoleLinksService,
     ExecutionOrderTemplatesService,
+    ExecutionOrderTemplatePublicationService,
     ClosureGateEvaluatorService,
     ExecutionOrderReliabilityService,
     ExecutionOrderProjectionConvergenceService,

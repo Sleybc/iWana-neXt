@@ -179,6 +179,28 @@ describe('AssuranceController Swagger', () => {
     }
   });
 
+  it('MOD00 §14.6: documenta listar, crear y cambiar las reglas de tiempos de atención', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Assurance Test').setVersion('1.0').build(),
+    );
+    const collection = document.paths['/assurance/sla-policies'];
+    const item = document.paths['/assurance/sla-policies/{id}']?.patch;
+
+    expect(Object.keys(collection?.post?.responses ?? {})).toEqual(
+      expect.arrayContaining(['201', '400', '403', '409']),
+    );
+    expect(Object.keys(item?.responses ?? {})).toEqual(
+      expect.arrayContaining(['200', '400', '403', '404', '409']),
+    );
+    expect(document.components?.schemas?.UpdateSlaPolicyDto).toMatchObject({
+      required: ['expectedUpdatedAt'],
+    });
+    expect(
+      getResponseSchema(collection?.get as unknown as Record<string, unknown>, '200'),
+    ).toMatchObject({ type: 'array' });
+  });
+
   it('documenta los adjuntos de tickets: multipart, lista y enlace firmado (spec MOD09 §2.2)', () => {
     const document = SwaggerModule.createDocument(
       app,

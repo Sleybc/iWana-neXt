@@ -318,7 +318,12 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
       filter,
       expect.arrayContaining([AccessPermissionKey.AUDIT_LOGS_READ]),
     );
-    expect(auditQueryServiceMock.exportCsv).toHaveBeenCalledWith(filter);
+    expect(auditQueryServiceMock.exportCsv).toHaveBeenCalledWith(filter, {
+      id: 'usr-admin',
+      type: 'tenant',
+      ipAddress: expect.stringContaining('127.0.0.1'),
+      userAgent: null,
+    });
     expect(auditQueryServiceMock.summary).not.toHaveBeenCalled();
   });
 
@@ -338,5 +343,57 @@ describe('AuditController HTTP (A-3 / D-SEC-01)', () => {
       .expect(200);
 
     expect(auditQueryServiceMock.exportCsv).toHaveBeenCalledTimes(1);
+  });
+
+  it('GET /audit-logs/export entrega el archivo sin caché y sin marca de incompleto', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/audit-logs/export')
+      .set('Authorization', 'Bearer admin-token')
+      .expect(200);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(response.headers['content-disposition']).toMatch(
+      /^attachment; filename="historial-\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
+    expect(response.headers['x-export-truncated']).toBeUndefined();
+  });
+
+  it('GET /audit-logs/export marca el archivo incompleto en la cabecera', async () => {
+    auditQueryServiceMock.exportCsv.mockResolvedValueOnce({
+      csv: '',
+      truncated: true,
+      rowCount: 5000,
+    });
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/audit-logs/export')
+      .set('Authorization', 'Bearer admin-token')
+      .expect(200);
+
+    expect(response.headers['x-export-truncated']).toBe('true');
+  });
+
+  it('GET /audit-logs/export admite como máximo 10 descargas por minuto', () => {
+    const handler = Object.getOwnPropertyDescriptor(AuditController.prototype, 'export')!
+      .value as object;
+
+    expect(Reflect.getMetadata('THROTTLER:LIMITglobal', handler)).toBe(10);
+    expect(Reflect.getMetadata('THROTTLER:TTLglobal', handler)).toBe(60000);
+  });
+
+  it('GET /audit-logs/export pasa al servicio que la descarga es de plataforma', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/audit-logs/export')
+      .set('Authorization', 'Bearer system-admin-token')
+      .set('User-Agent', 'Navegador sintético')
+      .expect(200);
+
+    expect(auditQueryServiceMock.exportCsv).toHaveBeenCalledWith(expect.anything(), {
+      id: 'usr-system-admin',
+      type: 'platform',
+      ipAddress: expect.any(String),
+      userAgent: 'Navegador sintético',
+    });
   });
 });

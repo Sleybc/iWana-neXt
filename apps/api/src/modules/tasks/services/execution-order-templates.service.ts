@@ -1,4 +1,10 @@
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, QueryFailedError, QueryRunner } from 'typeorm';
 import {
@@ -9,6 +15,8 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  EXECUTION_ORDER_TEMPLATE_ERROR_CODES,
+  PublishableExecutionOrderRequirementsSchema,
   WfmWorkType,
   type ExecutionOrderTemplateRequirement as TemplateRequirement,
 } from '@iwana/shared';
@@ -46,6 +54,42 @@ function isTemplateVersionUniqueViolation(error: unknown): boolean {
     (driverError.constraint === undefined ||
       driverError.constraint === TEMPLATE_VERSION_UNIQUE_CONSTRAINT)
   );
+}
+
+/** Fila guardada → requisito plano, como lo lee la API y la orden. */
+export function toTemplateRequirement(row: ExecutionOrderTemplateRequirement): TemplateRequirement {
+  return {
+    ...(row.config ?? {}),
+    key: row.key,
+    label: row.label,
+    required: row.required,
+    kind: row.kind,
+  } as TemplateRequirement;
+}
+
+/** Ninguna versión publicada puede impedir que una orden se cree o se cierre. */
+export function assertPublishableRequirements(requirements: TemplateRequirement[]): void {
+  const result = PublishableExecutionOrderRequirementsSchema.safeParse(requirements);
+  if (!result.success) {
+    throw new BadRequestException({
+      code: EXECUTION_ORDER_TEMPLATE_ERROR_CODES.INVALID,
+      message: result.error.issues[0]?.message ?? 'La plantilla no se puede publicar.',
+    });
+  }
+}
+
+/**
+ * Serializa todo cambio de la versión en uso de un tipo de trabajo, también cuando todavía no
+ * existe ninguna fila que bloquear.
+ */
+export async function lockTemplateWorkType(
+  manager: EntityManager,
+  tenantId: string,
+  workType: WfmWorkType,
+): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `execution_order_template:${tenantId}:${workType}`,
+  ]);
 }
 
 @Injectable()
@@ -187,7 +231,7 @@ export class ExecutionOrderTemplatesService {
     });
   }
 
-  private async createVersionInTransaction(
+  async createVersionInTransaction(
     qr: QueryRunner,
     tenantId: string,
     templateId: string,
@@ -245,77 +289,6 @@ export class ExecutionOrderTemplatesService {
       where: { id: savedVersion.id, tenantId },
       relations: ['requirements'],
     }) as Promise<ExecutionOrderTemplateVersion>;
-  }
-
-  async publishVersion(versionId: string): Promise<ExecutionOrderTemplateVersion> {
-    const { tenantId, schemaName } = TenantContext.getOrThrow();
-
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const version = await qr.manager.findOne(ExecutionOrderTemplateVersion, {
-        where: { id: versionId, tenantId },
-        relations: ['requirements'],
-      });
-      if (!version) {
-        throw new NotFoundException('Versión de plantilla no encontrada');
-      }
-
-      if (version.status === 'PUBLISHED') {
-        // Idempotent: already published, return as-is
-        return version;
-      }
-
-      if (version.status === 'RETIRED') {
-        throw new ConflictException({
-          code: 'TEMPLATE_VERSION_ALREADY_RETIRED',
-          message: 'No se puede publicar una versión retirada.',
-        });
-      }
-
-      version.status = 'PUBLISHED';
-      version.publishedAt = new Date();
-      const saved = await qr.manager.save(ExecutionOrderTemplateVersion, version);
-
-      // Update template status if this is the first published version
-      const template = await qr.manager.findOne(ExecutionOrderTemplate, {
-        where: { id: version.templateId, tenantId },
-      });
-      if (template && template.status === 'DRAFT') {
-        template.status = 'PUBLISHED';
-        await qr.manager.save(ExecutionOrderTemplate, template);
-      }
-
-      return qr.manager.findOne(ExecutionOrderTemplateVersion, {
-        where: { id: saved.id, tenantId },
-        relations: ['requirements'],
-      }) as Promise<ExecutionOrderTemplateVersion>;
-    });
-  }
-
-  async retireVersion(versionId: string): Promise<ExecutionOrderTemplateVersion> {
-    const { tenantId, schemaName } = TenantContext.getOrThrow();
-
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const version = await qr.manager.findOne(ExecutionOrderTemplateVersion, {
-        where: { id: versionId, tenantId },
-        relations: ['requirements'],
-      });
-      if (!version) {
-        throw new NotFoundException('Versión de plantilla no encontrada');
-      }
-
-      if (version.status === 'RETIRED') {
-        return version; // Idempotent
-      }
-
-      version.status = 'RETIRED';
-      version.retiredAt = new Date();
-      const saved = await qr.manager.save(ExecutionOrderTemplateVersion, version);
-
-      return qr.manager.findOne(ExecutionOrderTemplateVersion, {
-        where: { id: saved.id, tenantId },
-        relations: ['requirements'],
-      }) as Promise<ExecutionOrderTemplateVersion>;
-    });
   }
 
   async getActiveVersionForWorkType(

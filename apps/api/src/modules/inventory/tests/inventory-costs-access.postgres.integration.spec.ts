@@ -230,11 +230,16 @@ function costsIn(body: unknown): unknown[] {
       providers: [
         {
           provide: AuditQueryService,
-          useValue: new AuditQueryService(dataSource, {
-            resolveMany: async () => new Map(),
-            systemActor: () => null,
-            unknownActor: () => null,
-          } as never),
+          useValue: new AuditQueryService(
+            dataSource,
+            {
+              resolveMany: async () => new Map(),
+              systemActor: () => null,
+              unknownActor: () => null,
+            } as never,
+            {} as never,
+            {} as never,
+          ),
         },
         {
           provide: InventoryItemService,

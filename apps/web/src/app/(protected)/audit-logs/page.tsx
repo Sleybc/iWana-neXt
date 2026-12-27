@@ -556,7 +556,8 @@ export default function AuditLogsPage() {
         const result = tenant
           ? await auditApi.exportCsv(filterParams, tenant)
           : await platformAuditApi.exportCsv(filterParams);
-        // El día del nombre es el de la pantalla; el servidor lo escribe en UTC.
+        // El día del nombre es el de la pantalla. El archivo de la empresa ya trae la fecha de
+        // Colombia; el de la plataforma, la de UTC.
         const stamp = toLocalDay(new Date());
         const origin = tenant ? 'empresa' : 'plataforma';
         downloadBlob(

@@ -124,6 +124,14 @@ describe('SubscriberTicketsSection — cabecera de la vista dividida (spec v1.3 
     expect(screen.queryByText('Sin servicio')).not.toBeInTheDocument();
   });
 
+  it('sin reglas activas, un caso con plazo mantiene el chip de vencidos', async () => {
+    await renderDense([open, { ...overdue, slaResolveByAt: '2026-01-01T10:00:00.000Z' }], {
+      slaPoliciesConfigured: false,
+    });
+
+    expect(screen.getByRole('button', { name: 'Ver 1 ticket vencido' })).toBeInTheDocument();
+  });
+
   it('sin vencidos no hay chip de vencidos', async () => {
     await renderDense([open, closed]);
 

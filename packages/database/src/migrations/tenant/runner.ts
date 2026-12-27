@@ -208,6 +208,7 @@ import { AddPurchaseApprovalAndReceiptIssues2480000000248 } from './248_add_purc
 import { SeedInventoryCostsPermission2490000000249 } from './249_seed_inventory_costs_permission';
 import { AddSerializedAssetCondition2500000000250 } from './250_add_serialized_asset_condition';
 import { AllowWriteOffWithoutLocation2510000000251 } from './251_allow_write_off_without_location';
+import { UniqueActiveSlaPolicyScope2520000000252 } from './252_unique_active_sla_policy_scope';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -497,6 +498,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   SeedInventoryCostsPermission2490000000249,
   AddSerializedAssetCondition2500000000250,
   AllowWriteOffWithoutLocation2510000000251,
+  UniqueActiveSlaPolicyScope2520000000252,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

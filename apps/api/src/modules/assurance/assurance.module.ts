@@ -37,6 +37,7 @@ import { PqrOperatorCodeListener } from './listeners/pqr-operator-code.listener'
 import { PqrBusinessDaysListener } from './listeners/pqr-business-days.listener';
 import { AssuranceTenantSettingsReadPort } from './ports/assurance-tenant-settings-read.port';
 import { AssuranceTenantSettingsReadAdapter } from './ports/assurance-tenant-settings-read.adapter';
+import { AuditModule } from '../audit/audit.module';
 import { SlaService } from './services/sla.service';
 import { TicketsService } from './services/tickets.service';
 import { TimelineService } from './services/timeline.service';
@@ -67,6 +68,7 @@ import { AssuranceDashboardSeriesModule } from './dashboard/assurance-dashboard-
       name: ASSURANCE_FIELD_SERVICE_QUEUE,
     }),
     AccessControlModule,
+    AuditModule,
     // Solo por el puerto TicketAttachmentMediaPort (adjuntos de tickets, spec MOD09 §2.2).
     MediaModule,
     // Serie diaria de casos del inicio del portal (HLD-MOD02 v3.0 §3 N3).

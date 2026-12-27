@@ -218,6 +218,9 @@ export function SubscriberTicketsSection({
   const openCount = openTickets.length;
   const closedCount = tickets.length - openCount;
   const overdueCount = tickets.filter((ticket) => isOverdue(ticket)).length;
+  // Las reglas pueden estar todas desactivadas y los casos abiertos conservar su plazo.
+  const showOverdue =
+    slaPoliciesConfigured || openTickets.some((ticket) => Boolean(ticket.slaResolveByAt));
   const noOpenDeadlines =
     openCount > 0 && openTickets.every((ticket) => getTicketDeadline(ticket) === null);
   // Por defecto los abiertos, que son los que requieren atención; si no hay, todos.
@@ -433,7 +436,7 @@ export function SubscriberTicketsSection({
           accessibleName={`Ver ${formatInt(openCount)} tickets abiertos`}
           onClick={() => showFromSummary('abiertos')}
         />,
-        slaPoliciesConfigured ? (
+        showOverdue ? (
           <SummaryFigure
             key="vencidos"
             label="Vencidos"
@@ -461,7 +464,7 @@ export function SubscriberTicketsSection({
       { id: 'cerrados', label: 'Resueltos y cerrados', count: closedCount },
       { id: 'todos', label: 'Todos', count: tickets.length },
     ];
-    const showOverdueChip = slaPoliciesConfigured && overdueCount > 0;
+    const showOverdueChip = showOverdue && overdueCount > 0;
 
     // Vista dividida (spec v1.3 bloque K): el estado ocupa una fila de tres opciones iguales,
     // sin desplazamiento; debajo solo va lo que hay que decir (vencidos y filtros activos).

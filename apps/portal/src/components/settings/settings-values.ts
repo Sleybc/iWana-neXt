@@ -1,10 +1,12 @@
 import { BusinessHoursWeekday } from '@iwana/shared';
 import {
   accessControlApi,
+  assuranceApi,
   billingApi,
   commercialApi,
   organizationApi,
   subscriberTagsApi,
+  tasksApi,
   tenantSelfApi,
   type OrganizationCompanyBusinessHoursDay,
 } from '@/lib/api-client';
@@ -28,6 +30,8 @@ export type SettingsValueId =
   | 'profiles'
   | 'twoStep'
   | 'tags'
+  | 'slaPolicies'
+  | 'workTemplates'
   | 'billing'
   | 'taxes';
 
@@ -138,6 +142,22 @@ const readers: Record<SettingsValueId, (owner: string) => Promise<SettingsValue 
       'etiqueta',
       'etiquetas',
     ),
+  slaPolicies: async (owner) => {
+    const total = lengthOf(
+      await readSettingsCache(owner, 'slaPolicies', () => assuranceApi.slaPolicies.list()),
+    );
+    return total > 0
+      ? count(total, 'regla', 'reglas')
+      : { text: 'Sin plazos definidos', tone: 'attention' };
+  },
+  workTemplates: async (owner) => {
+    const { data } = await readSettingsCache(owner, 'workTemplates', () =>
+      tasksApi.executionOrderTemplates.inUse(),
+    );
+    const total = data.filter((item) => item.current).length;
+    const text = `${total} de ${data.length} trabajos con plantilla`;
+    return total > 0 ? { text } : { text, tone: 'attention' };
+  },
   billing: async (owner) => {
     const { periodTiming, paymentTermDays } = await readSettingsCache(owner, 'billingPolicy', () =>
       billingApi.getPolicy(),

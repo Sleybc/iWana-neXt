@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
+  Ip,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -29,6 +31,8 @@ import {
 import { memoryStorage } from 'multer';
 import {
   AccessPermissionKey,
+  CreateSlaPolicySchema,
+  UpdateSlaPolicySchema,
   ExecutionOrderLookupQuerySchema,
   LinkExecutionOrderBodySchema,
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
@@ -45,6 +49,8 @@ import {
   TICKET_DETAIL_OPENAPI,
   TICKET_PQR_RECEIVED_AT_CORRECTED_OPENAPI,
 } from './ticket-detail.openapi';
+import { SLA_POLICY_LIST_OPENAPI, SLA_POLICY_OPENAPI } from './sla-policy.openapi';
+import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
@@ -72,7 +78,6 @@ import {
   CorrectPqrReceivedAtDto,
   CorrectPqrReceivedAtSchema,
   CreateSlaPolicyDto,
-  CreateSlaPolicySchema,
   CreateTicketDto,
   CreateTicketSchema,
   FindOrCreateInstallationTicketSchema,
@@ -87,6 +92,7 @@ import {
   TransitionTicketSchema,
   UpdateTicketDto,
   UpdateTicketSchema,
+  UpdateSlaPolicyDto,
 } from './dto';
 import { ListMetaDto } from '../../common/pagination';
 import { AssuranceDashboardService } from './services/assurance-dashboard.service';
@@ -726,16 +732,66 @@ export class AssuranceController {
 
   @Get('sla-policies')
   @Permissions(AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ)
-  @ApiOperation({ summary: 'Listar políticas SLA del tenant' })
+  @ApiOperation({
+    summary: 'Listar las reglas de tiempos de atención activas',
+    description:
+      'Solo activas, por precedencia: tipo y prioridad, solo tipo, solo prioridad y general.',
+  })
+  @ApiOkResponse({ schema: SLA_POLICY_LIST_OPENAPI })
   listSlaPolicies() {
     return this.slaService.listPolicies();
   }
 
   @Post('sla-policies')
   @Permissions(AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE)
-  @ApiOperation({ summary: 'Crear política SLA del tenant' })
-  createSlaPolicy(@Body(new ZodValidationPipe(CreateSlaPolicySchema)) dto: CreateSlaPolicyDto) {
-    return this.slaService.createPolicy(dto);
+  @SkipAudit()
+  @ApiOperation({ summary: 'Crear una regla de tiempos de atención' })
+  @ApiResponse({ status: HttpStatus.CREATED, schema: SLA_POLICY_OPENAPI })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'VALIDATION_ERROR.' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Sin el permiso de cambio.' })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'SLA_POLICY_SCOPE_TAKEN.' })
+  createSlaPolicy(
+    @Body(new ZodValidationPipe(CreateSlaPolicySchema)) dto: CreateSlaPolicyDto,
+    @CurrentUser() actor: JwtPayload,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.slaService.createPolicy(dto, {
+      userId: actor.sub,
+      ipAddress: ip,
+      userAgent: userAgent?.slice(0, 512) ?? null,
+    });
+  }
+
+  @Patch('sla-policies/:id')
+  @Permissions(AccessPermissionKey.ASSURANCE_SLA_POLICIES_MANAGE)
+  @SkipAudit()
+  @ApiOperation({ summary: 'Cambiar los plazos de una regla, desactivarla o reactivarla' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ schema: SLA_POLICY_OPENAPI })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description:
+      'VALIDATION_ERROR, SLA_POLICY_RESOLUTION_BEFORE_RESPONSE o SLA_POLICY_SCOPE_NOT_ALLOWED.',
+  })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Sin el permiso de cambio.' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Regla no encontrada.' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'SLA_POLICY_CHANGED o SLA_POLICY_SCOPE_TAKEN.',
+  })
+  updateSlaPolicy(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(UpdateSlaPolicySchema)) dto: UpdateSlaPolicyDto,
+    @CurrentUser() actor: JwtPayload,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.slaService.updatePolicy(id, dto, {
+      userId: actor.sub,
+      ipAddress: ip,
+      userAgent: userAgent?.slice(0, 512) ?? null,
+    });
   }
 
   @Get('dashboard')

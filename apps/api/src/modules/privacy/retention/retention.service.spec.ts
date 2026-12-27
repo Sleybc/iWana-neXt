@@ -88,6 +88,20 @@ describe('RetentionService', () => {
     expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ years: 7 }));
   });
 
+  it('no cambia la categoría sin plazo definido', async () => {
+    const repository = { findOne: jest.fn().mockResolvedValue(policy(0)), save: jest.fn() };
+    jest
+      .spyOn(tenantQuery, 'withPrivacyTenant')
+      .mockImplementation(async (_source, operation) =>
+        operation({ getRepository: () => repository } as never),
+      );
+
+    await expect(
+      new RetentionService({} as never).extend({ category: 'LOGS_IP_CONEXION', years: 1 }),
+    ).rejects.toThrow('sin plazo definido');
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
   it('mantiene la regla pública de solo alargar', () => {
     expect(() => assertRetentionOnlyExtends(2, 2)).not.toThrow();
     expect(() => assertRetentionOnlyExtends(2, 3)).not.toThrow();

@@ -12,7 +12,7 @@ const TENANT_ID = 'tenant-shell-demo';
 const USER_ID = 'user-admin-shell';
 const STAMP = '2026-05-21T00:00:00.000Z';
 
-/** Las claves con las que se pintan las 18 filas. */
+/** Las claves con las que se pintan las 21 filas. */
 const ALL_PERMISSIONS = [
   'settings.read',
   'settings.priority.read',
@@ -40,16 +40,20 @@ const ALL_PERMISSIONS = [
   'network.catalog.read',
   'migration.clients.import.manage',
   'privacy.read',
+  'assurance.sla_policies.read',
+  'operations.execution_order_templates.read',
 ];
 
-/** Las nueve fuentes del inicio con todos los permisos. */
+/** Las once fuentes del inicio con todos los permisos. */
 const HOME_SOURCES = [
   '/access-control/profiles',
+  '/assurance/sla-policies',
   '/billing/policy',
   '/configuration/settings-priority',
   '/crm/subscriber-tags',
   '/organization/business-hours/company',
   '/organization/sites',
+  '/tasks/execution-order-templates/in-use',
   '/taxation/definitions',
   '/tenants/me',
   '/tenants/me/settings',
@@ -59,6 +63,8 @@ const AREAS = [
   'Empresa',
   'Equipo y seguridad',
   'Clientes y ventas',
+  'Atención',
+  'Campo',
   'Facturación e impuestos',
   'Red',
   'Datos y cumplimiento',
@@ -381,6 +387,14 @@ async function setup(page: Page, options: MockOptions = {}) {
         return data(BILLING_POLICY);
       case '/billing/policy/preview':
         return data({ cycles: [] });
+      case '/assurance/sla-policies':
+        return json([{ id: 'sla-1' }]);
+      case '/tasks/execution-order-templates/in-use':
+        return data(
+          ['INSTALLATION', 'SUPPORT', 'TECHNICAL_VISIT', 'MAINTENANCE', 'RETIREMENT'].map(
+            (workType, index) => ({ workType, current: index === 0 ? { version: 1 } : null }),
+          ),
+        );
       case '/taxation/definitions':
         return data([], { total: 4, nextCursor: null, hasMore: false });
       default:
@@ -423,6 +437,8 @@ const HOME_VALUES: Array<[string, string]> = [
   ['/dashboard/settings/access', '3 perfiles'],
   ['/dashboard/settings/access#politicas-de-autenticacion', 'Obligatoria'],
   ['/dashboard/settings/subscriber-tags', '2 etiquetas'],
+  ['/dashboard/settings/service-times', '1 regla'],
+  ['/dashboard/settings/work-templates', '1 de 5 trabajos con plantilla'],
   ['/dashboard/settings/billing', 'Anticipada · 10 días para pagar'],
   ['/dashboard/settings/rules', '4 impuestos'],
 ];
@@ -473,16 +489,16 @@ test.describe('Centro de configuración · inicio', () => {
       'Calcula un caso antes de facturar',
     );
 
-    await expect(main(page).getByRole('link')).toHaveCount(18);
+    await expect(main(page).getByRole('link')).toHaveCount(21);
     await expect(main(page)).not.toContainText(
-      /Próximamente|Tiempos de atención|Plantillas de órdenes|Aprobación de compras|Inventario|Operaciones de campo/i,
+      /Próximamente|Aprobación de compras|Inventario|Operaciones de campo/i,
     );
     await expect(main(page).getByRole('link', { name: /Operaciones de campo/i })).toHaveCount(0);
     await expect(main(page).locator('a[href*="field-operations"]')).toHaveCount(0);
     await expect(main(page).locator('svg.lucide-lock')).toHaveCount(0);
     await expect(pendingPanel(page)).toHaveCount(0);
 
-    // Nueve fuentes, cada una una vez. `/tenants/me` además lo pide el marco del portal, como en
+    // Once fuentes, cada una una vez. `/tenants/me` además lo pide el marco del portal, como en
     // cualquier otra ruta: por eso se cuenta aparte.
     const own = homeRequests(requests);
     expect([...new Set(own)]).toEqual(HOME_SOURCES);

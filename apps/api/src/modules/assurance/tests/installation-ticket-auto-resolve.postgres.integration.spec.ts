@@ -142,7 +142,7 @@ describeWithDb('Ticket de instalación — resolución automática en PostgreSQL
     adapter = new AssuranceExecutionOrderNotifierAdapter(
       dataSource,
       new TimelineService(dataSource),
-      new SlaService(dataSource),
+      new SlaService(dataSource, {} as never),
     );
   }, 180_000);
 

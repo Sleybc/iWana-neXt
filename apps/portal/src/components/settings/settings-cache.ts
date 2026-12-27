@@ -10,6 +10,8 @@ export type SettingsSource =
   | 'hours'
   | 'accessProfiles'
   | 'tags'
+  | 'slaPolicies'
+  | 'workTemplates'
   | 'billingPolicy'
   | 'taxes';
 

@@ -92,7 +92,7 @@ describeWithDb('Assurance historial del ticket — enum de eventos en PostgreSQL
     const adapter = new AssuranceExecutionOrderNotifierAdapter(
       dataSource,
       new TimelineService(dataSource),
-      new SlaService(dataSource),
+      new SlaService(dataSource, {} as never),
     );
     const ticketId = randomUUID();
     const executionOrderId = randomUUID();

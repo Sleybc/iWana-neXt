@@ -4,6 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { TasksController } from './tasks.controller';
 import { ExecutionOrdersController } from './execution-orders.controller';
 import { ExecutionOrderTemplatesController } from './execution-order-templates.controller';
+import { SKIP_AUDIT_KEY } from '../audit/decorators/skip-audit.decorator';
 import { ExecutionOrdersService } from './services/execution-orders.service';
 import { ExecutionOrderProjectionConvergenceService } from './services/execution-order-projection-convergence.service';
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
@@ -366,6 +367,14 @@ describe('Tasks guard order', () => {
       // AudienceGuard (ADR-120 SR-3) va justo después de JwtAuthGuard.
       expect(guards.indexOf(TenantAwareThrottlerGuard)).toBe(2);
       expect(guards.indexOf(PermissionsGuard)).toBe(4);
+    }
+  });
+
+  it('las escrituras que auditan por su cuenta no duplican con el interceptor', () => {
+    for (const method of ['publishTemplate', 'publish', 'retire'] as const) {
+      expect(
+        Reflect.getMetadata(SKIP_AUDIT_KEY, ExecutionOrderTemplatesController.prototype[method]),
+      ).toBe(true);
     }
   });
 });

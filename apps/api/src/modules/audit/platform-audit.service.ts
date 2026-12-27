@@ -33,7 +33,7 @@ import {
   AUDIT_EXPORT_MAX_ROWS,
   applyCreatedAtFilter,
   AuditCsvExportResult,
-  buildAuditCsv,
+  buildPlatformAuditCsv,
 } from './helpers/audit-export.helper';
 import {
   dateIdDescCursorParams,
@@ -344,7 +344,7 @@ export class PlatformAuditService {
       { source: 'platform' },
     );
 
-    const csv = buildAuditCsv(
+    const csv = buildPlatformAuditCsv(
       rows.map((entry) => ({
         createdAt: entry.createdAt,
         action: entry.action,
@@ -354,7 +354,7 @@ export class PlatformAuditService {
         ipAddress: entry.ipAddress,
         requestId: entry.requestId,
       })),
-      { truncated, maxRows: AUDIT_EXPORT_MAX_ROWS },
+      { truncated },
     );
 
     return { csv, truncated, rowCount: rows.length };

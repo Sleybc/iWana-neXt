@@ -57,7 +57,7 @@ if (dbAvailable && !allowedDatabaseName.test(databaseName)) {
 describeWithDb('Assurance PQR — fecha de presentación en PostgreSQL real', () => {
   let dataSource: DataSource;
   let service: TicketsService;
-  const sla = new SlaService({} as never);
+  const sla = new SlaService({} as never, {} as never);
 
   const actor: JwtPayload = {
     sub: actorId,
@@ -172,7 +172,7 @@ describeWithDb('Assurance PQR — fecha de presentación en PostgreSQL real', ()
     } as unknown as AssuranceFieldServicePort;
     service = new TicketsService(
       dataSource,
-      new SlaService(dataSource),
+      new SlaService(dataSource, {} as never),
       new PqrService(dataSource),
       new PqrCunService({ getPqrOperatorCode: jest.fn().mockResolvedValue('0042') }),
       new TimelineService(dataSource),

@@ -122,7 +122,13 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // `inventory.stock.manage`, solo `added`.
     // MOD12, material dañado que pasa a reacondicionado, con `inventory.stock.manage`, solo `added`.
     // MOD12, cierre: se retira el consumo directo desde una orden; el de la cola firmada sigue.
+    // MOD00 §14.6: `PATCH /assurance/sla-policies/:id`, bajo `assurance.sla_policies.manage`, solo `added`.
+    // MOD00 §14.3: plantillas en uso y publicación en una operación, con las claves ya
+    // existentes de plantillas, solo `added`.
     const admittedDebtDifferences = new Set([
+      'route GET /tasks/execution-order-templates/in-use :: added',
+      'route POST /tasks/execution-order-templates/publications :: added',
+      'route PATCH /assurance/sla-policies/:id :: added',
       'route POST /inventory/movements/execution-order :: removed',
       'route POST /inventory/refurbishments :: added',
       'route POST /inventory/assets/:id/finish-testing :: added',

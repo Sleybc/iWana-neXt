@@ -138,7 +138,7 @@ describeWithDb('Assurance PQR — resolución por la ruta de producción en Post
     } as unknown as AssuranceFieldServicePort;
     service = new TicketsService(
       dataSource,
-      new SlaService(dataSource),
+      new SlaService(dataSource, {} as never),
       new PqrService(dataSource),
       new PqrCunService({ getPqrOperatorCode: async () => null } as never),
       new TimelineService(dataSource),

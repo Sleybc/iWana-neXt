@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
+  Ip,
   Param,
   ParseUUIDPipe,
   Post,
@@ -11,8 +13,35 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AccessPermissionKey, WfmWorkType } from '@iwana/shared';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  AccessPermissionKey,
+  CreateExecutionOrderTemplateSchema,
+  CreateExecutionOrderTemplateVersionSchema,
+  ListExecutionOrderTemplatesQuerySchema,
+  PublishExecutionOrderTemplateSchema,
+  WfmWorkType,
+  type ListExecutionOrderTemplatesQuery,
+  type PublishExecutionOrderTemplateInput,
+} from '@iwana/shared';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
+import {
+  CREATE_TEMPLATE_OPENAPI,
+  CREATE_TEMPLATE_VERSION_OPENAPI,
+  PUBLISHED_TEMPLATE_OPENAPI,
+  PUBLISH_TEMPLATE_OPENAPI,
+  TEMPLATES_IN_USE_OPENAPI,
+} from './execution-order-template.openapi';
+import { ExecutionOrderTemplatePublicationService } from './services/execution-order-template-publication.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -44,23 +73,71 @@ import { documentRoutePermissions } from '../access-control/decorators/document-
 @Controller('tasks/execution-order-templates')
 @TenantAudience()
 export class ExecutionOrderTemplatesController {
-  constructor(private readonly templatesService: ExecutionOrderTemplatesService) {}
+  constructor(
+    private readonly templatesService: ExecutionOrderTemplatesService,
+    private readonly publicationService: ExecutionOrderTemplatePublicationService,
+  ) {}
 
   @Get()
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ)
   @ApiOperation({ summary: 'Listar plantillas de ejecución' })
-  async list(@Query('workType') workType?: string, @Query('status') status?: string) {
+  @ApiQuery({ name: 'workType', required: false, enum: WfmWorkType })
+  @ApiQuery({ name: 'status', required: false, enum: ['DRAFT', 'PUBLISHED', 'RETIRED'] })
+  async list(
+    @Query(new ZodValidationPipe(ListExecutionOrderTemplatesQuerySchema))
+    query: ListExecutionOrderTemplatesQuery,
+  ) {
     const filters: { workType?: WfmWorkType; status?: 'DRAFT' | 'PUBLISHED' | 'RETIRED' } = {};
-    if (workType) filters.workType = workType as WfmWorkType;
-    if (status) filters.status = status as 'DRAFT' | 'PUBLISHED' | 'RETIRED';
+    if (query.workType) filters.workType = query.workType;
+    if (query.status) filters.status = query.status;
     const templates = await this.templatesService.listTemplates(filters);
     return { data: templates.map((t) => this.mapTemplate(t)), meta: this.emptyMeta() };
+  }
+
+  @Get('in-use')
+  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ)
+  @ApiOperation({ summary: 'Ver la plantilla en uso de cada tipo de trabajo' })
+  @ApiOkResponse({ schema: TEMPLATES_IN_USE_OPENAPI })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Sin el permiso de consulta.' })
+  async listInUse() {
+    return { data: await this.publicationService.listInUse() };
+  }
+
+  @Post('publications')
+  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
+  @SkipAudit()
+  @ApiOperation({
+    summary: 'Publicar los cambios de la plantilla de un tipo de trabajo',
+    description:
+      'Crea la versión y la publica. Material, aceptación, servicio certificado, datos y ' +
+      'mediciones se copian de la versión en uso.',
+  })
+  @ApiBody({ schema: PUBLISH_TEMPLATE_OPENAPI })
+  @ApiResponse({ status: HttpStatus.CREATED, schema: PUBLISHED_TEMPLATE_OPENAPI })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'VALIDATION_ERROR o EXECUTION_ORDER_TEMPLATE_INVALID.',
+  })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Sin el permiso de cambio.' })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'EXECUTION_ORDER_TEMPLATE_CHANGED.' })
+  publishTemplate(
+    @Body(new ZodValidationPipe(PublishExecutionOrderTemplateSchema))
+    body: PublishExecutionOrderTemplateInput,
+    @CurrentUser() actor: JwtPayload,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.publicationService.publish(body, this.auditActor(actor, ip, userAgent));
   }
 
   @Post()
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @ApiOperation({ summary: 'Crear plantilla de ejecución (borrador)' })
-  async create(@Body() body: CreateTemplateInput, @CurrentUser() _actor: JwtPayload) {
+  @ApiBody({ schema: CREATE_TEMPLATE_OPENAPI })
+  async create(
+    @Body(new ZodValidationPipe(CreateExecutionOrderTemplateSchema)) body: CreateTemplateInput,
+    @CurrentUser() _actor: JwtPayload,
+  ) {
     const template = await this.templatesService.createTemplate(body);
     return this.mapTemplate(template);
   }
@@ -76,9 +153,11 @@ export class ExecutionOrderTemplatesController {
   @Post(':templateId/versions')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @ApiOperation({ summary: 'Crear nueva versión de plantilla (borrador)' })
+  @ApiBody({ schema: CREATE_TEMPLATE_VERSION_OPENAPI })
   async createVersion(
     @Param('templateId', ParseUUIDPipe) templateId: string,
-    @Body() body: CreateVersionInput,
+    @Body(new ZodValidationPipe(CreateExecutionOrderTemplateVersionSchema))
+    body: CreateVersionInput,
     @CurrentUser() _actor: JwtPayload,
   ) {
     const version = await this.templatesService.createVersion(templateId, body);
@@ -88,30 +167,55 @@ export class ExecutionOrderTemplatesController {
   @Post('/versions/:versionId/publish')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @HttpCode(HttpStatus.OK)
+  @SkipAudit()
   @ApiOperation({ summary: 'Publicar versión de plantilla' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description:
+      'EXECUTION_ORDER_TEMPLATE_INVALID o EXECUTION_ORDER_TEMPLATE_REQUIREMENTS_REMOVED.',
+  })
   async publish(
     @Param('versionId', ParseUUIDPipe) versionId: string,
-    @CurrentUser() _actor: JwtPayload,
+    @CurrentUser() actor: JwtPayload,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
   ) {
-    const version = await this.templatesService.publishVersion(versionId);
+    const version = await this.publicationService.publishVersion(
+      versionId,
+      this.auditActor(actor, ip, userAgent),
+    );
     return this.mapVersion(version);
   }
 
   @Post('/versions/:versionId/retire')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_MANAGE)
   @HttpCode(HttpStatus.OK)
+  @SkipAudit()
   @ApiOperation({ summary: 'Retirar versión de plantilla' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'EXECUTION_ORDER_TEMPLATE_REQUIRED_IN_USE.',
+  })
   async retire(
     @Param('versionId', ParseUUIDPipe) versionId: string,
-    @CurrentUser() _actor: JwtPayload,
+    @CurrentUser() actor: JwtPayload,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
   ) {
-    const version = await this.templatesService.retireVersion(versionId);
+    const version = await this.publicationService.retireVersion(
+      versionId,
+      this.auditActor(actor, ip, userAgent),
+    );
     return this.mapVersion(version);
   }
 
   // ═══════════════════════════════════════════════════════════════════
   // Mappers
   // ═══════════════════════════════════════════════════════════════════
+
+  private auditActor(actor: JwtPayload, ip: string, userAgent: string | undefined) {
+    return { userId: actor.sub, ipAddress: ip, userAgent: userAgent?.slice(0, 512) ?? null };
+  }
 
   private mapTemplate(t: any) {
     return {

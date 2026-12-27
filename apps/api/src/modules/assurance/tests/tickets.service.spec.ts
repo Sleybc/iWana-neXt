@@ -118,7 +118,7 @@ describe('TicketsService', () => {
         .fn()
         .mockReturnValue({ slaFirstResponseAt: null, slaResolveByAt: null }),
       calculatePqrDeadline: jest.fn((receivedAt: Date, calendar: PqrBusinessCalendar) =>
-        new SlaService({} as never).calculatePqrDeadline(receivedAt, calendar),
+        new SlaService({} as never, {} as never).calculatePqrDeadline(receivedAt, calendar),
       ),
       deriveBreachStatus: jest.fn().mockReturnValue(SlaBreachStatus.OK),
       listPolicies: jest.fn(),
@@ -1243,7 +1243,7 @@ describe('TicketsService', () => {
   });
 
   describe('fecha de presentación de la PQR (spec 2026-11-29 §3.2)', () => {
-    const realSla = new SlaService({} as never);
+    const realSla = new SlaService({} as never, {} as never);
     const noSaturday = { saturdayIsBusinessDay: false };
     const pqrInput = (extra: Record<string, unknown> = {}) => ({
       type: TicketType.PQR,

@@ -6,6 +6,8 @@ import type { AssuranceWorkQueue, ListMeta, ListTicketsOrder } from '@iwana/shar
 import {
   ASSURANCE_WORK_QUEUES,
   AssuranceWorkQueueSchema,
+  SLA_POLICY_MAX_MINUTES,
+  SLA_POLICY_TICKET_TYPES,
   ListTicketsOrderSchema,
   TICKET_LIST_SEARCH_MAX_LENGTH,
   TICKET_LIST_SEARCH_MIN_LENGTH,
@@ -138,15 +140,6 @@ export const RequestFieldServiceSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const CreateSlaPolicySchema = z.object({
-  name: z.string().min(1).max(100),
-  appliesToType: z.string().max(50).optional().nullable(),
-  appliesToPriority: z.string().max(50).optional().nullable(),
-  firstResponseMinutes: z.number().int().positive(),
-  resolutionMinutes: z.number().int().positive(),
-  isActive: z.boolean().optional().default(true),
-});
-
 export const ASSIGNMENT_NOTE_MAX_LENGTH = 2000;
 
 export const AssignTicketSchema = z
@@ -204,7 +197,6 @@ export type UpdateTicketInput = z.input<typeof UpdateTicketSchema>;
 export type TransitionTicketInput = z.input<typeof TransitionTicketSchema>;
 export type AddCommentInput = z.input<typeof AddCommentSchema>;
 export type RequestFieldServiceInput = z.input<typeof RequestFieldServiceSchema>;
-export type CreateSlaPolicyInput = z.input<typeof CreateSlaPolicySchema>;
 export type AssignTicketInput = z.input<typeof AssignTicketSchema>;
 export type LinkWorkOrderInput = z.input<typeof LinkWorkOrderSchema>;
 export type ListTicketsQueryInput = z.input<typeof ListTicketsQuerySchema>;
@@ -388,27 +380,53 @@ export class RequestFieldServiceDto {
  * La validación real la hace ZodValidationPipe con CreateSlaPolicySchema.
  */
 export class CreateSlaPolicyDto {
-  @ApiProperty({ maxLength: 100 })
+  @ApiPropertyOptional({
+    maxLength: 100,
+    description: 'Si falta, se deriva del tipo y la prioridad',
+  })
   @Allow()
-  name!: string;
+  name?: string;
 
-  @ApiPropertyOptional({ maxLength: 50 })
+  @ApiPropertyOptional({
+    enum: SLA_POLICY_TICKET_TYPES,
+    nullable: true,
+    description: 'null = cualquiera',
+  })
   @Allow()
-  appliesToType?: string | null;
+  appliesToType?: TicketType | null;
 
-  @ApiPropertyOptional({ maxLength: 50 })
+  @ApiPropertyOptional({ enum: TicketPriority, nullable: true, description: 'null = cualquiera' })
   @Allow()
-  appliesToPriority?: string | null;
+  appliesToPriority?: TicketPriority | null;
 
-  @ApiProperty({ example: 60, description: 'Minutos para primera respuesta' })
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: SLA_POLICY_MAX_MINUTES, example: 60 })
   @Allow()
   firstResponseMinutes!: number;
 
-  @ApiProperty({ example: 480, description: 'Minutos para resolucion' })
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: SLA_POLICY_MAX_MINUTES, example: 480 })
   @Allow()
   resolutionMinutes!: number;
 
   @ApiPropertyOptional({ default: true })
+  @Allow()
+  isActive?: boolean;
+}
+
+/** La validación real la hace ZodValidationPipe con UpdateSlaPolicySchema. */
+export class UpdateSlaPolicyDto {
+  @ApiProperty({ format: 'date-time', description: 'El `updatedAt` que se leyó' })
+  @Allow()
+  expectedUpdatedAt!: string;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: SLA_POLICY_MAX_MINUTES })
+  @Allow()
+  firstResponseMinutes?: number;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: SLA_POLICY_MAX_MINUTES })
+  @Allow()
+  resolutionMinutes?: number;
+
+  @ApiPropertyOptional()
   @Allow()
   isActive?: boolean;
 }

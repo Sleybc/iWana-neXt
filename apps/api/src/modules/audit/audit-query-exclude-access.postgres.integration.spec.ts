@@ -8,6 +8,7 @@ import { AuditAction } from '@iwana/shared';
 import { AuditLog, dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import { AuditActorResolver } from './audit-actor.resolver';
 import { AuditQueryService } from './audit-query.service';
+import { AuditService } from './audit.service';
 import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
@@ -34,6 +35,13 @@ describeWithDb('AuditQueryService.excludeAccessEvents con PostgreSQL real', () =
     AuditAction.RECORD_ACCESS,
     AuditAction.DELETE,
   ];
+
+  const exporter = () => ({
+    id: randomUUID(),
+    type: 'tenant' as const,
+    ipAddress: null,
+    userAgent: null,
+  });
 
   const run = <T>(fn: () => Promise<T>) => TenantContext.run(tenantContext, fn);
 
@@ -83,11 +91,16 @@ describeWithDb('AuditQueryService.excludeAccessEvents con PostgreSQL real', () =
       }
     });
 
-    service = new AuditQueryService(dataSource, {
-      resolveMany: async () => new Map(),
-      systemActor: () => ({ id: null, type: 'system', displayName: 'Sistema' }),
-      unknownActor: (id: string) => ({ id, type: 'unknown', displayName: id }),
-    } as unknown as AuditActorResolver);
+    service = new AuditQueryService(
+      dataSource,
+      {
+        resolveMany: async () => new Map(),
+        systemActor: () => ({ id: null, type: 'system', displayName: 'Sistema' }),
+        unknownActor: (id: string) => ({ id, type: 'unknown', displayName: id }),
+      } as unknown as AuditActorResolver,
+      new AuditService(dataSource, {} as never),
+      {} as never,
+    );
   }, 180_000);
 
   afterAll(async () => {
@@ -119,12 +132,12 @@ describeWithDb('AuditQueryService.excludeAccessEvents con PostgreSQL real', () =
   });
 
   it('la exportación aplica la misma exclusión, también junto a un filtro de acción', async () => {
-    const excluded = await run(() => service.exportCsv({ excludeAccessEvents: true }));
+    const excluded = await run(() => service.exportCsv({ excludeAccessEvents: true }, exporter()));
     const accessOnly = await run(() =>
-      service.exportCsv({ action: AuditAction.LIST_ACCESS, excludeAccessEvents: true }),
+      service.exportCsv({ action: AuditAction.LIST_ACCESS, excludeAccessEvents: true }, exporter()),
     );
     const updateOnly = await run(() =>
-      service.exportCsv({ action: AuditAction.UPDATE, excludeAccessEvents: true }),
+      service.exportCsv({ action: AuditAction.UPDATE, excludeAccessEvents: true }, exporter()),
     );
 
     expect(excluded.rowCount).toBe(3);

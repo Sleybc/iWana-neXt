@@ -348,16 +348,19 @@ export class TicketsService {
 
       let appliedPolicy: TicketSlaPolicy | null = null;
       if (!isPqr) {
-        appliedPolicy = validated.slaPolicyId
+        const requested = validated.slaPolicyId
           ? await qr.manager.findOne(TicketSlaPolicy, {
               where: { id: validated.slaPolicyId, tenantId, isActive: true },
             })
-          : await this.slaService.findApplicablePolicy(
-              qr.manager,
-              tenantId,
-              validated.type,
-              validated.priority ?? TicketPriority.NORMAL,
-            );
+          : null;
+        appliedPolicy =
+          requested ??
+          (await this.slaService.findApplicablePolicy(
+            qr.manager,
+            tenantId,
+            validated.type,
+            validated.priority ?? TicketPriority.NORMAL,
+          ));
       }
 
       // El plazo legal de la PQR corre desde su presentación, que puede ser anterior al registro.
@@ -394,7 +397,8 @@ export class TicketsService {
           subjectRefId: validated.subjectRefId ?? null,
           assignedUserId: validated.assignedUserId ?? null,
           queueName: validated.queueName ?? null,
-          slaPolicyId: appliedPolicy?.id ?? validated.slaPolicyId ?? null,
+          // La PQR no usa reglas y conserva lo recibido.
+          slaPolicyId: isPqr ? (validated.slaPolicyId ?? null) : (appliedPolicy?.id ?? null),
           slaFirstResponseAt: deadlines.slaFirstResponseAt,
           slaResolveByAt: deadlines.slaResolveByAt,
           pqrReceivedAt,

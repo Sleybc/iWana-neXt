@@ -17,16 +17,19 @@ export type SettingsRowId =
   | 'perfiles'
   | 'verificacion'
   | 'historial'
+  | 'plantillas'
   | 'catalogo'
   | 'etiquetas'
   | 'reemplazos'
+  | 'tiempos'
   | 'facturacion'
   | 'impuestos'
   | 'aplicacion-impuestos'
   | 'simulador'
   | 'red'
   | 'importaciones'
-  | 'privacidad';
+  | 'privacidad'
+  | 'conservacion';
 
 export type SettingsPermissionRule =
   | { all: readonly AccessPermissionKey[] }
@@ -176,6 +179,36 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
     ],
   },
   {
+    id: 'atencion',
+    label: 'Atención',
+    items: [
+      {
+        id: 'tiempos',
+        label: 'Tiempos de atención',
+        description: 'Plazos de respuesta y de solución',
+        href: '/dashboard/settings/service-times',
+        permission: requires(AccessPermissionKey.ASSURANCE_SLA_POLICIES_READ),
+        synonyms: ['sla', 'pqr', 'plazo', 'respuesta', 'reclamos', 'quejas'],
+        value: 'slaPolicies',
+      },
+    ],
+  },
+  {
+    id: 'campo',
+    label: 'Campo',
+    items: [
+      {
+        id: 'plantillas',
+        label: 'Plantillas de órdenes de trabajo',
+        description: 'Qué se registra para cerrar cada trabajo',
+        href: '/dashboard/settings/work-templates',
+        permission: requires(AccessPermissionKey.OPERATIONS_EXECUTION_ORDER_TEMPLATES_READ),
+        synonyms: ['ot', 'instalación', 'mantenimiento'],
+        value: 'workTemplates',
+      },
+    ],
+  },
+  {
     id: 'facturacion-impuestos',
     label: 'Facturación e impuestos',
     items: [
@@ -258,6 +291,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         href: '/dashboard/privacy',
         permission: requires(AccessPermissionKey.PRIVACY_READ),
         synonyms: ['habeas data', 'datos personales', 'consentimiento'],
+      },
+      {
+        id: 'conservacion',
+        label: 'Conservación de datos',
+        description: 'Cuánto tiempo se guarda cada dato',
+        href: '/dashboard/settings/retention',
+        permission: requires(AccessPermissionKey.PRIVACY_READ),
+        synonyms: ['retención', 'borrado', 'archivo'],
       },
     ],
   },

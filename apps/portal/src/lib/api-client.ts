@@ -190,9 +190,9 @@ import {
   type RegisterEvidenceCommand,
   type EvidenceAssetReceipt,
   type ExecutionOrderTemplateVersion,
-  type ExecutionOrderTemplateSummary,
-  type CreateExecutionOrderTemplateCommand,
-  type CreateExecutionOrderTemplateVersionCommand,
+  type ExecutionOrderTemplateInUse,
+  type PublishExecutionOrderTemplateInput,
+  type PublishExecutionOrderTemplateResult,
   type ExecutionOrderDetail,
   type ExecutionOrderActivity,
   type ExecutionOrderItemUsage,
@@ -260,6 +260,11 @@ import {
   createDataAuthorizationSchema,
   dataAuthorizationViewSchema,
   dataSubjectRequestDetailSchema,
+  retentionPolicySchema,
+  type CreateSlaPolicyInput,
+  type RetentionPolicy,
+  type SlaPolicy,
+  type UpdateSlaPolicyInput,
   dataSubjectRequestSummarySchema,
   erasurePreviewSchema,
   legalTextSchema,
@@ -1053,7 +1058,7 @@ async function requestFile(
   path: string,
   fallbackFilename: string,
   tenantSlug?: string,
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<{ blob: Blob; filename: string; headers?: Headers }> {
   const res = await request<Response>(
     path,
     // Sin el tope de 12 s de `request`: un ZIP grande puede tardar más, como antes.
@@ -1062,7 +1067,7 @@ async function requestFile(
   );
   const blob = await res.blob();
   const filenameMatch = (res.headers.get('Content-Disposition') ?? '').match(/filename="([^"]+)"/);
-  return { blob, filename: filenameMatch?.[1] ?? fallbackFilename };
+  return { blob, filename: filenameMatch?.[1] ?? fallbackFilename, headers: res.headers };
 }
 
 export interface NetworkCatalogListParams {
@@ -1702,6 +1707,19 @@ function buildAuditLogSearchParams(params?: AuditLogQueryParams): string {
 }
 
 export const auditApi = {
+  /** `fromDate` y `toDate` en `AAAA-MM-DD`: días completos de Colombia, ambos incluidos. */
+  exportCsv: async (
+    params: Omit<AuditLogQueryParams, 'limit' | 'cursor'>,
+    tenantSlug?: string,
+  ): Promise<{ blob: Blob; filename: string; truncated: boolean }> => {
+    const { blob, filename, headers } = await requestFile(
+      `/audit-logs/export?${buildAuditLogSearchParams(params)}`,
+      'historial.csv',
+      tenantSlug,
+    );
+    return { blob, filename, truncated: headers?.get('X-Export-Truncated') === 'true' };
+  },
+
   list: (params?: AuditLogQueryParams, tenantSlug?: string) => {
     const query = buildAuditLogSearchParams(params);
     return request<AuditLogEntry[]>(
@@ -3728,18 +3746,7 @@ export interface AssuranceTimelineEvent {
   occurredAt: string;
 }
 
-export interface AssuranceSlaPolicy {
-  id: string;
-  tenantId: string;
-  name: string;
-  appliesToType: string | null;
-  appliesToPriority: string | null;
-  firstResponseMinutes: number;
-  resolutionMinutes: number;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+export type AssuranceSlaPolicy = SlaPolicy;
 
 export interface AssuranceDashboardSummary {
   openCount: number;
@@ -3826,15 +3833,6 @@ export interface RequestAssuranceFieldServiceDto {
 export interface LinkAssuranceWorkOrderDto {
   workOrderId: string;
   notes?: string | null | undefined;
-}
-
-export interface CreateAssuranceSlaPolicyDto {
-  name: string;
-  appliesToType?: string | null | undefined;
-  appliesToPriority?: string | null | undefined;
-  firstResponseMinutes: number;
-  resolutionMinutes: number;
-  isActive?: boolean | undefined;
 }
 
 export interface ListAssuranceTicketsParams {
@@ -4120,10 +4118,17 @@ export const assuranceApi = {
         tenantSlug,
       ),
 
-    create: (dto: CreateAssuranceSlaPolicyDto, tenantSlug?: string) =>
+    create: (dto: CreateSlaPolicyInput, tenantSlug?: string) =>
       request<AssuranceSlaPolicy>(
         '/assurance/sla-policies',
         { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
+        tenantSlug,
+      ),
+
+    update: (id: string, dto: UpdateSlaPolicyInput, tenantSlug?: string) =>
+      request<AssuranceSlaPolicy>(
+        `/assurance/sla-policies/${id}`,
+        { method: 'PATCH', body: JSON.stringify(dto), returnFullResponse: true },
         tenantSlug,
       ),
   },
@@ -8671,65 +8676,18 @@ export const tasksApi = {
   },
 
   executionOrderTemplates: {
-    list: (
-      params?: { workType?: WfmWorkType; status?: 'DRAFT' | 'PUBLISHED' | 'RETIRED' },
-      tenantSlug?: string,
-    ) => {
-      const search = new URLSearchParams();
-      if (params?.workType) search.set('workType', params.workType);
-      if (params?.status) search.set('status', params.status);
-      const query = search.toString();
-      return request<ExecutionOrderTemplateSummary[] | { data: ExecutionOrderTemplateSummary[] }>(
-        `/tasks/execution-order-templates${query ? `?${query}` : ''}`,
-        { returnFullResponse: true },
-        tenantSlug,
-      );
-    },
-
-    create: (dto: CreateExecutionOrderTemplateCommand, tenantSlug?: string) =>
-      request<ExecutionOrderTemplateVersion>(
-        '/tasks/execution-order-templates',
-        {
-          method: 'POST',
-          body: JSON.stringify(dto),
-          returnFullResponse: true,
-        },
-        tenantSlug,
-      ),
-
-    listVersions: (templateId: string, tenantSlug?: string) =>
-      request<ExecutionOrderTemplateVersion[] | { data: ExecutionOrderTemplateVersion[] }>(
-        `/tasks/execution-order-templates/${templateId}/versions`,
+    /** Los cinco tipos de trabajo, en orden, con su versión en uso. */
+    inUse: (tenantSlug?: string) =>
+      request<{ data: ExecutionOrderTemplateInUse[] }>(
+        '/tasks/execution-order-templates/in-use',
         { returnFullResponse: true },
         tenantSlug,
       ),
 
-    createVersion: (
-      templateId: string,
-      dto: CreateExecutionOrderTemplateVersionCommand,
-      tenantSlug?: string,
-    ) =>
-      request<ExecutionOrderTemplateVersion>(
-        `/tasks/execution-order-templates/${templateId}/versions`,
-        {
-          method: 'POST',
-          body: JSON.stringify(dto),
-          returnFullResponse: true,
-        },
-        tenantSlug,
-      ),
-
-    publishVersion: (versionId: string, tenantSlug?: string) =>
-      request<ExecutionOrderTemplateVersion>(
-        `/tasks/execution-order-templates/versions/${versionId}/publish`,
-        { method: 'POST', returnFullResponse: true },
-        tenantSlug,
-      ),
-
-    retireVersion: (versionId: string, tenantSlug?: string) =>
-      request<ExecutionOrderTemplateVersion>(
-        `/tasks/execution-order-templates/versions/${versionId}/retire`,
-        { method: 'POST', returnFullResponse: true },
+    publish: (dto: PublishExecutionOrderTemplateInput, tenantSlug?: string) =>
+      request<PublishExecutionOrderTemplateResult>(
+        '/tasks/execution-order-templates/publications',
+        { method: 'POST', body: JSON.stringify(dto) },
         tenantSlug,
       ),
   },
@@ -11377,6 +11335,9 @@ export const purchasingApi = {
 // Cliente tipado de Habeas Data. Las respuestas de detalle se validan contra el
 // schema compartido para detectar cualquier deriva entre portal y API.
 export const privacyApi = {
+  listRetentionPolicies: async (): Promise<RetentionPolicy[]> =>
+    retentionPolicySchema.array().parse(await request<unknown>('/privacy/retention-policies')),
+
   listRequests: async (
     params: {
       kind?: RequestKind;

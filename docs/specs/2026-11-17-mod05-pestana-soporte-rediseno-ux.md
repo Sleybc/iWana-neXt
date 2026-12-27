@@ -235,7 +235,7 @@ El usuario aprobó la columna «Recomendación» como decisión. D3 queda fuera 
 | D2 | ¿La prioridad pesa más que un plazo no vencido? | Sí: vencido → prioridad → plazo → antigüedad (§5.1) |
 | D3 | Compactar en móvil la cabecera de la ficha y el tablist (una fila desplazable) para dejar el primer ticket sobre el pliegue | Sí, como enmienda de la spec UISP, fuera de esta |
 | D4 | Con más de 100 tickets: enlace «Ver todos en Mesa de ayuda» filtrado por suscriptor (exige añadir `subscriberId` a los filtros de URL de Mesa de ayuda, solo portal) o paginar en la pestaña | Enlace a Mesa de ayuda; paginar es paso 2 |
-| D5 | ¿La franja muestra «Vencidos» aunque el tenant no tenga políticas de plazo? | No: sin políticas la cifra se oculta |
+| D5 | ¿La franja muestra «Vencidos» aunque el tenant no tenga políticas de plazo? | No: sin políticas la cifra se oculta. Enmienda 2026-12-27 (aprobada por el dueño): también se muestra si hay algún caso abierto con plazo |
 
 ## 15. Fuera de alcance
 

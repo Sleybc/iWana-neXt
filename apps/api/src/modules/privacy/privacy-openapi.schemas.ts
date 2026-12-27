@@ -5,6 +5,7 @@ import {
   erasureCategorySchema,
   legalTextFormatSchema,
   legalTextTypeSchema,
+  RETENTION_MAX_YEARS,
 } from '@iwana/shared';
 
 const uuid: SchemaObject = { type: 'string', format: 'uuid' };
@@ -170,7 +171,7 @@ export const privacyMarksResponseSchema = dataEnvelopeSchema({
 const retentionPolicy = objectSchema(
   {
     category: { type: 'string', minLength: 1 },
-    years: { type: 'integer', minimum: 1 },
+    years: { type: 'integer', minimum: 0, description: '0 = sin plazo definido.' },
     startEvent: { type: 'string', minLength: 1 },
     legalBasis: { type: 'string', minLength: 1 },
     isLegalMinimum: { type: 'boolean' },
@@ -186,7 +187,7 @@ export const retentionPolicyResponseSchema = dataEnvelopeSchema(retentionPolicy)
 export const updateRetentionPolicyRequestSchema = objectSchema(
   {
     category: { type: 'string', minLength: 1 },
-    years: { type: 'integer', minimum: 1 },
+    years: { type: 'integer', minimum: 1, maximum: RETENTION_MAX_YEARS },
   },
   ['category', 'years'],
 );
