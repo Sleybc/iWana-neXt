@@ -103,7 +103,9 @@ describe('CommercialInterestSection', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole('option', { name: /Plan Fibra 200/i })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Plan Fibra 200/i })).not.toHaveAttribute(
+        'aria-disabled',
+      );
     });
 
     fireEvent.click(screen.getByRole('option', { name: /Plan Fibra 200/i }));
@@ -119,7 +121,9 @@ describe('CommercialInterestSection', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole('option', { name: /Plan Fibra 200/i })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Plan Fibra 200/i })).not.toHaveAttribute(
+        'aria-disabled',
+      );
     });
 
     fireEvent.click(screen.getByRole('option', { name: /Plan Fibra 200/i }));

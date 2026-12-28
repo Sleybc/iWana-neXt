@@ -335,6 +335,8 @@ interface ListboxProps<T> {
   onDismiss: (key: 'Escape' | 'Tab') => void;
   listRef: React.RefObject<HTMLUListElement | null>;
   phase: Phase;
+  /** Las opciones son de un texto anterior: se ven, pero no se eligen. */
+  stale: boolean;
   labels: ComboboxLabels<T>;
   items: readonly T[];
   hasMore: boolean;
@@ -359,6 +361,7 @@ function ComboboxListbox<T>({
   onDismiss,
   listRef,
   phase,
+  stale,
   labels,
   items,
   hasMore,
@@ -438,6 +441,7 @@ function ComboboxListbox<T>({
                   id={optionDomId(id, key)}
                   role="option"
                   aria-selected={selected}
+                  aria-disabled={stale || undefined}
                   className={cn(
                     'cursor-pointer',
                     listboxOptionClassName({ highlighted: active, selected }),
@@ -561,7 +565,8 @@ export function Combobox<T>({
   const phase = phaseOf(open, lookup);
   const showList = open && interactive;
   const activeItem = phase === 'results' ? items[activeIndex] : undefined;
-  const activeDescendant = activeItem ? optionDomId(listboxId, getKey(activeItem)) : undefined;
+  const activeDescendant =
+    activeItem && !lookup.unsearched ? optionDomId(listboxId, getKey(activeItem)) : undefined;
 
   const closeList = React.useCallback(
     (restoreSelection: boolean) => {
@@ -597,6 +602,8 @@ export function Combobox<T>({
   }
 
   function pick(item: T) {
+    // Ni Enter ni clic eligen una opción de un texto anterior; la pulsación no se guarda.
+    if (lookup.unsearched) return;
     markTouched();
     onValueChange(item);
     setQuery(getLabel(item));
@@ -652,6 +659,12 @@ export function Combobox<T>({
     if (event.key === 'Enter' && resultsOpen && activeItem) {
       event.preventDefault();
       pick(activeItem);
+      return;
+    }
+    // Esperando la respuesta a lo escrito, Enter no envía el formulario ni se guarda. Con la
+    // precarga (sin texto propio) sigue su camino.
+    if (event.key === 'Enter' && phase === 'loading' && userEdited) {
+      event.preventDefault();
       return;
     }
     // Con la lista cerrada, Escape sigue su camino (cierra la capa que contiene al campo).
@@ -734,6 +747,7 @@ export function Combobox<T>({
           onDismiss={dismissFromList}
           listRef={listRef}
           phase={phase}
+          stale={lookup.unsearched}
           labels={labels}
           items={items}
           hasMore={hasMore}
@@ -820,7 +834,8 @@ export function ComboboxMulti<T>({
   const phase = phaseOf(open, lookup);
   const showList = open && interactive;
   const activeItem = phase === 'results' ? items[activeIndex] : undefined;
-  const activeDescendant = activeItem ? optionDomId(listboxId, getKey(activeItem)) : undefined;
+  const activeDescendant =
+    activeItem && !lookup.unsearched ? optionDomId(listboxId, getKey(activeItem)) : undefined;
 
   const closeList = React.useCallback(() => {
     setOpen(false);
@@ -848,6 +863,7 @@ export function ComboboxMulti<T>({
   }
 
   function toggle(item: T) {
+    if (lookup.unsearched) return;
     markTouched();
     const key = getKey(item);
     onValueChange(
@@ -909,6 +925,11 @@ export function ComboboxMulti<T>({
     if (event.key === 'Enter' && resultsOpen && activeItem) {
       event.preventDefault();
       toggle(activeItem);
+      return;
+    }
+    // Esperando la respuesta a lo escrito, Enter no envía el formulario ni se guarda.
+    if (event.key === 'Enter' && phase === 'loading') {
+      event.preventDefault();
       return;
     }
     if (event.key === 'Escape' && open) {
@@ -996,6 +1017,7 @@ export function ComboboxMulti<T>({
           onDismiss={dismissFromList}
           listRef={listRef}
           phase={phase}
+          stale={lookup.unsearched}
           labels={labels}
           items={items}
           hasMore={hasMore}

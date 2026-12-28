@@ -739,3 +739,188 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     expect(listbox()?.textContent).toContain('No fue posible buscar.');
   });
 });
+
+describe('Combobox: opciones de un texto anterior (§5, S3)', () => {
+  const single = (onValueChange: () => void, onSearch = search()) => (
+    <Single onSearch={onSearch} onValueChange={onValueChange} />
+  );
+  const multi = (onValueChange: () => void, onSearch = search()) => (
+    <Multi onSearch={onSearch} onValueChange={onValueChange} />
+  );
+
+  async function type(text: string) {
+    await act(async () => {
+      typeText(input(), text);
+    });
+  }
+  async function enter() {
+    let prevented = false;
+    await act(async () => {
+      prevented = pressKey('Enter');
+    });
+    return prevented;
+  }
+  const click = () => act(async () => options()[0]!.click());
+  const disabledOptions = () => options().filter((o) => o.getAttribute('aria-disabled') === 'true');
+  const activeDescendant = () => input().getAttribute('aria-activedescendant');
+
+  async function answeredThenTypedMore(node: ReactNode) {
+    render(node);
+    await focusField();
+    await type('al');
+    await flush(300);
+    await type('alf');
+    await flush(100);
+  }
+
+  it.each([
+    ['simple', single],
+    ['múltiple', multi],
+  ])('%s: durante la espera se ven pero ni Enter ni clic eligen', async (_, field) => {
+    const onValueChange = jest.fn();
+    await answeredThenTypedMore(field(onValueChange));
+
+    expect(options()).toHaveLength(3);
+    expect(disabledOptions()).toHaveLength(3);
+    expect(activeDescendant()).toBeNull();
+    // Enter se consume: tampoco envía el formulario que contenga al campo.
+    expect(await enter()).toBe(true);
+    await click();
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(listbox()).not.toBeNull();
+    expect(document.activeElement).toBe(input());
+
+    // La pulsación no se guarda: al llegar la respuesta no se aplica sola.
+    await flush(200);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(disabledOptions()).toHaveLength(0);
+    expect(activeDescendant()).not.toBeNull();
+    await enter();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['simple', single],
+    ['múltiple', multi],
+  ])('%s: con la respuesta del texto, el clic elige', async (_, field) => {
+    const onValueChange = jest.fn();
+    await answeredThenTypedMore(field(onValueChange));
+    await flush(200);
+    await click();
+
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('un espacio de más no cambia el texto buscado: se sigue pudiendo elegir', async () => {
+    const onValueChange = jest.fn();
+    render(single(onValueChange));
+    await focusField();
+    await type('al');
+    await flush(300);
+    await type('al ');
+
+    expect(disabledOptions()).toHaveLength(0);
+    await click();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('múltiple: quitar lo ya elegido sigue funcionando durante la espera', async () => {
+    const onValueChange = jest.fn();
+    render(<Multi onSearch={search()} value={[ITEMS[2]!]} onValueChange={onValueChange} />);
+    await focusField();
+    await type('al');
+    await flush(100);
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('button[aria-label="Quitar Gamma"]')!.click();
+    });
+
+    expect(onValueChange).toHaveBeenCalledWith([]);
+  });
+});
+
+describe('Combobox: Enter mientras se espera la respuesta a lo escrito', () => {
+  async function type(text: string) {
+    await act(async () => {
+      typeText(input(), text);
+    });
+  }
+  async function consumed() {
+    let prevented = false;
+    await act(async () => {
+      prevented = pressKey('Enter');
+    });
+    return prevented;
+  }
+  const never = () =>
+    jest.fn((_query: string, _signal: AbortSignal) => new Promise<never>(() => undefined));
+  it.each([
+    [
+      'simple',
+      (onValueChange: () => void, onSearch: ReturnType<typeof never>) => (
+        <Single onSearch={onSearch} onValueChange={onValueChange} />
+      ),
+    ],
+    [
+      'múltiple',
+      (onValueChange: () => void, onSearch: ReturnType<typeof never>) => (
+        <Multi onSearch={onSearch} onValueChange={onValueChange} />
+      ),
+    ],
+  ])('%s: se consume en la espera previa y con la petición en curso', async (_, field) => {
+    const onSearch = never();
+    const onValueChange = jest.fn();
+    render(field(onValueChange, onSearch));
+    await focusField();
+    await type('al');
+
+    await flush(100);
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(await consumed()).toBe(true);
+
+    await flush(200);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(await consumed()).toBe(true);
+    expect(listbox()).not.toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['simple', Single],
+    ['múltiple', Multi],
+  ])('%s: sigue su camino bajo el umbral, en «vacío» y cerrada', async (_, Field) => {
+    render(<Field onSearch={search({ items: [] })} />);
+    await focusField();
+    await type('a');
+    expect(await consumed()).toBe(false);
+
+    await type('al');
+    await flush(300);
+    expect(await consumed()).toBe(false);
+
+    await act(async () => {
+      pressKey('Escape');
+    });
+    expect(listbox()).toBeNull();
+    expect(await consumed()).toBe(false);
+  });
+
+  it.each([
+    ['simple', Single],
+    ['múltiple', Multi],
+  ])('%s: con error sigue su camino', async (_, Field) => {
+    render(<Field onSearch={search(new Error('sin red'))} />);
+    await focusField();
+    await type('al');
+    await flush(300);
+
+    expect(await consumed()).toBe(false);
+  });
+
+  it('con opciones locales y mientras carga la precarga sin texto, sigue su camino', async () => {
+    render(<Single onSearch={never()} minChars={0} />);
+    await focusField();
+
+    expect(listbox()?.getAttribute('aria-busy')).toBe('true');
+    expect(await consumed()).toBe(false);
+  });
+});
