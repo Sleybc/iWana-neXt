@@ -397,10 +397,15 @@ describeWithDb('Seguimiento de la oportunidad — PostgreSQL real', () => {
       role: 'ADMIN',
       type: 'tenant',
     } as unknown as JwtPayload;
-    const window = (days: number) => ({
-      scheduledStartAt: inDays(days),
-      scheduledEndAt: new Date(Date.now() + days * 86_400_000 + 3_600_000).toISOString(),
-    });
+    // Mediodía UTC: la visita de una hora no cruza la medianoche, sea cual sea la hora de la corrida.
+    const window = (days: number) => {
+      const start = new Date(inDays(days));
+      start.setUTCHours(12, 0, 0, 0);
+      return {
+        scheduledStartAt: start.toISOString(),
+        scheduledEndAt: new Date(start.getTime() + 3_600_000).toISOString(),
+      };
+    };
     const first = window(3);
     const event = await inTenant(() =>
       scheduleEvents.create(
