@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
 import {
   anonymizeConfiguredTable,
+  columnOf,
   loadErasureKeys,
   markAnonymizedRows,
   readTenantColumns,
@@ -55,6 +56,14 @@ export class PartyTitularErasureParticipant implements TitularErasureParticipant
     mode: 'dry-run' | 'apply',
   ): Promise<TitularErasureTableResult[]> {
     return this.run(scope, qr, mode);
+  }
+
+  async documentHmac(partyId: string, qr: QueryRunner): Promise<string | null> {
+    if (!columnOf(await readTenantColumns(qr), 'party', 'document_number_hmac')) return null;
+    const rows = (await qr.query('SELECT document_number_hmac AS hmac FROM party WHERE id = $1', [
+      partyId,
+    ])) as Array<{ hmac: string | null }>;
+    return rows[0]?.hmac ?? null;
   }
 
   private async run(

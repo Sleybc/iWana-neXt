@@ -133,6 +133,13 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     ];
   }
 
+  async titularDocumentHmac(
+    partyId: string,
+    ctx: { manager: EntityManager },
+  ): Promise<string | null> {
+    return this.party.documentHmac(partyId, this.requireTransaction(ctx.manager));
+  }
+
   async plan(
     target: PersonalDataErasureTarget,
     ctx: { manager: EntityManager },
@@ -406,9 +413,12 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       return this.resolveProspectScope(target, qr);
     }
     const columns = await readTenantColumns(qr);
-    const candidateExpedienteIds = target.requesterDocumentHmac
-      ? await this.crm.findExpedienteIdsByDocumentHmac(qr, target.requesterDocumentHmac)
-      : [];
+    const candidates = new Set<string>();
+    for (const hmac of [target.requesterDocumentHmac, ...(target.additionalDocumentHmacs ?? [])]) {
+      if (!hmac) continue;
+      for (const id of await this.crm.findExpedienteIdsByDocumentHmac(qr, hmac)) candidates.add(id);
+    }
+    const candidateExpedienteIds = [...candidates].sort();
     const subscriberIds = await this.crm.findSubscriberIds(qr, target.partyId);
     const preliminary: TitularErasureScope = {
       partyId: target.partyId,

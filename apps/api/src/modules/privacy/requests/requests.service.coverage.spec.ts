@@ -95,7 +95,10 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     getPrivacyEvidenceSignedUrl: jest.fn(),
   };
   const impersonationPort = { suspendForImpersonation: jest.fn() };
-  const standingPort = { standing: jest.fn() };
+  const standingPort = {
+    standing: jest.fn(),
+    isErasureScopeReconciled: jest.fn(async () => true),
+  };
   const effectivePermissionsService = { getEffectivePermissionsForUser: jest.fn() };
   const erasurePort = {
     plan: jest.fn(),
@@ -270,7 +273,12 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     ]);
     expect(result.request.impersonationComplaintDueAt).toBe('2026-11-11');
     expect(
-      manager.query.mock.calls.some(([sql]) => String(sql).includes('VICTIMA_FALSEDAD_PERSONAL')),
+      manager.query.mock.calls.some(
+        ([sql, values]) =>
+          String(sql).includes('INSERT INTO party_privacy_marks') &&
+          (values as unknown[])[1] === 'VICTIMA_FALSEDAD_PERSONAL' &&
+          (values as unknown[])[2] === 'OPEN',
+      ),
     ).toBe(true);
     expect(
       manager.query.mock.calls.some(([sql]) => String(sql).includes('suspended_contract_ids =')),
@@ -564,8 +572,11 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     await service.transition(requestId, 'complete', { completedAt: '2026-10-14' }, actorId);
 
     expect(
-      manager.query.mock.calls.some(([sql]) =>
-        String(sql).includes("'RECLAMO_EN_TRAMITE', 'OPEN'"),
+      manager.query.mock.calls.some(
+        ([sql, values]) =>
+          String(sql).includes('INSERT INTO party_privacy_marks') &&
+          (values as unknown[])[1] === 'RECLAMO_EN_TRAMITE' &&
+          (values as unknown[])[2] === 'OPEN',
       ),
     ).toBe(true);
     expect(auditService.log).toHaveBeenCalledWith(
@@ -819,6 +830,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
           kind: 'CONSULTA',
           right: 'SUPRIMIR',
           status: 'EN_TRAMITE',
+          party_id: partyId,
           identity_verified_at: '2026-10-14T15:00:00.000Z',
         }),
       ])
@@ -875,6 +887,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
       requestRow({
         right: 'SUPRIMIR',
         status: 'EN_TRAMITE',
+        party_id: partyId,
         identity_verified_at: '2026-10-14T15:00:00.000Z',
       }),
     ]);
@@ -904,6 +917,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
       requestRow({
         right: 'SUPRIMIR',
         status: 'EN_TRAMITE',
+        party_id: partyId,
         identity_verified_at: '2026-10-14T15:00:00.000Z',
       }),
     ]);
@@ -929,6 +943,31 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     });
     expect(erasurePort.anonymize).not.toHaveBeenCalled();
   });
+
+  it.each(['SUPRIMIR', 'REVOCAR'] as const)(
+    '%s sin ficha asignada no se resuelve si no se pueden consultar las fichas',
+    async (right) => {
+      manager.query.mockResolvedValueOnce([
+        requestRow({
+          status: 'EN_TRAMITE',
+          right,
+          purpose: 'CONTACTO_COMERCIAL',
+          requester_document_type: 'CC',
+          requester_document_hmac: 'huella-sintetica',
+          identity_verified_at: '2026-10-14T15:00:00.000Z',
+        }),
+      ]);
+      await expect(
+        service.transition(
+          requestId,
+          'resolve',
+          right === 'SUPRIMIR' ? { erasure: { confirm: true, expedienteIds: [] } } : {},
+          actorId,
+        ),
+      ).rejects.toThrow('La consulta de fichas no está disponible.');
+      expect(manager.query).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('resuelve revocación y agrega una fila REVOCATION con finalidad y referencia de cambio', async () => {
     manager.query

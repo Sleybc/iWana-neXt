@@ -47,7 +47,7 @@ Calcular `today` en `America/Bogota` desde el reloj del servidor; no confiar en 
 | `FACTURACION_SOPORTES_CONTABLES`         | Último documento fiscal, por puerto Billing                                            | Catálogo, mínimo aprobado de 10 años; cubre motivo tributario, estrato, municipio y soportes asociados                                                       |
 | `PQR_SOPORTES`                           | Notificación de la última respuesta definitiva; a falta de notificación, respuesta     | Catálogo, mínimo aprobado de 3 años. Toda PQR o recurso definitivo pendiente impide empezar el reloj                                                         |
 | Prospecto descartado sin contrato        | Descarte verificable del expediente                                                    | 24 meses, según aprobación de ADR-094. Incorporar al puerto CRM fecha de descarte y ausencia de contrato; una fecha no conciliada no se inventa              |
-| `SOLICITUDES_TITULAR`                    | Cierre terminal verificable de cada solicitud                                          | Catálogo, mínimo aprobado de 5 años. Conservar completa la solicitud mientras tanto, aun si el titular ya se anonimizó                                       |
+| `SOLICITUDES_TITULAR`                    | Cierre terminal verificable de cada solicitud                                          | Catálogo, mínimo aprobado de 5 años. Conservar completa la solicitud mientras tanto, aun si el titular ya se anonimizó. Una supresión negada se conserva además mientras su titular siga bloqueado (ADR-104 E2, enmienda 1.1) |
 | `AUTORIZACIONES_EVIDENCIA`               | Fin verificable de conservación de los datos del titular distintos de la propia prueba | Catálogo, 5 años adicionales. No contar la propia autorización como razón para conservarse a sí misma; esta interpretación operativa se confirma en G0 (§10) |
 
 **Mayor plazo:** H-EXP de titular solo procede si no hay contrato abierto, todos los relojes aplicables han vencido y no hay impedimentos. Un dato necesario ausente, categoría faltante, puerto no disponible, alcance sin conciliar o esquema incompatible produce fallo cerrado y una tarea operativa; nunca se interpreta como plazo cero. Una categoría sin datos de esa clase no crea un reloj ficticio.
@@ -60,13 +60,19 @@ Los candidatos principales son titulares cuya marca vigente sea `DATOS_BLOQUEADO
 
 Revalidar candidatos y alcance dentro de cada transacción. Usar la solicitud histórica solo como referencia de trazabilidad; conservar estado, fundamento, respuesta, fecha y actor originales. La ejecución se registra en el nuevo ledger H-EXP y cierra la marca mediante evento CLOSE después de verificar la anonimización. No fijar `data_subject_requests.erased_at` en una solicitud `NO_PROCEDENTE`: la migración 149 lo prohíbe y el dato mentiría sobre la resolución histórica. No reabrir ni fabricar una segunda solicitud.
 
-La expiración de prospectos y la minimización de solicitudes son fases explícitas del mismo barrido; no dependen de que exista una marca ni una solicitud de supresión. El descarte debe estar demostrado y no haber contratos o deberes sobrevenidos. No incluir prospectos activos por antigüedad.
+**Un objetivo por titular (2026-12-28).** Si una persona tiene varias supresiones negadas, se procesa una sola vez, con la primera como referencia. Sus expedientes y su deber de conservación se buscan con los documentos de todas las que presentó **el propio titular**. El documento de una solicitud de apoderado, representante o causahabiente es de otra persona y no se usa. Si no hay ninguna presentada por el titular, queda en `ATTENTION_REQUIRED` con `UNRECONCILED_SCOPE`.
+
+El mismo fallo cerrado aplica si un expediente con su documento está enlazado al suscriptor de otra ficha, cuyos contratos no se evaluaron, o si su suscriptor enlaza un expediente sin anonimizar con otro documento o sin él.
+
+La expiración de prospectos y la minimización de solicitudes son fases explícitas del mismo barrido; no dependen de que exista una marca ni una solicitud de supresión, salvo la supresión negada de un titular bloqueado, que espera a que se anonimice (D-EXP-3). El descarte debe estar demostrado y no haber contratos o deberes sobrevenidos. No incluir prospectos activos por antigüedad.
 
 ## 4. Minimización del paquete de solicitudes y evidencia
 
 ### D-EXP-3. Solicitudes
 
 Para `RESUELTA` y `NO_PROCEDENTE`, usar `resolved_at`. Para `TRASLADADA` y `DESISTIDA`, usar el evento de entrada terminal correspondiente, porque el modelo actual no garantiza `resolved_at` en esos caminos; agregar un `closed_at` explícito con backfill determinista. Si no hay evento terminal verificable, crear tarea de conciliación y conservar el paquete hasta resolverla. Una tarea incompleta que documente deber de actuación bloquea su propia evidencia y genera incidencia.
+
+Una supresión negada no se minimiza mientras su titular siga en `DATOS_BLOQUEADOS`: sin ella el motor no puede localizarlo ni anonimizarlo (ADR-104 E2, enmienda 1.1). No cuenta como vencida ni como incidencia. Al cerrarse la marca, se minimiza en la misma corrida si su plazo venció. `verifyTenant` cuenta en `titularesBloqueadosSinSolicitud` las marcas abiertas que el motor no puede procesar, y con alguna el tenant no queda conciliado.
 
 Tras cinco años efectivos, conservar identificador/radicado, `kind`, `right`, finalidad codificada, estado final, fundamento codificado, fechas y canal de notificación cerrado. Limpiar a `NULL` nombre/documento/contacto cifrados, tipo y HMAC del solicitante, evidencia de identidad, texto de respuesta y notas libres de tareas; limpiar también textos libres de eventos históricos y referencias libres incorporadas al fundamento. No ejecutar un regex de «enmascarado» sobre párrafos. Conservar únicamente códigos de evento de una lista cerrada. Retirar vínculos personales no necesarios (`party_id`, arrays de contratos), sin modificar las marcas inmutables de anonimización ni sus referencias técnicas.
 
@@ -106,7 +112,7 @@ Decisión del CTO del 2026-11-07, formalizada en ADR-105. **Sustituye** el contr
 | Payload | `PrivacyRetentionExpiryTenantJob`: `{ version: 1, tenantId: UUID, runId: UUID }`, Zod estricto en `packages/shared/src/contracts/`. Sin schema, slug, titular, HMAC, fecha ni secretos |
 | Identidad del job | `privacy-retention-expiry-<tenantId>-<fechaBogota>`; complementa al ledger, no lo sustituye |
 | Reintentos | 5 intentos con backoff exponencial desde 30 s para errores transitorios; payload o tenant inválido son terminales (`UnrecoverableError`) con alerta. Motivos saneados con `@SanitizeFailedReason` |
-| Lotes | Hasta 100 objetivos por lote con cursor persistido; el consumidor reencola el siguiente lote mientras el resultado sea `CONTINUE` |
+| Lotes | Hasta 100 objetivos por lote con cursor persistido; el consumidor reencola el siguiente lote mientras haya `nextCursor`, aunque el lote termine en `ATTENTION_REQUIRED` (CA-EXP-13; precisado el 2026-12-28) |
 
 `RetentionExpiryBatchResult` (`CONTINUE`, `COMPLETE` o `ATTENTION_REQUIRED`, `nextCursor`, `counts`, `reasonCounts`) se conserva como tipo interno del servicio y del ledger, con los mismos campos de v1.0. Los códigos de motivo son una lista cerrada.
 

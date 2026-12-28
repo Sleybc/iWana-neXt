@@ -21,6 +21,7 @@ import { NetworkTitularErasureParticipant } from '../../network/privacy/network-
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
 import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
 import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-titular-erasure.participant';
+import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../../crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
@@ -329,6 +330,9 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
               openContractIds: [],
               lastTerminatedAt: null,
             }),
+            isErasureScopeReconciled: (
+              ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
+            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },

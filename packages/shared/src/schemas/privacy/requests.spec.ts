@@ -1,4 +1,5 @@
 import {
+  assignRequestTitularSchema,
   completeRequestTaskOperatorSchema,
   completeRequestTaskSchema,
   completeRequestSchema,
@@ -141,6 +142,21 @@ describe('contratos de solicitudes de privacidad v1.1', () => {
         identityVerificationMethod: 'DECLARACION_CAUSAHABIENTE',
       }).success,
     ).toBe(false);
+  });
+
+  it('valida el documento del titular que se asigna a la solicitud', () => {
+    expect(
+      assignRequestTitularSchema.parse({ documentType: 'CC', documentNumber: ' 1234567 ' }),
+    ).toEqual({ documentType: 'CC', documentNumber: '1234567' });
+    for (const input of [
+      { documentType: 'CC' },
+      { documentType: 'XX', documentNumber: '1234567' },
+      { documentType: 'CC', documentNumber: '  ' },
+      { documentType: 'CC', documentNumber: '1'.repeat(101) },
+      { documentType: 'CC', documentNumber: '1234567', partyId: base.partyId },
+    ]) {
+      expect(assignRequestTitularSchema.safeParse(input).success).toBe(false);
+    }
   });
 
   it('valida los cuerpos versionados de las seis transiciones', () => {

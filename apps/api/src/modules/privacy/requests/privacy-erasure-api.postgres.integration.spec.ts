@@ -24,8 +24,10 @@ import { AuditService } from '../../audit/audit.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { MediaService } from '../../media/media.service';
 import { CrmPersonalDataErasureAdapter } from '../../crm/privacy-adapters/crm-personal-data-erasure.adapter';
+import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { UserAccountErasureParticipant } from '../../users/privacy/user-account-erasure.participant';
 import { WfmTitularErasureParticipant } from '../../wfm/privacy/wfm-titular-erasure.participant';
 import { ExecutionOrderTitularErasureParticipant } from '../../tasks/privacy/execution-order-titular-erasure.participant';
@@ -123,6 +125,8 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
 
   let dataSource: DataSource;
   let service: PrivacyRequestsService;
+  /** Igual que `service`, con la lectura contractual real de CRM. */
+  let serviceConVigencia: PrivacyRequestsService;
 
   const inTenant = <T>(operation: () => Promise<T>): Promise<T> =>
     TenantContext.run({ tenantId, schemaName, tenantSlug: 'privacy-erasure-it' }, operation);
@@ -368,6 +372,9 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
               openContractIds: [],
               lastTerminatedAt: null,
             }),
+            isErasureScopeReconciled: (
+              ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
+            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },
@@ -408,6 +415,20 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
       ],
     }).compile();
     service = moduleRef.get(PrivacyRequestsService);
+    serviceConVigencia = new PrivacyRequestsService(
+      dataSource,
+      configService,
+      auditService as never,
+      moduleRef.get(IContractImpersonationPort),
+      new CrmContractStandingReadAdapter(),
+      moduleRef.get(MediaService),
+      moduleRef.get(EffectivePermissionsService),
+      moduleRef.get(IPersonalDataErasurePort),
+      moduleRef.get(IBillingStandingReadPort),
+      new PqrRetentionReadAdapter(),
+      undefined,
+      new TitularPartyReadAdapter(),
+    );
     expect(moduleRef.get(IPersonalDataErasurePort)).toBeInstanceOf(CrmPersonalDataErasureAdapter);
   }, 180_000);
 
@@ -789,5 +810,331 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
         [ids.operationalTask],
       ),
     ).toEqual([{ title: 'ANONIMIZADO', description: null }]);
+  });
+
+  describe('documento y alcance del titular', () => {
+    type RequesterKind = 'TITULAR' | 'APODERADO' | 'REPRESENTANTE' | 'CAUSAHABIENTE';
+    const metodo = {
+      TITULAR: 'DOCUMENTO_PRESENCIAL',
+      APODERADO: 'PODER_O_REPRESENTACION',
+      REPRESENTANTE: 'PODER_O_REPRESENTACION',
+      CAUSAHABIENTE: 'DECLARACION_CAUSAHABIENTE',
+    } as const;
+    let nextDocument = 80_000_000;
+
+    const documentHmacOf = (document: string) =>
+      hmacPii(normalizeDocumentNumber(DocumentTypeParty.CC, document), Buffer.from(keyHex, 'hex'));
+
+    async function insertExpediente(document: string): Promise<string> {
+      const id = randomUUID();
+      await dataSource.query(
+        `INSERT INTO ${q}.expediente_records
+           (id, tenant_id, full_name, document_type, document_number_hmac, created_by)
+         VALUES ($1, $2, 'Expediente ficticio', 'CC', $3, $4)`,
+        [id, tenantId, documentHmacOf(document), actorId],
+      );
+      return id;
+    }
+
+    async function insertParty(documentHmac: string | null): Promise<string> {
+      const id = randomUUID();
+      await dataSource.query(
+        `INSERT INTO ${q}.party
+           (id, party_type, document_type, document_number, document_number_hmac, display_name)
+         VALUES ($1, 'NATURAL', 'CC', $2, $3, 'Titular ficticio')`,
+        [id, encryptAes256Gcm('synthetic', Buffer.from(keyHex, 'hex')), documentHmac],
+      );
+      return id;
+    }
+
+    async function insertSubscriber(
+      partyId: string | null,
+      expedienteId: string | null,
+    ): Promise<string> {
+      const id = randomUUID();
+      await dataSource.query(
+        `INSERT INTO ${q}.subscribers
+           (id, tenant_id, party_id, person_type, customer_segment, document_type,
+            document_number_encrypted, first_name, last_name, stratum, email_encrypted,
+            phone_encrypted, vat_treatment, tax_regime, vat_responsibility, address, created_by,
+            expediente_id)
+         VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', $4, 'Nombre ficticio',
+           'Apellido ficticio', 2, $4, $4, 'STANDARD', 'COMMON', 'RESPONSABLE',
+           'Dirección ficticia', $5, $6)`,
+        [
+          id,
+          tenantId,
+          partyId,
+          encryptAes256Gcm('synthetic', Buffer.from(keyHex, 'hex')),
+          actorId,
+          expedienteId,
+        ],
+      );
+      return id;
+    }
+
+    /** Titular con ficha y suscriptor, y quien presenta por él; cada uno con su expediente. */
+    async function seedPair(
+      options: {
+        partyDocument?: boolean;
+        linked?: 'propio' | 'otro documento' | 'otro ya anonimizado';
+      } = {},
+    ) {
+      const titularDocument = String(nextDocument++);
+      const otherDocument = String(nextDocument++);
+      const titularExpediente = await insertExpediente(titularDocument);
+      let linked: string | null = null;
+      if (options.linked === 'propio') linked = titularExpediente;
+      else if (options.linked) linked = await insertExpediente(String(nextDocument++));
+      if (options.linked === 'otro ya anonimizado') {
+        await dataSource.query(
+          `UPDATE ${q}.expediente_records
+              SET full_name = 'ANONIMIZADO', document_number_hmac = NULL, anonymized_at = now(),
+                  anonymized_request_id = $2
+            WHERE id = $1`,
+          [linked, randomUUID()],
+        );
+      }
+      const partyId = await insertParty(
+        options.partyDocument === false ? null : documentHmacOf(titularDocument),
+      );
+      return {
+        partyId,
+        subscriberId: await insertSubscriber(partyId, linked),
+        linked,
+        titularDocument,
+        otherDocument,
+        titularExpediente,
+        otherExpediente: await insertExpediente(otherDocument),
+      };
+    }
+
+    async function createRequest(input: {
+      requesterKind: RequesterKind;
+      document: string;
+      partyId: string | null;
+      right?: 'SUPRIMIR' | 'REVOCAR';
+    }): Promise<string> {
+      const { requesterKind, partyId, right = 'SUPRIMIR' } = input;
+      const created = await inTenant(() =>
+        serviceConVigencia.create(
+          {
+            kind: 'CONSULTA',
+            right,
+            ...(right === 'REVOCAR' ? { purpose: 'TRATAMIENTO_CONTRACTUAL' as const } : {}),
+            ...(partyId ? { partyId } : {}),
+            requesterKind,
+            requesterName: 'Solicitante ficticio',
+            requesterDocumentType: DocumentTypeParty.CC,
+            requesterDocument: input.document,
+            requesterContact: 'solicitante@example.invalid',
+            identityVerificationMethod: metodo[requesterKind],
+          },
+          actorId,
+        ),
+      );
+      const { id } = created.request;
+      await inTenant(() => serviceConVigencia.transition(id, 'complete', {}, actorId));
+      return id;
+    }
+
+    const preview = (id: string) => inTenant(() => serviceConVigencia.erasurePreview(id));
+    const transition = (id: string, action: 'resolve' | 'reject', body: Record<string, unknown>) =>
+      inTenant(() =>
+        serviceConVigencia.transition(
+          id,
+          action,
+          { responseText: 'Respuesta sintética.', responseChannel: 'EMAIL', ...body },
+          actorId,
+        ),
+      );
+    const resolve = (id: string, expedienteIds: string[]) =>
+      transition(id, 'resolve', { erasure: { confirm: true, expedienteIds } });
+
+    async function insertRecentPqr(expedienteId: string): Promise<void> {
+      const ticketId = randomUUID();
+      await dataSource.query(
+        `INSERT INTO ${q}.support_tickets
+           (id, tenant_id, ticket_number, type, subject, requester_type, subject_type,
+            subject_ref_id, created_by_user_id)
+         VALUES ($1, $2, $3, 'PQR', 'Sonda sintética', 'EXTERNAL', 'EXPEDIENTE', $4, $5)`,
+        [ticketId, tenantId, `PQR-${ticketId.slice(0, 8)}`, expedienteId, actorId],
+      );
+      await dataSource.query(
+        `INSERT INTO ${q}.ticket_pqr_records
+           (ticket_id, tenant_id, deadline_type, deadline_at, notified_at, resolved_at)
+         VALUES ($1, $2, 'FINAL_RESOLUTION', now(), now(), now())`,
+        [ticketId, tenantId],
+      );
+    }
+
+    async function anonymized(table: 'expediente_records' | 'subscribers', id: string | null) {
+      const rows = (await dataSource.query(
+        `SELECT anonymized_at IS NOT NULL AS anonymized FROM ${q}.${table} WHERE id = $1`,
+        [id],
+      )) as Array<{ anonymized: boolean }>;
+      return rows[0]?.anonymized;
+    }
+
+    it.each(['APODERADO', 'REPRESENTANTE', 'CAUSAHABIENTE'] as const)(
+      '%s: suprime los expedientes del titular y deja intactos los de quien presenta',
+      async (requesterKind) => {
+        const pair = await seedPair();
+        const id = await createRequest({
+          requesterKind,
+          document: pair.otherDocument,
+          partyId: pair.partyId,
+        });
+        expect(await preview(id)).toMatchObject({
+          eligible: true,
+          blockers: [],
+          candidateExpedienteIds: [pair.titularExpediente],
+        });
+        expect(await resolve(id, [pair.titularExpediente])).toMatchObject({
+          request: { status: 'RESUELTA' },
+        });
+        expect(await anonymized('subscribers', pair.subscriberId)).toBe(true);
+        expect(await anonymized('expediente_records', pair.titularExpediente)).toBe(true);
+        expect(await anonymized('expediente_records', pair.otherExpediente)).toBe(false);
+      },
+    );
+
+    /** Bloqueo por alcance sin conciliar en la vista previa y al resolver, sin tocar nada. */
+    async function expectUnreconciled(id: string, subscriberIds: string[], expedientes: string[]) {
+      const result = await preview(id);
+      expect(result).toMatchObject({ eligible: false, blockers: ['UNRECONCILED_TITULAR'] });
+      const error = await resolve(id, result.candidateExpedienteIds).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        code: 'PRIVACY_ERASURE_UNRECONCILED_TITULAR',
+      });
+      for (const subscriberId of subscriberIds) {
+        expect(await anonymized('subscribers', subscriberId)).toBe(false);
+      }
+      for (const expediente of expedientes) {
+        expect(await anonymized('expediente_records', expediente)).toBe(false);
+      }
+      return result;
+    }
+
+    it.each([
+      ['sin ficha del titular', {}],
+      ['con una ficha sin documento', { partyDocument: false }],
+      ['con otro expediente enlazado al suscriptor', { linked: 'otro documento' as const }],
+    ])('APODERADO %s: bloquea y no cambia nada', async (caso, options) => {
+      const pair = await seedPair(options);
+      const id = await createRequest({
+        requesterKind: 'APODERADO',
+        document: pair.otherDocument,
+        partyId: caso === 'sin ficha del titular' ? null : pair.partyId,
+      });
+      const result = await expectUnreconciled(
+        id,
+        [pair.subscriberId],
+        [pair.titularExpediente, pair.otherExpediente, ...(pair.linked ? [pair.linked] : [])],
+      );
+      expect(result.candidateExpedienteIds).not.toContain(pair.otherExpediente);
+    });
+
+    it('la PQR del apoderado no retiene al titular; la del titular sí', async () => {
+      const pair = await seedPair();
+      const input = {
+        requesterKind: 'APODERADO' as const,
+        document: pair.otherDocument,
+        partyId: pair.partyId,
+      };
+      const id = await createRequest(input);
+      const revocation = await createRequest({ ...input, right: 'REVOCAR' });
+      const rejection = { legalBasis: 'DEBER_LEGAL_CONSERVACION' };
+
+      await insertRecentPqr(pair.otherExpediente);
+      expect((await preview(id)).blockers).toEqual([]);
+      await expect(transition(id, 'reject', rejection)).rejects.toThrow(
+        'No se encontró un deber vigente',
+      );
+
+      await insertRecentPqr(pair.titularExpediente);
+      expect((await preview(id)).blockers).toEqual(['CONSERVATION_DUTY']);
+      await expect(transition(revocation, 'resolve', {})).rejects.toThrow('deber de conservación');
+      expect(await transition(id, 'reject', rejection)).toMatchObject({
+        request: { status: 'NO_PROCEDENTE' },
+      });
+    });
+
+    const titularRequest = (pair: { titularDocument: string }, partyId: string | null) =>
+      createRequest({ requesterKind: 'TITULAR', document: pair.titularDocument, partyId });
+
+    it.each(['otra ficha', 'un suscriptor sin ficha'])(
+      'TITULAR: bloquea si su candidato pertenece a %s con contrato activo',
+      async (caso) => {
+        const pair = await seedPair();
+        const ajeno = await insertSubscriber(
+          caso === 'otra ficha' ? await insertParty(null) : null,
+          pair.titularExpediente,
+        );
+        await dataSource.query(
+          `INSERT INTO ${q}.contracts
+             (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, status)
+           VALUES ($1, $2, $3, 'synthetic-plan', '{}'::jsonb, 'ACTIVE')`,
+          [randomUUID(), tenantId, ajeno],
+        );
+        await expectUnreconciled(
+          await titularRequest(pair, pair.partyId),
+          [pair.subscriberId, ajeno],
+          [pair.titularExpediente],
+        );
+      },
+    );
+
+    it('TITULAR sin ficha: bloquea si su candidato tiene suscriptor', async () => {
+      const pair = await seedPair({ linked: 'propio', partyDocument: false });
+      await expectUnreconciled(
+        await titularRequest(pair, null),
+        [pair.subscriberId],
+        [pair.titularExpediente],
+      );
+    });
+
+    it('TITULAR: bloquea si su suscriptor enlaza otro expediente que no es candidato', async () => {
+      const pair = await seedPair({ linked: 'otro documento' });
+      await expectUnreconciled(
+        await titularRequest(pair, pair.partyId),
+        [pair.subscriberId],
+        [pair.titularExpediente, pair.linked!],
+      );
+    });
+
+    it('TITULAR sin ficha, prospecto sin suscriptor: se suprime', async () => {
+      const titularDocument = String(nextDocument++);
+      const expediente = await insertExpediente(titularDocument);
+      const id = await titularRequest({ titularDocument }, null);
+      expect(await preview(id)).toMatchObject({
+        eligible: true,
+        blockers: [],
+        candidateExpedienteIds: [expediente],
+      });
+      expect(await resolve(id, [expediente])).toMatchObject({ request: { status: 'RESUELTA' } });
+      expect(await anonymized('expediente_records', expediente)).toBe(true);
+    });
+
+    it.each([
+      ['con su expediente enlazado', 'propio'],
+      ['con un expediente enlazado ya anonimizado', 'otro ya anonimizado'],
+    ] as const)('TITULAR %s: se suprime', async (_caso, linked) => {
+      const pair = await seedPair({ linked });
+      const id = await titularRequest(pair, pair.partyId);
+      expect(await preview(id)).toMatchObject({
+        eligible: true,
+        blockers: [],
+        candidateExpedienteIds: [pair.titularExpediente],
+      });
+      expect(await resolve(id, [pair.titularExpediente])).toMatchObject({
+        request: { status: 'RESUELTA' },
+      });
+      expect(await anonymized('expediente_records', pair.titularExpediente)).toBe(true);
+      expect(await anonymized('subscribers', pair.subscriberId)).toBe(true);
+    });
   });
 });

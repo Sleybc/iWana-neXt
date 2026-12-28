@@ -11,7 +11,7 @@ import {
 export class CrmContractStandingReadAdapter implements IContractStandingReadPort {
   async standing(
     partyId: string | null,
-    ctx: { manager: EntityManager; requesterDocumentHmac?: string | null },
+    ctx: { manager: EntityManager; requesterDocumentHmacs?: readonly string[] },
   ): Promise<{
     subscriberIds: string[];
     contractIds: string[];
@@ -57,10 +57,10 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
     const expedienteIds = subscribers.flatMap((row) =>
       row.expediente_id ? [row.expediente_id] : [],
     );
-    if (ctx.requesterDocumentHmac) {
+    if (ctx.requesterDocumentHmacs?.length) {
       const expedientes = (await ctx.manager.query(
-        'SELECT id::text AS id FROM expediente_records WHERE document_number_hmac = $1 AND tenant_id = $2 ORDER BY id',
-        [ctx.requesterDocumentHmac, tenantId],
+        'SELECT id::text AS id FROM expediente_records WHERE document_number_hmac = ANY($1) AND tenant_id = $2 ORDER BY id',
+        [ctx.requesterDocumentHmacs, tenantId],
       )) as Array<{ id: string }>;
       expedienteIds.push(...expedientes.map((row) => row.id));
     }
@@ -76,6 +76,27 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
       // ambos conteos son 0 y la comparación es false.
       unreconciledContractClock: terminalWithClock < terminalCount,
     };
+  }
+
+  async isErasureScopeReconciled(
+    partyId: string | null,
+    expedienteIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<boolean> {
+    const rows = (await ctx.manager.query(
+      `SELECT NOT EXISTS (
+                SELECT 1 FROM subscribers s
+                 WHERE s.tenant_id = $3 AND s.expediente_id = ANY($2::uuid[])
+                   AND (s.party_id = $1::uuid) IS NOT TRUE
+              ) AND NOT EXISTS (
+                SELECT 1 FROM subscribers s
+                  JOIN expediente_records e ON e.id = s.expediente_id AND e.tenant_id = s.tenant_id
+                 WHERE s.tenant_id = $3 AND s.party_id = $1::uuid
+                   AND e.anonymized_at IS NULL AND e.id <> ALL($2::uuid[])
+              ) AS reconciled`,
+      [partyId, expedienteIds, TenantContext.getOrThrow().tenantId],
+    )) as Array<{ reconciled: boolean }>;
+    return rows[0]?.reconciled === true;
   }
 
   /**

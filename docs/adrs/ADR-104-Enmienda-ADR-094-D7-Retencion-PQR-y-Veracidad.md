@@ -1,8 +1,9 @@
 # ADR-104: Retención de PQR y veracidad de los datos anonimizados (enmienda de ADR-094 D7)
 
-**Versión:** 1.0
+**Versión:** 1.1
 **Estado:** Aprobado
 **Aprobado por:** CTO, 2026-11-07: §6 puntos 1 a 3, con bloqueo total por PQR (A1 descartada por ahora). Seguimiento del mismo día: punto 4 cerrado por confirmación del responsable de que el abogado ya firmó ([acta](../legal/ACTA-PRIVACY-RETENCION-IWANA-2026-11-07.md)); punto 5 atendido con la [spec H-EXP v1.0](../specs/2026-11-07-privacy-h-exp-retencion-spec.md), pendiente de revisión e implementación. No cambia E1–E3
+**Enmienda 1.1:** aprobada por el CTO el 2026-12-28. En E2, la solicitud de supresión negada se conserva hasta anonimizar a su titular. **Sin criterio jurídico propio**: se apoya en el texto del Decreto 1377, arts. 9 y 11 (§7)
 **Fecha:** 2026-11-07
 **Autor:** AI-EM-ARCH
 **Modo activo:** Architect
@@ -43,6 +44,12 @@ La PQR del titular se identifica con el mismo alcance de tickets de la spec del 
 | `SOLICITUDES_TITULAR` | 5 años, mínimo legal | Resolución de la solicitud | Responsabilidad demostrada (Ley 1581, art. 17); se alinea con `AUTORIZACIONES_EVIDENCIA`, ya en 5 años |
 
 Al vencer, la solicitud se reduce a radicado, tipo, fechas, resultado y canal de notificación. `transferred_to` se conserva si nombra a otro operador o a una entidad. Esta enmienda solo fija el plazo; el job que lo aplica es el hueco H-EXP (§5).
+
+**Supresión negada con el titular bloqueado (enmienda 1.1).** Los 5 años son un mínimo. Una solicitud de supresión negada por deber de conservación se conserva completa mientras su titular siga en `DATOS_BLOQUEADOS`, aunque los 5 años ya hayan pasado. Cuando se anonimiza al titular, la solicitud se minimiza si su plazo venció.
+
+- **Por qué:** es lo único que enlaza la marca con la persona y sus expedientes. Si se minimiza antes, el titular no se anonimiza nunca, y su derecho a la supresión queda sin cumplir.
+- **Límite:** termina al anonimizar al titular, cuando vence su último deber de conservación. Si su alcance está sin conciliar, dura hasta que una persona lo resuelva. No alcanza a otras solicitudes.
+- **Fundamento:** Decreto 1377 de 2013, art. 11. El dato se conserva mientras lo exija la finalidad, que aquí es ejecutar la supresión aplazada por el art. 9; cumplida, se suprime.
 
 ### E3. Veracidad: ninguna marca sobre un hecho regulado
 
@@ -85,6 +92,7 @@ La regla aplica a todo campo que se añada después: estrato, segmento, régimen
 ## 7. Referencias
 
 - Circular Única SIC, Título III, num. 1.3.7 ([SIC 2021](https://www.sic.gov.co/sites/default/files/normatividad/062021/T%C3%ADtulo%20III%20ACT.pdf)); cita vigente en el [concepto CRC 516936 de 2023](https://normograma.com/crc/compilacion/docs/concepto_crc_0516936_2023.htm).
+- Decreto 1377 de 2013, arts. 9 y 11: supresión y limitación temporal ([Función Pública](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=53646), consultado el 2026-12-28).
 - Decreto 1377 de 2013, art. 9, compilado en el DUR 1074: la supresión no procede con deber legal o contractual ([concepto SIC 15-039288](https://sedeelectronica.sic.gov.co/sites/default/files/normatividad/Concepto_15-039288.pdf)).
 - ET arts. 476 num. 7 y 481 lit. h; DIAN [oficio 7447 de 2017](https://normograma.dian.gov.co/dian/compilacion/docs/oficio_dian_7447_2017.htm).
 - Ley 962 de 2005, arts. 28 y 46 ([Accounter](https://accounter.co/normatividad/oficios/conservacion-de-archivos-electronicos-de-empresas-privadas-oficio-220-268967-de-2017-2)).

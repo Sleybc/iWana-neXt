@@ -28,12 +28,19 @@ export function erasureIdentityRequired(): UnprocessableEntityException {
   });
 }
 
+export function requestTitularRequired(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_REQUEST_TITULAR_REQUIRED',
+    message: 'Asigna la ficha del titular antes de resolver la solicitud.',
+  });
+}
+
 export function erasureUnreconciledTitular(): ConflictException {
   return new ConflictException({
     code: 'PRIVACY_ERASURE_UNRECONCILED_TITULAR',
     message:
-      'El documento del solicitante coincide con un suscriptor sin conciliar; ' +
-      'concilia al titular antes de resolver la supresión.',
+      'Los expedientes no corresponden con certeza a la persona titular. ' +
+      'Revisa su ficha y su documento antes de resolver la supresión.',
   });
 }
 

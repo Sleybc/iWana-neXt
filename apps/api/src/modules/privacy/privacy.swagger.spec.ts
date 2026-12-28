@@ -126,6 +126,7 @@ describe('Privacy OpenAPI', () => {
       ['/privacy/requests/{id}/tasks/{taskId}/complete', 'post'],
       ['/privacy/requests/{id}/evidence', 'get'],
       ['/privacy/requests/{id}/verify-identity', 'post'],
+      ['/privacy/requests/{id}/titular', 'post'],
     ];
 
     for (const [path, method] of requiredOperations) {
@@ -153,6 +154,24 @@ describe('Privacy OpenAPI', () => {
       type: 'object',
       required: ['data'],
     });
+  });
+
+  it('documenta la asignación del titular con sus respuestas', () => {
+    const operation = document().paths['/privacy/requests/{id}/titular']?.post as
+      | SwaggerOperation
+      | undefined;
+
+    expect(getBodySchema(operation)).toMatchObject({
+      required: ['documentType', 'documentNumber'],
+      additionalProperties: false,
+    });
+    expect(Object.keys(operation?.responses as object).sort()).toEqual([
+      '200',
+      '400',
+      '403',
+      '404',
+      '409',
+    ]);
   });
 
   it('documenta los contratos de textos, retención e incidentes', () => {

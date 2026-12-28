@@ -71,6 +71,7 @@ export const ERASURE_CATEGORY_OPTIONS: ReadonlyArray<{ value: ErasureCategory; l
 
 export const ERASURE_BLOCKER_LABELS: Record<ErasureBlocker, string> = {
   IDENTITY_NOT_VERIFIED: 'La identidad de quien solicita aún no está verificada.',
+  TITULAR_NOT_ASSIGNED: 'Falta asignar la ficha del titular.',
   INVALID_STATUS: 'La solicitud no está en un estado que permita resolverla.',
   CONSERVATION_DUTY: 'Existe un deber de conservación vigente para estos datos.',
   UNRECONCILED_TITULAR: 'No fue posible conciliar los datos con una única persona titular.',
@@ -113,6 +114,10 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentTypeParty, string> = {
   [DocumentTypeParty.RUT]: 'RUT',
   [DocumentTypeParty.OTHER]: 'Otro documento',
 };
+
+export const DOCUMENT_TYPE_OPTIONS = (
+  Object.entries(DOCUMENT_TYPE_LABELS) as Array<[DocumentTypeParty, string]>
+).map(([value, label]) => ({ value, label }));
 
 export const RESPONSE_CHANNEL_LABELS: Record<ResponseChannel, string> = {
   EMAIL: 'Correo electrónico',

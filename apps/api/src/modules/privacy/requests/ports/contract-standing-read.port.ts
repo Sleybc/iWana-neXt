@@ -10,7 +10,7 @@ export interface ProspectDiscardRow {
 export abstract class IContractStandingReadPort {
   abstract standing(
     partyId: string | null,
-    ctx: { manager: EntityManager; requesterDocumentHmac?: string | null },
+    ctx: { manager: EntityManager; requesterDocumentHmacs?: readonly string[] },
   ): Promise<{
     subscriberIds: string[];
     contractIds: string[];
@@ -25,6 +25,17 @@ export abstract class IContractStandingReadPort {
      */
     unreconciledContractClock: boolean;
   }>;
+
+  /**
+   * ¿Los expedientes candidatos son del titular y no falta ninguno? Falso si alguno está enlazado
+   * al suscriptor de otra ficha (o sin ficha), o si un suscriptor del titular enlaza un expediente
+   * sin anonimizar que no es candidato. Con `partyId` null, cualquier suscriptor enlazado es ajeno.
+   */
+  abstract isErasureScopeReconciled(
+    partyId: string | null,
+    expedienteIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<boolean>;
 
   /**
    * Descarte verificable del prospecto (H-EXP, D-EXP-1). Obligatorio: un puerto

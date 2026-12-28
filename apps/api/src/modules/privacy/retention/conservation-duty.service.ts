@@ -58,7 +58,7 @@ export class ConservationDutyService {
   async evaluate(
     manager: EntityManager,
     partyId: string | null,
-    requesterDocumentHmac: string | null = null,
+    requesterDocumentHmac: string | readonly string[] | null = null,
     now: Date = new Date(),
   ): Promise<ConservationDutyEvaluation> {
     const evaluatedOn = bogotaCivilDate(now);
@@ -72,10 +72,11 @@ export class ConservationDutyService {
       evaluatedOn,
       clocks: { contract: null, fiscal: null },
     };
-    if (!partyId && !requesterDocumentHmac) return empty;
+    const requesterDocumentHmacs = [requesterDocumentHmac ?? []].flat().filter(Boolean);
+    if (!partyId && requesterDocumentHmacs.length === 0) return empty;
     const standing = await this.standingPort.standing(partyId, {
       manager,
-      requesterDocumentHmac,
+      requesterDocumentHmacs,
     });
     const openContract = standing.openContractIds.length > 0;
     if (!this.billingStandingPort) throw new Error('Billing standing port is not registered');

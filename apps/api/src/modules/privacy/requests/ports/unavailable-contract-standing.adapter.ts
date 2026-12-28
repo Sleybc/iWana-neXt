@@ -17,6 +17,12 @@ export class ContractStandingUnavailableAdapter implements IContractStandingRead
     );
   }
 
+  async isErasureScopeReconciled(): Promise<boolean> {
+    throw new ServiceUnavailableException(
+      'La integración de vigencia contractual aún no está instalada.',
+    );
+  }
+
   async findProspectDiscard(): Promise<ProspectDiscardRow[]> {
     throw new ServiceUnavailableException(
       'La integración de vigencia contractual aún no está instalada.',

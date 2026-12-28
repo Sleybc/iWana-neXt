@@ -87,6 +87,23 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
     });
   });
 
+  it('une los expedientes de todos los documentos sin duplicados y ordenados', async () => {
+    const byHmac: Record<string, string[]> = {
+      'hmac-a': ['exp-3', 'exp-1'],
+      'hmac-b': ['exp-2', 'exp-1'],
+    };
+    crm.findExpedienteIdsByDocumentHmac.mockImplementation(
+      async (_qr: QueryRunner, hmac: string) => byHmac[hmac],
+    );
+    const own = { ...target, requesterDocumentHmac: 'hmac-a' };
+
+    const single = await adapter.plan(own, { manager });
+    const both = await adapter.plan({ ...own, additionalDocumentHmacs: ['hmac-b'] }, { manager });
+
+    expect(single.candidateExpedienteIds).toEqual(['exp-1', 'exp-3']);
+    expect(both.candidateExpedienteIds).toEqual(['exp-1', 'exp-2', 'exp-3']);
+  });
+
   it('falla cerrado cuando no se registró el participante fiscal', async () => {
     const adapterWithoutBilling = new CrmPersonalDataErasureAdapter(
       crm as never,

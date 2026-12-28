@@ -96,8 +96,21 @@ Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), s
 | Sin facturación de menos de 10 años | Vista previa de la solicitud: `CONSERVATION_DUTY` |
 | Sin PQR respondida hace menos de 3 años ni PQR sin respuesta (ADR-104 E1) | Vista previa de la solicitud: `CONSERVATION_DUTY` |
 | El titular no es también proveedor | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED` |
+| Los expedientes son con certeza del titular: ninguno está enlazado a otra ficha y no falta ninguno de los suyos. Si la presenta un tercero, el titular tiene además ficha con documento | Vista previa de la solicitud: `UNRECONCILED_TITULAR`. Corregir el enlace o el documento. Si la solicitud se radicó sin ficha, usar «Asignar titular» en su detalle |
+| La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco. Buscar además a mano, en Terceros, fichas borradas o con otro tipo de documento: el sistema **no las detecta** |
 
-Si alguna falla, la solicitud es **No procede** y aplica el Procedimiento A.
+Si falla por deber de conservación, la solicitud es **No procede** y aplica el Procedimiento A. Si falta la ficha o los expedientes no concuerdan, corregirlo y volver a comprobar.
+
+**Revocación de un prospecto sin ficha:** el sistema no retira el consentimiento comercial de su expediente. Retirarlo en CRM antes de resolver.
+
+**Solicitudes antiguas sin documento.** No se pueden asignar, resolver ni rechazar. Contarlas en cada tenant antes de desplegar, y escalar si hay alguna:
+
+```sql
+SELECT count(*) FROM data_subject_requests
+ WHERE party_id IS NULL AND requester_kind = 'TITULAR' AND "right" IN ('SUPRIMIR', 'REVOCAR')
+   AND status IN ('RADICADA', 'INCOMPLETA', 'EN_TRAMITE', 'PRORROGADA')
+   AND (requester_document_type IS NULL OR requester_document_hmac IS NULL);
+```
 
 ### 5.2 Determinar el alcance
 
@@ -112,7 +125,7 @@ Si alguna falla, la solicitud es **No procede** y aplica el Procedimiento A.
 - los agregados sin identificación;
 - `audit_logs`: desde `90d42c7f` (D-BT-5) los escritores no le pasan texto libre; las filas anteriores pueden contenerlo, y el trigger impide reescribirlas;
 - `data_authorizations`, que es la prueba de la autorización mientras corre su plazo (ADR-094 D7);
-- la propia solicitud, que es la prueba de cumplimiento, 5 años desde su resolución (`SOLICITUDES_TITULAR`, ADR-104 E2).
+- la propia solicitud, que es la prueba de cumplimiento, 5 años desde su resolución (`SOLICITUDES_TITULAR`, ADR-104 E2). Si se negó, se conserva además hasta anonimizar a su titular.
 
 ### 5.3 Ejecutar
 
@@ -178,9 +191,11 @@ Sin PII.
 
 La herramienta es `apps/api/src/cli/anonymize-titular.ts`. Se usa únicamente después de que el Oficial haya confirmado que la supresión procede y el Aprobador haya dejado constancia escrita en el ticket. El UUID de solicitud identifica el caso dentro del tenant; el ticket operativo conserva el número de radicado, tenant, aprobación y conteos, nunca PII.
 
+> **Comprobar a mano antes de `--apply`.** El CLI no revisa contratos: anonimiza a un titular con contrato abierto. Confirmar en CRM que no los hay. Tampoco avisa si el titular tiene otro expediente enlazado que no se indicó: revisar que estén todos. Un expediente de otra ficha lo detiene siempre, también con `--confirm-unmatched`.
+
 ### A.1 Inventario y alcance de escritura
 
-El CLI toma el `party_id` únicamente de la solicitud. Los expedientes son IDs UUID repetibles indicados por el Oficial; antes de escribir se comparan sus `document_number_hmac` con `requester_document_hmac`. Si falta alguno o difiere, la ejecución se detiene salvo que el Oficial registre el motivo en el ticket y agregue `--confirm-unmatched`. La excepción para repetir un expediente tras su anonimización solo aplica si el HMAC ya es `NULL` y la verificación completa de todos sus campos inventariados confirma cero residuos; un expediente con HMAC ausente y datos personales todavía presentes sigue sujeto a confirmación.
+El CLI toma el `party_id` únicamente de la solicitud. Los expedientes son IDs UUID repetibles indicados por el Oficial; antes de escribir se comparan sus `document_number_hmac` con el documento del titular: el de la solicitud si la presentó él, o el de su ficha si la presentó un apoderado, representante o causahabiente. Si falta alguno o difiere, la ejecución se detiene salvo que el Oficial registre el motivo en el ticket y agregue `--confirm-unmatched`. La excepción para repetir un expediente tras su anonimización solo aplica si el HMAC ya es `NULL` y la verificación completa de todos sus campos inventariados confirma cero residuos; un expediente con HMAC ausente y datos personales todavía presentes sigue sujeto a confirmación.
 
 | Tabla                                      | Campos anonimizados                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -360,10 +375,24 @@ Solo lleva UUID internos y códigos, sin valores personales.
 | `FISCAL_UNRECONCILED` | Un documento fiscal emitido o anulado sin `issue_date` válida | Facturación |
 | `PROSPECT_UNRECONCILED` | Un prospecto `DESCARTADO` sin fecha de descarte verificable | CRM / Comercial |
 | `MISSING_REQUEST_CLOSURE` | Una solicitud terminal sin fecha de cierre (`resolved_at` o `closed_at`) | Oficial de privacidad |
+| `UNRECONCILED_SCOPE` | No se sabe con certeza qué expedientes son del titular. Ver abajo | Oficial de privacidad |
+
+**Cómo resolver `UNRECONCILED_SCOPE`.** El motor lo reintenta en cada corrida, pero no se resuelve solo. No anonimiza nada y deja la marca abierta.
+
+| Causa | Salida |
+| --- | --- |
+| Ninguna supresión negada la presentó el propio titular (solo apoderado, representante o causahabiente) | Verificar cuáles son sus expedientes antes de tramitar la supresión |
+| Un expediente con su documento está enlazado al suscriptor de otra ficha, o de ninguna | Conciliar las dos fichas con CRM. `anonymize-titular` también se detiene en este caso |
+| Su suscriptor enlaza un expediente con otro documento o sin documento | Comprobar de quién es. Corregir el enlace o el documento; si es del titular, el Anexo A permite incluirlo con `--expediente` y el motivo en el ticket |
+| Es un prospecto cuyo expediente ya no está descartado, o tiene suscriptor, contrato o cuenta activa | Revisar el expediente en CRM |
+
+El dry-run muestra el segundo y el tercer caso como `eligible`: esa comprobación solo corre con `--apply`.
 
 El reloj nunca se inventa: un dato ausente no equivale a un plazo cero. Un contrato abierto o un deber de conservación vigente (contractual, fiscal o PQR) conservan por sí mismos. En esos casos el titular no aparece como no conciliado, y la incidencia reaparece cuando ese deber termina. Por la API pasa lo mismo: el 409 `CONTRACT_UNRECONCILED` o `FISCAL_UNRECONCILED` solo responde cuando nada más justifica conservar. Un prospecto con una PQR respondida hace menos de 3 años, o sin respuesta, se conserva por `PQR_SOPORTES` (ADR-104).
 
-**`--apply`.** Procesa por lotes de 100 hasta `COMPLETE` o `ATTENTION_REQUIRED`. Cada objetivo deja su fila en `privacy_retention_expiry_runs` con `estado` y `reason_code`.
+**`--apply`.** Recorre en lotes de 100 todo lo vencido: un objetivo en `ATTENTION_REQUIRED` no detiene los lotes siguientes. `final` describe solo el último lote; el resultado de la corrida es el código de salida. Cada objetivo deja su fila en `privacy_retention_expiry_runs` con `estado` y `reason_code`.
+
+**`--verify-only`.** Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve.
 
 **Códigos de salida:**
 

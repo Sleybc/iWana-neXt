@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/comm
 import { InjectDataSource } from '@nestjs/typeorm';
 import { isValidSchemaName, runInTenantSchema, TenantContext } from '@iwana/db';
 import {
+  MAINTENANCE_JOB_RETENTION,
   PrivacyRetentionExpiryTenantJobSchema,
   type PrivacyRetentionExpiryTenantJob,
 } from '@iwana/shared';
@@ -76,16 +77,17 @@ export class RetentionExpiryProcessor extends WorkerHost implements OnApplicatio
   }
 
   async onApplicationBootstrap(): Promise<void> {
+    // Cada ejecución hereda las opciones de la anterior: sin retirarlo no recibiría la retención.
+    const repeat = { pattern: RETENTION_EXPIRY_CRON_PATTERN, tz: RETENTION_EXPIRY_TIME_ZONE };
+    await this.queue.removeRepeatable(
+      RETENTION_EXPIRY_SWEEP_JOB,
+      repeat,
+      RETENTION_EXPIRY_REPEATABLE_JOB_ID,
+    );
     await this.queue.add(
       RETENTION_EXPIRY_SWEEP_JOB,
       {},
-      {
-        repeat: {
-          pattern: RETENTION_EXPIRY_CRON_PATTERN,
-          tz: RETENTION_EXPIRY_TIME_ZONE,
-        },
-        jobId: RETENTION_EXPIRY_REPEATABLE_JOB_ID,
-      },
+      { repeat, jobId: RETENTION_EXPIRY_REPEATABLE_JOB_ID, ...MAINTENANCE_JOB_RETENTION },
     );
     this.logger.log('[retention-expiry] Job repetible registrado (04:00 America/Bogota).');
   }
@@ -116,7 +118,7 @@ export class RetentionExpiryProcessor extends WorkerHost implements OnApplicatio
         jobId: makeRetentionExpiryTenantJobId(tenant.id, date),
         attempts: RETENTION_EXPIRY_ATTEMPTS,
         backoff: { type: 'exponential', delay: RETENTION_EXPIRY_BACKOFF_MS },
-        removeOnComplete: false,
+        ...MAINTENANCE_JOB_RETENTION,
       });
     }
   }
@@ -155,14 +157,19 @@ export class RetentionExpiryProcessor extends WorkerHost implements OnApplicatio
           }),
       ),
     );
-    if (result.status === 'CONTINUE') {
+    this.logger.log(
+      `[retention-expiry] Lote procesado: tenantId=${tenant.tenantId} runId=${payload.runId} status=${result.status} ` +
+        `counts=${JSON.stringify(result.counts)} reasonCounts=${JSON.stringify(result.reasonCounts)}`,
+    );
+    // Decide el cursor, no el estado: un lote con retenidas no detiene la corrida.
+    if (result.nextCursor) {
       // El cursor quedó persistido con el runId: el siguiente lote retoma
       // donde quedó; el ledger vuelve no-op lo ya completado.
       await this.queue.add(RETENTION_EXPIRY_TENANT_JOB, payload, {
-        jobId: `${makeRetentionExpiryTenantJobId(tenant.tenantId, bogotaCivilDate(new Date()))}:lote-${Date.now()}`,
+        jobId: `${makeRetentionExpiryTenantJobId(tenant.tenantId, bogotaCivilDate(new Date()))}-lote-${Date.now()}`,
         attempts: RETENTION_EXPIRY_ATTEMPTS,
         backoff: { type: 'exponential', delay: RETENTION_EXPIRY_BACKOFF_MS },
-        removeOnComplete: false,
+        ...MAINTENANCE_JOB_RETENTION,
       });
     }
   }

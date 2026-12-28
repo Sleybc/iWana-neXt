@@ -261,6 +261,7 @@ import type {
 import {
   createDataSubjectRequestSchema,
   createLegalTextSchema,
+  assignRequestTitularSchema,
   createPrivacyIncidentSchema,
   createDataAuthorizationSchema,
   dataAuthorizationViewSchema,
@@ -284,6 +285,7 @@ import {
   type CreateDataAuthorization,
   type CreateDataSubjectRequest,
   type CreateLegalText,
+  type AssignRequestTitular,
   type CreatePrivacyIncident,
   type DataAuthorizationView,
   type DataSubjectRequestDetail,
@@ -11453,6 +11455,18 @@ export const privacyApi = {
       method: 'POST',
       body: JSON.stringify(createDataSubjectRequestSchema.parse(payload)),
     }),
+
+  /** Asigna la ficha del titular a una solicitud abierta. El documento viaja solo en el cuerpo. */
+  assignTitular: async (
+    id: string,
+    payload: AssignRequestTitular,
+  ): Promise<DataSubjectRequestDetail> => {
+    const detail = await request<unknown>(`/privacy/requests/${id}/titular`, {
+      method: 'POST',
+      body: JSON.stringify(assignRequestTitularSchema.parse(payload)),
+    });
+    return dataSubjectRequestDetailSchema.parse(detail);
+  },
 
   requireInfo: (id: string, payload: { missingItems: string; channel: ResponseChannel }) =>
     request<unknown>(`/privacy/requests/${id}/require-info`, {

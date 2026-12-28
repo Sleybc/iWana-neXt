@@ -895,17 +895,16 @@ La ultima fila esta medida en el listado real de la sesion, y cuenta tambien con
 `sec-eng`, en solo lectura, contrasto con el codigo las skills de sesion, NestJS, colas y dependencias: 14 hallazgos (2 P1, 8 P2, 4 P3) y 3 omisiones. Se verifico cada uno y se corrigieron todos. Los dos P1:
 
 - La foto de accesos no se regenera: es la linea base, y la diferencia se anota a mano.
-- El procesador puesto como modelo de colas encola con un identificador que BullMQ rechaza (hallazgo 2).
+- El procesador puesto como modelo de colas encolaba con un identificador que BullMQ rechaza. Corregido el 2026-12-28 (`INFORME-PRIVACY-H-EXP-FASE-1-CIERRE-v1.0.md` §8).
 
 ### Hallazgos fuera de alcance
 
 1. **Apagado sin cierre de jobs. Resuelto el 2026-12-28.** Ni `apps/api/src/main.ts` ni `apps/worker/src/main.ts` llamaban `enableShutdownHooks()`, y un despliegue cortaba el job en curso. Incumplía ADR-105 §2, condición 6. Reproducido y corregido: `INFORME-PLATAFORMA-DOCKER-AUDITORIA-v1.0.md` §5.3.
-2. **Cola de vencimiento de retencion.** `retention-expiry.processor.ts:162` encola el lote siguiente con un `jobId` que lleva «:», y BullMQ lo rechaza. Con mas de 100 datos vencidos en una empresa, el job acaba fallido y avanza unos 500 al dia como maximo. La prueba simula `queue.add` y no lo ve. Leido en el codigo, no reproducido.
-3. **Refresh tras una suspension.** `users.service.ts` solo marca los access ya emitidos: un refresh anterior vuelve a servir si la cuenta se reactiva. Severidad baja.
-4. **Cambio de contraseña en plataforma** sin contador de intentos fallidos (`platform-users.service.ts`, `changePassword`).
-5. El comentario inicial de `access-route-snapshot.arch.spec.ts` recomienda regenerar el fixture, que es el error que copiaba la skill.
-6. **Gotcha 11 de `AGENTS.md` desfasado.** `TenantContext.getOrThrow()` lanza `TenantContextMissingError` y `TenantContextMissingFilter` responde 400, no 500. Se informa; no se edita.
-7. **`react-leaflet`** está instalado en `apps/portal` sin ningun import, con licencia Hippocratic-2.1.
-8. **Sin detector de secretos en CI**, aunque `INFORME-MOD01-CIERRE-v1.0.md` dice que TruffleHog está configurado.
-9. Tres avisos moderados de `pnpm audit` no figuran en `INFORME-PLAT-DEPS-CRITICAS-CIERRE-v1.0.md` §13: `minimatch` GHSA-c859-jr93-m5j4, `semver` GHSA-rfgr-cjwv-66j6 y `cron-parser` GHSA-r9w7-75q6-r884.
-10. El comentario de `packages/shared/src/contracts/crm/contract-signature.ts:166` cita `bullmq-specialist`. Es codigo: se cambia con el siguiente trabajo en ese archivo.
+2. **Refresh tras una suspension.** `users.service.ts` solo marca los access ya emitidos: un refresh anterior vuelve a servir si la cuenta se reactiva. Severidad baja.
+3. **Cambio de contraseña en plataforma** sin contador de intentos fallidos (`platform-users.service.ts`, `changePassword`).
+4. El comentario inicial de `access-route-snapshot.arch.spec.ts` recomienda regenerar el fixture, que es el error que copiaba la skill.
+5. **Gotcha 11 de `AGENTS.md` desfasado.** `TenantContext.getOrThrow()` lanza `TenantContextMissingError` y `TenantContextMissingFilter` responde 400, no 500. Se informa; no se edita.
+6. **`react-leaflet`** está instalado en `apps/portal` sin ningun import, con licencia Hippocratic-2.1.
+7. **Sin detector de secretos en CI**, aunque `INFORME-MOD01-CIERRE-v1.0.md` dice que TruffleHog está configurado.
+8. Tres avisos moderados de `pnpm audit` no figuran en `INFORME-PLAT-DEPS-CRITICAS-CIERRE-v1.0.md` §13: `minimatch` GHSA-c859-jr93-m5j4, `semver` GHSA-rfgr-cjwv-66j6 y `cron-parser` GHSA-r9w7-75q6-r884.
+9. El comentario de `packages/shared/src/contracts/crm/contract-signature.ts:166` cita `bullmq-specialist`. Es codigo: se cambia con el siguiente trabajo en ese archivo.

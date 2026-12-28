@@ -31,6 +31,7 @@ import { BillingTitularErasureParticipant } from '../modules/billing/privacy/bil
 import { AssuranceTitularErasureParticipant } from '../modules/assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../modules/network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../modules/inventory/privacy/supplier-profile-read.adapter';
+import { CrmContractStandingReadAdapter } from '../modules/crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../modules/crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { MediaService } from '../modules/media/media.service';
@@ -602,6 +603,9 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
               openContractIds: [],
               lastTerminatedAt: null,
             }),
+            isErasureScopeReconciled: (
+              ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
+            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },

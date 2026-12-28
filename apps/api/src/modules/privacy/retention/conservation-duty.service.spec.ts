@@ -27,6 +27,7 @@ function standingPort(overrides = {}) {
       unreconciledContractClock: false,
       ...overrides,
     })),
+    isErasureScopeReconciled: jest.fn(async () => true),
     findProspectDiscard: jest.fn(async () => []),
     listProspectDiscard: jest.fn(async () => []),
   };
@@ -68,6 +69,23 @@ describe('ConservationDutyService (extraído de requests.service.ts)', () => {
     const service = new ConservationDutyService(standingPort());
     await expect(service.evaluate(managerWithPolicies({}), null, null)).resolves.toEqual(
       expect.objectContaining({ applies: false, openContract: false, retention: false }),
+    );
+  });
+
+  it.each([
+    [null, []],
+    ['hmac-a', ['hmac-a']],
+    [
+      ['hmac-a', 'hmac-b'],
+      ['hmac-a', 'hmac-b'],
+    ],
+  ])('consulta la vigencia con todos los documentos (%j)', async (input, expected) => {
+    const port = standingPort();
+    const service = new ConservationDutyService(port, billingPort(), pqrPort());
+    await service.evaluate(managerWithPolicies({}), PARTY, input);
+    expect(port.standing).toHaveBeenCalledWith(
+      PARTY,
+      expect.objectContaining({ requesterDocumentHmacs: expected }),
     );
   });
 

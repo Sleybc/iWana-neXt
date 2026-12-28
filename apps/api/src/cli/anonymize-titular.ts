@@ -109,6 +109,7 @@ interface TenantColumn {
 interface RequestRow {
   id: string;
   party_id: string | null;
+  requester_kind: string;
   requester_document_hmac: string | null;
 }
 
@@ -1025,12 +1026,22 @@ async function anonymizeTitularInTransaction(
     await queryRunner.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
   }
   const request = (await queryRunner.query(
-    `SELECT id::text, party_id::text, requester_document_hmac
+    `SELECT id::text, party_id::text, requester_kind, requester_document_hmac
        FROM data_subject_requests WHERE id = $1::uuid FOR SHARE`,
     [requestId],
   )) as RequestRow[];
   if (!request[0]) throw new AnonymizeTitularCliError('No se encontró la solicitud indicada.');
   const requestRow = request[0];
+  const partyId = requestRow.party_id;
+  const config = new ConfigService(process.env);
+  const partyParticipant = new PartyTitularErasureParticipant(config);
+  // El documento de la solicitud es de quien la presenta: si no es el titular, vale el de su ficha.
+  let titularDocumentHmac: string | null = null;
+  if (requestRow.requester_kind === 'TITULAR') {
+    titularDocumentHmac = requestRow.requester_document_hmac;
+  } else if (partyId) {
+    titularDocumentHmac = await partyParticipant.documentHmac(partyId, queryRunner);
+  }
 
   let potentialLeads = 0;
   if (tableExists(columns, 'potential_leads')) {
@@ -1062,14 +1073,26 @@ async function anonymizeTitularInTransaction(
       );
     }
   }
+  if (columnOf(columns, 'subscribers', 'expediente_id')) {
+    // Lo ya marcado por esta solicitud es remediación: no se vuelve a decidir de quién es.
+    const foreignExpedientes = await countRows(
+      queryRunner,
+      'subscribers',
+      'expediente_id = ANY($1::uuid[]) AND (party_id = $2::uuid) IS NOT TRUE',
+      [effectiveExpedienteIds.filter((id) => !markedExpedienteSet.has(id)), partyId],
+    );
+    if (foreignExpedientes > 0) {
+      throw new AnonymizeTitularCliError(
+        'Un expediente indicado está enlazado a un suscriptor que no es de la ficha de la solicitud; corrige el enlace o retíralo. No se aplicaron cambios.',
+      );
+    }
+  }
+
   let unmatchedExpedientes = 0;
   for (const row of expedienteRows) {
     // Ya marcado por esta solicitud: es remediación, no un alcance nuevo sin HMAC.
     if (markedExpedienteSet.has(String(row.id).toLowerCase())) continue;
-    if (
-      requestRow.requester_document_hmac &&
-      row.document_number_hmac === requestRow.requester_document_hmac
-    ) {
+    if (titularDocumentHmac && row.document_number_hmac === titularDocumentHmac) {
       continue;
     }
     if (!row.document_number_hmac && columnOf(columns, 'expediente_records', 'full_name')) {
@@ -1091,7 +1114,6 @@ async function anonymizeTitularInTransaction(
     );
   }
 
-  const partyId = requestRow.party_id;
   let partyRows: Array<{ id: string }> = [];
   if (partyId) {
     if (!tableExists(columns, 'party'))
@@ -1133,12 +1155,11 @@ async function anonymizeTitularInTransaction(
     String(left.id).toLowerCase().localeCompare(String(right.id).toLowerCase()),
   );
   const subscriberIds = subscriberRows.map((row) => row.id);
-  const config = new ConfigService(process.env);
   const crmParticipant = new CrmTitularErasureParticipant(config);
   const userParticipant = new UserAccountErasureParticipant(config);
   const adapter = new CrmPersonalDataErasureAdapter(
     crmParticipant,
-    new PartyTitularErasureParticipant(config),
+    partyParticipant,
     userParticipant,
     new WfmTitularErasureParticipant(config),
     new ExecutionOrderTitularErasureParticipant(config),
@@ -1154,7 +1175,7 @@ async function anonymizeTitularInTransaction(
     {
       requestId,
       partyId,
-      requesterDocumentHmac: requestRow.requester_document_hmac,
+      requesterDocumentHmac: titularDocumentHmac,
     },
     effectiveExpedienteIds,
     queryRunner,

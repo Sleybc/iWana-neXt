@@ -1,11 +1,12 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { DataSubjectRequestDetail, ErasurePreview } from '@iwana/shared';
+import type { DataSubjectRequestDetail, DocumentTypeParty, ErasurePreview } from '@iwana/shared';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import { PrivacyRequestDetail } from './PrivacyRequestDetail';
 
 const requestId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const candidateId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const assignedPartyId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 const requestDetail: DataSubjectRequestDetail = {
   request: {
@@ -66,6 +67,7 @@ const getRequestMock = jest.spyOn(privacyApi, 'getRequest');
 const getErasurePreviewMock = jest.spyOn(privacyApi, 'getErasurePreview');
 const resolveRequestMock = jest.spyOn(privacyApi, 'resolveRequest');
 const completeTaskMock = jest.spyOn(privacyApi, 'completeTask');
+const assignTitularMock = jest.spyOn(privacyApi, 'assignTitular');
 
 function renderDetail({ canViewSensitive = true, canManage = true } = {}) {
   return render(
@@ -86,6 +88,14 @@ beforeEach(() => {
   getErasurePreviewMock.mockResolvedValue(eligiblePreview);
   resolveRequestMock.mockResolvedValue(undefined);
   completeTaskMock.mockResolvedValue(undefined);
+  assignTitularMock.mockImplementation(async () => {
+    const assigned = {
+      ...requestDetail,
+      request: { ...requestDetail.request, partyId: assignedPartyId },
+    };
+    getRequestMock.mockResolvedValue(assigned);
+    return assigned;
+  });
 });
 
 describe('PrivacyRequestDetail · tareas de suplantación', () => {
@@ -319,6 +329,58 @@ describe('PrivacyRequestDetail · supresión', () => {
     expect(resolveRequestMock).not.toHaveBeenCalled();
   });
 
+  it('sin ficha asignada muestra el bloqueo y no deja confirmar', async () => {
+    const user = userEvent.setup();
+    getErasurePreviewMock.mockResolvedValue({
+      ...eligiblePreview,
+      eligible: false,
+      blockers: ['TITULAR_NOT_ASSIGNED'],
+    });
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    expect(await within(dialog).findByText('Falta asignar la ficha del titular.')).toBeVisible();
+    await user.click(within(dialog).getByRole('checkbox'));
+    expect(within(dialog).getByRole('button', { name: 'Resolver y anonimizar' })).toBeDisabled();
+  });
+
+  const titularRequired = () =>
+    new ApiError(
+      409,
+      'PRIVACY_REQUEST_TITULAR_REQUIRED',
+      'Asigna la ficha del titular antes de resolver la solicitud.',
+    );
+
+  it('al suprimir, el rechazo por falta de ficha se ve dentro del diálogo', async () => {
+    const user = userEvent.setup();
+    resolveRequestMock.mockRejectedValueOnce(titularRequired());
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    await user.click(await within(dialog).findByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Resolver y anonimizar' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Asigna la ficha del titular antes de resolver la solicitud.',
+    );
+  });
+
+  it('al revocar, el rechazo por falta de ficha se ve en el detalle', async () => {
+    const user = userEvent.setup();
+    getRequestMock.mockResolvedValue({
+      ...requestDetail,
+      request: { ...requestDetail.request, right: 'REVOCAR' },
+    });
+    resolveRequestMock.mockRejectedValueOnce(titularRequired());
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Responder y cerrar' }));
+    const form = screen.getByRole('region', { name: 'Datos del cambio' });
+    await user.click(within(form).getByRole('button', { name: 'Insertar plantilla' }));
+    await user.click(within(form).getByRole('button', { name: 'Confirmar' }));
+    expect(
+      await screen.findByText('Asigna la ficha del titular antes de resolver la solicitud.'),
+    ).toBeVisible();
+  });
+
   it('recarga la vista previa y exige una nueva confirmación si cambian los expedientes', async () => {
     const user = userEvent.setup();
     getErasurePreviewMock
@@ -371,6 +433,51 @@ describe('PrivacyRequestDetail · supresión', () => {
     expect(screen.getByText('Identificación')).toBeInTheDocument();
     expect(screen.getByText('Operación y soporte')).toBeInTheDocument();
     expect(screen.queryByText('IDENTIFICACION')).not.toBeInTheDocument();
+  });
+
+  describe('quién presenta la solicitud', () => {
+    const notice = /se anonimizan los datos de la persona titular/i;
+
+    async function openErasureDialog() {
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+      return screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    }
+
+    it('titular: el detalle lo dice y el diálogo de supresión no agrega aviso', async () => {
+      renderDetail();
+      const summary = await screen.findByRole('region', { name: 'Resumen de la solicitud' });
+      expect(within(summary).getByText('Titular de los datos')).toBeInTheDocument();
+
+      const dialog = await openErasureDialog();
+      expect(await within(dialog).findByText('Expedientes encontrados:')).toBeInTheDocument();
+      expect(within(dialog).queryByText(notice)).not.toBeInTheDocument();
+    });
+
+    it('apoderado: el detalle lo dice y el diálogo aclara de quién son los datos', async () => {
+      getRequestMock.mockResolvedValue({
+        ...requestDetail,
+        request: { ...requestDetail.request, requesterKind: 'APODERADO' },
+      });
+      renderDetail();
+      const summary = await screen.findByRole('region', { name: 'Resumen de la solicitud' });
+      expect(within(summary).getByText('Apoderado')).toBeInTheDocument();
+
+      const dialog = await openErasureDialog();
+      expect(await within(dialog).findByText(notice)).toHaveTextContent(
+        'La solicitud la presenta el apoderado. Se anonimizan los datos de la persona titular, no los de quien la presenta.',
+      );
+    });
+
+    it('sin la clave de datos sensibles también muestra quién la presenta', async () => {
+      getRequestMock.mockResolvedValue({
+        ...requestDetail,
+        request: { ...requestDetail.request, requesterKind: 'CAUSAHABIENTE' },
+      });
+      renderDetail({ canViewSensitive: false });
+      const summary = await screen.findByRole('region', { name: 'Resumen de la solicitud' });
+      expect(within(summary).getByText('Causahabiente')).toBeInTheDocument();
+    });
   });
 
   describe('lectura sensible', () => {
@@ -622,5 +729,271 @@ describe('PrivacyRequestDetail · CA-UX-PRIV-42, campos y casillas de 44 px (lg)
 
     await user.click(await screen.findByRole('button', { name: 'Marcar como completada' }));
     expect(await screen.findByRole('textbox', { name: 'Nota de cierre' })).toHaveClass('h-11');
+  });
+});
+
+describe('PrivacyRequestDetail · ficha del titular', () => {
+  const bannerText = 'Falta la ficha del titular';
+  const documentNumber = '900123';
+
+  function withRequest(changes: Partial<DataSubjectRequestDetail['request']>) {
+    return { ...requestDetail, request: { ...requestDetail.request, ...changes } };
+  }
+
+  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Asignar titular' }));
+    return screen.findByRole('dialog', { name: 'Asignar titular' });
+  }
+
+  async function fill(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+    await user.type(within(dialog).getByLabelText('Número de documento'), documentNumber);
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: /Confirmo que esta es la persona titular/ }),
+    );
+  }
+
+  const confirmButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole('button', { name: 'Asignar titular' });
+
+  it.each(['RADICADA', 'INCOMPLETA', 'EN_TRAMITE', 'PRORROGADA'] as const)(
+    'en %s y sin ficha avisa y ofrece asignarla',
+    async (status) => {
+      getRequestMock.mockResolvedValue(withRequest({ status }));
+      renderDetail();
+      expect(await screen.findByText(bannerText)).toBeInTheDocument();
+      expect(
+        screen.getByText('Asígnala para poder resolver o rechazar una supresión o una revocación.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Asignar titular' })).toBeEnabled();
+    },
+  );
+
+  it.each([
+    ['desistida', { status: 'DESISTIDA' as const }],
+    ['resuelta', { status: 'RESUELTA' as const }],
+    ['no procedente', { status: 'NO_PROCEDENTE' as const }],
+    ['trasladada', { status: 'TRASLADADA' as const }],
+    ['con ficha', { partyId: assignedPartyId }],
+  ])('solicitud %s: no avisa', async (_name, changes) => {
+    getRequestMock.mockResolvedValue(withRequest(changes));
+    renderDetail();
+    await screen.findByRole('region', { name: 'Resumen de la solicitud' });
+    expect(screen.queryByText(bannerText)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Asignar titular' })).not.toBeInTheDocument();
+  });
+
+  it('sin permiso de gestión avisa sin botón', async () => {
+    renderDetail({ canManage: false });
+    expect(await screen.findByText(bannerText)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Asignar titular' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['TITULAR' as const, 'Debe ser el mismo documento de la solicitud.'],
+    [
+      'APODERADO' as const,
+      'Escribe el documento de la persona titular, no el de quien presenta la solicitud.',
+    ],
+  ])('la ayuda del documento depende de quién presenta: %s', async (requesterKind, help) => {
+    getRequestMock.mockResolvedValue(withRequest({ requesterKind }));
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    expect(within(dialog).getByLabelText('Número de documento')).toHaveAccessibleDescription(help);
+  });
+
+  it('exige documento y casilla antes de confirmar', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    const checkbox = within(dialog).getByRole('checkbox', {
+      name: 'Confirmo que esta es la persona titular. No se podrá cambiar después.',
+    });
+    expect(confirmButton(dialog)).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('Número de documento'), '   ');
+    await user.click(checkbox);
+    expect(confirmButton(dialog)).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('Número de documento'), documentNumber);
+    expect(confirmButton(dialog)).toBeEnabled();
+    await user.click(checkbox);
+    expect(confirmButton(dialog)).toBeDisabled();
+    expect(assignTitularMock).not.toHaveBeenCalled();
+  });
+
+  it('envía tipo y número, cierra, recarga el detalle y refresca la bandeja', async () => {
+    const onChanged = jest.fn();
+    const user = userEvent.setup();
+    render(
+      <PrivacyRequestDetail
+        requestId={requestId}
+        open
+        onClose={jest.fn()}
+        canManage
+        canViewSensitive
+        onChanged={onChanged}
+      />,
+    );
+    const dialog = await openDialog(user);
+    await user.click(within(dialog).getByRole('combobox', { name: 'Tipo de documento' }));
+    await user.click(await screen.findByRole('option', { name: 'Cédula de extranjería' }));
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Asignar titular' })).toBeNull(),
+    );
+    expect(assignTitularMock).toHaveBeenCalledWith(requestId, {
+      documentType: 'CE',
+      documentNumber,
+    });
+    await waitFor(() => expect(screen.queryByText(bannerText)).not.toBeInTheDocument());
+    expect(await screen.findByText('La ficha del titular quedó asignada.')).toBeInTheDocument();
+    expect(getRequestMock).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('tras asignar vuelve a pedir el detalle y conserva los datos de quien presenta', async () => {
+    const requester = {
+      name: 'Persona de prueba',
+      documentType: 'CC' as DocumentTypeParty,
+      document: '0000000000',
+      contact: 'prueba@example.test',
+    };
+    getRequestMock.mockResolvedValue(withRequest({ requester }));
+    // La respuesta de la asignación no trae `requester`; solo la lectura del detalle.
+    assignTitularMock.mockImplementation(async () => {
+      getRequestMock.mockResolvedValue(withRequest({ requester, partyId: assignedPartyId }));
+      return withRequest({ partyId: assignedPartyId });
+    });
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+
+    await waitFor(() => expect(screen.queryByText(bannerText)).not.toBeInTheDocument());
+    expect(getRequestMock).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(requester.name)).toBeInTheDocument();
+    expect(screen.getByText(requester.contact)).toBeInTheDocument();
+  });
+
+  it('si la presenta un tercero exige repetir el número y que coincida', async () => {
+    getRequestMock.mockResolvedValue(withRequest({ requesterKind: 'APODERADO' }));
+    const user = userEvent.setup();
+    renderDetail();
+    let dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText('Número de documento'), documentNumber);
+    await user.click(
+      within(dialog).getByRole('checkbox', {
+        name: 'Confirmo que esta es la persona titular que figura en los documentos presentados. No se podrá cambiar después.',
+      }),
+    );
+    const repeat = within(dialog).getByLabelText('Repite el número de documento');
+    expect(confirmButton(dialog)).toBeDisabled();
+    expect(within(dialog).queryByText('Los números no coinciden.')).not.toBeInTheDocument();
+
+    await user.type(repeat, '900132');
+    expect(confirmButton(dialog)).toBeDisabled();
+    expect(repeat).toHaveAccessibleDescription('Los números no coinciden.');
+
+    await user.clear(repeat);
+    await user.type(repeat, `  ${documentNumber} `);
+    expect(within(dialog).queryByText('Los números no coinciden.')).not.toBeInTheDocument();
+    expect(confirmButton(dialog)).toBeEnabled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    dialog = await openDialog(user);
+    expect(within(dialog).getByLabelText('Repite el número de documento')).toHaveValue('');
+  });
+
+  it('si la presenta el titular no pide repetir el número', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    expect(
+      within(dialog).queryByLabelText('Repite el número de documento'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('mientras envía deshabilita el botón y no permite un segundo envío', async () => {
+    assignTitularMock.mockReturnValue(new Promise(() => undefined));
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+    const busyButton = within(dialog).getByRole('button', { name: 'Asignando…' });
+    expect(busyButton).toBeDisabled();
+    await user.click(busyButton);
+    expect(assignTitularMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [404, 'PRIVACY_REQUEST_TITULAR_NOT_FOUND', 1],
+    [409, 'PRIVACY_REQUEST_TITULAR_MISMATCH', 1],
+    [409, 'PRIVACY_REQUEST_TITULAR_ALREADY_ASSIGNED', 2],
+    [409, 'PRIVACY_REQUEST_INVALID_TRANSITION', 2],
+    [400, 'BAD_REQUEST', 1],
+  ])('%s %s: muestra el mensaje y conserva lo escrito', async (status, code, loads) => {
+    assignTitularMock.mockRejectedValue(new ApiError(status, code, `Mensaje de ${code}`));
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(`Mensaje de ${code}`);
+    expect(within(dialog).getByLabelText('Número de documento')).toHaveValue(documentNumber);
+    expect(within(dialog).getByRole('checkbox')).toBeChecked();
+    await waitFor(() => expect(getRequestMock).toHaveBeenCalledTimes(loads));
+  });
+
+  it('un fallo sin respuesta de la API usa un mensaje genérico', async () => {
+    assignTitularMock.mockRejectedValue(new Error('network'));
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openDialog(user);
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'No fue posible asignar el titular. Inténtalo de nuevo.',
+    );
+  });
+
+  it('al cancelar borra el documento, la casilla y el error', async () => {
+    assignTitularMock.mockRejectedValue(new ApiError(404, 'X', 'Mensaje'));
+    const user = userEvent.setup();
+    renderDetail();
+    let dialog = await openDialog(user);
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+    await within(dialog).findByRole('alert');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+    dialog = await openDialog(user);
+    expect(within(dialog).getByLabelText('Número de documento')).toHaveValue('');
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('tras asignar, la supresión vuelve a pedir la vista previa', async () => {
+    getErasurePreviewMock
+      .mockResolvedValueOnce({ ...eligiblePreview, candidateExpedienteIds: [] })
+      .mockResolvedValueOnce(eligiblePreview);
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const first = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    await user.click(await within(first).findByRole('button', { name: 'Cancelar' }));
+
+    const dialog = await openDialog(user);
+    await fill(user, dialog);
+    await user.click(confirmButton(dialog));
+    await waitFor(() => expect(screen.queryByText(bannerText)).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Resolver' }));
+    const second = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    expect(await within(second).findByText('1', { selector: 'span' })).toBeInTheDocument();
+    expect(getErasurePreviewMock).toHaveBeenCalledTimes(2);
   });
 });

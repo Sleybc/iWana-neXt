@@ -3,6 +3,7 @@ import {
   RETENTION_EXPIRY_BATCH_LIMIT,
   RETENTION_EXPIRY_RULES_VERSION,
   RetentionExpiryService,
+  type RetentionExpiryCursor,
 } from './retention-expiry.service';
 
 function managerStub(rows: Record<string, unknown[]> = {}): EntityManager & {
@@ -55,6 +56,7 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
         openContractIds: [],
         lastTerminatedAt: null,
       })),
+      isErasureScopeReconciled: jest.fn(async () => true),
       findProspectDiscard: jest.fn(async () => []),
       // B5: los puertos de standing son obligatorios (abstractos); el doble
       // los implementa siempre, sin guardas inalcanzables en el servicio.
@@ -97,7 +99,8 @@ describe('RetentionExpiryService.previewTenant (H-EXP B1)', () => {
         {
           id: request,
           party_id: party,
-          requester_document_hmac: null,
+          requester_kind: 'TITULAR',
+          hmac: null,
           identity_verified_at: new Date('2026-01-01'),
         },
       ],
@@ -127,7 +130,8 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
           id: request,
           party_id: party,
           status: 'NO_PROCEDENTE',
-          requester_document_hmac: null,
+          requester_kind: 'TITULAR',
+          hmac: null,
           identity_verified_at: new Date(),
         },
       ],
@@ -162,7 +166,8 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
           id: request,
           party_id: party,
           status: 'NO_PROCEDENTE',
-          requester_document_hmac: null,
+          requester_kind: 'TITULAR',
+          hmac: null,
           identity_verified_at: new Date(),
         },
       ],
@@ -222,7 +227,8 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
           id: '22222222-2222-4222-8222-222222222222',
           party_id: party,
           status: 'NO_PROCEDENTE',
-          requester_document_hmac: null,
+          requester_kind: 'TITULAR',
+          hmac: null,
           identity_verified_at: new Date(),
         },
       ],
@@ -250,7 +256,8 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
         id: `22222222-2222-4222-8222-2222222222${String(i).padStart(2, '0')}`,
         party_id: party,
         status: 'NO_PROCEDENTE',
-        requester_document_hmac: null,
+        requester_kind: 'TITULAR',
+        hmac: null,
         identity_verified_at: new Date(),
       })),
     });
@@ -262,6 +269,117 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     });
     expect(result.status).toBe('CONTINUE');
     expect(result.nextCursor).not.toBeNull();
+  });
+});
+
+describe('RetentionExpiryService fronteras de lote (CA-EXP-13)', () => {
+  const targetIds = [1, 2, 3].map((n) => `11111111-1111-4111-8111-11111111111${n}`);
+
+  function batchRunner(ids: { TITULAR?: string[]; PROSPECTO?: string[]; SOLICITUD?: string[] }) {
+    const service = serviceWith({
+      standing: {
+        listProspectDiscard: jest.fn(async () =>
+          (ids.PROSPECTO ?? []).map((expedienteId) => ({
+            expedienteId,
+            discardedAt: '2020-01-15T12:00:00.000Z',
+            hasContract: false,
+          })),
+        ),
+      },
+      pqr: { read: jest.fn(async () => ({ hasUnanswered: false, lastResponseAt: null })) },
+    });
+    const manager = managerStub({
+      blockedParties: (ids.TITULAR ?? []).map((id) => ({ party_id: id })),
+      requests: (ids.TITULAR ?? []).map((id) => ({
+        id,
+        party_id: id,
+        requester_kind: 'TITULAR',
+        hmac: null,
+      })),
+      solicitudes: (ids.SOLICITUD ?? []).map((id) => ({
+        id,
+        status: 'RESUELTA',
+        resolved_at: '2019-06-01T12:00:00Z',
+        closed_at: null,
+      })),
+    });
+    return (limit: number, cursor: RetentionExpiryCursor | null) =>
+      service.runTenantBatch(manager, {
+        actorId: '33333333-3333-4333-8333-333333333333',
+        runId: '44444444-4444-4444-8444-444444444444',
+        dryRun: true,
+        today: '2026-11-08',
+        limit,
+        cursor,
+      });
+  }
+
+  it.each([
+    ['TITULAR', 'titulares'],
+    ['PROSPECTO', 'prospectos'],
+    ['SOLICITUD', 'solicitudes'],
+  ] as const)('%s: el lote siguiente incluye el objetivo de la frontera', async (phase, count) => {
+    const run = batchRunner({ [phase]: targetIds });
+    const first = await run(2, null);
+    expect(first).toMatchObject({
+      status: 'CONTINUE',
+      nextCursor: { phase, id: targetIds[2] },
+      counts: { [count]: 2 },
+    });
+    const second = await run(2, first.nextCursor);
+    expect(second).toMatchObject({ status: 'COMPLETE', counts: { [count]: 1 } });
+  });
+
+  it('TITULAR: una persona con varias solicitudes negadas es un solo objetivo', async () => {
+    const party = '55555555-5555-4555-8555-555555555555';
+    const manager = managerStub({
+      blockedParties: [{ party_id: party }],
+      requests: targetIds.map((id) => ({
+        id,
+        party_id: party,
+        requester_kind: 'TITULAR',
+        hmac: null,
+      })),
+    });
+    const result = await serviceWith().runTenantBatch(manager, {
+      actorId: '33333333-3333-4333-8333-333333333333',
+      runId: '44444444-4444-4444-8444-444444444444',
+      dryRun: true,
+      today: '2026-11-08',
+      limit: 2,
+    });
+    expect(result).toMatchObject({
+      status: 'COMPLETE',
+      nextCursor: null,
+      counts: { titulares: 1 },
+    });
+  });
+
+  it('una fase que agota justo el cupo continúa en la fase siguiente', async () => {
+    const [titular, prospecto, solicitud] = targetIds as [string, string, string];
+    const run = batchRunner({
+      TITULAR: [titular],
+      PROSPECTO: [prospecto],
+      SOLICITUD: [solicitud],
+    });
+    const first = await run(1, null);
+    expect(first).toMatchObject({
+      status: 'CONTINUE',
+      nextCursor: { phase: 'PROSPECTO', id: prospecto },
+      counts: { titulares: 1, prospectos: 0, solicitudes: 0 },
+    });
+    const second = await run(1, first.nextCursor);
+    expect(second).toMatchObject({
+      status: 'CONTINUE',
+      nextCursor: { phase: 'SOLICITUD', id: solicitud },
+      counts: { titulares: 0, prospectos: 1, solicitudes: 0 },
+    });
+    const third = await run(1, second.nextCursor);
+    expect(third).toMatchObject({
+      status: 'COMPLETE',
+      nextCursor: null,
+      counts: { titulares: 0, prospectos: 0, solicitudes: 1 },
+    });
   });
 });
 
@@ -520,6 +638,32 @@ describe('RetentionExpiryService B4-R2 (M-2, B-3, B-5)', () => {
     expect(writes.some((write) => write.sql.includes('UPDATE data_subject_requests'))).toBe(false);
   });
 
+  it('la retención por marca abierta no esconde una solicitud sin fecha de cierre', async () => {
+    const base = { status: 'NO_PROCEDENTE', closed_at: null, retained: true };
+    const sinCierre = '66666666-6666-4666-8666-666666666666';
+    const manager = managerStub({
+      solicitudes: [
+        {
+          ...base,
+          id: '77777777-7777-4777-8777-777777777777',
+          resolved_at: '2019-06-01T12:00:00Z',
+        },
+        { ...base, id: sinCierre, resolved_at: null },
+      ],
+    });
+    const result = await serviceWith().runTenantBatch(manager, {
+      actorId: '33333333-3333-4333-8333-333333333333',
+      runId: '44444444-4444-4444-8444-444444444444',
+      today: '2026-11-08',
+    });
+    expect(result.counts).toMatchObject({ solicitudes: 0, failed: 1 });
+    expect(result.reasonCounts).toEqual({ MISSING_REQUEST_CLOSURE: 1 });
+    expect(await serviceWith().verifyTenant(manager, '2026-11-08')).toMatchObject({
+      solicitudesSinCierre: 1,
+      tenantConciliado: false,
+    });
+  });
+
   it('B-5: el dry-run separa al titular no conciliado de los elegibles con su código', async () => {
     const party = '11111111-1111-4111-8111-111111111111';
     const request = '22222222-2222-4222-8222-222222222222';
@@ -533,7 +677,7 @@ describe('RetentionExpiryService B4-R2 (M-2, B-3, B-5)', () => {
     const preview = await service.previewTenant(
       managerStub({
         blockedParties: [{ party_id: party }],
-        requests: [{ id: request, party_id: party, hmac: null }],
+        requests: [{ id: request, party_id: party, requester_kind: 'TITULAR', hmac: null }],
       }),
       '2026-11-08',
     );

@@ -145,7 +145,7 @@ function printHelp(): void {
     'Uso: pnpm --filter @iwana/api privacy:expire-retention --tenant <uuid|slug> [--apply | --verify-only]\n' +
       '\n' +
       '  Sin modo: dry-run. Previsualiza elegibles y, aparte, no conciliados con su código.\n' +
-      '  --apply: ejecuta el barrido por lotes hasta COMPLETE o ATTENTION_REQUIRED.\n' +
+      '  --apply: recorre por lotes todos los vencidos; los que requieren atención no lo detienen.\n' +
       '  --verify-only: solo lectura, siempre revierte; informa si el tenant quedó conciliado.\n' +
       '  La salida es JSON con conteos, sin datos personales.\n' +
       '  Salida: 0 sin pendientes; 1 error o tenant no conciliado (--verify-only);\n' +
@@ -217,7 +217,7 @@ async function main(): Promise<void> {
         counts: result.counts,
         reasonCounts: result.reasonCounts,
       });
-      if (result.status !== 'CONTINUE' || !result.nextCursor) {
+      if (!result.nextCursor) {
         process.stdout.write(
           `${JSON.stringify({ mode: flags.mode, runId, final: result.status, batches }, null, 2)}\n`,
         );

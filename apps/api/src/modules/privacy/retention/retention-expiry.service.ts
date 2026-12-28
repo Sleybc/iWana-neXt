@@ -27,6 +27,11 @@ const CLASSIFICATION_TASK_KIND = 'CLASIFICAR_DESTINO_TRASLADO';
 const CLASSIFICATION_SLA_BUSINESS_DAYS = 5;
 const MAX_EXPEDIENTES_PER_OBJECTIVE = 500;
 
+/** Supresión negada con la que el motor puede procesar a su titular (alias `r`). */
+const USABLE_SUPPRESSION_SQL = `r."right" = 'SUPRIMIR' AND r.status = 'NO_PROCEDENTE'
+  AND r.legal_basis IN ('DEBER_LEGAL_CONSERVACION', 'DEBER_CONTRACTUAL')
+  AND r.identity_verified_at IS NOT NULL`;
+
 /** Lista cerrada de motivos (conteos y ledger, sin PII). */
 export const RETENTION_EXPIRY_REASONS = [
   'OPEN_CONTRACT',
@@ -57,9 +62,11 @@ export type RetentionExpiryReason = (typeof RETENTION_EXPIRY_REASONS)[number];
 export type RetentionExpiryPhase = 'TITULAR' | 'PROSPECTO' | 'SOLICITUD';
 export type RetentionExpiryBatchStatus = 'CONTINUE' | 'COMPLETE' | 'ATTENTION_REQUIRED';
 
+/** Primer objetivo sin procesar: el lote siguiente empieza en él, incluido. */
 export interface RetentionExpiryCursor {
   phase: RetentionExpiryPhase;
   eligibleOn: string;
+  /** En TITULAR es la solicitud de referencia del titular, no la persona. */
   id: string;
 }
 
@@ -92,12 +99,30 @@ export interface RetentionExpiryVerification {
   solicitudesVencidasSinMinimizar: number;
   solicitudesSinCierre: number;
   tareasClasificacionVencidas: number;
+  /** Marcas abiertas que el motor no puede procesar: sin solicitud utilizable o con el acto ya COMPLETE. */
+  titularesBloqueadosSinSolicitud: number;
   mediaPendiente: number;
   ultimaCorridaCompleta: string | null;
   tenantConciliado: boolean;
 }
 
 type DbRow = Record<string, unknown>;
+
+interface SuppressionRow {
+  id: string;
+  requester_kind: string;
+  hmac: string | null;
+}
+
+/**
+ * Documentos del titular, o null si ninguna solicitud la presentó él. El HMAC es del solicitante:
+ * el de un apoderado, representante o causahabiente es de otra persona y nunca amplía el alcance.
+ */
+function titularDocuments(rows: SuppressionRow[]): string[] | null {
+  const own = rows.filter((row) => row.requester_kind === 'TITULAR');
+  if (own.length === 0) return null;
+  return [...new Set(own.flatMap((row) => row.hmac ?? []))];
+}
 
 /**
  * Motor transaccional del vencimiento de retención (H-EXP B1, §5).
@@ -186,11 +211,12 @@ export class RetentionExpiryService {
     // Exclusión mutua por tenant dentro de la transacción (pgBouncer: xact).
     const lockKey = TenantContext.get()?.tenantId ?? 'sin-contexto';
     await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`hexp:${lockKey}`]);
+    if (input.dryRun !== true) await this.lockPolicies(manager);
     const startCursor = input.cursor ?? (await this.loadCursor(manager, input.runId));
     const remaining = { count: limit };
     const phases: RetentionExpiryPhase[] = ['TITULAR', 'PROSPECTO', 'SOLICITUD'];
     const startPhase = startCursor ? phases.indexOf(startCursor.phase) : 0;
-    for (let index = startPhase; index < phases.length && remaining.count > 0; index += 1) {
+    for (let index = startPhase; index < phases.length; index += 1) {
       const phase = phases[index]!;
       const cursorInPhase = startCursor && startCursor.phase === phase ? startCursor : null;
       const outcome =
@@ -247,6 +273,17 @@ export class RetentionExpiryService {
         WHERE kind = 'CLASIFICAR_DESTINO_TRASLADO' AND done_at IS NULL AND due_at < $1`,
       [civilToday],
     )) as Array<{ total: number }>;
+    const sinSolicitud = (await manager.query(
+      `SELECT COUNT(*)::int AS total FROM unnest($1::uuid[]) AS blocked(party_id)
+        WHERE NOT EXISTS (
+                SELECT 1 FROM data_subject_requests r
+                 WHERE r.party_id = blocked.party_id AND ${USABLE_SUPPRESSION_SQL})
+           OR EXISTS (
+                SELECT 1 FROM privacy_retention_expiry_runs l
+                 WHERE l.tipo = 'TITULAR' AND l.target_id = blocked.party_id
+                   AND l.rules_version = $2 AND l.estado = 'COMPLETE')`,
+      [await this.blockedPartyIds(manager), RETENTION_EXPIRY_RULES_VERSION],
+    )) as Array<{ total: number }>;
     const corridas = (await manager.query(
       `SELECT max(completed_at)::text AS last FROM privacy_retention_expiry_runs
         WHERE estado = 'COMPLETE'`,
@@ -262,6 +299,7 @@ export class RetentionExpiryService {
       solicitudesVencidasSinMinimizar: vencidas.length,
       solicitudesSinCierre: sinCierre,
       tareasClasificacionVencidas: tareas[0]?.total ?? 0,
+      titularesBloqueadosSinSolicitud: sinSolicitud[0]?.total ?? 0,
       mediaPendiente: 0,
       ultimaCorridaCompleta: corridas[0]?.last ?? null,
       tenantConciliado: false,
@@ -270,11 +308,26 @@ export class RetentionExpiryService {
       counts.vencidosSinProcesar === 0 &&
       counts.solicitudesVencidasSinMinimizar === 0 &&
       counts.solicitudesSinCierre === 0 &&
-      counts.tareasClasificacionVencidas === 0;
+      counts.tareasClasificacionVencidas === 0 &&
+      counts.titularesBloqueadosSinSolicitud === 0;
     return counts;
   }
 
   // -- Selección (solo lectura) -------------------------------------------
+
+  /** Titulares cuya marca vigente (último evento por party, igual que MarksService) es OPEN. */
+  private async blockedPartyIds(manager: EntityManager): Promise<string[]> {
+    const rows = (await manager.query(
+      `SELECT party_id::text AS party_id FROM (
+         SELECT party_id, event,
+                ROW_NUMBER() OVER (
+                  PARTITION BY party_id, mark ORDER BY occurred_at DESC, id DESC
+                ) AS rn
+           FROM party_privacy_marks WHERE mark = 'DATOS_BLOQUEADOS'
+       ) latest WHERE rn = 1 AND event = 'OPEN'`,
+    )) as Array<{ party_id: string }>;
+    return rows.map((row) => row.party_id);
+  }
 
   private async selectTitulares(
     manager: EntityManager,
@@ -285,52 +338,41 @@ export class RetentionExpiryService {
     eligible: Array<{
       partyId: string;
       requestId: string;
-      hmac: string | null;
       eligibleOn: string;
       alreadyComplete: boolean;
       /** B4-R2 B-5: código saneado si la evaluación falló cerrado. */
       unreconciled: RetentionExpiryReason | null;
     }>;
   }> {
-    // Marca vigente = último evento por (party, mark), igual que MarksService.
-    const blocked = (await manager.query(
-      `SELECT party_id::text AS party_id FROM (
-         SELECT party_id, event,
-                ROW_NUMBER() OVER (
-                  PARTITION BY party_id, mark ORDER BY occurred_at DESC, id DESC
-                ) AS rn
-           FROM party_privacy_marks WHERE mark = 'DATOS_BLOQUEADOS'
-       ) latest WHERE rn = 1 AND event = 'OPEN'`,
-    )) as Array<{ party_id: string }>;
-    const partyIds = blocked.map((row) => row.party_id);
+    const partyIds = await this.blockedPartyIds(manager);
     if (partyIds.length === 0) return { scanned: 0, eligible: [] };
     const rows = (await manager.query(
-      `SELECT r.id::text AS id, r.party_id::text AS party_id,
-              r.requester_document_hmac AS hmac, r.legal_basis AS legal_basis
+      `SELECT r.id::text AS id, r.party_id::text AS party_id, r.requester_kind AS requester_kind,
+              r.requester_document_hmac AS hmac
          FROM data_subject_requests r
-        WHERE r."right" = 'SUPRIMIR' AND r.status = 'NO_PROCEDENTE'
-          AND r.legal_basis IN ('DEBER_LEGAL_CONSERVACION', 'DEBER_CONTRACTUAL')
-          AND r.identity_verified_at IS NOT NULL
-          AND r.party_id = ANY($1::uuid[])
+        WHERE r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL}
         ORDER BY r.received_at, r.id`,
       [partyIds],
-    )) as Array<{ id: string; party_id: string; hmac: string | null; legal_basis: string }>;
+    )) as Array<SuppressionRow & { party_id: string }>;
+    const byParty = new Map<string, SuppressionRow[]>();
+    for (const row of rows) byParty.set(row.party_id, [...(byParty.get(row.party_id) ?? []), row]);
     const eligible: Awaited<ReturnType<RetentionExpiryService['selectTitulares']>>['eligible'] = [];
-    for (const row of rows) {
-      // La evaluación por fila no oculta a las demás: si el deber falla
+    for (const [partyId, requests] of byParty) {
+      const requestId = requests[0]!.id;
+      const documents = titularDocuments(requests);
+      // La evaluación por titular no oculta a los demás: si el deber falla
       // cerrado aquí, el lote lo reevalúa dentro del savepoint y lo clasifica.
       let evaluation: Awaited<ReturnType<ConservationDutyService['evaluate']>> | null = null;
-      let unreconciled: RetentionExpiryReason | null = null;
+      let unreconciled: RetentionExpiryReason | null = documents ? null : 'UNRECONCILED_SCOPE';
       try {
         evaluation = await this.duty.evaluate(
           manager,
-          row.party_id,
-          row.hmac,
+          partyId,
+          documents,
           new Date(`${today}T12:00:00-05:00`),
         );
       } catch (error) {
-        evaluation = null;
-        unreconciled = this.toReasonCode(error);
+        unreconciled ??= this.toReasonCode(error);
       }
       if (evaluation?.applies) continue;
       const eligibleOn =
@@ -341,14 +383,13 @@ export class RetentionExpiryService {
       if (
         cursor &&
         (eligibleOn < cursor.eligibleOn ||
-          (eligibleOn === cursor.eligibleOn && row.party_id <= cursor.id))
+          (eligibleOn === cursor.eligibleOn && requestId < cursor.id))
       )
         continue;
-      const alreadyComplete = await this.isComplete(manager, 'TITULAR', row.party_id);
+      const alreadyComplete = await this.isComplete(manager, 'TITULAR', partyId);
       eligible.push({
-        partyId: row.party_id,
-        requestId: row.id,
-        hmac: row.hmac,
+        partyId,
+        requestId,
         eligibleOn,
         alreadyComplete,
         unreconciled,
@@ -356,14 +397,14 @@ export class RetentionExpiryService {
     }
     eligible.sort((a, b) =>
       a.eligibleOn === b.eligibleOn
-        ? a.partyId < b.partyId
+        ? a.requestId < b.requestId
           ? -1
           : 1
         : a.eligibleOn < b.eligibleOn
           ? -1
           : 1,
     );
-    return { scanned: rows.length, eligible };
+    return { scanned: byParty.size, eligible };
   }
 
   private async selectProspectos(
@@ -411,7 +452,7 @@ export class RetentionExpiryService {
       if (
         cursor &&
         (eligibleOn < cursor.eligibleOn ||
-          (eligibleOn === cursor.eligibleOn && detail.expedienteId <= cursor.id))
+          (eligibleOn === cursor.eligibleOn && detail.expedienteId < cursor.id))
       )
         continue;
       eligible.push({
@@ -451,17 +492,20 @@ export class RetentionExpiryService {
     const rows = (await manager.query(
       `SELECT r.id::text AS id, r.status AS status,
               r.resolved_at AS resolved_at, r.closed_at AS closed_at,
-              r.minimized_at AS minimized_at
+              r.minimized_at AS minimized_at,
+              (r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL}) AS retained
          FROM data_subject_requests r
         WHERE r.status IN ('RESUELTA', 'NO_PROCEDENTE', 'TRASLADADA', 'DESISTIDA')
           AND r.minimized_at IS NULL
         ORDER BY COALESCE(r.closed_at, r.resolved_at), r.id`,
+      [await this.blockedPartyIds(manager)],
     )) as Array<{
       id: string;
       status: string;
       resolved_at: Date | string | null;
       closed_at: Date | string | null;
       minimized_at: Date | string | null;
+      retained: boolean | null;
     }>;
     const years = await this.policyYears(manager, REQUEST_RETENTION_CATEGORY);
     const eligible: Awaited<ReturnType<RetentionExpiryService['selectSolicitudes']>>['eligible'] =
@@ -473,6 +517,9 @@ export class RetentionExpiryService {
           ? row.resolved_at
           : row.closed_at;
       if (!raw) sinCierre += 1;
+      // Es la referencia que necesita la fase TITULAR: espera a que se cierre la marca. Sin fecha
+      // de cierre sigue adelante, para que la retención no esconda esa incidencia.
+      else if (row.retained) continue;
       // B4-R2 B-3: una solicitud terminal sin cierre verificable no se
       // minimiza ni se salta en silencio: el lote deja ATTENTION_REQUIRED
       // con MISSING_REQUEST_CLOSURE y nunca inventa la fecha.
@@ -481,8 +528,7 @@ export class RetentionExpiryService {
       if (eligibleOn > today) continue;
       if (
         cursor &&
-        (eligibleOn < cursor.eligibleOn ||
-          (eligibleOn === cursor.eligibleOn && row.id <= cursor.id))
+        (eligibleOn < cursor.eligibleOn || (eligibleOn === cursor.eligibleOn && row.id < cursor.id))
       )
         continue;
       eligible.push({
@@ -532,7 +578,7 @@ export class RetentionExpiryService {
     const { eligible } = await this.selectTitulares(manager, today, cursor);
     for (const item of eligible) {
       if (remaining.count <= 0) {
-        outcome.nextCursor = { phase: 'TITULAR', eligibleOn: item.eligibleOn, id: item.partyId };
+        outcome.nextCursor = { phase: 'TITULAR', eligibleOn: item.eligibleOn, id: item.requestId };
         return outcome;
       }
       if (item.alreadyComplete) continue;
@@ -717,7 +763,7 @@ export class RetentionExpiryService {
   private async processTitular(
     manager: EntityManager,
     actorId: string,
-    item: { partyId: string; requestId: string; hmac: string | null; eligibleOn: string },
+    item: { partyId: string; requestId: string; eligibleOn: string },
   ): Promise<RetentionExpiryReason | null> {
     if (!this.erasurePort)
       return this.fail(
@@ -729,13 +775,14 @@ export class RetentionExpiryService {
         'PORT_UNAVAILABLE',
       );
     const locked = (await manager.query(
-      `SELECT id::text AS id, status AS status, party_id::text AS party_id,
-              requester_document_hmac AS hmac
-         FROM data_subject_requests WHERE id = $1 FOR UPDATE`,
-      [item.requestId],
-    )) as Array<{ id: string; status: string; party_id: string; hmac: string | null }>;
-    const current = locked[0];
-    if (!current || current.status !== 'NO_PROCEDENTE' || current.party_id !== item.partyId) {
+      `SELECT r.id::text AS id, r.requester_kind AS requester_kind,
+              r.requester_document_hmac AS hmac
+         FROM data_subject_requests r
+        WHERE r.party_id = $1 AND ${USABLE_SUPPRESSION_SQL}
+        ORDER BY r.id FOR UPDATE`,
+      [item.partyId],
+    )) as SuppressionRow[];
+    if (!locked.some((row) => row.id === item.requestId)) {
       return this.fail(
         manager,
         'TITULAR',
@@ -755,12 +802,18 @@ export class RetentionExpiryService {
         'MARK_NOT_ACTIVE',
       );
     }
-    await this.lockPolicies(manager, [
-      'IDENTIFICACION_DIRECCION_CONTRATO_SUSCRIPTOR',
-      'FACTURACION_SOPORTES_CONTABLES',
-      'PQR_SOPORTES',
-    ]);
-    const evaluation = await this.duty.evaluate(manager, item.partyId, current.hmac);
+    const documents = titularDocuments(locked);
+    if (!documents) {
+      return this.fail(
+        manager,
+        'TITULAR',
+        item.partyId,
+        item.requestId,
+        item.eligibleOn,
+        'UNRECONCILED_SCOPE',
+      );
+    }
+    const evaluation = await this.duty.evaluate(manager, item.partyId, documents);
     if (evaluation.applies) {
       return this.fail(
         manager,
@@ -780,7 +833,8 @@ export class RetentionExpiryService {
     const target = {
       requestId: item.requestId,
       partyId: item.partyId,
-      requesterDocumentHmac: current.hmac,
+      requesterDocumentHmac: documents[0] ?? null,
+      additionalDocumentHmacs: documents.slice(1),
     };
     const plan = await this.erasurePort.plan(target, { manager });
     if (plan.candidateExpedienteIds.length > MAX_EXPEDIENTES_PER_OBJECTIVE)
@@ -818,6 +872,22 @@ export class RetentionExpiryService {
         item.requestId,
         item.eligibleOn,
         'SUPPLIER_LINKED',
+      );
+    // El deber solo mira los contratos de esta ficha y el borrado solo alcanza por documento.
+    if (
+      !(await this.standingPort.isErasureScopeReconciled(
+        item.partyId,
+        plan.candidateExpedienteIds,
+        { manager },
+      ))
+    )
+      return this.fail(
+        manager,
+        'TITULAR',
+        item.partyId,
+        item.requestId,
+        item.eligibleOn,
+        'UNRECONCILED_SCOPE',
       );
     let changedRows = 0;
     try {
@@ -889,9 +959,8 @@ export class RetentionExpiryService {
         'PROSPECT_UNRECONCILED',
       );
     }
-    await this.lockPolicies(manager, [PROSPECT_RETENTION_CATEGORY, 'PQR_SOPORTES']);
     // B4-R2 M-2: el reloj de PQR_SOPORTES se revalida con la política ya
-    // bloqueada; una PQR respondida dentro del plazo conserva al prospecto.
+    // bloqueada por el lote; una PQR respondida dentro del plazo conserva al prospecto.
     if (await this.hasProspectDuty(manager, item.expedienteId, today)) {
       return this.fail(
         manager,
@@ -1231,7 +1300,8 @@ export class RetentionExpiryService {
          estado = EXCLUDED.estado, changed_rows = EXCLUDED.changed_rows,
          completed_at = EXCLUDED.completed_at,
          request_id = COALESCE(EXCLUDED.request_id, privacy_retention_expiry_runs.request_id),
-          reason_code = EXCLUDED.reason_code`,
+          reason_code = EXCLUDED.reason_code
+       WHERE privacy_retention_expiry_runs.estado <> 'COMPLETE'`,
       [
         tipo,
         targetId,
@@ -1287,10 +1357,20 @@ export class RetentionExpiryService {
     return { phase: row.phase, eligibleOn: row.eligible_on, id: row.id };
   }
 
-  private async lockPolicies(manager: EntityManager, categories: string[]): Promise<void> {
+  /** Una vez por lote y antes de seleccionar: lo que se seleccione después ve el plazo confirmado. */
+  private async lockPolicies(manager: EntityManager): Promise<void> {
     await manager.query(
-      'SELECT category FROM retention_policies WHERE category = ANY($1) FOR UPDATE',
-      [categories],
+      `SELECT category FROM retention_policies WHERE category = ANY($1)
+        ORDER BY category FOR UPDATE`,
+      [
+        [
+          'IDENTIFICACION_DIRECCION_CONTRATO_SUSCRIPTOR',
+          'FACTURACION_SOPORTES_CONTABLES',
+          'PQR_SOPORTES',
+          PROSPECT_RETENTION_CATEGORY,
+          REQUEST_RETENTION_CATEGORY,
+        ],
+      ],
     );
   }
 
@@ -1320,9 +1400,10 @@ export class RetentionExpiryService {
     actorId: string,
   ): Promise<void> {
     if (!(await this.markStillOpen(manager, partyId))) return;
+    // now() es el inicio del lote: el cierre quedaría antes de una marca abierta mientras corre.
     await manager.query(
-      `INSERT INTO party_privacy_marks (party_id, mark, event, request_id, actor_id)
-       VALUES ($1, 'DATOS_BLOQUEADOS', 'CLOSE', $2, $3)`,
+      `INSERT INTO party_privacy_marks (party_id, mark, event, request_id, actor_id, occurred_at)
+       VALUES ($1, 'DATOS_BLOQUEADOS', 'CLOSE', $2, $3, clock_timestamp())`,
       [partyId, requestId, actorId],
     );
   }

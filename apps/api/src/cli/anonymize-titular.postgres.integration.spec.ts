@@ -228,6 +228,34 @@ async function insertSubscriberAndUser(
   return { subscriberId, userId, email };
 }
 
+/** Suscriptor de otra ficha (o sin ella) enlazado al expediente de la solicitud. */
+async function linkForeignSubscriber(
+  dataSource: DataSource,
+  fixture: Fixture,
+  withParty: boolean,
+): Promise<void> {
+  const q = quoteIdentifier(fixture.schema);
+  const partyId = withParty ? randomUUID() : null;
+  const encrypted = encryptAes256Gcm('synthetic', ENCRYPTION_KEY);
+  if (partyId) {
+    await dataSource.query(
+      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name)
+       VALUES ($1, 'NATURAL', 'CE', $2, 'Otra ficha sintética')`,
+      [partyId, encrypted],
+    );
+  }
+  await dataSource.query(
+    `INSERT INTO ${q}.subscribers
+      (id, tenant_id, party_id, person_type, customer_segment, document_type,
+       document_number_encrypted, first_name, last_name, stratum, email_encrypted,
+       phone_encrypted, vat_treatment, tax_regime, vat_responsibility, address, created_by,
+       expediente_id)
+     VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CE', $4, 'Otra persona', 'Sintética', 2, $4, $4,
+       'STANDARD', 'COMMON', 'RESPONSABLE', 'Dirección sintética', $5, $6)`,
+    [randomUUID(), fixture.tenantId, partyId, encrypted, fixture.actorId, fixture.expedienteId],
+  );
+}
+
 describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', () => {
   let dataSource: DataSource;
 
@@ -1164,6 +1192,136 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
           [fixture.expedienteId],
         ),
       ).toEqual([{ full_name: 'Prospecto sintético', address: 'Dirección sintética' }]);
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it('una solicitud de apoderado compara con el documento de la ficha, no con el del apoderado', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const apoderadoHmac = hmacPii(`synthetic-document-${randomUUID()}`, HASH_KEY);
+    const apoderadoExpediente = randomUUID();
+    const [conFicha, sinFicha] = [randomUUID(), randomUUID()];
+    const run = (requestId: string, expedienteId: string) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        requestId,
+        [expedienteId],
+        false,
+        KEYS,
+        'apply',
+      );
+    const names = async () =>
+      (await dataSource.query(
+        `SELECT id::text, full_name FROM ${q}.expediente_records ORDER BY full_name`,
+      )) as Array<{ id: string; full_name: string }>;
+    try {
+      await dataSource.query(
+        `INSERT INTO ${q}.expediente_records
+          (id, tenant_id, created_by, document_number_hmac, full_name)
+         VALUES ($1, $2, $3, $4, 'Apoderado sintético')`,
+        [apoderadoExpediente, fixture.tenantId, fixture.actorId, apoderadoHmac],
+      );
+      for (const [id, partyId] of [
+        [conFicha, fixture.partyId],
+        [sinFicha, null],
+      ]) {
+        await dataSource.query(
+          `INSERT INTO ${q}.data_subject_requests
+            (id, party_id, requester_document_hmac, requester_kind, identity_verification_method,
+             identity_verified_at, identity_verified_by, kind, "right", status, received_at, due_at)
+           VALUES ($1, $2, $3, 'APODERADO', 'PODER_O_REPRESENTACION', now(), $4,
+             'CONSULTA', 'SUPRIMIR', 'EN_TRAMITE', now(), CURRENT_DATE + 30)`,
+          [id, partyId, apoderadoHmac, fixture.actorId],
+        );
+      }
+
+      const before = await names();
+      await expect(run(conFicha, apoderadoExpediente)).rejects.toThrow('sin coincidencia HMAC');
+      await expect(run(sinFicha, apoderadoExpediente)).rejects.toThrow('sin coincidencia HMAC');
+      expect(await names()).toEqual(before);
+
+      expect(await run(conFicha, fixture.expedienteId)).toMatchObject({
+        applied: true,
+        totals: { unmatchedExpedientes: 0 },
+      });
+      expect(await names()).toEqual([
+        { id: fixture.expedienteId, full_name: 'ANONIMIZADO' },
+        { id: apoderadoExpediente, full_name: 'Apoderado sintético' },
+      ]);
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it('un expediente de otra ficha detiene el CLI sin cambios, aunque se confirme', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const name = () =>
+      dataSource.query(`SELECT full_name FROM ${q}.expediente_records WHERE id = $1`, [
+        fixture.expedienteId,
+      ]);
+    try {
+      for (const withParty of [true, false]) {
+        await linkForeignSubscriber(dataSource, fixture, withParty);
+        for (const mode of ['dry-run', 'apply'] as const) {
+          for (const confirmUnmatched of [false, true]) {
+            await expect(
+              anonymizeTitularInTenantSchema(
+                dataSource,
+                fixture.schema,
+                fixture.requestId,
+                [fixture.expedienteId],
+                confirmUnmatched,
+                KEYS,
+                mode,
+              ),
+            ).rejects.toThrow('no es de la ficha de la solicitud');
+          }
+        }
+        expect(await name()).toEqual([{ full_name: 'Prospecto sintético' }]);
+        await dataSource.query(`DELETE FROM ${q}.subscribers`);
+      }
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it('remedia un expediente ya anonimizado por la solicitud aunque lo enlace otra ficha', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const apply = (expedienteIds: string[]) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        expedienteIds,
+        false,
+        KEYS,
+        'apply',
+      );
+    try {
+      await apply([fixture.expedienteId]);
+      await linkForeignSubscriber(dataSource, fixture, true);
+      await seedResidualOnAnonymizedExpediente(dataSource, fixture, 'residuo sintético');
+      expect(
+        (await verifyAnonymizedTenant(dataSource, fixture.schema, KEYS)).residualFields,
+      ).toBeGreaterThan(0);
+
+      for (const expedienteIds of [[], [fixture.expedienteId]]) {
+        expect(await apply(expedienteIds)).toMatchObject({
+          applied: true,
+          verification: { residualFields: 0 },
+        });
+      }
+      expect((await verifyAnonymizedTenant(dataSource, fixture.schema, KEYS)).residualFields).toBe(
+        0,
+      );
     } finally {
       await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
       await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);

@@ -27,7 +27,7 @@ function zeroCounts(): Record<(typeof ERASURE_CATEGORIES)[number], number> {
 }
 
 describe('contratos de supresión de privacidad (Fase 1b)', () => {
-  it('fija las nueve categorías y los siete bloqueos de anonimización', () => {
+  it('fija las nueve categorías y los ocho bloqueos de anonimización', () => {
     for (const category of ERASURE_CATEGORIES) {
       expect(erasureCategorySchema.safeParse(category).success).toBe(true);
     }
@@ -35,6 +35,7 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
     for (const blocker of [
       'IDENTITY_NOT_VERIFIED',
       'INVALID_STATUS',
+      'TITULAR_NOT_ASSIGNED',
       'CONSERVATION_DUTY',
       'UNRECONCILED_TITULAR',
       'ACTIVE_USER_ACCOUNT',

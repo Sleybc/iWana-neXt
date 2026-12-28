@@ -18,8 +18,7 @@ Un consumidor en la API cumple además las seis condiciones de ADR-105 §2:
 5. Concurrencia acotada y lotes pequeños: comparte proceso con las peticiones HTTP.
 6. Errores saneados y apagado ordenado.
 
-`retention-expiry.processor.ts` es el modelo de payload, empresa e idempotencia. No copies su
-reencolado: el `jobId` lleva «:» y la cola no declara retención (pendiente al 2026-12-28).
+`retention-expiry.processor.ts` es el modelo de payload, empresa, idempotencia, reencolado y retención.
 
 ## Cola nueva
 

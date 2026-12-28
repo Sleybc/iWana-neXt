@@ -5,6 +5,8 @@ export interface PersonalDataErasureTarget {
   requestId: string;
   partyId: string | null;
   requesterDocumentHmac: string | null;
+  /** Otros documentos del mismo titular: sus expedientes se suman al alcance. */
+  additionalDocumentHmacs?: string[];
   /**
    * Alcance explícito de prospecto (H-EXP B2-R2, D-EXP-2): un único
    * expediente DESCARTADO sin suscriptor ni contrato enlazados. Con él,
@@ -23,6 +25,11 @@ export interface PersonalDataErasurePlan {
   counts: Record<ErasureCategory, number>;
 }
 export abstract class IPersonalDataErasurePort {
+  /** HMAC del documento de la ficha del titular; null si no lo tiene. */
+  abstract titularDocumentHmac(
+    partyId: string,
+    ctx: { manager: EntityManager },
+  ): Promise<string | null>;
   abstract plan(
     target: PersonalDataErasureTarget,
     ctx: { manager: EntityManager },

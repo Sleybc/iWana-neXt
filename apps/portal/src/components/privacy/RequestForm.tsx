@@ -19,6 +19,7 @@ import {
 import { EvidenceUploadField } from './EvidenceUploadField';
 import {
   DATA_PURPOSE_LABELS,
+  DOCUMENT_TYPE_OPTIONS,
   IDENTITY_METHOD_OPTIONS,
   PRIVACY_REQUEST_KINDS,
   PRIVACY_REQUEST_RIGHTS,
@@ -48,16 +49,6 @@ interface RequestFormProps {
   contracts?: Contract[];
   allowImpersonation?: boolean;
 }
-
-const DOCUMENT_OPTIONS: ReadonlyArray<{ value: DocumentTypeParty; label: string }> = [
-  { value: DocumentTypeParty.CC, label: 'Cédula de ciudadanía' },
-  { value: DocumentTypeParty.CE, label: 'Cédula de extranjería' },
-  { value: DocumentTypeParty.NIT, label: 'NIT' },
-  { value: DocumentTypeParty.PASAPORTE, label: 'Pasaporte' },
-  { value: DocumentTypeParty.TI, label: 'Tarjeta de identidad' },
-  { value: DocumentTypeParty.RUT, label: 'RUT' },
-  { value: DocumentTypeParty.OTHER, label: 'Otro documento' },
-];
 
 const PURPOSES = Object.entries(DATA_PURPOSE_LABELS).filter(
   ([purpose]) => purpose !== 'REPORTE_CENTRALES_RIESGO',
@@ -357,7 +348,7 @@ export function RequestForm({
                 size="lg"
                 label="Tipo de documento"
                 value={documentType}
-                options={DOCUMENT_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+                options={DOCUMENT_TYPE_OPTIONS}
                 onChange={(event) => setDocumentType(event.target.value as DocumentTypeParty)}
               />
               <Input

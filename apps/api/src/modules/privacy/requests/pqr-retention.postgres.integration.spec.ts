@@ -179,6 +179,7 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
     } as unknown as DataSource;
     const key = keys.activeEncryptionKey.toString('hex');
     const erasure = {
+      titularDocumentHmac: jest.fn(),
       plan: jest
         .fn()
         .mockResolvedValue({ candidateExpedienteIds: [expedienteId], blockers: [], counts: {} }),

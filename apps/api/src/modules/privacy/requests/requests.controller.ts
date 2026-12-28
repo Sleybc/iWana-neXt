@@ -14,10 +14,13 @@ import {
 } from '@nestjs/common';
 import {
   AccessPermissionKey,
+  AssignRequestTitular,
+  assignRequestTitularSchema,
   completeRequestSchema,
   completeRequestTaskInputSchema,
   CreateDataSubjectRequest,
   createDataSubjectRequestSchema,
+  DocumentTypeParty,
   extendRequestSchema,
   listDataSubjectRequestsQuerySchema,
   ListDataSubjectRequestsQuery,
@@ -295,6 +298,41 @@ export class PrivacyRequestsController {
     @Req() request: AuthenticatedRequest,
   ) {
     return { data: await this.requestsService.verifyIdentity(id, body, request.user.sub) };
+  }
+
+  @Post(':id/titular')
+  @HttpCode(200)
+  @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
+  @SkipAudit()
+  @ApiOperation({ summary: 'Asignar la ficha del titular a una solicitud abierta' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['documentType', 'documentNumber'],
+      additionalProperties: false,
+      properties: {
+        documentType: { type: 'string', enum: Object.values(DocumentTypeParty) },
+        documentNumber: { type: 'string', minLength: 1, maxLength: 100 },
+      },
+    },
+  })
+  @ApiOkResponse({ description: 'Ficha asignada; responde el detalle de la solicitud.' })
+  @ApiBadRequestResponse({ description: 'El tipo o el número de documento no es válido.' })
+  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiNotFoundResponse({
+    description: 'No existe la solicitud, o no hay una ficha vigente con ese documento.',
+  })
+  @ApiConflictResponse({
+    description:
+      'La solicitud está cerrada, ya tiene ficha o el documento no es el del titular que la presentó.',
+  })
+  async assignTitular(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(assignRequestTitularSchema)) body: AssignRequestTitular,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return { data: await this.requestsService.assignTitular(id, body, request.user.sub) };
   }
 
   @Post(':id/tasks/:taskId/complete')

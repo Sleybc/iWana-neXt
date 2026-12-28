@@ -1,16 +1,25 @@
+import { MAINTENANCE_JOB_RETENTION } from '@iwana/shared';
+import { Logger } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { RetentionExpiryProcessor } from './retention-expiry.processor';
+import { bogotaCivilDate } from '../ports/privacy-tenant-query';
+import {
+  makeRetentionExpiryTenantJobId,
+  RetentionExpiryProcessor,
+} from './retention-expiry.processor';
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const RUN = '22222222-2222-4222-8222-222222222222';
 
 function processorWith(overrides: Record<string, unknown> = {}): {
   processor: RetentionExpiryProcessor;
-  queue: { add: jest.Mock };
+  queue: { add: jest.Mock; removeRepeatable: jest.Mock };
   service: { runTenantBatch: jest.Mock };
   dataSource: { query: jest.Mock };
 } {
-  const queue = { add: jest.fn(async () => undefined) };
+  const queue = {
+    add: jest.fn(async () => undefined),
+    removeRepeatable: jest.fn(async () => true),
+  };
   const service = { runTenantBatch: jest.fn(async () => ({ status: 'COMPLETE' })) };
   const queryRunner = {
     connect: jest.fn(async () => undefined),
@@ -83,8 +92,46 @@ describe('RetentionExpiryProcessor (H-EXP B2, ADR-105)', () => {
     expect(queue.add).toHaveBeenCalledWith(
       'privacy-retention-expiry-tenant',
       { version: 1, tenantId: TENANT, runId: RUN },
-      expect.objectContaining({ attempts: 5 }),
+      expect.objectContaining({ attempts: 5, ...MAINTENANCE_JOB_RETENTION }),
     );
+    // BullMQ rechaza al encolar un jobId propio con «:»; el doble no lo valida.
+    const { jobId } = queue.add.mock.calls[0]![2] as { jobId: string };
+    expect(jobId).not.toContain(':');
+    expect(jobId).not.toBe(makeRetentionExpiryTenantJobId(TENANT, bogotaCivilDate(new Date())));
+  });
+
+  it.each([
+    [
+      'con cursor sigue con el lote siguiente',
+      { phase: 'SOLICITUD', eligibleOn: '2026-11-08', id: RUN },
+      1,
+    ],
+    ['sin cursor termina', null, 0],
+  ])('ATTENTION_REQUIRED %s y deja rastro del lote', async (_case, nextCursor, enqueued) => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { processor, queue, dataSource, service } = processorWith();
+    dataSource.query.mockResolvedValueOnce([
+      { id: TENANT, slug: 'demo', schema_name: 'tenant_demo', status: 'ACTIVE', deleted_at: null },
+    ]);
+    service.runTenantBatch.mockResolvedValueOnce({
+      status: 'ATTENTION_REQUIRED',
+      nextCursor,
+      counts: { titulares: 0, prospectos: 0, solicitudes: 100, failed: 0 },
+      reasonCounts: { REQUEST_ACTIVE_HOLD: 1 },
+    });
+    await processor.process({
+      name: 'privacy-retention-expiry-tenant',
+      data: { version: 1, tenantId: TENANT, runId: RUN },
+    } as never);
+    expect(queue.add).toHaveBeenCalledTimes(enqueued);
+    expect(log.mock.calls).toEqual([
+      [
+        `[retention-expiry] Lote procesado: tenantId=${TENANT} runId=${RUN} status=ATTENTION_REQUIRED ` +
+          'counts={"titulares":0,"prospectos":0,"solicitudes":100,"failed":0} ' +
+          'reasonCounts={"REQUEST_ACTIVE_HOLD":1}',
+      ],
+    ]);
+    log.mockRestore();
   });
 
   it('programa el barrido diario a las 04:00 de Bogotá al arrancar', async () => {
@@ -96,6 +143,38 @@ describe('RetentionExpiryProcessor (H-EXP B2, ADR-105)', () => {
       expect.objectContaining({
         repeat: expect.objectContaining({ pattern: '0 4 * * *', tz: 'America/Bogota' }),
       }),
+    );
+  });
+
+  it('retira el repetible antes de registrarlo con la retención de mantenimiento', async () => {
+    const { processor, queue } = processorWith();
+    await processor.onApplicationBootstrap();
+    const repeat = { pattern: '0 4 * * *', tz: 'America/Bogota' };
+    expect(queue.removeRepeatable).toHaveBeenCalledWith(
+      'privacy-retention-expiry-sweep',
+      repeat,
+      'privacy-retention-expiry',
+    );
+    expect(queue.add).toHaveBeenCalledWith(
+      'privacy-retention-expiry-sweep',
+      {},
+      { repeat, jobId: 'privacy-retention-expiry', ...MAINTENANCE_JOB_RETENTION },
+    );
+    expect(queue.removeRepeatable.mock.invocationCallOrder[0]).toBeLessThan(
+      queue.add.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it('encola un job por empresa activa con la retención de mantenimiento', async () => {
+    const { processor, queue, dataSource } = processorWith();
+    dataSource.query.mockResolvedValueOnce([
+      { id: TENANT, slug: 'demo', schema_name: 'tenant_demo' },
+    ]);
+    await processor.process({ name: 'privacy-retention-expiry-sweep', data: {} } as never);
+    expect(queue.add).toHaveBeenCalledWith(
+      'privacy-retention-expiry-tenant',
+      expect.objectContaining({ version: 1, tenantId: TENANT }),
+      expect.objectContaining({ attempts: 5, ...MAINTENANCE_JOB_RETENTION }),
     );
   });
 });

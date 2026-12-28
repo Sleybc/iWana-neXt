@@ -13,7 +13,7 @@
  * Cubre (B(b), tabla de plat-ops):
  * - M: refresh-token-purge, tenant-schema-purge, evidence-orphan-detection,
  *   operations-execution-tombstone, schedule-events-sweep, crm-contract-media-sweep,
- *   platform-health-sampler y tenant-usage-sampler.
+ *   platform-health-sampler, tenant-usage-sampler y privacy-retention-expiry.
  * - N: search-index, evidence-analysis, assurance-field-service y crm-contract-pdf (generación).
  * - P: tenant-provisioning.
  *
@@ -67,6 +67,7 @@ export const QUEUE_FAILED_MAX_AGE_SECONDS: Readonly<Record<string, number>> = {
   'crm-contract-media-sweep': MAINTENANCE_JOB_RETENTION.removeOnFail.age,
   'platform-health-sampler': MAINTENANCE_JOB_RETENTION.removeOnFail.age,
   'tenant-usage-sampler': MAINTENANCE_JOB_RETENTION.removeOnFail.age,
+  'privacy-retention-expiry': MAINTENANCE_JOB_RETENTION.removeOnFail.age,
   'network-provisioning-reconcile': MAINTENANCE_JOB_RETENTION.removeOnFail.age,
   'search-index': BUSINESS_JOB_REMOVE_ON_FAIL.age,
   'evidence-analysis': BUSINESS_JOB_REMOVE_ON_FAIL.age,

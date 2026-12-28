@@ -9053,6 +9053,13 @@
       "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
+    "POST /privacy/requests/:id/titular": {
+      "source": "PrivacyRequestsController.assignTitular",
+      "roles": null,
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
+      "allowed": ["ADMIN"]
+    },
     "POST /privacy/requests/:id/verify-identity": {
       "source": "PrivacyRequestsController.verifyIdentity",
       "roles": null,

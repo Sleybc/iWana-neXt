@@ -56,6 +56,7 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
   let service: PrivacyRequestsService;
   const standingPort: jest.Mocked<IContractStandingReadPort> = {
     standing: jest.fn(),
+    isErasureScopeReconciled: jest.fn().mockResolvedValue(true),
     findProspectDiscard: jest.fn().mockResolvedValue([]),
     listProspectDiscard: jest.fn().mockResolvedValue([]),
   };

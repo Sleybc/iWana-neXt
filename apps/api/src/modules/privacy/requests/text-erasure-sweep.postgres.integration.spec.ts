@@ -32,6 +32,7 @@ import { AuditService } from '../../audit/audit.service';
 import type { PlatformAuditService } from '../../audit/platform-audit.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { MediaService } from '../../media/media.service';
+import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../../crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
@@ -281,6 +282,9 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
               openContractIds: [],
               lastTerminatedAt: null,
             }),
+            isErasureScopeReconciled: (
+              ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
+            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },

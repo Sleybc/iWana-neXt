@@ -68,4 +68,36 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
       });
     },
   );
+
+  it('une los expedientes de todos los documentos en una consulta parametrizada', async () => {
+    const query = jest.fn(async (sql: string) =>
+      sql.includes('document_number_hmac') ? [{ id: 'exp-a' }, { id: 'exp-b' }] : [],
+    );
+    const result = await TenantContext.run(tenantContext, () =>
+      new CrmContractStandingReadAdapter().standing(null, {
+        manager: { query } as unknown as EntityManager,
+        requesterDocumentHmacs: ['hmac-a', 'hmac-b'],
+      }),
+    );
+    expect(result.expedienteIds).toEqual(['exp-a', 'exp-b']);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('= ANY($1)'), [
+      ['hmac-a', 'hmac-b'],
+      'tenant-test',
+    ]);
+  });
+
+  it.each([
+    [[{ reconciled: true }], true],
+    [[{ reconciled: false }], false],
+    [[], false],
+  ])('concilia el alcance dentro de la empresa y falla cerrado (%j)', async (rows, expected) => {
+    const query = jest.fn().mockResolvedValue(rows);
+    const result = await TenantContext.run(tenantContext, () =>
+      new CrmContractStandingReadAdapter().isErasureScopeReconciled('party-test', ['exp-a'], {
+        manager: { query } as unknown as EntityManager,
+      }),
+    );
+    expect(result).toBe(expected);
+    expect(query.mock.calls[0][1]).toEqual(['party-test', ['exp-a'], 'tenant-test']);
+  });
 });

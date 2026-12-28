@@ -39,6 +39,7 @@ describe('QUEUE_FAILED_MAX_AGE_SECONDS (sec-eng C-3)', () => {
     expect(QUEUE_FAILED_MAX_AGE_SECONDS['assurance-field-service']).toBe(14 * 86_400);
     expect(QUEUE_FAILED_MAX_AGE_SECONDS['users-bulk-create']).toBe(86_400);
     expect(QUEUE_FAILED_MAX_AGE_SECONDS['schedule-events-sweep']).toBe(7 * 86_400);
+    expect(QUEUE_FAILED_MAX_AGE_SECONDS['privacy-retention-expiry']).toBe(7 * 86_400);
   });
 
   it('solo nombra colas que existen en la plataforma', () => {

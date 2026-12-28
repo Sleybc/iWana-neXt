@@ -41,6 +41,7 @@ import type {
   ResponseChannel,
 } from '@iwana/shared';
 import { ApiError, privacyApi } from '@/lib/api-client';
+import { AssignTitularDialog } from './AssignTitularDialog';
 import { EvidenceUploadField } from './EvidenceUploadField';
 import {
   formatCivilDate,
@@ -55,6 +56,7 @@ import {
   PRIVACY_REQUEST_KINDS,
   PRIVACY_REQUEST_RIGHTS,
   PRIVACY_REQUEST_STATUSES,
+  REQUESTER_KIND_OPTIONS,
   RESPONSE_CHANNEL_OPTIONS,
   getTodayInBogota,
 } from './privacy-labels';
@@ -197,6 +199,7 @@ export function PrivacyRequestDetail({
   >(null);
   const [taskNote, setTaskNote] = useState('');
   const [taskCompletionError, setTaskCompletionError] = useState<string | null>(null);
+  const [titularDialogOpen, setTitularDialogOpen] = useState(false);
   // Destino del foco si el disparador de un diálogo ya no existe (§3.16): el título de la identidad.
   const returnFocusRef = useRef<HTMLHeadingElement>(null);
 
@@ -249,6 +252,7 @@ export function PrivacyRequestDetail({
       setTaskToComplete(null);
       setTaskNote('');
       setTaskCompletionError(null);
+      setTitularDialogOpen(false);
     }
   }, [load, open, requestId]);
 
@@ -274,6 +278,11 @@ export function PrivacyRequestDetail({
     current?.identityStatus === 'PENDIENTE'
       ? LEGAL_BASIS_OPTIONS.filter((item) => item.value === 'SOLICITANTE_NO_LEGITIMADO')
       : LEGAL_BASIS_OPTIONS;
+  const missingTitular = Boolean(
+    current &&
+    !current.partyId &&
+    ['RADICADA', 'INCOMPLETA', 'EN_TRAMITE', 'PRORROGADA'].includes(current.status),
+  );
   const erasureBlocked = current?.right === 'SUPRIMIR' && !canViewSensitive;
   const showErasureDialog = action === 'resolve' && current?.right === 'SUPRIMIR';
 
@@ -354,6 +363,18 @@ export function PrivacyRequestDetail({
     } finally {
       setBusy(false);
     }
+  };
+
+  const titularAssigned = async () => {
+    setTitularDialogOpen(false);
+    // La vista previa anterior se calculó sin la ficha.
+    setErasurePreview(null);
+    setErasureConfirmed(false);
+    setError(null);
+    setNotice('La ficha del titular quedó asignada.');
+    // La respuesta de la asignación no trae los datos de quien presenta: se relee el detalle.
+    await load();
+    onChanged();
   };
 
   const openEvidence = async () => {
@@ -497,6 +518,23 @@ export function PrivacyRequestDetail({
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : null}
+          {missingTitular ? (
+            <Alert
+              variant="warning"
+              action={
+                canManage ? (
+                  <Button variant="secondary" onClick={() => setTitularDialogOpen(true)}>
+                    Asignar titular
+                  </Button>
+                ) : undefined
+              }
+            >
+              <AlertTitle>Falta la ficha del titular</AlertTitle>
+              <AlertDescription>
+                Asígnala para poder resolver o rechazar una supresión o una revocación.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <Card role="region" aria-label="Resumen de la solicitud" className="@container">
             <CardContent>
               <DescriptionList>
@@ -505,6 +543,9 @@ export function PrivacyRequestDetail({
                 </DescriptionItem>
                 <DescriptionItem label="Derecho">
                   {getLabel(PRIVACY_REQUEST_RIGHTS, current.right)}
+                </DescriptionItem>
+                <DescriptionItem label="Presentada por">
+                  {getLabel(REQUESTER_KIND_OPTIONS, current.requesterKind)}
                 </DescriptionItem>
                 {current.purpose ? (
                   <DescriptionItem label="Finalidad">
@@ -900,6 +941,17 @@ export function PrivacyRequestDetail({
           ) : null}
         </div>
       ) : null}
+      {current ? (
+        <AssignTitularDialog
+          requestId={current.id}
+          requesterKind={current.requesterKind}
+          open={titularDialogOpen}
+          onClose={() => setTitularDialogOpen(false)}
+          onAssigned={() => void titularAssigned()}
+          onStale={() => void load()}
+          returnFocusFallbackRef={returnFocusRef}
+        />
+      ) : null}
       <Dialog
         open={erasureDialogOpen}
         onOpenChange={(next) => {
@@ -956,6 +1008,16 @@ export function PrivacyRequestDetail({
                       {erasurePreview.candidateExpedienteIds.length}
                     </span>
                   </p>
+                  {current && current.requesterKind !== 'TITULAR' ? (
+                    <Alert variant="warning">
+                      <AlertTitle>Solicitud presentada por un tercero</AlertTitle>
+                      <AlertDescription>
+                        La solicitud la presenta el{' '}
+                        {getLabel(REQUESTER_KIND_OPTIONS, current.requesterKind).toLowerCase()}. Se
+                        anonimizan los datos de la persona titular, no los de quien la presenta.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
                   <h3 className="text-sm font-semibold">Conteo por categoría</h3>
                   <Card variant="soft" density="compact" className="@container">
                     <CardContent>
@@ -1014,6 +1076,13 @@ export function PrivacyRequestDetail({
                 />
                 <ChannelSelect label="Canal de respuesta" value={channel} onChange={setChannel} />
               </>
+            ) : null}
+            {/* El aviso del panel queda detrás del diálogo: el rechazo se muestra también aquí. */}
+            {error ? (
+              <Alert variant="error">
+                <AlertTitle>No se guardó el cambio</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             ) : null}
           </DialogBody>
           {erasurePreview ? (

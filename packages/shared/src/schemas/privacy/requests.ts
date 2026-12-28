@@ -62,6 +62,7 @@ export const erasureCategorySchema = z.enum([
 export const erasureBlockerSchema = z.enum([
   'IDENTITY_NOT_VERIFIED',
   'INVALID_STATUS',
+  'TITULAR_NOT_ASSIGNED',
   'CONSERVATION_DUTY',
   'UNRECONCILED_TITULAR',
   'ACTIVE_USER_ACCOUNT',
@@ -198,6 +199,13 @@ export const verifyIdentityRequestSchema = z
       });
     }
   });
+
+export const assignRequestTitularSchema = z
+  .object({
+    documentType: z.nativeEnum(DocumentTypeParty),
+    documentNumber: z.string().trim().min(1).max(100),
+  })
+  .strict();
 
 export const listDataSubjectRequestsQuerySchema = z
   .object({
@@ -376,6 +384,7 @@ export type ErasurePreview = z.infer<typeof erasurePreviewSchema>;
 export type ResolveDataSubjectRequest = z.infer<typeof resolveRequestSchema>;
 export type CreateDataSubjectRequest = z.infer<typeof createDataSubjectRequestSchema>;
 export type VerifyIdentityRequest = z.infer<typeof verifyIdentityRequestSchema>;
+export type AssignRequestTitular = z.infer<typeof assignRequestTitularSchema>;
 export type ListDataSubjectRequestsQuery = z.infer<typeof listDataSubjectRequestsQuerySchema>;
 export type RequestSummary = z.infer<typeof dataSubjectRequestSummarySchema>;
 export type DataSubjectRequestDetail = z.infer<typeof dataSubjectRequestDetailSchema>;
