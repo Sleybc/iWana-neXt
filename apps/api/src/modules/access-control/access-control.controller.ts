@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   ACCESS_CONTROL_ERROR_CODES,
+  ACCESS_PROFILE_SECTION_FIELDS,
   AccessPermissionKey,
   createAccessProfileRequestSchema,
   type CreateAccessProfileRequest,
@@ -26,6 +27,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { requireSectionPrecondition } from '../../common/section-precondition';
 import { AccessControlService } from './access-control.service';
 import { documentRoutePermissions } from './decorators/document-route-permissions';
 import { Permissions } from './decorators/permissions.decorator';
@@ -139,13 +141,18 @@ export class AccessControlController {
   })
   @ApiResponse({
     status: 400,
-    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa.`,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa. No se envía ningún campo del perfil, o falta en \`expected\` el valor cargado de alguno.`,
+  })
+  @ApiResponse({
+    status: 409,
+    description: '`SECTION_CHANGED`: otra persona cambió este perfil después de cargarlo.',
   })
   async updateProfile(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateAccessProfileRequestSchema)) dto: UpdateAccessProfileRequest,
     @Request() req: AuthenticatedRequest,
   ) {
+    requireSectionPrecondition(ACCESS_PROFILE_SECTION_FIELDS, dto);
     const data = await this.accessControlService.updateProfile(id, dto, buildAuditContext(req));
 
     return { data };
@@ -198,7 +205,7 @@ export class AccessControlController {
   })
   @ApiResponse({
     status: 400,
-    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa.`,
+    description: `Datos inválidos. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_ADMIN_ONLY}\`: el rol de empresa incluye una clave de gobierno. \`${ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED}\`: incluye un permiso con datos personales y no declara finalidad. \`${ACCESS_CONTROL_ERROR_CODES.PERMISSION_COMPANY_WIDE_ONLY}\`: un rol con sede incluye \`wfm.dispatch.read\` o \`wfm.dispatch.manage\`, que solo se asignan a nivel de empresa. Falta \`expectedPermissionKeys\`.`,
   })
   async replaceProfilePermissions(
     @Param('id', ParseUUIDPipe) id: string,

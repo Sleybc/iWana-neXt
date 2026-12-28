@@ -2665,6 +2665,7 @@ describe('AccessControlSettingsClient', () => {
       await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
       expect(accessControlApi.updateProfile).toHaveBeenCalledWith('profile-2', {
         purpose: PURPOSE,
+        expected: { purpose: null },
       });
       expect(accessControlApi.updateProfile.mock.invocationCallOrder[0]).toBeLessThan(
         accessControlApi.replaceProfilePermissions.mock.invocationCallOrder[0]!,
@@ -2694,6 +2695,7 @@ describe('AccessControlSettingsClient', () => {
         name: 'Nuevo nombre',
         description: 'Perfil de consulta',
         isActive: true,
+        expected: { name: 'Perfil NOC lectura', description: 'Perfil de consulta', isActive: true },
       });
     });
   });
@@ -2965,5 +2967,486 @@ describe('AccessControlSettingsClient, edición simultánea de permisos', () => 
     expect(
       screen.queryByRole('button', { name: 'Cargar la versión actual' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('AccessControlSettingsClient, edición simultánea de los datos de un perfil', () => {
+  const { accessControlApi, tenantSelfApi } = jest.requireMock('@/lib/api-client') as {
+    accessControlApi: {
+      listPermissions: jest.Mock;
+      listProfiles: jest.Mock;
+      updateProfile: jest.Mock;
+      replaceProfilePermissions: jest.Mock;
+    };
+    tenantSelfApi: { getSettings: jest.Mock };
+  };
+  const title = 'Otra persona cambió los datos del perfil mientras los editabas';
+  const conflict = () =>
+    Object.assign(new Error('conflicto'), { status: 409, code: 'SECTION_CHANGED' });
+  const withData = (data: Partial<(typeof profiles)[number]> & { purpose?: string }) =>
+    profiles.map((p) => (p.id === 'profile-1' ? { ...p, ...data } : p));
+  const loadedValues = {
+    name: 'Perfil NOC lectura',
+    description: 'Perfil de consulta',
+    isActive: true,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAuthMock.mockReturnValue({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
+      isLoading: false,
+    });
+    grantPermissions(...Object.values(AccessPermissionKey));
+    accessControlApi.listPermissions.mockResolvedValue(permissionsCatalog);
+    accessControlApi.listProfiles.mockResolvedValue(profiles);
+    tenantSelfApi.getSettings.mockResolvedValue(tenantSettings);
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: jest.fn(),
+    });
+  });
+
+  async function openDialog(profileName = 'Perfil NOC lectura') {
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: `Editar perfil ${profileName}` }))[0]!,
+    );
+    return within(await screen.findByRole('dialog'));
+  }
+
+  const submit = (dialog: ReturnType<typeof within>) =>
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar cambios' }));
+
+  async function renameAndSave() {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Nombre propio' } });
+    submit(dialog);
+    return dialog;
+  }
+
+  function deferred() {
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('avisa dentro del diálogo, mezcla por campo y guarda con lo vigente como esperado', async () => {
+    const latest = withData({ description: 'Descripción ajena' });
+    accessControlApi.listProfiles.mockResolvedValueOnce(profiles).mockResolvedValue(latest);
+    accessControlApi.updateProfile
+      .mockRejectedValueOnce(conflict())
+      .mockResolvedValueOnce(latest[2]);
+    render(<AccessControlSettingsClient />);
+    const dialog = await renameAndSave();
+
+    expect(await dialog.findByText(title)).toBeInTheDocument();
+    expect(accessControlApi.updateProfile.mock.calls[0][1].expected).toEqual(loadedValues);
+    expect(dialog.getByLabelText('Nombre')).toHaveValue('Nombre propio');
+    const save = dialog.getByRole('button', { name: 'Guardar cambios' });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(dialog.queryByText(title)).not.toBeInTheDocument());
+    expect(dialog.getByLabelText('Nombre')).toHaveValue('Nombre propio');
+    expect(dialog.getByLabelText('Descripción')).toHaveValue('Descripción ajena');
+
+    submit(dialog);
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalledTimes(2));
+    expect(accessControlApi.updateProfile.mock.calls[1][1]).toEqual({
+      name: 'Nombre propio',
+      description: 'Descripción ajena',
+      isActive: true,
+      expected: { ...loadedValues, description: 'Descripción ajena' },
+    });
+  });
+
+  it('la base es lo cargado al abrir, aunque la lista cambie con el diálogo abierto', async () => {
+    const panelSave = deferred();
+    accessControlApi.replaceProfilePermissions.mockReturnValueOnce(panelSave.promise);
+    accessControlApi.updateProfile.mockResolvedValue(profiles[2]);
+    render(<AccessControlSettingsClient />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: ACCESS_SETTINGS_COPY.saveChangesAction }),
+    );
+    const dialog = await openDialog();
+    // La lista se refresca con un cambio ajeno.
+    await act(async () =>
+      panelSave.resolve(withData({ name: 'Nombre ajeno', purpose: 'Finalidad ajena' })[2]),
+    );
+    submit(dialog);
+
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+    expect(accessControlApi.updateProfile.mock.calls[0][1]).toEqual({
+      ...loadedValues,
+      expected: loadedValues,
+    });
+  });
+
+  it('si el diálogo se cierra antes del 409, avisa en la pantalla', async () => {
+    const save = deferred();
+    accessControlApi.updateProfile.mockReturnValueOnce(save.promise);
+    render(<AccessControlSettingsClient />);
+    const dialog = await renameAndSave();
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+    await act(async () => save.reject(conflict()));
+
+    expect(
+      await screen.findByText(/Otra persona cambió los datos del perfil «Perfil NOC lectura»/),
+    ).toBeInTheDocument();
+    expect((await openDialog()).queryByText(title)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['el 409 no bloquea', true],
+    ['el guardado correcto no cierra', false],
+  ])('con otro perfil abierto antes de la respuesta, %s su diálogo', async (_case, fails) => {
+    const save = deferred();
+    accessControlApi.updateProfile.mockReturnValueOnce(save.promise);
+    render(<AccessControlSettingsClient />);
+    const first = await renameAndSave();
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+    fireEvent.click(first.getByRole('button', { name: 'Cancelar' }));
+    const other = await openDialog('Perfil Organización');
+    await act(async () => (fails ? save.reject(conflict()) : save.resolve(profiles[2])));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Nombre')).toHaveValue('Perfil Organización');
+    expect(dialog.queryByText(title)).not.toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument();
+    expect(other).toBeDefined();
+  });
+
+  it('si el perfil ya no existe al releer, lo dice sin perder lo escrito', async () => {
+    accessControlApi.listProfiles
+      .mockResolvedValueOnce(profiles)
+      .mockResolvedValue(profiles.filter((p) => p.id !== 'profile-1'));
+    accessControlApi.updateProfile.mockRejectedValueOnce(conflict());
+    render(<AccessControlSettingsClient />);
+    const dialog = await renameAndSave();
+    fireEvent.click(await dialog.findByRole('button', { name: 'Cargar la versión actual' }));
+
+    expect(await dialog.findByText(/El perfil ya no existe\./)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Nombre')).toHaveValue('Nombre propio');
+  });
+
+  it('si el perfil se eliminó antes de guardar, cierra el diálogo y lo dice en la pantalla', async () => {
+    accessControlApi.listProfiles
+      .mockResolvedValueOnce(profiles)
+      .mockResolvedValue(profiles.filter((p) => p.id !== 'profile-1'));
+    accessControlApi.updateProfile.mockRejectedValueOnce(
+      Object.assign(new Error('no existe'), { status: 404 }),
+    );
+    render(<AccessControlSettingsClient />);
+    await renameAndSave();
+
+    expect(
+      await screen.findByText('El perfil «Perfil NOC lectura» ya no existe. No guardamos nada.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  const PURPOSE = 'Atender las consultas de los clientes sobre su servicio.';
+  const FOREIGN_PURPOSE = 'Revisar la red de los clientes cuando reportan una falla.';
+
+  /** Perfil con finalidad ya guardada y un acceso que la pide, para que el panel la muestre. */
+  async function editPurposeInPanel() {
+    render(<AccessControlSettingsClient />);
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Sección de accesos' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Sedes y horarios' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' }));
+    const field = await screen.findByLabelText(/Finalidad del uso de datos personales/);
+    fireEvent.change(field, { target: { value: PURPOSE } });
+    const save = screen.getByRole('button', { name: ACCESS_SETTINGS_COPY.saveChangesAction });
+    fireEvent.click(save);
+    return { field, save };
+  }
+
+  const personalCatalog = {
+    ...permissionsCatalog,
+    permissions: permissionsCatalog.permissions.map((entry) =>
+      entry.permissionKey === AccessPermissionKey.ORGANIZATION_SITES_READ
+        ? { ...entry, personalData: true }
+        : entry,
+    ),
+  };
+
+  it('finalidad del panel: un 409 en la primera petición no dice que se guardó', async () => {
+    accessControlApi.listPermissions.mockResolvedValue(personalCatalog);
+    const latest = withData({ purpose: FOREIGN_PURPOSE });
+    accessControlApi.listProfiles.mockResolvedValueOnce(profiles).mockResolvedValue(latest);
+    accessControlApi.updateProfile.mockRejectedValueOnce(conflict()).mockResolvedValue(latest[2]);
+    accessControlApi.replaceProfilePermissions.mockResolvedValue(latest[2]);
+    const { field, save } = await editPurposeInPanel();
+
+    expect(await screen.findByText(/No guardamos nada\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Guardamos la finalidad/)).not.toBeInTheDocument();
+    expect(accessControlApi.updateProfile.mock.calls[0][1]).toEqual({
+      purpose: PURPOSE,
+      expected: { purpose: null },
+    });
+    expect(accessControlApi.replaceProfilePermissions).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Cargar la versión actual' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(field).toHaveValue(PURPOSE);
+    expect(screen.getByRole('checkbox', { name: 'Ver sedes de la organización' })).toBeChecked();
+
+    fireEvent.click(save);
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalledTimes(2));
+    expect(accessControlApi.updateProfile.mock.calls[1][1]).toEqual({
+      purpose: PURPOSE,
+      expected: { purpose: FOREIGN_PURPOSE },
+    });
+  });
+
+  it('finalidad del panel: ya guardada, el reintento no la vuelve a enviar', async () => {
+    accessControlApi.listPermissions.mockResolvedValue(personalCatalog);
+    accessControlApi.updateProfile.mockResolvedValue({ ...profiles[2], purpose: PURPOSE });
+    accessControlApi.replaceProfilePermissions
+      .mockRejectedValueOnce(new Error('red caída'))
+      .mockResolvedValue({ ...profiles[2], purpose: PURPOSE });
+    const { save } = await editPurposeInPanel();
+    await waitFor(() => expect(save).toBeEnabled());
+
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalledTimes(2),
+    );
+    expect(accessControlApi.updateProfile).toHaveBeenCalledTimes(1);
+  });
+
+  const sites = () => screen.getByRole('checkbox', { name: 'Ver sedes de la organización' });
+  const panelSaveButton = () =>
+    screen.getByRole('button', { name: ACCESS_SETTINGS_COPY.saveChangesAction });
+  const listWith = (changes: Record<string, Partial<(typeof profiles)[number]>>) =>
+    profiles.map((p) => ({ ...p, ...changes[p.id] }));
+
+  async function markSitesInPanel() {
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Sección de accesos' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Sedes y horarios' }));
+    fireEvent.click(sites());
+  }
+
+  async function reloadInDialog(profileName: string) {
+    const dialog = await openDialog(profileName);
+    submit(dialog);
+    fireEvent.click(await dialog.findByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(dialog.queryByText(title)).not.toBeInTheDocument());
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+  }
+
+  it('cargar la versión de un perfil no renueva la base de otro', async () => {
+    accessControlApi.listProfiles
+      .mockResolvedValueOnce(profiles)
+      .mockResolvedValue(
+        listWith({ 'profile-1': { permissions: [] }, 'profile-2': { description: 'Ajena' } }),
+      );
+    accessControlApi.updateProfile.mockRejectedValueOnce(conflict());
+    accessControlApi.replaceProfilePermissions.mockResolvedValue(profiles[2]);
+    render(<AccessControlSettingsClient />);
+    await reloadInDialog('Perfil Organización');
+
+    fireEvent.click(panelSaveButton());
+    await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
+    // Con la base anterior el API responde 409; con la nueva, la clave retirada volvería.
+    expect(
+      accessControlApi.replaceProfilePermissions.mock.calls[0][1].expectedPermissionKeys,
+    ).toEqual([AccessPermissionKey.SETTINGS_READ]);
+  });
+
+  it('mezcla las claves contra las que tenía el panel, no contra las de abrir el diálogo', async () => {
+    const panelSave = deferred();
+    const both = [AccessPermissionKey.SETTINGS_READ, AccessPermissionKey.ORGANIZATION_SITES_READ];
+    accessControlApi.replaceProfilePermissions
+      .mockReturnValueOnce(panelSave.promise)
+      .mockResolvedValue(profiles[2]);
+    accessControlApi.updateProfile.mockRejectedValueOnce(conflict());
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    fireEvent.click(panelSaveButton());
+    const dialog = await openDialog();
+    await act(async () => panelSave.resolve({ ...profiles[2], permissions: both }));
+    submit(dialog);
+    // Otra persona retiró después el acceso recién guardado.
+    fireEvent.click(await dialog.findByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() => expect(dialog.queryByText(title)).not.toBeInTheDocument());
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+
+    fireEvent.click(panelSaveButton());
+    await waitFor(() =>
+      expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalledTimes(2),
+    );
+    expect(accessControlApi.replaceProfilePermissions.mock.calls[1][1]).toEqual({
+      permissionKeys: [AccessPermissionKey.SETTINGS_READ],
+      expectedPermissionKeys: [AccessPermissionKey.SETTINGS_READ],
+    });
+  });
+
+  it('un panel en conflicto se resuelve igual después de cargar otro perfil en el diálogo', async () => {
+    const latest = listWith({
+      'profile-1': { permissions: [AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE] },
+    });
+    accessControlApi.listProfiles.mockResolvedValueOnce(profiles).mockResolvedValue(latest);
+    accessControlApi.replaceProfilePermissions
+      .mockRejectedValueOnce(conflict())
+      .mockResolvedValue(latest[2]);
+    accessControlApi.updateProfile.mockRejectedValueOnce(conflict());
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    fireEvent.click(panelSaveButton());
+    await screen.findByRole('button', { name: 'Cargar la versión actual' });
+    await reloadInDialog('Perfil Organización');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Cargar la versión actual' }),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(panelSaveButton());
+    await waitFor(() =>
+      expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      accessControlApi.replaceProfilePermissions.mock.calls[1][1].expectedPermissionKeys,
+    ).toEqual([AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE]);
+  });
+
+  it('cargar la versión en el panel no renueva la base de los demás perfiles', async () => {
+    accessControlApi.listProfiles
+      .mockResolvedValueOnce(profiles)
+      .mockResolvedValue(listWith({ 'profile-2': { name: 'Nombre ajeno' } }));
+    accessControlApi.replaceProfilePermissions.mockRejectedValueOnce(conflict());
+    accessControlApi.updateProfile.mockResolvedValue(profiles[3]);
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    fireEvent.click(panelSaveButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar la versión actual' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Cargar la versión actual' }),
+      ).not.toBeInTheDocument(),
+    );
+
+    submit(await openDialog('Perfil Organización'));
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+    expect(accessControlApi.updateProfile.mock.calls[0][1].expected.name).toBe(
+      'Perfil Organización',
+    );
+  });
+
+  it('reabrir el mismo perfil con el guardado en curso conserva lo que se escribe', async () => {
+    const save = deferred();
+    accessControlApi.updateProfile.mockReturnValueOnce(save.promise);
+    render(<AccessControlSettingsClient />);
+    const first = await renameAndSave();
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+    fireEvent.click(first.getByRole('button', { name: 'Cancelar' }));
+    const reopened = await openDialog();
+    fireEvent.change(reopened.getByLabelText('Nombre'), { target: { value: 'Escrito después' } });
+    await act(async () => save.resolve(profiles[2]));
+
+    expect(within(screen.getByRole('dialog')).getByLabelText('Nombre')).toHaveValue(
+      'Escrito después',
+    );
+  });
+
+  it.each([
+    ['eliminado', () => Promise.reject(Object.assign(new Error('no'), { status: 404 }))],
+    ['guardado', () => Promise.resolve({ ...profiles[3], name: 'Nombre propio' })],
+  ])('otro perfil %s desde el diálogo conserva los accesos sin guardar', async (_case, patch) => {
+    accessControlApi.updateProfile.mockImplementationOnce(patch);
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    const dialog = await openDialog('Perfil Organización');
+    fireEvent.change(dialog.getByLabelText('Nombre'), { target: { value: 'Nombre propio' } });
+    submit(dialog);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sites()).toBeChecked();
+    expect(accessControlApi.listProfiles).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole('button', { name: 'Editar perfil Perfil Organización' }),
+    ).not.toBeInTheDocument();
+  });
+
+  const OWN = 'Atender las consultas de los clientes sobre su servicio.';
+  const FOREIGN = 'Revisar la red de los clientes cuando reportan una falla.';
+  const purposeField = () => screen.getByLabelText(/Finalidad del uso de datos personales/);
+  /** Ambos perfiles piden finalidad y «profile-2» ya tiene la suya. */
+  const withPurposes = () => listWith({ 'profile-2': { purpose: FOREIGN } as object });
+
+  async function typePurposeInPanel() {
+    accessControlApi.listPermissions.mockResolvedValue(personalCatalog);
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    fireEvent.change(purposeField(), { target: { value: OWN } });
+  }
+
+  it('cargar la versión no toma la finalidad de un diálogo abierto entretanto', async () => {
+    const list = deferred();
+    accessControlApi.listProfiles
+      .mockResolvedValueOnce(withPurposes())
+      .mockReturnValueOnce(list.promise);
+    accessControlApi.replaceProfilePermissions.mockResolvedValue(profiles[2]);
+    accessControlApi.updateProfile.mockRejectedValueOnce(conflict()).mockResolvedValue(profiles[2]);
+    await typePurposeInPanel();
+    fireEvent.click(panelSaveButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar la versión actual' }));
+    const dialog = await openDialog('Perfil Organización');
+    await act(async () =>
+      list.resolve(
+        withPurposes().map((p) => (p.id === 'profile-1' ? { ...p, purpose: 'Otra.' } : p)),
+      ),
+    );
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+
+    expect(purposeField()).not.toHaveValue(FOREIGN);
+  });
+
+  it('una respuesta tardía del diálogo no pisa la finalidad escrita en el panel', async () => {
+    const save = deferred();
+    accessControlApi.updateProfile.mockReturnValueOnce(save.promise);
+    accessControlApi.listPermissions.mockResolvedValue(personalCatalog);
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    const dialog = await renameAndSave();
+    await waitFor(() => expect(accessControlApi.updateProfile).toHaveBeenCalled());
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.change(purposeField(), { target: { value: OWN } });
+    await act(async () => save.resolve({ ...profiles[2], purpose: 'Otra.' }));
+
+    expect(purposeField()).toHaveValue(OWN);
+  });
+
+  it('abrir y cancelar un diálogo conserva la finalidad escrita en el panel', async () => {
+    await typePurposeInPanel();
+    const dialog = await openDialog('Perfil Organización');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+
+    expect(purposeField()).toHaveValue(OWN);
+  });
+
+  it('lo que guarda el diálogo del mismo perfil sustituye a lo escrito en el panel', async () => {
+    accessControlApi.updateProfile.mockResolvedValue({ ...profiles[2], purpose: FOREIGN });
+    await typePurposeInPanel();
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText(/Finalidad del uso de datos personales/), {
+      target: { value: FOREIGN },
+    });
+    submit(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    expect(purposeField()).toHaveValue(FOREIGN);
   });
 });

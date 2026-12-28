@@ -72,6 +72,8 @@ import {
   isAdminOnlyPermissionKey,
   isCompanyWideOnlyPermissionKey,
   SECTION_CHANGED,
+  ACCESS_PROFILE_SECTION_FIELDS,
+  type AccessProfileExpected,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -96,7 +98,7 @@ import {
   formatAccessCount,
   SECTION_CHANGED_COPY,
 } from './mod00-settings-labels';
-import { mergeKeys, SectionChangedAlert, useSectionConflict } from './section-conflict';
+import { mergeKeys, rebaseForm, SectionChangedAlert, useSectionConflict } from './section-conflict';
 import { invalidateSettingsSource } from './settings-cache';
 import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
@@ -350,6 +352,19 @@ function toProfileFormValues(profile: AccessProfileView): ProfileFormValues {
   };
 }
 
+/** Lo cargado de cada campo que se envía (§15); `null` si estaba vacío. */
+function expectedProfileValues(
+  base: AccessProfileView,
+  changes: Omit<UpdateAccessProfileDto, 'expected'>,
+): AccessProfileExpected {
+  return Object.fromEntries(
+    ACCESS_PROFILE_SECTION_FIELDS.filter((field) => field in changes).map((field) => [
+      field,
+      base[field] ?? null,
+    ]),
+  );
+}
+
 function ProfileRowActions({
   profile,
   onEdit,
@@ -419,13 +434,19 @@ export function AccessControlSettingsClient() {
   const shouldFocusNameRef = useRef(false);
   const creationDraftRef = useRef<CreationDraftState | null>(null);
   const selectedProfileIdRef = useRef<string | null>(null);
+  const profilesRef = useRef<AccessProfileView[]>([]);
   const permissionsTitleRef = useRef<HTMLHeadingElement>(null);
   // Tras «Cargar la versión actual»: la sección abierta y la finalidad escrita no se pierden.
   const keepModuleRef = useRef(false);
-  const purposeToKeepRef = useRef<string | null>(null);
+  const purposeToKeepRef = useRef<{ profileId: string; value: string } | null>(null);
   const [purposeWasSaved, setPurposeWasSaved] = useState(false);
   const conflict = useSectionConflict();
   const clearConflict = conflict.clear;
+  // Diálogo «Editar perfil»: lo cargado al abrirlo. Contra esto se compara y esto se envía como
+  // esperado; una relectura de la lista no lo cambia.
+  const editingBaseRef = useRef<AccessProfileView | null>(null);
+  const editDialogTitleRef = useRef<HTMLHeadingElement>(null);
+  const dialogConflict = useSectionConflict();
 
   // ADR-120 ola 7, D-9: leer sale de las lecturas de access-control, escribir de las `ADMIN_ONLY`
   // (perfiles y política de autenticación). El API sigue siendo la autoridad.
@@ -472,6 +493,10 @@ export function AccessControlSettingsClient() {
   useEffect(() => {
     selectedProfileIdRef.current = selectedProfileId;
   }, [selectedProfileId]);
+
+  useEffect(() => {
+    profilesRef.current = profiles;
+  }, [profiles]);
 
   useEffect(() => {
     if (!creationDraft || !shouldFocusNameRef.current) {
@@ -685,7 +710,13 @@ export function AccessControlSettingsClient() {
       return;
     }
 
-    setValue('purpose', purposeToKeepRef.current ?? selectedProfile?.purpose ?? '');
+    const kept = purposeToKeepRef.current;
+    setValue(
+      'purpose',
+      kept && kept.profileId === selectedProfile?.id
+        ? kept.value
+        : (selectedProfile?.purpose ?? ''),
+    );
     purposeToKeepRef.current = null;
     clearErrors('purpose');
   }, [
@@ -992,9 +1023,44 @@ export function AccessControlSettingsClient() {
     setCreationPeekDetailId(null);
   }
 
+  /**
+   * Guarda la finalidad escrita en el panel para reponerla. El panel y el diálogo comparten el
+   * campo: con un diálogo abierto lo que se lee es del diálogo y no se conserva.
+   */
+  function keepPanelPurpose(panelBase: AccessProfileView) {
+    if (editingBaseRef.current !== null) return;
+    const typed = getValues('purpose');
+    if (typed !== (panelBase.purpose ?? '')) {
+      purposeToKeepRef.current = { profileId: panelBase.id, value: typed };
+    }
+  }
+
+  /**
+   * Renueva un solo perfil. El borrador del panel se mezcla contra la base que tenía ese perfil en
+   * la lista; renovar otros dejaría su base nueva con un borrador viejo.
+   */
+  function applyProfile(latest: AccessProfileView) {
+    const panelBase = profilesRef.current.find((profile) => profile.id === latest.id);
+    setProfiles((current) =>
+      current.map((profile) => (profile.id === latest.id ? latest : profile)),
+    );
+    if (panelBase && selectedProfileIdRef.current === latest.id) {
+      keepModuleRef.current = true;
+      setDraftPermissionKeys((current) =>
+        mergeKeys(panelBase.permissions, current, latest.permissions),
+      );
+      // Solo si la finalidad guardada cambia: es cuando el panel repone el campo.
+      if ((latest.purpose ?? '') !== (panelBase.purpose ?? '')) keepPanelPurpose(panelBase);
+    }
+  }
+
   function openEditDialog(profile: AccessProfileView) {
+    if (!creationDraft && selectedProfile) keepPanelPurpose(selectedProfile);
     setCreationDraft(null);
     setEditingProfileId(profile.id);
+    // Una copia por apertura: reabrir el mismo perfil no puede confundirse con la anterior.
+    editingBaseRef.current = { ...profile };
+    dialogConflict.clear();
     reset(toProfileFormValues(profile));
     setIsDialogOpen(true);
   }
@@ -1015,9 +1081,37 @@ export function AccessControlSettingsClient() {
     setError(mapAccessControlError(saveError, 'save'));
   }
 
+  function closeEditDialog() {
+    setIsDialogOpen(false);
+    setEditingProfileId(null);
+    editingBaseRef.current = null;
+    dialogConflict.clear();
+  }
+
+  async function loadCurrentProfile() {
+    const base = editingBaseRef.current;
+    if (!base) return undefined;
+
+    const list = await accessControlApi.listProfiles();
+    // El diálogo se cerró o cambió de perfil mientras llegaba la respuesta.
+    if (editingBaseRef.current !== base) return undefined;
+    const latest = list.find((profile) => profile.id === base.id);
+    if (!latest) return SECTION_CHANGED_COPY.profileDataGone;
+
+    rebaseForm({ getValues, reset }, toProfileFormValues(base), toProfileFormValues(latest));
+    editingBaseRef.current = latest;
+    applyProfile(latest);
+    editDialogTitleRef.current?.focus();
+    return undefined;
+  }
+
   async function onSubmit(values: ProfileFormValues) {
+    const base = editingProfileId ? editingBaseRef.current : null;
+    if (base && dialogConflict.hasConflict) return;
     // La finalidad exige los accesos que el perfil tendrá: el borrador al crear y los guardados al editar.
-    const permissionKeysInPlay = editingProfile ? editingProfile.permissions : draftPermissionKeys;
+    const permissionKeysInPlay = base
+      ? (editingProfile?.permissions ?? base.permissions)
+      : draftPermissionKeys;
     const purposeRequired = purposeRequiredFor(permissionKeysInPlay) && values.isActive;
     const purposeError = getPurposeError(values.purpose, purposeRequired);
     if (purposeError) {
@@ -1039,23 +1133,27 @@ export function AccessControlSettingsClient() {
 
       // Al editar solo se envía lo que cambió: el API revalida la finalidad al tocar la
       // categoría o la finalidad, y un perfil antiguo sin finalidad no debe fallar por renombrarlo.
-      const payload: CreateAccessProfileDto | UpdateAccessProfileDto = editingProfile
+      const changes: Omit<UpdateAccessProfileDto, 'expected'> | null = base
         ? {
             ...basePayload,
-            ...(nextBaseRole !== editingProfile.baseRoleConstraint
+            ...(nextBaseRole !== base.baseRoleConstraint
               ? { baseRoleConstraint: nextBaseRole }
               : {}),
-            ...(nextPurpose !== (editingProfile.purpose ?? null) ? { purpose: nextPurpose } : {}),
+            ...(nextPurpose !== (base.purpose ?? null) ? { purpose: nextPurpose } : {}),
             isActive: values.isActive,
           }
-        : {
-            ...basePayload,
-            baseRoleConstraint: nextBaseRole,
-            ...(nextPurpose ? { purpose: nextPurpose } : {}),
-            ...(creationDraft
-              ? { permissionKeys: sendablePermissionKeys(draftPermissionKeys) }
-              : {}),
-          };
+        : null;
+      const payload: CreateAccessProfileDto | UpdateAccessProfileDto =
+        base && changes
+          ? { ...changes, expected: expectedProfileValues(base, changes) }
+          : {
+              ...basePayload,
+              baseRoleConstraint: nextBaseRole,
+              ...(nextPurpose ? { purpose: nextPurpose } : {}),
+              ...(creationDraft
+                ? { permissionKeys: sendablePermissionKeys(draftPermissionKeys) }
+                : {}),
+            };
 
       const isCreating = !editingProfileId;
       const createdFromSuggested = Boolean(creationDraft?.sourceName);
@@ -1064,8 +1162,25 @@ export function AccessControlSettingsClient() {
         : await accessControlApi.createProfile(payload as CreateAccessProfileDto);
       invalidateSettingsSource('accessProfiles');
 
-      setIsDialogOpen(false);
+      // Con el diálogo ya cerrado o en otro perfil, la respuesta no mueve lo que está abierto.
+      if (base && editingBaseRef.current !== base) {
+        applyProfile(profile);
+        setFeedback('Perfil actualizado correctamente.');
+        return;
+      }
+
+      // Lo que guardó el diálogo sustituye a lo que se hubiera escrito antes en el panel.
+      if (changes?.purpose !== undefined && base?.id === purposeToKeepRef.current?.profileId) {
+        purposeToKeepRef.current = null;
+      }
+      // Con accesos sin guardar en el panel no se recarga nada: se quedan como están.
+      if (base && hasPermissionChanges) applyProfile(profile);
+      closeEditDialog();
       setCreationDraft(null);
+      if (base && hasPermissionChanges) {
+        setFeedback('Perfil actualizado correctamente.');
+        return;
+      }
       if (isCreating) {
         setNextStepBanner({
           origin: createdFromSuggested ? 'suggested' : 'scratch',
@@ -1079,6 +1194,28 @@ export function AccessControlSettingsClient() {
       await loadAccessControl();
     } catch (submitError) {
       setNextStepBanner(null);
+      if (base && editingBaseRef.current !== base) {
+        setError(
+          (submitError as { code?: unknown }).code === SECTION_CHANGED
+            ? SECTION_CHANGED_COPY.profileDataNotSaved(base.name)
+            : mapAccessControlError(submitError, 'save'),
+        );
+        return;
+      }
+      if (base && dialogConflict.report(submitError)) return;
+      if (base && (submitError as { status?: unknown }).status === 404) {
+        closeEditDialog();
+        invalidateSettingsSource('accessProfiles');
+        const remaining = profilesRef.current.filter((profile) => profile.id !== base.id);
+        setProfiles(remaining);
+        if (selectedProfileIdRef.current === base.id) {
+          const next = remaining.find((profile) => !profile.isSystem) ?? null;
+          setSelectedProfileId(next?.id ?? null);
+          setDraftPermissionKeys(next?.permissions ?? []);
+        }
+        setError(SECTION_CHANGED_COPY.profileRemoved(base.name));
+        return;
+      }
       reportSaveError(submitError);
     } finally {
       setIsSaving(false);
@@ -1144,8 +1281,18 @@ export function AccessControlSettingsClient() {
 
     try {
       if (nextPurpose !== (selectedProfile.purpose ?? null)) {
-        await accessControlApi.updateProfile(selectedProfile.id, { purpose: nextPurpose });
+        await accessControlApi.updateProfile(selectedProfile.id, {
+          purpose: nextPurpose,
+          expected: { purpose: selectedProfile.purpose ?? null },
+        });
         purposeSaved = true;
+        // La base ya es la nueva: un reintento no puede chocar contra el propio guardado.
+        if (selectedProfileIdRef.current === selectedProfile.id) keepModuleRef.current = true;
+        setProfiles((current) =>
+          current.map((profile) =>
+            profile.id === selectedProfile.id ? { ...profile, purpose: nextPurpose } : profile,
+          ),
+        );
       }
       const updated = await accessControlApi.replaceProfilePermissions(selectedProfile.id, {
         permissionKeys,
@@ -1170,14 +1317,6 @@ export function AccessControlSettingsClient() {
       } else {
         setPurposeWasSaved(purposeSaved);
       }
-      if (purposeSaved) {
-        if (stillSelected) keepModuleRef.current = true;
-        setProfiles((current) =>
-          current.map((profile) =>
-            profile.id === selectedProfile.id ? { ...profile, purpose: nextPurpose } : profile,
-          ),
-        );
-      }
     } finally {
       setIsSaving(false);
     }
@@ -1191,16 +1330,8 @@ export function AccessControlSettingsClient() {
     const latest = list.find((profile) => profile.id === selectedProfile.id);
     if (!latest) return SECTION_CHANGED_COPY.profileGone;
 
-    const base = selectedProfile.permissions;
-    const basePurpose = selectedProfile.purpose ?? '';
-    const typedPurpose = getValues('purpose');
-    if (typedPurpose !== basePurpose && (latest.purpose ?? '') !== basePurpose) {
-      purposeToKeepRef.current = typedPurpose;
-    }
-    keepModuleRef.current = true;
-    setProfiles(list);
     // Cada clave marcada o quitada se aplica sobre el conjunto vigente.
-    setDraftPermissionKeys((current) => mergeKeys(base, current, latest.permissions));
+    applyProfile(latest);
     permissionsTitleRef.current?.focus();
     return undefined;
   }
@@ -1998,10 +2129,11 @@ export function AccessControlSettingsClient() {
         <Dialog
           open={isDialogOpen}
           onOpenChange={(open) => {
-            setIsDialogOpen(open);
-            if (!open) {
-              setEditingProfileId(null);
+            if (open) {
+              setIsDialogOpen(true);
+              return;
             }
+            closeEditDialog();
           }}
         >
           <DialogContent
@@ -2011,10 +2143,23 @@ export function AccessControlSettingsClient() {
           >
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit(onSubmit)}>
               <DialogHeader>
-                <DialogTitle id="access-profile-dialog-title">Editar perfil</DialogTitle>
+                <DialogTitle
+                  ref={editDialogTitleRef}
+                  tabIndex={-1}
+                  id="access-profile-dialog-title"
+                >
+                  Editar perfil
+                </DialogTitle>
                 <DialogDescription>{ACCESS_SETTINGS_COPY.editProfileDescription}</DialogDescription>
               </DialogHeader>
-              <DialogBody>
+              <DialogBody className="space-y-4">
+                {dialogConflict.hasConflict ? (
+                  <SectionChangedAlert
+                    {...dialogConflict.alert}
+                    title={SECTION_CHANGED_COPY.profileDataTitle}
+                    onReload={() => void dialogConflict.reload(loadCurrentProfile)}
+                  />
+                ) : null}
                 <ProfileIdentityFields
                   register={register}
                   control={control}
@@ -2027,12 +2172,27 @@ export function AccessControlSettingsClient() {
                 />
               </DialogBody>
               <DialogFooter>
+                {dialogConflict.blockedReason ? (
+                  <p
+                    id="access-profile-save-blocked"
+                    className="min-w-0 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 max-sm:basis-full! sm:mr-auto sm:self-center"
+                  >
+                    {dialogConflict.blockedReason}
+                  </p>
+                ) : null}
                 <DialogClose asChild>
                   <Button type="button" variant="ghost">
                     {ACCESS_SETTINGS_COPY.cancelAction}
                   </Button>
                 </DialogClose>
-                <Button type="submit" loading={isSaving} disabled={isSaving}>
+                <Button
+                  type="submit"
+                  loading={isSaving}
+                  disabled={isSaving || dialogConflict.hasConflict}
+                  {...(dialogConflict.hasConflict
+                    ? { 'aria-describedby': 'access-profile-save-blocked' }
+                    : {})}
+                >
                   {ACCESS_SETTINGS_COPY.saveChangesAction}
                 </Button>
               </DialogFooter>

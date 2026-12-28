@@ -83,6 +83,8 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
   let uisp: UsersMigrationProvisioningAdapter;
   let adminId: string;
   const redis = new MemoryRedis();
+  // Acota a las conexiones de esta suite las consultas sobre quién está esperando.
+  const applicationName = `permission-authority-${randomUUID().slice(0, 8)}`;
   const tenantId = randomUUID();
   const schemaName = ephemeralSchemaName('tenant_adr120_');
   const tenantSlug = `adr120-${tenantId.slice(0, 8)}`;
@@ -176,7 +178,12 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
 
   beforeAll(async () => {
     process.env['PII_HASH_KEY'] = PII_KEY;
-    dataSource = new DataSource({ ...dataSourceOptions, migrations: [], logging: false });
+    dataSource = new DataSource({
+      ...dataSourceOptions,
+      migrations: [],
+      logging: false,
+      applicationName,
+    } as typeof dataSourceOptions);
     await dataSource.initialize();
     await provisionTenant();
 
@@ -339,6 +346,107 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
       [profile.id],
     );
     expect(audited[0]?.total).toBe(1);
+  });
+
+  describe('edición simultánea de los datos de un perfil (spec 2026-12-26 §15)', () => {
+    const conflict = { status: 409, response: { code: 'SECTION_CHANGED' } };
+    const createProfile = (name: string) =>
+      run(() =>
+        accessControl.createProfile(
+          { name, permissionKeys: [AccessPermissionKey.ORGANIZATION_HOURS_MANAGE] },
+          { userId: adminId },
+        ),
+      );
+    const updates = async (profileId: string, entityType: string) =>
+      (
+        await sql<{ total: number }>(
+          `SELECT COUNT(*)::int AS total FROM audit_logs
+            WHERE entity_type = $1 AND entity_id = $2 AND action = 'UPDATE'`,
+          [entityType, profileId],
+        )
+      )[0]!.total;
+
+    it('dos ediciones a la vez del mismo campo: una gana y la otra 409 sin auditar', async () => {
+      const profile = await createProfile('Carrera de datos');
+      const rename = (name: string) =>
+        run(() =>
+          accessControl.updateProfile(
+            profile.id,
+            { name, expected: { name: profile.name } },
+            { userId: adminId },
+          ),
+        );
+
+      const results = await Promise.allSettled([rename('Carrera A'), rename('Carrera B')]);
+
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+        reason: conflict,
+      });
+      expect(await updates(profile.id, 'access_profile')).toBe(1);
+    });
+
+    // El reemplazo escribe y, antes de confirmar, llega la edición. Sin la fila bloqueada, la
+    // edición valida con las claves viejas y deja sin finalidad un perfil con datos personales.
+    it('quitar la finalidad mientras entra un permiso con datos personales no pasa', async () => {
+      const profile = await run(() =>
+        accessControl.createProfile(
+          {
+            name: 'Cruce con permisos',
+            purpose: PURPOSE,
+            permissionKeys: [AccessPermissionKey.ORGANIZATION_HOURS_MANAGE],
+          },
+          { userId: adminId },
+        ),
+      );
+      const audit = (accessControl as unknown as { auditService: AuditService }).auditService;
+      const log = audit.log.bind(audit);
+      let edit: Promise<unknown> | undefined;
+      const spy = jest.spyOn(audit, 'log').mockImplementationOnce(async (entry) => {
+        let settled = false;
+        edit = run(() =>
+          accessControl.updateProfile(
+            profile.id,
+            { purpose: null, expected: { purpose: profile.purpose } },
+            { userId: adminId },
+          ),
+        ).finally(() => (settled = true));
+        let waiting = false;
+        while (!settled && !waiting) {
+          const rows = (await dataSource.query(
+            `SELECT 1 FROM pg_stat_activity
+              WHERE application_name = $1 AND wait_event_type = 'Lock' AND query ILIKE '%access_profiles%'`,
+            [applicationName],
+          )) as unknown[];
+          waiting = rows.length > 0;
+        }
+        return log(entry);
+      });
+
+      try {
+        await run(() =>
+          accessControl.replaceProfilePermissions(
+            profile.id,
+            {
+              permissionKeys: [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ],
+              expectedPermissionKeys: profile.permissions,
+            },
+            { userId: adminId },
+          ),
+        );
+      } finally {
+        spy.mockRestore();
+      }
+
+      await expect(edit).rejects.toMatchObject({
+        response: { code: ACCESS_CONTROL_ERROR_CODES.PROFILE_PURPOSE_REQUIRED },
+      });
+      const [row] = await sql<{ purpose: string | null }>(
+        'SELECT purpose FROM access_profiles WHERE id = $1',
+        [profile.id],
+      );
+      expect(row?.purpose).toBe(PURPOSE);
+    });
   });
 
   it('RF-ACC-30: asignar y editar un rol de empresa audita el delta de claves por usuario', async () => {

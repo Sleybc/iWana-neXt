@@ -18,6 +18,10 @@ interface AccessGovernanceScenario {
   auditItems?: Array<Record<string, unknown>>;
   effectivePermissions?: Record<string, unknown>;
   permissionsSaveResponse?: { status: number; body: Record<string, unknown> };
+  /** Marca `settings.read` como acceso con datos personales: el panel pide la finalidad. */
+  personalData?: boolean;
+  /** `PATCH` de los datos de un perfil: `true` responde 409 (otra persona lo cambió). */
+  profilePatch?: { conflictsFirst: boolean; writes: Array<Record<string, unknown>> };
 }
 
 async function bootstrapAccessGovernancePage(
@@ -295,7 +299,39 @@ async function bootstrapAccessGovernancePage(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ data: permissionsCatalog }),
+      body: JSON.stringify({
+        data: scenario.personalData
+          ? {
+              ...permissionsCatalog,
+              permissions: permissionsCatalog.permissions.map((entry) =>
+                entry.permissionKey === 'settings.read' ? { ...entry, personalData: true } : entry,
+              ),
+            }
+          : permissionsCatalog,
+      }),
+    });
+  });
+
+  await page.route('**/api/v1/access-control/profiles/*', async (route) => {
+    const patch = scenario.profilePatch;
+    if (route.request().method() !== 'PATCH' || !patch) return route.fallback();
+    patch.writes.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (patch.conflictsFirst && patch.writes.length === 1) {
+      // Otra persona cambió la descripción y la finalidad mientras tanto.
+      Object.assign(profiles.find((entry) => entry.id === 'profile-1')!, {
+        description: 'Descripción ajena',
+        purpose: 'Revisar la red de los clientes cuando reportan una falla.',
+      });
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'SECTION_CHANGED', message: 'cambió' }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: profiles.find((entry) => entry.id === 'profile-1') }),
     });
   });
 
@@ -475,5 +511,72 @@ test.describe('Portal access governance', () => {
     await expect(
       page.getByText('LAST_ADMIN_ACCESS_LOCKOUT: el ultimo camino ADMIN perderia manage.'),
     ).toHaveCount(0);
+  });
+
+  const reload = (scope: Page | ReturnType<Page['getByRole']>) =>
+    scope.getByRole('button', { name: 'Cargar la versión actual' });
+
+  test('Editar perfil: conflicto en el diálogo, conserva lo escrito y reaplica', async ({
+    page,
+    baseURL,
+  }) => {
+    const writes: Array<Record<string, unknown>> = [];
+    await bootstrapAccessGovernancePage(page, baseURL, {
+      profilePatch: { conflictsFirst: true, writes },
+    });
+    await page
+      .getByRole('button', { name: 'Editar perfil Perfil noc lectura' })
+      .filter({ visible: true })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Nombre').fill('Nombre propio');
+    const save = dialog.getByRole('button', { name: 'Guardar cambios' });
+    await save.click();
+
+    const alert = dialog.getByRole('alert').filter({
+      hasText: 'Otra persona cambió los datos del perfil mientras los editabas',
+    });
+    await expect(alert).toBeFocused();
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveAccessibleDescription('Carga la versión actual antes de guardar.');
+    await reload(dialog).click();
+
+    await expect(alert).toHaveCount(0);
+    await expect(dialog.getByLabel('Nombre')).toHaveValue('Nombre propio');
+    await expect(dialog.getByLabel('Descripción')).toHaveValue('Descripción ajena');
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes.map((write) => write.expected)).toEqual([
+      { name: 'Perfil noc lectura', description: 'Perfil inicial', isActive: true },
+      { name: 'Perfil noc lectura', description: 'Descripción ajena', isActive: true },
+    ]);
+  });
+
+  test('Finalidad del panel: el conflicto no dice que se guardó y conserva lo escrito', async ({
+    page,
+    baseURL,
+  }) => {
+    const writes: Array<Record<string, unknown>> = [];
+    await bootstrapAccessGovernancePage(page, baseURL, {
+      personalData: true,
+      profilePatch: { conflictsFirst: true, writes },
+    });
+    const own = 'Atender las consultas de los clientes sobre su servicio.';
+    const field = page.getByLabel(/Finalidad del uso de datos personales/);
+    await field.fill(own);
+    const save = page.getByRole('button', { name: 'Guardar cambios', exact: true });
+    await save.click();
+
+    await expect(page.getByText(/No guardamos nada\./)).toBeVisible();
+    await expect(page.getByText(/Guardamos la finalidad/)).toHaveCount(0);
+    await reload(page).click();
+    await expect(reload(page)).toHaveCount(0);
+    await expect(field).toHaveValue(own);
+    await save.click();
+    await expect.poll(() => writes.length).toBe(2);
+    expect(writes.map((write) => write.expected)).toEqual([
+      { purpose: null },
+      { purpose: 'Revisar la red de los clientes cuando reportan una falla.' },
+    ]);
   });
 });

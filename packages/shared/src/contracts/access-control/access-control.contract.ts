@@ -4,6 +4,7 @@ import { isTenantAssignableRole } from '../../constants/platform-roles';
 import { AccessPermissionAvailability } from '../../enums/access-control/access-permission-availability.enum';
 import { AccessPermissionKey } from '../../enums/access-control/access-permission-key.enum';
 import { UserRole } from '../../enums/user-role.enum';
+import { ACCESS_PROFILE_SECTION_FIELDS } from '../configuration/section-changed.contract';
 
 /**
  * Contrato congelado v1.1 del permiso como única autoridad de acceso en el tenant (ADR-120,
@@ -27,8 +28,11 @@ import { UserRole } from '../../enums/user-role.enum';
  *
  * v1.5 (MOD12, aprobada por AI-EM-ARCH): aditiva. El tope de permisos por rol sale del catálogo
  * `AccessPermissionKey` y deja de ser fijo (128).
+ *
+ * v1.6 (aprobada por AI-EM-ARCH): la edición de un perfil exige `expected` (edición simultánea, spec
+ * 2026-12-26 §15) y deja de aceptar `permissionKeys`, que se ignoraba.
  */
-export const ACCESS_CONTROL_CONTRACT_VERSION = '1.5' as const;
+export const ACCESS_CONTROL_CONTRACT_VERSION = '1.6' as const;
 
 /** Claves de gobierno: solo las da el acceso completo de ADMIN, nunca un rol de empresa (RF-ACC-24). */
 export const ADMIN_ONLY_PERMISSION_KEYS = [
@@ -150,11 +154,36 @@ const accessProfileFieldsSchema = z.object({
 /** Cuerpo de `POST /access-control/profiles`. */
 export const createAccessProfileRequestSchema = accessProfileFieldsSchema.strict();
 
-/** Cuerpo de `PATCH /access-control/profiles/:id`. */
-export const updateAccessProfileRequestSchema = accessProfileFieldsSchema
-  .partial()
-  .extend({ isActive: z.boolean().optional() })
+const loadedTextSchema = z.string().max(2000).nullable().optional();
+
+/**
+ * Lo cargado se compara, no se guarda: sin las reglas de cada campo, para que un valor antiguo que
+ * hoy no las cumpla no bloquee la edición.
+ */
+const accessProfileExpectedSchema = z
+  .object({
+    name: loadedTextSchema,
+    description: loadedTextSchema,
+    baseRoleConstraint: loadedTextSchema,
+    purpose: loadedTextSchema,
+    scopeSiteId: loadedTextSchema,
+    isActive: z.boolean().optional(),
+  })
   .strict();
+
+/**
+ * Cuerpo de `PATCH /access-control/profiles/:id`. Exige al menos un campo editable, y la ruta una
+ * clave en `expected` por cada campo enviado (edición simultánea, spec 2026-12-26 §15). Los permisos
+ * se cambian con `PUT /access-control/profiles/:id/permissions`.
+ */
+export const updateAccessProfileRequestSchema = accessProfileFieldsSchema
+  .omit({ permissionKeys: true })
+  .partial()
+  .extend({ isActive: z.boolean().optional(), expected: accessProfileExpectedSchema.optional() })
+  .strict()
+  .refine((body) => ACCESS_PROFILE_SECTION_FIELDS.some((field) => body[field] !== undefined), {
+    message: 'Envía al menos un campo del perfil.',
+  });
 
 /**
  * Rol de empresa tal como lo devuelven `GET /access-control/profiles`, la creación, la edición y

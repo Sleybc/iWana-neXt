@@ -17,6 +17,7 @@ import {
   AccessPermissionKey,
   UserRole,
   SECTION_CHANGED,
+  type UpdateAccessProfileRequest,
 } from '@iwana/shared';
 import { replaceProfilePermissionsSchema } from './dto/access-control.dto';
 import { AuditService } from '../audit/audit.service';
@@ -1499,6 +1500,103 @@ describe('AccessControlService', () => {
           replaceProfilePermissionsSchema.safeParse({ ...body, expectedPermissionKeys: [] })
             .success,
         ).toBe(true);
+      });
+    });
+
+    describe('datos del perfil, edición simultánea (spec 2026-12-26 §15)', () => {
+      const stored = {
+        id: 'profile-162',
+        name: 'Soporte de zona ',
+        description: '',
+        baseRoleConstraint: UserRole.NOC,
+        purpose: null,
+        scopeSiteId: null,
+        isSystem: false,
+        isActive: true,
+      };
+
+      function profileManager() {
+        const manager = confirmationManager([]);
+        // Con la clave guardada en el catálogo, cambiar categoría o finalidad llega a comparar.
+        const baseFind = manager.find.getMockImplementation()!;
+        manager.find.mockImplementation(async (entity: unknown) =>
+          entity === AccessPermissionCatalog
+            ? [
+                {
+                  permissionKey: AccessPermissionKey.SETTINGS_READ,
+                  availability: AccessPermissionAvailability.ASSIGNABLE,
+                  isActive: true,
+                  personalData: false,
+                },
+              ]
+            : baseFind(entity),
+        );
+        (manager.findOne as jest.Mock).mockImplementation(async (entity, options?: unknown) => {
+          const where = (options as { where?: { name?: string } } | undefined)?.where;
+          return entity === AccessProfile && !where?.name ? { ...stored } : null;
+        });
+        const auditLog = jest.spyOn(
+          (service as unknown as { auditService: AuditService }).auditService,
+          'log',
+        );
+        const invalidate = jest.spyOn(
+          (service as unknown as { effectivePermissionsService: EffectivePermissionsService })
+            .effectivePermissionsService,
+          'invalidateByProfile',
+        );
+        return { manager, auditLog, invalidate };
+      }
+
+      it.each<[string, UpdateAccessProfileRequest]>([
+        ['nombre', { name: 'Otro', expected: { name: 'Nombre anterior' } }],
+        ['descripción', { description: 'Nueva', expected: { description: 'La que cargó' } }],
+        [
+          'categoría',
+          { baseRoleConstraint: null, expected: { baseRoleConstraint: UserRole.SUPPORT } },
+        ],
+        ['finalidad', { purpose: null, expected: { purpose: 'Finalidad que ya no está' } }],
+        ['sede', { scopeSiteId: null, expected: { scopeSiteId: 'sede-anterior' } }],
+        ['estado', { isActive: false, expected: { isActive: false } }],
+      ])('409 sin escribir, auditar ni invalidar si cambió %s', async (_field, dto) => {
+        const { manager, auditLog, invalidate } = profileManager();
+
+        await expect(service.updateProfile('profile-162', dto)).rejects.toMatchObject({
+          status: 409,
+          response: { code: SECTION_CHANGED },
+        });
+
+        expect(manager.save).not.toHaveBeenCalledWith(AccessProfile, expect.anything());
+        expect(auditLog).not.toHaveBeenCalled();
+        expect(invalidate).not.toHaveBeenCalled();
+      });
+
+      it('sin cambios ajenos guarda: recorte, null frente a vacío y campos no enviados', async () => {
+        const { manager } = profileManager();
+        const body = {
+          name: 'Soporte',
+          description: null,
+          purpose: null,
+          scopeSiteId: null,
+          isActive: true,
+          expected: {
+            name: 'Soporte de zona',
+            description: null,
+            purpose: '',
+            scopeSiteId: null,
+            isActive: true,
+            // No se envía la categoría: un valor viejo no cuenta.
+            baseRoleConstraint: UserRole.SUPPORT,
+          },
+        };
+
+        const result = await service.updateProfile('profile-162', body);
+
+        expect(manager.save).toHaveBeenCalledWith(AccessProfile, expect.anything());
+        expect(requestChangedFields(body, result)).not.toContain('expected');
+        expect(manager.findOne).toHaveBeenCalledWith(
+          AccessProfile,
+          expect.objectContaining({ lock: { mode: 'for_no_key_update' } }),
+        );
       });
     });
 

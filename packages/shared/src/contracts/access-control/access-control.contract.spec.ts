@@ -24,7 +24,7 @@ const currentAssignment = { isActive: true, validFrom: '2026-11-01', validTo: nu
 
 describe('contrato v1.0 de autoridad por permiso', () => {
   it('publica la versión congelada y los códigos de error nuevos', () => {
-    expect(ACCESS_CONTROL_CONTRACT_VERSION).toBe('1.5');
+    expect(ACCESS_CONTROL_CONTRACT_VERSION).toBe('1.6');
     expect(Object.values(ACCESS_CONTROL_ERROR_CODES).sort()).toEqual([
       'ACCESS_PERMISSION_ADMIN_ONLY',
       'ACCESS_PERMISSION_COMPANY_WIDE_ONLY',
@@ -224,6 +224,14 @@ describe('esquemas de rol de empresa', () => {
     expect(updateAccessProfileRequestSchema.safeParse({ baseRoleConstraint: null }).success).toBe(
       true,
     );
+  });
+
+  it.each([
+    ['vacía', {}],
+    ['solo con expected', { expected: { name: 'Rol' } }],
+    ['con permisos, que van por su propia ruta', { name: 'Rol', permissionKeys: [] }],
+  ])('la edición rechaza un cuerpo %s', (_case, body) => {
+    expect(updateAccessProfileRequestSchema.safeParse(body).success).toBe(false);
   });
 
   it('exige finalidad solo si alguna clave del rol tiene dato personal', () => {

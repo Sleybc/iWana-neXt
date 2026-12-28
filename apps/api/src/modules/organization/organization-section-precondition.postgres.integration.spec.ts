@@ -28,6 +28,8 @@ describeWithDb('Edición simultánea de Organización (PostgreSQL real)', () => 
   const tenantSlug = `section-${tenantId.slice(0, 8)}`;
   const schemaName = ephemeralSchemaName('tenant_section_');
   const userId = randomUUID();
+  // Acota a las conexiones de esta suite la consulta sobre quién está esperando un candado.
+  const applicationName = `section-${randomUUID().slice(0, 8)}`;
   const asTenant = <T>(operation: () => Promise<T>) =>
     TenantContext.run({ tenantId, schemaName, tenantSlug }, operation);
   const emit = jest.fn().mockResolvedValue([]);
@@ -78,8 +80,9 @@ describeWithDb('Edición simultánea de Organización (PostgreSQL real)', () => 
       ...dataSourceOptions,
       migrations: [],
       logging: false,
+      applicationName,
       extra: { ...dataSourceOptions.extra, max: 6, min: 0 },
-    });
+    } as typeof dataSourceOptions);
     await dataSource.initialize();
     await dataSource.query(
       `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
@@ -296,7 +299,9 @@ describeWithDb('Edición simultánea de Organización (PostgreSQL real)', () => 
           let waiting = false;
           while (!settled && !waiting) {
             const rows = (await dataSource.query(
-              `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+              `SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+                WHERE l.locktype = 'advisory' AND NOT l.granted AND a.application_name = $1`,
+              [applicationName],
             )) as unknown[];
             waiting = rows.length > 0;
           }

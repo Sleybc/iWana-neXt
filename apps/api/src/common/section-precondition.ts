@@ -2,12 +2,12 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { SECTION_CHANGED, SECTION_CHANGED_MESSAGE } from '@iwana/shared';
 
 /**
- * Edición simultánea de la empresa (spec 2026-12-26 §15). Varias secciones comparten la fila, así
- * que se compara el contenido de los campos enviados y no `updatedAt`. Los mensajes nombran campos,
+ * Edición simultánea por campo (spec 2026-12-26 §15): se compara el contenido de los campos
+ * enviados con la fila bloqueada, no `updatedAt`. Los mensajes nombran campos,
  * nunca valores.
  */
 type SectionBody<K extends string> = Partial<Record<K, unknown>> & {
-  expected?: Partial<Record<K, string | null>>;
+  expected?: Partial<Record<K, string | boolean | null | undefined>> | undefined;
 };
 
 const UPPERCASE_FIELDS = new Set(['countryCode', 'currency', 'country']);

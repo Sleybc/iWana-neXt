@@ -764,6 +764,7 @@ export const SECTION_CHANGED_COPY = {
   text: 'No guardamos nada. Al cargar la versión actual conservamos lo que cambiaste, para que lo revises antes de guardar.',
   textPurposeSaved:
     'Guardamos la finalidad, pero no los accesos. Al cargar la versión actual conservamos lo que cambiaste, para que lo revises antes de guardar.',
+  profileDataTitle: 'Otra persona cambió los datos del perfil mientras los editabas',
   action: 'Cargar la versión actual',
   blocked: 'Carga la versión actual antes de guardar.',
   reloadFailed: 'No pudimos cargar la versión actual. Intenta de nuevo.',
@@ -774,5 +775,10 @@ export const SECTION_CHANGED_COPY = {
     `Otra persona cambió los accesos del perfil «${name}» mientras lo guardabas. ${
       purposeSaved ? 'Guardamos la finalidad, pero no los accesos.' : 'No guardamos nada.'
     } Vuelve a ese perfil y guarda de nuevo para ver la versión actual.`,
+  profileDataNotSaved: (name: string) =>
+    `Otra persona cambió los datos del perfil «${name}» mientras lo guardabas. No guardamos nada. Ábrelo de nuevo: al guardar podrás cargar la versión actual.`,
+  profileDataGone:
+    'El perfil ya no existe. Lo que escribiste sigue aquí, pero no se puede guardar.',
+  profileRemoved: (name: string) => `El perfil «${name}» ya no existe. No guardamos nada.`,
   profileGone: 'El perfil ya no existe. Lo que marcaste sigue aquí, pero no se puede guardar.',
 } as const;

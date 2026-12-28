@@ -435,6 +435,30 @@ describe('AccessControlController HTTP', () => {
       .expect(400);
   });
 
+  it.each<[string, object]>([
+    ['sin expected', { name: 'Despacho', isActive: false }],
+    ['sin la clave de un campo enviado', { name: 'Despacho', expected: { isActive: true } }],
+    ['con una clave ajena en expected', { name: 'Despacho', expected: { name: 'x', otra: 'y' } }],
+  ])('PATCH /api/v1/access-control/profiles/:id responde 400 %s', async (_case, body) => {
+    await request(app.getHttpServer())
+      .patch('/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e')
+      .set('Authorization', 'Bearer admin-token')
+      .send(body)
+      .expect(400);
+  });
+
+  it.each<[string, object]>([
+    ['vacío', {}],
+    ['solo con expected', { expected: { name: 'Despacho' } }],
+    ['con permissionKeys', { name: 'Despacho', permissionKeys: [], expected: { name: 'x' } }],
+  ])('PATCH /api/v1/access-control/profiles/:id responde 400 a un cuerpo %s', async (_c, body) => {
+    await request(app.getHttpServer())
+      .patch('/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e')
+      .set('Authorization', 'Bearer admin-token')
+      .send(body)
+      .expect(400);
+  });
+
   it('PUT /api/v1/access-control/profiles/:id/permissions valida duplicados con Zod', async () => {
     await request(app.getHttpServer())
       .put('/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e/permissions')
@@ -450,7 +474,6 @@ describe('AccessControlController HTTP', () => {
   // El tope de claves sale del propio enum: un número fijo se quedó corto al crecer el catálogo.
   it.each([
     ['POST', '/api/v1/access-control/profiles', 201],
-    ['PATCH', '/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e', 200],
     [
       'PUT',
       '/api/v1/access-control/profiles/243f5a18-4adc-4ca5-8cce-f55b70a3412e/permissions',
@@ -458,7 +481,7 @@ describe('AccessControlController HTTP', () => {
     ],
   ] as const)('%s %s acepta todas las claves del catálogo', async (method, url, status) => {
     const permissionKeys = Object.values(AccessPermissionKey);
-    const verb = method.toLowerCase() as 'post' | 'patch' | 'put';
+    const verb = method.toLowerCase() as 'post' | 'put';
 
     await request(app.getHttpServer())
       [verb](url)
@@ -471,19 +494,22 @@ describe('AccessControlController HTTP', () => {
       .expect(status);
   });
 
-  it('OpenAPI: el tope de permissionKeys es el tamaño del catálogo', () => {
+  it('OpenAPI: el tope de permissionKeys es el tamaño del catálogo y la edición no los admite', () => {
     const document = SwaggerModule.createDocument(
       app,
       new DocumentBuilder().setTitle('Access control').setVersion('1.0').build(),
     );
-    for (const dto of ['CreateAccessProfileDto', 'UpdateAccessProfileDto']) {
-      const schema = document.components?.schemas?.[dto] as {
-        properties: Record<string, { maxItems?: number }>;
-      };
-      expect(schema.properties['permissionKeys']?.maxItems).toBe(
-        Object.values(AccessPermissionKey).length,
-      );
-    }
+    const properties = (dto: string) =>
+      (
+        document.components?.schemas?.[dto] as {
+          properties: Record<string, { maxItems?: number }>;
+        }
+      ).properties;
+    expect(properties('CreateAccessProfileDto')['permissionKeys']?.maxItems).toBe(
+      Object.values(AccessPermissionKey).length,
+    );
+    expect(Object.keys(properties('UpdateAccessProfileDto'))).not.toContain('permissionKeys');
+    expect(Object.keys(properties('UpdateAccessProfileDto'))).toContain('expected');
   });
 
   it('PUT /api/v1/access-control/users/:id/profiles retorna 403 sin permiso dedicado de asignacion', async () => {

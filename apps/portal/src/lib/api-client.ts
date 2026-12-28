@@ -15,6 +15,7 @@ import {
   type PortalSearchResult,
   type SignedContractDocument,
   type UpdateOperatorContractProfileInput,
+  type AccessProfileExpected,
   type ExpectedBusinessHour,
   type TenantProfileExpected,
   type TenantSettingsExpected,
@@ -5539,8 +5540,12 @@ export interface CreateAccessProfileDto {
   permissionKeys?: AccessPermissionKey[];
 }
 
-export interface UpdateAccessProfileDto extends Partial<CreateAccessProfileDto> {
+export interface UpdateAccessProfileDto extends Partial<
+  Omit<CreateAccessProfileDto, 'permissionKeys'>
+> {
   isActive?: boolean;
+  /** Edición simultánea: lo cargado de cada campo enviado. */
+  expected: AccessProfileExpected;
 }
 
 export interface ReplaceProfilePermissionsDto {

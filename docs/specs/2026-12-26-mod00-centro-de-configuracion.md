@@ -414,17 +414,18 @@ Descartado: elegir columnas o formato, exportaciones programadas, envío por cor
 
 ## 15. Edición simultánea
 
-**Aprobado por el dueño el 2026-12-27.** Al guardar, si otra persona cambió esa misma sección después de que se cargó, el servidor no guarda y responde 409 con el código `SECTION_CHANGED` (constante en `@iwana/shared`; los demás 409 conservan el suyo). Sin migración: `public.tenants` guarda varias secciones en una fila, así que su `updated_at` daría avisos falsos; ahí y en los horarios se compara el contenido que la persona tenía cargado.
+**Aprobado por el dueño el 2026-12-27.** Los datos de un perfil de acceso se añadieron ese mismo día, también con su aprobación. Al guardar, si otra persona cambió esa misma sección después de que se cargó, el servidor no guarda y responde 409 con el código `SECTION_CHANGED` (constante en `@iwana/shared`; los demás 409 conservan el suyo). Sin migración: `public.tenants` guarda varias secciones en una fila, así que su `updated_at` daría avisos falsos; ahí y en los horarios se compara el contenido que la persona tenía cargado.
 
-| Sección                        | Ruta                                         | Qué envía el cliente                                                                                |
-| ------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Horario de la empresa          | `PUT /organization/business-hours/company`   | `expectedBusinessHours`: la semana cargada (`[]` si no había)                                       |
-| Horario de una sede            | `PUT /organization/sites/:id/business-hours` | `expectedBusinessHours`: la semana que rige en la sede, propia o heredada (`businessHoursResolved`) |
-| Datos de la empresa            | `PATCH /tenants/me/profile`                  | `expected`: el valor cargado de cada campo enviado                                                  |
-| Preferencias de operación      | `PATCH /tenants/me/settings`                 | `expected`: igual, salvo `features`                                                                 |
-| Datos del operador (contratos) | `PUT /organization/contract-profile`         | `expectedUpdatedAt` (`null` si nunca se guardó)                                                     |
-| Datos de una sede              | `PATCH /organization/sites/:id`              | `expectedUpdatedAt`; cambiar solo capacidades también lo renueva                                    |
-| Permisos de un perfil          | `PUT` de permisos del perfil de acceso       | `expectedPermissionKeys`: las claves cargadas, sin importar el orden                                |
+| Sección                        | Ruta                                         | Qué envía el cliente                                                                                          |
+| ------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Horario de la empresa          | `PUT /organization/business-hours/company`   | `expectedBusinessHours`: la semana cargada (`[]` si no había)                                                 |
+| Horario de una sede            | `PUT /organization/sites/:id/business-hours` | `expectedBusinessHours`: la semana que rige en la sede, propia o heredada (`businessHoursResolved`)           |
+| Datos de la empresa            | `PATCH /tenants/me/profile`                  | `expected`: el valor cargado de cada campo enviado                                                            |
+| Preferencias de operación      | `PATCH /tenants/me/settings`                 | `expected`: igual, salvo `features`                                                                           |
+| Datos del operador (contratos) | `PUT /organization/contract-profile`         | `expectedUpdatedAt` (`null` si nunca se guardó)                                                               |
+| Datos de una sede              | `PATCH /organization/sites/:id`              | `expectedUpdatedAt`; cambiar solo capacidades también lo renueva                                              |
+| Permisos de un perfil          | `PUT` de permisos del perfil de acceso       | `expectedPermissionKeys`: las claves cargadas, sin importar el orden                                          |
+| Datos de un perfil             | `PATCH /access-control/profiles/:id`         | `expected`: el valor cargado de cada campo enviado (nombre, descripción, categoría, finalidad, sede y estado) |
 
 - La precondición es obligatoria: sin ella, 400. Se compara con la fila o la sección ya bloqueada, en la misma transacción que escribe; dos primeros guardados a la vez tampoco se pisan.
 - Un 409 no escribe, no audita un cambio y no emite eventos. Permisos y validaciones se resuelven antes. La respuesta no trae los datos de la otra persona: el portal los vuelve a leer con su permiso. Los valores esperados no van a logs ni a la auditoría.

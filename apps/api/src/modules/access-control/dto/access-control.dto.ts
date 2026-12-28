@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
   ACCESS_PROFILE_PURPOSE_MAX_LENGTH,
@@ -54,10 +54,40 @@ export class CreateAccessProfileDto {
   permissionKeys?: AccessPermissionKey[];
 }
 
+/** `expected` de la edición de un perfil (solo OpenAPI). */
+export class AccessProfileExpectedDto {
+  @ApiPropertyOptional({ type: String, nullable: true })
+  name?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  description?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  baseRoleConstraint?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  purpose?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  scopeSiteId?: string | null;
+
+  @ApiPropertyOptional({ type: Boolean })
+  isActive?: boolean;
+}
+
 /** Modelo OpenAPI de `PATCH /access-control/profiles/:id` (`updateAccessProfileRequestSchema`). */
-export class UpdateAccessProfileDto extends PartialType(CreateAccessProfileDto) {
+export class UpdateAccessProfileDto extends PartialType(
+  OmitType(CreateAccessProfileDto, ['permissionKeys'] as const),
+) {
   @ApiPropertyOptional({ default: true })
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    type: () => AccessProfileExpectedDto,
+    description:
+      'Lo cargado, con una clave por cada campo enviado; `null` si estaba vacío (edición simultánea).',
+  })
+  expected?: AccessProfileExpectedDto;
 }
 
 /** Entrada del catálogo en `GET /access-control/permissions` (`accessPermissionCatalogEntrySchema`). */

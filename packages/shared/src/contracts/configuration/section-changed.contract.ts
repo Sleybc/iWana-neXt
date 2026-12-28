@@ -44,3 +44,23 @@ export type TenantProfileExpected = Partial<
 export type TenantSettingsExpected = Partial<
   Record<(typeof TENANT_SETTINGS_SECTION_FIELDS)[number], string | null>
 >;
+
+/** Campos de `PATCH /access-control/profiles/:id` que se comparan. */
+export const ACCESS_PROFILE_SECTION_FIELDS = [
+  'name',
+  'description',
+  'baseRoleConstraint',
+  'purpose',
+  'scopeSiteId',
+  'isActive',
+] as const;
+
+/** Lo que el cliente tenía cargado; `null` si el campo estaba vacío. */
+export interface AccessProfileExpected {
+  name?: string | null | undefined;
+  description?: string | null | undefined;
+  baseRoleConstraint?: string | null | undefined;
+  purpose?: string | null | undefined;
+  scopeSiteId?: string | null | undefined;
+  isActive?: boolean | undefined;
+}

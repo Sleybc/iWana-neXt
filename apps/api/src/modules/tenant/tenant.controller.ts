@@ -60,7 +60,7 @@ import {
 } from '@iwana/shared';
 import type { TenantStatusSummaryQuery } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { requireSectionPrecondition } from './section-precondition';
+import { requireSectionPrecondition } from '../../common/section-precondition';
 import { TenantService } from './tenant.service';
 import { TenantProvisioningService } from './tenant-provisioning.service';
 import { DashboardSummaryService } from './dashboard-summary.service';
@@ -268,6 +268,10 @@ export class TenantController {
   @ApiOperation({ summary: 'Actualizar perfil empresarial del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Perfil empresarial actualizado.' })
   @ApiResponse({ status: 409, description: SELF_SECTION_CONFLICT_DESCRIPTION })
+  @ApiResponse({
+    status: 400,
+    description: 'Datos inválidos o falta en `expected` el valor cargado de algún campo enviado.',
+  })
   async patchMeProfile(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfProfileDto,
@@ -289,6 +293,10 @@ export class TenantController {
   @ApiOperation({ summary: 'Actualizar configuración operativa del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Configuración actualizada.' })
   @ApiResponse({ status: 409, description: SELF_SECTION_CONFLICT_DESCRIPTION })
+  @ApiResponse({
+    status: 400,
+    description: 'Datos inválidos o falta en `expected` el valor cargado de algún campo enviado.',
+  })
   async patchMeSettings(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfSettingsDto,

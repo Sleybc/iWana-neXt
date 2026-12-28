@@ -50,7 +50,7 @@ import type { MediaAssetResponseDto } from '../media/dto/media-asset-response.dt
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { CreateTenantDto, TenantResponseDto, UpdateTenantDto } from './dto/tenant.dto';
 import { TenantSettingsResponseDto, UpdateTenantSettingsDto } from './dto/tenant-settings.dto';
-import { assertSectionUnchanged } from './section-precondition';
+import { assertSectionUnchanged } from '../../common/section-precondition';
 import {
   TenantPublicBrandingResponseDto,
   TenantSelfResponseDto,

@@ -142,6 +142,10 @@ export class OrganizationController {
     description:
       'ORGANIZATION_SITE_SCOPE_FIELD_FORBIDDEN: con acceso solo a esta sede no se cambia el código ni la sede primaria.',
   })
+  @ApiResponse({
+    status: 400,
+    description: 'Datos inválidos o falta `expectedUpdatedAt`.',
+  })
   async update(
     @Param('siteId', ParseUUIDPipe) siteId: string,
     @Body() dto: UpdateOrganizationSiteDto,
@@ -175,6 +179,10 @@ export class OrganizationController {
   @ApiResponse({
     status: 409,
     description: '`SECTION_CHANGED`: otra persona cambió este horario después de cargarlo.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Datos inválidos o falta `expectedBusinessHours`.',
   })
   async replaceBusinessHours(
     @Param('siteId', ParseUUIDPipe) siteId: string,
@@ -290,6 +298,10 @@ export class OrganizationController {
   @ApiResponse({
     status: 409,
     description: '`SECTION_CHANGED`: otra persona cambió este horario después de cargarlo.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Datos inválidos o falta `expectedBusinessHours`.',
   })
   async replaceCompanyHours(
     @Body(new ZodValidationPipe(replaceCompanyBusinessHoursSchema))

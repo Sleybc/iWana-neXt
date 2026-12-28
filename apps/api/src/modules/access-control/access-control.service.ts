@@ -17,6 +17,7 @@ import {
 } from '@iwana/db';
 import {
   ACCESS_CONTROL_ERROR_CODES,
+  ACCESS_PROFILE_SECTION_FIELDS,
   AccessPermissionAvailability,
   AccessPermissionCatalogVersion,
   AccessPermissionKey,
@@ -34,6 +35,7 @@ import {
   SECTION_CHANGED_MESSAGE,
 } from '@iwana/shared';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { assertSectionUnchanged } from '../../common/section-precondition';
 import { AuditService } from '../audit/audit.service';
 import {
   AccessEscalationService,
@@ -310,7 +312,8 @@ export class AccessControlService {
     const result = await runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       await this.ensurePermissionCatalogSeeded(qr.manager, ctx.tenantId);
 
-      const profile = await this.findProfileEntity(qr.manager, ctx.tenantId, id);
+      // Bloqueada antes de leer `before`: la comparación ve lo que se va a sobrescribir (§15).
+      const profile = await this.findProfileEntity(qr.manager, ctx.tenantId, id, true);
       const before = await this.loadProfileView(qr.manager, ctx.tenantId, id);
 
       if (dto.name && dto.name.trim() !== profile.name) {
@@ -349,6 +352,7 @@ export class AccessControlService {
         (dto.isActive === true && !profile.isActive) ||
         (dto.scopeSiteId !== undefined && dto.scopeSiteId !== profile.scopeSiteId);
       if (grantsAgain) this.accessEscalationService.assertKeysWithin(ceiling, before.permissions);
+      assertSectionUnchanged(ACCESS_PROFILE_SECTION_FIELDS, dto, before);
       const assignees = await this.activeAssigneeIds(qr.manager, ctx.tenantId, id);
       const keysBefore = await this.effectiveByUser(qr.manager, ctx.tenantId, assignees);
 
@@ -381,7 +385,12 @@ export class AccessControlService {
         requestId: auditContext?.requestId ?? null,
       });
 
-      return declareAuditChanges(after, before, after);
+      // La precondición viaja en el cuerpo: que la auditoría no la cuente como campo cambiado.
+      return declareAuditChanges(
+        after,
+        { ...before, expected: null },
+        { ...after, expected: null },
+      );
     });
 
     // Invalidación por abanico: editar perfil afecta a usuarios con asignación activa
