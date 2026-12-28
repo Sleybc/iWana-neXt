@@ -70,11 +70,32 @@ export function clearTenantSlugFromStorage(): void {
   announceTenantScopeChanged();
 }
 
+let forcedReload = false;
+
+// Se registra al cargar el módulo, antes que cualquier formulario: en `window` los escuchas de
+// `beforeunload` corren por orden de registro (Chromium, aun en captura), así que solo el primero
+// puede impedir que las guardias de cambios sin guardar pregunten.
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (event) => {
+    if (forcedReload) event.stopImmediatePropagation();
+  });
+  // Restaurada desde la caché de página («atrás»), seguiría oculta y con los datos viejos.
+  window.addEventListener('pageshow', (event) => {
+    if (forcedReload && event.persisted) window.location.reload();
+  });
+}
+
 /**
  * Carga completa de una ruta del portal: descarta el estado en memoria del cliente (React, caché del
  * router y cachés de módulo). Se usa cuando la sesión puede pasar a otra persona o a otra empresa.
+ *
+ * No pregunta por cambios sin guardar: cancelar el aviso dejaría a la vista datos de la sesión
+ * anterior y guardaría con la nueva. La pantalla se oculta ya: si la carga tarda o la detienen, no
+ * queda a la vista ni se puede guardar desde ella.
  */
 export function reloadPortalAt(path: '/dashboard' | '/auth/login'): void {
+  forcedReload = true;
+  document.documentElement.style.visibility = 'hidden';
   window.location.replace(path);
 }
 

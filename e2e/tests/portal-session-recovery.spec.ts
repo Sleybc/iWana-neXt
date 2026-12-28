@@ -822,3 +822,124 @@ test.describe('Portal — recuperación con otra empresa (INFO-5)', () => {
     expect(state.loginCount).toBe(2);
   });
 });
+
+test.describe('Portal — equipo compartido (otra persona entra en otra pestaña)', () => {
+  test('recarga sin preguntar aunque haya cambios sin guardar; una recarga normal sí pregunta', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+
+    const state = createSessionRecoveryMockState();
+    await setupSessionRecoveryMocks(page, state);
+    await loginViaUi(page);
+    await openSupplierCreateDrawer(page);
+    const drawer = page.getByRole('dialog', { name: 'Nuevo proveedor' });
+    // Interacción real: sin ella el navegador no muestra el aviso nativo.
+    await drawer.getByLabel('Número de NIT').click();
+    await page.keyboard.type('901555666');
+
+    // Como quien pulsa «Cancelar» en el aviso nativo: la página se queda.
+    const dialogs: string[] = [];
+    page.on('dialog', async (dialog) => {
+      dialogs.push(dialog.type());
+      await dialog.dismiss();
+    });
+
+    // Control: una recarga normal sigue preguntando.
+    await page.evaluate(() => window.location.reload());
+    await expect.poll(() => dialogs).toEqual(['beforeunload']);
+    await expect(drawer).toBeVisible();
+    dialogs.length = 0;
+
+    // El inicio queda retenido: la pantalla anterior sigue cargada mientras el servidor no responde.
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let requested = false;
+    await page.route(
+      (url) => url.pathname === '/dashboard',
+      async (route) => {
+        if (route.request().resourceType() !== 'document') return route.fallback();
+        requested = true;
+        await held;
+        await route.continue();
+      },
+    );
+    // Playwright no evalúa mientras la navegación está retenida: la propia página mide lo que aún
+    // pinta (un hijo con `visibility: visible` se saltaría la del documento) y lo manda por consola.
+    const report = page.waitForEvent('console', (message) => message.text().startsWith('PINTADO '));
+    await page.evaluate(() => {
+      const painted = () =>
+        Array.from(document.querySelectorAll('body *')).filter(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            getComputedStyle(element).visibility === 'visible',
+        ).length;
+      const before = painted();
+      const timer = window.setInterval(() => {
+        if (document.documentElement.style.visibility !== 'hidden') return;
+        window.clearInterval(timer);
+        const typed = document.querySelector<HTMLInputElement>('input[value="901555666"]');
+        const state = {
+          before,
+          after: painted(),
+          typed: typed && getComputedStyle(typed).visibility,
+        };
+        console.log(`PINTADO ${JSON.stringify(state)}`);
+      }, 50);
+    });
+
+    // Otra persona entra en otra pestaña del mismo navegador.
+    const other = await page.context().newPage();
+    await setupSessionRecoveryMocks(other, state);
+    state.sessionExpired = true;
+    await other.goto('/auth/login');
+    const company = other.getByPlaceholder('ejemplo: empresa-demo');
+    // La empresa recordada se precarga al hidratar: rellenar antes la pisaría.
+    await expect(company).toHaveValue(TENANT_SLUG);
+    await company.fill(OTHER_TENANT_SLUG);
+    await other.getByLabel(/correo electrónico/i).fill(USER_EMAIL);
+    await other.getByPlaceholder('••••••••').fill('Password123!');
+    await other.getByRole('button', { name: 'Ingresar' }).click();
+    await expect(other).toHaveURL(/\/dashboard/);
+
+    const screen = JSON.parse((await report).text().slice('PINTADO '.length));
+    expect(screen.before).toBeGreaterThan(0);
+    expect(screen).toMatchObject({ after: 0, typed: 'hidden' });
+    await expect.poll(() => requested).toBe(true);
+    release();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.locator('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
+    expect(await readNoReloadProbe(page)).toBeUndefined();
+    await expect(drawer).toHaveCount(0);
+    expect(dialogs).toEqual([]);
+
+    // «Atrás» sobre la entrada centinela tampoco recupera lo escrito. Playwright arranca sin caché
+    // de página (bfcache): esa medición está en
+    // docs/informes/INFORME-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/dashboard\/inventory/);
+    await expect(page.locator('input[value="901555666"]')).toHaveCount(0);
+    await expect(drawer).toHaveCount(0);
+  });
+
+  test('«Ir al inicio de sesión completo» carga el ingreso visible', async ({ page }) => {
+    const state = createSessionRecoveryMockState();
+    await setupSessionRecoveryMocks(page, state);
+    await loginViaUi(page);
+    await page.goto('/dashboard/inventory?tab=suppliers');
+    const main = page.locator('main');
+    await expect(main.getByRole('heading', { name: 'Proveedores' })).toBeVisible();
+
+    state.refreshBlocked = true;
+    state.sessionExpired = true;
+    await main.getByRole('button', { name: 'Actualizar' }).click();
+    await page
+      .getByRole('dialog', { name: 'Vuelve a iniciar sesión' })
+      .getByRole('button', { name: 'Ir al inicio de sesión completo' })
+      .click();
+
+    await expect(page).toHaveURL(/\/auth\/login$/);
+    await expect(page.getByRole('heading', { name: /bienvenido a/i })).toBeVisible();
+  });
+});
