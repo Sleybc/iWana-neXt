@@ -411,6 +411,8 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
             { userId: adminId },
           ),
         ).finally(() => (settled = true));
+        // Puede rechazar al confirmar el reemplazo, antes de que el expect la tome: se ancla ya.
+        void edit.catch(() => {});
         let waiting = false;
         while (!settled && !waiting) {
           const rows = (await dataSource.query(
