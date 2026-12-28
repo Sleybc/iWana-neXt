@@ -224,3 +224,103 @@ test('Mi cuenta anuncia el perfil guardado en una región de estado', async ({ p
     page.getByRole('status').filter({ hasText: 'Perfil actualizado correctamente.' }),
   ).toBeVisible();
 });
+
+// Equipo compartido: cambios sin guardar no dejan a la vista datos de una sesión que ya no está.
+const OTHER_USER_ID = '8f145de2-2222-4abc-9e08-3b768a194002';
+
+/** `/auth/me` responde con la persona indicada; por encima de la simulación común. */
+async function mockIdentity(page: Page, sub: () => string) {
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          sub: sub(),
+          email: 'sha256:admin-hash',
+          role: 'SYSTEM_ADMIN',
+          tenantId: null,
+          schemaName: null,
+          jti: 'jti-e2e',
+          type: 'platform',
+        },
+      },
+    }),
+  );
+}
+
+/** Contesta el aviso nativo como quien pulsa «Cancelar» y anota que salió. */
+function dismissNativeDialogs(page: Page): string[] {
+  const dialogs: string[] = [];
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.dismiss();
+  });
+  return dialogs;
+}
+
+test('si otra persona entra en otra pestaña, recarga el inicio sin preguntar', async ({ page }) => {
+  let current = '8f145de2-1111-4abc-9e08-3b768a194001';
+  await mockIdentity(page, () => current);
+  await openIdentity(page);
+  await draftLogo(page);
+  const dialogs = dismissNativeDialogs(page);
+
+  // Control: una recarga normal sigue preguntando.
+  await page.evaluate(() => window.location.reload());
+  await expect.poll(() => dialogs).toEqual(['beforeunload']);
+  dialogs.length = 0;
+
+  const other = await page.context().newPage();
+  await setupWebApiMocks({ onUnhandledApiRoute: '404' })({ page: other });
+  await mockIdentity(other, () => OTHER_USER_ID);
+  current = OTHER_USER_ID;
+  await loginToDashboard(other);
+
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole('heading', { name: 'Centro de control' })).toBeVisible();
+  expect(dialogs).toEqual([]);
+});
+
+test('con la sesión expirada sale al ingreso sin preguntar y conserva el destino', async ({
+  page,
+}) => {
+  let expired = false;
+  await openIdentity(page);
+  await page.route('**/api/v1/**', (route) =>
+    expired
+      ? route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: 'No autenticado' } })
+      : route.fallback(),
+  );
+  await draftLogo(page);
+  const dialogs = dismissNativeDialogs(page);
+
+  expired = true;
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+
+  await expect(page).toHaveURL(/\/auth\/login\?next=%2Fsettings[^&]*&reason=session-expired$/);
+  await expect(page.getByRole('button', { name: /ingresar|continuar/i }).first()).toBeVisible();
+  expect(dialogs).toEqual([]);
+});
+
+test('un 503 al renovar no saca de la pantalla: conserva lo escrito y muestra el error', async ({
+  page,
+}) => {
+  let failing = false;
+  await openIdentity(page);
+  await page.route('**/api/v1/**', (route) => {
+    if (!failing) return route.fallback();
+    const renewing = route.request().url().endsWith('/auth/refresh');
+    return route.fulfill({ status: renewing ? 503 : 401, json: {} });
+  });
+  const logoUrl = await draftLogo(page);
+  const dialogs = dismissNativeDialogs(page);
+
+  failing = true;
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+
+  await expect(
+    page.getByText('No pudimos renovar la sesión. Intenta de nuevo en un momento.'),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(logoUrl).toHaveValue(DRAFT_LOGO);
+  expect(dialogs).toEqual([]);
+});

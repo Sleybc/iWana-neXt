@@ -22,6 +22,11 @@ import {
   type JwtProfile,
   type PlatformUserProfile,
 } from '@/lib/api-client';
+import {
+  broadcastSessionIdentity,
+  reloadConsoleAt,
+  subscribeSessionIdentity,
+} from '@/lib/session-sync';
 
 interface AuthUser {
   id: string;
@@ -90,6 +95,12 @@ function toAuthUser(profile: JwtProfile, platformProfile?: PlatformUserProfile |
   };
 }
 
+/** La cookie ya cambió: si la lectura de identidad falla, las otras pestañas igual se enteran. */
+function announceUnknownIdentity(error: unknown): never {
+  broadcastSessionIdentity(null);
+  throw error;
+}
+
 async function fetchPlatformProfileSafely(): Promise<PlatformUserProfile | null> {
   try {
     return await platformUsersApi.me();
@@ -103,6 +114,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  // Persona cargada en esta pestaña; sobrevive a los `null` de las rutas /auth.
+  const lastIdentityRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (user) lastIdentityRef.current = user.id;
+  }, [user]);
+
   const refreshProfile = useCallback(async () => {
     try {
       const profile = await authApi.me();
@@ -114,7 +131,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const platformProfile = await fetchPlatformProfileSafely();
       setUser(toAuthUser(profile, platformProfile));
-    } catch {
+    } catch (error) {
+      // Un fallo pasajero al renovar no saca a nadie: perdería lo que tiene escrito.
+      if (error instanceof ApiError && error.code === 'SESSION_REFRESH_FAILED') return;
       setUser(null);
     }
   }, []);
@@ -196,7 +215,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return 'mfa_setup_required';
     }
 
-    const profile = await authApi.me();
+    const profile = await authApi.me().catch(announceUnknownIdentity);
+    broadcastSessionIdentity(profile.sub);
     const platformProfile = await fetchPlatformProfileSafely();
     setUser(toAuthUser(profile, platformProfile));
     clearPendingPlatformMfaLogin();
@@ -229,7 +249,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     clearPendingPlatformMfaLogin();
-    const profile = await authApi.me();
+    // Sin cookie nueva (el token limitado vive en memoria): no se consulta /auth/me ni se avisa.
+    if (result.passwordResetRequired) {
+      setUser(null);
+      return 'password_reset_required';
+    }
+    const profile = await authApi.me().catch(announceUnknownIdentity);
+    broadcastSessionIdentity(profile.sub);
 
     if (profile.passwordResetRequired) {
       setUser(null);
@@ -243,8 +269,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await authApi.logout();
+    broadcastSessionIdentity(null);
     setUser(null);
   }, []);
+
+  // Otra pestaña entró con otra persona o cerró la sesión: se carga el inicio desde cero.
+  useEffect(
+    () =>
+      subscribeSessionIdentity((userId) => {
+        const mine = lastIdentityRef.current;
+        // En /auth no hay datos que proteger, y recargar perdería el paso de MFA en memoria.
+        if (window.location.pathname.startsWith('/auth')) return;
+        if (mine !== null && userId !== mine) {
+          reloadConsoleAt('/dashboard');
+        }
+      }),
+    [],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({

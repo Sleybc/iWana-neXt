@@ -19,6 +19,7 @@ import type {
   UserStatus,
   AuditChangedFields,
 } from '@iwana/shared';
+import { reloadConsoleAt } from './session-sync';
 
 /**
  * Cliente HTTP para @iwana/web — Portal Administrativo.
@@ -197,6 +198,14 @@ async function executeRefreshAccessToken(): Promise<string> {
   });
 
   if (!res.ok) {
+    // Fallo pasajero (429, 503…): la sesión puede seguir viva, así que ni se sale ni se borra el token.
+    if (res.status !== 401) {
+      throw new ApiError(
+        res.status,
+        'SESSION_REFRESH_FAILED',
+        'No pudimos renovar la sesión. Intenta de nuevo en un momento.',
+      );
+    }
     persistAccessToken('');
     throw new ApiError(401, 'SESSION_EXPIRED', 'La sesión expiró. Inicia sesión de nuevo.');
   }
@@ -280,7 +289,7 @@ async function authorizeAndFetch(path: string, options?: RequestOptions): Promis
       ) {
         const nextPath = `${window.location.pathname}${window.location.search}`;
         const loginUrl = `/auth/login?next=${encodeURIComponent(nextPath)}&reason=session-expired`;
-        window.location.replace(loginUrl);
+        reloadConsoleAt(loginUrl);
 
         // Promesa pendiente: evita overlay de runtime mientras redirige al login.
         return new Promise<Response>(() => {

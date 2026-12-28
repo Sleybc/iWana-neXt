@@ -1,6 +1,7 @@
 import {
   ApiError,
   authApi,
+  getStoredAccessToken,
   globalSearchApi,
   healthApi,
   persistAccessToken,
@@ -112,6 +113,43 @@ describe('api-client', () => {
     // El token renovado se re-adjunta en memoria (ADR-081): el reintento viaja
     // con el Bearer renovado; ya no se persiste en localStorage.
     expect(authMeAuthHeaders).toContain('Bearer renewed-token');
+  });
+
+  it.each([429, 503])(
+    'un %i al renovar llega como error: no sale ni borra el token',
+    async (status) => {
+      persistAccessToken('expired-token');
+      (global.fetch as jest.Mock).mockImplementation(async (url: string) =>
+        buildJsonResponse({}, url.endsWith('/auth/refresh') ? status : 401),
+      );
+
+      await expect(authApi.me()).rejects.toMatchObject({
+        status,
+        code: 'SESSION_REFRESH_FAILED',
+        message: 'No pudimos renovar la sesión. Intenta de nuevo en un momento.',
+      });
+
+      expect(document.documentElement.style.visibility).toBe('');
+      expect(getStoredAccessToken()).toBe('expired-token');
+    },
+  );
+
+  it('solo un 401 al renovar es sesión expirada: sale al ingreso y borra el token', async () => {
+    persistAccessToken('expired-token');
+    // jsdom no navega: avisa por console.error y sigue.
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    (global.fetch as jest.Mock).mockResolvedValue(buildJsonResponse({}, 401));
+    const settled = jest.fn();
+
+    void authApi.me().then(settled, settled);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // La pantalla se oculta y la petición queda pendiente mientras carga el ingreso.
+    expect(document.documentElement.style.visibility).toBe('hidden');
+    expect(consoleError).toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled();
+    expect(getStoredAccessToken()).toBe('');
+    document.documentElement.style.visibility = '';
   });
 
   it('declara la superficie de consola en la petición y en el refresh', async () => {
