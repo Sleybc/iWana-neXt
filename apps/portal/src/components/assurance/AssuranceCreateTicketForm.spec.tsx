@@ -122,10 +122,22 @@ function buildSubscriberListResponse() {
   };
 }
 
+// El selector espera 300 ms antes de buscar: se adelanta ese reloj para que la opción no dependa
+// de lo rápido que vaya la máquina (con `findBy` solo quedaban 700 ms de margen).
+async function searchSubscriber() {
+  jest.useFakeTimers();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Suscriptor' }), {
+    target: { value: 'Acme' },
+  });
+  await act(async () => {
+    jest.advanceTimersByTime(300);
+  });
+  jest.useRealTimers();
+}
+
 async function chooseSubscriber() {
-  const picker = screen.getByRole('combobox', { name: 'Suscriptor' });
-  fireEvent.change(picker, { target: { value: 'Acme' } });
-  fireEvent.click(await screen.findByRole('option', { name: 'Acme Colombia — Bogotá' }));
+  await searchSubscriber();
+  fireEvent.click(screen.getByRole('option', { name: 'Acme Colombia — Bogotá' }));
 }
 
 function fillSubject() {
@@ -210,11 +222,9 @@ describe('AssuranceCreateTicketForm', () => {
       />,
     );
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Suscriptor' }), {
-      target: { value: 'Acme' },
-    });
+    await searchSubscriber();
 
-    expect(await screen.findByRole('option', { name: option })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: option })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(documentNumber);
   });
 
