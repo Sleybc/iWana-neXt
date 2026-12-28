@@ -6,14 +6,20 @@
  *     --runTestsByPath src/modules/auth/auth-session-close.postgres.integration.spec.ts
  */
 import { randomUUID } from 'node:crypto';
-import { INestApplication, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import {
+  INestApplication,
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcryptjs';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   AuditLog,
   dataSourceOptions,
@@ -35,6 +41,7 @@ import { PlatformAuditService } from '../audit/platform-audit.service';
 import { MailerService } from '../mailer/mailer.service';
 import { hashEmail } from '../../common/crypto/hash-email.util';
 import type Redis from 'ioredis';
+import type { JwtPayload } from './interfaces/jwt-payload.interface';
 import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
@@ -81,7 +88,7 @@ describeWithDb('POST /auth/session/close con la empresa suspendida (PostgreSQL r
       { sign: jest.fn().mockReturnValue('test-access-token') } as unknown as JwtService,
       configService,
       dataSource,
-      {} as Redis,
+      { set: jest.fn().mockResolvedValue('OK') } as unknown as Redis,
       new AuditService(dataSource, platformAudit),
       platformAudit,
       {} as MailerService,
@@ -97,6 +104,8 @@ describeWithDb('POST /auth/session/close con la empresa suspendida (PostgreSQL r
       entities: [AuditLog, RefreshToken, User],
       migrations: [],
       logging: false,
+      // Distingue en pg_stat_activity las conexiones de esta suite de las de otra corrida.
+      extra: { ...(dataSourceOptions.extra ?? {}), application_name: schemaName },
     });
     await dataSource.initialize();
     await dataSource.query(
@@ -155,7 +164,7 @@ describeWithDb('POST /auth/session/close con la empresa suspendida (PostgreSQL r
       .set({ 'X-Requested-With': 'XMLHttpRequest', 'X-Tenant-Slug': slug })
       .set('Cookie', [`refreshToken=${refreshToken}`]);
 
-  it('cierra solo esa sesión y la cookie copiada ya no renueva al reactivar', async () => {
+  async function seedUser(): Promise<{ userId: string; login: () => Promise<string> }> {
     const userId = randomUUID();
     const email = `close-${userId.slice(0, 8)}@example.invalid`;
     const passwordHash = await bcrypt.hash(PASSWORD, 4);
@@ -177,12 +186,178 @@ describeWithDb('POST /auth/session/close con la empresa suspendida (PostgreSQL r
         ],
       );
     });
-    const login = () =>
-      TenantContext.run({ tenantId, schemaName, tenantSlug: slug }, () =>
-        authService.login({ email, password: PASSWORD }),
+    const login = async () =>
+      (await inTenant(() => authService.login({ email, password: PASSWORD }))).refreshToken;
+    return { userId, login };
+  }
+
+  const inTenant = <T>(operation: () => Promise<T>): Promise<T> =>
+    TenantContext.run({ tenantId, schemaName, tenantSlug: slug }, operation);
+
+  const rotate = async (raw: string) =>
+    (await inTenant(() => authService.refreshTokens(raw))).refreshToken;
+
+  /** El cierre por identidad, con un access de `userId`. */
+  const logout = (userId: string, raw: string) =>
+    inTenant(() =>
+      authService.logout(
+        {
+          sub: userId,
+          type: 'tenant',
+          tenantId,
+          schemaName,
+          jti: randomUUID(),
+          exp: Math.floor(Date.now() / 1000) + 900,
+        } as JwtPayload,
+        raw,
+      ),
+    );
+
+  const liveTokens = async (userId: string): Promise<Map<string, number>> => {
+    const rows = (await dataSource.query(
+      `SELECT family_id, COUNT(*) FILTER (WHERE revoked_at IS NULL)::int AS n
+         FROM "${schemaName}".refresh_tokens WHERE user_id = $1
+        GROUP BY family_id ORDER BY min(created_at)`,
+      [userId],
+    )) as Array<{ family_id: string; n: number }>;
+    return new Map(rows.map((row) => [row.family_id, row.n]));
+  };
+
+  /** Ancla el resultado al crear la promesa: un rechazo nunca queda sin manejar. */
+  const settle = (operation: Promise<unknown>): Promise<unknown> =>
+    operation.then(
+      () => 'ok',
+      (error: unknown) => error,
+    );
+
+  /** Consulta hasta ver a otra conexión de la suite esperando un bloqueo de PostgreSQL. */
+  async function untilBlocked(): Promise<void> {
+    for (let attempt = 0; attempt < 5_000; attempt += 1) {
+      const [row] = (await dataSource.query(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE application_name = $1 AND wait_event_type = 'Lock'`,
+        [schemaName],
+      )) as Array<{ n: number }>;
+      if (row!.n > 0) return;
+    }
+    throw new Error('la segunda operación nunca esperó el bloqueo');
+  }
+
+  /**
+   * Detiene `first` justo después de su escritura, con la transacción abierta, lanza `second` y
+   * espera a verla bloqueada antes de dejar confirmar a `first`.
+   */
+  async function race(
+    method: 'save' | 'update',
+    first: () => Promise<unknown>,
+    second: () => Promise<unknown>,
+  ): Promise<[unknown, unknown]> {
+    const original = EntityManager.prototype[method] as (...args: unknown[]) => Promise<unknown>;
+    let pending: Promise<unknown> | undefined;
+    const spy = jest.spyOn(EntityManager.prototype, method) as unknown as jest.SpyInstance;
+    spy.mockImplementation(async function (this: EntityManager, ...args: unknown[]) {
+      const result = await original.apply(this, args);
+      if (!pending && args[0] === RefreshToken) {
+        pending = settle(second());
+        await untilBlocked();
+      }
+      return result;
+    });
+    try {
+      const firstOutcome = await settle(first());
+      return [firstOutcome, await pending];
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  describe.each([
+    ['logout', (userId: string, raw: string) => logout(userId, raw)],
+    [
+      'session/close',
+      (_userId: string, raw: string) => inTenant(() => authService.closeTenantSession(raw)),
+    ],
+  ])('%s frente a una renovación simultánea', (_name, close) => {
+    async function twoSessions() {
+      const { userId, login } = await seedUser();
+      const raw = await login();
+      await login();
+      return { userId, raw };
+    }
+
+    it('si la renovación llega primero, también revoca a su sucesor', async () => {
+      const { userId, raw } = await twoSessions();
+
+      const outcomes = await race(
+        'save',
+        () => rotate(raw),
+        () => close(userId, raw),
       );
-    const closed = (await login()).refreshToken;
-    const other = (await login()).refreshToken;
+
+      expect(outcomes).toEqual(['ok', 'ok']);
+      expect([...(await liveTokens(userId)).values()]).toEqual([0, 1]);
+    });
+
+    it('si el cierre llega primero, la renovación no obtiene sucesor', async () => {
+      const { userId, raw } = await twoSessions();
+
+      const outcomes = await race(
+        'update',
+        () => close(userId, raw),
+        () => rotate(raw),
+      );
+
+      expect(outcomes).toEqual(['ok', expect.any(UnauthorizedException)]);
+      expect([...(await liveTokens(userId)).values()]).toEqual([0, 1]);
+    });
+  });
+
+  it('logout con un token ya rotado revoca a su sucesor sin pisar el motivo anterior', async () => {
+    const { userId, login } = await seedUser();
+    const raw = await login();
+    await rotate(raw);
+
+    await logout(userId, raw);
+
+    const rows = (await dataSource.query(
+      `SELECT revoke_reason FROM "${schemaName}".refresh_tokens
+        WHERE user_id = $1 ORDER BY created_at`,
+      [userId],
+    )) as Array<{ revoke_reason: string }>;
+    expect(rows.map((row) => row.revoke_reason)).toEqual(['ROTATION', 'LOGOUT']);
+  });
+
+  it('logout con la cookie de otra persona de la empresa cierra esa sesión, no las propias', async () => {
+    const actor = await seedUser();
+    const owner = await seedUser();
+    await actor.login();
+    const foreign = await owner.login();
+
+    await logout(actor.userId, foreign);
+    await logout(actor.userId, 'token-desconocido');
+
+    expect([...(await liveTokens(actor.userId)).values()]).toEqual([1]);
+    expect([...(await liveTokens(owner.userId)).values()]).toEqual([0]);
+  });
+
+  it('session/close con la cookie vencida responde 204 y revoca su familia', async () => {
+    const { userId, login } = await seedUser();
+    const raw = await login();
+    await dataSource.query(
+      `UPDATE "${schemaName}".refresh_tokens SET expires_at = now() - interval '1 day'
+        WHERE user_id = $1`,
+      [userId],
+    );
+
+    await post('session/close', raw).expect(204);
+
+    expect([...(await liveTokens(userId)).values()]).toEqual([0]);
+  });
+
+  it('cierra solo esa sesión y la cookie copiada ya no renueva al reactivar', async () => {
+    const { userId, login } = await seedUser();
+    const closed = await login();
+    const other = await login();
 
     tenant.status = TenantStatus.SUSPENDED;
     await post('refresh', closed).expect(403);

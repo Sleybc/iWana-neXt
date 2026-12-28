@@ -775,7 +775,7 @@ describe('POST /api/v1/auth/login — límite de intentos (CA-8)', () => {
         },
         {
           provide: AuthService,
-          useValue: { login: throttledLogin },
+          useValue: { login: throttledLogin, closeTenantSession: jest.fn() },
         },
         {
           provide: ConfigService,
@@ -828,5 +828,17 @@ describe('POST /api/v1/auth/login — límite de intentos (CA-8)', () => {
 
     // La solicitud throttled no llega al handler.
     expect(throttledLogin).toHaveBeenCalledTimes(30);
+  });
+
+  it('limita POST /auth/session/close a 60 por minuto', async () => {
+    const close = () =>
+      request(throttledApp.getHttpServer())
+        .post('/api/v1/auth/session/close')
+        .set('X-Requested-With', 'XMLHttpRequest');
+
+    for (let i = 0; i < 60; i += 1) {
+      await close().expect(204);
+    }
+    await close().expect(429);
   });
 });

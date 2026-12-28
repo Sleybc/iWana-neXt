@@ -1278,14 +1278,7 @@ export class AuthService {
     // Revocar refresh token si fue enviado. Antes que el JTI, como en plataforma: el controlador
     // borra las cookies aunque esto falle y no habrá otro intento de revocarlo.
     if (rawRefreshToken && schemaName) {
-      const tokenHash = this.hashToken(rawRefreshToken);
-      await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-        await qr.manager.update(
-          RefreshToken,
-          { tokenHash },
-          { revokedAt: new Date(), revokeReason: 'LOGOUT' },
-        );
-      });
+      await this.revokeTenantRefreshFamily(schemaName, rawRefreshToken);
     }
 
     // Calcular TTL restante del access token para la blacklist
@@ -1309,15 +1302,34 @@ export class AuthService {
     });
   }
 
-  /**
-   * Cierra la sesión de la empresa resuelta a la que pertenece este refresh: revoca los tokens
-   * vivos de su familia, sin tocar otras sesiones ni motivos anteriores.
-   */
+  /** Cierra la sesión de la empresa resuelta a la que pertenece este refresh. */
   async closeTenantSession(rawRefreshToken: string): Promise<void> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const userId = await this.revokeTenantRefreshFamily(schemaName, rawRefreshToken);
+
+    if (userId) {
+      void this.auditService.log({
+        action: AuditAction.LOGOUT,
+        entityType: 'User',
+        entityId: userId,
+        userId,
+        tenantId,
+        schemaName,
+      });
+    }
+  }
+
+  /**
+   * Revoca los tokens vivos de la familia del refresh presentado, aunque ya se hubiera rotado, sin
+   * tocar otras sesiones ni motivos anteriores. Devuelve su usuario solo si revocó alguno.
+   */
+  private async revokeTenantRefreshFamily(
+    schemaName: string,
+    rawRefreshToken: string,
+  ): Promise<string | null> {
     const tokenHash = this.hashToken(rawRefreshToken);
 
-    const userId = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const presented = await qr.manager.findOne(RefreshToken, { where: { tokenHash } });
       if (!presented) {
         this.logger.warn('SESSION_CLOSE_UNMATCHED — la cookie no corresponde a una sesión.');
@@ -1335,17 +1347,6 @@ export class AuthService {
       );
       return affected ? presented.userId : null;
     });
-
-    if (userId) {
-      void this.auditService.log({
-        action: AuditAction.LOGOUT,
-        entityType: 'User',
-        entityId: userId,
-        userId,
-        tenantId,
-        schemaName,
-      });
-    }
   }
 
   // ---------------------------------------------------------------------------

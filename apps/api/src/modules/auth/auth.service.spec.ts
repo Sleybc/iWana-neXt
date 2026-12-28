@@ -859,7 +859,8 @@ describe('AuthService', () => {
 
     it('revoca el refresh de empresa aunque Redis falle al anotar el JTI, y propaga el error', async () => {
       const update = jest.fn().mockResolvedValue({ affected: 1 });
-      setupRunInTenantSchema({ update });
+      const findOne = jest.fn().mockResolvedValue({ userId: 'user-uuid-1', familyId: 'familia-1' });
+      setupRunInTenantSchema({ findOne, update });
       mockRedis.set.mockRejectedValueOnce(new Error('redis caído'));
 
       await expect(
@@ -876,8 +877,12 @@ describe('AuthService', () => {
       ).rejects.toThrow('redis caído');
       expect(update).toHaveBeenCalledWith(
         expect.anything(),
-        { tokenHash: expect.any(String) },
+        { familyId: 'familia-1', revokedAt: expect.objectContaining({ _type: 'isNull' }) },
         { revokedAt: expect.any(Date), revokeReason: 'LOGOUT' },
+      );
+      // La revocación va antes del intento de anotar el JTI.
+      expect(update.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRedis.set.mock.invocationCallOrder[0]!,
       );
     });
   });

@@ -28,6 +28,7 @@ describe('TenantMiddleware + POST /auth/session/close (HTTP)', () => {
   let app: INestApplication;
 
   const authService = { closeTenantSession: jest.fn(), logout: jest.fn() };
+  const verify = jest.fn();
   const tenantService = { findById: jest.fn(), findBySlug: jest.fn() };
 
   const tenant = (status: TenantStatus) => ({
@@ -60,9 +61,7 @@ describe('TenantMiddleware + POST /auth/session/close (HTTP)', () => {
         {
           provide: JwtService,
           useValue: {
-            verify: jest.fn(() => {
-              throw new Error('access vencido');
-            }),
+            verify,
           },
         },
         {
@@ -88,6 +87,9 @@ describe('TenantMiddleware + POST /auth/session/close (HTTP)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    verify.mockImplementation(() => {
+      throw new Error('access vencido');
+    });
     tenantService.findBySlug.mockResolvedValue(tenant(TenantStatus.ACTIVE));
   });
 
@@ -152,6 +154,47 @@ describe('TenantMiddleware + POST /auth/session/close (HTTP)', () => {
       .set('Cookie', COOKIES)
       .expect(400);
     expect(authService.closeTenantSession).not.toHaveBeenCalled();
+  });
+
+  it('declarar la consola sin empresa responde 400 sin tocar nada', async () => {
+    const response = await request(app.getHttpServer())
+      .post(PATH)
+      .set('X-Requested-With', 'XMLHttpRequest')
+      .set('X-Session-Audience', 'platform')
+      .set('Cookie', COOKIES)
+      .expect(400);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(authService.closeTenantSession).not.toHaveBeenCalled();
+  });
+
+  it('con un access de una empresa y la cookie de otra, solo busca en la del access', async () => {
+    verify.mockReturnValue({
+      sub: 'user-uuid-1',
+      type: 'tenant',
+      tenantId: 'tenant-a',
+      schemaName: 'tenant_a',
+    });
+    tenantService.findById.mockResolvedValue({
+      ...tenant(TenantStatus.ACTIVE),
+      id: 'tenant-a',
+      schemaName: 'tenant_a',
+    });
+    const schemas: Array<string | undefined> = [];
+    authService.closeTenantSession.mockImplementation(async () => {
+      schemas.push(TenantContext.get()?.schemaName);
+    });
+
+    const response = await request(app.getHttpServer())
+      .post(PATH)
+      .set(XHR)
+      .set('Authorization', 'Bearer access-de-a')
+      .set('Cookie', COOKIES)
+      .expect(204);
+
+    expect(schemas).toEqual(['tenant_a']);
+    expect(tenantService.findBySlug).not.toHaveBeenCalled();
+    expect(cleared(response)).toEqual(['portalAccessToken', 'refreshToken']);
   });
 
   it('con una empresa inexistente responde 404', async () => {
