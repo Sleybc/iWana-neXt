@@ -16,6 +16,8 @@ import { setLeaveInterceptor } from '@iwana/ui';
 
 const logoutMock = jest.fn().mockResolvedValue(undefined);
 const pushMock = jest.fn();
+const dismissLogoutFailureMock = jest.fn();
+let logoutFailed = false;
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -41,6 +43,8 @@ jest.mock('@/components/auth/AuthProvider', () => ({
       role: 'SYSTEM_ADMIN',
     },
     logout: logoutMock,
+    logoutFailed,
+    dismissLogoutFailure: dismissLogoutFailureMock,
   }),
 }));
 
@@ -195,6 +199,56 @@ describe('DropdownUser (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', () => {
       expect(pending).not.toBeNull();
       await act(async () => pending?.());
       expect(logoutMock).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+    }
+  });
+});
+
+describe('cierre de sesión fallido', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    logoutFailed = false;
+  });
+
+  it('un fallo no lleva al ingreso', async () => {
+    logoutMock.mockRejectedValueOnce(new Error('sin red'));
+    const user = userEvent.setup();
+    render(<DropdownUser />, { wrapper: TooltipProvider });
+    await openUserMenu(user);
+    await user.click(screen.getByRole('menuitem', { name: /Cerrar sesión/i }));
+
+    expect(logoutMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('lo dice, reintenta sin preguntar por cambios y permite descartarlo', async () => {
+    logoutFailed = true;
+    const asked = jest.fn().mockReturnValue(true);
+    const release = setLeaveInterceptor(asked);
+    logoutMock.mockRejectedValueOnce(new Error('sin red'));
+    const user = userEvent.setup();
+    try {
+      render(<DropdownUser />, { wrapper: TooltipProvider });
+      const dialog = screen.getByRole('alertdialog', { name: '¿Reintentar el cierre de sesión?' });
+      expect(dialog).toHaveAccessibleDescription(
+        'No se pudo cerrar la sesión. Sigue abierta en este equipo.',
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Seguir aquí' })).toHaveFocus(),
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Tampoco se pudo cerrar. La sesión sigue abierta.',
+      );
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+      expect(pushMock).toHaveBeenCalledWith('/auth/login');
+      expect(asked).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Seguir aquí' }));
+      expect(dismissLogoutFailureMock).toHaveBeenCalled();
     } finally {
       release();
     }

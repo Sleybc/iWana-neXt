@@ -856,6 +856,30 @@ describe('AuthService', () => {
         expect.any(Number),
       );
     });
+
+    it('revoca el refresh de empresa aunque Redis falle al anotar el JTI, y propaga el error', async () => {
+      const update = jest.fn().mockResolvedValue({ affected: 1 });
+      setupRunInTenantSchema({ update });
+      mockRedis.set.mockRejectedValueOnce(new Error('redis caído'));
+
+      await expect(
+        service.logout(
+          {
+            sub: 'user-uuid-1',
+            type: 'tenant',
+            jti: 'jti-1',
+            exp: Math.floor(Date.now() / 1000) + 600,
+            schemaName: 'tenant_test',
+          } as never,
+          'raw-refresh-token',
+        ),
+      ).rejects.toThrow('redis caído');
+      expect(update).toHaveBeenCalledWith(
+        expect.anything(),
+        { tokenHash: expect.any(String) },
+        { revokedAt: expect.any(Date), revokeReason: 'LOGOUT' },
+      );
+    });
   });
 
   // ---------------------------------------------------------------------------

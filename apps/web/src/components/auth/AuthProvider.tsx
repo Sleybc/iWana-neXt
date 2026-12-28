@@ -51,6 +51,9 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<LoginResult>;
   completeMfaLogin: (code: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
+  /** El último cierre de sesión falló: la sesión sigue abierta. */
+  logoutFailed: boolean;
+  dismissLogoutFailure: () => void;
   refreshProfile: () => Promise<void>;
 }
 
@@ -113,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [logoutFailed, setLogoutFailed] = useState(false);
 
   // Persona cargada en esta pestaña; sobrevive a los `null` de las rutas /auth.
   const lastIdentityRef = useRef<string | null>(null);
@@ -268,7 +272,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await authApi.logout();
+    try {
+      await authApi.logout();
+    } catch (error) {
+      setLogoutFailed(true);
+      throw error;
+    }
+    setLogoutFailed(false);
     broadcastSessionIdentity(null);
     setUser(null);
   }, []);
@@ -295,9 +305,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       completeMfaLogin,
       logout,
+      logoutFailed,
+      dismissLogoutFailure: () => setLogoutFailed(false),
       refreshProfile,
     }),
-    [user, isLoading, login, completeMfaLogin, logout, refreshProfile],
+    [user, isLoading, login, completeMfaLogin, logout, logoutFailed, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

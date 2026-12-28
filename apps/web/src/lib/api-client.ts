@@ -184,6 +184,9 @@ export function persistAccessToken(token: string): void {
  */
 const SESSION_AUDIENCE_HEADERS = { 'X-Session-Audience': 'platform' } as const;
 
+/** Tiempo máximo del cierre de sesión y de la renovación (el mismo del portal). */
+const SESSION_TIMEOUT_MS = 12_000;
+
 async function executeRefreshAccessToken(): Promise<string> {
   const res = await fetch(`${API_BASE}/auth/refresh`, {
     method: 'POST',
@@ -195,11 +198,14 @@ async function executeRefreshAccessToken(): Promise<string> {
       'X-Requested-With': 'XMLHttpRequest',
     },
     credentials: 'include',
+    // La renovación la comparten todas las peticiones: colgada, dejaría sin respuesta el cierre.
+    signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
   });
 
   if (!res.ok) {
-    // Fallo pasajero (429, 503…): la sesión puede seguir viva, así que ni se sale ni se borra el token.
-    if (res.status !== 401) {
+    // Solo un 429 o un 5xx son pasajeros: la sesión puede seguir viva, así que ni se sale ni se borra
+    // el token. Lo demás (401, 403 de empresa suspendida, 404) la da por terminada.
+    if (res.status === 429 || res.status >= 500) {
       throw new ApiError(
         res.status,
         'SESSION_REFRESH_FAILED',
@@ -448,14 +454,18 @@ export const authApi = {
 
   logout: async () => {
     try {
-      await request<{ message: string }>('/auth/logout', { method: 'POST' });
-    } catch {
-      // El logout en cliente debe ser best-effort: limpiamos sesion local
-      // aunque el backend falle para no bloquear al usuario en la UI.
-    } finally {
-      persistAccessToken('');
-      clearPendingPlatformMfaLogin();
+      // Sin respuesta en 12 s es un fallo más: se avisa y se puede reintentar.
+      await request<{ message: string }>('/auth/logout', {
+        method: 'POST',
+        signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
+      });
+    } catch (error) {
+      // Un 401 es que la sesión ya no existe. Cualquier otro fallo la deja abierta: se avisa y se
+      // conserva el token en memoria, que hace falta para reintentar.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
+    persistAccessToken('');
+    clearPendingPlatformMfaLogin();
   },
 
   /**

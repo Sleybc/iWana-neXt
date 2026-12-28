@@ -486,14 +486,21 @@ export class AuthController {
 
     // Se cierra la sesion del token verificado; la de la otra superficie, que
     // puede compartir navegador e IP, no se revoca ni se borra.
+    // Las cookies se borran aunque la revocacion falle (equipo compartido); el error se propaga.
     if (user.type === 'platform') {
-      await this.authService.logout(user, undefined, rawPlatformRefreshToken);
-      res.clearCookie(platformRefreshCookieName(), this.refreshCookieOptions());
-      res.clearCookie(platformAccessCookieName(), this.accessCookieOptions());
+      try {
+        await this.authService.logout(user, undefined, rawPlatformRefreshToken);
+      } finally {
+        res.clearCookie(platformRefreshCookieName(), this.refreshCookieOptions());
+        res.clearCookie(platformAccessCookieName(), this.accessCookieOptions());
+      }
     } else {
-      await this.authService.logout(user, rawRefreshToken, undefined);
-      res.clearCookie(tenantRefreshCookieName(), this.refreshCookieOptions());
-      res.clearCookie(tenantAccessCookieName(), this.accessCookieOptions());
+      try {
+        await this.authService.logout(user, rawRefreshToken, undefined);
+      } finally {
+        res.clearCookie(tenantRefreshCookieName(), this.refreshCookieOptions());
+        res.clearCookie(tenantAccessCookieName(), this.accessCookieOptions());
+      }
     }
 
     return { data: { message: 'Sesion cerrada correctamente.' } };

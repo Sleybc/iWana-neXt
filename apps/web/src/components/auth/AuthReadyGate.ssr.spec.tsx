@@ -19,6 +19,8 @@ describe('AuthReadyGate SSR', () => {
       completeMfaLogin: jest.fn(),
       logout: jest.fn(),
       refreshProfile: jest.fn(),
+      logoutFailed: false,
+      dismissLogoutFailure: jest.fn(),
     });
   });
 

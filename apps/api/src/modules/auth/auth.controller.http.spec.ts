@@ -367,6 +367,27 @@ describe('AuthController HTTP', () => {
       expect(names).not.toContain(kept);
     });
 
+    it.each([
+      ['portal', 'test-access-token', ['portalAccessToken', 'refreshToken']],
+      ['consola', 'platform-self-test', ['webAccessToken', 'webRefreshToken']],
+    ])(
+      'si la revocación falla en %s, responde error y borra solo sus cookies',
+      async (_s, token, cleared) => {
+        mockAuthService.logout.mockRejectedValue(new Error('revocación no disponible'));
+        const response = await request(app.getHttpServer())
+          .post('/api/v1/auth/logout')
+          .set('Authorization', `Bearer ${token}`)
+          .set('Cookie', bothRefresh)
+          .expect(500);
+
+        const cookies = (response.headers['set-cookie'] ?? []) as unknown as string[];
+        expect(cookies.map((cookie) => cookie.split('=')[0]).sort()).toEqual(cleared);
+        for (const cookie of cookies) {
+          expect(cookie).toContain('Expires=Thu, 01 Jan 1970');
+        }
+      },
+    );
+
     it('la consola no rota la sesión del portal si la suya falla o falta', async () => {
       mockAuthService.refreshPlatformTokens.mockRejectedValue(new UnauthorizedException());
       for (const cookie of [bothRefresh, ['refreshToken=portal-1']]) {

@@ -241,6 +241,78 @@ describe('TenantMiddleware', () => {
     );
   });
 
+  describe('cierre de sesión con la empresa no operable', () => {
+    function useVerifiedJwt(status: TenantStatus, schemaName?: string): Tenant {
+      const tenant = buildTenant({ status });
+      jwtService.verify.mockReturnValue({
+        sub: 'user-uuid-1',
+        email: 'hash-email-123',
+        role: 'tenant_admin',
+        tenantId: tenant.id,
+        schemaName: schemaName ?? tenant.schemaName,
+        jti: 'jwt-jti-logout',
+        type: 'tenant',
+      });
+      tenantService.findById.mockResolvedValue(tenant);
+      return tenant;
+    }
+
+    const authenticated = (method: string, originalUrl: string): Request =>
+      buildRequest({ method, originalUrl, headers: { authorization: 'Bearer valid.jwt.token' } });
+
+    it.each([TenantStatus.SUSPENDED, TenantStatus.INACTIVE, TenantStatus.MARKED_FOR_DELETION])(
+      'con %s deja pasar POST /auth/logout y solo esa ruta',
+      async (status) => {
+        const tenant = useVerifiedJwt(status);
+        const next = jest.fn(() => expect(TenantContext.get()?.tenantId).toBe(tenant.id));
+
+        await middleware.use(
+          authenticated('POST', '/api/v1/auth/logout?origen=menu'),
+          {} as Response,
+          next,
+        );
+        expect(next).toHaveBeenCalledTimes(1);
+
+        for (const [method, url] of [
+          ['GET', '/api/v1/users/me'],
+          ['GET', '/api/v1/auth/logout'],
+          ['POST', '/api/v1/auth/logout-all'],
+          ['POST', '/api/v1/auth/logout/otra'],
+          ['POST', '/api/v1/auth/refresh'],
+        ] as const) {
+          await expect(
+            middleware.use(authenticated(method, url), {} as Response, next),
+          ).rejects.toThrow(ForbiddenException);
+        }
+        expect(next).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('el cierre con un schema que no coincide sigue en 401', async () => {
+      useVerifiedJwt(TenantStatus.SUSPENDED, 'tenant_falso');
+
+      await expect(
+        middleware.use(authenticated('POST', '/api/v1/auth/logout'), {} as Response, jest.fn()),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('sin JWT verificado, el cierre resuelto por X-Tenant-Slug sigue en 403', async () => {
+      tenantService.findBySlug.mockResolvedValue(buildTenant({ status: TenantStatus.SUSPENDED }));
+
+      await expect(
+        middleware.use(
+          buildRequest({
+            method: 'POST',
+            originalUrl: '/api/v1/auth/logout',
+            headers: { 'x-tenant-slug': 'iwana' },
+          }),
+          {} as Response,
+          jest.fn(),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   it('no obliga contexto de tenant para tokens de plataforma', async () => {
     jwtService.verify.mockReturnValue({
       sub: 'platform-user-uuid',

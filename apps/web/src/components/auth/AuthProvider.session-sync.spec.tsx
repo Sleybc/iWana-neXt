@@ -123,6 +123,23 @@ describe('AuthProvider: sesión compartida entre pestañas', () => {
     expect(auth.user).toBeNull();
   });
 
+  it('si el cierre falla no avisa ni suelta a la persona; al reintentar con éxito sí', async () => {
+    await mount('/dashboard');
+    logout.mockRejectedValueOnce(new Error('sin red'));
+    await act(async () => {
+      await expect(auth.logout()).rejects.toThrow('sin red');
+    });
+
+    expect(broadcastSessionIdentity).not.toHaveBeenCalled();
+    expect(auth.user?.id).toBe('persona-1');
+    expect(auth.logoutFailed).toBe(true);
+
+    await act(async () => void (await auth.logout()));
+    expect(broadcastSessionIdentity.mock.calls).toEqual([[null]]);
+    expect(auth.user).toBeNull();
+    expect(auth.logoutFailed).toBe(false);
+  });
+
   it('un fallo pasajero al renovar no suelta a la persona; uno de sesión sí', async () => {
     await mount('/dashboard');
     const { ApiError } = jest.requireMock('@/lib/api-client') as {

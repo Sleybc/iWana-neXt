@@ -102,6 +102,7 @@ describe('ProfileForm', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    logoutMock.mockResolvedValue(undefined);
     platformUsersApi.me.mockResolvedValue({
       id: 'platform-user-1',
       email: 'admin@iwana.co',
@@ -278,6 +279,21 @@ describe('ProfileForm', () => {
 
       await act(async () => jest.advanceTimersByTimeAsync(2000));
       expect(logoutMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('si el cierre posterior falla, no queda un rechazo sin manejar ni un error de contraseña', async () => {
+      platformUsersApi.changePassword.mockResolvedValue(undefined);
+      logoutMock.mockRejectedValue(new Error('sin red'));
+      await openForm();
+      jest.useFakeTimers();
+      fillAndSubmit();
+      await flush();
+      // Un rechazo sin manejar haría fallar la prueba.
+      await act(async () => jest.advanceTimersByTimeAsync(2000));
+
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(SUCCESS)).toBeVisible();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('confirma el resultado mientras la sesión sigue abierta', async () => {

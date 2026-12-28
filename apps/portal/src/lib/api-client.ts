@@ -801,6 +801,15 @@ async function performRefreshRequest(tenantSlug: string, source: RefreshSource):
   });
 
   if (!res.ok) {
+    // Solo un 429 o un 5xx son pasajeros: la sesión puede seguir viva, así que ni se sale ni se borra
+    // el token. Lo demás (401, 403 de empresa suspendida, 404) la da por terminada.
+    if (res.status === 429 || res.status >= 500) {
+      throw new ApiError(
+        res.status,
+        'SESSION_REFRESH_FAILED',
+        'No pudimos renovar la sesión. Intenta de nuevo en un momento.',
+      );
+    }
     persistAccessToken('');
     const error = new ApiError(401, 'SESSION_EXPIRED', 'La sesión expiró. Inicia sesión de nuevo.');
 
@@ -1530,18 +1539,18 @@ export const authApi = {
   logout: async (tenantSlug?: string) => {
     try {
       await request<{ message: string }>('/auth/logout', { method: 'POST' }, tenantSlug);
-    } catch {
-      // El logout en cliente debe ser best-effort: limpiamos sesion local
-      // aunque el backend falle para no bloquear al usuario en la UI.
-    } finally {
-      persistAccessToken('');
-      // B2: el logout cancela la renovación proactiva y sus listeners.
-      removeProactiveRefreshListeners();
-      persistTenantSlug('');
-      clearPendingTenantMfaLogin();
-      clearMfaSetupTokenFromMemory();
-      inMemoryPasswordChangeToken = null;
+    } catch (error) {
+      // Un 401 es que la sesión ya no existe. Cualquier otro fallo la deja abierta: se avisa y se
+      // conserva lo que hace falta para reintentar (token, empresa y renovación proactiva).
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
+    persistAccessToken('');
+    // B2: el logout cancela la renovación proactiva y sus listeners.
+    removeProactiveRefreshListeners();
+    persistTenantSlug('');
+    clearPendingTenantMfaLogin();
+    clearMfaSetupTokenFromMemory();
+    inMemoryPasswordChangeToken = null;
   },
 
   /**

@@ -1275,16 +1275,8 @@ export class AuthService {
       await this.revokePlatformRefreshToken(rawPlatformRefreshToken);
     }
 
-    // Calcular TTL restante del access token para la blacklist
-    const expiresAt = jwtPayload.exp ?? 0;
-    const remainingTtl = Math.max(0, expiresAt - Math.floor(Date.now() / 1000));
-
-    if (remainingTtl > 0) {
-      // Guardar JTI en blacklist con TTL exacto del token
-      await this.redis.set(`jti:blacklist:${jwtPayload.jti}`, '1', 'EX', remainingTtl);
-    }
-
-    // Revocar refresh token si fue enviado
+    // Revocar refresh token si fue enviado. Antes que el JTI, como en plataforma: el controlador
+    // borra las cookies aunque esto falle y no habrá otro intento de revocarlo.
     if (rawRefreshToken && schemaName) {
       const tokenHash = this.hashToken(rawRefreshToken);
       await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -1294,6 +1286,15 @@ export class AuthService {
           { revokedAt: new Date(), revokeReason: 'LOGOUT' },
         );
       });
+    }
+
+    // Calcular TTL restante del access token para la blacklist
+    const expiresAt = jwtPayload.exp ?? 0;
+    const remainingTtl = Math.max(0, expiresAt - Math.floor(Date.now() / 1000));
+
+    if (remainingTtl > 0) {
+      // Guardar JTI en blacklist con TTL exacto del token
+      await this.redis.set(`jti:blacklist:${jwtPayload.jti}`, '1', 'EX', remainingTtl);
     }
 
     // Registrar logout en audit trail con datos del JWT (no depende de TenantContext)

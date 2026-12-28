@@ -9,6 +9,7 @@ import { readSettingsCache } from '@/components/settings/settings-cache';
 
 const me = jest.fn();
 const logoutApi = jest.fn();
+const broadcast = jest.fn();
 
 jest.mock('next/navigation', () => ({ usePathname: () => '/dashboard' }));
 
@@ -22,7 +23,7 @@ jest.mock('@/lib/api-client', () => ({
   clearPendingTenantMfaLogin: jest.fn(),
   getPendingTenantMfaLogin: jest.fn(),
   persistAccessToken: jest.fn(),
-  broadcastSessionIdentity: jest.fn(),
+  broadcastSessionIdentity: (identity: string | null) => broadcast(identity),
   subscribeSessionIdentity: () => () => undefined,
   setPendingTenantMfaLogin: jest.fn(),
 }));
@@ -101,5 +102,29 @@ describe('AuthProvider · cierre de sesión (P2-2)', () => {
     });
 
     expect(readDashboardSessionCache(cacheKey)).toBeNull();
+  });
+
+  it('si falla no avisa ni suelta a la persona; al reintentar con éxito sí', async () => {
+    logoutApi.mockRejectedValueOnce(new Error('caída')).mockResolvedValue(undefined);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText('con sesión u-1');
+
+    await act(async () => {
+      await expect(auth!.logout()).rejects.toThrow('caída');
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(screen.getByText('con sesión u-1')).toBeInTheDocument();
+    expect(auth!.logoutFailed).toBe(true);
+
+    await act(async () => {
+      await auth!.logout();
+    });
+    expect(broadcast).toHaveBeenCalledWith(null);
+    expect(screen.getByText('sin sesión')).toBeInTheDocument();
+    expect(auth!.logoutFailed).toBe(false);
   });
 });

@@ -233,7 +233,8 @@ export function ProfileForm() {
       setPasswordSuccessMessage('Contraseña actualizada. Debes iniciar sesión de nuevo.');
       setIsPasswordSectionExpanded(false);
       setTimeout(() => {
-        logout();
+        // Si falla, el aviso con «Reintentar» lo muestra la cabecera (DropdownUser).
+        void logout().catch(() => undefined);
       }, 2000);
     } catch (error) {
       if (error instanceof ApiError) {

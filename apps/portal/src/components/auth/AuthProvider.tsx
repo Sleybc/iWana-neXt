@@ -83,6 +83,9 @@ interface AuthContextValue {
   ) => Promise<LoginResult>;
   completeMfaLogin: (code: string, options?: LoginOptions) => Promise<LoginResult>;
   logout: (tenantSlug?: string) => Promise<void>;
+  /** El último cierre de sesión falló: la sesión sigue abierta. */
+  logoutFailed: boolean;
+  dismissLogoutFailure: () => void;
   refreshProfile: (tenantSlug?: string) => Promise<void>;
 }
 
@@ -152,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '';
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [logoutFailed, setLogoutFailed] = useState(false);
   // Persona y empresa de la última sesión adoptada; sobrevive a los `null` de las rutas /auth.
   const lastIdentityRef = useRef<string | null>(null);
 
@@ -390,12 +394,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async (tenantSlug?: string) => {
     try {
       await authApi.logout(tenantSlug);
-    } finally {
-      // Lo guardado de la sesión no sobrevive a ella, aunque el cierre falle en el servidor.
+    } catch (error) {
+      // Lo guardado de la sesión no sobrevive a ella, aunque el cierre falle en el servidor. La
+      // persona sigue dentro: ni se avisa a las otras pestañas ni se suelta su identidad.
       clearSessionScopedClientState();
-      setBulkJobOwner(null);
-      broadcastSessionIdentity(null);
+      setLogoutFailed(true);
+      throw error;
     }
+    clearSessionScopedClientState();
+    setBulkJobOwner(null);
+    setLogoutFailed(false);
+    broadcastSessionIdentity(null);
     setUser(null);
   }, []);
 
@@ -422,9 +431,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       completeMfaLogin,
       logout,
+      logoutFailed,
+      dismissLogoutFailure: () => setLogoutFailed(false),
       refreshProfile,
     }),
-    [user, isLoading, login, completeMfaLogin, logout, refreshProfile],
+    [user, isLoading, login, completeMfaLogin, logout, logoutFailed, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

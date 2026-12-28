@@ -324,3 +324,70 @@ test('un 503 al renovar no saca de la pantalla: conserva lo escrito y muestra el
   await expect(logoUrl).toHaveValue(DRAFT_LOGO);
   expect(dialogs).toEqual([]);
 });
+
+const logoutFailure = (page: Page) =>
+  page.getByRole('alertdialog', { name: '¿Reintentar el cierre de sesión?' });
+
+/** Los primeros `failures` cierres de sesión responden 503; después, la simulación común. */
+async function failLogout(page: Page, failures: number) {
+  let remaining = failures;
+  await page.route('**/api/v1/auth/logout', (route) =>
+    remaining-- > 0 ? route.fulfill({ status: 503, json: {} }) : route.fallback(),
+  );
+}
+
+test('si el cierre de sesión falla, lo dice, sigue en la pantalla y permite reintentar', async ({
+  page,
+}) => {
+  await openIdentity(page);
+  const logoUrl = await draftLogo(page);
+  await failLogout(page, 2);
+
+  await logout(page);
+  await leaveDialog(page).getByRole('button', { name: 'Salir sin guardar' }).click();
+
+  const failure = logoutFailure(page);
+  await expect(failure).toContainText('No se pudo cerrar la sesión. Sigue abierta en este equipo.');
+  await expect(failure.getByRole('button', { name: 'Seguir aquí' })).toBeFocused();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(logoUrl).toHaveValue(DRAFT_LOGO);
+
+  const retry = failure.getByRole('button', { name: 'Reintentar' });
+  await retry.click();
+  await expect(failure.getByRole('status')).toHaveText(
+    'Tampoco se pudo cerrar. La sesión sigue abierta.',
+  );
+  await retry.click();
+  await expect(page).toHaveURL(/\/auth\/login/);
+  await expect(leaveDialog(page)).toBeHidden();
+});
+
+test('al descartar el aviso del cierre fallido, el foco vuelve al menú de usuario', async ({
+  page,
+}) => {
+  await openIdentity(page);
+  await failLogout(page, 1);
+
+  await logout(page);
+  await logoutFailure(page).getByRole('button', { name: 'Seguir aquí' }).click();
+
+  await expect(page.getByRole('button', { name: 'Menú de usuario' })).toBeFocused();
+  await expect(page).toHaveURL(/\/settings/);
+  // La pantalla sigue usable: se puede volver a cerrar la sesión.
+  await logout(page);
+  await expect(page).toHaveURL(/\/auth\/login/);
+});
+
+test('si la sesión ya no existe, cerrar sesión termina en el ingreso sin avisos', async ({
+  page,
+}) => {
+  await openIdentity(page);
+  await page.route(/\/api\/v1\/auth\/(logout|refresh|me)$/, (route) =>
+    route.fulfill({ status: 401, json: {} }),
+  );
+
+  await logout(page);
+
+  await expect(page).toHaveURL(/\/auth\/login/);
+  await expect(logoutFailure(page)).toBeHidden();
+});

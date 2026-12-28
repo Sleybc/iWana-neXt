@@ -30,6 +30,8 @@ function readValidationDetail(error: ApiError): string | null {
  */
 export function ChangePasswordForm() {
   const [success, setSuccess] = useState(false);
+  // La contraseña cambió pero la sesión no se pudo cerrar: el aviso no se oculta solo.
+  const [stillSignedIn, setStillSignedIn] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const { logout } = useAuth();
 
@@ -45,14 +47,10 @@ export function ChangePasswordForm() {
   const onSubmit = async (values: ChangePasswordFormValues) => {
     setServerError(null);
     setSuccess(false);
+    setStillSignedIn(false);
 
     try {
       await authApi.changePassword(values.currentPassword, values.newPassword);
-      setSuccess(true);
-      reset();
-      // C-3: tras el cambio voluntario la sesión se cierra; el token
-      // anterior no sigue vivo aunque el servidor lo revoque.
-      await logout();
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         setServerError('La contraseña actual es incorrecta.');
@@ -73,6 +71,18 @@ export function ChangePasswordForm() {
       }
 
       setServerError('No fue posible cambiar la contraseña. Intenta de nuevo.');
+      return;
+    }
+
+    setSuccess(true);
+    reset();
+    try {
+      // C-3: tras el cambio voluntario la sesión se cierra; el token
+      // anterior no sigue vivo aunque el servidor lo revoque.
+      await logout();
+    } catch {
+      // Fuera del `catch` de arriba: la contraseña sí cambió. El reintento lo ofrece la cabecera.
+      setStillSignedIn(true);
     }
   };
 
@@ -118,8 +128,15 @@ export function ChangePasswordForm() {
 
           <FormStatus
             status={serverError ? 'error' : success ? 'success' : 'idle'}
-            message={serverError ?? (success ? 'Contraseña actualizada correctamente.' : undefined)}
-            autoDismissMs={success ? 3000 : false}
+            message={
+              serverError ??
+              (success
+                ? stillSignedIn
+                  ? 'Contraseña actualizada. La sesión sigue abierta: ciérrala desde el menú de usuario.'
+                  : 'Contraseña actualizada correctamente.'
+                : undefined)
+            }
+            autoDismissMs={success && !stillSignedIn ? 3000 : false}
             onDismiss={() => setSuccess(false)}
             id="change-password-status"
           />

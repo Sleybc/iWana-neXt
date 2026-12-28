@@ -1622,3 +1622,129 @@ describe('tasksApi.executionOrders.list — colas y búsqueda (v1.1)', () => {
     expect(url.searchParams.has('number')).toBe(false);
   });
 });
+
+describe('api-client cierre de sesión fallido', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    jest.useFakeTimers();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  const liveToken = () => makeAccessToken(Math.floor(Date.now() / 1000) + 15 * 60);
+
+  it.each([
+    ['sin red', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['un 503', async () => createJsonResponse(503, {})],
+    ['un 429', async () => createJsonResponse(429, {})],
+    [
+      'un 503 al renovar',
+      async (url: string) => createJsonResponse(url.endsWith('/auth/refresh') ? 503 : 401, {}),
+    ],
+  ])('con %s rechaza y conserva empresa y renovación proactiva', async (name, respond) => {
+    let refreshCalls = 0;
+    const renewalFails = name === 'un 503 al renovar';
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh')) {
+        refreshCalls += 1;
+        if (refreshCalls > 1 || !renewalFails) {
+          return createJsonResponse(200, { data: { accessToken: liveToken() } });
+        }
+      }
+      return respond(url);
+    }) as unknown as typeof fetch;
+    const { authApi, persistAccessToken } = await import('./api-client');
+    const { persistTenantSlug, readStoredTenantSlug } = await import('./tenant-resolution');
+    persistTenantSlug('isp-demo');
+    persistAccessToken(liveToken());
+
+    await expect(authApi.logout('isp-demo')).rejects.toThrow();
+
+    expect(readStoredTenantSlug()).toBe('isp-demo');
+    await jest.advanceTimersByTimeAsync(20 * 60 * 1000);
+    expect(refreshCalls).toBeGreaterThan(renewalFails ? 1 : 0);
+  });
+
+  it('no toma como definitivo el fallo pasajero de una renovación que ya estaba en curso', async () => {
+    let answerRefresh: (response: Response) => void = () => undefined;
+    let refreshCalls = 0;
+    global.fetch = jest.fn((input: RequestInfo | URL) => {
+      if (!String(input).endsWith('/auth/refresh')) {
+        return Promise.resolve(createJsonResponse(401, {}));
+      }
+      refreshCalls += 1;
+      return new Promise<Response>((resolve) => {
+        answerRefresh = resolve;
+      });
+    }) as unknown as typeof fetch;
+    const { authApi, persistAccessToken, SESSION_EXPIRED_EVENT } = await import('./api-client');
+    const { persistTenantSlug, readStoredTenantSlug } = await import('./tenant-resolution');
+    persistTenantSlug('isp-demo');
+    persistAccessToken(liveToken());
+    const expired = jest.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+
+    const reading = expect(authApi.me('isp-demo')).rejects.toMatchObject({ status: 503 });
+    await jest.advanceTimersByTimeAsync(0);
+    const closing = expect(authApi.logout('isp-demo')).rejects.toMatchObject({
+      code: 'SESSION_REFRESH_FAILED',
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    answerRefresh(createJsonResponse(503, {}) as unknown as Response);
+    await Promise.all([reading, closing]);
+
+    expect(refreshCalls).toBe(1);
+    expect(expired).not.toHaveBeenCalled();
+    expect(readStoredTenantSlug()).toBe('isp-demo');
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
+  it.each([
+    [403, 'SESSION_EXPIRED', 1],
+    [429, 'SESSION_REFRESH_FAILED', 0],
+    [503, 'SESSION_REFRESH_FAILED', 0],
+  ])('un %i al renovar llega como %s', async (status, code, notices) => {
+    global.fetch = jest.fn(async (input: RequestInfo | URL) =>
+      createJsonResponse(String(input).endsWith('/auth/refresh') ? status : 401, {}),
+    ) as unknown as typeof fetch;
+    const { authApi, SESSION_EXPIRED_EVENT } = await import('./api-client');
+    const expired = jest.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+
+    await expect(authApi.me('isp-demo')).rejects.toMatchObject({ code });
+
+    expect(expired).toHaveBeenCalledTimes(notices);
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
+  it('cierra con el token caducado y un 403 al renovar (empresa suspendida)', async () => {
+    global.fetch = jest.fn(async (input: RequestInfo | URL) =>
+      createJsonResponse(String(input).endsWith('/auth/refresh') ? 403 : 401, {}),
+    ) as unknown as typeof fetch;
+    const { authApi } = await import('./api-client');
+    const { persistTenantSlug, readStoredTenantSlug } = await import('./tenant-resolution');
+    persistTenantSlug('isp-demo');
+
+    // Resuelve: sin rechazo no hay aviso de cierre fallido y la pantalla va al ingreso.
+    await expect(authApi.logout('isp-demo')).resolves.toBeUndefined();
+
+    expect(readStoredTenantSlug()).toBe('');
+  });
+
+  it('con un 401 definitivo da la sesión por cerrada y la limpia', async () => {
+    global.fetch = jest.fn(async () => createJsonResponse(401, {})) as unknown as typeof fetch;
+    const { authApi } = await import('./api-client');
+    const { persistTenantSlug, readStoredTenantSlug } = await import('./tenant-resolution');
+    persistTenantSlug('isp-demo');
+
+    await expect(authApi.logout('isp-demo')).resolves.toBeUndefined();
+
+    expect(readStoredTenantSlug()).toBe('');
+  });
+});

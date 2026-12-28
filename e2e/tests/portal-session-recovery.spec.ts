@@ -943,3 +943,49 @@ test.describe('Portal — equipo compartido (otra persona entra en otra pestaña
     await expect(page.getByRole('heading', { name: /bienvenido a/i })).toBeVisible();
   });
 });
+
+test.describe('Portal — cierre de sesión que falla', () => {
+  const failure = (page: Page) =>
+    page.getByRole('alertdialog', { name: '¿Reintentar el cierre de sesión?' });
+
+  async function logout(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Menú de usuario' }).click();
+    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+  }
+
+  test('con un 503 lo dice y sigue en la pantalla; al reintentar llega al ingreso', async ({
+    page,
+  }) => {
+    await setupSessionRecoveryMocks(page, createSessionRecoveryMockState());
+    let attempts = 0;
+    await page.route('**/api/v1/auth/logout', (route) =>
+      route.fulfill({ status: ++attempts === 1 ? 503 : 200, json: { data: {} } }),
+    );
+    await loginViaUi(page);
+
+    await logout(page);
+
+    await expect(failure(page)).toContainText(
+      'No se pudo cerrar la sesión. Sigue abierta en este equipo.',
+    );
+    await expect(failure(page).getByRole('button', { name: 'Seguir aquí' })).toBeFocused();
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await failure(page).getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page).toHaveURL(/\/auth\/login/);
+    expect(attempts).toBe(2);
+  });
+
+  test('si la sesión ya no existe, termina en el ingreso sin avisos', async ({ page }) => {
+    const state = createSessionRecoveryMockState();
+    await setupSessionRecoveryMocks(page, state);
+    await page.route('**/api/v1/auth/logout', (route) => route.fulfill({ status: 401, json: {} }));
+    await loginViaUi(page);
+    state.refreshBlocked = true;
+
+    await logout(page);
+
+    await expect(page).toHaveURL(/\/auth\/login/);
+    await expect(failure(page)).toBeHidden();
+  });
+});

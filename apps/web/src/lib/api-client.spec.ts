@@ -134,23 +134,85 @@ describe('api-client', () => {
     },
   );
 
-  it('solo un 401 al renovar es sesión expirada: sale al ingreso y borra el token', async () => {
-    persistAccessToken('expired-token');
-    // jsdom no navega: avisa por console.error y sigue.
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    (global.fetch as jest.Mock).mockResolvedValue(buildJsonResponse({}, 401));
-    const settled = jest.fn();
+  it.each([
+    ['sin red', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['un 503', async () => buildJsonResponse({}, 503)],
+    ['un 429', async () => buildJsonResponse({}, 429)],
+    [
+      'un 503 al renovar',
+      async (url: string) => buildJsonResponse({}, url.endsWith('/auth/refresh') ? 503 : 401),
+    ],
+  ])('cerrar sesión con %s rechaza y conserva el token para reintentar', async (_, respond) => {
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockImplementation(respond);
 
-    void authApi.me().then(settled, settled);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(authApi.logout()).rejects.toThrow();
 
-    // La pantalla se oculta y la petición queda pendiente mientras carga el ingreso.
-    expect(document.documentElement.style.visibility).toBe('hidden');
-    expect(consoleError).toHaveBeenCalled();
-    expect(settled).not.toHaveBeenCalled();
-    expect(getStoredAccessToken()).toBe('');
-    document.documentElement.style.visibility = '';
+    expect(getStoredAccessToken()).toBe('valid-token');
+    expect(document.documentElement.style.visibility).toBe('');
   });
+
+  it.each([
+    ['el cierre', '/auth/logout'],
+    ['la renovación previa', '/auth/refresh'],
+  ])('si %s no responde en 12 s, rechaza y conserva el token', async (_, hanging) => {
+    jest.useFakeTimers();
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) =>
+      url.endsWith(hanging)
+        ? new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+          })
+        : Promise.resolve(buildJsonResponse({}, 401)),
+    );
+
+    const closing = expect(authApi.logout()).rejects.toThrow('timeout');
+    await jest.advanceTimersByTimeAsync(12_000);
+    await closing;
+
+    expect(getStoredAccessToken()).toBe('valid-token');
+    jest.useRealTimers();
+  });
+
+  it('un cierre correcto, o un 401 de una sesión ya cerrada, borra el token', async () => {
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockResolvedValue(buildJsonResponse({ data: {} }));
+    await authApi.logout();
+    expect(getStoredAccessToken()).toBe('');
+
+    // Renueva, reintenta y la API sigue diciendo 401: no hay sesión que cerrar.
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockImplementation(async (url: string) =>
+      url.endsWith('/auth/refresh')
+        ? buildJsonResponse({ data: { accessToken: 'renovado' } })
+        : buildJsonResponse({}, 401),
+    );
+    await expect(authApi.logout()).resolves.toBeUndefined();
+    expect(getStoredAccessToken()).toBe('');
+  });
+
+  it.each([401, 403, 404])(
+    'un %i al renovar termina la sesión: sale al ingreso y borra el token',
+    async (status) => {
+      persistAccessToken('expired-token');
+      // jsdom no navega: avisa por console.error y sigue.
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      (global.fetch as jest.Mock).mockImplementation(async (url: string) =>
+        buildJsonResponse({}, url.endsWith('/auth/refresh') ? status : 401),
+      );
+      const settled = jest.fn();
+
+      void authApi.me().then(settled, settled);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      // La pantalla se oculta y la petición queda pendiente mientras carga el ingreso.
+      expect(document.documentElement.style.visibility).toBe('hidden');
+      expect(consoleError).toHaveBeenCalled();
+      expect(settled).not.toHaveBeenCalled();
+      expect(getStoredAccessToken()).toBe('');
+      document.documentElement.style.visibility = '';
+    },
+  );
 
   it('declara la superficie de consola en la petición y en el refresh', async () => {
     persistAccessToken('');

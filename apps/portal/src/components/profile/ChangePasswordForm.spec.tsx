@@ -117,6 +117,28 @@ describe('ChangePasswordForm', () => {
     });
   });
 
+  it.each([
+    ['un 401', () => mockApiError(401, 'no autorizado')],
+    ['un 503', () => mockApiError(503, 'Servicio no disponible')],
+  ])(
+    'CPF-03 — si falla solo el cierre con %s, dice que la contraseña sí cambió',
+    async (_, fail) => {
+      logoutMock.mockRejectedValueOnce(fail());
+
+      render(<ChangePasswordForm />);
+      fillValidForm();
+      submit();
+
+      expect(
+        await screen.findByText(
+          'Contraseña actualizada. La sesión sigue abierta: ciérrala desde el menú de usuario.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('La contraseña actual es incorrecta.')).not.toBeInTheDocument();
+      expect(screen.queryByText('Servicio no disponible')).not.toBeInTheDocument();
+    },
+  );
+
   it('renderiza los tres campos de credencial', () => {
     render(<ChangePasswordForm />);
 
