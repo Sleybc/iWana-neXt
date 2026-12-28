@@ -6,7 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
+  OnApplicationShutdown,
   Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -108,7 +108,7 @@ function isUniqueViolation(error: unknown): boolean {
  *    `crm.contract.activated` (SIGNATURE). 5. Publica el outbox tras el commit.
  */
 @Injectable()
-export class ContractSignatureService implements OnModuleDestroy {
+export class ContractSignatureService implements OnApplicationShutdown {
   private readonly logger = new Logger(ContractSignatureService.name);
   private readonly activeKey: Buffer;
   private readonly readKeys: Buffer[];
@@ -136,7 +136,8 @@ export class ContractSignatureService implements OnModuleDestroy {
     this.readKeys = [keys.activeKey, ...keys.previousKey];
   }
 
-  async onModuleDestroy(): Promise<void> {
+  // Tras cerrar el HTTP: una firma en curso todavía espera su PDF.
+  async onApplicationShutdown(): Promise<void> {
     await this.queueEvents?.close().catch(() => undefined);
   }
 

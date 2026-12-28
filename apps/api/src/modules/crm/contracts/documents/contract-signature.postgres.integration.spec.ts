@@ -430,7 +430,7 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
   }, 180_000);
 
   afterAll(async () => {
-    await signature?.onModuleDestroy();
+    await signature?.onApplicationShutdown();
     await pdfWorker?.close();
     await billingWorker?.close();
     for (const queue of [pdfQueue, eventsQueue]) {

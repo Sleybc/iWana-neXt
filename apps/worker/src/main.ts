@@ -48,6 +48,9 @@ async function bootstrap(): Promise<void> {
   try {
     validateProductionInternalQueueSigningKey();
     const app = await NestFactory.create(WorkerModule);
+    // Docker para con SIGTERM: sin esto el job en curso queda huérfano (ADR-105 §2, condición 6).
+    // En desarrollo no: con Redis caído `worker.close()` no se resuelve y el proceso no moriría.
+    if (process.env['NODE_ENV'] !== 'development') app.enableShutdownHooks(['SIGTERM']);
     await app.init();
     new Logger('Bootstrap').log(`iWana neXt worker v${APP_VERSION}`);
   } catch (error) {

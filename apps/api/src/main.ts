@@ -30,6 +30,9 @@ import { createGlobalValidationPipe } from './common/pipes/global-validation.pip
  */
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  // Docker para con SIGTERM: sin esto el job en curso queda huérfano (ADR-105 §2, condición 6).
+  // En desarrollo no: con Redis caído `worker.close()` no se resuelve y el proceso no moriría.
+  if (process.env['NODE_ENV'] !== 'development') app.enableShutdownHooks(['SIGTERM']);
 
   // La firma del contrato llega como PNG en base64 (hasta 700.000 caracteres, ADR-109):
   // solo esa ruta admite 1 MB; el resto conserva el límite por defecto de Nest (100 KB).

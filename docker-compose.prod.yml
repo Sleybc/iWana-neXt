@@ -274,6 +274,8 @@ services:
       start_interval: 2s
     restart: unless-stopped
     init: true
+    # Al apagar, el alta masiva (100 usuarios) tarda 25,5 s y un correo puede esperar 50 s al SMTP.
+    stop_grace_period: 60s
     logging: *default-logging
     security_opt: *default-security-opt
     # La imagen corre como nestjs (uid 1001) y no ejecuta ninguna operación

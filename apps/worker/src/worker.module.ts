@@ -39,6 +39,7 @@ import { validateWorkerConfiguration } from './worker.config';
 import { WorkerHeartbeatService } from './services/worker-heartbeat.service';
 import { PlatformHealthSamplerProcessor } from './processors/platform-health-sampler.processor';
 import { TenantUsageSamplerProcessor } from './processors/tenant-usage-sampler.processor';
+import { QueueWorkersShutdown } from './common/queue-workers-shutdown';
 
 const runtimeEnv = process.env['NODE_ENV'];
 const workerDevelopmentLocalEnvPath = resolve(__dirname, '../../../.env.development.local');
@@ -233,6 +234,7 @@ function createWorkerStorageAdapter(config: ConfigService): StoragePort {
     ContractPdfProcessor,
     PlatformHealthSamplerProcessor,
     TenantUsageSamplerProcessor,
+    QueueWorkersShutdown,
   ],
 })
 export class WorkerModule {}

@@ -2,7 +2,7 @@ import './common/startup-node-env';
 import { BullModule } from '@nestjs/bullmq';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, DiscoveryModule } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { existsSync, readFileSync } from 'node:fs';
@@ -42,6 +42,7 @@ import { PrivacyModule } from './modules/privacy/privacy.module';
 import { NetworkModule } from './modules/network/network.module';
 import { MigrationModule } from './modules/migration/migration.module';
 import { createApiTypeOrmOptions, createAppConfigurationSchema } from './app.config';
+import { QueueWorkersShutdown } from './common/queue-workers-shutdown';
 import { getGlobalRateLimitTracker } from './common/rate-limit-tracker';
 
 const runtimeEnv = process.env['NODE_ENV'];
@@ -122,6 +123,7 @@ function preloadDevelopmentLocalEnv(filePath: string): void {
  */
 @Module({
   imports: [
+    DiscoveryModule,
     // Variables de entorno disponibles globalmente con validacion fail-fast en produccion
     ConfigModule.forRoot({
       isGlobal: true,
@@ -276,6 +278,7 @@ function preloadDevelopmentLocalEnv(filePath: string): void {
     // Convierte la falta de contexto de tenant en 400 en vez del 500 generico
     // que producia el Error suelto de TenantContext.getOrThrow().
     { provide: APP_FILTER, useClass: TenantContextMissingFilter },
+    QueueWorkersShutdown,
   ],
 })
 export class AppModule implements NestModule {

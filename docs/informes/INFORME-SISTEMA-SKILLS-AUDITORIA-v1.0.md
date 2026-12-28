@@ -899,7 +899,7 @@ La ultima fila esta medida en el listado real de la sesion, y cuenta tambien con
 
 ### Hallazgos fuera de alcance
 
-1. **Apagado sin cierre de jobs.** Ni `apps/api/src/main.ts` ni `apps/worker/src/main.ts` llaman `enableShutdownHooks()`, y `@nestjs/bullmq` cierra sus workers en `onApplicationShutdown`. Un despliegue corta el job en curso, aunque el worker declara 30 s de `stop_grace_period` (la API, ninguno). Incumple ADR-105 §2, condicion 6. Leido en el codigo, no reproducido.
+1. **Apagado sin cierre de jobs. Resuelto el 2026-12-28.** Ni `apps/api/src/main.ts` ni `apps/worker/src/main.ts` llamaban `enableShutdownHooks()`, y un despliegue cortaba el job en curso. Incumplía ADR-105 §2, condición 6. Reproducido y corregido: `INFORME-PLATAFORMA-DOCKER-AUDITORIA-v1.0.md` §5.3.
 2. **Cola de vencimiento de retencion.** `retention-expiry.processor.ts:162` encola el lote siguiente con un `jobId` que lleva «:», y BullMQ lo rechaza. Con mas de 100 datos vencidos en una empresa, el job acaba fallido y avanza unos 500 al dia como maximo. La prueba simula `queue.add` y no lo ve. Leido en el codigo, no reproducido.
 3. **Refresh tras una suspension.** `users.service.ts` solo marca los access ya emitidos: un refresh anterior vuelve a servir si la cuenta se reactiva. Severidad baja.
 4. **Cambio de contraseña en plataforma** sin contador de intentos fallidos (`platform-users.service.ts`, `changePassword`).

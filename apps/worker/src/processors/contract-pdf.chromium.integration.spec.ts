@@ -316,4 +316,15 @@ describeWithDb('PDF del contrato: Postgres real + Chromium real', () => {
     expect(row.status).toBe('FAILED');
     expect(row.failure_reason).toBe('RENDER_FAILED');
   });
+
+  it('Playwright no atiende SIGTERM: el PDF en curso lo termina el apagado del worker', async () => {
+    const on = jest.spyOn(process, 'on');
+    await new ContractPdfRenderer(new ConfigService({})).render('<p>Contrato sintético</p>');
+    const signals = on.mock.calls.map(([event]) => event);
+    on.mockRestore();
+
+    // `SIGINT` confirma que el espía sí ve los registros de Playwright.
+    expect(signals).toContain('SIGINT');
+    expect(signals).not.toContain('SIGTERM');
+  });
 });

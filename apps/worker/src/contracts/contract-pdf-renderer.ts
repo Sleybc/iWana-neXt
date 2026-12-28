@@ -18,6 +18,8 @@ export class ContractPdfRenderer {
     const executablePath = this.config.get<string>(CONTRACT_PDF_CHROMIUM_PATH_ENV)?.trim();
     const browser = await chromium.launch({
       headless: true,
+      // Con SIGTERM el job en curso debe terminar: Playwright no cierra Chromium por su cuenta.
+      handleSIGTERM: false,
       timeout: RENDER_TIMEOUT_MS,
       ...(executablePath ? { executablePath } : {}),
     });

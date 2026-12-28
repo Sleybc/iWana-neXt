@@ -827,7 +827,7 @@ jobs:
           --health-retries 5
       # Desechable, sin volumen ni clave. Puerto 6390 y no 6379 a propósito: una suite
       # que caiga al host y puerto por defecto no debe encontrarlo. Solo lo reciben los
-      # dos pasos que definen REDIS_TEST_URL.
+      # tres pasos que definen REDIS_TEST_URL.
       redis:
         image: redis:8.6-alpine
         ports:
@@ -1081,7 +1081,7 @@ jobs:
           # workers sobre 4 vCPU (más 4 clones de PostgreSQL) el p95 mide la contención
           # entre suites (CI 45054684943 midió 348 ms en N1; aislada la consulta tarda ~85 ms).
           IWANA_IT_LATENCY_DEFERRED: '1'
-          # Solo lo lee auth-credential-races; sin ella usaría un doble en memoria.
+          # Sin ella, auth-credential-races usaría un doble en memoria; otras specs también la leen.
           REDIS_TEST_URL: redis://127.0.0.1:6390/2
         run: |
           set -uo pipefail
@@ -1318,6 +1318,8 @@ jobs:
       # pipefail, cualquier fallo del spec hace rojo el paso.
       - name: Integration tests — worker R0.3 relay contra PostgreSQL real
         shell: bash
+        env:
+          REDIS_TEST_URL: redis://127.0.0.1:6390/3
         run: |
           set -o pipefail
           R0_3_REAL_DB=1 pnpm --filter @iwana/worker test:integration 2>&1 | tee /tmp/worker-integration.log

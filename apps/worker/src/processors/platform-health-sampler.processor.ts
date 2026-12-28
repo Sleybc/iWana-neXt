@@ -1,5 +1,5 @@
 import { getQueueToken, InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -75,7 +75,7 @@ export function resolveApiHealthUrl(raw: string | undefined): string | null {
 @Processor(PLATFORM_HEALTH_SAMPLER_QUEUE, { concurrency: 1 })
 export class PlatformHealthSamplerProcessor
   extends WorkerHost
-  implements OnApplicationBootstrap, OnModuleDestroy
+  implements OnApplicationBootstrap, OnApplicationShutdown
 {
   private readonly logger = new Logger(PlatformHealthSamplerProcessor.name);
   private readonly apiHealthUrl: string | null;
@@ -212,7 +212,9 @@ export class PlatformHealthSamplerProcessor
     return queue;
   }
 
-  async onModuleDestroy(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
+    // El muestreo en curso usa `apiQueues`: primero termina.
+    await this.worker.close();
     await Promise.all([...this.apiQueues.values()].map((queue) => queue.close()));
     this.apiQueues.clear();
   }

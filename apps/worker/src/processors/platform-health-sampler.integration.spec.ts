@@ -98,8 +98,10 @@ describeWithInfra('PlatformHealthSamplerProcessor — PostgreSQL y Redis reales'
   });
 
   afterAll(async () => {
-    // Cierra las colas del API que abre el muestreador (también las del tablero).
-    await processor?.onModuleDestroy();
+    // Cierra las colas del API que abre el muestreador (también las del tablero). Sin Nest no hay
+    // worker registrado y el apagado lo espera: basta un doble.
+    Object.assign(processor ?? {}, { _worker: { close: async () => undefined } });
+    await processor?.onApplicationShutdown();
     for (const queue of queues.values()) {
       await queue.obliterate({ force: true }).catch(() => undefined);
       await queue.close();

@@ -44,7 +44,7 @@ reencolado: el `jobId` lleva «:» y la cola no declara retención (pendiente al
   - En el worker, consulta `public.tenants` por id y comprueba estado, `deleted_at` e `isValidSchemaName`. Exige `ACTIVE`, salvo que el trabajo deba terminar con la empresa suspendida.
 - Un nombre de job desconocido se registra con `warn` y se omite.
 - El job puede correr dos veces: el efecto debe ser idempotente.
-- **Apagado.** `@nestjs/bullmq` cierra sus workers en `onApplicationShutdown`, que Nest solo llama con `enableShutdownHooks()`. Al 2026-12-28 ni la API ni el worker lo activan, así que un despliegue corta el job en curso. BullMQ lo repite una vez; un segundo corte lo deja fallido aunque queden `attempts`.
+- **Apagado.** Con `SIGTERM`, `QueueWorkersShutdown` (`common/queue-workers-shutdown.ts`, en las dos apps) deja de tomar jobs y espera a los activos; un `WorkerHost` queda cubierto sin hacer nada. Si abres una conexión de cola propia, ciérrala en `onApplicationShutdown`: en `onModuleDestroy` el job aún la necesita. El job que pasa del margen (60 s en la API, 30 s en el worker) se corta y BullMQ lo repite una vez; un segundo corte lo deja fallido aunque queden `attempts`.
 
 ## Trabajo repetible y barrido de empresas
 
