@@ -33,6 +33,7 @@ import {
   waitForApiHealth,
   waitForCompilation,
 } from './dev.mjs';
+import { API_SHARDS } from './integration-api-shards.mjs';
 
 test('runOptionalStep avisa y continúa si el paso falla fuera del apagado', async () => {
   const warnings = [];
@@ -524,8 +525,63 @@ test('E2E portal reparte tantas partes como declara el manifiesto y las consolid
     /if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.docs_only != 'true' \}\}/,
   );
   assert.match(gate, /pattern: e2e-portal-results-\*\n/);
-  assert.match(gate, /e2e-portal-shard\.mjs gate/);
+  assert.doesNotMatch(gate.replace(/^\s*#.*$/gmu, ''), /continue-on-error|\|\| true|^ {8}if:/m);
+  assert.match(gate, /e2e-portal-shard\.mjs gate \/tmp\/e2e-portal-shards \|\| status=1\n/);
+  assert.match(
+    gate,
+    /if \[\[ "\$SHARDS_RESULT" != "success" \]\]; then\n[^\n]*\n\s*status=1\n\s*fi\n\s*exit "\$status"\n/,
+  );
   assert.match(gate, /needs\.e2e-portal\.result/);
+});
+
+test('la integración de la API se reparte en las partes que consolida su agregador', () => {
+  const ci = readFileSync(join(process.cwd(), '.github/workflows/ci.yml'), 'utf8');
+  const job = workflowJobBlock(ci, 'integration');
+  const shards = Array.from({ length: API_SHARDS }, (_, index) => index + 1).join(', ');
+  assert.ok(job.includes(`shard: [${shards}]`), 'la matriz debe cubrir las partes 1..N');
+  assert.ok(
+    job.includes(`--shard="\${{ matrix.shard }}/${API_SHARDS}"`),
+    'jest debe usar N partes',
+  );
+  assert.match(job, /fail-fast: false/);
+  // Los comentarios del job nombran ambas opciones para explicar por qué no se usan.
+  assert.doesNotMatch(job.replace(/^\s*#.*$/gmu, ''), /continue-on-error|passWithNoTests/);
+  assert.match(job, /name: integration-api-results-\$\{\{ matrix\.shard \}\}\n/);
+  // Cada paso que corre una sola vez pertenece a una parte que existe.
+  const step = (name) => job.slice(job.indexOf(`- name: ${name}`)).split('\n      - ')[0];
+  for (const [name, shard] of [
+    ['Unit tests — freno de ingreso con Redis real', 1],
+    ['Integration tests — migración 089', 1],
+    ['Integration tests — API presupuestos de latencia', 2],
+    ['Install Chromium headless shell', 2],
+    ['Integration tests — worker', 2],
+  ]) {
+    assert.ok(job.includes(`- name: ${name}`), `falta el paso «${name}»`);
+    assert.ok(step(name).includes(`if: matrix.shard == ${shard}\n`), `«${name}» va en la ${shard}`);
+  }
+  assert.equal(job.match(/^ {8}if:/gm).length, 5, 'ningún otro paso se condiciona');
+  assert.match(step('Integration tests — API (PostgreSQL real)'), /--outputFile="\$report"\n/);
+  // La base del worker 1 recibe los permisos antes de servir de plantilla a los clones.
+  assert.match(
+    step('Integration DBs — una base por worker (API)'),
+    /^ +bash scripts\/db\/apply-least-privilege\.sh\n[\s\S]*^ +bash scripts\/db\/clone-integration-dbs\.sh$/m,
+  );
+  const gate = workflowJobBlock(ci, 'integration-gate');
+  assert.match(gate, /needs: \[changes, integration\]/);
+  assert.match(
+    gate,
+    /if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.docs_only != 'true' \}\}/,
+  );
+  assert.doesNotMatch(gate.replace(/^\s*#.*$/gmu, ''), /continue-on-error|\|\| true|^ {8}if:/m);
+  assert.match(
+    gate,
+    /integration-api-shards\.mjs gate \/tmp\/integration-api-shards \|\| status=1\n/,
+  );
+  assert.match(
+    gate,
+    /if \[\[ "\$SHARDS_RESULT" != "success" \]\]; then\n[^\n]*\n\s*status=1\n\s*fi\n\s*exit "\$status"\n/,
+  );
+  assert.match(gate, /needs\.integration\.result/);
 });
 
 test('las pruebas de zona del portal que CI omite en `unit` corren en su propio job', () => {

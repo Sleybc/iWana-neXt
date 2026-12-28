@@ -2,7 +2,7 @@
 
 > **For agentic workers:** implement this plan with `executing-plans`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Estado:** Aprobado por el titular el 2026-12-28, junto con el [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md). En ejecución.
+**Estado:** Aprobado por el titular el 2026-12-28, junto con el [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md). Tareas 0 a 5 cerradas; queda la 6.
 **Fecha:** 2026-12-28 · **Emitido por:** AI-EM-ARCH · **Ejecuta:** `plat-ops`, con revisión de `sr-qa` y `test-change-reviewer`
 
 **Goal:** bajar el CI de unos 35 a unos 17 minutos sin que ninguna prueba deje de correr.
@@ -37,7 +37,7 @@ Restricciones que fijan el diseño:
 
 - [x] El cambio sin commitear de `.github/workflows/ci.yml` es de otra sesión (Redis para la integración del worker). Tiene que estar commiteado por su dueño antes de la tarea 3.
 - [x] CI de `main` en verde.
-- [ ] Es una ola de CI: G6.5 síncrono (ADR-107 D3). La ola siguiente espera la corrida verde.
+- [x] Es una ola de CI: G6.5 síncrono (ADR-107 D3). La ola siguiente espera la corrida verde.
 
 ## 3. Archivos
 
@@ -375,7 +375,7 @@ test('E2E portal reparte tantas partes como declara el manifiesto y las consolid
 - [x] Spec de noviembre v1.3: el titular elige el 2026-12-28 la opción C de esa spec (solo API real, en 2 partes); se enlaza este plan.
 - [x] `.agents/skills/e2e-testing-patterns/SKILL.md:132`: una spec simulada nueva no se asigna; una `-live`, sí. Después, `pnpm sync:skills:check`.
 - [x] ADR-118 (propuesto): nota de que sus cifras son anteriores al ADR-122.
-- [ ] `INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md`: medición antes y después. No se crea un informe nuevo.
+- [x] `INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md`: medición antes y después. No se crea un informe nuevo.
 
 ### Task 5: verificación
 
@@ -383,9 +383,9 @@ test('E2E portal reparte tantas partes como declara el manifiesto y las consolid
 - [x] `sr-qa`: `node scripts/e2e-portal-shard.mjs run 1` en local → 332 pruebas en su parte y archivo de resultados legible.
 - [x] `sr-qa`: una sola vez, comparar por identificador que las 78 omitidas de «E2E portal» están en el listado de R4.1.
 - [x] `test-change-reviewer`: revisa las tres pruebas de herramientas modificadas; ninguna puede aflojar una guarda sin otra que la sustituya.
-- [ ] Publicar solo con orden expresa del titular, y vigilar la corrida del SHA.
+- [x] Publicado con orden del titular el 2026-12-28. **G6.5 GO** en `3ddf4538`: corrida 52375766735, 21 min, todos los trabajos en verde. «E2E portal»: 1.328 listadas, 1.250 aprobadas y 78 omitidas que corren en R4.1. R4.1: 97 listadas, 95 aprobadas y 2 omisiones declaradas.
 
-**Resultado (2026-12-28, en local, sin publicar).** R4.1, dos rondas con entorno nuevo: 97 listadas, 95 aprobadas y las 2 omisiones declaradas en cada una, 0 fallidas; agregador en verde. Partes 1 y 2: 15,5 y 9,3 min en la primera ronda, 11,6 y 8,6 en la segunda. «E2E portal» parte 1 de 4: 332 pruebas, 316 aprobadas y 16 omitidas, 10,2 min. Las 78 omitidas del portal están por identificador en R4.1. `pnpm test:tooling`: 455 pruebas, 453 en verde y 2 omitidas. Las corridas E2E usaron `6a29d15a`; el apagado ordenado (`50f38d72`) llegó después. Falta la primera corrida en GitHub: partes 2 a 4 del portal, su agregador con artefactos reales y los tiempos.
+**Resultado (2026-12-28, en local, sin publicar).** R4.1, dos rondas con entorno nuevo: 97 listadas, 95 aprobadas y las 2 omisiones declaradas en cada una, 0 fallidas; agregador en verde. Partes 1 y 2: 15,5 y 9,3 min en la primera ronda, 11,6 y 8,6 en la segunda. «E2E portal» parte 1 de 4: 332 pruebas, 316 aprobadas y 16 omitidas, 10,2 min. Las 78 omitidas del portal están por identificador en R4.1. `pnpm test:tooling`: 455 pruebas, 453 en verde y 2 omitidas. Las corridas E2E usaron `6a29d15a`; el apagado ordenado (`50f38d72`) llegó después.
 
 ### Task 6: después de la primera corrida verde
 

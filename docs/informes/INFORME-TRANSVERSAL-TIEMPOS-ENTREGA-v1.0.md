@@ -44,6 +44,19 @@ Los demás jobs ya corren en paralelo: E2E R4.1 14:30, E2E portal 8–10 min e i
 
 La serialización de las pruebas unitarias fue una decisión correcta para **un** runner de 2 cores (R-14 en `ci.yml`). Con jobs separados, cada paquete tiene su propio runner. El repo es público, así que los runners estándar en paralelo no consumen minutos facturables.
 
+### 3.1 Medición del 2026-12-28 ([ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md))
+
+Cada prueba E2E del portal pasó a correr una vez, con «E2E portal» en 4 partes y R4.1 en 2. Una corrida de cada lado; no es un promedio.
+
+| Minutos | Antes: 52330069681 (`37d30de7`) | Después: 52375766735 (`3ddf4538`) |
+| --- | --- | --- |
+| Corrida completa | 43,7 | 21 |
+| E2E portal | 43,4 | 12,7 (la parte más lenta) |
+| R4.1 | 21,9 (la parte más lenta) | 13,2 |
+| Integración | 20,5 | 20,7 |
+
+Integración fija ahora el tiempo total; el siguiente trabajo más lento tarda 13,2 min.
+
 ## 4. Política de commit y push
 
 | Acción | Sí, cuando… | No, cuando… |

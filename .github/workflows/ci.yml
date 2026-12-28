@@ -1,5 +1,5 @@
 # .github/workflows/ci.yml
-# CI pipeline iWana neXt — jobs paralelos: static, unit (matriz), unit-portal-zones e integration (least-privilege gate SEC-04 / GSEC-N1)
+# CI pipeline iWana neXt — jobs paralelos: static, unit (matriz), unit-portal-zones e integration (matriz de 2, unida por integration-gate; least-privilege gate SEC-04 / GSEC-N1)
 # R-13: el comando de pnpm test:coverage (turbo, repartido por patas) es gate rojo — ejecuta la suite unitaria Y evalúa
 # los coverageThreshold declarados por paquete (api path-specific; web y portal
 # trinquete global). Actualizado el 2026-08-04: hasta esa fecha el paso corría
@@ -27,10 +27,10 @@ concurrency:
 jobs:
   # ADR-107 D7: detecta los commits de solo documentación. Publica docs_only=true
   # solo si TODAS las rutas cambiadas están bajo docs/ y ninguna la lee ni la cita
-  # una prueba; entonces production-images, static, unit, unit-portal-zones, integration,
-  # execution-orders-e2e (y su agregador e2e-operativo-gate) y e2e-portal (y su agregador
-  # e2e-portal-gate) se omiten y solo corre adr-citations. Ante cualquier duda (before nulo o todo
-  # ceros, evento sin regla, fetch o diff fallido, diff vacío, error de git grep)
+  # una prueba; entonces production-images, static, unit, unit-portal-zones, integration
+  # (y su agregador integration-gate), execution-orders-e2e (y su agregador e2e-operativo-gate) y
+  # e2e-portal (y su agregador e2e-portal-gate) se omiten y solo corre adr-citations. Ante
+  # cualquier duda (before nulo o todo ceros, evento sin regla, fetch o diff fallido, diff vacío, error de git grep)
   # docs_only=false. Sin pnpm install: solo git y bash.
   changes:
     name: Detección de cambios de solo documentación
@@ -785,13 +785,22 @@ jobs:
             exit 1
           fi
 
+  # Spec 2026-11-09-plat-ops-ci-integracion-api-tiempo §11: dos partes. Las suites de la API se
+  # reparten con `jest --shard`; los pasos que corren una vez llevan `if: matrix.shard == N`.
+  # `integration-gate` une los resultados. Si cambia `shard`, cambian API_SHARDS
+  # (scripts/integration-api-shards.mjs), el `--shard` y el nombre (dev.test.mjs).
   integration:
-    name: Integration (PostgreSQL + Redis)
+    name: Integration (parte ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # Paso de integración de la API (24) más unos 7 min del resto; corrida completa de 20,5 min (52330069681).
+    # Paso de integración de la API (24) más unos 7 min del resto. Fijado con el job sin partir
+    # (20,5 min, 52330069681); se recalibra tras 5 corridas por parte.
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     # Ephemeral CI DB only — passwords are disposable lab values, not production secrets.
     # GSEC-N1: POSTGRES_USER (bootstrap) ≠ DB_APP_USER / DB_MIGRATOR_USER / DB_USER.
@@ -892,6 +901,7 @@ jobs:
       # CLIENT PAUSE ALL, que detiene la instancia entera. Ningún otro paso usa Redis a
       # la vez. El JSON exige casos con Redis real y cero omitidos.
       - name: Unit tests — freno de ingreso con Redis real
+        if: matrix.shard == 1
         timeout-minutes: 3
         shell: bash
         env:
@@ -998,6 +1008,7 @@ jobs:
       # (it_089_a/b/c) usando DB_MIGRATOR_USER/PASSWORD, ya presentes en el env del job:
       # no requiere ninguna variable nueva. Gate rojo: sin continue-on-error.
       - name: Integration tests — migración 089 contra PostgreSQL real
+        if: matrix.shard == 1
         shell: bash
         run: |
           set -o pipefail
@@ -1063,16 +1074,21 @@ jobs:
             fi
           }
           check_setting max_locks_per_transaction 256
+          # `tenant_test` nace después del último apply: sin esto, el worker 1 (base original)
+          # no tiene USAGE sobre ese esquema; los clones ya lo reciben en el script siguiente.
+          bash scripts/db/apply-least-privilege.sh
           bash scripts/db/clone-integration-dbs.sh
 
       # La base está arriba, migrada y el tenant ACTIVE `test` existe en este
       # punto. Marca explícitamente el destino disponible: sin esta bandera, las
       # suites que usan `describe.skip` al faltar DB se contarían como PASS.
-      # Jest deja un JSON temporal para detectar archivos ausentes y suites
-      # omitidas completas. No se publica el reporte bruto.
+      # Cada parte corre su tramo de suites y deja un JSON reducido; las omisiones, B5, K2, las
+      # carreras de sesión y la marca en Redis las exige `integration-gate` sobre la unión.
+      # El reporte bruto no se publica.
       - name: Integration tests — API (PostgreSQL real)
         # Regla: ceil(1,5 × máximo observado), mínimo 6 min. Máximo completo 660 s (51347240345);
         # 52123688316 se cortó a los 733 s con 162 de 211 suites y sin fallos: ~955 s proyectados.
+        # Cifras del paso sin partir; se recalibra tras 5 corridas por parte.
         # Cada suite es autónoma en su base: no depende del orden ni del estado que deje otra.
         timeout-minutes: 24
         shell: bash
@@ -1085,131 +1101,40 @@ jobs:
           # Sin ella, auth-credential-races usaría un doble en memoria; otras specs también la leen.
           REDIS_TEST_URL: redis://127.0.0.1:6390/2
         run: |
-          set -uo pipefail
+          set -euo pipefail
+          : "${REDIS_TEST_URL:?auth-credential-races necesita Redis real}"
           report=/tmp/api-integration-report.json
-          log=/tmp/api-integration.log
-          rm -f "$report" "$log"
+          rm -f "$report"
 
           IWANA_DB_INTEGRATION_AVAILABLE=true IWANA_K2_REENCRYPT_INTEGRATION=true E2E_TENANT_SLUG=test \
             pnpm --filter @iwana/api exec jest \
               --config jest.integration.config.js \
-              --passWithNoTests \
+              --shard="${{ matrix.shard }}/2" \
               --json \
-              --outputFile="$report" 2>&1 | tee "$log"
-          jest_status=${PIPESTATUS[0]}
-          if (( jest_status != 0 )); then
-            exit "$jest_status"
-          fi
+              --outputFile="$report"
 
-          node --input-type=module <<'API_INTEGRATION_GATE'
-          import path from 'node:path';
-          import process from 'node:process';
-          import { pathToFileURL } from 'node:url';
-
-          const repositoryRoot = process.env.API_INTEGRATION_REPOSITORY_ROOT ?? process.cwd();
-          // La parte genérica (omisiones completas y su lista) es la misma que usa el worker.
-          const { checkIntegrationSkips } = await import(
-            pathToFileURL(path.resolve('scripts/integration-skips-gate.mjs'))
-          );
-
-          let outcome;
-          try {
-            outcome = await checkIntegrationSkips({
-              repositoryRoot,
-              sourceDir: 'apps/api/src',
-              sourceRoot: process.env.API_INTEGRATION_SOURCE_ROOT,
-              suffix: '.postgres.integration.spec.ts',
-              reportPath: process.env.API_INTEGRATION_REPORT_PATH ?? '/tmp/api-integration-report.json',
-              expectedSkipsPath: process.env.API_INTEGRATION_EXPECTED_SKIPS_PATH ??
-                path.join(repositoryRoot, 'apps/api/integration-expected-skips.json'),
-            });
-          } catch (error) {
-            console.error(error.message);
-            process.exit(1);
-          }
-          const { errors, results, discovered, omitted } = outcome;
-
-          const b5Spec = 'apps/api/src/modules/crm/subscribers/b5-identity-conversion.postgres.integration.spec.ts';
-          // Mínimo medido contra PostgreSQL real. Añadir pruebas no rompe el gate; borrarlas o
-          // saltarlas sí. Si la suite crece, subirlo protege también las nuevas.
-          const b5MinTests = 41;
-          const b5 = results.get(b5Spec);
-          const b5Assertions = b5?.assertionResults ?? [];
-          const b5Passed = b5Assertions.filter((assertion) => assertion.status === 'passed').length;
-          // Todo lo que no sea `passed` (failed, pending, todo, skipped) deja el gate en rojo.
-          if (
-            !b5 ||
-            b5.status !== 'passed' ||
-            b5Assertions.length < b5MinTests ||
-            b5Passed !== b5Assertions.length
-          ) {
-            errors.push(
-              `B5 debe aparecer ejecutada con al menos ${b5MinTests} tests, todos aprobados (0 fallidos, pendientes, todo u omitidos); reporte: ${b5Passed}/${b5Assertions.length}.`,
-            );
-          }
-
-          const k2Spec = 'apps/api/src/cli/reencrypt-aes.pii.postgres.integration.spec.ts';
-          const k2 = results.get(k2Spec);
-          const k2Assertions = k2?.assertionResults ?? [];
-          const k2Passed = k2Assertions.filter((assertion) => assertion.status === 'passed').length;
-          const k2Failed = k2Assertions.filter((assertion) => assertion.status === 'failed').length;
-          const k2Pending = k2Assertions.filter((assertion) => assertion.status === 'pending').length;
-          const k2Todo = k2Assertions.filter((assertion) => assertion.status === 'todo').length;
-          if (
-            !k2 ||
-            k2.status !== 'passed' ||
-            k2Assertions.length !== 5 ||
-            k2Passed !== 5 ||
-            k2Failed !== 0 ||
-            k2Pending !== 0 ||
-            k2Todo !== 0
-          ) {
-            errors.push('K2 debe aparecer ejecutada con exactamente 5/5 tests aprobados y 0 omitidos.');
-          }
-
-          // Sesión de plataforma: ambos casos deben aprobar con REDIS_TEST_URL definida.
-          const racesSpec = 'apps/api/src/modules/auth/auth-credential-races.postgres.integration.spec.ts';
-          const racesAssertions = results.get(racesSpec)?.assertionResults ?? [];
-          for (const title of [
-            'rotar no reinicia el inicio y a las 12 h la familia cae',
-            'dos renovaciones simultáneas: una gana y hereda el inicio',
-          ]) {
-            const match = racesAssertions.filter((assertion) => assertion.title === title);
-            if (!process.env.REDIS_TEST_URL || match.length !== 1 || match[0].status !== 'passed') {
-              errors.push(`Debe aprobar con Redis real: ${title}`);
-            }
-          }
-
-          if (errors.length > 0) {
-            console.error('Gate de omisiones de integración API: FAIL');
-            for (const error of errors) console.error(`- ${error}`);
-            process.exit(1);
-          }
-
-          const omittedCount = omitted.size;
-          const omittedLabel = omittedCount === 1 ? 'omisión declarada' : 'omisiones declaradas';
-          console.log(
-            `Gate de omisiones de integración API: PASS (${discovered.size} specs; ${omittedCount} ${omittedLabel}; B5 ${b5Passed}/${b5Assertions.length}; K2 5/5)`,
-          );
-          API_INTEGRATION_GATE
-          gate_status=$?
-          if (( gate_status != 0 )); then
-            exit "$gate_status"
-          fi
-
-          # Un doble en memoria no deja rastro: la marca de familia revocada (TTL > 7 días)
-          # tiene que existir en el Redis del job.
-          markers="$(docker exec "${{ job.services.redis.id }}" \
+          # Un doble en memoria no deja rastro: `integration-gate` exige que alguna parte haya
+          # escrito la marca de familia revocada (TTL > 7 días) en el Redis del job.
+          keys="$(docker exec "${{ job.services.redis.id }}" \
             redis-cli -n 2 --scan --pattern 'platform:refresh:family-revoked:*')"
-          if [[ -z "$markers" ]]; then
-            echo "❌ auth-credential-races no escribió en Redis real"
-            exit 1
-          fi
-          echo "✅ Sesión de plataforma ejercitada contra Redis real"
+          markers="$(grep -c . <<<"$keys" || true)"
+          node scripts/integration-api-shards.mjs reduce "$report" \
+            /tmp/integration-api-results/integration-api-results.json "$markers"
+
+      # Lo lee `integration-gate`. Solo rutas, títulos y estados: el repo es público.
+      - name: Upload API integration shard results
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-api-results-${{ matrix.shard }}
+          path: /tmp/integration-api-results/integration-api-results.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
       # Presupuestos de latencia N1/N2/N3 (HLD §7) sin otras suites en paralelo.
       # Mismo umbral de 300 ms; solo cambia que nada compite por la CPU ni por la base.
       - name: Integration tests — API presupuestos de latencia (en serie)
+        if: matrix.shard == 2
         timeout-minutes: 6
         shell: bash
         run: |
@@ -1232,6 +1157,7 @@ jobs:
       # fija producción (apps/worker/Dockerfile). Sin --with-deps: el runner ya trae Chrome y sus
       # librerías, y apt sumaría más tiempo que la propia descarga.
       - name: Install Chromium headless shell (PDF del worker)
+        if: matrix.shard == 2
         timeout-minutes: 3
         run: pnpm --filter @iwana/worker exec playwright-core install --only-shell chromium
 
@@ -1241,6 +1167,7 @@ jobs:
       # pone el paso en rojo si una suite se omite entera sin estar en
       # apps/worker/integration-expected-skips.json. Un fallo de Jest corta el paso antes.
       - name: Integration tests — worker contra PostgreSQL y Redis reales
+        if: matrix.shard == 2
         timeout-minutes: 5
         shell: bash
         env:
@@ -1270,6 +1197,58 @@ jobs:
         run: |
           # Gate: exit ≠ 0 si iwana_app puede DROP TRIGGER o ownership es incorrecto
           bash scripts/db/verify-app-cannot-drop-audit-trigger.sh
+
+  # Une las partes de `integration` y conserva su nombre visible. Checkout y Node, sin install.
+  # Rojo si una parte no terminó en verde o falta, si una suite de la API no corrió o corrió dos
+  # veces, si se omite entera sin declararla, o si B5, K2 o las carreras de sesión no aprueban.
+  integration-gate:
+    name: Integration (PostgreSQL + Redis)
+    needs: [changes, integration]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive Node.js version
+        id: node-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^useNodeVersion:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' pnpm-workspace.yaml)"
+          [[ "$version" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid useNodeVersion: $version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.version }}
+
+      - name: Download API integration shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: integration-api-results-*
+          path: /tmp/integration-api-shards
+
+      - name: Verify API integration across shards
+        shell: bash
+        env:
+          SHARDS_RESULT: ${{ needs.integration.result }}
+        run: |
+          set -euo pipefail
+          # Sin artefactos la carpeta no existe: el gate debe decir qué partes faltan.
+          mkdir -p /tmp/integration-api-shards
+          status=0
+          node scripts/integration-api-shards.mjs gate /tmp/integration-api-shards || status=1
+          if [[ "$SHARDS_RESULT" != "success" ]]; then
+            echo "::error title=Integration gate::Las partes de integración terminaron en '$SHARDS_RESULT', no en success."
+            status=1
+          fi
+          exit "$status"
 
   # Spec docs/specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md (opción A, CTO
   # 2026-11-25; ADR-122): las specs con API real se reparten en 2 partes por el manifiesto
