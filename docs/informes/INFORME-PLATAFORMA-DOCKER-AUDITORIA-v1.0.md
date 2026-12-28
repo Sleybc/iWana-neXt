@@ -366,7 +366,7 @@ Resuelve el hallazgo 1 de [«Limpieza del catalogo»](INFORME-SISTEMA-SKILLS-AUD
 - La importación de UISP y la facturación diaria no tienen tope de duración y pueden pasar del margen. Repetirlas no duplica nada, según `migration-promotion.postgres.integration.spec.ts` (D3, promoción interrumpida) y `billing-generation.postgres.integration.spec.ts` (doble ejecución). No se cortaron a mitad con el proceso real.
 - BullMQ repite una sola vez: si el mismo job se corta dos veces, queda fallido.
 - Si el alta masiva se corta en seco, los usuarios ya creados aparecen sin contraseña temporal en el resultado, porque se guarda al final. Hay que restablecérsela.
-- El CI omite 7 suites de integración del worker porque a su paso le falta `IWANA_DB_INTEGRATION_AVAILABLE`. Entre ellas está la del PDF: su caso nuevo solo corre en local.
+- El paso del worker en el CI omitía 7 de las 17 suites de integración, entre ellas la del PDF, porque le faltaba `IWANA_DB_INTEGRATION_AVAILABLE`. Ya las ejecuta todas, con el Chromium que fija producción, y `scripts/integration-skips-gate.mjs`, común con la API, lo pone en rojo si una se omite entera sin estar en `apps/worker/integration-expected-skips.json`. Medido en local con los roles y variables del job: 17/17 suites y 46/46 pruebas en 60,5 s (antes 10 suites en 46 s), más 14,4 s de instalar Chromium; sin la variable, rojo con las 7 nombradas. En el CI se estiman 20-25 s más; falta verlo en el CI remoto.
 - El CI remoto y un despliegue real siguen sin verificar.
 
 ## 6. Lluvia de ideas — trabajo propuesto

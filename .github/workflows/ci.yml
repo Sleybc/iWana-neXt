@@ -790,7 +790,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # Paso de integración de la API (24) más 4-5 min del resto; máximo completo 16,8 min (51347240345).
+    # Paso de integración de la API (24) más unos 7 min del resto; corrida completa de 20,5 min (52330069681).
     timeout-minutes: 35
 
     # Ephemeral CI DB only — passwords are disposable lab values, not production secrets.
@@ -828,7 +828,7 @@ jobs:
           --health-retries 5
       # Desechable, sin volumen ni clave. Puerto 6390 y no 6379 a propósito: una suite
       # que caiga al host y puerto por defecto no debe encontrarlo. Solo lo reciben los
-      # tres pasos que definen REDIS_TEST_URL.
+      # tres pasos que definen REDIS_TEST_URL (el del worker también define REDIS_*).
       redis:
         image: redis:8.6-alpine
         ports:
@@ -1102,116 +1102,32 @@ jobs:
           fi
 
           node --input-type=module <<'API_INTEGRATION_GATE'
-          import { readdir, readFile } from 'node:fs/promises';
           import path from 'node:path';
           import process from 'node:process';
+          import { pathToFileURL } from 'node:url';
 
           const repositoryRoot = process.env.API_INTEGRATION_REPOSITORY_ROOT ?? process.cwd();
-          const apiSourceRoot = process.env.API_INTEGRATION_SOURCE_ROOT ??
-            path.join(repositoryRoot, 'apps/api/src');
-          const reportPath = process.env.API_INTEGRATION_REPORT_PATH ?? '/tmp/api-integration-report.json';
-          const expectedSkipsPath = process.env.API_INTEGRATION_EXPECTED_SKIPS_PATH ??
-            path.join(repositoryRoot, 'apps/api/integration-expected-skips.json');
-          const errors = [];
+          // La parte genérica (omisiones completas y su lista) es la misma que usa el worker.
+          const { checkIntegrationSkips } = await import(
+            pathToFileURL(path.resolve('scripts/integration-skips-gate.mjs'))
+          );
 
-          async function listIntegrationSpecs(directory) {
-            const entries = await readdir(directory, { withFileTypes: true });
-            const nested = await Promise.all(entries.map(async (entry) => {
-              const entryPath = path.join(directory, entry.name);
-              if (entry.isDirectory()) return listIntegrationSpecs(entryPath);
-              return entry.isFile() && entry.name.endsWith('.postgres.integration.spec.ts')
-                ? [entryPath]
-                : [];
-            }));
-            return nested.flat();
-          }
-
-          function repositoryRelative(filePath) {
-            const absolutePath = path.isAbsolute(filePath)
-              ? filePath
-              : path.resolve(repositoryRoot, filePath);
-            return path.relative(repositoryRoot, absolutePath).split(path.sep).join('/');
-          }
-
-          let report;
-          let manifest;
+          let outcome;
           try {
-            [report, manifest] = await Promise.all([
-              readFile(reportPath, 'utf8').then(JSON.parse),
-              readFile(expectedSkipsPath, 'utf8').then(JSON.parse),
-            ]);
+            outcome = await checkIntegrationSkips({
+              repositoryRoot,
+              sourceDir: 'apps/api/src',
+              sourceRoot: process.env.API_INTEGRATION_SOURCE_ROOT,
+              suffix: '.postgres.integration.spec.ts',
+              reportPath: process.env.API_INTEGRATION_REPORT_PATH ?? '/tmp/api-integration-report.json',
+              expectedSkipsPath: process.env.API_INTEGRATION_EXPECTED_SKIPS_PATH ??
+                path.join(repositoryRoot, 'apps/api/integration-expected-skips.json'),
+            });
           } catch (error) {
-            console.error(`No se pudo leer el reporte o la lista de omisiones esperadas: ${error.message}`);
+            console.error(error.message);
             process.exit(1);
           }
-
-          const expectedEntries = manifest.expectedSkips;
-          if (!Array.isArray(expectedEntries)) {
-            console.error('integration-expected-skips.json debe definir expectedSkips como una lista.');
-            process.exit(1);
-          }
-
-          const expectedBySpec = new Map();
-          for (const entry of expectedEntries) {
-            if (
-              !entry ||
-              typeof entry.spec !== 'string' ||
-              !/^apps\/api\/src\/.+\.postgres\.integration\.spec\.ts$/u.test(entry.spec) ||
-              typeof entry.reason !== 'string' ||
-              entry.reason.trim().length === 0
-            ) {
-              errors.push('Cada omisión esperada necesita ruta apps/api/src/**/*.postgres.integration.spec.ts y motivo no vacío.');
-              continue;
-            }
-            if (expectedBySpec.has(entry.spec)) errors.push(`Omisión esperada duplicada: ${entry.spec}`);
-            expectedBySpec.set(entry.spec, entry.reason.trim());
-          }
-
-          const specFiles = await listIntegrationSpecs(apiSourceRoot);
-          const discovered = new Set(
-            specFiles.map((filePath) => repositoryRelative(filePath)),
-          );
-          if (discovered.size === 0) errors.push('No se encontró ninguna spec PostgreSQL de API.');
-
-          const results = new Map(
-            (report.testResults ?? []).map((testResult) => [
-              repositoryRelative(testResult.name),
-              testResult,
-            ]),
-          );
-          const completelySkipped = new Set();
-          const missingFromReport = new Set();
-
-          for (const spec of discovered) {
-            const result = results.get(spec);
-            if (!result) {
-              missingFromReport.add(spec);
-              continue;
-            }
-            const assertions = result.assertionResults ?? [];
-            const total = assertions.length;
-            const passed = assertions.filter((assertion) => assertion.status === 'passed').length;
-            const failed = assertions.filter((assertion) => assertion.status === 'failed').length;
-            const pending = assertions.filter((assertion) => assertion.status === 'pending').length;
-            const todo = assertions.filter((assertion) => assertion.status === 'todo').length;
-            if (
-              result.status === 'skipped' ||
-              (total > 0 && passed === 0 && failed === 0 && pending + todo >= total)
-            ) {
-              completelySkipped.add(spec);
-            }
-          }
-
-          for (const spec of [...missingFromReport, ...completelySkipped]) {
-            if (!expectedBySpec.has(spec)) errors.push(`Omisión completa no declarada: ${spec}`);
-          }
-
-          for (const spec of expectedBySpec.keys()) {
-            if (!discovered.has(spec)) errors.push(`La omisión declarada ya no existe: ${spec}`);
-            else if (!missingFromReport.has(spec) && !completelySkipped.has(spec)) {
-              errors.push(`La omisión declarada ya ejecuta tests; retire la excepción: ${spec}`);
-            }
-          }
+          const { errors, results, discovered, omitted } = outcome;
 
           const b5Spec = 'apps/api/src/modules/crm/subscribers/b5-identity-conversion.postgres.integration.spec.ts';
           // Mínimo medido contra PostgreSQL real. Añadir pruebas no rompe el gate; borrarlas o
@@ -1270,7 +1186,7 @@ jobs:
             process.exit(1);
           }
 
-          const omittedCount = missingFromReport.size + completelySkipped.size;
+          const omittedCount = omitted.size;
           const omittedLabel = omittedCount === 1 ? 'omisión declarada' : 'omisiones declaradas';
           console.log(
             `Gate de omisiones de integración API: PASS (${discovered.size} specs; ${omittedCount} ${omittedLabel}; B5 ${b5Passed}/${b5Assertions.length}; K2 5/5)`,
@@ -1312,24 +1228,38 @@ jobs:
             echo "❌ Se esperaban 3 presupuestos de latencia ejecutados"; exit 1
           fi
 
-      # Integración del worker (R0.3): el spec exige `R0_3_REAL_DB=1` y tira error
-      # si no está; crea su propio schema efímero tenant_r03_relay_* y lo limpia en
-      # afterAll, sin tocar infraestructura compartida. Las DB_* del job alimentan
-      # tanto el Pool como el DataSource de migraciones (090/093) del spec. Con
-      # pipefail, cualquier fallo del spec hace rojo el paso.
-      - name: Integration tests — worker R0.3 relay contra PostgreSQL real
+      # La suite del PDF de contrato usa el Chromium de la misma versión de playwright-core que
+      # fija producción (apps/worker/Dockerfile). Sin --with-deps: el runner ya trae Chrome y sus
+      # librerías, y apt sumaría más tiempo que la propia descarga.
+      - name: Install Chromium headless shell (PDF del worker)
+        timeout-minutes: 3
+        run: pnpm --filter @iwana/worker exec playwright-core install --only-shell chromium
+
+      # Todas las *.integration.spec.ts del worker. Unas exigen IWANA_DB_INTEGRATION_AVAILABLE=true
+      # (sin ella hacen describe.skip) y otras R0_3_REAL_DB=1 y REDIS_TEST_URL (sin ellas fallan).
+      # Cada una crea y limpia sus datos sintéticos en `test`, con los roles del job. El gate
+      # pone el paso en rojo si una suite se omite entera sin estar en
+      # apps/worker/integration-expected-skips.json. Un fallo de Jest corta el paso antes.
+      - name: Integration tests — worker contra PostgreSQL y Redis reales
+        timeout-minutes: 5
         shell: bash
         env:
+          IWANA_DB_INTEGRATION_AVAILABLE: 'true'
+          R0_3_REAL_DB: '1'
           REDIS_TEST_URL: redis://127.0.0.1:6390/3
+          # El muestreador de salud lee REDIS_*; índice 4, sin otro uso en el job. Sin
+          # REDIS_PASSWORD: este Redis no tiene clave.
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6390
+          REDIS_DB: 4
         run: |
-          set -o pipefail
-          R0_3_REAL_DB=1 pnpm --filter @iwana/worker test:integration 2>&1 | tee /tmp/worker-integration.log
-
-          if grep -qE "^Tests:[[:space:]]+0 total" /tmp/worker-integration.log; then
-            echo "❌ Suite de integración worker no ejecutó ningún test."
-            exit 1
-          fi
-          echo "✅ Suite de integración worker ejecutada contra PostgreSQL real"
+          set -euo pipefail
+          report=/tmp/worker-integration-report.json
+          rm -f "$report"
+          pnpm --filter @iwana/worker test:integration --json --outputFile="$report"
+          node scripts/integration-skips-gate.mjs --label worker \
+            --source apps/worker/src --suffix .integration.spec.ts \
+            --report "$report" --expected apps/worker/integration-expected-skips.json
 
       - name: Re-apply least-privilege (tenant audit)
         shell: bash
