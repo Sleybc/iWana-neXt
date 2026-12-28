@@ -29,6 +29,10 @@ import {
 import { isPurchaseRequestOverdue } from './purchase-filters';
 
 interface PurchaseRequestsTableProps {
+  /** Nombre de la lista: el recurso y, si filtra una tarjeta o un aviso, su grupo. */
+  caption?: string;
+  /** La lista vacía es la de una tarjeta o un aviso, sin otros filtros. */
+  emptyGroup?: boolean;
   requests: PurchaseRequestRecord[];
   /** true cuando hay filtros servidor activos (empty copy distinto). */
   hasActiveFilters?: boolean;
@@ -63,6 +67,8 @@ function RequestAlerts({ request }: { request: PurchaseRequestRecord }) {
 }
 
 export function PurchaseRequestsTable({
+  caption = 'Solicitudes',
+  emptyGroup = false,
   requests,
   hasActiveFilters = false,
   selectedRequestId = null,
@@ -95,7 +101,11 @@ export function PurchaseRequestsTable({
       <EmptyState
         variant="block"
         title={
-          hasActiveFilters ? 'No hay solicitudes con estos filtros' : 'No hay solicitudes de compra'
+          emptyGroup
+            ? 'No hay solicitudes en este grupo'
+            : hasActiveFilters
+              ? 'No hay solicitudes con estos filtros'
+              : 'No hay solicitudes de compra'
         }
         message={
           hasActiveFilters
@@ -115,7 +125,7 @@ export function PurchaseRequestsTable({
 
   return (
     <>
-      <Table caption="Solicitudes de compra" className="max-md:hidden" wide>
+      <Table caption={caption} className="max-md:hidden" wide>
         <TableHeader>
           <TableRow>
             <TableHead>Solicitud</TableHead>
@@ -179,7 +189,7 @@ export function PurchaseRequestsTable({
         </TableBody>
       </Table>
 
-      <DataList label="Solicitudes de compra">
+      <DataList label={caption}>
         {requests.map((request) => {
           const displayStatus = getPurchaseRequestDisplayStatus(request);
           return (

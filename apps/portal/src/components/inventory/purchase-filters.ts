@@ -51,20 +51,6 @@ export function resolvePurchaseRequestFulfillmentStatus(
     : PurchaseRequestFulfillmentStatus.NOT_ORDERED;
 }
 
-const PENDING_RECEIPT_FULFILLMENT_STATUSES: PurchaseRequestFulfillmentStatus[] = [
-  PurchaseRequestFulfillmentStatus.PENDING_RECEIPT,
-  PurchaseRequestFulfillmentStatus.PARTIALLY_RECEIVED,
-];
-
-/** Hay mercancía en tránsito: la solicitud sigue esperando recepción. */
-export function isPurchaseRequestPendingReceipt(
-  request: PurchaseRequestFulfillmentSource,
-): boolean {
-  return PENDING_RECEIPT_FULFILLMENT_STATUSES.includes(
-    resolvePurchaseRequestFulfillmentStatus(request),
-  );
-}
-
 /** La mercancía ya entró a bodega: la solicitud está cerrada por recepción. */
 export function isPurchaseRequestFullyReceived(request: PurchaseRequestFulfillmentSource): boolean {
   return (
@@ -85,14 +71,18 @@ export function isPurchaseRequestOverdue(request: PurchaseRequestRecord): boolea
   );
 }
 
-const PENDING_QUOTE_STATUSES: PurchaseRequestStatus[] = [
-  PurchaseRequestStatus.DRAFT,
-  PurchaseRequestStatus.PENDING_QUOTES,
-];
+/** Tarjetas y avisos de Compras (contrato DS §3.33, v2.68), en orden. */
+export const PURCHASE_KPI_CARDS = [
+  { preset: 'pendingQuotes', label: 'Por cotizar', line: 'Incluye borradores' },
+  { preset: 'pendingApproval', label: 'Por aprobar', line: 'Esperan aprobación' },
+  { preset: 'readyForPo', label: 'Listas para orden', line: 'Aprobadas, sin orden' },
+  { preset: 'pendingReceipt', label: 'Por recibir', line: 'Con orden emitida' },
+] as const;
 
-export function isPendingQuoteStatus(status: PurchaseRequestStatus): boolean {
-  return PENDING_QUOTE_STATUSES.includes(status);
-}
+export const PURCHASE_KPI_ALERTS = [
+  { preset: 'urgent', label: 'Urgentes', line: 'Prioridad urgente' },
+  { preset: 'overdue', label: 'Vencidas', line: 'Pasó la fecha requerida' },
+] as const;
 
 export function kpiPresetToFilters(preset: PurchaseKpiPreset): PurchaseRequestFilters {
   switch (preset) {
@@ -118,36 +108,17 @@ export function kpiPresetToFilters(preset: PurchaseKpiPreset): PurchaseRequestFi
 }
 
 /**
- * Primera solicitud candidata para abrir el workbench al activar un KPI operativo.
- *
- * Se elige por abastecimiento, no por estado administrativo: una solicitud
- * `CONVERTED_TO_PO` cuya mercancía ya se recibió no debe abrirse desde el KPI
- * «Por recibir».
+ * Tarjeta o aviso marcado. Un selector suelto de la barra solo marca tarjeta si pide el mismo
+ * conjunto que ella: si no, la lista y la cifra no coincidirían.
  */
-export function findFirstRequestForKpiWorkbench(
-  preset: PurchaseKpiPreset,
-  requests: PurchaseRequestRecord[],
-): PurchaseRequestRecord | null {
-  if (preset !== 'pendingReceipt') {
-    return null;
-  }
-
-  return requests.find(isPurchaseRequestPendingReceipt) ?? null;
-}
-
 export function resolveActiveKpiPreset(filters: PurchaseRequestFilters): PurchaseKpiPreset | null {
   if (filters.kpiPreset) {
     return filters.kpiPreset;
   }
 
-  if (filters.status && isPendingQuoteStatus(filters.status)) return 'pendingQuotes';
+  if (filters.requestType || filters.priority || filters.search?.trim()) return null;
   if (filters.status === PurchaseRequestStatus.PENDING_APPROVAL) return 'pendingApproval';
   if (filters.status === PurchaseRequestStatus.APPROVED) return 'readyForPo';
-  // El estado CONVERTED_TO_PO no distingue mercancía en tránsito de mercancía ya
-  // recibida: esa distinción vive en fulfillmentStatus, que es un eje por
-  // solicitud y no un filtro de listado. Por eso el KPI «Por recibir» exige
-  // kpiPreset explícito y se resuelve en servidor.
-  if (filters.priority === PurchaseRequestPriority.URGENT) return 'urgent';
 
   return null;
 }
@@ -161,12 +132,3 @@ export function hasActivePurchaseFilters(filters: PurchaseRequestFilters): boole
     filters.kpiPreset,
   );
 }
-
-export const PURCHASE_KPI_LABELS: Record<PurchaseKpiPreset, string> = {
-  pendingQuotes: 'Por cotizar',
-  pendingApproval: 'Por aprobar',
-  readyForPo: 'Listas para orden de compra',
-  pendingReceipt: 'Por recibir',
-  urgent: 'Urgentes',
-  overdue: 'Vencidas',
-};

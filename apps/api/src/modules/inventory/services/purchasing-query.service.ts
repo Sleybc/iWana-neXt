@@ -204,10 +204,40 @@ function kpiPresetClauses(preset: PurchaseRequestKpiPreset, tenantId: string): W
           },
         ],
       ];
-    case 'urgent':
+    case 'urgent': {
+      // Urgentes en trámite: ni canceladas, ni rechazadas, ni recibidas por completo.
+      // Completa = CONVERTED_TO_PO y RECEIVED según `resolvePurchaseRequestFulfillment`: con
+      // cobertura parcial (ADR-087 D3/D6) puede haber órdenes recibidas y líneas por ordenar.
+      const orderExists = (statusesParam: string) =>
+        `EXISTS (SELECT 1 FROM purchase_orders po WHERE po.purchase_request_id = request.id AND po.tenant_id = :urgentTenantId AND po.status IN (:...${statusesParam}))`;
       return [
         ['request.priority = :urgentPriority', { urgentPriority: PurchaseRequestPriority.URGENT }],
+        [
+          'request.status NOT IN (:...urgentDiscardedStatuses)',
+          {
+            urgentDiscardedStatuses: [
+              PurchaseRequestStatus.CANCELLED,
+              PurchaseRequestStatus.REJECTED,
+            ],
+          },
+        ],
+        [
+          `NOT (request.status = :urgentConvertedStatus AND ${orderExists('urgentReceivedOrderStatuses')} AND NOT ${orderExists('urgentInTransitOrderStatuses')})`,
+          {
+            urgentTenantId: tenantId,
+            urgentConvertedStatus: PurchaseRequestStatus.CONVERTED_TO_PO,
+            urgentReceivedOrderStatuses: [
+              PurchaseOrderStatus.FULLY_RECEIVED,
+              PurchaseOrderStatus.CLOSED,
+            ],
+            urgentInTransitOrderStatuses: [
+              PurchaseOrderStatus.APPROVED,
+              PurchaseOrderStatus.PARTIALLY_RECEIVED,
+            ],
+          },
+        ],
       ];
+    }
     case 'overdue':
       return [
         ['request.needed_by_date IS NOT NULL'],
@@ -399,8 +429,11 @@ export class PurchasingQueryService {
         qb.andWhere('request.priority = :priority', { priority: validated.priority });
       }
 
-      // Una prioridad explícita prevalece sobre `urgent`.
-      if (kpiPreset && !(kpiPreset === 'urgent' && validated.priority)) {
+      // Otra prioridad explícita prevalece sobre `urgent`. `priority=URGENT` no lo anula:
+      // el portal envía ambos y la lista debe coincidir con la cifra del resumen.
+      const otherPriority =
+        validated.priority !== undefined && validated.priority !== PurchaseRequestPriority.URGENT;
+      if (kpiPreset && !(kpiPreset === 'urgent' && otherPriority)) {
         for (const clause of kpiPresetClauses(kpiPreset, tenantId)) {
           qb.andWhere(...clause);
         }

@@ -2,8 +2,10 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   InventoryTrackingMode,
+  STOCK_COUNT_SUMMARY_STATUSES,
   StockBalanceCondition,
   StockCountStatus,
+  type StockCountSummary,
   StockMovementOrigin,
 } from '@iwana/shared';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
@@ -52,6 +54,16 @@ export type StockCountLineView = StockCountLine & {
 };
 
 export type StockCountDetail = StockCount & { lines: StockCountLineView[] };
+
+/**
+ * Estados que abarca un filtro de estado, compartido por el listado y el resumen.
+ * «En conteo» incluye OPEN: es el valor por defecto de la tabla y sigue siendo editable.
+ */
+function stockCountStatusesFor(status: StockCountStatus): StockCountStatus[] {
+  return status === StockCountStatus.COUNTING
+    ? [StockCountStatus.OPEN, StockCountStatus.COUNTING]
+    : [status];
+}
 
 @Injectable()
 export class CycleCountService {
@@ -241,7 +253,9 @@ export class CycleCountService {
         .where('count.tenant_id = :tenantId', { tenantId });
 
       if (validated.status) {
-        qb.andWhere('count.status = :status', { status: validated.status });
+        qb.andWhere('count.status IN (:...statuses)', {
+          statuses: stockCountStatusesFor(validated.status),
+        });
       }
 
       if (validated.locationId) {
@@ -285,6 +299,36 @@ export class CycleCountService {
           total,
           limit,
         }),
+      };
+    });
+  }
+
+  /** Totales del tenant por estado, con el mismo universo que `list` sin filtros. */
+  async getSummary(): Promise<StockCountSummary> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const rows = await qr.manager
+        .createQueryBuilder(StockCount, 'count')
+        .select('count.status', 'status')
+        .addSelect('COUNT(*)', 'total')
+        .where('count.tenant_id = :tenantId', { tenantId })
+        .groupBy('count.status')
+        .getRawMany<{ status: StockCountStatus; total: string }>();
+
+      const sum = (statuses: StockCountStatus[]) =>
+        rows
+          .filter((row) => statuses.includes(row.status))
+          .reduce((total, row) => total + Number(row.total), 0);
+
+      return {
+        ...(Object.fromEntries(
+          STOCK_COUNT_SUMMARY_STATUSES.map((status) => [
+            status,
+            sum(stockCountStatusesFor(status)),
+          ]),
+        ) as Omit<StockCountSummary, 'total'>),
+        total: sum(Object.values(StockCountStatus)),
       };
     });
   }

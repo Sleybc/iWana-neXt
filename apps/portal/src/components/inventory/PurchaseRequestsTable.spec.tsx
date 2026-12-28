@@ -43,7 +43,7 @@ describe('PurchaseRequestsTable · fecha requerida (regresión bug offset de zon
   it('muestra 9 de septiembre, no 8, para neededByDate = 2026-09-09', () => {
     render(<PurchaseRequestsTable requests={[baseRequest]} onSelectRequest={jest.fn()} />);
 
-    const table = screen.getByRole('table', { name: 'Solicitudes de compra' });
+    const table = screen.getByRole('table', { name: 'Solicitudes' });
     expect(within(table).getByText('9/09/2026')).toBeInTheDocument();
     expect(screen.queryByText('8/09/2026')).not.toBeInTheDocument();
   });

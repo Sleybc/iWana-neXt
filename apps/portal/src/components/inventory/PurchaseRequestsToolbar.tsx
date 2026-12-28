@@ -8,12 +8,7 @@ import {
   getPurchaseRequestStatusLabel,
   getPurchaseRequestTypeLabel,
 } from './inventory-labels';
-import {
-  PURCHASE_KPI_LABELS,
-  type PurchaseKpiPreset,
-  type PurchaseRequestFilters,
-  hasActivePurchaseFilters,
-} from './purchase-filters';
+import type { PurchaseRequestFilters } from './purchase-filters';
 
 interface PurchaseRequestsToolbarProps {
   filters: PurchaseRequestFilters;
@@ -58,12 +53,6 @@ const PRIORITY_OPTIONS = [
 function buildFilterChips(filters: PurchaseRequestFilters): Array<{ key: string; label: string }> {
   const chips: Array<{ key: string; label: string }> = [];
 
-  if (filters.kpiPreset) {
-    chips.push({
-      key: 'kpiPreset',
-      label: PURCHASE_KPI_LABELS[filters.kpiPreset as PurchaseKpiPreset],
-    });
-  }
   if (filters.requestType) {
     chips.push({ key: 'requestType', label: getPurchaseRequestTypeLabel(filters.requestType) });
   }
@@ -101,22 +90,6 @@ export function PurchaseRequestsToolbar({
       : `${resultCount} solicitud${resultCount === 1 ? '' : 'es'}${resultCount !== totalCount ? ` de ${totalCount}` : ''}`;
 
   function removeChip(key: string) {
-    if (key === 'kpiPreset') {
-      const next = { ...filters };
-      delete next.kpiPreset;
-      if (filters.kpiPreset === 'urgent') delete next.priority;
-      if (
-        filters.kpiPreset &&
-        ['pendingQuotes', 'pendingApproval', 'readyForPo', 'pendingReceipt'].includes(
-          filters.kpiPreset,
-        )
-      ) {
-        delete next.status;
-      }
-      onFiltersChange(next);
-      return;
-    }
-
     const next = { ...filters };
     delete (next as Record<string, unknown>)[key];
     onFiltersChange(next);
@@ -224,7 +197,7 @@ export function PurchaseRequestsToolbar({
         />
       </div>
 
-      {hasActivePurchaseFilters(filters) ? (
+      {chips.length > 0 ? (
         <TableResultsStrip
           activeFilters={chips.map((chip) => ({
             key: chip.key,

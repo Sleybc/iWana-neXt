@@ -2,11 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { InventoryResponsibleType, SerializedAssetStatus } from '@iwana/shared';
 import type { InventoryDashboardSummary } from '@/lib/api-client';
 import { InventoryDashboard } from './InventoryDashboard';
-import {
-  formatInventoryCurrency,
-  INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
-  INVENTORY_ESTIMATED_VALUE_LABEL,
-} from './inventory-labels';
+import { INVENTORY_ESTIMATED_VALUE_LABEL } from './inventory-labels';
 import { setCanReadCosts } from './inventory-costs.test-double';
 
 jest.mock('@/components/access-control/permissions-context', () =>
@@ -55,100 +51,188 @@ const summary: InventoryDashboardSummary = {
   },
 };
 
-const card = (label: string) => screen.getByText(label).closest('article') as HTMLElement;
+const HREF = '/dashboard/inventory?tab=stock&stock.level=below-minimum';
+
+const view = (props: Partial<React.ComponentProps<typeof InventoryDashboard>> = {}) => (
+  <InventoryDashboard summary={summary} belowMinimumHref={HREF} {...props} />
+);
+
+const card = (label: string) =>
+  screen.getByText(label).closest('article, a') as unknown as HTMLElement;
+
+const grid = () => screen.getByRole('group', { name: 'Indicadores del inventario' });
+
+const spaced = (text: string) => text.replace(/\u00a0/g, ' ');
 
 describe('InventoryDashboard', () => {
-  it('muestra la tarjeta de valor estimado de inventario (CA-F4-05)', () => {
-    render(<InventoryDashboard summary={summary} />);
+  it('muestra el valor estimado abreviado, completo en la línea, y su nota (CA-F4-05)', () => {
+    render(view());
 
-    expect(screen.getByText(INVENTORY_ESTIMATED_VALUE_LABEL)).toBeInTheDocument();
-    expect(screen.getByText(INVENTORY_ESTIMATED_VALUE_HELP_TEXT)).toBeInTheDocument();
-    // La cifra va en su propio texto: lleva el paso menor que la hace caber a cuatro columnas.
-    const estimatedValue = screen.getByText(
-      (_, element) =>
-        element?.childElementCount === 0 &&
-        element.textContent === formatInventoryCurrency(2_500_000),
+    expect(spaced(card('Valor estimado').textContent!)).toContain('$ 2,5 M');
+    expect(card('Valor estimado')).toHaveTextContent('2.500.000');
+    expect(
+      screen.getByText(new RegExp(`^${INVENTORY_ESTIMATED_VALUE_LABEL}: basado en el costo`)),
+    ).toHaveTextContent('Estimación operativa, no contable ni fiscal.');
+  });
+
+  it('bajo cien mil va completo y la línea dice de dónde sale', () => {
+    render(view({ summary: { ...summary, estimatedTotalValue: 99_999 } }));
+
+    expect(spaced(card('Valor estimado').textContent!)).toContain('$ 99.999');
+    expect(card('Valor estimado')).toHaveTextContent('Según costo promedio');
+  });
+
+  it('reparte el valor en las tres categorías mayores y «Las demás» suma la cifra', () => {
+    const category = (categoryId: string, estimatedValue: number) => ({
+      ...summary.balancesByCategory[0]!,
+      categoryId,
+      categoryName: categoryId,
+      estimatedValue,
+    });
+    render(
+      view({
+        summary: {
+          ...summary,
+          balancesByCategory: [
+            category('Cuarta', 100_000),
+            category('Segunda', 500_000),
+            category('Primera', 900_000),
+            category('Tercera', 300_000),
+          ],
+        },
+      }),
     );
-    expect(estimatedValue).toBeInTheDocument();
-    expect(estimatedValue).toHaveClass('tabular-nums');
+
+    const name = screen.getByRole('img', { name: /Valor estimado por categoría/ });
+    expect(spaced(name.getAttribute('aria-label')!)).toBe(
+      'Valor estimado por categoría: Primera $ 900.000, Segunda $ 500.000, Tercera $ 300.000, Las demás $ 800.000',
+    );
+  });
+
+  it('con valor 0 pinta la pista vacía y la cifra «$ 0»', () => {
+    render(view({ summary: { ...summary, estimatedTotalValue: 0, balancesByCategory: [] } }));
+
+    expect(spaced(card('Valor estimado').textContent!)).toContain('$ 0');
+    expect(
+      spaced(
+        screen
+          .getByRole('img', { name: /Valor estimado por categoría/ })
+          .getAttribute('aria-label')!,
+      ),
+    ).toBe('Valor estimado por categoría: Total $ 0');
+  });
+
+  it('sin resto no pinta «Las demás»', () => {
+    render(
+      view({
+        summary: {
+          ...summary,
+          estimatedTotalValue: 900_000,
+          balancesByCategory: [{ ...summary.balancesByCategory[0]!, estimatedValue: 900_000 }],
+        },
+      }),
+    );
+
+    expect(
+      screen.getByRole('img', { name: /Valor estimado por categoría/ }).getAttribute('aria-label'),
+    ).not.toContain('Las demás');
+  });
+
+  it('cargando mantiene la nota del valor', () => {
+    render(view({ summary: null, isLoading: true }));
+
+    expect(screen.getByText(/basado en el costo/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['cifra negativa', { estimatedTotalValue: -1_000 }],
+    ['sin categorías con cifra', { balancesByCategory: [] }],
+    [
+      'una categoría negativa',
+      {
+        balancesByCategory: [
+          { ...summary.balancesByCategory[0]!, categoryId: 'a', estimatedValue: 900_000 },
+          { ...summary.balancesByCategory[0]!, categoryId: 'b', estimatedValue: -1 },
+        ],
+      },
+    ],
+  ])('con %s no pinta reparto del valor', (_case, change) => {
+    render(view({ summary: { ...summary, ...change } }));
+
+    expect(screen.queryByRole('img', { name: /Valor estimado/ })).not.toBeInTheDocument();
   });
 
   it('expone los cuatro indicadores con las cifras agregadas del servidor', () => {
-    render(<InventoryDashboard summary={summary} />);
+    render(view());
 
-    expect(screen.getAllByRole('article')).toHaveLength(4);
-    expect(card('Productos con existencia')).toHaveTextContent('10');
-    expect(card('Productos con existencia')).toHaveTextContent('De 12 en el catálogo');
+    expect(grid().children).toHaveLength(4);
+    expect(card('Con existencia')).toHaveTextContent('10De 12 productos');
     expect(card('Bajo mínimo')).toHaveTextContent('1 sin disponible');
-    expect(card('Equipos con serial')).toHaveTextContent('6');
-    expect(card('Equipos con serial')).toHaveTextContent('4 en bodegas · 2 con técnicos');
-    expect(screen.queryByText('Productos catalogados')).not.toBeInTheDocument();
+    expect(card('Equipos con serial')).toHaveTextContent('62 con técnicos');
+    expect(
+      screen.getByRole('img', {
+        name: 'Productos por existencia: Con existencia 10, Sin existencia 2',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', {
+        name: 'Bajo mínimo por disponibilidad: Con disponible 2, Sin disponible 1',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Equipos por ubicación: En bodegas 4, Con técnicos 2' }),
+    ).toBeInTheDocument();
   });
 
   it('dice «Ninguno sin disponible» cuando no falta ninguno', () => {
     render(
-      <InventoryDashboard
-        summary={{
-          ...summary,
-          stockIndicators: { ...summary.stockIndicators, outOfStock: 0 },
-        }}
-      />,
+      view({
+        summary: { ...summary, stockIndicators: { ...summary.stockIndicators, outOfStock: 0 } },
+      }),
     );
 
     expect(card('Bajo mínimo')).toHaveTextContent('Ninguno sin disponible');
   });
 
-  it('«Bajo mínimo» se activa para ir a Existencias; los demás no son botones', () => {
-    const onShowBelowMinimum = jest.fn();
-    render(<InventoryDashboard summary={summary} onShowBelowMinimum={onShowBelowMinimum} />);
+  it('solo «Bajo mínimo» enlaza, a Existencias con ese filtro', () => {
+    render(view());
 
-    const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(1);
-    fireEvent.click(buttons[0]!);
-    expect(onShowBelowMinimum).toHaveBeenCalledTimes(1);
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', HREF);
+    expect(links[0]).toHaveAccessibleName(/^Ir a Existencias bajo mínimo: /);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('conserva la cifra completa del valor en pesos', () => {
-    render(<InventoryDashboard summary={{ ...summary, estimatedTotalValue: 1_845_320_500 }} />);
-
-    expect(card(INVENTORY_ESTIMATED_VALUE_LABEL)).toHaveTextContent('1.845.320.500');
-  });
-
-  it('sin lectura dice «Sin dato» en las cuatro y no muestra ceros', () => {
-    render(<InventoryDashboard summary={null} />);
+  it.each([
+    ['nunca llegó', { summary: null }],
+    ['falló la relectura', { failed: true }],
+  ])('si %s, las cuatro dicen «Sin dato» con reintento y sin nota', (_case, props) => {
+    const onRetry = jest.fn();
+    render(view({ ...props, onRetry }));
 
     expect(screen.getAllByText('Sin dato')).toHaveLength(4);
-    expect(screen.getAllByText('Sin lectura')).toHaveLength(4);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(/basado en el costo/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a cargar Bajo mínimo' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('InventoryDashboard · sin permiso de costos', () => {
-  const labels = () =>
-    screen
-      .getAllByRole('article')
-      .map((element) =>
-        ['Productos con existencia', 'Bajo mínimo', 'Equipos con serial'].find((label) =>
-          element.textContent?.includes(label),
-        ),
-      );
-
   it.each([
     ['con datos', { summary: { ...summary, estimatedTotalValue: null } }],
     ['cargando', { summary: null, isLoading: true }],
     ['sin lectura', { summary: null }],
-  ])('%s quita la tarjeta de valor sin dejar hueco ni cambiar el orden', (_case, props) => {
+  ])('%s quita la tarjeta de valor y reparte en tres columnas', (_case, props) => {
     setCanReadCosts(false);
-    render(<InventoryDashboard {...props} />);
+    render(view(props));
 
-    // El esqueleto de carga no muestra rótulos: ahí solo se cuentan las tarjetas.
-    expect(screen.getAllByRole('article')).toHaveLength(3);
-    if (!('isLoading' in props)) {
-      expect(labels()).toEqual(['Productos con existencia', 'Bajo mínimo', 'Equipos con serial']);
-    }
-    expect(screen.queryByText(INVENTORY_ESTIMATED_VALUE_LABEL)).not.toBeInTheDocument();
+    expect(grid().children).toHaveLength(3);
+    expect(grid()).toHaveClass('@min-[40rem]:grid-cols-3');
+    expect(grid()).not.toHaveClass('@min-[40rem]:grid-cols-4');
+    expect(screen.queryByText('Valor estimado')).not.toBeInTheDocument();
     expect(screen.queryByText(/\$|NaN/)).not.toBeInTheDocument();
-    const group = screen.getByRole('group', { name: 'Indicadores del inventario' });
-    expect(group).toHaveClass('sm:grid-cols-3');
-    expect(group).not.toHaveClass('xl:grid-cols-4');
+    expect(screen.queryByText(/basado en el costo/)).not.toBeInTheDocument();
   });
 });

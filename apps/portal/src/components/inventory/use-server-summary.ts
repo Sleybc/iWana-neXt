@@ -2,8 +2,8 @@ import { useCallback, useState } from 'react';
 import { useLatestRequest } from './use-latest-request';
 
 /**
- * Totales agregados por el servidor. `data` en `null` sin `failed` = cargando; un fallo descarta
- * la cifra anterior para no mostrar una desactualizada. `fetcher` debe ser estable.
+ * Totales agregados por el servidor. `data` en `null` sin `failed` = cargando; `failed` con `data`
+ * = la última relectura falló y la cifra es la anterior, que hay que avisar. `fetcher` estable.
  */
 export function useServerSummary<T>(fetcher: () => Promise<T>) {
   const request = useLatestRequest();
@@ -18,7 +18,7 @@ export function useServerSummary<T>(fetcher: () => Promise<T>) {
       const data = await fetcher();
       if (load.end()) setState({ data, failed: false });
     } catch {
-      if (load.end()) setState({ data: null, failed: true });
+      if (load.end()) setState((current) => ({ data: current.data, failed: true }));
     }
   }, [fetcher, request]);
 

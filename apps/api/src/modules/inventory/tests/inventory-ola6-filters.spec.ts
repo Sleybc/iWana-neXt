@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  PurchaseRequestPriority,
   PurchaseRequestStatus,
   StockCountStatus,
   StockIssueStatus,
@@ -188,6 +189,33 @@ describe('ADR-065 Ola 6 · filtros servidor (inventory/purchasing)', () => {
         totalPages: 5,
         hasMore: true,
       });
+    });
+
+    it.each([
+      [undefined, true],
+      [PurchaseRequestPriority.URGENT, true],
+      [PurchaseRequestPriority.NORMAL, false],
+    ])('kpiPreset urgent con priority=%s aplica el preset: %s', async (priority, applies) => {
+      const qb = chainableQb();
+      (runInTenantSchema as jest.Mock).mockImplementation(async (_ds, _schema, work) =>
+        work({ manager: { createQueryBuilder: jest.fn().mockReturnValue(qb) } }),
+      );
+      const service = new PurchasingQueryService(
+        {} as DataSource,
+        {} as never,
+        new PurchasingPolicyService(),
+        {} as never,
+      );
+
+      await service.listRequests({ kpiPreset: 'urgent', priority });
+
+      const clauses = qb.andWhere.mock.calls.map(([sql]: [string]) => sql);
+      expect(clauses.includes('request.status NOT IN (:...urgentDiscardedStatuses)')).toBe(applies);
+      expect(
+        clauses.some((sql: string) =>
+          sql.startsWith('NOT (request.status = :urgentConvertedStatus'),
+        ),
+      ).toBe(applies);
     });
 
     it('kpiPreset overdue excluye estados terminales', async () => {
@@ -593,10 +621,26 @@ describe('ADR-065 Ola 6 · filtros servidor (inventory/purchasing)', () => {
 
       await service.list({ status: StockCountStatus.COUNTING });
 
-      expect(qb.andWhere).toHaveBeenCalledWith('count.status = :status', {
-        status: StockCountStatus.COUNTING,
+      expect(qb.andWhere).toHaveBeenCalledWith('count.status IN (:...statuses)', {
+        statuses: [StockCountStatus.OPEN, StockCountStatus.COUNTING],
       });
     });
+
+    it.each([StockCountStatus.OPEN, StockCountStatus.CLOSED, StockCountStatus.CANCELLED])(
+      'el filtro %s solo abarca su propio estado',
+      async (status) => {
+        const qb = chainableQb();
+        (runInTenantSchema as jest.Mock).mockImplementation(async (_ds, _schema, work) =>
+          work({ manager: { createQueryBuilder: jest.fn().mockReturnValue(qb) } }),
+        );
+
+        await new CycleCountService({} as DataSource, {} as never, {} as never).list({ status });
+
+        expect(qb.andWhere).toHaveBeenCalledWith('count.status IN (:...statuses)', {
+          statuses: [status],
+        });
+      },
+    );
 
     it('devuelve envelope con meta.randomAccess: false en modo page', async () => {
       const qb = chainableQb({

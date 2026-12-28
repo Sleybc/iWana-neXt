@@ -141,6 +141,43 @@ describe('StockIssuesWorkspace', () => {
     expect(screen.getByText('Sin salidas registradas')).toBeInTheDocument();
   });
 
+  it('si falla la relectura conserva las cifras y avisa', async () => {
+    const { rerender } = render(renderWorkspace());
+    await screen.findByRole('button', { name: /Solicitadas\s*57/ });
+
+    getIssueSummaryMock.mockRejectedValue(new Error('fallo'));
+    rerender(renderWorkspace(1));
+
+    expect(await screen.findByRole('button', { name: 'Volver a cargar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Solicitadas\s*57/ })).toBeInTheDocument();
+    expect(screen.queryByText('Sin dato')).not.toBeInTheDocument();
+  });
+
+  it('la tarjeta filtra, nombra la lista y su vacío; pulsarla otra vez quita el filtro', async () => {
+    const user = userEvent.setup();
+    pushMock.mockImplementation((href: string) => {
+      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
+    });
+    const { rerender } = render(renderWorkspace());
+
+    await user.click(await screen.findByRole('button', { name: /Solicitadas\s*57/ }));
+    rerender(renderWorkspace());
+
+    expect(await screen.findByRole('region', { name: 'Salidas: Solicitadas' })).toBeInTheDocument();
+    expect(await screen.findByText('No hay salidas en este grupo')).toBeInTheDocument();
+    expect(listIssuesMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: StockIssueStatus.REQUESTED }),
+    );
+
+    await user.click(screen.getByRole('button', { name: /Solicitadas\s*57/ }));
+    rerender(renderWorkspace());
+    await waitFor(() => expect(listIssuesMock.mock.calls.at(-1)![0]).not.toHaveProperty('status'));
+    expect(screen.getByRole('button', { name: /Solicitadas\s*57/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
   it('al abrir «Crear salida» enfoca el título y «Volver al listado» devuelve el foco', async () => {
     const user = userEvent.setup();
     render(renderWorkspace());

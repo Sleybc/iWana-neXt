@@ -4087,9 +4087,7 @@ Decisión del dueño: todos los indicadores tienen un solo diseño, salvo los de
 
 **Pendiente:**
 
-- Olas de convergencia que faltan (Inventario y repartos de servidor) y retiro de las props que quedan sin uso (contrato §3.33).
-- Conteos de inventario: sus cifras cuentan solo la página cargada; no se convierte sin totales del servidor.
-- Importes desde mil millones: formato por decidir con el dueño en la ola de Inventario.
+- Olas de convergencia que faltan (repartos de servidor; Inventario, hecho el 2026-12-28) y retiro de las props que quedan sin uso (contrato §3.33).
 - Conteo sin separador de miles en el `ariaLabel` de `StockExistences.tsx:336` (MOD12).
 - Panel «Abiertos»: espacio vacío en pantallas anchas, y «En progreso» cortado a 320 px con miles de casos.
 - Comparación con el periodo anterior.
@@ -4361,4 +4359,47 @@ En Mesa de ayuda bajan 10 pruebas: cubrían el bloque retirado. Omitidas de API:
 - `audit`, `tenant`, `parties`, `access-control`, `platform-users` y arquitectura: 92 suites, 1470 pruebas.
 - OpenAPI: el documento generado se comprueba para `changedFields`, `overdue` y `confirmDuplicate` con su 409.
 
-**No verificado en este tramo:** `*-live`, API real de punta a punta (el historial de la consola se probó en navegador con datos simulados), la suite E2E completa después de los últimos cinco ajustes, lector de pantalla, cobertura y CI (G6.5).
+**Publicación y G6.5:** `cab3ef6a` a `49a2aa70`, publicados el 2026-12-26 dentro del tren `dc9d1449`. G6.5 GO sobre `6b5d2656` (CI `52123688316` y E2E Web Admin Smoke `52123688308` en success). En el estable desde el 2026-12-27.
+
+**No verificado en este tramo:** `*-live`, API real de punta a punta (el historial de la consola se probó en navegador con datos simulados), la suite E2E completa después de los últimos cinco ajustes, lector de pantalla y cobertura.
+
+### Inventario (2026-12-28)
+
+El dueño aprobó `docs/prototipo/prototipo_inventario_indicadores.html` con cuatro tarjetas y dos avisos en Compras y el valor abreviado; reglas en el contrato DS v2.68.
+
+**Qué cambió:**
+
+- Vista general, Salidas, Compras y Conteos usan la tarjeta única. Salidas, Compras y Conteos comparten `InventoryKpiFilters`; salen los paneles «Resumen de salidas» y «Resumen de compras» y el selector «Estado» de Conteos, que gana «Total».
+- «Por recibir» solo filtra: ya no abre la primera solicitud.
+- «Urgentes» cuenta y lista solo lo que sigue en trámite. Una solicitud con una orden recibida y líneas por ordenar sigue contando.
+- `GET /inventory/counts/summary` (`inventory.stock.read`): las cuatro cifras en una consulta. «En conteo» incluye los `OPEN` heredados, en la cifra y en la lista. Sin migraciones.
+- Importes desde mil millones, en millones: «$ 3.483 M», con el valor completo debajo. El nombre de ADR-059 queda en la nota bajo las tarjetas.
+- `@iwana/ui`: `MetricGrid columns={3}`, y un importe corto entre conteos conserva los 28 px. Facturación no cambia.
+- Si falla una relectura, las cifras anteriores se conservan con aviso.
+
+**Encontrado al revisar y corregido:** la ruta nueva no estaba en la foto de acceso (habría puesto en rojo el CI); el valor salía a 20 px y no a 28 en celular y anchos medios; el contenido bajo las tarjetas saltaba al cargar; la tabla y la pantalla anunciaban lo mismo; y una prueba de «pulsar de nuevo quita el filtro» no comprobaba nada.
+
+**Gates** (árbol sobre `a5a20ad6`):
+
+| Gate                                                               | Resultado                                                                                           |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| API, `inventory`                                                   | 94 suites, 1021 pruebas (base 94 / 1012)                                                            |
+| API, arquitectura, OpenAPI y `access-control`                      | 66 suites, 779 pruebas                                                                              |
+| API con Postgres real, resúmenes, conteos y reglas de compras      | 3 suites, 108 pruebas                                                                               |
+| `@iwana/ui`, completa                                              | 119 suites, 1639 pruebas                                                                            |
+| Portal, `inventory`                                                | 110 suites, 1299 pruebas y 1 omitida (base 109 / 1269 y 1)                                          |
+| Portal, módulos con tarjetas y arquitectura                        | 252 suites, 3590 pruebas y 1 omitida                                                                |
+| E2E portal con red simulada, `inventory-*` y `field-flow`          | 153 de 153                                                                                          |
+| Tipos (`shared`, `ui`, `api`, `portal`, `web`) y lint de lo tocado | 0 errores                                                                                           |
+| Pantalla en Chromium, 5 anchos, claro y oscuro                     | 122 y 96 px de alto, sin cortes; axe sin violaciones WCAG                                           |
+| Revisiones                                                         | `contract-drift-reviewer` y `test-change-reviewer`: sin hallazgos abiertos de gravedad media o alta |
+
+**Pendiente:**
+
+- A 320 px, o con el espaciado de texto ampliado, algunas líneas de las tarjetas terminan en puntos suspensivos. Es de la tarjeta común (`MetricCard`), no solo de Inventario.
+- `TablePager` anuncia su propio recuento: tras filtrar pueden oírse dos (riesgo 196 del contrato).
+- Un reintento de cifras que vuelve a fallar no se anuncia.
+- Buscar con una tarjeta elegida deja la lista por debajo de su cifra, que es el total de la empresa; ya era así.
+- El conteo de `purchase_orders` por solicitud no tiene índice propio; no se midió con volumen.
+
+**No verificado:** la API real de punta a punta desde el navegador, `mod12-inventario-live` (actualizado, sin ejecutar), lector de pantalla, navegadores distintos de Chromium, cobertura y CI (G6.5).

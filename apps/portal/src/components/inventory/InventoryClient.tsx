@@ -314,6 +314,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     return resolved;
   });
   const [summary, setSummary] = useState<InventoryDashboardSummary | null>(null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
   const [items, setItems] = useState<InventoryItemRecord[]>([]);
   const [locations, setLocations] = useState<StockLocationRecord[]>([]);
   const [issues, setIssues] = useState<StockIssueRecord[]>([]);
@@ -579,6 +580,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           ]);
 
         setSummary(dashboardResponse);
+        setSummaryFailed(false);
         if (itemsLoad.isCurrent()) {
           setItems(previewItems.data);
           setItemsMeta(
@@ -597,6 +599,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         setUsersLoadError(usersResult.error);
       } catch (loadError) {
         setError(mapInventoryError(loadError));
+        setSummaryFailed(true);
       } finally {
         itemsLoad.end();
         setIsLoading(false);
@@ -2454,9 +2457,15 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           <InventoryDashboard
             summary={summary}
             isLoading={isLoading}
-            onShowBelowMinimum={() =>
-              handleTabChange('stock', { [`${STOCK_NAMESPACE}.level`]: 'below-minimum' })
-            }
+            failed={summaryFailed}
+            onRetry={() => void loadData(true)}
+            belowMinimumHref={withSearchParams(
+              pathname,
+              buildSectionQuery(searchParams, 'stock', {
+                [`${STOCK_NAMESPACE}.level`]: 'below-minimum',
+              }),
+            )}
+            onFollowBelowMinimum={() => trackEvent('inventory.tab.view', { tab: 'stock' })}
           />
 
           {isLoading ? (

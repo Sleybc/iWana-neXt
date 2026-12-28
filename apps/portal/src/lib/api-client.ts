@@ -20,6 +20,7 @@ import {
   type TenantProfileExpected,
   type TenantSettingsExpected,
   type PurchaseRequestSummary,
+  type StockCountSummary,
   type StockIssueSummary,
 } from '@iwana/shared';
 import type {
@@ -11013,6 +11014,14 @@ export const inventoryApi = {
         cursor: params?.cursor,
         limit: params?.limit != null ? String(params.limit) : undefined,
       })}`,
+      { returnFullResponse: true },
+      tenantSlug,
+    ),
+
+  /** Totales del tenant por estado. «En conteo» incluye los conteos abiertos. */
+  getCountSummary: (tenantSlug?: string) =>
+    request<StockCountSummary>(
+      '/inventory/counts/summary',
       { returnFullResponse: true },
       tenantSlug,
     ),

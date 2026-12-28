@@ -87,6 +87,7 @@ import {
   ListStockIssuesQueryDto,
   ListStockIssuesQuerySchema,
   StockIssueSummaryDto,
+  StockCountSummaryDto,
   ListStockIssuePickableItemsQueryDto,
   ListStockIssuePickableItemsQuerySchema,
   ListStockLocationsQueryDto,
@@ -1249,6 +1250,22 @@ export class InventoryController {
     @CurrentUser() actor: JwtPayload,
   ) {
     return this.cycleCountService.create(CreateStockCountSchema.parse(body), actor);
+  }
+
+  @Get('counts/summary')
+  @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
+  @ApiOperation({
+    summary: 'Totales de conteos físicos por estado',
+    description:
+      'Total del tenant, sin filtros. Cada cifra por estado es igual al meta.total de ' +
+      'GET /inventory/counts?status=<clave> y `total` al del listado sin filtro. ' +
+      '`COUNTING` incluye `OPEN`.',
+  })
+  @ApiResponse({ status: 200, type: StockCountSummaryDto })
+  @ApiResponse({ status: 401, description: 'No autenticado.' })
+  @ApiResponse({ status: 403, description: 'Sin permisos de lectura de inventario.' })
+  getCountSummary() {
+    return this.cycleCountService.getSummary();
   }
 
   @Get('counts/:id')

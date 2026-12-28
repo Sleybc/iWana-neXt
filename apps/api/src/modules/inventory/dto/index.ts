@@ -51,6 +51,7 @@ import {
   type PurchaseRequestKpiPreset,
   type PurchaseRequestSummary,
   type StockIssueSummary,
+  type StockCountSummary,
 } from '@iwana/shared';
 import type { InventoryUnitOfMeasureCode, RefurbishMaterialRequest } from '@iwana/shared';
 import type {
@@ -4268,10 +4269,19 @@ export const ListStockCountsQuerySchema = z.object({
 
 export type ListStockCountsQueryInput = z.input<typeof ListStockCountsQuerySchema>;
 
+export class StockCountSummaryDto implements StockCountSummary {
+  @ApiProperty({ type: 'integer' }) [StockCountStatus.COUNTING]!: number;
+  @ApiProperty({ type: 'integer' }) [StockCountStatus.CLOSED]!: number;
+  @ApiProperty({ type: 'integer' }) [StockCountStatus.CANCELLED]!: number;
+  @ApiProperty({ type: 'integer' }) total!: number;
+}
+
 export class ListStockCountsQueryDto {
   @ApiPropertyOptional({
     enum: StockCountStatus,
-    description: 'Filtro por estado (ADR-065 Ola 6 — no filtrar en cliente sobre buffer paginado).',
+    description:
+      'Filtro por estado (ADR-065 Ola 6 — no filtrar en cliente sobre buffer paginado). ' +
+      '`COUNTING` incluye `OPEN`.',
   })
   @Allow()
   status?: StockCountStatus;

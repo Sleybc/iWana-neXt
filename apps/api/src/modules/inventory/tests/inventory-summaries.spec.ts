@@ -11,7 +11,9 @@ import request from 'supertest';
 import { runInTenantSchema } from '@iwana/db';
 import {
   PURCHASE_REQUEST_KPI_PRESETS,
+  STOCK_COUNT_SUMMARY_STATUSES,
   STOCK_ISSUE_SUMMARY_STATUSES,
+  StockCountStatus,
   StockIssueStatus,
   UserRole,
 } from '@iwana/shared';
@@ -22,6 +24,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { InventoryController } from '../inventory.controller';
 import { PurchasingController } from '../purchasing.controller';
+import { CycleCountService } from '../services/cycle-count.service';
 import { PurchasingQueryService } from '../services/purchasing-query.service';
 import { StockIssueService } from '../services/stock-issue.service';
 
@@ -58,6 +61,8 @@ const purchasing = () =>
 const issues = () =>
   new StockIssueService({} as DataSource, {} as never, {} as never, {} as never, {} as never);
 
+const counts = () => new CycleCountService({} as DataSource, {} as never, {} as never);
+
 describe('resúmenes de inventario · servicios', () => {
   it('compras: una consulta, filtrada por tenant, con un conteo por preset', async () => {
     const { qb, createQueryBuilder } = summaryQb({ one: { pendingQuotes: '25', urgent: '3' } });
@@ -81,6 +86,9 @@ describe('resúmenes de inventario · servicios', () => {
     expect(qb.setParameters).toHaveBeenCalledWith(
       expect.objectContaining({ pendingReceiptTenantId: 'tenant-001' }),
     );
+    expect(qb.setParameters).toHaveBeenCalledWith(
+      expect.objectContaining({ urgentTenantId: 'tenant-001' }),
+    );
   });
 
   it('salidas: agrupa por estado dentro del tenant y completa con cero', async () => {
@@ -97,6 +105,28 @@ describe('resúmenes de inventario · servicios', () => {
     });
     expect(qb.andWhere).toHaveBeenCalledWith('issue.status IN (:...statuses)', {
       statuses: STOCK_ISSUE_SUMMARY_STATUSES,
+    });
+  });
+
+  it('conteos: una consulta por tenant, OPEN cuenta como «en conteo» y las partes suman', async () => {
+    const { qb, createQueryBuilder } = summaryQb({
+      many: [
+        { status: StockCountStatus.OPEN, total: '2' },
+        { status: StockCountStatus.COUNTING, total: '5' },
+        { status: StockCountStatus.CLOSED, total: '7' },
+      ],
+    });
+
+    await expect(counts().getSummary()).resolves.toEqual({
+      COUNTING: 7,
+      CLOSED: 7,
+      CANCELLED: 0,
+      total: 14,
+    });
+    expect(createQueryBuilder).toHaveBeenCalledTimes(1);
+    expect(qb.getRawMany).toHaveBeenCalledTimes(1);
+    expect(qb.where).toHaveBeenCalledWith('count.tenant_id = :tenantId', {
+      tenantId: 'tenant-001',
     });
   });
 });
@@ -121,6 +151,8 @@ describe('resúmenes de inventario · HTTP', () => {
   const getRequestDetail = jest.fn();
   const getSummary = jest.fn().mockResolvedValue({ PICKING: 2 });
   const getById = jest.fn();
+  const getCountSummary = jest.fn().mockResolvedValue({ total: 3 });
+  const getCountById = jest.fn();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -129,6 +161,9 @@ describe('resúmenes de inventario · HTTP', () => {
       .useMocker((token) => {
         if (token === PurchasingQueryService) return { getRequestSummary, getRequestDetail };
         if (token === StockIssueService) return { getSummary, getById };
+        if (token === CycleCountService) {
+          return { getSummary: getCountSummary, getById: getCountById };
+        }
         return {};
       })
       .overrideGuard(JwtAuthGuard)
@@ -152,6 +187,7 @@ describe('resúmenes de inventario · HTTP', () => {
   it.each([
     ['/purchasing/requests/summary', { urgent: 1 }],
     ['/inventory/issues/summary', { PICKING: 2 }],
+    ['/inventory/counts/summary', { total: 3 }],
   ])('%s responde el objeto plano y no cae en la ruta :id', async (path, body) => {
     await request(app.getHttpServer())
       .get(path)
@@ -159,20 +195,22 @@ describe('resúmenes de inventario · HTTP', () => {
       .expect(200, body);
     expect(getRequestDetail).not.toHaveBeenCalled();
     expect(getById).not.toHaveBeenCalled();
+    expect(getCountById).not.toHaveBeenCalled();
   });
 
-  it.each(['/purchasing/requests/summary', '/inventory/issues/summary'])(
-    '%s exige sesión y permiso de lectura',
-    async (path) => {
-      await request(app.getHttpServer()).get(path).expect(401);
-      await request(app.getHttpServer())
-        .get(path)
-        .set('x-test-role', UserRole.SUBSCRIBER)
-        .expect(403);
-    },
-  );
+  it.each([
+    '/purchasing/requests/summary',
+    '/inventory/issues/summary',
+    '/inventory/counts/summary',
+  ])('%s exige sesión y permiso de lectura', async (path) => {
+    await request(app.getHttpServer()).get(path).expect(401);
+    await request(app.getHttpServer())
+      .get(path)
+      .set('x-test-role', UserRole.SUBSCRIBER)
+      .expect(403);
+  });
 
-  it('documenta ambas respuestas en OpenAPI', () => {
+  it('documenta las respuestas en OpenAPI', () => {
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     const schemas = document.components?.schemas as Record<string, { properties: object }>;
 
@@ -183,6 +221,11 @@ describe('resúmenes de inventario · HTTP', () => {
     ]);
     expect(Object.keys(schemas.StockIssueSummaryDto!.properties)).toEqual([
       ...STOCK_ISSUE_SUMMARY_STATUSES,
+    ]);
+    expect(document.paths['/inventory/counts/summary']?.get).toBeDefined();
+    expect(Object.keys(schemas.StockCountSummaryDto!.properties)).toEqual([
+      ...STOCK_COUNT_SUMMARY_STATUSES,
+      'total',
     ]);
   });
 });

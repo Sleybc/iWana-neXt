@@ -64,12 +64,15 @@ jest.mock('./PurchaseWorkspaceSummary', () => ({
   PurchaseWorkspaceSummary: ({
     onKpiFilterChange,
   }: {
-    onKpiFilterChange: (preset: 'pendingReceipt') => void;
+    onKpiFilterChange: (preset: 'pendingReceipt' | 'pendingApproval') => void;
   }) => (
     <div>
       Resumen compras
       <button type="button" onClick={() => onKpiFilterChange('pendingReceipt')}>
         KPI por recibir
+      </button>
+      <button type="button" onClick={() => onKpiFilterChange('pendingApproval')}>
+        KPI por aprobar
       </button>
     </div>
   ),
@@ -267,23 +270,43 @@ describe('PurchaseWorkspace', () => {
     });
   });
 
-  it('«Por recibir» abre la solicitud aunque no esté en la página cargada', async () => {
+  it('«Por recibir» solo filtra: no abre ninguna solicitud', async () => {
     const empty = await listRequestsMock();
     listRequestsMock.mockImplementation(async ({ kpiPreset }: { kpiPreset?: string }) =>
       kpiPreset === 'pendingReceipt' ? { ...empty, data: [{ id: 'req-77' }] } : empty,
     );
-    jest.mocked(purchasingApi.getRequestDetail).mockResolvedValue({
-      request: { id: 'req-77', status: PurchaseRequestStatus.CONVERTED_TO_PO },
-      lines: [],
-      quotes: [],
-      awards: [],
-      orders: [],
-    } as never);
-    render(<PurchaseWorkspace {...baseProps} />);
+    const { rerender } = render(<PurchaseWorkspace {...baseProps} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'KPI por recibir' }));
+    rerender(<PurchaseWorkspace {...baseProps} />);
 
-    expect(await screen.findByText('Detalle abierto: req-77')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Solicitudes: Por recibir' })).toBeVisible();
+    await waitFor(() =>
+      expect(listRequestsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ kpiPreset: 'pendingReceipt' }),
+      ),
+    );
+    expect(purchasingApi.getRequestDetail).not.toHaveBeenCalled();
+    expect(screen.getByText('Detalle abierto: ninguno')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['con el indicador', 'purchaseRequests.kpiPreset=pendingReceipt', 'KPI por recibir'],
+    ['con el estado suelto', 'purchaseRequests.status=PENDING_APPROVAL', 'KPI por aprobar'],
+  ])('pulsar de nuevo la tarjeta activa %s quita el filtro', async (_case, query, button) => {
+    searchParamsMock = new URLSearchParams(query);
+    const { rerender } = render(<PurchaseWorkspace {...baseProps} />);
+    expect(await screen.findByRole('region', { name: /^Solicitudes: / })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    rerender(<PurchaseWorkspace {...baseProps} />);
+
+    expect(await screen.findByRole('region', { name: 'Solicitudes' })).toBeInTheDocument();
+    await waitFor(() => {
+      const last = listRequestsMock.mock.calls.at(-1)![0];
+      expect(last).not.toHaveProperty('kpiPreset');
+      expect(last).not.toHaveProperty('status');
+    });
   });
 
   it('sin acceso aleatorio, «Cargar más» suma las solicitudes en vez de sustituirlas', async () => {

@@ -1129,6 +1129,25 @@ describe('InventoryClient', () => {
     expect(getWriteOffReasonLabel(WriteOffReason.DAMAGED)).toBe('Daño');
   });
 
+  it('si falla la lectura del tablero dice «Sin dato» y «Volver a cargar» lo relee', async () => {
+    const user = userEvent.setup();
+    inventoryApiMock.dashboard.mockRejectedValueOnce(new Error('fallo'));
+    render(<InventoryClient />);
+
+    const retry = await screen.findByRole('button', { name: 'Volver a cargar Con existencia' });
+    expect(screen.getAllByText('Sin dato')).toHaveLength(4);
+    const reads = inventoryApiMock.dashboard.mock.calls.length;
+
+    await user.click(retry);
+
+    await waitFor(() => expect(screen.queryByText('Sin dato')).not.toBeInTheDocument());
+    expect(inventoryApiMock.dashboard.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.getByRole('link', { name: /Bajo mínimo/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('stock.level=below-minimum'),
+    );
+  });
+
   it('renderiza el dashboard y el workspace de compras', async () => {
     render(<InventoryClient />);
 
@@ -1136,7 +1155,7 @@ describe('InventoryClient', () => {
     expect(screen.queryByRole('button', { name: 'Actualizar' })).not.toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     expect(screen.getByText('Productos bajo mínimo')).toBeInTheDocument();
@@ -1173,13 +1192,13 @@ describe('InventoryClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Resumen de compras')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Indicadores de compras' })).toBeInTheDocument();
       expect(
-        within(screen.getByRole('table', { name: 'Solicitudes de compra' })).getByText('PR-000001'),
+        within(screen.getByRole('table', { name: 'Solicitudes' })).getByText('PR-000001'),
       ).toBeInTheDocument();
       expect(screen.getByText('Por cotizar')).toBeInTheDocument();
     });
-    expect(screen.queryByText('Productos con existencia')).not.toBeInTheDocument();
+    expect(screen.queryByText('Con existencia')).not.toBeInTheDocument();
   });
 
   it('lee una solicitud ya recibida como cerrada', async () => {
@@ -1213,13 +1232,13 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
 
     // Ola 5: bajo `md` la lista se pinta también como `DataList`; las consultas van en la tabla.
-    const requestsTable = () => screen.getByRole('table', { name: 'Solicitudes de compra' });
+    const requestsTable = () => screen.getByRole('table', { name: 'Solicitudes' });
     await waitFor(() => {
       expect(within(requestsTable()).getByText('PR-000009')).toBeInTheDocument();
     });
@@ -1270,7 +1289,7 @@ describe('InventoryClient', () => {
 
     expect(await screen.findByText('Activos no disponibles')).toBeInTheDocument();
     expect(screen.queryByText('Sin activos críticos')).not.toBeInTheDocument();
-    expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+    expect(screen.getByText('Con existencia')).toBeInTheDocument();
   });
 
   it('marca los productos bajo mínimo con texto y tono de alerta, sin lima', async () => {
@@ -1316,7 +1335,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: 'Salidas' })).toBeInTheDocument();
@@ -1528,7 +1547,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Movimientos' }));
@@ -1550,7 +1569,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1603,7 +1622,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1625,7 +1644,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1651,7 +1670,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1691,7 +1710,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Sección: Vista general' }));
@@ -1707,7 +1726,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -1750,7 +1769,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     await act(async () => {
@@ -1869,7 +1888,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -2019,7 +2038,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
@@ -2048,7 +2067,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+        expect(screen.getByText('Con existencia')).toBeInTheDocument();
       });
 
       openCatalogProductsTab();
@@ -2093,7 +2112,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+        expect(screen.getByText('Con existencia')).toBeInTheDocument();
       });
 
       openCatalogProductsTab();
@@ -2134,7 +2153,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2907,7 +2926,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2964,7 +2983,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -2988,7 +3007,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -3013,7 +3032,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -3040,7 +3059,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     openCatalogProductsTab();
@@ -3136,7 +3155,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3170,7 +3189,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3208,7 +3227,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3238,7 +3257,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
     const row = await screen.findByTestId('write-off-pending-row-wo-1');
@@ -3353,7 +3372,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+        expect(screen.getByText('Con existencia')).toBeInTheDocument();
       });
 
       fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3437,7 +3456,7 @@ describe('InventoryClient', () => {
       render(<InventoryClient />);
 
       await waitFor(() => {
-        expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+        expect(screen.getByText('Con existencia')).toBeInTheDocument();
       });
 
       fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3485,7 +3504,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
@@ -3527,7 +3546,7 @@ describe('InventoryClient', () => {
     render(<InventoryClient />);
 
     await waitFor(() => {
-      expect(screen.getByText('Productos con existencia')).toBeInTheDocument();
+      expect(screen.getByText('Con existencia')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Activos' }));

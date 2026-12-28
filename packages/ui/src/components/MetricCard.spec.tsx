@@ -2,7 +2,7 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import { MetricCard, type MetricCardProps } from './MetricCard';
+import { MetricCard, MetricGrid, type MetricCardProps } from './MetricCard';
 
 // Contrato DS 2026-12-08 §3.33, v2.61: tarjeta que enlaza y tarjeta de indicador (`kpi`).
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -196,6 +196,20 @@ describe('MetricCard size="kpi" (v2.61)', () => {
   });
 
   it.each([
+    ['un texto corto y suelto', '$ 3.483 M', undefined, 130],
+    ['un texto corto en una rejilla con `longestValueLength`', '$ 3.483 M', 9, 180],
+    ['un texto suelto de 10 caracteres', '$ 48.300 M', undefined, 180],
+  ])('%s baja a `text-xl` por debajo de su ancho', (_case, value, longest, width) => {
+    render(card({ value, ...(longest ? { longestValueLength: longest } : {}) }));
+
+    const classes = [...button().querySelectorAll('span')]
+      .filter((span) => span.textContent === value)
+      .pop()!.className;
+    expect(classes).toContain(`@max-[${width}px]:text-xl/8.5`);
+    expect(classes).not.toContain(`@max-[${width === 130 ? 180 : 130}px]`);
+  });
+
+  it.each([
     ['$ 4.444.444', 11, false, false],
     ['$ 44.444.444', 12, false, true],
     ['$ 444.444,44', 12, false, true],
@@ -340,5 +354,21 @@ describe('MetricCard size="kpi" (v2.61)', () => {
     act(() => settle('idle'));
     expect(button().getAttribute('aria-pressed')).toBe('false');
     expect(document.activeElement).toBe(button());
+  });
+});
+
+describe('MetricGrid (v2.68)', () => {
+  const grid = () => container.querySelector('[role="group"]') as HTMLElement;
+
+  it.each([
+    [undefined, '@min-[40rem]:grid-cols-4'],
+    [4 as const, '@min-[40rem]:grid-cols-4'],
+    [3 as const, '@min-[40rem]:grid-cols-3'],
+  ])('con columns=%s usa dos columnas y %s en contenedor ancho', (columns, wide) => {
+    render(<MetricGrid aria-label="Indicadores" columns={columns} />);
+    expect(grid().classList).toContain('grid-cols-2');
+    expect(grid().classList).toContain(wide);
+    expect(grid().className.match(/40rem\]:grid-cols-\d/g)).toHaveLength(1);
+    expect(grid().hasAttribute('columns')).toBe(false);
   });
 });

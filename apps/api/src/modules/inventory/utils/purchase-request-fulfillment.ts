@@ -26,6 +26,10 @@ import { PurchaseOrderStatus, PurchaseRequestFulfillmentStatus } from '@iwana/sh
  * Las reglas 2 y 3 cubren exactamente el mismo conjunto que el `EXISTS` del
  * preset «Por recibir» (`APPROVED` o `PARTIALLY_RECEIVED`): una solicitud que
  * aparece en ese preset nunca puede resolverse aquí como `RECEIVED`.
+ *
+ * El preset «Urgentes» excluye en SQL las solicitudes `CONVERTED_TO_PO` que son
+ * `RECEIVED` (regla 4 sin las reglas 2 y 3): un cambio en esas reglas debe
+ * llevarse a ese preset.
  */
 export function resolvePurchaseRequestFulfillment(
   orderStatuses: readonly PurchaseOrderStatus[],

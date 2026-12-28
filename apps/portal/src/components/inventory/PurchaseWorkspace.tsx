@@ -58,6 +58,7 @@ import { PurchaseRequestComposer } from './PurchaseRequestComposer';
 import { PurchaseRequestWorkbenchDrawer } from './PurchaseRequestWorkbenchDrawer';
 import { PurchaseRequestsTable } from './PurchaseRequestsTable';
 import { PurchaseRequestsToolbar } from './PurchaseRequestsToolbar';
+import { InventoryListAnnouncement } from './InventoryKpiFilters';
 import { PurchaseWorkspaceSummary } from './PurchaseWorkspaceSummary';
 import { CounterPurchasePanel } from './CounterPurchasePanel';
 import {
@@ -69,8 +70,10 @@ import {
   tableQueryFromFilters,
 } from './purchase-requests-list-query';
 import {
-  findFirstRequestForKpiWorkbench,
   kpiPresetToFilters,
+  PURCHASE_KPI_ALERTS,
+  PURCHASE_KPI_CARDS,
+  resolveActiveKpiPreset,
   type PurchaseKpiPreset,
   type PurchaseRequestFilters,
 } from './purchase-filters';
@@ -430,12 +433,17 @@ function PurchaseWorkspaceInner({
   const showPager = !isLoading && meta.total > 0;
   const showPageSize = showPager && randomAccess && meta.total > Math.min(...[10, 20, 50]);
   const activeFilters = hasActivePurchaseFilters(filters);
-  const resultsLabel =
-    meta.total === 0 && !activeFilters
-      ? '0 solicitudes'
-      : requests.length === 0
-        ? 'Sin resultados con estos filtros'
-        : `${from}–${to} de ${meta.total} solicitud${meta.total === 1 ? '' : 'es'}`;
+  const activePreset = resolveActiveKpiPreset(filters);
+  const group =
+    [...PURCHASE_KPI_CARDS, ...PURCHASE_KPI_ALERTS].find((card) => card.preset === activePreset)
+      ?.label ?? null;
+  const listName = group ? `Solicitudes: ${group}` : 'Solicitudes';
+  // Solo sin otros filtros se puede decir que el grupo está vacío.
+  const emptyGroup =
+    group !== null &&
+    !filters.search?.trim() &&
+    !filters.requestType &&
+    (!filters.priority || activePreset === 'urgent');
 
   const resolvedSupplierLabels = useMemo(
     () => ({ ...supplierLabels, ...detailSupplierLabels }),
@@ -539,39 +547,7 @@ function PurchaseWorkspaceInner({
   }
 
   function handleKpiFilterChange(preset: PurchaseKpiPreset) {
-    const isToggleOff = filters.kpiPreset === preset;
-
-    if (isToggleOff) {
-      setFilters({});
-    } else {
-      setFilters(kpiPresetToFilters(preset));
-    }
-
-    if (!isToggleOff) {
-      const workbenchTarget = findFirstRequestForKpiWorkbench(preset, requests);
-      if (workbenchTarget) {
-        void openWorkbench(workbenchTarget.id, 'receipts');
-      } else if (preset === 'pendingReceipt') {
-        void openFirstPendingReceipt();
-      }
-    }
-  }
-
-  /** La página cargada puede no traer ninguna por recibir: se le pide al servidor. */
-  async function openFirstPendingReceipt() {
-    const previous = selectedRequestRef.current;
-    try {
-      const response = await purchasingApi.listRequests(
-        buildPurchaseRequestsListParams(kpiPresetToFilters('pendingReceipt'), 1, 1),
-      );
-      const first = response.data[0];
-      // Si entretanto se abrió otra, no se pisa.
-      if (first && selectedRequestRef.current === previous) {
-        void openWorkbench(first.id, 'receipts');
-      }
-    } catch {
-      // La lista filtrada ya muestra su propio error.
-    }
+    setFilters(resolveActiveKpiPreset(filters) === preset ? {} : kpiPresetToFilters(preset));
   }
 
   async function handleToolbarRefresh() {
@@ -760,6 +736,18 @@ function PurchaseWorkspaceInner({
       ) : null}
 
       {workspaceMode === 'inbox' ? (
+        <InventoryListAnnouncement
+          resource={REQUESTS_RESOURCE}
+          group={group}
+          total={meta.total}
+          isLoading={isLoading}
+          isRefreshing={isRefreshing}
+          listFailed={listError !== null}
+          summary={{ data: summary, failed: summaryFailed }}
+        />
+      ) : null}
+
+      {workspaceMode === 'inbox' ? (
         <Panel
           titleRef={requestsTitleRef}
           title="Listado de solicitudes"
@@ -780,28 +768,24 @@ function PurchaseWorkspaceInner({
               counterPurchaseButtonRef={counterPurchaseButtonRef}
               {...(onCounterPurchase ? { onOpenCounterPurchase: openCounterPurchaseMode } : {})}
             />
-            {requests.length === 0 ? (
-              <p
-                role="status"
-                className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
-              >
-                {resultsLabel}
-              </p>
-            ) : null}
             <Card
               ref={tableShellRef}
               padding="none"
               busy={isRefreshing}
               className="overflow-hidden"
             >
-              <PurchaseRequestsTable
-                requests={requests}
-                hasActiveFilters={activeFilters}
-                selectedRequestId={selectedRequestId}
-                isLoading={isLoading}
-                onSelectRequest={(requestId) => void openWorkbench(requestId)}
-                {...(canManage ? { onCreateRequest: openCreateMode } : {})}
-              />
+              <div role="region" aria-label={listName}>
+                <PurchaseRequestsTable
+                  caption={listName}
+                  emptyGroup={emptyGroup}
+                  requests={requests}
+                  hasActiveFilters={activeFilters}
+                  selectedRequestId={selectedRequestId}
+                  isLoading={isLoading}
+                  onSelectRequest={(requestId) => void openWorkbench(requestId)}
+                  {...(canManage ? { onCreateRequest: openCreateMode } : {})}
+                />
+              </div>
               {showPager && randomAccess ? (
                 <TablePager
                   page={effectivePage}

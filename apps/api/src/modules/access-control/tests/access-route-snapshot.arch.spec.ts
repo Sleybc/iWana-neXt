@@ -116,6 +116,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // misma clave y el mismo alcance que `GET /wfm/events/:id`, solo `added`.
     // MOD12, totales de los indicadores: `GET /inventory/issues/summary` (`inventory.stock.read`) y
     // `GET /purchasing/requests/summary` (`inventory.purchasing.read`), solo conteos, solo `added`.
+    // Después se suma `GET /inventory/counts/summary` (`inventory.stock.read`), también solo conteos
+    // y solo `added`.
     // MOD12, lectura agregada de existencias: listado, desglose y resumen de custodia, los tres con
     // `inventory.stock.read`, sin costos y solo `added`.
     // MOD12, terminar pruebas y terminar reparación de un equipo devuelto, con
@@ -134,6 +136,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route POST /inventory/assets/:id/finish-testing :: added',
       'route POST /inventory/assets/:id/finish-repair :: added',
       'route GET /inventory/issues/summary :: added',
+      'route GET /inventory/counts/summary :: added',
       'route GET /purchasing/requests/summary :: added',
       'route GET /inventory/custody/summary :: added',
       'route GET /inventory/stock-overview :: added',

@@ -655,7 +655,7 @@ async function issueAndDispatch(
   await page
     .getByRole('row')
     .filter({ hasText: new RegExp(String(issue.data.id).slice(0, 8), 'i') })
-    .getByRole('button', { name: 'Despachar' })
+    .getByRole('button', { name: 'Despachar', exact: true })
     .click();
   const dispatched = await submit(
     page,
@@ -970,7 +970,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
           // Recepción por pantalla.
           await section(page, 'purchasing');
           await page
-            .getByRole('table', { name: 'Solicitudes de compra' })
+            .getByRole('table', { name: 'Solicitudes' })
             .getByRole('row')
             .filter({ hasText: title })
             .getByRole('button')
@@ -1392,7 +1392,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       expect.soft(countIssues()).toBe(1);
 
       await section(page, 'issues');
-      await page.getByRole('button', { name: 'Despachar' }).first().click();
+      await page.getByRole('button', { name: 'Despachar', exact: true }).first().click();
       const issueId = db(
         `SELECT id FROM stock_issues WHERE source_location_id = '${loc('B1')}'`,
       )[0]![0]!;
@@ -1953,12 +1953,13 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const cards = (await indicators.innerText()).replace(/\s+/g, ' ');
       note(`pantalla vista general: ${cards}`);
       const figures = summary.stockIndicators;
-      expect.soft(cards).toContain(`Productos con existencia ${figures.productsWithStock} `);
+      expect.soft(cards).toContain(`Con existencia ${figures.productsWithStock} `);
       expect.soft(cards).toContain(`Bajo mínimo ${figures.belowMinimum} `);
-      expect
-        .soft(cards)
-        .toContain(
-          `${figures.serializedInWarehouses} en bodegas · ${figures.serializedWithTechnicians} con técnicos`,
+      expect.soft(cards).toContain(`${figures.serializedWithTechnicians} con técnicos`);
+      await expect
+        .soft(indicators.getByRole('img', { name: /^Equipos por ubicación/ }))
+        .toHaveAccessibleName(
+          `Equipos por ubicación: En bodegas ${figures.serializedInWarehouses}, Con técnicos ${figures.serializedWithTechnicians}`,
         );
       await page.screenshot({ path: test.info().outputPath('vista-general.png'), fullPage: true });
     });
@@ -2047,7 +2048,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await page
           .getByRole('row')
           .filter({ hasText: new RegExp(short, 'i') })
-          .getByRole('button', { name: 'Despachar' })
+          .getByRole('button', { name: 'Despachar', exact: true })
           .click();
         const dispatched = await submit(
           page,
@@ -2876,12 +2877,12 @@ test.describe('MOD12 Inventario contra la API real', () => {
       await ok('POST', '/inventory/counts', { locationId: loc('B2') });
 
       for (const list of [
-        { label: 'Salidas', tab: 'issues', table: 'Salidas de bodega', source: 'stock_issues' },
-        { label: 'Conteos', tab: 'counts', table: 'Conteos físicos', source: 'stock_counts' },
+        { label: 'Salidas', tab: 'issues', table: 'Salidas', source: 'stock_issues' },
+        { label: 'Conteos', tab: 'counts', table: 'Conteos', source: 'stock_counts' },
         {
           label: 'Solicitudes de compra',
           tab: 'purchasing',
-          table: 'Solicitudes de compra',
+          table: 'Solicitudes',
           source: 'purchase_requests',
         },
       ]) {
@@ -2968,7 +2969,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         'Activos con serial',
         count('serialized_assets'),
       );
-      await walkScreen('Salidas empatadas', 'issues', 'Salidas de bodega', count('stock_issues'));
+      await walkScreen('Salidas empatadas', 'issues', 'Salidas', count('stock_issues'));
     });
 
     const serialOf = (suffix: string) => `SN-${run}-${suffix}`;
@@ -3300,7 +3301,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const count = await ok('POST', '/inventory/counts', { locationId: loc('B2') });
 
       await section(page, 'counts');
-      const counts = page.getByRole('table', { name: 'Conteos físicos' });
+      const counts = page.getByRole('table', { name: 'Conteos', exact: true });
       await expect(counts.locator('tbody tr').first()).toBeVisible();
       await page.waitForLoadState('networkidle');
       await expect.soft(counts).not.toContainText('Cargando');
@@ -3379,7 +3380,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const title = `Recepción directa ${run}`;
       const order = await orderFor([{ itemId: item('DIR'), quantity: 1 }], supplierRef, title);
       await section(page, 'purchasing');
-      const requests = page.getByRole('table', { name: 'Solicitudes de compra' });
+      const requests = page.getByRole('table', { name: 'Solicitudes' });
       await expect(requests.locator('tbody tr').first()).toBeVisible();
       await expect.soft(requests).not.toContainText('Cargando');
       expect.soft((await requests.innerText()).match(UUID) ?? [], 'lista de Compras').toEqual([]);
@@ -4288,7 +4289,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         .toMatchObject({ fulfillmentStatus: 'RECEIVED', closedWithShortage: true });
       await section(page, 'purchasing');
       const row = page
-        .getByRole('table', { name: 'Solicitudes de compra' })
+        .getByRole('table', { name: 'Solicitudes' })
         .getByRole('row')
         .filter({ hasText: `Compra incompleta ${run}` });
       await expect.soft(row).toContainText('Cerrada con faltantes');
@@ -4371,8 +4372,8 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await signIn(screen, viewer.email, viewer.password);
         await section(screen, '');
         const indicators = screen.getByRole('group', { name: 'Indicadores del inventario' });
-        await expect(indicators).toContainText('Productos con existencia');
-        await expect.soft(indicators).not.toContainText('Valor estimado de inventario');
+        await expect(indicators).toContainText('Con existencia');
+        await expect.soft(indicators).not.toContainText('Valor estimado');
         await noAmounts('Resumen');
 
         await section(screen, 'catalog');
@@ -4638,7 +4639,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const openOrders = async (scope: Page) => {
         await section(scope, 'purchasing');
         await scope
-          .getByRole('table', { name: 'Solicitudes de compra' })
+          .getByRole('table', { name: 'Solicitudes' })
           .getByRole('row')
           .filter({ hasText: title })
           .getByRole('button')
@@ -5669,7 +5670,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         );
         return Number(row?.pendingPurchase);
       };
-      const kpi = page.locator('main').getByRole('button', { name: /Recepción\s+Por recibir/ });
+      const kpi = page.locator('main').getByRole('button', { name: /^Por recibir/ });
       const toReceive = async () => {
         await section(page, 'purchasing');
         await expect(kpi).toContainText(/\d/);
@@ -5679,7 +5680,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const openRequest = async (requestTitle = title) => {
         await section(page, 'purchasing');
         await page
-          .getByRole('table', { name: 'Solicitudes de compra' })
+          .getByRole('table', { name: 'Solicitudes' })
           .getByRole('row')
           .filter({ hasText: requestTitle })
           .getByRole('button')
@@ -5765,11 +5766,10 @@ test.describe('MOD12 Inventario contra la API real', () => {
       expect.soft(await toReceive(), '«Por recibir» cuenta la solicitud').toBe(waiting + 1);
       await kpi.click();
       const receiving = page.getByRole('dialog', { name: 'Trabajar solicitud' });
-      const list = page.getByRole('table', { name: 'Solicitudes de compra' });
-      await expect(receiving.or(list).first()).toBeVisible();
-      if (!(await receiving.isVisible())) {
-        await list.getByRole('row').filter({ hasText: title }).getByRole('button').first().click();
-      }
+      const list = page.getByRole('table', { name: 'Solicitudes: Por recibir' });
+      await expect(list).toBeVisible();
+      await expect(receiving).toHaveCount(0);
+      await list.getByRole('row').filter({ hasText: title }).getByRole('button').first().click();
       await receiving.getByRole('tab', { name: 'Recepciones' }).click();
       const receive = receiving.getByRole('button', { name: 'Registrar recepción' });
       await expect(receive).toBeVisible();
@@ -6253,7 +6253,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       await page
         .getByRole('row')
         .filter({ hasText: new RegExp(String(issue.data.id).slice(0, 8), 'i') })
-        .getByRole('button', { name: 'Despachar' })
+        .getByRole('button', { name: 'Despachar', exact: true })
         .click();
       const path = `/inventory/issues/${issue.data.id}/dispatch`;
       const dispatched = await submit(

@@ -482,7 +482,13 @@ function buildPurchaseRequestSummary(requests: Array<Record<string, unknown>>) {
     pendingReceipt: count((r) =>
       ['PENDING_RECEIPT', 'PARTIALLY_RECEIVED'].includes(String(r.fulfillmentStatus)),
     ),
-    urgent: count((r) => r.priority === 'URGENT'),
+    // Solo las que siguen en trámite, como el servidor.
+    urgent: count(
+      (r) =>
+        r.priority === 'URGENT' &&
+        !['CANCELLED', 'REJECTED'].includes(String(r.status)) &&
+        !(r.status === 'CONVERTED_TO_PO' && r.fulfillmentStatus === 'RECEIVED'),
+    ),
     overdue: count(
       (r) =>
         Boolean(r.neededByDate) &&
@@ -4438,11 +4444,30 @@ async function setupInventoryMocks(
       return;
     }
 
+    if (pathname.endsWith('/inventory/counts/summary') && method === 'GET') {
+      // «En conteo» incluye los abiertos, como en el servidor.
+      const by = (...statuses: string[]) =>
+        state.stockCounts.filter((entry) => statuses.includes(entry.status)).length;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          COUNTING: by('COUNTING', 'OPEN'),
+          CLOSED: by('CLOSED'),
+          CANCELLED: by('CANCELLED'),
+          total: state.stockCounts.length,
+        }),
+      });
+      return;
+    }
+
     if (pathname.endsWith('/inventory/counts') && method === 'GET') {
       const status = url.searchParams.get('status');
       const locationId = url.searchParams.get('locationId');
       const rows = state.stockCounts.filter((entry) => {
-        if (status && entry.status !== status) {
+        // `status=COUNTING` incluye los abiertos, como el servidor.
+        const statuses = status === 'COUNTING' ? ['COUNTING', 'OPEN'] : [status];
+        if (status && !statuses.includes(entry.status)) {
           return false;
         }
         if (locationId && entry.locationId !== locationId) {
@@ -4777,14 +4802,15 @@ test.describe('Portal Inventario / SCM', () => {
     );
     await expect(main.getByText('Catálogo de productos')).toHaveCount(0);
     await expect(
-      main
-        .getByRole('group', { name: 'Indicadores del inventario' })
-        .getByText('De 2 en el catálogo'),
+      main.getByRole('group', { name: 'Indicadores del inventario' }).getByText('De 2 productos'),
     ).toBeVisible();
 
     await main.getByRole('button', { name: 'Compras' }).click();
-    await expect(main.getByText('Resumen de compras')).toBeVisible();
-    await expect(main.getByText('Por cotizar')).toBeVisible();
+    await expect(
+      main
+        .getByRole('group', { name: 'Indicadores de compras' })
+        .getByRole('button', { name: /Por cotizar/ }),
+    ).toBeVisible();
 
     await main.getByRole('button', { name: 'Nueva solicitud' }).click();
     await addCatalogProductToDraft(page, main, 'ONT', /ONT-HG8245 - ONT Huawei HG8245/i);
@@ -5126,7 +5152,7 @@ test.describe('Portal Inventario / SCM', () => {
       main.getByText('Salida creada. Puedes despacharla cuando esté lista.'),
     ).toBeVisible();
 
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     await expect(detail).toBeVisible();
     await confirmIssueDispatch(page, detail);
@@ -5301,7 +5327,7 @@ test.describe('Portal Inventario / SCM', () => {
     await main.getByRole('button', { name: 'Crear salida' }).click();
 
     await expect(main.getByText(/Salida creada/i)).toBeVisible();
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     await expect(detail).toBeVisible();
     await confirmIssueDispatch(page, detail);
@@ -5396,7 +5422,7 @@ test.describe('Portal Inventario / SCM', () => {
       main.getByText('Salida creada. Puedes despacharla cuando esté lista.'),
     ).toBeVisible();
 
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     await expect(detail).toBeVisible();
     await confirmIssueDispatch(page, detail);
@@ -5510,11 +5536,11 @@ test.describe('Portal Inventario / SCM', () => {
     await page.goto('/dashboard/inventory');
     const main = page.locator('main');
     await main.getByRole('button', { name: 'Compras' }).click();
-    await expect(main.getByText('Resumen de compras')).toBeVisible();
-
     // Solo la solicitud en tránsito cuenta: la recibida ya no está «por recibir».
-    // MetricCard del DS (§3.33) lee eyebrow, etiqueta y luego el valor: «Recepción Por recibir 1 …».
-    await expect(main.getByRole('button', { name: /Recepción\s+Por recibir\s+1\s/ })).toBeVisible();
+    // La tarjeta (contrato §3.33) lee rótulo, cifra y línea.
+    await expect(
+      main.getByRole('button', { name: /^Por recibir\s*1\s*Con orden emitida$/ }),
+    ).toBeVisible();
 
     await expect(
       main.getByRole('row', { name: /PR-000500/ }).getByText('Recibida y cerrada'),
@@ -5561,7 +5587,7 @@ test.describe('Portal Inventario / SCM', () => {
     await expect(rows).toHaveCount(55);
   });
 
-  test('«Por recibir» abre una solicitud que no está en la página cargada', async ({ page }) => {
+  test('«Por recibir» solo filtra el listado, sin abrir ninguna solicitud', async ({ page }) => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;
     const transit = buildPurchaseRequest({
@@ -5598,16 +5624,22 @@ test.describe('Portal Inventario / SCM', () => {
       });
     });
 
+    let detailRequests = 0;
+    page.on('request', (request) => {
+      if (/\/purchasing\/requests\/pr-transit-far$/.test(request.url())) detailRequests += 1;
+    });
+
     await page.goto('/dashboard/inventory');
     const main = page.locator('main');
     await main.getByRole('button', { name: 'Compras' }).click();
-    const detail = page.waitForRequest(/\/purchasing\/requests\/pr-transit-far$/);
-    await main.getByRole('button', { name: /Recepción\s+Por recibir/ }).click();
+    const card = main.getByRole('button', { name: /^Por recibir/ });
+    await card.click();
 
-    await detail;
-    const workbench = page.getByRole('dialog', { name: 'Trabajar solicitud' });
-    await expect(workbench.getByRole('tab', { name: 'Recepciones', selected: true })).toBeVisible();
-    await expect(workbench.getByText(/La mercancía ya fue recibida/)).toHaveCount(0);
+    await expect(card).toHaveAttribute('aria-pressed', 'true');
+    await expect(main.getByRole('table', { name: 'Solicitudes: Por recibir' })).toBeVisible();
+    await expect(main.getByRole('row', { name: /PR-000777/ })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(detailRequests).toBe(0);
   });
 
   for (const entry of ['selector', 'ficha'] as const) {
@@ -6068,6 +6100,7 @@ test.describe('Portal Inventario / correcciones de pantalla', () => {
             balancesCount: 5,
             totalOnHand: 17,
             estimatedTotalValue: 1_845_320_500,
+            balancesByCategory: [],
             stockIndicators: {
               products: 3,
               productsWithStock: 2,
@@ -6082,7 +6115,10 @@ test.describe('Portal Inventario / correcciones de pantalla', () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/dashboard/inventory');
 
-      const value = page.locator('main').getByText(/1\.845\.320\.500/);
+      // La cifra va abreviada y la línea dice el importe completo.
+      const main = page.locator('main');
+      await expect(main.getByTitle(/1\.845\.320\.500/)).toBeVisible();
+      const value = main.getByText(/^\$\s*1\.845\s*M$/);
       await expect(value).toBeVisible();
       const overflow = await value.evaluate((element) => {
         const card = element.closest('article') as HTMLElement;
@@ -6142,7 +6178,7 @@ test.describe('Portal Inventario / Existencias', () => {
     const main = page.locator('main');
     await main
       .getByRole('group', { name: 'Indicadores del inventario' })
-      .getByRole('button', { name: /Bajo mínimo/ })
+      .getByRole('link', { name: /Bajo mínimo/ })
       .click();
 
     await expect(page).toHaveURL(/stock\.level=below-minimum/);
@@ -6759,6 +6795,7 @@ test.describe('Portal Inventario / Existencias', () => {
     );
     await expect(main.getByText('Catálogo de productos')).toHaveCount(0);
     await expect(main.getByText('Valor estimado de inventario')).toBeVisible();
+    await expect(main.getByText(/^\$\s*2,5\s*M$/)).toBeVisible();
     await expect(main.getByText(/\$\s*2[.\s]?500[.\s]?000/)).toBeVisible();
   });
 
@@ -6944,7 +6981,7 @@ test.describe('Portal Inventario / Bodegas', () => {
     await addIssueCatalogItemsToDraft(page, main, [/Seleccionar .*ONT-HG8245/i]);
     await main.getByRole('button', { name: 'Crear salida' }).click();
 
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     await confirmIssueDispatch(page, detail);
 
@@ -7069,11 +7106,11 @@ test.describe('Portal Inventario / DataList R3 (ola 5)', () => {
     await page.goto('/dashboard/inventory');
     const main = page.locator('main');
     await main.getByRole('button', { name: 'Compras' }).click();
-    await expect(main.getByText('Resumen de compras')).toBeVisible();
+    await expect(main.getByRole('group', { name: 'Indicadores de compras' })).toBeVisible();
 
     await expectDataListSingleCopy(page, {
-      table: 'Solicitudes de compra',
-      list: 'Solicitudes de compra',
+      table: 'Solicitudes',
+      list: 'Solicitudes',
       sample: 'PR-000700',
       rowButton: 'PR-000700',
     });
@@ -7141,14 +7178,14 @@ const INVENTORY_R3_LISTINGS: Array<{
     open: async (page) => {
       await page.goto('/dashboard/inventory?tab=issues');
     },
-    target: { table: 'Salidas de bodega', list: 'Salidas de bodega', sample: 'Custodia técnico' },
+    target: { table: 'Salidas', list: 'Salidas', sample: 'Custodia técnico' },
   },
   {
     name: 'conteos físicos',
     open: async (page) => {
       await page.goto('/dashboard/inventory?tab=counts');
     },
-    target: { table: 'Conteos físicos', list: 'Conteos físicos', sample: 'CNT-000900' },
+    target: { table: 'Conteos', list: 'Conteos', sample: 'CNT-000900' },
   },
   {
     name: 'activos con serial',
@@ -7370,7 +7407,7 @@ for (const { pointer, label, use } of [
       // Enlace directo: bajo `lg` el menú de secciones es un cajón y no hay botón «Compras» a la vista.
       await page.goto('/dashboard/inventory?tab=purchasing');
       const main = page.locator('main');
-      await expect(main.getByText('Resumen de compras')).toBeVisible();
+      await expect(main.getByRole('group', { name: 'Indicadores de compras' })).toBeVisible();
       // El número de la solicitud abre el workbench a cualquier ancho; «Abrir» solo existe en la tabla.
       await main
         .getByRole('button', { name: /^PR-\d+$/u })
@@ -7459,7 +7496,9 @@ test.describe('Portal Inventario / contraste del enlace en la fila seleccionada 
     await seedPortalSession(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/inventory?tab=purchasing');
-    await expect(page.locator('main').getByText('Resumen de compras')).toBeVisible();
+    await expect(
+      page.locator('main').getByRole('group', { name: 'Indicadores de compras' }),
+    ).toBeVisible();
     // Abrir el workbench deja la fila de la solicitud seleccionada (`aria-selected`) bajo la capa.
     await page
       .locator('main')
@@ -7503,7 +7542,9 @@ test.describe('Portal Inventario / contraste del enlace en la tarjeta selecciona
     await setupInventoryMocks(page, state);
     await seedPortalSession(page);
     await page.goto('/dashboard/inventory?tab=purchasing');
-    await expect(page.locator('main').getByText('Resumen de compras')).toBeVisible();
+    await expect(
+      page.locator('main').getByRole('group', { name: 'Indicadores de compras' }),
+    ).toBeVisible();
     // Abrir el workbench deja la tarjeta de la solicitud seleccionada (`data-selected`) bajo la capa.
     await page
       .locator('main')
@@ -7604,7 +7645,7 @@ test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
   }) => {
     const main = page.locator('main');
     await openWithForwardExit(page, '/dashboard/inventory?tab=purchasing');
-    await expect(main.getByText('Resumen de compras')).toBeVisible();
+    await expect(main.getByRole('group', { name: 'Indicadores de compras' })).toBeVisible();
 
     await expectShellLayerCycle(page, {
       trigger: main.getByRole('button', { name: 'Abrir' }).first(),
@@ -7749,7 +7790,7 @@ test.describe('Portal Inventario / Conteos', () => {
     await page.goto('/dashboard/inventory?tab=counts');
     const main = page.locator('main');
 
-    await expect(main.getByRole('button', { name: 'Conteos' })).toHaveAttribute(
+    await expect(main.getByRole('button', { name: 'Conteos', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -8362,7 +8403,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     const cabBalance = state.balances.find((balance) => balance.id === 'bal-003');
     expect(parseInventoryQty(cabBalance?.quantityReserved)).toBe(8);
 
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     const cancelIssue = detail.getByRole('button', { name: 'Cancelar salida' });
     await cancelIssue.click();
@@ -8404,7 +8445,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     const cabBalance = state.balances.find((balance) => balance.id === 'bal-003');
     expect(parseInventoryQty(cabBalance?.quantityReserved)).toBe(6);
 
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     await confirmIssueDispatch(page, detail);
 
@@ -8860,7 +8901,7 @@ test.describe('Portal Inventario / dañados y reparación', () => {
     });
     await page.goto('/dashboard/inventory?tab=issues');
     const main = page.locator('main');
-    await main.getByRole('button', { name: 'Despachar' }).first().click();
+    await main.getByRole('button', { name: 'Despachar', exact: true }).first().click();
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     await confirmIssueDispatch(page, detail);
 

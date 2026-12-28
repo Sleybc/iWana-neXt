@@ -1,4 +1,4 @@
-import { StockIssueStatus } from '../../enums/inventory';
+import { StockCountStatus, StockIssueStatus } from '../../enums/inventory';
 
 /** Presets KPI del espacio de compras: `?kpiPreset=` del listado y claves del resumen. */
 export const PURCHASE_REQUEST_KPI_PRESETS = [
@@ -24,3 +24,17 @@ export const STOCK_ISSUE_SUMMARY_STATUSES = [
 
 /** `GET /inventory/issues/summary`: total del tenant por estado. */
 export type StockIssueSummary = Record<(typeof STOCK_ISSUE_SUMMARY_STATUSES)[number], number>;
+
+export const STOCK_COUNT_SUMMARY_STATUSES = [
+  StockCountStatus.COUNTING,
+  StockCountStatus.CLOSED,
+  StockCountStatus.CANCELLED,
+] as const;
+
+/**
+ * `GET /inventory/counts/summary`: total del tenant por estado y `total` de todos.
+ * `COUNTING` incluye los conteos `OPEN`, igual que `?status=COUNTING` del listado.
+ */
+export type StockCountSummary = Record<(typeof STOCK_COUNT_SUMMARY_STATUSES)[number], number> & {
+  total: number;
+};

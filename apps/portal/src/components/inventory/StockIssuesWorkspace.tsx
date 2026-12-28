@@ -46,7 +46,8 @@ import { PurchaseCreateModeShell } from './PurchaseCreateModeShell';
 import { StockIssueComposer } from './StockIssueComposer';
 import { StockIssueCreateModeHeader } from './StockIssueCreateModeHeader';
 import { StockIssueDetailDrawer } from './StockIssueDetailDrawer';
-import { StockIssuesSummary } from './StockIssuesSummary';
+import { InventoryListAnnouncement } from './InventoryKpiFilters';
+import { STOCK_ISSUE_CARDS, StockIssuesSummary } from './StockIssuesSummary';
 import { StockIssuesTable } from './StockIssuesTable';
 import { StockIssuesToolbar } from './StockIssuesToolbar';
 import { useReturnFocusOnInbox } from './use-create-mode-focus';
@@ -480,12 +481,10 @@ function StockIssuesWorkspaceInner({
   const showPager = !isLoading && meta.total > 0;
   const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
   const activeFilters = hasActiveIssueFilters(filters);
-  const resultsLabel =
-    meta.total === 0 && !activeFilters
-      ? '0 salidas'
-      : issues.length === 0
-        ? 'Sin resultados con estos filtros'
-        : `${from}–${to} de ${meta.total} salida${meta.total === 1 ? '' : 's'}`;
+  const group = STOCK_ISSUE_CARDS.find((card) => card.status === filters.status)?.label ?? null;
+  const listName = group ? `Salidas: ${group}` : 'Salidas';
+  // Solo con el estado de la tarjeta puesto se puede decir que el grupo está vacío.
+  const emptyGroup = group !== null && !filters.type && !filters.search?.trim();
 
   function openCreateMode() {
     createKeyRef.current = null;
@@ -664,6 +663,16 @@ function StockIssuesWorkspaceInner({
             onStatusFilterChange={handleStatusKpiChange}
           />
 
+          <InventoryListAnnouncement
+            resource={ISSUES_RESOURCE}
+            group={group}
+            total={meta.total}
+            isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            listFailed={listError !== null}
+            summary={{ data: summary, failed: summaryFailed }}
+          />
+
           <Panel
             title="Salidas"
             description="Registra salidas desde bodega principal hacia custodias, oficinas, nodos, venta o consumo interno."
@@ -680,18 +689,13 @@ function StockIssuesWorkspaceInner({
                 onClearFilters={() => setFilters({})}
                 hideResultsLabel
               />
-              {issues.length === 0 ? (
-                <p
-                  role="status"
-                  className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
-                >
-                  {resultsLabel}
-                </p>
-              ) : null}
               <Card ref={tableShellRef} padding="none" className="overflow-hidden">
-                <div>
+                {/* Sin grupo, la región ya es el panel «Salidas»: no se repite su nombre. */}
+                <div {...(group ? { role: 'region', 'aria-label': listName } : {})}>
                   <StockIssuesTable
                     issues={issues}
+                    caption={listName}
+                    emptyGroup={emptyGroup}
                     locationMap={locationMap}
                     isLoading={isLoading}
                     isRefreshing={isRefreshing}

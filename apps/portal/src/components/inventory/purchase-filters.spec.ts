@@ -6,10 +6,8 @@ import {
 } from '@iwana/shared';
 import type { PurchaseRequestRecord } from '@/lib/api-client';
 import {
-  findFirstRequestForKpiWorkbench,
   isPurchaseRequestFullyReceived,
   isPurchaseRequestOverdue,
-  isPurchaseRequestPendingReceipt,
   kpiPresetToFilters,
   resolveActiveKpiPreset,
   resolvePurchaseRequestFulfillmentStatus,
@@ -54,33 +52,6 @@ describe('purchase-filters', () => {
     expect(isPurchaseRequestOverdue(buildRequest({ neededByDate: '2020-01-01' }))).toBe(true);
   });
 
-  it('finds first converted request for pending receipt workbench deep-link', () => {
-    const requests = [
-      buildRequest({ id: 'quotes', status: PurchaseRequestStatus.PENDING_QUOTES }),
-      buildRequest({ id: 'receive-me', status: PurchaseRequestStatus.CONVERTED_TO_PO }),
-    ];
-
-    expect(findFirstRequestForKpiWorkbench('pendingReceipt', requests)?.id).toBe('receive-me');
-    expect(findFirstRequestForKpiWorkbench('pendingQuotes', requests)).toBeNull();
-  });
-
-  it('omite solicitudes ya recibidas al abrir el workbench del KPI Por recibir', () => {
-    const requests = [
-      buildRequest({
-        id: 'ya-recibida',
-        status: PurchaseRequestStatus.CONVERTED_TO_PO,
-        fulfillmentStatus: PurchaseRequestFulfillmentStatus.RECEIVED,
-      }),
-      buildRequest({
-        id: 'en-transito',
-        status: PurchaseRequestStatus.CONVERTED_TO_PO,
-        fulfillmentStatus: PurchaseRequestFulfillmentStatus.PENDING_RECEIPT,
-      }),
-    ];
-
-    expect(findFirstRequestForKpiWorkbench('pendingReceipt', requests)?.id).toBe('en-transito');
-  });
-
   it('resuelve el abastecimiento del API y degrada cuando no llega', () => {
     expect(
       resolvePurchaseRequestFulfillmentStatus(
@@ -105,23 +76,16 @@ describe('purchase-filters', () => {
     ).toBe(PurchaseRequestFulfillmentStatus.NOT_ORDERED);
   });
 
-  it('clasifica mercancía en tránsito y solicitudes cerradas por recepción', () => {
+  it('clasifica las solicitudes cerradas por recepción', () => {
     const received = buildRequest({
       status: PurchaseRequestStatus.CONVERTED_TO_PO,
       fulfillmentStatus: PurchaseRequestFulfillmentStatus.RECEIVED,
-    });
-    const partial = buildRequest({
-      status: PurchaseRequestStatus.CONVERTED_TO_PO,
-      fulfillmentStatus: PurchaseRequestFulfillmentStatus.PARTIALLY_RECEIVED,
     });
     const pending = buildRequest({
       status: PurchaseRequestStatus.CONVERTED_TO_PO,
       fulfillmentStatus: PurchaseRequestFulfillmentStatus.PENDING_RECEIPT,
     });
 
-    expect(isPurchaseRequestPendingReceipt(pending)).toBe(true);
-    expect(isPurchaseRequestPendingReceipt(partial)).toBe(true);
-    expect(isPurchaseRequestPendingReceipt(received)).toBe(false);
     expect(isPurchaseRequestFullyReceived(received)).toBe(true);
     expect(isPurchaseRequestFullyReceived(pending)).toBe(false);
   });
@@ -136,5 +100,23 @@ describe('purchase-filters', () => {
     // Estado incluye cerradas; el KPI exige kpiPreset explícito.
     expect(resolveActiveKpiPreset({ status: PurchaseRequestStatus.CONVERTED_TO_PO })).toBeNull();
     expect(resolveActiveKpiPreset(kpiPresetToFilters('pendingReceipt'))).toBe('pendingReceipt');
+  });
+
+  it('un selector suelto solo marca tarjeta si pide el mismo conjunto', () => {
+    const { PENDING_APPROVAL, APPROVED, DRAFT, PENDING_QUOTES } = PurchaseRequestStatus;
+    expect(resolveActiveKpiPreset({ status: PENDING_APPROVAL })).toBe('pendingApproval');
+    expect(resolveActiveKpiPreset({ status: DRAFT })).toBeNull();
+    expect(resolveActiveKpiPreset({ status: PENDING_QUOTES })).toBeNull();
+    expect(resolveActiveKpiPreset({ priority: PurchaseRequestPriority.URGENT })).toBeNull();
+    expect(
+      resolveActiveKpiPreset({
+        status: APPROVED,
+        requestType: PurchaseRequestType.REPLENISHMENT,
+      }),
+    ).toBeNull();
+    expect(
+      resolveActiveKpiPreset({ status: APPROVED, priority: PurchaseRequestPriority.URGENT }),
+    ).toBeNull();
+    expect(resolveActiveKpiPreset({ status: APPROVED, search: 'ont' })).toBeNull();
   });
 });

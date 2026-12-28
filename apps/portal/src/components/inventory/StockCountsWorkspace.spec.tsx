@@ -24,6 +24,9 @@ jest.mock('@/lib/api-client', () => {
     inventoryApi: {
       ...actual.inventoryApi,
       listCounts: jest.fn(),
+      getCountSummary: jest
+        .fn()
+        .mockResolvedValue({ COUNTING: 0, CLOSED: 0, CANCELLED: 0, total: 0 }),
       listBalances: jest.fn(),
       searchItemsForPicker: jest.fn(),
     },
@@ -39,6 +42,7 @@ jest.mock('./InventoryLocationPicker', () => ({
 }));
 
 const listCountsMock = inventoryApi.listCounts as jest.Mock;
+const countSummaryMock = inventoryApi.getCountSummary as jest.Mock;
 const searchItemsForPickerMock = inventoryApi.searchItemsForPicker as jest.Mock;
 const listBalancesMock = inventoryApi.listBalances as jest.Mock;
 
@@ -78,7 +82,7 @@ const pageMeta = (total: number, page = 1, limit = 20) => ({
 
 // `DataList` duplica el botón en jsdom: se consulta la tabla de conteos.
 const openButton = () =>
-  within(screen.getByRole('table', { name: 'Conteos físicos' })).getByRole('button', {
+  within(screen.getByRole('table', { name: /^Conteos/ })).getByRole('button', {
     name: 'Abrir',
   });
 
@@ -94,6 +98,7 @@ describe('StockCountsWorkspace', () => {
     });
     Element.prototype.scrollIntoView = jest.fn();
     listCountsMock.mockResolvedValue({ data: [], meta: pageMeta(0) });
+    countSummaryMock.mockResolvedValue({ COUNTING: 0, CLOSED: 0, CANCELLED: 0, total: 0 });
     searchItemsForPickerMock.mockResolvedValue({ data: [], total: 0 });
   });
 
@@ -637,30 +642,103 @@ describe('StockCountsWorkspace · lote, condición y totales (B6)', () => {
   });
 
   it('las tarjetas muestran el total del servidor, no lo cargado', async () => {
-    const totals: Record<string, number> = { COUNTING: 41, CLOSED: 57, CANCELLED: 3 };
-    listCountsMock.mockImplementation(async (params: { status?: string }) => ({
-      data: [baseCount],
-      meta: pageMeta(params.status ? totals[params.status]! : 101),
-    }));
-    render(
-      <StockCountsWorkspace
-        locations={locations}
-        categories={[]}
-        canClose
-        onCreate={jest.fn()}
-        onUpdate={jest.fn()}
-        onClose={jest.fn()}
-        onCancel={jest.fn()}
-        onOpenDetail={jest.fn()}
-        onRefresh={jest.fn()}
-      />,
-    );
+    countSummaryMock.mockResolvedValue({ COUNTING: 41, CLOSED: 57, CANCELLED: 3, total: 101 });
+    renderCounts([]);
 
-    expect(await screen.findByText('41')).toBeInTheDocument();
-    expect(screen.getByText('57')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
+    const cards = await screen.findByRole('group', { name: 'Indicadores de conteos' });
+    expect(await within(cards).findByText('41')).toBeInTheDocument();
+    expect(within(cards).getByText('57')).toBeInTheDocument();
+    expect(within(cards).getByText('3')).toBeInTheDocument();
+    expect(within(cards).getByText('101')).toBeInTheDocument();
+    expect(countSummaryMock).toHaveBeenCalled();
   });
 });
+
+describe('StockCountsWorkspace · tarjetas que filtran', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    listCountsMock.mockResolvedValue({ data: [], meta: pageMeta(0) });
+    countSummaryMock.mockResolvedValue({ COUNTING: 2, CLOSED: 0, CANCELLED: 0, total: 2 });
+    pushMock.mockImplementation((href: string) => {
+      searchParamsMock = new URLSearchParams(String(href).split('?')[1] ?? '');
+    });
+  });
+
+  const card = (name: RegExp) =>
+    within(screen.getByRole('group', { name: 'Indicadores de conteos' })).getByRole('button', {
+      name,
+    });
+
+  it('entra en «Total», sin selector de estado', async () => {
+    renderCounts([]);
+
+    await screen.findByRole('table', { name: 'Conteos' });
+    expect(card(/Total/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(listCountsMock).toHaveBeenCalledWith({ page: 1, limit: 20 });
+  });
+
+  it.each([
+    ['OPEN', /En conteo/, 'COUNTING', 'Conteos: En conteo'],
+    ['CLOSED', /Cerrados/, 'CLOSED', 'Conteos: Cerrados'],
+  ])('status=%s en la dirección marca su tarjeta', async (status, name, sent, list) => {
+    searchParamsMock = new URLSearchParams(`counts.status=${status}`);
+    render(<StockCountsWorkspace {...emptyProps()} />);
+
+    expect(await screen.findByRole('region', { name: list })).toBeInTheDocument();
+    expect(card(name)).toHaveAttribute('aria-pressed', 'true');
+    expect(listCountsMock).toHaveBeenCalledWith({ page: 1, limit: 20, status: sent });
+    expect(await screen.findByText('No hay conteos en este grupo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Limpiar filtro' })).not.toBeInTheDocument();
+  });
+
+  it('con estado en la dirección y ningún conteo registrado dice «Sin conteos» y deja crear', async () => {
+    countSummaryMock.mockResolvedValue({ COUNTING: 0, CLOSED: 0, CANCELLED: 0, total: 0 });
+    searchParamsMock = new URLSearchParams('counts.status=CLOSED');
+    render(<StockCountsWorkspace {...emptyProps()} />);
+
+    expect(await screen.findByText('Sin conteos')).toBeInTheDocument();
+    expect(screen.queryByText('No hay conteos en este grupo')).not.toBeInTheDocument();
+    const region = screen.getByRole('region', { name: 'Conteos: Cerrados' });
+    expect(within(region).getByRole('button', { name: 'Nuevo conteo' })).toBeInTheDocument();
+  });
+
+  it('pulsar la tarjeta elegida no la quita', async () => {
+    searchParamsMock = new URLSearchParams('counts.status=CLOSED');
+    render(<StockCountsWorkspace {...emptyProps()} />);
+    await screen.findByRole('region', { name: 'Conteos: Cerrados' });
+
+    fireEvent.click(card(/Cerrados/));
+    expect(searchParamsMock.get('counts.status')).toBe('CLOSED');
+  });
+
+  it('si falla la relectura conserva las cifras y avisa', async () => {
+    const { rerender } = render(<StockCountsWorkspace {...emptyProps()} />);
+    await waitFor(() => expect(card(/En conteo/)).toHaveTextContent('2'));
+
+    countSummaryMock.mockRejectedValue(new Error('fallo'));
+    rerender(<StockCountsWorkspace {...emptyProps()} listRevision={1} />);
+
+    expect(await screen.findByRole('button', { name: 'Volver a cargar' })).toBeInTheDocument();
+    expect(card(/En conteo/)).toHaveTextContent('2');
+    expect(screen.queryByText('Sin dato')).not.toBeInTheDocument();
+  });
+});
+
+function emptyProps() {
+  return {
+    locations,
+    categories: [],
+    canClose: true,
+    onCreate: jest.fn(),
+    onUpdate: jest.fn(),
+    onClose: jest.fn(),
+    onCancel: jest.fn(),
+    onOpenDetail: jest.fn(),
+    onRefresh: jest.fn(),
+  };
+}
 
 describe('StockCountsWorkspace · sin inventory.stock.manage', () => {
   it('con ajuste pero sin gestión: no edita ni cancela, y cierra sin guardar líneas', async () => {
@@ -697,7 +775,7 @@ describe('StockCountsWorkspace · sin inventory.stock.manage', () => {
         onRefresh={jest.fn()}
       />,
     );
-    await screen.findByRole('table', { name: 'Conteos físicos' });
+    await screen.findByRole('table', { name: /^Conteos/ });
     expect(screen.queryByRole('button', { name: 'Nuevo conteo' })).not.toBeInTheDocument();
     fireEvent.click(openButton());
     await screen.findByRole('button', { name: 'Cerrar conteo' });

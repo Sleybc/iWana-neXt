@@ -13,7 +13,6 @@ import {
   DataListItem,
   EmptyState,
   Input,
-  MetricCard,
   Panel,
   Select,
   SkeletonBlock,
@@ -56,6 +55,7 @@ import { resolveBarcodeToCatalogItem } from './inventory-barcode-capture';
 import { StockErrorMessage } from './StockErrorMessage';
 import { useLatestRequest } from './use-latest-request';
 import { useServerSummary } from './use-server-summary';
+import { InventoryKpiFilters, InventoryListAnnouncement } from './InventoryKpiFilters';
 import { useStockQuery } from './use-stock-query';
 import { parseTypedNumber } from './decimal-cents';
 
@@ -93,21 +93,16 @@ const COUNTS_RESOURCE = { singular: 'conteo', plural: 'conteos' } as const;
 const COUNTS_NAMESPACE = 'counts';
 const COUNTS_FILTER_KEYS = ['status'] as const;
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
+// `status` en `null` es «Total»: todos los conteos.
 const COUNT_CARDS = [
-  { status: StockCountStatus.COUNTING, label: 'En conteo' },
-  { status: StockCountStatus.CLOSED, label: 'Cerrados' },
-  { status: StockCountStatus.CANCELLED, label: 'Cancelados' },
+  { status: StockCountStatus.COUNTING, label: 'En conteo', line: 'Falta cerrarlos' },
+  { status: StockCountStatus.CLOSED, label: 'Cerrados', line: 'Ajuste aplicado' },
+  { status: StockCountStatus.CANCELLED, label: 'Cancelados', line: 'Sin ajuste' },
+  { status: null, label: 'Total', line: 'Todos los conteos' },
 ] as const;
 const INVALID_QUANTITY_MESSAGE = 'Escribe un número igual o mayor que cero.';
 
-// atajo: una petición de una fila por tarjeta; con un resumen de conteos en la API sería una sola.
-const fetchCountTotals = () =>
-  Promise.all(
-    COUNT_CARDS.map(async ({ status }) => {
-      const response = await inventoryApi.listCounts({ status, page: 1, limit: 1 });
-      return response.meta.total ?? null;
-    }),
-  );
+const fetchCountSummary = () => inventoryApi.getCountSummary();
 
 /** Un campo vacío es «sin contar»: ni se precarga con lo esperado ni se envía como cero. */
 function countedDraft(lines: StockCountLineRecord[]): Record<string, string> {
@@ -161,7 +156,11 @@ function StockCountsWorkspaceInner({
       defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
     });
 
-  const statusFilter = (filters.status as StockCountStatus | undefined) ?? '';
+  // Los abiertos van en «En conteo»; lo que no tiene tarjeta se ve en «Total».
+  const requested =
+    filters.status === StockCountStatus.OPEN ? StockCountStatus.COUNTING : filters.status;
+  const activeCard = COUNT_CARDS.find((card) => card.status === requested) ?? COUNT_CARDS[3];
+  const statusFilter = activeCard.status;
 
   const [counts, setCounts] = useState<StockCountRecord[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
@@ -222,10 +221,10 @@ function StockCountsWorkspaceInner({
 
   const listRequest = useLatestRequest();
   const {
-    data: totals,
-    failed: totalsFailed,
-    reload: reloadTotals,
-  } = useServerSummary(fetchCountTotals);
+    data: summary,
+    failed: summaryFailed,
+    reload: reloadSummary,
+  } = useServerSummary(fetchCountSummary);
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -236,7 +235,7 @@ function StockCountsWorkspaceInner({
         setIsLoading(true);
       }
       setListError(null);
-      void reloadTotals();
+      void reloadSummary();
       const load = listRequest.begin();
 
       try {
@@ -289,7 +288,7 @@ function StockCountsWorkspaceInner({
         }
       }
     },
-    [listRequest, page, pageSize, reloadTotals, setQuery, statusFilter],
+    [listRequest, page, pageSize, reloadSummary, setQuery, statusFilter],
   );
 
   useEffect(() => {
@@ -322,6 +321,11 @@ function StockCountsWorkspaceInner({
   const randomAccess = meta.capabilities.randomAccess;
   const showPager = !isLoading && meta.total > 0;
   const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
+  const group = statusFilter ? activeCard.label : null;
+  const listName = group ? `Conteos: ${group}` : 'Conteos';
+  // Sin ningún conteo en la empresa, el grupo vacío no es la explicación.
+  const emptyGroup = group !== null && summary?.total !== 0;
+
   function showDetail(next: StockCountDetailRecord) {
     setDetail(next);
     setQuantities(countedDraft(next.lines));
@@ -762,189 +766,171 @@ function StockCountsWorkspaceInner({
   }
 
   return (
-    <Panel
-      title="Conteos físicos"
-      description="Reconcilia el saldo del sistema contra lo contado en bodega."
-      {...(canManage
-        ? {
-            actions: (
-              <Button type="button" variant="primary" onClick={() => switchMode('create')}>
-                Nuevo conteo
-              </Button>
-            ),
-          }
-        : {})}
-    >
-      <div className="space-y-4">
-        {error ? <StockCountErrorAlert message={error} /> : null}
-        {listError ? <StockCountErrorAlert message={listError} /> : null}
-        {actionError ? <StockCountErrorAlert message={actionError} /> : null}
-
-        {outOfRangeNotice ? (
-          <Alert variant="warning" live="polite">
-            <AlertTitle>Página fuera de rango</AlertTitle>
-            <AlertDescription>{outOfRangeNotice}</AlertDescription>
-          </Alert>
-        ) : null}
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          {COUNT_CARDS.map((card, index) => (
-            <MetricCard
-              key={card.status}
-              label={card.label}
-              value={totals?.[index] ?? null}
-              state={totals ? 'idle' : totalsFailed ? 'error' : 'loading'}
-              onRetry={() => void reloadTotals()}
-            />
-          ))}
-        </div>
-
-        <div className="max-w-xs">
-          <Select
-            label="Estado"
-            aria-label="Filtrar conteos por estado"
-            value={statusFilter}
-            onChange={(event) =>
-              setFilters({
-                status: event.target.value ? event.target.value : null,
-              })
-            }
-            options={[
-              { value: '', label: 'Todos' },
-              ...Object.values(StockCountStatus).map((status) => ({
-                value: status,
-                label: getStockCountStatusLabel(status),
-              })),
-            ]}
-          />
-        </div>
-
-        {isLoading ? (
-          <SkeletonBlock className="h-48 rounded-xl" />
-        ) : counts.length === 0 ? (
-          <EmptyState
-            variant="block"
-            title={statusFilter ? 'Sin resultados con estos filtros' : 'Sin conteos'}
-            message={
-              statusFilter
-                ? 'Cambia el filtro de estado o limpia el filtro para ver otros conteos.'
-                : 'Crea un conteo por bodega para capturar diferencias y cerrar el ajuste.'
-            }
-            action={
-              statusFilter ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setFilters({ status: null })}
-                >
-                  Limpiar filtro
-                </Button>
-              ) : canManage ? (
+    <div className="space-y-6">
+      <InventoryKpiFilters
+        label="Indicadores de conteos"
+        hasData={summary !== null}
+        failed={summaryFailed}
+        onRetry={() => void reloadSummary()}
+        cards={COUNT_CARDS.map(({ status, label, line }) => ({
+          key: status ?? 'total',
+          label,
+          line,
+          value: summary ? (status ? summary[status] : summary.total) : null,
+          active: statusFilter === status,
+          onSelect: () => setFilters({ status }),
+        }))}
+      />
+      <InventoryListAnnouncement
+        resource={COUNTS_RESOURCE}
+        group={group}
+        total={meta.total}
+        isLoading={isLoading}
+        isRefreshing={isRefreshing}
+        listFailed={listError !== null}
+        summary={{ data: summary, failed: summaryFailed }}
+      />
+      <Panel
+        title="Conteos físicos"
+        description="Reconcilia el saldo del sistema contra lo contado en bodega."
+        {...(canManage
+          ? {
+              actions: (
                 <Button type="button" variant="primary" onClick={() => switchMode('create')}>
                   Nuevo conteo
                 </Button>
-              ) : undefined
+              ),
             }
-          />
-        ) : (
-          <Card ref={tableShellRef} padding="none" className="overflow-hidden">
-            <Table
-              caption="Conteos físicos"
-              className="max-md:hidden"
-              busy={isRefreshing}
-              busyLabel="Actualizando conteos…"
-            >
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Número</TableHead>
-                  <TableHead>Bodega</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead>Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {counts.map((row) => (
-                  <TableRow key={row.id} data-testid={`count-row-${row.id}`}>
-                    <TableCell>{row.countNumber}</TableCell>
-                    <TableCell>{locationName(row.locationId)}</TableCell>
-                    <TableCell>
-                      <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
-                        {getStockCountStatusLabel(row.status)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void handleOpen(row.id)}
-                      >
-                        Abrir
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <DataList label="Conteos físicos">
-              {counts.map((row) => (
-                <DataListItem
-                  key={row.id}
-                  title={row.countNumber}
-                  subtitle={locationName(row.locationId)}
-                  meta={
-                    <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
-                      {getStockCountStatusLabel(row.status)}
-                    </Badge>
-                  }
-                  actions={
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void handleOpen(row.id)}
-                    >
-                      Abrir
+          : {})}
+      >
+        <div className="space-y-4">
+          {error ? <StockCountErrorAlert message={error} /> : null}
+          {listError ? <StockCountErrorAlert message={listError} /> : null}
+          {actionError ? <StockCountErrorAlert message={actionError} /> : null}
+
+          {outOfRangeNotice ? (
+            <Alert variant="warning" live="polite">
+              <AlertTitle>Página fuera de rango</AlertTitle>
+              <AlertDescription>{outOfRangeNotice}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          <div role="region" aria-label={listName}>
+            {isLoading ? (
+              <SkeletonBlock className="h-48 rounded-xl" />
+            ) : counts.length === 0 ? (
+              <EmptyState
+                variant="block"
+                title={emptyGroup ? 'No hay conteos en este grupo' : 'Sin conteos'}
+                message={
+                  emptyGroup
+                    ? 'Elige otra tarjeta para ver los demás conteos.'
+                    : 'Crea un conteo por bodega para capturar diferencias y cerrar el ajuste.'
+                }
+                action={
+                  !emptyGroup && canManage ? (
+                    <Button type="button" variant="primary" onClick={() => switchMode('create')}>
+                      Nuevo conteo
                     </Button>
-                  }
-                />
-              ))}
-            </DataList>
-            {showPager && randomAccess ? (
-              <TablePager
-                page={effectivePage}
-                pageCount={Math.max(1, pageCount)}
-                onPageChange={setPage}
-                from={from}
-                to={to}
-                total={meta.total}
-                resource={COUNTS_RESOURCE}
-                loading={isRefreshing}
-                pageSizeControl={
-                  showPageSize ? (
-                    <TablePageSizeSelect
-                      value={pageSize}
-                      onChange={setPageSize}
-                      disabled={isRefreshing}
-                    />
                   ) : undefined
                 }
               />
-            ) : null}
-            {showPager && !randomAccess ? (
-              <OperationsLoadMore
-                hasMore={meta.hasMore}
-                onLoadMore={() => setPage(page + 1)}
-                loading={isRefreshing}
-                resourceLabel="conteos"
-                shown={counts.length}
-                total={meta.total}
-              />
-            ) : null}
-          </Card>
-        )}
-      </div>
-    </Panel>
+            ) : (
+              <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+                <Table caption={listName} className="max-md:hidden" busy={isRefreshing}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Número</TableHead>
+                      <TableHead>Bodega</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead>Acciones</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {counts.map((row) => (
+                      <TableRow key={row.id} data-testid={`count-row-${row.id}`}>
+                        <TableCell>{row.countNumber}</TableCell>
+                        <TableCell>{locationName(row.locationId)}</TableCell>
+                        <TableCell>
+                          <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
+                            {getStockCountStatusLabel(row.status)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void handleOpen(row.id)}
+                          >
+                            Abrir
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                <DataList label={listName}>
+                  {counts.map((row) => (
+                    <DataListItem
+                      key={row.id}
+                      title={row.countNumber}
+                      subtitle={locationName(row.locationId)}
+                      meta={
+                        <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
+                          {getStockCountStatusLabel(row.status)}
+                        </Badge>
+                      }
+                      actions={
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void handleOpen(row.id)}
+                        >
+                          Abrir
+                        </Button>
+                      }
+                    />
+                  ))}
+                </DataList>
+                {showPager && randomAccess ? (
+                  <TablePager
+                    page={effectivePage}
+                    pageCount={Math.max(1, pageCount)}
+                    onPageChange={setPage}
+                    from={from}
+                    to={to}
+                    total={meta.total}
+                    resource={COUNTS_RESOURCE}
+                    loading={isRefreshing}
+                    pageSizeControl={
+                      showPageSize ? (
+                        <TablePageSizeSelect
+                          value={pageSize}
+                          onChange={setPageSize}
+                          disabled={isRefreshing}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ) : null}
+                {showPager && !randomAccess ? (
+                  <OperationsLoadMore
+                    hasMore={meta.hasMore}
+                    onLoadMore={() => setPage(page + 1)}
+                    loading={isRefreshing}
+                    resourceLabel="conteos"
+                    shown={counts.length}
+                    total={meta.total}
+                  />
+                ) : null}
+              </Card>
+            )}
+          </div>
+        </div>
+      </Panel>
+    </div>
   );
 }
 

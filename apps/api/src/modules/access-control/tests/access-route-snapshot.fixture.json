@@ -399,6 +399,7 @@
     "route GET /inventory/categories/suggest-prefix :: @Roles",
     "route GET /inventory/counts :: @Roles",
     "route GET /inventory/counts/:id :: @Roles",
+    "route GET /inventory/counts/summary :: added",
     "route GET /inventory/custody :: @Roles",
     "route GET /inventory/custody/summary :: added",
     "route GET /inventory/dashboard :: @Roles",

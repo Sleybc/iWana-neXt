@@ -35,6 +35,10 @@ const DISPATCHABLE_STATUSES = new Set<StockIssueStatus>([
 ]);
 
 interface StockIssuesTableProps {
+  /** Nombre de la lista: el recurso y, si filtra una tarjeta, su grupo. */
+  caption?: string;
+  /** La lista vacía es la de una tarjeta, sin otros filtros. */
+  emptyGroup?: boolean;
   issues: StockIssueRecord[];
   locationMap: Map<string, StockLocationRecord>;
   isLoading?: boolean;
@@ -47,6 +51,8 @@ interface StockIssuesTableProps {
 }
 
 export function StockIssuesTable({
+  caption = 'Salidas',
+  emptyGroup = false,
   issues,
   locationMap,
   isLoading = false,
@@ -70,9 +76,11 @@ export function StockIssuesTable({
   if (issues.length === 0) {
     const emptyTitle = issuesIsEmpty
       ? 'Sin salidas registradas'
-      : hasActiveFilters
-        ? 'Sin resultados'
-        : 'Sin salidas registradas';
+      : emptyGroup
+        ? 'No hay salidas en este grupo'
+        : hasActiveFilters
+          ? 'Sin resultados'
+          : 'Sin salidas registradas';
 
     const emptyDescription = issuesIsEmpty
       ? 'Crea una salida para empezar a despachar material desde bodega principal.'
@@ -144,13 +152,7 @@ export function StockIssuesTable({
 
   return (
     <>
-      <Table
-        caption="Salidas de bodega"
-        className="max-md:hidden"
-        busy={isRefreshing}
-        busyLabel="Actualizando salidas…"
-        wide
-      >
+      <Table caption={caption} className="max-md:hidden" busy={isRefreshing} wide>
         <TableHeader>
           <TableRow>
             <TableHead>Número</TableHead>
@@ -223,7 +225,7 @@ export function StockIssuesTable({
         </TableBody>
       </Table>
 
-      <DataList label="Salidas de bodega">
+      <DataList label={caption}>
         {issues.map((issue) => {
           const { destination, sourceHint, destinationLabel, ref, canDispatch, linesCount } =
             deriveIssue(issue);

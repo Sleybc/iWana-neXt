@@ -1,5 +1,7 @@
 # Contrato DS — lenguaje visual único (formularios, contenedores, botones, avisos, diálogos, dashboard, menús, submenús, tablas y listados)
 
+**Versión 2.68 — 2026-12-28 (indicadores de Inventario, MOD12; aditiva en `@iwana/ui`: `MetricGrid columns`; **no aditiva en pantalla**; sin tokens ni valores de marca nuevos; decisión del dueño del 2026-12-28 sobre `docs/prototipo/prototipo_inventario_indicadores.html`, con «cuatro y avisos» y valor abreviado; veredicto de `ds-owner`):** receta en §3.33, «Inventario»; se cierra el formato de importes desde mil millones («$ 3.483 M»). Notificar a fe-platform, sr-backend y sr-qa vía el orquestador.
+
 **Versión 2.67 — 2026-12-26 (centro de configuración, MOD00; **no aditiva** en §3.18; aditiva en `@iwana/ui`; sin tokens ni valores de marca nuevos; decisión del dueño del 2026-12-26; veredicto de `ds-owner`):** índice en todos los anchos, diez áreas y rótulo «Configuración» (§3.18); `ChangeSummary` y `FormActionBar` con `summary`, `pinned` y `blocked` (§3.13). Notificar a fe-platform y sr-qa vía el orquestador.
 
 **Versión 2.66 — 2026-12-26 (cierre de Inventario, MOD12; aditiva, sin tokens ni valores de marca nuevos; veredicto de `ds-owner`):** §3.21 registra lo construido y lo pendiente; §3.8 añade la pestaña activa a la vista.
@@ -2528,11 +2530,11 @@ Región persistente `role="status" aria-atomic` (§3.4); el aviso que entra no l
 
 #### Indicadores
 
-Cuatro `MetricCard` en `grid gap-4 sm:grid-cols-2 xl:grid-cols-4`, `role="group"` «Indicadores del inventario»: Productos con existencia («De N en el catálogo»), Bajo mínimo («Ninguno sin existencia» o «N sin existencia»), Equipos con serial («N en bodegas · N con técnicos») y Valor del inventario («A costo de compra», costo). Carga: cuatro esqueletos con `aria-busy`; vacío o error: «Sin dato» · «Sin lectura». **Un indicador oculto reduce las columnas** (desde `xl`, tres) en lugar de dejar un hueco.
+**Superado por §3.33, «Inventario» (v2.68).** Sigue vigente que un indicador oculto reduce las columnas en lugar de dejar un hueco.
 
 #### Permiso de costos
 
-Sin el permiso, se oculta **todo lo que lleva costo**, no solo la columna (§3.18): columna y celda «Costo unitario», el dato en el desglose y en la tarjeta, «Costo de compra» en la ficha del serial, el indicador «Valor del inventario» y «Valor que se traslada» en el resumen del traslado. La lámina lo hace con un atributo (`data-costo`) y `display: none`; **en producción el dato no debe llegar al navegador** (riesgo 50).
+Sin el permiso, se oculta **todo lo que lleva costo**, no solo la columna (§3.18): columna y celda «Costo unitario», el dato en el desglose y en la tarjeta, «Costo de compra» en la ficha del serial, el indicador «Valor estimado» y su nota (§3.33, «Inventario») y «Valor que se traslada» en el resumen del traslado. La lámina lo hace con un atributo (`data-costo`) y `display: none`; **en producción el dato no debe llegar al navegador** (riesgo 50).
 
 #### `CustodyCard` (nuevo)
 
@@ -4756,14 +4758,14 @@ _Referencia aprobada: `docs/prototipo/prototipo_indicadores.html`. API aditiva s
 | --- | --- |
 | Carcasa | `rounded-2xl` (24 px: no hay radio de 20 como el del mockup), borde `line`, sombra `soft`, `py-3 px-3.5`; `min-h-24` (96 px) sin franja, `min-h-30.5` (122 px) con franja |
 | Rótulo | `text-sm leading-5 tracking-tight`, una línea; a la derecha, `ArrowRight` (enlace) o `Check` (seleccionada), `size-4 aria-hidden` |
-| Cifra | `text-kpi font-bold tabular-nums` (28 px, línea de 34; la línea va en el token, sin `leading-*`). Nunca se corta, salvo los límites conocidos de §3.33, «Facturación del cliente». Solo un valor que llega **como texto** baja de talla (v2.64), medido sobre el contenido de la propia tarjeta (no de la rejilla) y siempre con 34 px de línea: `text-xl` con menos de 180 px, o con menos de 230 si tiene 15 caracteres o más; `text-base` con menos de 150 si tiene 12 o más (caracteres del texto mostrado). **En una rejilla, todas las tarjetas usan la talla que pide el importe más largo** (prop aditiva `longestValueLength` de `MetricCard`: la pantalla pasa el largo del mayor; sin ella cada tarjeta usa el suyo). Los números no cambian |
+| Cifra | `text-kpi font-bold tabular-nums` (28 px, línea de 34; la línea va en el token, sin `leading-*`). Nunca se corta, salvo los límites conocidos de §3.33, «Facturación del cliente». Solo un valor que llega **como texto** baja de talla (v2.64), medido sobre el contenido de la propia tarjeta (no de la rejilla) y siempre con 34 px de línea: `text-xl` con menos de 180 px, o con menos de 230 si tiene 15 caracteres o más; `text-base` con menos de 150 si tiene 12 o más (caracteres del texto mostrado). **Un importe suelto entre conteos (v2.68):** sin `longestValueLength` y con 9 caracteres o menos, conserva los 28 px de sus vecinas y solo baja a `text-xl` con menos de 130 px. **En una rejilla, todas las tarjetas usan la talla que pide el importe más largo** (prop aditiva `longestValueLength` de `MetricCard`: la pantalla pasa el largo del mayor; sin ella cada tarjeta usa el suyo). Los números no cambian |
 | Línea | `text-xs leading-4 text-iwana-neutral-800 dark:text-iwana-neutral-300`, una línea, `truncate` con `title` |
 | Franja | `visual`: `mt-1 h-5.5` (22 px), alineado abajo. `undefined` = sin hueco; `null` = hueco reservado |
 | Reparto | `StackedBar size="kpi"` (nuevo): 6 px (`h-1.5`), `span`, `gap-0.5`, extremos redondos, `role="img"` con todos los tramos, también en 0. Total 0: pista `bg-iwana-neutral-300 dark:bg-dark-border-2`; con datos, sin pista |
 | Serie diaria | `DailyBars`: solo las barras (máximo 20 px, `gap-1`), días anteriores `chart-4-strong`, hoy `chart-1` con `ml-1`; 0 = marca de 2 px. Sin leyenda ni `previousLabel` / `currentLabel`. **v2.62, prop aditiva `highlight?: 'first' \| 'last'`** (por defecto `last`, lo de arriba): con `first` el primer día va en `chart-1` con `mr-1` y el resto en `chart-3` (días por venir; 4,22 / 3,77). El nombre accesible no pide prop: `ariaLabel` y los rótulos de `days` («mañana», «sáb 27»…) ya lo componen |
-| Rejilla | `MetricGrid` (`@iwana/ui`): `@container`, `grid grid-cols-2 gap-2 @min-[40rem]:gap-3 @min-[40rem]:grid-cols-4`, `role="group"`; el nombre (`aria-label`) lo pone la pantalla. Cubre 2 y 4 columnas; las rejillas de 3 (`@min-[40rem]:grid-cols-3`) y de 6 (`@min-[40rem]:grid-cols-3 @min-[62.5rem]:grid-cols-6`) llegan con su primer consumidor, en la misma pieza. `ModuleDashboard` la usa cuando sus cuatro tarjetas son `kpi`; es la excepción al `gap-4` único de la «Plantilla» |
+| Rejilla | `MetricGrid` (`@iwana/ui`): `@container`, `grid grid-cols-2 gap-2 @min-[40rem]:gap-3 @min-[40rem]:grid-cols-4`, `role="group"`; el nombre (`aria-label`) lo pone la pantalla. **v2.68, prop aditiva `columns?: 3 \| 4`** (por defecto `4`, lo de arriba): con `3`, `@min-[40rem]:grid-cols-3` en lugar de `grid-cols-4`; debajo, dos, como siempre. La de 6 (`@min-[40rem]:grid-cols-3 @min-[62.5rem]:grid-cols-6`) sigue sin consumidor y **no se añade**. `ModuleDashboard` la usa cuando sus cuatro tarjetas son `kpi`; es la excepción al `gap-4` único de la «Plantilla» |
 | Conteos | Todo conteo visible **y su nombre accesible** pasan por `formatInt` (`es-CO`, separador de miles desde 1.000): cifra, línea, tramos, chips y anuncios. `MetricCard` y `StackedBar` ya formatean los números; el texto que compone la pantalla lo formatea ella |
-| Importes | La cifra cabe en **121 px** (cuatro columnas a 640 px de contenedor) abreviando, nunca reduciendo la letra; abreviada, el valor completo va en la línea. Redondear antes de elegir el tramo. Hasta 99.999, completa («$ 99.999»); desde 100.000, «$ 999 mil» (122 px: el píxel cae en el relleno); desde un millón, «$ 48,3 M», sin decimal desde 100 M. Un negativo no lleva decimal. **Desde mil millones: por decidir con el dueño en la ola de Inventario** («$ 3.483 M» mide 130 px y «$ 3,5 mil M» 143). Si un importe no cabe, regla 6 de §3.5bis. El formateador es del portal. **Excepción (v2.64): nada de esta fila sobre abreviar aplica a Facturación del cliente** (pestaña Facturación y «Estado de cuenta»): ahí el importe va completo, con la letra de la fila «Cifra» y el límite conocido de §3.33, «Facturación del cliente» |
+| Importes | La cifra cabe en **121 px** (cuatro columnas a 640 px de contenedor) abreviando; como llega como texto, además baja de talla según la fila «Cifra» (no se pide otra reducción). Abreviada, el valor completo va en la línea. Redondear antes de elegir el tramo. Hasta 99.999, completa («$ 99.999»); desde 100.000, «$ 999 mil» (122 px: el píxel cae en el relleno); desde un millón, «$ 48,3 M», sin decimal desde 100 M. Un negativo no lleva decimal. **Desde mil millones (decisión del dueño, 2026-12-28): en millones, con separador de miles y sin decimal**, «$ 3.483 M» (mide 130 px a 28 px; talla, la de la fila «Cifra»). Si un importe no cabe, regla 6 de §3.5bis. El formateador es del portal. **Excepción (v2.64): nada de esta fila sobre abreviar aplica a Facturación del cliente** (pestaña Facturación y «Estado de cuenta»): ahí el importe va completo, con la letra de la fila «Cifra» y el límite conocido de §3.33, «Facturación del cliente» |
 | Nombre | El del contenido, sin `aria-label`: rótulo, cifra, línea y nombre de la franja con el reparto completo. En un tablero es lo único que dice el reparto a quien no ve la barra; el enlace antepone su destino `sr-only` |
 | Seleccionada | `border-iwana-primary shadow-iwana-active inset-ring-1 inset-ring-iwana-primary` (oscuro `-primary-300`), fondo `bg-iwana-primary-100` (oscuro: `iwana-primary-800` al 50 % sobre `dark-surface-2`), `aria-pressed` |
 | Hover y foco | Borde `neutral-400` (oscuro `neutral-500`); `interactiveFocusClassName` |
@@ -4887,11 +4889,72 @@ _Referencia aprobada por el dueño (2026-12-24): `docs/prototipo/prototipo_factu
 
 - **Tramo «Descontado por cortesías»:** `totalInvoiced − totalPaid − totalPending`, **no** `totalCourtesy`. Este suma también la cortesía en línea, que ya bajó lo facturado, y los tramos pasarían de la cifra (§3.5bis, regla 4). Por eso su importe puede diferir del de «Cortesías» en la línea de abajo, y por eso no se llama igual.
 - **Importes:** con centavos solo si los hay («$ 65.000», «$ 100,60»), con el mismo texto en servidor y navegador, y **nunca redondeados**.
-- **Límites conocidos** (el importe se sale de la tarjeta): con diez cifras; y con nueve y centavos en «Estado de cuenta». Pendiente, junto con la decisión de formato de importes de Inventario.
+- **Límites conocidos** (el importe se sale de la tarjeta): con diez cifras; y con nueve y centavos en «Estado de cuenta». Siguen pendientes; el formato abreviado de Inventario (v2.68) no aplica aquí.
 - Las líneas respetan el singular («1 factura vencida»).
 - **Línea bajo las tarjetas,** solo si hay importe: «Retenciones {importe}, ya incluidas en lo pagado» y «Cortesías {importe}, ya descontadas» (`totalCourtesy`), en `text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300`. No dice «de la deuda»: la cortesía en línea baja lo facturado, no el saldo.
 
 **«Estado de cuenta» en la Vista general** (`SubscriberStatementSummary`): las dos primeras tarjetas, con los mismos nombres, cifras y línea, **en dos columnas a cualquier ancho desde 18.25rem** (debajo, una). La línea bajo las tarjetas es la misma y sustituye las dos frases actuales; listas, avisos y enlaces no cambian.
+
+#### Inventario (v2.68)
+
+_Referencia aprobada por el dueño (2026-12-28): `docs/prototipo/prototipo_inventario_indicadores.html`, con «cuatro y avisos» en Compras y valor «Abreviado». Todo es `MetricCard size="kpi"` en `MetricGrid`; rigen §3.5bis, «Tarjeta de indicador» y «Listado que filtra con tarjetas», con lo que sigue. Orden, rótulos y líneas, los de las tablas. Las líneas respetan el singular. Se retiran `eyebrow`, los textos largos de tarjeta, los `Panel` «Resumen de salidas» y «Resumen de compras», los «Haz clic…» y la insignia «Resumen rápido»._
+
+**Vista general** (`InventoryDashboard`, tablero con franja). `role="group"` «Indicadores del inventario». Sin permiso de costos: tres tarjetas y `columns={3}`; la del valor no se pinta ni como esqueleto. «Atención ahora» no cambia.
+
+| Tarjeta | Cifra | Línea | Franja | Enlace |
+| --- | --- | --- | --- | --- |
+| Con existencia | `productsWithStock` | «De {products} productos» | Con existencia `chart-1`, Sin existencia (`products − productsWithStock`) `chart-4-strong`: suman `products` (§3.5bis, regla 4) | No |
+| Bajo mínimo | `belowMinimum` | «{outOfStock} sin disponible»; en 0, «Ninguno sin disponible» | Con disponible (`belowMinimum − outOfStock`) `chart-1`, Sin disponible `chart-3` | `asChild` con `<Link>` (también en 0) a Existencias con `level=below-minimum`; `sr-only` «Ir a Existencias bajo mínimo: ». Sustituye el `onActivate` |
+| Equipos con serial | `serializedInWarehouses + serializedWithTechnicians` | «{serializedWithTechnicians} con técnicos» | En bodegas `chart-1`, Con técnicos `chart-3` | No |
+| Valor estimado (costo) | `estimatedTotalValue`, abreviado según la fila «Importes» (formateador nuevo del portal) | Si la cifra va abreviada, el valor completo; si no, «Según costo promedio» | Ver abajo; `formatValue` en pesos | No |
+
+| Reparto del valor | Regla |
+| --- | --- |
+| Tramos | Las tres categorías de mayor `estimatedValue` de `balancesByCategory` (**ordenar en cliente**: llega ordenado por cantidad), en `chart-1`, `chart-3`, `chart-1-alt`, y «Las demás» en `chart-4-strong` |
+| «Las demás» | `estimatedTotalValue` menos las tres, **no** la suma del resto: incluye lo que no tiene categoría y los tramos suman siempre la cifra. Si redondeada a pesos es 0, se omite |
+| Cifra 0 | «$ 0», pista vacía |
+| Cifra negativa, alguna categoría negativa o sin categorías con cifra positiva | La cifra se muestra tal cual (un negativo, sin decimal) y el hueco queda en blanco (`visual={null}`) |
+
+**Nota del valor** (solo con permiso de costos; también cargando, para que lo de abajo no salte; no en error), bajo la rejilla, en `text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300`: «Valor estimado de inventario: basado en el costo promedio de cada producto. Estimación operativa, no contable ni fiscal.» Conserva el nombre completo de ADR-059 (`INVENTORY_ESTIMATED_VALUE_LABEL` y `…_HELP_TEXT`); la tarjeta dice «Valor estimado» para caber.
+
+**Estados de la Vista general:** es una sola lectura. Cargando y nunca llegó, o relectura fallida: «Cargando» y «Error en tablero» de «Tarjeta de indicador»; como en Mesa de ayuda (§3.5bis, regla 7), cualquier lectura fallida deja todas las tarjetas en `state="error"`, sin «Sin lectura» ni nota.
+
+**Listados que filtran** (96 px, sin franja). Grupo «Indicadores de {salidas\|compras\|conteos}»; las tarjetas van justo encima del `Panel` del listado. Lista y `caption`: «{Salidas\|Solicitudes\|Conteos}: {grupo}»; sin filtro, solo el recurso. Vacío de un grupo: «No hay {salidas\|solicitudes\|conteos} en este grupo». Anuncio: «{grupo}: {n} {recurso}» (con «en» quedaba «3 salidas en En preparación»), y la tabla no anuncia por su cuenta. Cifras nunca llegadas y relectura fallida: las filas de «Listado que filtra con tarjetas». **Ajuste obligado:** `useServerSummary` hoy descarta la cifra anterior al fallar; debe conservarla y marcar el fallo (revisar sus otros consumidores).
+
+| Salidas (`StockIssuesSummary`, filtro opcional) | Línea | Filtra por `status` |
+| --- | --- | --- |
+| Solicitadas | «Esperan aprobación» | `REQUESTED` |
+| Aprobadas | «Por preparar» | `APPROVED` |
+| En preparación | «Se alista el material» | `PICKING` |
+| Por despachar | «Listas para despacho» | `READY_TO_DISPATCH` |
+
+El selector «Estado» y su chip de la barra de Salidas **se quedan** (cubren estados sin tarjeta).
+
+| Compras (`PurchaseWorkspaceSummary`, filtro opcional) | Línea | Preset |
+| --- | --- | --- |
+| Tarjeta «Por cotizar» | «Incluye borradores» | `pendingQuotes` |
+| Tarjeta «Por aprobar» | «Esperan aprobación» | `pendingApproval` |
+| Tarjeta «Listas para orden» | «Aprobadas, sin orden» | `readyForPo` |
+| Tarjeta «Por recibir» | «Con orden emitida» | `pendingReceipt` |
+| Aviso «Urgentes» | `title` «Prioridad urgente» | `urgent` |
+| Aviso «Vencidas» | `title` «Pasó la fecha requerida» | `overdue` |
+
+| Compras, detalle | Regla |
+| --- | --- |
+| Avisos | `FilterChip` con `count`, sin `series`, en `role="group"` «Avisos de compras», `flex flex-wrap items-center gap-1.5 min-h-8`, a 8 px de las tarjetas. **Se pintan también en 0** y siguen pulsables. Cargando, esqueleto `h-8`; sin cifras, chips sin conteo que siguen filtrando |
+| Selección | Un solo preset entre tarjetas y avisos. Pulsar el que está marcado (`aria-pressed`) quita el filtro. Un selector de la barra solo marca tarjeta si pide el mismo conjunto (estado «Por aprobar» o «Aprobada»); prioridad «Urgente», «Borrador» o «Por cotizar» sueltos no marcan ninguna, porque la lista y la cifra no coincidirían |
+| «Por recibir» | Solo filtra: se retira la apertura automática de la primera solicitud (`findFirstRequestForKpiWorkbench`, `openFirstPendingReceipt`) |
+| Chip de la barra | **Se quita el chip del preset** (`PURCHASE_KPI_LABELS`): repite la tarjeta o el aviso marcado. La tira de filtros solo se pinta si hay un filtro de la barra (tipo, estado, prioridad o búsqueda); su «Limpiar filtros» también quita el preset |
+| «Urgentes» (servidor) | Cuenta y lista solo las que siguen en trámite: fuera canceladas, rechazadas y ya recibidas. Mismo predicado para la cifra y el listado |
+
+| Conteos (`StockCountsWorkspace`, siempre hay una) | Línea | Filtra |
+| --- | --- | --- |
+| En conteo | «Falta cerrarlos» | `COUNTING` (el servidor incluye `OPEN` en cifra y listado) |
+| Cerrados | «Ajuste aplicado» | `CLOSED` |
+| Cancelados | «Sin ajuste» | `CANCELLED` |
+| Total (entra aquí) | «Todos los conteos» | Sin `status` |
+
+Pulsar la elegida no la quita. Se retira el selector «Estado» y el «Limpiar filtro» del vacío; sin ningún conteo, el vacío actual con su acción. En la dirección, `status=OPEN` equivale a «En conteo» (pide `COUNTING`) y cualquier otro valor sin tarjeta, a «Total». Las cuatro cifras llegan en una sola lectura, `GET /inventory/counts/summary`.
 
 #### Retirada (v2.61)
 
@@ -4911,10 +4974,10 @@ Leído en código el 2026-12-24. Toda pantalla quita `eyebrow`, `delta` y `tone`
 | `SchedulingDashboard` | 4: dos enlazan (v2.62) | Las cuatro | Tres repartos piden servidor |
 | `ScheduleList` | 4 filtran, con fila (v2.62) | Las cuatro | Sin datos nuevos |
 | `CommercialDashboard` | 4: «Planes activos» enlaza (v2.62) | Las cuatro | Sin datos nuevos |
-| `InventoryDashboard` (MOD12) | 4: «Bajo mínimo» enlaza (hoy botón que cambia de pestaña) | Con / sin existencia; bodegas / técnicos | «Valor estimado» abreviado; se retira su `span` de tamaño. ¿«Sin disponible» es parte de «Bajo mínimo»? |
-| `StockIssuesSummary` (MOD12) | 4 filtran | Ninguna (cada tarjeta es un estado) | Sobran el `Panel` y el «Haz clic…» |
-| `PurchaseWorkspaceSummary` (MOD12) | 6 filtran (6 / 3 / 2) | Ninguna | — |
-| `StockCountsWorkspace` (MOD12) | 3 filtran | Ninguna | **Defecto:** cuentan solo la página cargada; no se convierte sin totales del servidor |
+| `InventoryDashboard` (MOD12) | 4 (3 sin costos): «Bajo mínimo» enlaza (v2.68) | Las que se pintan | «Sin disponible» es parte de «Bajo mínimo» |
+| `StockIssuesSummary` (MOD12) | 4 filtran (v2.68) | Ninguna (cada tarjeta es un estado) | Sin datos nuevos |
+| `PurchaseWorkspaceSummary` (MOD12) | 4 filtran y 2 avisos en `FilterChip` (v2.68) | Ninguna | «Urgentes» pide servidor |
+| `StockCountsWorkspace` (MOD12) | 4 filtran (v2.68) | Ninguna | Resumen en una lectura (`counts/summary`) |
 | `TenantDirectoryPulse` (`web`) | 4 filtran, con fila (v2.63) | Las cuatro | Pide servidor: varios estados y conteo con búsqueda |
 | `AuditSummary` (`web`) | 4 filtran, con fila (v2.63) | Las cuatro | Pide servidor: conteos y listado por grupo |
 | `AssuranceClient`, «Resumen de la mesa de ayuda» | 5 cifras a mano | — | Repite el tablero: retirar |
@@ -7079,7 +7142,7 @@ Se adoptan todas las propuestas. Firma §4 ítems 1.6 y 1.7: aplicadas. `tokens.
 | 305 | **Seguimientos de la ola 3 de Comercial (v2.46; veredicto del DS-OWNER, 2026-12-16).** (a) **Subnav sobre el `h1` en el tablero:** `ModuleDashboard` trae su `PageHeader`, así que el subnav queda arriba y al cambiar de pestaña el `h1` y el subnav se intercambian; falta un hueco en `ModuleDashboard` entre cabecera y tarjetas (aditivo en `@iwana/ui`). (b) **Filtro «Sin precio vigente» en Productos y Servicios:** solo existe en Planes; las filas de la cola de productos y servicios enlazan a la pestaña sin filtro y la insignia de cada fila es lo que guía. (c) **Diálogo de desactivar único:** `CatalogDeactivateDialog` y `OfferDeactivateDialog` repiten el `ConfirmDialog` y difieren en el bloque de error (con y sin `AlertTitle`); además el primero no pasa `returnFocusFallbackRef` (el foco al botón de estado tras desactivar lo comprueba sr-qa). (d) **Leyenda visible de la composición** en la tarjeta «Productos y servicios activos» (§3.5, riesgo 186): no existe en Comercial ni en Mesa de ayuda. (e) **`ProgressMeter` con `tone` de límite:** hoy Promociones sobreescribe `--chart-1` con `[--chart-1:var(--chart-2)]`; si hay un segundo uso, pasa a una variante aditiva. (f) **Texto de «Sin resultados» en ofertas:** el genérico habla de búsqueda y de «otro nombre» sin buscador; lo decide prod-ux | (a) Hueco en `ModuleDashboard`, con prod-ux. (b) Filtro `missingPrice` en los dos paneles. (c) Un solo diálogo (título, cuerpo, etiqueta y error). (d)-(f) Según su orden; ninguno bloquea | fe-platform; prod-ux | **Abierta**; no bloquea el cierre de la ola 3 |
 | 306 | **Estilo «Suave (anterior)» para todo el sistema y borde de campo bajo 3:1 en tema claro (v2.53; decisión del dueño 2026-12-20, tomada sobre la lámina de Oportunidades; no se reabre).** (1) **Riesgo aceptado, sin suavizar:** el borde de `Input`, `Select`, `Textarea` y `DatePicker` mide **1,47:1** sobre blanco en reposo y **2,60:1** en hover; el criterio 1.4.11 pide 3:1 para el límite que identifica al control. **El campo no cumple 1.4.11 en tema claro en todo el sistema** (la excepción de v2.52 era solo del acceso; se extiende). (2) **Oscuro cumple y no cambia:** reposo `iwana-neutral-600` (4,61 sobre d2, 4,16 sobre d3, 3,66 sobre d4) y hover `iwana-neutral-400` (8,02 / 7,24 / 6,37). La lámina dibujaba el hover oscuro a `gray-500` (2,97 sobre d3, más tenue que el reposo): no se adopta. (3) **Mitigaciones obligatorias** (§3.2): etiqueta visible siempre (en un buscador de listado, lupa y marcador a 5,02:1), foco con anillo de 2 px (17,32 claro; 6,02 oscuro sobre d3), hover más oscuro que el reposo, error con borde y texto, `disabled` y `readonly` con fondo propio. (4) **Otros efectos del mismo estilo:** el borde de `secondary` en reposo mide **1,71:1** sobre blanco (`iwana-primary` al 25 %) y **2,22:1** sobre d2 en oscuro (`primary-300` al 40 %, sin cambio de valor), también bajo 3:1 y aceptado sin suavizar; mitigación verdadera: el botón lleva texto a 17,32:1 y forma de píldora, así que el borde no es su único identificador; botón en píldora y `font-semibold` (§3.1; el acceso se fija en `rounded-xl`), `soft` vigente para la superficie en reposo (§2.3), cabecera de tabla en versalitas (§3.12), botones de icono de la barra superior sin borde (§3.7), marco de contenido de 96 rem (§2.6). Ninguno cambia un contraste de texto. (5) **Pendientes del dueño o del CTO:** la **enmienda de la Firma** (§3 elem. 2 y §4 ítem 3.6; §6 de este contrato); si la excepción se vuelve a medir con `wcag-audit-patterns` y se documenta ante el cliente que lo pida; **Badge, `Avatar` de 40 px y el encabezado de página sin card**, que la lámina marca «Sí» y el encargo no listó (no se enmendaron); el espaciado de la cabecera de tabla; «Canal» frente a «Origen»; el destino del `StageFunnel` y del conmutador Tabla/Tablero en el listado de Oportunidades. (6) **Qué no se verificó:** ningún contraste se midió en navegador (cálculo WCAG propio sobre los tokens); que `var(--color-gray-300)` dentro de `@theme` sobreviva al build de Tailwind 4.2; la lista exacta de consumidores de `shadow-iwana-rest` y de `soft`; el recorte de la sombra `soft` por ancestros con `overflow` | (a) fe-platform: tokens y primitives de la lista de §1 (v2.53), en una ola coordinada y con el acceso fijado. (b) sr-qa: snapshots y E2E de botón, campo, tarjeta y cabecera de tabla. (c) `wcag-audit-patterns`: hallazgo abierto del campo claro. (d) CTO/dueño: enmienda de la Firma y los pendientes de (5) | Dueño (decisión); fe-platform; sr-qa; CTO | **Aceptado por el dueño** (riesgo); **abiertos** (a)-(d) |
 | 307 | **Barra por etapa de Oportunidades (detectado en v2.58).** `StackedBar` `ramp` 3 y 4 no llegan a 3:1 contra la tarjeta (1,53 / 1,75 y 2,38 / 2,28, claro / oscuro) y la celda no tiene leyenda visible: el reparto se dice en la descripción accesible y en el menú «Etapa», y la cifra del tramo solo aparece desde 18 px | Resuelto en v2.61: la barra por rampa se sustituye por series que pasan 3:1 sobre tarjeta y seleccionada, con el reparto en texto en la fila de chips (§3.33) | ds-owner, fe-platform | **Cerrado (v2.61)** |
-| 308 | **`MetricCard` seleccionada con dos aspectos.** `kpi` pinta fondo y visto; `StockIssuesSummary` y `PurchaseWorkspaceSummary` siguen solo con borde y sombra hasta converger | El dueño decidió un solo diseño (v2.61); se aplica en la ola 3 de §3.33, «Convergencia» | ds-owner, fe-platform | **Decidido; pendiente de construir** |
+| 308 | **`MetricCard` seleccionada con dos aspectos.** `kpi` pinta fondo y visto; `StockIssuesSummary` y `PurchaseWorkspaceSummary` siguen solo con borde y sombra hasta converger | El dueño decidió un solo diseño (v2.61); se aplica en la ola 3 de §3.33, «Convergencia» | ds-owner, fe-platform | **Cerrado** (v2.68, 2026-12-28) |
 
 D1-D5 confirmadas por el dueño el 2026-12-08. **D2 revisada el mismo día** (v1.1): la escala 8/12 queda superada por «Actual unificada» (24 px superficies, 16 px controles, 12 px ítems de pista, píldora en filtros de periodo, badges, chips y avatares); el resto de D1-D5 no cambia.
 

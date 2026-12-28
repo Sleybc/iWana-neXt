@@ -208,14 +208,17 @@ export function MetricCard({
   // Un texto (importe o cantidad con unidad) no cabe entero en una tarjeta estrecha: baja de talla
   // según el ancho del contenido y su largo, siempre con 34 px de línea. Con menos de 180 px va en
   // `text-xl`; desde 15 caracteres (importe de ocho cifras con centavos), ya con menos de 230; desde
-  // 12, `text-base` con menos de 150.
+  // 12, `text-base` con menos de 150. Uno corto y suelto (sin `longestValueLength`, hasta 9
+  // caracteres: «$ 3.483 M») cabe entero y solo baja con menos de 130.
+  const isShortLoneText =
+    longestValueLength === undefined && typeof value === 'string' && value.length <= 9;
   const isTextFigure = typeof value === 'string';
   const textLength = typeof value === 'string' ? (longestValueLength ?? value.length) : 0;
   const kpiFigure = (
     <span
       className={cn(
         'block whitespace-nowrap text-kpi font-bold tabular-nums text-iwana-primary dark:text-white',
-        isTextFigure && '@max-[180px]:text-xl/8.5',
+        isTextFigure && (isShortLoneText ? '@max-[130px]:text-xl/8.5' : '@max-[180px]:text-xl/8.5'),
         textLength >= 15 && '@max-[230px]:text-xl/8.5',
         textLength >= 12 && '@max-[150px]:text-base/8.5',
       )}
@@ -376,18 +379,24 @@ export function MetricCard({
   );
 }
 
+export interface MetricGridProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Tarjetas por fila desde 640 px de contenedor (v2.68); por debajo son siempre dos. */
+  columns?: 3 | 4 | undefined;
+}
+
 /**
- * Rejilla de indicadores (v2.61): grupo nombrado, dos tarjetas en fila y cuatro desde 640 px de
- * contenedor. El nombre (`aria-label`) es de la pantalla.
+ * Rejilla de indicadores (v2.61): grupo nombrado, dos tarjetas en fila y cuatro (o tres) desde
+ * 640 px de contenedor. El nombre (`aria-label`) es de la pantalla.
  */
-export const MetricGrid = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
+export const MetricGrid = React.forwardRef<HTMLDivElement, MetricGridProps>(
+  ({ className, columns = 4, ...props }, ref) => (
     <div className="@container">
       <div
         ref={ref}
         role="group"
         className={cn(
-          'grid grid-cols-2 gap-2 @min-[40rem]:grid-cols-4 @min-[40rem]:gap-3',
+          'grid grid-cols-2 gap-2 @min-[40rem]:gap-3',
+          columns === 3 ? '@min-[40rem]:grid-cols-3' : '@min-[40rem]:grid-cols-4',
           className,
         )}
         {...props}
