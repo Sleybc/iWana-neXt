@@ -1737,6 +1737,17 @@ describe('api-client cierre de sesión fallido', () => {
     expect(readStoredTenantSlug()).toBe('');
   });
 
+  it.each([403, 404])('un %i al cerrar termina aquí la sesión, sin aviso', async (status) => {
+    global.fetch = jest.fn(async () => createJsonResponse(status, {})) as unknown as typeof fetch;
+    const { authApi } = await import('./api-client');
+    const { persistTenantSlug, readStoredTenantSlug } = await import('./tenant-resolution');
+    persistTenantSlug('isp-demo');
+
+    await expect(authApi.logout('isp-demo')).resolves.toBeUndefined();
+
+    expect(readStoredTenantSlug()).toBe('');
+  });
+
   it('con un 401 definitivo da la sesión por cerrada y la limpia', async () => {
     global.fetch = jest.fn(async () => createJsonResponse(401, {})) as unknown as typeof fetch;
     const { authApi } = await import('./api-client');

@@ -69,6 +69,11 @@ export class ApiError extends Error {
   }
 }
 
+/** 429 y 5xx son pasajeros: la sesión puede seguir viva y vale la pena reintentar. */
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
 interface ApiEnvelope<T> {
   data: T;
 }
@@ -203,9 +208,9 @@ async function executeRefreshAccessToken(): Promise<string> {
   });
 
   if (!res.ok) {
-    // Solo un 429 o un 5xx son pasajeros: la sesión puede seguir viva, así que ni se sale ni se borra
-    // el token. Lo demás (401, 403 de empresa suspendida, 404) la da por terminada.
-    if (res.status === 429 || res.status >= 500) {
+    // Ante un fallo pasajero ni se sale ni se borra el token. Cualquier otro rechazo (401, 403 de
+    // empresa suspendida, 404) da la sesión por terminada.
+    if (isTransientStatus(res.status)) {
       throw new ApiError(
         res.status,
         'SESSION_REFRESH_FAILED',
@@ -460,9 +465,10 @@ export const authApi = {
         signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       });
     } catch (error) {
-      // Un 401 es que la sesión ya no existe. Cualquier otro fallo la deja abierta: se avisa y se
-      // conserva el token en memoria, que hace falta para reintentar.
-      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      // Sin respuesta, 429 o 5xx: la sesión sigue abierta, se avisa y se conserva el token en
+      // memoria para reintentar. Con otro rechazo (401, 403, 404) reintentar no sirve: se limpia lo
+      // local y se va al ingreso, aunque tras un 403 la cookie pueda seguir en el navegador.
+      if (!(error instanceof ApiError) || isTransientStatus(error.status)) throw error;
     }
     persistAccessToken('');
     clearPendingPlatformMfaLogin();

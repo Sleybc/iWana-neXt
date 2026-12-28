@@ -174,6 +174,15 @@ describe('api-client', () => {
     jest.useRealTimers();
   });
 
+  it.each([403, 404])('un %i al cerrar termina aquí la sesión, sin aviso', async (status) => {
+    persistAccessToken('valid-token');
+    (global.fetch as jest.Mock).mockResolvedValue(buildJsonResponse({}, status));
+
+    await expect(authApi.logout()).resolves.toBeUndefined();
+
+    expect(getStoredAccessToken()).toBe('');
+  });
+
   it('un cierre correcto, o un 401 de una sesión ya cerrada, borra el token', async () => {
     persistAccessToken('valid-token');
     (global.fetch as jest.Mock).mockResolvedValue(buildJsonResponse({ data: {} }));
