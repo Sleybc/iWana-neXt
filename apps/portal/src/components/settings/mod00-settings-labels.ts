@@ -780,5 +780,7 @@ export const SECTION_CHANGED_COPY = {
   profileDataGone:
     'El perfil ya no existe. Lo que escribiste sigue aquí, pero no se puede guardar.',
   profileRemoved: (name: string) => `El perfil «${name}» ya no existe. No guardamos nada.`,
+  profileAlreadyDeleted: (name: string) =>
+    `El perfil «${name}» ya no existe. Lo quitamos de la lista.`,
   profileGone: 'El perfil ya no existe. Lo que marcaste sigue aquí, pero no se puede guardar.',
 } as const;

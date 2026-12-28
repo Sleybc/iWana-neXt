@@ -2977,6 +2977,7 @@ describe('AccessControlSettingsClient, edición simultánea de los datos de un p
       listProfiles: jest.Mock;
       updateProfile: jest.Mock;
       replaceProfilePermissions: jest.Mock;
+      deleteProfile: jest.Mock;
     };
     tenantSelfApi: { getSettings: jest.Mock };
   };
@@ -3448,5 +3449,88 @@ describe('AccessControlSettingsClient, edición simultánea de los datos de un p
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(purposeField()).toHaveValue(FOREIGN);
+  });
+
+  async function deleteProfile(name: string) {
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: `Eliminar perfil ${name}` }))[0]!,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar perfil' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  }
+
+  const gone = () => Object.assign(new Error('no existe'), { status: 404 });
+
+  it.each([
+    ['eliminar', () => Promise.resolve(), 'Perfil eliminado correctamente.'],
+    [
+      'eliminar uno que otra persona ya eliminó',
+      () => Promise.reject(gone()),
+      'El perfil «Perfil Organización» ya no existe. Lo quitamos de la lista.',
+    ],
+  ])('%s conserva los accesos y la finalidad sin guardar de otro', async (_case, remove, text) => {
+    accessControlApi.deleteProfile.mockImplementationOnce(remove);
+    accessControlApi.replaceProfilePermissions.mockResolvedValue(profiles[2]);
+    accessControlApi.updateProfile.mockResolvedValue(profiles[2]);
+    await typePurposeInPanel();
+    await deleteProfile('Perfil Organización');
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    // La fila ya no está: el foco cae en el título de la lista.
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Perfiles personalizados' })).toHaveFocus(),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Editar perfil Perfil Organización' }),
+    ).not.toBeInTheDocument();
+    expect(sites()).toBeChecked();
+    expect(purposeField()).toHaveValue(OWN);
+    expect(accessControlApi.listProfiles).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(panelSaveButton());
+    await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
+    expect(
+      accessControlApi.replaceProfilePermissions.mock.calls[0][1].expectedPermissionKeys,
+    ).toEqual([AccessPermissionKey.SETTINGS_READ]);
+  });
+
+  it('eliminar el perfil del panel selecciona otro con su propio borrador', async () => {
+    accessControlApi.deleteProfile.mockResolvedValue(undefined);
+    accessControlApi.replaceProfilePermissions.mockResolvedValue(profiles[3]);
+    render(<AccessControlSettingsClient />);
+    await markSitesInPanel();
+    await deleteProfile('Perfil NOC lectura');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalled());
+    expect(accessControlApi.replaceProfilePermissions.mock.calls[0]).toEqual([
+      'profile-2',
+      {
+        permissionKeys: [AccessPermissionKey.ORGANIZATION_SITES_READ],
+        expectedPermissionKeys: [AccessPermissionKey.ORGANIZATION_SITES_READ],
+      },
+    ]);
+  });
+
+  it('guardar otro perfil no descarta la finalidad escrita sin cambios de accesos', async () => {
+    accessControlApi.listPermissions.mockResolvedValue({
+      ...permissionsCatalog,
+      permissions: permissionsCatalog.permissions.map((entry) => ({
+        ...entry,
+        personalData: entry.permissionKey === AccessPermissionKey.SETTINGS_READ,
+      })),
+    });
+    accessControlApi.updateProfile.mockResolvedValue(profiles[3]);
+    render(<AccessControlSettingsClient />);
+    fireEvent.change(await screen.findByLabelText(/Finalidad del uso de datos personales/), {
+      target: { value: OWN },
+    });
+    const dialog = await openDialog('Perfil Organización');
+    submit(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    expect(await screen.findByText('Perfil actualizado correctamente.')).toBeInTheDocument();
+    expect(purposeField()).toHaveValue(OWN);
+    expect(accessControlApi.listProfiles).toHaveBeenCalledTimes(1);
   });
 });

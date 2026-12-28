@@ -1173,11 +1173,12 @@ export function AccessControlSettingsClient() {
       if (changes?.purpose !== undefined && base?.id === purposeToKeepRef.current?.profileId) {
         purposeToKeepRef.current = null;
       }
-      // Con accesos sin guardar en el panel no se recarga nada: se quedan como están.
-      if (base && hasPermissionChanges) applyProfile(profile);
+      // Con accesos o finalidad sin guardar en el panel no se recarga ni se cambia de perfil.
+      const keepPanel = base && (hasPermissionChanges || purposeToKeepRef.current !== null);
+      if (keepPanel) applyProfile(profile);
       closeEditDialog();
       setCreationDraft(null);
-      if (base && hasPermissionChanges) {
+      if (keepPanel) {
         setFeedback('Perfil actualizado correctamente.');
         return;
       }
@@ -1205,20 +1206,28 @@ export function AccessControlSettingsClient() {
       if (base && dialogConflict.report(submitError)) return;
       if (base && (submitError as { status?: unknown }).status === 404) {
         closeEditDialog();
-        invalidateSettingsSource('accessProfiles');
-        const remaining = profilesRef.current.filter((profile) => profile.id !== base.id);
-        setProfiles(remaining);
-        if (selectedProfileIdRef.current === base.id) {
-          const next = remaining.find((profile) => !profile.isSystem) ?? null;
-          setSelectedProfileId(next?.id ?? null);
-          setDraftPermissionKeys(next?.permissions ?? []);
-        }
+        removeProfile(base.id);
         setError(SECTION_CHANGED_COPY.profileRemoved(base.name));
         return;
       }
       reportSaveError(submitError);
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  /**
+   * Quita de la lista un perfil que ya no existe, sin recargar: una relectura descartaría los
+   * accesos y la finalidad sin guardar de otro. Si era el del panel, pasa al siguiente.
+   */
+  function removeProfile(profileId: string) {
+    invalidateSettingsSource('accessProfiles');
+    const remaining = profilesRef.current.filter((profile) => profile.id !== profileId);
+    setProfiles(remaining);
+    if (selectedProfileIdRef.current === profileId) {
+      const next = remaining.find((profile) => !profile.isSystem) ?? null;
+      setSelectedProfileId(next?.id ?? null);
+      setDraftPermissionKeys(next?.permissions ?? []);
     }
   }
 
@@ -1235,24 +1244,26 @@ export function AccessControlSettingsClient() {
       return;
     }
 
-    const profileId = profilePendingDeletion.id;
+    const { id: profileId, name } = profilePendingDeletion;
     setIsSaving(true);
     setError(null);
     setFeedback(null);
 
     try {
       await accessControlApi.deleteProfile(profileId);
-      invalidateSettingsSource('accessProfiles');
+      removeProfile(profileId);
       setProfilePendingDeletion(null);
       setNextStepBanner(null);
       setFeedback('Perfil eliminado correctamente.');
-      if (selectedProfileId === profileId) {
-        setSelectedProfileId(null);
-        setDraftPermissionKeys([]);
-      }
-      await loadAccessControl();
     } catch (deleteError) {
       setNextStepBanner(null);
+      // Otra persona ya lo eliminó: también sale de la lista.
+      if ((deleteError as { status?: unknown }).status === 404) {
+        removeProfile(profileId);
+        setProfilePendingDeletion(null);
+        setError(SECTION_CHANGED_COPY.profileAlreadyDeleted(name));
+        return;
+      }
       setError(mapAccessControlError(deleteError, 'delete'));
     } finally {
       setIsSaving(false);
