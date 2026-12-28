@@ -146,6 +146,8 @@ function useLookup<T>({
   const [hasMore, setHasMore] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState(false);
+  /** Texto de la última búsqueda que respondió bien: solo de ella puede salir «vacío». */
+  const [settledQuery, setSettledQuery] = React.useState<string | null>(null);
   const [announcement, setAnnouncement] = React.useState('');
   const retryRef = React.useRef<HTMLButtonElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -170,6 +172,7 @@ function useLookup<T>({
     setHasMore(false);
     setLoading(false);
     setError(false);
+    setSettledQuery(null);
   }, []);
 
   /** Cancela lo pendiente y deja la lista sin carga ni error (cierre, elección, limpiar). */
@@ -203,6 +206,7 @@ function useLookup<T>({
         }
         const more = result.hasMore === true;
         setItems(result.items);
+        setSettledQuery(query);
         setHasMore(more);
         setLoading(false);
         setAnnouncement(labelsRef.current.count({ items: result.items, hasMore: more }));
@@ -215,6 +219,7 @@ function useLookup<T>({
           return;
         }
         setItems([]);
+        setSettledQuery(null);
         setHasMore(false);
         setLoading(false);
         setError(true);
@@ -286,6 +291,8 @@ function useLookup<T>({
     error,
     announcement,
     meetsThreshold,
+    /** El texto a buscar todavía no tiene respuesta (espera previa o petición en curso). */
+    unsearched: searchable && settledQuery !== trimmed,
     retryRef,
     abortPending,
     cancel,
@@ -298,13 +305,17 @@ function useLookup<T>({
 
 function phaseOf(
   open: boolean,
-  lookup: Pick<ReturnType<typeof useLookup>, 'error' | 'meetsThreshold' | 'loading' | 'items'>,
+  lookup: Pick<
+    ReturnType<typeof useLookup>,
+    'error' | 'meetsThreshold' | 'loading' | 'items' | 'unsearched'
+  >,
 ): Phase {
   if (!open) return 'closed';
   if (lookup.error) return 'error';
   if (!lookup.meetsThreshold) return 'threshold';
   if (lookup.loading) return 'loading';
-  return lookup.items.length === 0 ? 'empty' : 'results';
+  if (lookup.items.length > 0) return 'results';
+  return lookup.unsearched ? 'loading' : 'empty';
 }
 
 // --- Lista -------------------------------------------------------------------------------------
@@ -703,7 +714,8 @@ export function Combobox<T>({
           setEditing(true);
           setQuery(event.target.value);
           setOpen(true);
-          setError(false);
+          // Sin texto nuevo no hay búsqueda nueva: el error y su «Reintentar» se quedan.
+          if (event.target.value.trim() !== trimmed) setError(false);
           if (value) onValueChange(null);
         }}
         onKeyDown={handleKeyDown}
@@ -966,7 +978,7 @@ export function ComboboxMulti<T>({
         onChange={(event) => {
           setQuery(event.target.value);
           setOpen(true);
-          setError(false);
+          if (event.target.value.trim() !== trimmed) setError(false);
         }}
         onKeyDown={handleKeyDown}
       />

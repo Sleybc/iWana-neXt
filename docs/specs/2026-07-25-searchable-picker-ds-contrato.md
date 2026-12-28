@@ -215,9 +215,9 @@ Un solo estado dominante en el listbox (S6 es banda dentro de S3).
 | --- | --- | --- | --- |
 | **S0** | Listbox cerrado | Campo muestra `selectedItem.label` (single) o chips + placeholder (multi); Limpiar si hay valor | `value` / `selectedItem` / chips |
 | **S1** | Abierto y `q.trim().length < minChars` | Mensaje umbral; **sin** request | copy `labels.threshold` |
-| **S2** | Request en vuelo tras debounce | Skeleton **con forma de filas** (3 filas típicas); `aria-busy` | `SkeletonBlock` / `PortalSkeletonBlock` |
+| **S2** | Texto en umbral aún sin respuesta y sin opciones que mostrar (debounce), o request en vuelo | Skeleton **con forma de filas** (3 filas típicas); `aria-busy` | `SkeletonBlock` / `PortalSkeletonBlock` |
 | **S3** | `items.length ≥ 1` y no error | Listbox con ítem activo; foco permanece en combobox | `aria-activedescendant` |
-| **S4** | OK y `items.length === 0` | Copy vacío de búsqueda (≠ S1) | `labels.empty` |
+| **S4** | OK **del texto actual** y `items.length === 0` | Copy vacío de búsqueda (≠ S1) | `labels.empty` |
 | **S5** | Rechazo de `onSearch` | Mensaje + `Button` «Reintentar»; listbox/panel abierto | `labels.error` / `retry`; foco: ver §7 |
 | **S6** | S3 y `total > items.length` | Banda no bloqueante + anuncio en live region | `labels.truncated` |
 

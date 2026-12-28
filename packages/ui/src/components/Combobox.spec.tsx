@@ -624,3 +624,118 @@ describe('ComboboxMulti', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 });
+
+describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () => {
+  const NOTHING: ComboboxResult<Supplier> = { items: [] };
+  const busy = () => listbox()?.getAttribute('aria-busy') === 'true';
+  const announced = () => document.querySelector('[aria-live="polite"]')?.textContent;
+
+  async function type(text: string) {
+    await act(async () => {
+      typeText(input(), text);
+    });
+  }
+
+  it.each([
+    ['simple', Single],
+    ['múltiple', Multi],
+  ])('%s: carga durante la espera y «Sin resultados» solo al terminar', async (_, Field) => {
+    const onSearch = search(NOTHING);
+    render(<Field onSearch={onSearch} />);
+    await focusField();
+    await type('zz');
+
+    await flush(100);
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(busy()).toBe(true);
+    expect(listbox()?.textContent).not.toContain('Sin resultados');
+    expect(announced()).toBe('');
+
+    await flush(200);
+    expect(busy()).toBe(false);
+    expect(listbox()?.textContent).toContain('Sin resultados');
+    expect(announced()).toBe('0 resultados');
+  });
+
+  it('de un vacío a otro texto vuelve a cargar, sin anunciar en cada tecla', async () => {
+    render(<Single onSearch={search(NOTHING)} />);
+    await focusField();
+    await type('zz');
+    await flush(300);
+    await type('zzz');
+
+    expect(busy()).toBe(true);
+    expect(listbox()?.textContent).not.toContain('Sin resultados');
+    expect(announced()).toBe('0 resultados');
+
+    await flush(300);
+    expect(listbox()?.textContent).toContain('Sin resultados');
+  });
+
+  it('múltiple: cerrar durante la espera y reabrir busca y termina', async () => {
+    const onSearch = search(NOTHING);
+    render(<Multi onSearch={onSearch} />);
+    await focusField();
+    await type('zz');
+    await flush(100);
+    await act(async () => {
+      pressKey('Escape');
+    });
+    await flush(1000);
+    expect(listbox()).toBeNull();
+    expect(onSearch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pressKey('ArrowDown');
+    });
+    expect(busy()).toBe(true);
+    await flush(300);
+    expect(listbox()?.textContent).toContain('Sin resultados');
+  });
+
+  it('simple: cerrar durante la espera y reabrir vuelve al umbral, sin quedar cargando', async () => {
+    const onSearch = search(NOTHING);
+    render(<Single onSearch={onSearch} />);
+    await focusField();
+    await type('zz');
+    await act(async () => {
+      pressKey('Escape');
+    });
+    await flush(1000);
+    await act(async () => {
+      pressKey('ArrowDown');
+    });
+
+    expect(busy()).toBe(false);
+    expect(listbox()?.textContent).toContain('Escribe al menos 2 caracteres');
+    expect(onSearch).not.toHaveBeenCalled();
+  });
+
+  it('bajar del umbral y volver a escribir lo mismo carga, no muestra el vacío anterior', async () => {
+    render(<Single onSearch={search(NOTHING)} />);
+    await focusField();
+    await type('zz');
+    await flush(300);
+    await type('z');
+    expect(listbox()?.textContent).toContain('Escribe al menos 2 caracteres');
+    await type('zz');
+
+    expect(busy()).toBe(true);
+  });
+
+  it('un espacio tras un error lo conserva; otro texto carga de nuevo', async () => {
+    render(<Single onSearch={search(new Error('sin red'))} />);
+    await focusField();
+    await type('zz');
+    await flush(300);
+    await type('zz ');
+    await flush(1000);
+    expect(busy()).toBe(false);
+    expect(listbox()?.textContent).toContain('No fue posible buscar.');
+
+    await type('zza');
+    expect(busy()).toBe(true);
+    await flush(300);
+    expect(listbox()?.textContent).toContain('No fue posible buscar.');
+  });
+});
