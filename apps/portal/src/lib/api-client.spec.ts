@@ -1748,6 +1748,74 @@ describe('api-client cierre de sesión fallido', () => {
     expect(readStoredTenantSlug()).toBe('');
   });
 
+  /** `logout` responde `rejection`; `session/close`, lo que diga `close`. Anota las llamadas. */
+  async function rejectedLogout(rejection: number, close: () => Promise<MockResponse>) {
+    const { authApi } = await import('./api-client');
+    const { persistTenantSlug, readStoredTenantSlug } = await import('./tenant-resolution');
+    persistTenantSlug('isp-demo');
+    const calls: { path: string; init: RequestInit; slugAtCall: string }[] = [];
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit) => {
+      const path = String(input).slice(String(input).indexOf('/auth/'));
+      calls.push({ path, init, slugAtCall: readStoredTenantSlug() });
+      if (path === '/auth/session/close') return close();
+      return createJsonResponse(path === '/auth/refresh' ? 403 : rejection, {});
+    }) as unknown as typeof fetch;
+    return { authApi, readStoredTenantSlug, calls };
+  }
+
+  it.each([
+    [401, ['/auth/logout', '/auth/refresh', '/auth/session/close']],
+    [403, ['/auth/logout', '/auth/session/close']],
+    [404, ['/auth/logout', '/auth/session/close']],
+  ])('ante un %i cierra con la cookie de renovación antes de limpiar', async (status, paths) => {
+    const { authApi, readStoredTenantSlug, calls } = await rejectedLogout(status, async () =>
+      createJsonResponse(204, undefined),
+    );
+
+    await expect(authApi.logout()).resolves.toBeUndefined();
+
+    expect(calls.map((call) => call.path)).toEqual(paths);
+    const close = calls.at(-1)!;
+    const headers = new Headers(close.init.headers);
+    expect(close.init.method).toBe('POST');
+    expect(close.init.body).toBeUndefined();
+    expect(close.init.credentials).toBe('include');
+    expect(close.init.signal).toBeDefined();
+    expect(headers.get('X-Requested-With')).toBe('XMLHttpRequest');
+    expect(headers.get('X-Tenant-Slug')).toBe('isp-demo');
+    expect(close.slugAtCall).toBe('isp-demo');
+    expect(readStoredTenantSlug()).toBe('');
+  });
+
+  it.each([
+    ['sin red', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['un 429', async () => createJsonResponse(429, {})],
+    ['un 503', async () => createJsonResponse(503, {})],
+  ])('si el cierre por cookie acaba en %s, conserva todo y deja reintentar', async (_, fail) => {
+    let attempts = 0;
+    const { authApi, readStoredTenantSlug, calls } = await rejectedLogout(401, async () =>
+      ++attempts === 1 ? fail() : createJsonResponse(204, undefined),
+    );
+
+    await expect(authApi.logout()).rejects.toThrow();
+    expect(readStoredTenantSlug()).toBe('isp-demo');
+
+    // Con la sesión ya terminada en el cliente, el reintento llega igual al servidor.
+    await expect(authApi.logout()).resolves.toBeUndefined();
+    expect(calls.at(-1)!.path).toBe('/auth/session/close');
+    expect(readStoredTenantSlug()).toBe('');
+  });
+
+  it.each([400, 403, 404])('si el cierre por cookie da %i, limpia y no atrapa', async (status) => {
+    const { authApi, readStoredTenantSlug } = await rejectedLogout(403, async () =>
+      createJsonResponse(status, {}),
+    );
+
+    await expect(authApi.logout()).resolves.toBeUndefined();
+
+    expect(readStoredTenantSlug()).toBe('');
+  });
+
   it('con un 401 definitivo da la sesión por cerrada y la limpia', async () => {
     global.fetch = jest.fn(async () => createJsonResponse(401, {})) as unknown as typeof fetch;
     const { authApi } = await import('./api-client');

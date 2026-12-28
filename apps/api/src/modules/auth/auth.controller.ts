@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Header,
   HttpCode,
@@ -504,6 +505,48 @@ export class AuthController {
     }
 
     return { data: { message: 'Sesion cerrada correctamente.' } };
+  }
+
+  /**
+   * POST /api/v1/auth/session/close
+   * Cierra la sesión del portal solo con su cookie de renovación: sirve con el access vencido y
+   * con la empresa suspendida. Responde igual exista o no la sesión.
+   */
+  @Public()
+  @Post('session/close')
+  // El servicio audita LOGOUT cuando revoca algo.
+  @SkipAudit()
+  @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(60) } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Cerrar la sesión del portal con su cookie de renovación' })
+  @ApiResponse({ status: 204, description: 'No queda sesión en este navegador.' })
+  @ApiResponse({ status: 400, description: 'Falta la empresa (X-Tenant-Slug).' })
+  @ApiResponse({ status: 403, description: 'Falta la cabecera X-Requested-With.' })
+  @ApiResponse({ status: 404, description: 'Empresa no encontrada.' })
+  @ApiResponse({ status: 429, description: 'Demasiadas solicitudes.' })
+  @ApiResponse({ status: 500, description: 'No se pudo revocar; las cookies se borran.' })
+  async closeSession(
+    @Request() req: ExpressRequest,
+    @Response({ passthrough: true }) res: ExpressResponse,
+  ): Promise<void> {
+    // `CsrfGuard` exime las rutas públicas: la cabecera se exige aquí, también con Bearer.
+    if (!req.headers['x-requested-with']) {
+      throw new ForbiddenException(
+        'Petición rechazada por protección CSRF: falta la cabecera X-Requested-With.',
+      );
+    }
+
+    const cookies = (req.cookies ?? {}) as Record<string, string>;
+    const rawRefreshToken = cookies[tenantRefreshCookieName()];
+
+    try {
+      if (rawRefreshToken) {
+        await this.authService.closeTenantSession(rawRefreshToken);
+      }
+    } finally {
+      res.clearCookie(tenantRefreshCookieName(), this.refreshCookieOptions());
+      res.clearCookie(tenantAccessCookieName(), this.accessCookieOptions());
+    }
   }
 
   /**

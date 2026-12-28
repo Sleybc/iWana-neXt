@@ -988,4 +988,27 @@ test.describe('Portal — cierre de sesión que falla', () => {
     await expect(page).toHaveURL(/\/auth\/login/);
     await expect(failure(page)).toBeHidden();
   });
+
+  test('con un 403 cierra con la cookie de renovación y llega al ingreso sin avisos', async ({
+    page,
+  }) => {
+    await setupSessionRecoveryMocks(page, createSessionRecoveryMockState());
+    const closeHeaders: Record<string, string>[] = [];
+    await page.route('**/api/v1/auth/logout', (route) => route.fulfill({ status: 403, json: {} }));
+    await page.route('**/api/v1/auth/session/close', (route) => {
+      closeHeaders.push(route.request().headers());
+      return route.fulfill({ status: 204 });
+    });
+    await loginViaUi(page);
+
+    await logout(page);
+
+    await expect(page).toHaveURL(/\/auth\/login/);
+    await expect(failure(page)).toBeHidden();
+    expect(closeHeaders).toHaveLength(1);
+    expect(closeHeaders[0]).toMatchObject({
+      'x-requested-with': 'XMLHttpRequest',
+      'x-tenant-slug': expect.any(String),
+    });
+  });
 });

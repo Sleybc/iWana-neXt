@@ -58,6 +58,7 @@ export const PUBLIC_ROUTES_WITHOUT_TENANT: readonly string[] = [
 export const PUBLIC_ROUTES_WITH_TENANT: readonly string[] = [
   '/auth/login',
   '/auth/refresh',
+  '/auth/session/close',
   '/auth/forgot-password',
   '/auth/reset-password',
   '/auth/email/verify',

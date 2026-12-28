@@ -52,8 +52,8 @@ type TenantResolutionRequest = Request & {
  *   token verificado, no de un valor controlado por el cliente.
  *
  * Rechaza con 404 si el tenant no existe.
- * Rechaza con 403 si el tenant esta SUSPENDED, INACTIVE o MARKED_FOR_DELETION, salvo
- * `POST /auth/logout` con JWT verificado.
+ * Rechaza con 403 si el tenant esta SUSPENDED, INACTIVE o MARKED_FOR_DELETION, salvo en el
+ * cierre de sesión (`closesSession`).
  *
  * NOTA: Este middleware NO debe aplicarse a los endpoints de administracion
  * de tenants (/api/v1/tenants) ya que esos operan en el schema publico
@@ -240,12 +240,7 @@ export class TenantMiddleware implements NestMiddleware {
     next: NextFunction,
     source: TenantResolutionSource,
   ): void {
-    // Cerrar la sesión no opera la empresa: aunque no esté operable, la persona debe poder salir.
-    const isVerifiedLogout =
-      source === 'jwt-verified' &&
-      req.method === 'POST' &&
-      this.getNormalizedPath(req) === '/auth/logout';
-    if (!isVerifiedLogout) {
+    if (!this.closesSession(req, source)) {
       this.ensureTenantIsOperable(tenant.slug, tenant.status);
     }
     this.markResolutionSource(req, source);
@@ -258,6 +253,19 @@ export class TenantMiddleware implements NestMiddleware {
       },
       () => next(),
     );
+  }
+
+  /**
+   * Cerrar la sesión no opera la empresa: aunque no esté operable, la persona debe poder salir.
+   * `/auth/session/close` solo actúa sobre la cookie que recibe; `/auth/logout` actúa sobre la
+   * identidad y por eso exige el JWT verificado.
+   */
+  private closesSession(req: Request, source: TenantResolutionSource): boolean {
+    if (req.method !== 'POST') {
+      return false;
+    }
+    const path = this.getNormalizedPath(req);
+    return path === '/auth/session/close' || (path === '/auth/logout' && source === 'jwt-verified');
   }
 
   private markResolutionSource(req: Request, source: TenantResolutionSource): void {

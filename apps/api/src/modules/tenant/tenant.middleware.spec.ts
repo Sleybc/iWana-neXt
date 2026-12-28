@@ -288,6 +288,32 @@ describe('TenantMiddleware', () => {
       },
     );
 
+    it.each([TenantStatus.SUSPENDED, TenantStatus.INACTIVE, TenantStatus.MARKED_FOR_DELETION])(
+      'con %s deja pasar POST /auth/session/close, con JWT o con X-Tenant-Slug, y solo esa ruta',
+      async (status) => {
+        useVerifiedJwt(status);
+        tenantService.findBySlug.mockResolvedValue(buildTenant({ status }));
+        const next = jest.fn();
+        const anonymous = (method: string, originalUrl: string): Request =>
+          buildRequest({ method, originalUrl, headers: { 'x-tenant-slug': 'iwana' } });
+
+        for (const build of [authenticated, anonymous]) {
+          await middleware.use(build('POST', '/api/v1/auth/session/close'), {} as Response, next);
+          for (const [method, url] of [
+            ['GET', '/api/v1/auth/session/close'],
+            ['POST', '/api/v1/auth/session'],
+            ['POST', '/api/v1/auth/session/close-all'],
+            ['POST', '/api/v1/auth/session/close/otra'],
+          ] as const) {
+            await expect(middleware.use(build(method, url), {} as Response, next)).rejects.toThrow(
+              ForbiddenException,
+            );
+          }
+        }
+        expect(next).toHaveBeenCalledTimes(2);
+      },
+    );
+
     it('el cierre con un schema que no coincide sigue en 401', async () => {
       useVerifiedJwt(TenantStatus.SUSPENDED, 'tenant_falso');
 

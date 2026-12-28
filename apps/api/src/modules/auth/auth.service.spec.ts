@@ -882,6 +882,65 @@ describe('AuthService', () => {
     });
   });
 
+  describe('closeTenantSession()', () => {
+    function setupSession(presented: object | null, affected = 1) {
+      const update = jest.fn().mockResolvedValue({ affected });
+      const findOne = jest.fn().mockResolvedValueOnce(presented).mockResolvedValue(null);
+      setupRunInTenantSchema({ findOne, update });
+      const audit = jest.spyOn(service['auditService'], 'log').mockResolvedValue(undefined);
+      return { update, audit };
+    }
+    const presented = { userId: 'user-uuid-1', familyId: 'familia-1' };
+
+    it('revoca solo los tokens vivos de la familia y audita a la persona de la fila', async () => {
+      const { update, audit } = setupSession(presented);
+
+      await service.closeTenantSession('raw-refresh-token');
+
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith(
+        expect.anything(),
+        { familyId: 'familia-1', revokedAt: expect.objectContaining({ _type: 'isNull' }) },
+        { revokedAt: expect.any(Date), revokeReason: 'LOGOUT' },
+      );
+      expect(audit).toHaveBeenCalledWith({
+        action: 'LOGOUT',
+        entityType: 'User',
+        entityId: 'user-uuid-1',
+        userId: 'user-uuid-1',
+        tenantId: 'tenant-test-uuid',
+        schemaName: 'tenant_test',
+      });
+    });
+
+    it('con una cookie que no corresponde a la empresa no revoca ni audita', async () => {
+      const { update, audit } = setupSession(null);
+
+      await service.closeTenantSession('raw-refresh-token');
+
+      expect(update).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it('con la sesión ya cerrada no audita', async () => {
+      const { audit } = setupSession(presented, 0);
+
+      await service.closeTenantSession('raw-refresh-token');
+
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it('propaga el fallo de la base de datos sin auditar', async () => {
+      const { update, audit } = setupSession(presented);
+      update.mockRejectedValue(new Error('postgres caído'));
+
+      await expect(service.closeTenantSession('raw-refresh-token')).rejects.toThrow(
+        'postgres caído',
+      );
+      expect(audit).not.toHaveBeenCalled();
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // MFA — SETUP
   // ---------------------------------------------------------------------------

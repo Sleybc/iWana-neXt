@@ -490,6 +490,11 @@ function isTransientStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+/** Sin respuesta, 429 o 5xx: la sesión puede seguir abierta. Otro rechazo no mejora al reintentar. */
+function isTransientFailure(error: unknown): boolean {
+  return !(error instanceof ApiError) || isTransientStatus(error.status);
+}
+
 function readStoredAccessToken(): string {
   return inMemoryAccessToken ?? '';
 }
@@ -1545,11 +1550,22 @@ export const authApi = {
     try {
       await request<{ message: string }>('/auth/logout', { method: 'POST' }, tenantSlug);
     } catch (error) {
-      // Sin respuesta, 429 o 5xx: la sesión sigue abierta, se avisa y se conserva lo necesario para
-      // reintentar (token, empresa y renovación proactiva). Con otro rechazo (401, 403, 404)
-      // reintentar no sirve: se limpia lo local y se va al ingreso, aunque tras un 403 la cookie
-      // pueda seguir en el navegador.
-      if (!(error instanceof ApiError) || isTransientStatus(error.status)) throw error;
+      // Un fallo pasajero deja la sesión abierta: se avisa y se conserva lo necesario para
+      // reintentar (token, empresa y renovación proactiva).
+      if (isTransientFailure(error)) throw error;
+      // Rechazado (401, 403 de empresa suspendida, 404): la cookie puede seguir viva. Se cierra con
+      // la de renovación; `skipAuth` salta el estado terminal y la renovación, y omite la cabecera
+      // CSRF. La empresa se conserva hasta aquí porque de ella sale `X-Tenant-Slug`.
+      try {
+        await request<void>(
+          '/auth/session/close',
+          { method: 'POST', skipAuth: true, headers: { 'X-Requested-With': 'XMLHttpRequest' } },
+          tenantSlug,
+        );
+      } catch (closeError) {
+        // Si la rechazan, reintentar no sirve: se limpia lo local y se va al ingreso.
+        if (isTransientFailure(closeError)) throw closeError;
+      }
     }
     persistAccessToken('');
     // B2: el logout cancela la renovación proactiva y sus listeners.

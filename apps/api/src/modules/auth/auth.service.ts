@@ -1309,6 +1309,45 @@ export class AuthService {
     });
   }
 
+  /**
+   * Cierra la sesión de la empresa resuelta a la que pertenece este refresh: revoca los tokens
+   * vivos de su familia, sin tocar otras sesiones ni motivos anteriores.
+   */
+  async closeTenantSession(rawRefreshToken: string): Promise<void> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const tokenHash = this.hashToken(rawRefreshToken);
+
+    const userId = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const presented = await qr.manager.findOne(RefreshToken, { where: { tokenHash } });
+      if (!presented) {
+        this.logger.warn('SESSION_CLOSE_UNMATCHED — la cookie no corresponde a una sesión.');
+        return null;
+      }
+      // Mismo bloqueo que la rotación: una renovación simultánea no deja vivo a su sucesor.
+      await qr.manager.findOne(User, {
+        where: { id: presented.userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const { affected } = await qr.manager.update(
+        RefreshToken,
+        { familyId: presented.familyId, revokedAt: IsNull() },
+        { revokedAt: new Date(), revokeReason: 'LOGOUT' },
+      );
+      return affected ? presented.userId : null;
+    });
+
+    if (userId) {
+      void this.auditService.log({
+        action: AuditAction.LOGOUT,
+        entityType: 'User',
+        entityId: userId,
+        userId,
+        tenantId,
+        schemaName,
+      });
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // MFA TOTP
   // ---------------------------------------------------------------------------
