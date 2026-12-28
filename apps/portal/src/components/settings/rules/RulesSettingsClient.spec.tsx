@@ -4,14 +4,10 @@ import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { RulesSettingsClient } from './RulesSettingsClient';
 
-const replaceMock = jest.fn();
+let mockQuery = '';
 
 jest.mock('next/navigation', () => ({
-  useRouter: (() => {
-    let router: Record<string, unknown> | undefined;
-    return () => (router ??= { replace: replaceMock, push: jest.fn() });
-  })(),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
 jest.mock('@/components/auth/AuthProvider', () => ({
@@ -100,7 +96,7 @@ jest.mock('@/components/commercial/TaxSimulatorPanel', () => ({
 
 describe('RulesSettingsClient', () => {
   beforeEach(() => {
-    replaceMock.mockReset();
+    mockQuery = '';
     setPermissions([
       ...ACCOUNTANT_KEYS,
       AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
@@ -121,75 +117,80 @@ describe('RulesSettingsClient', () => {
     });
   });
 
-  it('muestra los cuatro destinos y aterriza en Impuestos', async () => {
+  const SCREENS = {
+    'tax-catalog': ['Impuestos', 'Tributos y tarifas'],
+    'tax-rules-app': ['Aplicación de impuestos', 'A quién y cuándo se cobra cada impuesto'],
+    compatibility: ['Reemplazos de catálogo', 'Qué producto puede sustituir a otro'],
+    'tax-simulator': ['Simulador', 'Calcula un caso antes de facturar'],
+  } as const;
+
+  /** Encabezado y panel dicen cuál pantalla se pintó: las pestañas las pone el marco. */
+  async function expectScreen(tab: keyof typeof SCREENS) {
+    const [title, description] = SCREENS[tab];
+    const panel = `${tab}-panel`;
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getByText(description)).toBeInTheDocument();
+    return screen.findByTestId(panel);
+  }
+
+  it('no pinta pestañas propias y aterriza en Impuestos', async () => {
     render(<RulesSettingsClient />);
 
-    expect(screen.getByRole('heading', { name: 'Impuestos' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Reemplazos' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Impuestos' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Aplicación de impuestos' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Simulador' })).toBeInTheDocument();
-    expect(await screen.findByTestId('tax-catalog-panel')).toBeInTheDocument();
+    await expectScreen('tax-catalog');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('navega a Aplicación de impuestos', async () => {
-    render(<RulesSettingsClient />);
+  it.each(['tax-rules-app', 'compatibility', 'tax-simulator'] as const)(
+    'con ?tab=%s pinta solo esa pantalla',
+    async (tab) => {
+      mockQuery = `tab=${tab}`;
+      render(<RulesSettingsClient />);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Aplicación de impuestos' }));
+      await expectScreen(tab);
+      expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
+    },
+  );
 
-    expect(replaceMock).toHaveBeenCalledWith('/dashboard/settings/rules?tab=tax-rules-app', {
-      scroll: false,
-    });
-  });
-
-  it('contable: edita impuestos y no los reemplazos; ve solo las pestañas de su lectura', async () => {
+  it('contable: edita impuestos y una pestaña sin lectura cae a Impuestos', async () => {
     setPermissions(ACCOUNTANT_KEYS);
+    mockQuery = 'tab=compatibility';
     render(<RulesSettingsClient />);
 
-    expect(screen.queryByRole('tab', { name: 'Reemplazos' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Simulador' })).toBeInTheDocument();
-    expect(await screen.findByTestId('tax-catalog-panel')).toHaveAttribute('data-can-edit', 'true');
+    expect(await expectScreen('tax-catalog')).toHaveAttribute('data-can-edit', 'true');
+    expect(screen.queryByTestId('compatibility-panel')).not.toBeInTheDocument();
   });
 
-  it('ventas: ve el simulador y no la edición tributaria ni las pestañas de impuestos', async () => {
-    setPermissions([
-      AccessPermissionKey.TAXATION_SIMULATE,
-      AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
-    ]);
-    render(<RulesSettingsClient />);
+  it.each(['', 'tab=tax-rules-app'])(
+    'ventas: sin lectura de impuestos (?%s) cae a la primera visible y sin edición',
+    async (query) => {
+      setPermissions([
+        AccessPermissionKey.TAXATION_SIMULATE,
+        AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ,
+      ]);
+      mockQuery = query;
+      render(<RulesSettingsClient />);
 
-    expect(screen.getByRole('tab', { name: 'Simulador' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Reemplazos' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Impuestos' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Aplicación de impuestos' })).not.toBeInTheDocument();
-    // Sin lectura de impuestos, aterriza en la primera pestaña visible y sin edición.
-    expect(await screen.findByTestId('compatibility-panel')).toHaveAttribute(
-      'data-can-edit',
-      'false',
-    );
-    expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
-  });
+      expect(await expectScreen('compatibility')).toHaveAttribute('data-can-edit', 'false');
+      expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('tax-rules-app-panel')).not.toBeInTheDocument();
+    },
+  );
 
   it('soporte y auditoría: solo compatibilidad, en lectura', async () => {
     setPermissions([AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ]);
+    mockQuery = 'tab=tax-simulator';
     render(<RulesSettingsClient />);
 
-    expect(screen.getByRole('tab', { name: 'Reemplazos' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.queryByRole('tab', { name: 'Simulador' })).not.toBeInTheDocument();
-    expect(await screen.findByTestId('compatibility-panel')).toHaveAttribute(
-      'data-can-edit',
-      'false',
-    );
+    expect(await expectScreen('compatibility')).toHaveAttribute('data-can-edit', 'false');
+    expect(screen.queryByTestId('tax-simulator-panel')).not.toBeInTheDocument();
   });
 
   it('sin ninguna lectura muestra la página restringida', () => {
     setPermissions([AccessPermissionKey.COMMERCIAL_CATALOG_READ]);
     render(<RulesSettingsClient />);
 
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByText(/Tu cuenta no incluye el acceso/)).toBeInTheDocument();
     expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
   });
 

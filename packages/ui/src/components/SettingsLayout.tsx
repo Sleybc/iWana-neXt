@@ -1,50 +1,153 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronLeft } from 'lucide-react';
-import { interactiveFocusClassName } from '../focus';
-import { cn } from '../lib/utils';
+import { Check, ChevronDown, ChevronLeft } from 'lucide-react';
 import { Button } from './Button';
-import { Card } from './Card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './DropdownMenu';
+import { TabsNav, TabsNavLink } from './Tabs';
+import { cn } from '../lib/utils';
 
 /**
- * `SettingsLayout` (contrato DS 2026-12-08 §3.18, enmendado por la spec MOD00 2026-12-26 §13): el
- * marco de las subpáginas de Configuración. Desde `xl`, raíl de secciones y columna (768 px; sin
- * tope con `contentWidth="wide"`); bajo `xl`, sin raíl y con el retorno «‹ Configuración». La columna
- * es el contenedor `settings`: la maqueta de la pantalla responde a ella (`@…/settings:`), no a la
- * ventana. El `h1`, los permisos, los datos y la guarda de salida son de la pantalla.
+ * `SettingsLayout` (contrato DS 2026-12-08 §3.18, v2.69; spec MOD00 2026-12-26 §16): el marco de las
+ * subpáginas de Configuración. En todos los anchos, encima de la columna: retorno «‹ Configuración»,
+ * selector de grupo y pestañas del grupo actual. La columna (768 px; sin tope con
+ * `contentWidth="wide"`) es el contenedor `settings`: la maqueta de la pantalla responde a ella
+ * (`@…/settings:`), no a la ventana. El `h1`, los permisos, los datos y la guarda de salida son de
+ * la pantalla.
  */
 export interface SettingsLayoutProps {
-  /** Áreas en orden de lectura; un área sin ítems no se pinta. */
+  /** Grupos en orden de lectura, ya filtrados; un ítem = una pestaña. Un grupo sin ítems no se ofrece. */
   areas: readonly {
     id: string;
     label: string;
     items: readonly { id: string; label: string; href: string }[];
   }[];
-  /** Sección actual; sin él, ningún `aria-current`. */
+  /** Pestaña actual; de ella sale el grupo. Sin ella, o si no existe, solo se ve el retorno. */
   activeItemId?: string | undefined;
-  /** Destino de «‹ Configuración», solo bajo `xl`. */
   homeHref: string;
-  /** Nombre accesible y título del raíl. */
+  /** Rótulo del retorno y de la lista de grupos. */
   navLabel?: string;
-  /** Enlace del router (p. ej. `next/link`); recibe `href`, `className` y `aria-current`. */
+  /** Enlace del router; recibe `href`, `className`, `ref`, `role`, `onClick` y `aria-*`. */
   linkComponent?: React.ElementType;
   /** `form` (defecto): 768 px. `wide`: todo el ancho, para pantallas de tablas y editores. */
   contentWidth?: 'form' | 'wide';
   children: React.ReactNode;
 }
 
-/** Aire que queda entre el ítem activo y el borde del raíl al desplazarlo. */
-const REVEAL_MARGIN = 12;
+type Area = SettingsLayoutProps['areas'][number];
 
-/** Desplaza solo el raíl (`scrollIntoView` movería también la página). */
-function revealInRail(rail: HTMLElement) {
-  const item = rail.querySelector<HTMLElement>('[aria-current="page"]');
-  if (!item) return;
-  const box = rail.getBoundingClientRect();
-  const target = item.getBoundingClientRect();
-  if (target.top < box.top) rail.scrollTop -= box.top - target.top + REVEAL_MARGIN;
-  else if (target.bottom > box.bottom) rail.scrollTop += target.bottom - box.bottom + REVEAL_MARGIN;
+interface GroupSelectorProps {
+  areas: readonly Area[];
+  current: Area;
+  navLabel: string;
+  linkComponent: React.ElementType;
+}
+
+function GroupSelector({ areas, current, navLabel, linkComponent: Link }: GroupSelectorProps) {
+  const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  /** Un enlace por grupo que sigue montado con la lista cerrada. */
+  const routerLinksRef = React.useRef<HTMLDivElement>(null);
+
+  // `useLeaveGuard` detiene el clic en la captura de `window`, antes de que llegue al ítem. El foco
+  // vuelve al botón en esa misma fase: ahí lo devuelve «Seguir editando» y, al moverlo la
+  // confirmación a su diálogo, la lista se cierra. Efecto de maqueta para quedar registrado antes
+  // que la guarda, que escucha desde un efecto normal.
+  React.useLayoutEffect(() => {
+    const returnFocus = (event: MouseEvent) => {
+      if (listRef.current?.contains(event.target as Node)) {
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('click', returnFocus, true);
+    return () => window.removeEventListener('click', returnFocus, true);
+  }, []);
+
+  // Al cambiar de pantalla sin elegir en la lista («atrás») no se queda abierta.
+  React.useEffect(() => setOpen(false), [current.id]);
+
+  const closeWhenFocusLeaves = (event: React.FocusEvent) => {
+    const next = event.relatedTarget;
+    if (next && next !== triggerRef.current && !listRef.current?.contains(next)) setOpen(false);
+  };
+
+  // «Salir sin guardar» repite el clic sobre el ítem, que ya no está montado: se le pasa al enlace
+  // que sí lo está, para que navegue el router y no haya recarga.
+  const followWithRouter = React.useCallback((event: Event) => {
+    const item = event.currentTarget as HTMLElement;
+    if (item.isConnected) return;
+    const twin = Array.from(routerLinksRef.current?.querySelectorAll('a') ?? []).find(
+      (link) => link.getAttribute('href') === item.getAttribute('href'),
+    );
+    if (!twin) return;
+    event.preventDefault();
+    twin.click();
+  }, []);
+  const itemRef = React.useCallback(
+    (node: HTMLElement | null) => {
+      node?.addEventListener('click', followWithRouter);
+    },
+    [followWithRouter],
+  );
+
+  return (
+    <>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild ref={triggerRef} onBlur={closeWhenFocusLeaves}>
+          <Button
+            variant="secondary"
+            aria-label={`Cambiar de grupo: ${current.label}`}
+            className="min-w-0 max-w-full aria-expanded:border-iwana-primary dark:aria-expanded:border-iwana-primary-300 [&_svg]:transition-transform aria-expanded:[&_svg]:rotate-180 motion-reduce:[&_svg]:transition-none"
+          >
+            <span className="truncate">{current.label}</span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        {/* El alto máximo solo actúa con la ventana muy baja (ampliación al 400 %). */}
+        <DropdownMenuContent
+          ref={listRef}
+          align="start"
+          width="w-64 max-sm:w-auto"
+          className="max-h-[calc(100dvh-1rem)] overflow-y-auto max-sm:left-4! max-sm:right-4!"
+          aria-label={`Grupos de ${navLabel}`}
+          onBlur={closeWhenFocusLeaves}
+        >
+          {areas.map((area) => {
+            const selected = area.id === current.id;
+            return (
+              <DropdownMenuItem
+                key={area.id}
+                asChild
+                ref={itemRef}
+                className="h-10 pointer-coarse:h-11 aria-[current=true]:font-semibold aria-[current=true]:text-iwana-primary dark:aria-[current=true]:text-white"
+              >
+                <Link href={area.items[0]!.href} aria-current={selected ? 'true' : undefined}>
+                  {area.label}
+                  {selected ? (
+                    <Check
+                      aria-hidden="true"
+                      className="ml-auto size-4 shrink-0 text-iwana-secondary-700 dark:text-iwana-secondary-400"
+                    />
+                  ) : null}
+                </Link>
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <div ref={routerLinksRef} hidden>
+        {areas.map((area) => (
+          <Link key={area.id} href={area.items[0]!.href} tabIndex={-1} />
+        ))}
+      </div>
+    </>
+  );
 }
 
 export function SettingsLayout({
@@ -56,90 +159,50 @@ export function SettingsLayout({
   contentWidth = 'form',
   children,
 }: SettingsLayoutProps) {
-  const id = React.useId();
-  const railRef = React.useRef<HTMLDivElement>(null);
-  const visibleAreas = areas.filter((area) => area.items.length > 0);
-  // Clave estable: un `areas` nuevo en cada render no debe pisar el desplazamiento de la persona.
-  const itemsKey = visibleAreas.flatMap((area) => area.items.map((item) => item.id)).join();
-
-  React.useEffect(() => {
-    const rail = railRef.current;
-    if (!rail) return;
-    revealInRail(rail);
-    // Bajo `xl` el raíl no tiene caja: se revela cuando la ventana vuelve a mostrarlo.
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => revealInRail(rail));
-    observer.observe(rail);
-    return () => observer.disconnect();
-  }, [activeItemId, itemsKey]);
+  const groups = areas.filter((area) => area.items.length > 0);
+  const current = groups.find((area) => area.items.some((item) => item.id === activeItemId));
 
   return (
-    <div className="grid gap-8 xl:grid-cols-[15rem_minmax(0,1fr)] xl:items-start">
-      <nav aria-label={navLabel} className="max-xl:hidden xl:sticky xl:top-22">
-        {/* Se desplaza la tarjeta y no el `nav`: así conserva borde y esquinas cuando no cabe. */}
-        <Card
-          ref={railRef}
-          className="flex flex-col gap-3 p-3 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto"
-        >
-          <p className="px-3 text-lg font-semibold text-iwana-primary dark:text-white/90">
-            {navLabel}
-          </p>
-          {visibleAreas.map((area) => {
-            const labelId = `${id}-${area.id}`;
-            return (
-              <div key={area.id} role="group" aria-labelledby={labelId}>
-                <p
-                  id={labelId}
-                  className="flex h-8 items-center px-3 text-xs font-semibold text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                >
-                  {area.label}
-                </p>
-                <ul className="flex flex-col gap-1">
-                  {area.items.map((item) => {
-                    const active = item.id === activeItemId;
-                    return (
-                      <li key={item.id}>
-                        <Link
-                          href={item.href}
-                          aria-current={active ? 'page' : undefined}
-                          className={cn(
-                            'relative flex min-h-10 items-center rounded-xl px-3 py-2 text-sm transition-colors duration-150 pointer-coarse:min-h-11',
-                            interactiveFocusClassName,
-                            active
-                              ? 'bg-iwana-surface-soft font-semibold text-iwana-primary dark:bg-dark-surface-3 dark:text-white'
-                              : 'font-medium text-iwana-neutral-800 hover:bg-iwana-surface-soft hover:text-iwana-primary dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-3 dark:hover:text-white',
-                          )}
-                        >
-                          {active ? (
-                            <span
-                              aria-hidden="true"
-                              className="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-iwana-secondary dark:bg-iwana-secondary-400"
-                            />
-                          ) : null}
-                          {item.label}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </Card>
-      </nav>
+    <div>
+      <div className="mb-6 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Button asChild variant="ghost" className="-ml-3 px-3">
+            <Link href={homeHref}>
+              <ChevronLeft aria-hidden="true" />
+              <span>
+                <span className="sr-only">Volver a </span>
+                {navLabel}
+              </span>
+            </Link>
+          </Button>
+          {current && groups.length > 1 ? (
+            <GroupSelector
+              areas={groups}
+              current={current}
+              navLabel={navLabel}
+              linkComponent={Link}
+            />
+          ) : null}
+          {current && groups.length === 1 ? (
+            <span className="inline-flex min-h-10 items-center px-2 text-sm font-semibold text-iwana-primary pointer-coarse:min-h-11 dark:text-white/90">
+              {current.label}
+            </span>
+          ) : null}
+        </div>
+        {current && current.items.length > 1 ? (
+          <TabsNav aria-label={`Secciones de ${current.label}`}>
+            {current.items.map((item) => (
+              <TabsNavLink key={item.id} asChild active={item.id === activeItemId}>
+                <Link href={item.href}>{item.label}</Link>
+              </TabsNavLink>
+            ))}
+          </TabsNav>
+        ) : null}
+      </div>
       <div
         data-settings-content=""
         className={cn('@container/settings w-full min-w-0', contentWidth === 'form' && 'max-w-3xl')}
       >
-        <Button asChild variant="ghost" size="sm" className="-ml-3 mb-1 xl:hidden">
-          <Link href={homeHref}>
-            <ChevronLeft aria-hidden="true" />
-            <span>
-              <span className="sr-only">Volver a </span>
-              {navLabel}
-            </span>
-          </Link>
-        </Button>
         <div className="flex flex-col gap-6">{children}</div>
       </div>
     </div>

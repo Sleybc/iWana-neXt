@@ -1,6 +1,6 @@
 # MOD00 — Centro de configuración del portal
 
-**Versión:** 1.0 · **Estado:** Aprobado por el dueño el 2026-12-26 (§1 a §13) y el 2026-12-27 (§14 y §15) · **Fecha:** 2026-12-26 · **Módulo:** MOD00
+**Versión:** 1.0 · **Estado:** Aprobado por el dueño el 2026-12-26 (§1 a §13) el 2026-12-27 (§14 y §15) y el 2026-12-28 (§16) · **Fecha:** 2026-12-26 · **Módulo:** MOD00
 **Rector:** `docs/adrs/ADR-040-Configuracion-Control-Plane-Organizacion-Acceso.md` (D1), ADR-084, ADR-120
 **Base:** contrato DS `2026-12-08-lenguaje-visual-unico-ds-contrato.md` §3.13, §3.18 · spec `2026-08-15-mod00-settings-priority-dynamic-design.md`
 **Informe vivo:** `docs/informes/INFORME-MOD00-CONFIGURACION-CONTROL-PLANE-v1.0.md`
@@ -69,7 +69,7 @@ Orden: cabecera «Configuración», buscador, «Por resolver», índice. Índice
 
 | Estado               | Comportamiento                                                                                                                                                                                                                                                                                                       |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Carga                | Las filas se pintan de inmediato; cada valor tiene su esqueleto y texto «Cargando valor» para lector de pantalla. Subpágina: esqueleto con forma de contenido; el raíl permanece                                                                                                                                     |
+| Carga                | Las filas se pintan de inmediato; cada valor tiene su esqueleto y texto «Cargando valor» para lector de pantalla. Subpágina: esqueleto con forma de contenido; el marco permanece                                                                                                                                    |
 | Fuente caída         | Solo esa fila queda sin valor (muestra su descripción). Subpágina: «No pudimos cargar esta sección» + «Reintentar»                                                                                                                                                                                                   |
 | Vacío                | Sin ninguna sección permitida: el menú no pinta «Configuración» y la ruta muestra `StatusPage forbidden` (§3.18)                                                                                                                                                                                                     |
 | Sin permiso por URL  | `StatusPage forbidden` dentro del layout, sin `aria-current`                                                                                                                                                                                                                                                         |
@@ -89,9 +89,11 @@ Horarios no tiene solo lectura (sus lecturas exigen `organization.hours.manage`)
 
 ## 5. Subpáginas, retorno y foco
 
-- `SettingsLayout` de §3.18: raíl desde `xl`, «‹ Configuración» debajo (con «Volver a » para lector), raíl con nombre accesible «Configuración», columna de 768 px. Sin selector desplegable.
+> §16 (aprobada el 2026-12-28) reemplaza el raíl por un selector de grupo y pestañas; donde esta spec diga «raíl», manda §16.
+
+- `SettingsLayout` de §3.18: «‹ Configuración» en todos los anchos (con «Volver a » para lector), selector de grupo y pestañas (§16), columna de 768 px.
 - Al navegar, el foco va al título (`tabIndex -1`, `outline-none`); en la primera carga no se mueve el foco. «‹ Configuración» y el retorno del navegador vuelven al inicio con foco en su título; recomendado: restaurar la búsqueda y la posición.
-- Con cambios sin guardar, raíl, «‹ Configuración», menú principal y cierre de pestaña pasan por `useLeaveGuard` («¿Salir sin guardar?» · «Seguir editando» / «Salir sin guardar»).
+- Con cambios sin guardar, selector, pestañas, «‹ Configuración», menú principal y cierre de pestaña pasan por `useLeaveGuard` («¿Salir sin guardar?» · «Seguir editando» / «Salir sin guardar»).
 - «Último cambio: <fecha larga>» solo si la fuente lo da; la persona, solo si hay fuente verificada.
 
 ## 6. «Antes → Después» y frase viva
@@ -138,14 +140,14 @@ Con 0 días dice «el día en que empieza». El criterio es el de `computeGenera
 - **CA-3** Ninguna fila muestra un valor sin fuente; una segunda visita dentro de 60 s no repite peticiones.
 - **CA-4** «Por resolver» muestra todos los motivos activos de sección permitida, con el copy vigente y sin cantidades.
 - **CA-5** `iva`, `mora` y `festivos` encuentran sus secciones; `2fa` y `mfa` encuentran la verificación sin que esos términos aparezcan en pantalla.
-- **CA-6** En `xl` hay raíl; debajo, «‹ Configuración»; al navegar el foco va al título y salir con cambios pide confirmación.
+- **CA-6** «‹ Configuración», selector y pestañas según §16; al navegar el foco va al título y salir con cambios pide confirmación.
 - **CA-7** Todo formulario de reglas muestra «Antes → Después» y efecto antes de guardar; la frase viva existe solo en los tres casos de §1.
 - **CA-8** En solo lectura no hay control editable ni pie de guardado.
 - **CA-9** El conflicto de facturación conserva lo escrito, no guarda y enfoca la alerta.
 - **CA-10** `field-operations` redirige a `calendar`; `#sedes` y `#horario-base` llevan a su sección.
 - **CA-11** A 390, 768 y 1440 px, en claro y oscuro: sin desplazamiento horizontal, contraste AA, objetivos de 44 px y foco visible.
 - **CA-12** La primera entrega no muestra ninguna fila marcada «Propuesta».
-- **CA-13** Donde el prototipo difiera, manda esto: el ítem activo queda a la vista dentro del raíl; en solo lectura los interruptores se ven deshabilitados; el contador móvil de cada área muestra solo sus pendientes, con nombre accesible; «Guardar cambios» inhabilitado dice por qué, también tras un conflicto; el aviso de solo lectura dice «Tu cuenta no incluye el acceso para cambiarla».
+- **CA-13** Donde el prototipo difiera, manda esto: la pestaña activa queda a la vista; en solo lectura los interruptores se ven deshabilitados; el contador móvil de cada área muestra solo sus pendientes, con nombre accesible; «Guardar cambios» inhabilitado dice por qué, también tras un conflicto; el aviso de solo lectura dice «Tu cuenta no incluye el acceso para cambiarla».
 
 ## 9. Primitives y contratos
 
@@ -260,7 +262,7 @@ interface LiveSentenceProps {
 
 | Estado       | Comportamiento y texto                                                                                                                                                                                                            |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Carga        | Esqueleto con forma de contenido y «Cargando» para lector; el raíl permanece                                                                                                                                                      |
+| Carga        | Esqueleto con forma de contenido y «Cargando» para lector; el marco permanece                                                                                                                                                     |
 | Error        | «No pudimos cargar {las reglas \| las plantillas \| los plazos \| el historial}» · «Revisa la conexión e intenta de nuevo.» · «Reintentar»                                                                                        |
 | Solo lectura | Tiempos y plantillas: «Solo puedes consultar esta configuración» · «Tu cuenta no incluye el acceso para cambiarla. Pídelo a una persona administradora.» Sin botones de cambio. Conservación es de consulta para todos: sin aviso |
 | Sin lectura  | La fila no se pinta; por dirección directa, `StatusPage forbidden`                                                                                                                                                                |
@@ -343,7 +345,7 @@ El expediente de vinculación tiene su propia regla (ADR-094 D7, enmienda 1.1).
 
 ### 14.5 Exportación del historial
 
-**No es una pantalla nueva:** es la acción «Exportar» en «Historial de actividad» (`/dashboard/actividad`, fuera del raíl), para no duplicar el listado. **Quién:** `audit.logs.export` (por defecto, solo administración; auditoría queda fuera a propósito).
+**No es una pantalla nueva:** es la acción «Exportar» en «Historial de actividad» (`/dashboard/actividad`, fuera de las pestañas), para no duplicar el listado. **Quién:** `audit.logs.export` (por defecto, solo administración; auditoría queda fuera a propósito).
 
 **Flujo:** «Exportar» → diálogo con «Desde» y «Hasta» (mes en curso por defecto; si el listado ya tiene filtros, se heredan) → descarga.
 
@@ -434,3 +436,66 @@ Descartado: elegir columnas o formato, exportaciones programadas, envío por cor
 - **Fuera:** marca (solo envía lo tocado), verificación en dos pasos (un solo valor), volver al horario de la empresa, días especiales (se crean o se borran) y consola de plataforma.
 - **Escrituras internas:** la precondición es de las rutas. Al cambiar el correo de acceso del administrador principal, el contacto de la empresa se sincroniza sin ella.
 - **Corrección asociada:** `PATCH /tenants/me/profile` descartaba `nitDv` y la pantalla decía que quedaba guardado.
+
+## 16. Un solo menú: selector de grupo y pestañas
+
+**Aprobado por el dueño el 2026-12-28.** **Mockup:** `docs/prototipo/prototipo_configuracion_navegacion.html` (datos ficticios; compara «Propuesta» y «Hoy»).
+
+**Problema.** Al abrir una opción, el raíl queda pegado al menú principal. A 1302 px deja 688 px al contenido, mide 1312 px de alto en una caja de 864, y sus rótulos fijos se ven igual que los grupos plegables del menú principal, que sí son botones.
+
+**Decisión.** Se retira el raíl en todos los anchos. Encima del título de cada pantalla quedan «‹ Configuración», un selector de grupo y las pestañas del grupo. La portada (§3 y §4) y el menú principal no cambian.
+
+### 16.1 Grupos y pestañas
+
+Solo cuentan las filas cuya pantalla vive bajo `/dashboard/settings/`. Dos filas de la misma pantalla comparten pestaña.
+
+| Grupo                   | Pestañas                                                                  |
+| ----------------------- | ------------------------------------------------------------------------- |
+| Empresa                 | Datos y sedes · Horarios y calendario · Marca                             |
+| Equipo y seguridad      | Sin pestañas: Perfiles de acceso, que incluye Verificación en dos pasos   |
+| Clientes y ventas       | Etiquetas de suscriptor · Reemplazos de catálogo                          |
+| Atención                | Sin pestañas: Tiempos de atención                                         |
+| Campo                   | Sin pestañas: Plantillas de órdenes de trabajo                            |
+| Facturación e impuestos | Política de facturación · Impuestos · Aplicación de impuestos · Simulador |
+| Datos y cumplimiento    | Importaciones · Conservación de datos                                     |
+
+- Usuarios, Historial de cambios, Catálogo comercial, Ajustes de red y Privacidad abren su módulo: siguen en la portada y no son pestañas. Por eso Red no aparece en el selector.
+- El orden es el de §2. Sin permiso, la pestaña no se pinta; un grupo sin pantallas visibles no sale en el selector.
+- La pantalla de reglas (`settings/rules`) pierde su fila propia de pestañas: repetía Impuestos, Aplicación de impuestos, Reemplazos y Simulador, que ya se alcanzan desde el marco con los mismos permisos.
+- «Datos y sedes» se usa cuando se ven las dos filas; con una sola, la pestaña lleva el nombre de esa fila.
+
+### 16.2 Comportamiento
+
+| Elemento            | Regla                                                                                                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| «‹ Configuración»   | Visible en todos los anchos; vuelve a la portada como en §5                                                                                                                                                             |
+| Selector            | Botón con el nombre del grupo y flecha; nombre accesible «Cambiar de grupo: <grupo>». Abre la lista de grupos, con el actual marcado. Elegir uno abre su primera pantalla visible. Con un solo grupo es texto, no botón |
+| Pestañas            | Enlaces con `aria-current="page"` en una región «Secciones de <grupo>». Con una sola pantalla no se pintan                                                                                                              |
+| Título              | Sigue siendo el `h1` de cada pantalla, debajo de las pestañas; el nombre del grupo no es un encabezado                                                                                                                  |
+| Foco                | Al navegar, al `h1`; con ancla, al encabezado de su sección (§5 y §7). Escape cierra la lista y devuelve el foco al botón                                                                                               |
+| Cambios sin guardar | Selector, pestañas y «‹ Configuración» son enlaces reales y pasan por `useLeaveGuard`. Si la persona sigue editando, la lista queda cerrada y nada se pierde                                                            |
+| Sin permiso         | La pantalla «Sin permiso» muestra solo «‹ Configuración»                                                                                                                                                                |
+| Subpantallas        | El informe de una importación conserva activa «Importaciones»                                                                                                                                                           |
+| Ancho               | Los formularios siguen en 768 px; las pantallas anchas ganan los 272 px del raíl y su hueco                                                                                                                             |
+| Bajo 640 px         | La lista ocupa el ancho de la columna; si el selector no cabe junto al retorno, baja de línea; las pestañas se desplazan de lado con la activa a la vista                                                               |
+
+### 16.3 Piezas y enmiendas
+
+Sin primitives ni tokens nuevos: `DropdownMenu`, `TabsNav`, `TabsNavLink` y `PageHeader` ya existen. `SettingsLayout` conserva su nombre y cambia por dentro; su único consumidor es `SettingsShell`.
+
+- **`ds-owner`, contrato §3.18:** retirar raíl, título del raíl y corte en `xl`; describir selector y pestañas. Cambio no aditivo.
+- **Esta spec:** §3, §5, CA-6, CA-13 y §14 ya lo recogen; §9, §10 y §13 quedan como registro de lo decidido el 2026-12-26.
+- **Pruebas:** `SettingsLayout.spec.tsx`, `SettingsShell.spec.tsx`, `settings-active.spec.ts` y los E2E `portal-settings-federated-shell`, `portal-settings-arrival-focus`, `portal-settings-reglas-plantillas` y `portal-settings-calendar`.
+
+### 16.4 Criterios de aceptación
+
+- **CA-26** Ninguna pantalla de Configuración muestra un segundo menú lateral, en ningún ancho.
+- **CA-27** Con todos los permisos, grupos y pestañas son los de §16.1; sin un permiso desaparece solo lo suyo.
+- **CA-28** Desde cualquier pantalla se llega a otro grupo sin pasar por la portada, con ratón y solo con teclado.
+- **CA-29** Las direcciones y anclas actuales abren la misma pantalla, con su grupo y su pestaña marcados.
+- **CA-30** Con cambios sin guardar, selector, pestañas y retorno piden confirmación.
+- **CA-31** A 320, 390, 768, 1024 y 1440 px, en claro y oscuro: sin desplazamiento horizontal de la página, lista dentro de la ventana, pestaña activa a la vista, objetivos táctiles de 44 px, contraste AA y foco visible.
+
+### 16.5 Fuera de alcance y no verificado
+
+Fuera: portada, menú principal, contenido de las pantallas, permisos y servidor. No verificado: lector de pantalla, prueba con usuarios y el efecto del ancho extra en las tablas de Horarios, Perfiles de acceso e Impuestos.

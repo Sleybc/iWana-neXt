@@ -5,8 +5,8 @@ import type { SettingsValueId } from './settings-values';
 
 /**
  * Mapa único de Configuración (spec 2026-12-26 §2, D3): áreas, filas, permisos, sinónimos y fuente
- * del valor. Solo entran las secciones con pantalla. La forma `{ id, label, items }` es la que
- * recibe `SettingsLayout` en las subpantallas.
+ * del valor. Solo entran las secciones con pantalla. Las filas alimentan el inicio; las
+ * subpantallas reciben las pestañas de `getSettingsTabs` (§16.1).
  */
 export type SettingsRowId =
   | 'datos'
@@ -38,6 +38,8 @@ export type SettingsPermissionRule =
 export interface SettingsRow {
   id: SettingsRowId;
   label: string;
+  /** Rótulo de la pestaña cuando reúne esta fila y otra de su misma pantalla. */
+  tabLabel?: string;
   description: string;
   href: string;
   permission: SettingsPermissionRule;
@@ -64,6 +66,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
       {
         id: 'datos',
         label: 'Datos de la empresa',
+        tabLabel: 'Datos y sedes',
         description: 'Identificación y contacto',
         href: '/dashboard/settings/organization',
         permission: requires(AccessPermissionKey.TENANT_READ),
@@ -315,4 +318,40 @@ export function getVisibleSettingsAreas(
     ...area,
     items: area.items.filter((row) => allows(row.permission)),
   })).filter((area) => area.items.length > 0);
+}
+
+/** Solo las pantallas bajo esta ruta son pestañas; el resto abre su módulo (§16.1). */
+const SETTINGS_SCREENS_PATH = '/dashboard/settings/';
+
+/** Pantalla de una fila: la ruta y la consulta; el ancla solo señala una sección dentro de ella. */
+const screenOf = (href: string) => href.split('#')[0]!;
+
+/**
+ * Grupos y pestañas de las subpantallas a partir de las áreas visibles (spec §16.1): las filas de
+ * una misma pantalla comparten pestaña, con el id y el enlace de la primera, y un grupo sin
+ * pantallas no se ofrece.
+ */
+export function getSettingsTabs(areas: readonly SettingsArea[]) {
+  return areas
+    .map((area) => {
+      const screens = new Map<string, SettingsRow[]>();
+      for (const row of area.items) {
+        if (!row.href.startsWith(SETTINGS_SCREENS_PATH)) continue;
+        const screen = screenOf(row.href);
+        screens.set(screen, [...(screens.get(screen) ?? []), row]);
+      }
+      return {
+        id: area.id,
+        label: area.label,
+        items: Array.from(screens.values(), (rows) => {
+          const first = rows[0]!;
+          return {
+            id: first.id,
+            label: rows.length > 1 ? (first.tabLabel ?? first.label) : first.label,
+            href: first.href,
+          };
+        }),
+      };
+    })
+    .filter((area) => area.items.length > 0);
 }

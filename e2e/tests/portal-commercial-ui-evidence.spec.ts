@@ -420,7 +420,13 @@ test.describe('Portal Comercial — evidencia visual UI alineada', () => {
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveURL(/\/dashboard\/settings\/rules\?tab=tax-simulator/);
     await expect(page.getByRole('heading', { level: 1, name: 'Simulador' })).toBeVisible();
-    await expect(page.getByRole('tablist', { name: 'Secciones de reglas' })).toBeVisible();
+    // La pantalla no pinta fila propia: la pestaña actual la marca el marco de Configuración.
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Secciones de Facturación e impuestos', exact: true })
+        .locator('[aria-current="page"]'),
+    ).toHaveAccessibleName('Simulador');
+    await expect(page.getByRole('tablist')).toHaveCount(0);
 
     await page.goto('/dashboard/commercial?tab=compatibility');
     await page.waitForLoadState('networkidle');

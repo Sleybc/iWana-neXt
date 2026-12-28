@@ -1,34 +1,15 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  SkeletonBlock,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  PageHeader,
-} from '@iwana/ui';
+import { useSearchParams } from 'next/navigation';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useRulesAccess } from '@/components/commercial/commercial-access';
 import { RULES_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
-import { SETTINGS_AREAS, type SettingsRowId } from '../settings-map';
-import {
-  getRulesSettingsNavGroups,
-  getVisibleRulesSettingsTabs,
-  isRulesSettingsNavId,
-} from './rules-settings-nav';
+import { SETTINGS_AREAS, type SettingsRow, type SettingsRowId } from '../settings-map';
+import { getVisibleRulesSettingsTabs } from './rules-settings-nav';
 import { SettingsReadOnlyNotice } from '../SettingsReadOnlyNotice';
-import {
-  buildRulesSettingsHref,
-  parseRulesSettingsTab,
-  type RulesSettingsTab,
-} from './rules-settings-params';
+import { parseRulesSettingsTab, type RulesSettingsTab } from './rules-settings-params';
 
 const TAB_ROWS: Record<RulesSettingsTab, SettingsRowId> = {
   compatibility: 'reemplazos',
@@ -37,10 +18,10 @@ const TAB_ROWS: Record<RulesSettingsTab, SettingsRowId> = {
   'tax-simulator': 'simulador',
 };
 
-/** El título de la subpantalla es el rótulo de su fila en Configuración. */
-function getTabTitle(tab: RulesSettingsTab): string {
+/** La fila de la pantalla en Configuración: de ella salen el título y la descripción. */
+function getTabRow(tab: RulesSettingsTab): SettingsRow {
   const rows = SETTINGS_AREAS.flatMap((area) => area.items);
-  return rows.find((row) => row.id === TAB_ROWS[tab])?.label ?? RULES_SETTINGS_COPY.pageTitle;
+  return rows.find((row) => row.id === TAB_ROWS[tab]) as SettingsRow;
 }
 
 function TabPanelFallback() {
@@ -77,7 +58,6 @@ const TaxSimulatorPanel = dynamic(
 
 export function RulesSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const access = useRulesAccess();
   const requestedTab = parseRulesSettingsTab(searchParams.get('tab'));
@@ -92,18 +72,7 @@ export function RulesSettingsClient() {
     (activeTab === 'tax-catalog' && !access.canEditTax && !access.canDeleteTaxDefinition) ||
     (activeTab === 'tax-rules-app' && !access.canEditTax);
 
-  const handleNavChange = useCallback(
-    (id: string) => {
-      if (!isRulesSettingsNavId(id)) {
-        return;
-      }
-
-      router.replace(buildRulesSettingsHref(id), { scroll: false });
-    },
-    [router],
-  );
-
-  const pageTitle = getTabTitle(activeTab ?? requestedTab);
+  const { label: pageTitle, description } = getTabRow(activeTab ?? requestedTab);
 
   if (authLoading || access.loading) {
     return (
@@ -128,36 +97,24 @@ export function RulesSettingsClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={pageTitle} description={RULES_SETTINGS_COPY.pageSubtitle} />
+      <PageHeader title={pageTitle} description={description} />
 
-      <Tabs variant="underline" value={activeTab} onValueChange={handleNavChange}>
-        <TabsList aria-label={RULES_SETTINGS_COPY.navAriaLabel}>
-          {getRulesSettingsNavGroups(visibleTabs)
-            .flatMap((group) => group.items)
-            .map(({ id, label, icon: Icon }) => (
-              <TabsTrigger key={id} value={id}>
-                <Icon aria-hidden="true" />
-                {label}
-              </TabsTrigger>
-            ))}
-        </TabsList>
-        <TabsContent value={activeTab} className="space-y-4">
-          {tabReadOnly ? <SettingsReadOnlyNotice /> : null}
-          {activeTab === 'compatibility' ? (
-            <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
-          ) : null}
-          {activeTab === 'tax-catalog' ? (
-            <TaxCatalogManager
-              canEdit={access.canEditTax}
-              canDelete={access.canDeleteTaxDefinition}
-            />
-          ) : null}
-          {activeTab === 'tax-rules-app' ? (
-            <TaxApplicationRulesManager canEdit={access.canEditTax} />
-          ) : null}
-          {activeTab === 'tax-simulator' ? <TaxSimulatorPanel /> : null}
-        </TabsContent>
-      </Tabs>
+      <div className="space-y-4">
+        {tabReadOnly ? <SettingsReadOnlyNotice /> : null}
+        {activeTab === 'compatibility' ? (
+          <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
+        ) : null}
+        {activeTab === 'tax-catalog' ? (
+          <TaxCatalogManager
+            canEdit={access.canEditTax}
+            canDelete={access.canDeleteTaxDefinition}
+          />
+        ) : null}
+        {activeTab === 'tax-rules-app' ? (
+          <TaxApplicationRulesManager canEdit={access.canEditTax} />
+        ) : null}
+        {activeTab === 'tax-simulator' ? <TaxSimulatorPanel /> : null}
+      </div>
     </div>
   );
 }

@@ -84,4 +84,36 @@ describe('TabsNav', () => {
     });
     expect(container.querySelectorAll('a')[1]?.getAttribute('href')).toBe('/dos');
   });
+
+  it('deja a la vista la activa cuando solo cambia aria-current, p. ej. con «atrás»', async () => {
+    const lefts: Record<string, number> = { '/uno': 40, '/dos': 300 };
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const left = lefts[this.getAttribute('href') ?? ''] ?? 0;
+      const width = this.tagName === 'NAV' ? 200 : 60;
+      return { left, right: left + width } as DOMRect;
+    };
+    const nav = (active: string) =>
+      act(async () =>
+        root.render(
+          <TabsNav aria-label="Secciones de prueba">
+            <TabsNavLink href="/uno" active={active === '/uno'}>
+              Uno
+            </TabsNavLink>
+            <TabsNavLink href="/dos" active={active === '/dos'}>
+              Dos
+            </TabsNavLink>
+          </TabsNav>,
+        ),
+      );
+    try {
+      await nav('/uno');
+      const list = container.querySelector('nav')!;
+      expect(list.scrollLeft).toBe(0);
+      await nav('/dos');
+      expect(list.scrollLeft).toBe(184); // 360 - (200 - 24)
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
 });

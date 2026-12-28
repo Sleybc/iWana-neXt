@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { SettingsLayout, StatusPage } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { getActiveSettingsRow, isSettingsRouteDenied } from './settings-active';
-import { getVisibleSettingsAreas } from './settings-map';
+import { getActiveSettingsTab, isSettingsRouteDenied } from './settings-active';
+import { getSettingsTabs, getVisibleSettingsAreas } from './settings-map';
 import { RULES_SETTINGS_PATH } from './rules/rules-settings-params';
 import { useArrivalFocus } from './use-arrival-focus';
 
@@ -59,8 +59,8 @@ function SettingsFrame({ children }: { children: ReactNode }) {
   return (
     <div onClick={onClick}>
       <SettingsLayout
-        areas={areas}
-        activeItemId={denied ? undefined : getActiveSettingsRow(areas, pathname, tab, hash ?? '')}
+        areas={getSettingsTabs(areas)}
+        activeItemId={denied ? undefined : getActiveSettingsTab(areas, pathname, tab)}
         homeHref="/dashboard/settings"
         linkComponent={Link}
         contentWidth={WIDE_ROUTES.includes(pathname) ? 'wide' : 'form'}
@@ -77,7 +77,7 @@ function SettingsFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** Marco de las subpantallas de Configuración: raíl, retorno, permisos y foco (spec §5). */
+/** Marco de las subpantallas de Configuración: navegación, permisos y foco (spec §5 y §16). */
 export function SettingsShell({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={null}>

@@ -1,6 +1,9 @@
 import type { AccessPermissionKey } from '@iwana/shared';
-import { RULES_SETTINGS_NAV_GROUPS } from './rules/rules-settings-nav';
-import { parseRulesSettingsTab, RULES_SETTINGS_PATH } from './rules/rules-settings-params';
+import {
+  parseRulesSettingsTab,
+  RULES_SETTINGS_PATH,
+  RULES_SETTINGS_TABS,
+} from './rules/rules-settings-params';
 import {
   getVisibleSettingsAreas,
   SETTINGS_AREAS,
@@ -22,31 +25,31 @@ function rowsAt(areas: readonly SettingsArea[], pathname: string): SettingsRow[]
 }
 
 /**
- * Fila actual del raíl. En Reglas decide `?tab` y, si esa pestaña no se puede ver, la primera que la
- * pantalla abre en su lugar. En Organización y Accesos hay dos filas por ruta: la del ancla de la
- * URL y, sin ancla, la de la pantalla entera (la primera).
+ * Pestaña actual (spec §16.1): la de la pantalla de `pathname`, con el id de su primera fila visible.
+ * En Reglas decide `?tab` y, si esa pestaña no se puede ver, la primera que la pantalla abre en su
+ * lugar. El ancla no cuenta: las filas de una misma pantalla comparten pestaña.
  */
-export function getActiveSettingsRow(
+export function getActiveSettingsTab(
   areas: readonly SettingsArea[],
   pathname: string,
   tab: string | null,
-  hash: string,
 ): SettingsRowId | undefined {
   const rows = rowsAt(areas, pathname);
 
   if (pathname === RULES_SETTINGS_PATH) {
-    const order = RULES_SETTINGS_NAV_GROUPS.flatMap((group) => group.items.map((item) => item.id));
     const tabOf = (row: SettingsRow) =>
       parseRulesSettingsTab(parts(row.href).searchParams.get('tab'));
     const requested = parseRulesSettingsTab(tab);
 
     return (
       rows.find((row) => tabOf(row) === requested) ??
-      [...rows].sort((a, b) => order.indexOf(tabOf(a)) - order.indexOf(tabOf(b)))[0]
+      [...rows].sort(
+        (a, b) => RULES_SETTINGS_TABS.indexOf(tabOf(a)) - RULES_SETTINGS_TABS.indexOf(tabOf(b)),
+      )[0]
     )?.id;
   }
 
-  return (rows.find((row) => parts(row.href).hash === hash) ?? rows[0])?.id;
+  return rows[0]?.id;
 }
 
 /** La ruta tiene filas en el mapa y la sesión no puede ver ninguna. */

@@ -22,8 +22,8 @@ export function revealHorizontally(scroller: HTMLElement, target: Element) {
  * Desborde (§3.8): con más contenido que ancho, `data-fade-start` / `data-fade-end` atenúan solo
  * el lado con contenido oculto; el CSS (`.iwana-tabs-fade`, globals.css) compone la máscara.
  *
- * Con `activeSelector`, lo activo queda a la vista al abrir, al cambiar `activeValue` y cuando
- * cambia el ancho.
+ * Con `activeSelector`, lo activo queda a la vista al abrir, al cambiar `activeValue` o qué enlace
+ * lleva `aria-current`, y cuando cambia el ancho.
  */
 export function useOverflowFade(
   ref: React.RefObject<HTMLElement | null>,
@@ -55,9 +55,16 @@ export function useOverflowFade(
       reveal();
     };
     observeTabs();
+    // En los enlaces de ruta (`TabsNav`) lo activo cambia solo por atributo, p. ej. con «atrás».
+    // De la lista de hijos interesa la propia; los cambios más adentro no desplazan nada.
     const mutations =
-      typeof MutationObserver === 'undefined' ? null : new MutationObserver(observeTabs);
-    mutations?.observe(list, { childList: true });
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver((records) => {
+            if (records.some((record) => record.type === 'attributes' || record.target === list))
+              observeTabs();
+          });
+    mutations?.observe(list, { childList: true, subtree: true, attributeFilter: ['aria-current'] });
     return () => {
       list.removeEventListener('scroll', update);
       observer?.disconnect();

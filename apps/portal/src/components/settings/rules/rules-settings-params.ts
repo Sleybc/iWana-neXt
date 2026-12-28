@@ -2,10 +2,11 @@ import { resolveCommercialRoute } from '@/components/commercial/commercial-tab-p
 
 export type RulesSettingsTab = 'compatibility' | 'tax-catalog' | 'tax-rules-app' | 'tax-simulator';
 
+/** En orden: la pantalla abre la primera que la persona pueda ver. */
 export const RULES_SETTINGS_TABS: RulesSettingsTab[] = [
-  'compatibility',
   'tax-catalog',
   'tax-rules-app',
+  'compatibility',
   'tax-simulator',
 ];
 

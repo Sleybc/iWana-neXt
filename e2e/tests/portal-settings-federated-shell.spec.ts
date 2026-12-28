@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -453,7 +453,18 @@ const pendingPanel = (page: Page) =>
   main(page)
     .getByRole('region')
     .filter({ has: page.getByRole('heading', { name: 'Por resolver' }) });
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Configuración', exact: true });
+/** El segundo menú lateral que §16 retira: no debe volver. */
+const sideMenu = (page: Page) =>
+  page.getByRole('navigation', { name: 'Configuración', exact: true });
+const groupTabs = (page: Page, group: string) =>
+  page.getByRole('navigation', { name: `Secciones de ${group}`, exact: true });
+const groupSelector = (page: Page) => page.getByRole('button', { name: /^Cambiar de grupo:/ });
+const groupList = (page: Page) => page.getByRole('menu', { name: 'Grupos de Configuración' });
+const backLink = (page: Page) => page.getByRole('link', { name: 'Volver a Configuración' });
+async function chooseGroup(page: Page, group: string) {
+  await groupSelector(page).click();
+  await groupList(page).getByRole('menuitem', { name: group, exact: true }).click();
+}
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Buscar en la configuración' });
 
 async function expectHomeValues(page: Page) {
@@ -744,21 +755,24 @@ test.describe('Centro de configuración · buscador', () => {
 
 test.describe('Centro de configuración · subpantallas', () => {
   // La primera carga sin foco se prueba en portal-settings-arrival-focus, sin traza.
-  test('raíl con la sección actual a la vista y foco en el título al navegar', async ({ page }) => {
+  test('pestaña actual a la vista y foco en el título al navegar', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await setup(page);
 
     await page.goto('/dashboard/settings/rules?tab=tax-simulator');
-    const current = rail(page).locator('[aria-current="page"]');
-    await expect(current).toHaveText('Simulador');
-    await expect(current).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('link', { name: 'Volver a Configuración' })).toBeHidden();
+    const tabs = groupTabs(page, 'Facturación e impuestos');
+    const current = tabs.locator('[aria-current="page"]');
+    await expect(current).toHaveAccessibleName('Simulador');
+    // La fila de pestañas recorta 1 px del borde inferior del enlace (receta de `TabsNav`).
+    await expect(current).toBeInViewport({ ratio: 0.95 });
+    await expect(backLink(page)).toBeVisible();
+    await expect(sideMenu(page)).toHaveCount(0);
 
-    await rail(page).getByRole('link', { name: 'Política de facturación' }).click();
+    await tabs.getByRole('link', { name: 'Política de facturación', exact: true }).click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Política de facturación' }),
     ).toBeFocused();
-    await expect(current).toHaveText('Política de facturación');
+    await expect(current).toHaveAccessibleName('Política de facturación');
   });
 
   test('bajo 1280 px vuelve con «Configuración» y recupera la búsqueda', async ({ page }) => {
@@ -769,15 +783,15 @@ test.describe('Centro de configuración · subpantallas', () => {
     await search(page).fill('mora');
     await row(page, '/dashboard/settings/billing').click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
-    await expect(rail(page)).toBeHidden();
+    await expect(sideMenu(page)).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Volver a Configuración' }).click();
+    await backLink(page).click();
     await expect(page).toHaveURL(/\/dashboard\/settings$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Configuración' })).toBeFocused();
     await expect(search(page)).toHaveValue('mora');
   });
 
-  test('con cambios sin guardar, salir pide confirmación desde el raíl y con «atrás»', async ({
+  test('con cambios sin guardar, selector, pestañas, retorno y «atrás» piden confirmación', async ({
     page,
   }) => {
     await setup(page);
@@ -787,34 +801,61 @@ test.describe('Centro de configuración · subpantallas', () => {
     await grace.fill('5');
 
     const dialog = page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
-    await rail(page).getByRole('link', { name: 'Marca' }).click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
-    await expect(grace).toHaveValue('5');
+    const staysPut = async () => {
+      await expect(dialog).toBeVisible();
+      // La lista quedaría por encima del diálogo.
+      await expect(groupList(page)).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
+      await expect(grace).toHaveValue('5');
+    };
+
+    await groupTabs(page, 'Facturación e impuestos')
+      .getByRole('link', { name: 'Impuestos', exact: true })
+      .click();
+    await staysPut();
+
+    await chooseGroup(page, 'Empresa');
+    await staysPut();
+    await expect(groupSelector(page)).toBeFocused();
+
+    await groupSelector(page).press('Enter');
+    await groupSelector(page).press('ArrowDown');
+    await expect(groupList(page).getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    await staysPut();
+    await expect(groupSelector(page)).toBeFocused();
+
+    await backLink(page).click();
+    await staysPut();
 
     await page.goBack();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/billing$/);
-    await expect(grace).toHaveValue('5');
+    await staysPut();
 
-    await rail(page).getByRole('link', { name: 'Marca' }).click();
+    // Al salir navega el router: lo que hay en la ventana sigue ahí (sin recarga).
+    await page.evaluate(() => Object.assign(window, { __sinRecarga: true }));
+    await chooseGroup(page, 'Empresa');
     await dialog.getByRole('button', { name: 'Salir sin guardar' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\/branding$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Marca' })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/organization$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
+    ).toBeFocused();
+    expect(await page.evaluate(() => '__sinRecarga' in window)).toBe(true);
   });
 
   const anchors = [
     {
       href: '/dashboard/settings/organization#sedes',
       section: 'sedes',
-      rail: 'Sedes',
+      group: 'Empresa',
+      tab: 'Datos y sedes',
     },
     {
       href: '/dashboard/settings/access#politicas-de-autenticacion',
       section: 'politicas-de-autenticacion',
-      rail: 'Verificación en dos pasos',
+      group: 'Equipo y seguridad',
+      tab: null,
     },
   ];
   for (const anchor of anchors) {
@@ -827,7 +868,14 @@ test.describe('Centro de configuración · subpantallas', () => {
       const heading = page.locator(`#${anchor.section} :is(h2, h3)`).first();
       await expect(heading).toBeFocused();
       await expect(heading).toBeInViewport();
-      await expect(rail(page).locator('[aria-current="page"]')).toHaveText(anchor.rail);
+      await expect(groupSelector(page)).toHaveAccessibleName(`Cambiar de grupo: ${anchor.group}`);
+      if (anchor.tab) {
+        await expect(
+          groupTabs(page, anchor.group).locator('[aria-current="page"]'),
+        ).toHaveAccessibleName(anchor.tab);
+      } else {
+        await expect(groupTabs(page, anchor.group)).toHaveCount(0);
+      }
     });
   }
 
@@ -857,8 +905,10 @@ test.describe('Centro de configuración · subpantallas', () => {
     await page.goto('/dashboard/settings/billing');
 
     await expect(page.getByRole('heading', { name: /no tienes permiso/i })).toBeVisible();
-    await expect(rail(page)).toBeVisible();
-    await expect(rail(page).locator('[aria-current]')).toHaveCount(0);
+    await expect(backLink(page)).toBeVisible();
+    await expect(groupSelector(page)).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: /^Secciones de/ })).toHaveCount(0);
+    await expect(main(page).locator('[aria-current]')).toHaveCount(0);
   });
 
   test('Facturación en solo lectura no tiene controles editables ni guardado', async ({ page }) => {
@@ -1739,6 +1789,160 @@ test.describe('Centro de configuración · anchos, temas y accesibilidad', () =>
     for (const target of targets) {
       const box = await target.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+  });
+});
+
+test.describe('Centro de configuración · selector y pestañas (CA-26 a CA-31)', () => {
+  const GROUPS = [
+    'Empresa',
+    'Equipo y seguridad',
+    'Clientes y ventas',
+    'Atención',
+    'Campo',
+    'Facturación e impuestos',
+    'Datos y cumplimiento',
+  ];
+
+  test('CA-28: de un grupo a otro sin pasar por la portada, con ratón y con teclado', async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.goto('/dashboard/settings/billing');
+
+    await groupSelector(page).click();
+    await expect(groupList(page).getByRole('menuitem')).toHaveText(GROUPS);
+    await expect(
+      groupList(page).getByRole('menuitem', { name: 'Facturación e impuestos' }),
+    ).toHaveAttribute('aria-current', 'true');
+    await groupList(page).getByRole('menuitem', { name: 'Clientes y ventas' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/subscriber-tags$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Etiquetas de suscriptor' }),
+    ).toBeFocused();
+
+    await groupSelector(page).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    await expect(groupList(page)).toHaveCount(0);
+    await expect(groupSelector(page)).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await expect(groupList(page).getByRole('menuitem', { name: 'Empresa' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/dashboard\/settings\/organization$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Datos de la empresa' }),
+    ).toBeFocused();
+    await expect(groupList(page)).toHaveCount(0);
+
+    await groupTabs(page, 'Empresa').getByRole('link', { name: 'Marca', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Marca' })).toBeFocused();
+  });
+
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`CA-31: a ${width} px en ${theme}, todo dentro de la ventana y axe AA`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.addInitScript((selected) => {
+          window.localStorage.setItem('iwana-theme', selected);
+        }, theme);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await setup(page);
+        await page.goto('/dashboard/settings/rules?tab=tax-simulator');
+        const tabs = groupTabs(page, 'Facturación e impuestos');
+        const current = tabs.locator('[aria-current="page"]');
+        await expect(current).toHaveAccessibleName('Simulador');
+        await expect(page.locator('html.dark')).toHaveCount(theme === 'dark' ? 1 : 0);
+        await page.waitForLoadState('networkidle');
+
+        /** La pestaña actual cabe entera dentro de la fila que se desplaza. */
+        const activeShown = () =>
+          tabs.evaluate((list) => {
+            const box = list.getBoundingClientRect();
+            const item = list.querySelector('[aria-current="page"]')!.getBoundingClientRect();
+            return item.left >= box.left - 1 && item.right <= box.right + 1;
+          });
+        await expect.poll(activeShown).toBe(true);
+        expect(await hasNoHorizontalScroll(page)).toBe(true);
+        await expect(sideMenu(page)).toHaveCount(0);
+
+        // «atrás» solo cambia `aria-current`: la activa vuelve a quedar a la vista.
+        await tabs.getByRole('link', { name: 'Política de facturación', exact: true }).click();
+        await expect(current).toHaveAccessibleName('Política de facturación');
+        await expect.poll(activeShown).toBe(true);
+        await page.goBack();
+        await expect(current).toHaveAccessibleName('Simulador');
+        await expect.poll(activeShown).toBe(true);
+
+        await groupSelector(page).focus();
+        await page.keyboard.press('ArrowDown');
+        const list = groupList(page);
+        await expect(list.getByRole('menuitem').first()).toBeFocused();
+        const box = (await list.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(box.y + box.height).toBeLessThanOrEqual(800);
+        if (width < 640) {
+          // Ocupa el ancho de la columna.
+          const column = (await page.locator('[data-settings-content]').boundingBox())!;
+          expect(Math.abs(box.x - column.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.width - column.width)).toBeLessThanOrEqual(1);
+        }
+        expect(await hasNoHorizontalScroll(page)).toBe(true);
+        const result = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        expect(result.violations).toEqual([]);
+
+        // Foco visible en la lista, el botón, el retorno y las pestañas.
+        const ringed = (target: Locator) => expect(target).not.toHaveCSS('box-shadow', 'none');
+        await ringed(list.getByRole('menuitem').first());
+        await page.keyboard.press('Escape');
+        await expect(groupSelector(page)).toBeFocused();
+        await ringed(groupSelector(page));
+        await page.keyboard.press('Shift+Tab');
+        await expect(backLink(page)).toBeFocused();
+        await ringed(backLink(page));
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        const firstTab = tabs.getByRole('link').first();
+        await expect(firstTab).toBeFocused();
+        await ringed(firstTab);
+      });
+    }
+  }
+
+  test.describe('con puntero grueso', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    for (const width of [320, 390, 768]) {
+      test(`CA-31: a ${width} px retorno, selector, grupos y pestañas miden 44 px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await setup(page);
+        await page.goto('/dashboard/settings/rules?tab=tax-simulator');
+        const links = groupTabs(page, 'Facturación e impuestos').getByRole('link');
+        await expect(links).toHaveCount(4);
+        await groupSelector(page).tap();
+        const items = groupList(page).getByRole('menuitem');
+        await expect(items).toHaveCount(GROUPS.length);
+
+        for (const target of [
+          backLink(page),
+          groupSelector(page),
+          ...(await items.all()),
+          ...(await links.all()),
+        ]) {
+          expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      });
     }
   });
 });

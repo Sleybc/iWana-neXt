@@ -42,7 +42,7 @@ test('foco de llegada: no se mueve en la primera carga y va al título al navega
   await expect(title).not.toBeFocused();
 
   await page
-    .getByRole('navigation', { name: 'Configuración', exact: true })
+    .getByRole('navigation', { name: 'Secciones de Facturación e impuestos', exact: true })
     .getByRole('link', { name: 'Política de facturación' })
     .click();
   await expect(page.getByRole('heading', { level: 1, name: /facturación/i })).toBeFocused();

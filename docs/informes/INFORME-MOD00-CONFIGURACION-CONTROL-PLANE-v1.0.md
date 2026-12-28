@@ -1,7 +1,7 @@
 # INFORME - MOD00 Configuracion Control Plane - Aprobacion y Handoff Fase 01
 
-**Version:** 1.98
-**Cambios:** v1.98 (2026-12-27) añade la edición simultánea y el cierre de la fase en v0.2.1. v1.97 (2026-12-27) añade la ola 3 del centro de configuración: tiempos de atención, plantillas, conservación y exportación. v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
+**Version:** 1.99
+**Cambios:** v1.99 (2026-12-28) añade el menú único de Configuración: selector de grupo y pestañas en lugar del raíl. v1.98 (2026-12-27) añade la edición simultánea y el cierre de la fase en v0.2.1. v1.97 (2026-12-27) añade la ola 3 del centro de configuración: tiempos de atención, plantillas, conservación y exportación. v1.96 (2026-12-26) añade la ola 2 del centro de configuración: resumen «Antes → Después», frases vivas y evidencia de cierre. v1.95 (2026-12-26) añade la ola 1 del centro de configuración: inicio, menú de secciones y evidencia de cierre. v1.94 (2026-10-29/31) añade la evidencia de código del puerto de sedes de Organización usado por MOD13 y WFM (addendum de retiro de la columna LAN).
 **Ruta estable:** el sufijo `v1.0` del nombre es el del alta; la versión vigente es la de esta cabecera.
 **Estado:** Activo
 **Fecha:** 2026-08-29
@@ -2203,3 +2203,23 @@ Caché de página (bfcache), medida en Chromium 154.0.8037.0 de Playwright, Linu
 **Antes de migrar cualquier otro entorno, por cada empresa (solo lectura):** contar reglas activas repetidas, que la 252 desactiva, y plantillas en uso con requisitos no editables mal formados, que impedirían publicar.
 
 **No verificado.** Lector de pantalla, Firefox, WebKit, capturas `win32`, pruebas con usuarios y lo que lista la spec §14.8.
+
+## Menú único de Configuración — 2026-12-28
+
+**Estado:** G6 local en verde; publicación y despliegue al estable autorizados por el dueño el 2026-12-28 («Sí, publica y despliega»). G6.5 pendiente de su corrida. **Definición:** [spec §16](../specs/2026-12-26-mod00-centro-de-configuracion.md#16-un-solo-menú-selector-de-grupo-y-pestañas), aprobada por el dueño, y contrato visual §3.18 v2.69. Mockup: `docs/prototipo/prototipo_configuracion_navegacion.html`.
+
+**Qué cambia.** `SettingsLayout` deja el raíl y pinta el retorno, el selector de grupo y las pestañas; las pestañas salen de `getSettingsTabs` (`settings-map.ts`). Reglas pierde su fila propia de pestañas: §16.1 lo recoge como precisión posterior a la aprobación. `use-overflow-fade.ts`, compartido, ahora muestra la pestaña activa también cuando solo cambia `aria-current`.
+
+| Control                                | Resultado                                                  |
+| -------------------------------------- | ---------------------------------------------------------- |
+| Jest `@iwana/ui`, specs afectados      | 102 pruebas antes, 114 después                             |
+| Jest `@iwana/ui` completo              | 119 suites, 1671 pruebas                                   |
+| Jest del portal, `components/settings` | 48 suites, 880 pruebas                                     |
+| Lint y typecheck de los dos paquetes   | sin errores                                                |
+| E2E afectados, última corrida          | 100 de 100 (seis specs); antes, 133 en otra tanda de siete |
+
+**Expectativas cambiadas.** Las del raíl y las del `tablist` de Reglas, que §16 retira; `calendar` baja la ventana de 1680 a 1408 px y `tax-simulator` prueba las tarjetas a 1024 px, porque la columna es más ancha. Se regeneraron 12 capturas de Linux.
+
+**No verificado.** `portal-billing-flow` (necesita el API en local) y las siete pruebas que arrastra; suite Jest completa del portal; Safari, Firefox, lector de pantalla y pantalla táctil real; que las capturas de Linux coincidan con las del CI. Las `win32` conservan el diseño anterior. No hubo línea base de E2E previa al cambio.
+
+**Pendiente de `ds-owner`.** `TabsNav` recorta 1 px del subrayado lima, que se ve de 1 px y no de 2; ya ocurría.

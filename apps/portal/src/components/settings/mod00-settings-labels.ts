@@ -542,13 +542,10 @@ export const FIELD_OPERATIONS_SETTINGS_COPY = {
 } as const;
 
 export const RULES_SETTINGS_COPY = {
-  pageTitle: 'Reglas',
   loadingSubtitle: 'Cargando reglas de catálogo e impuestos',
-  pageSubtitle: 'Configura reemplazos, impuestos, su aplicación y verifica con un cliente.',
   restrictedTitle: 'No tienes acceso a las reglas',
   restrictedDescription:
     'Tu cuenta no incluye el acceso para ver impuestos, reemplazos ni el simulador. Solicítalo a una persona administradora.',
-  navAriaLabel: 'Secciones de reglas',
 } as const;
 
 /** Pie de guardado común (spec MOD00 2026-12-26 §6). */

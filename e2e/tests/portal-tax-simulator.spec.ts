@@ -412,6 +412,10 @@ async function setupTaxMocks(page: Page) {
   });
 }
 
+/** Las pantallas de reglas se recorren por las pestañas del marco de Configuración (spec §16.1). */
+const frameTabs = (page: Page) =>
+  page.getByRole('navigation', { name: 'Secciones de Facturación e impuestos', exact: true });
+
 async function openRulesTab(
   page: Page,
   tab: 'tax-catalog' | 'tax-rules-app' | 'tax-simulator' = 'tax-catalog',
@@ -442,21 +446,25 @@ test.describe('Portal tributario — simulador', () => {
   test('catálogo de impuestos muestra presets SYSTEM', async ({ page }) => {
     await openRulesTab(page);
 
-    await expect(page.getByRole('tab', { name: 'Impuestos', exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
+    await expect(frameTabs(page).locator('[aria-current="page"]')).toHaveAccessibleName(
+      'Impuestos',
     );
+    await expect(page.getByRole('tablist')).toHaveCount(0);
     // DataList del DS (§3.15): tabla y tarjetas conviven en el DOM; se cuenta la copia visible.
     await expect(page.getByText('IVA general').filter({ visible: true })).toBeVisible();
     await expect(page.getByText('19,00%', { exact: true }).filter({ visible: true })).toBeVisible();
   });
 
   test('reglas de aplicación carga sin error', async ({ page }) => {
-    await openRulesTab(page, 'tax-rules-app');
+    await openRulesTab(page);
+    await frameTabs(page)
+      .getByRole('link', { name: 'Aplicación de impuestos', exact: true })
+      .click();
 
-    await expect(
-      page.getByRole('tab', { name: 'Aplicación de impuestos', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/dashboard\/settings\/rules\?tab=tax-rules-app$/);
+    await expect(frameTabs(page).locator('[aria-current="page"]')).toHaveAccessibleName(
+      'Aplicación de impuestos',
+    );
     await expect(
       page.getByText('IVA · 19,00% · Estratos 1–6 · Residencial').filter({ visible: true }),
     ).toBeVisible();
@@ -477,7 +485,8 @@ test.describe('Portal tributario — simulador', () => {
       sample: 'IVA general',
       views: [
         { width: 1680, table: true },
-        { width: 1280, table: false },
+        { width: 1280, table: true },
+        { width: 1024, table: false },
         { width: 390, table: false },
       ],
     });
@@ -496,7 +505,8 @@ test.describe('Portal tributario — simulador', () => {
       sample: 'Residencial',
       views: [
         { width: 1440, table: true },
-        { width: 1280, table: false },
+        { width: 1280, table: true },
+        { width: 1024, table: false },
         { width: 390, table: false },
       ],
     });
@@ -513,7 +523,8 @@ test.describe('Portal tributario — simulador', () => {
       sample: 'Router origen R3',
       views: [
         { width: 1440, table: true },
-        { width: 1280, table: false },
+        { width: 1280, table: true },
+        { width: 1024, table: false },
         { width: 390, table: false },
       ],
     });

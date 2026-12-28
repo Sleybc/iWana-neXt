@@ -1,5 +1,5 @@
 import { AccessPermissionKey as P } from '@iwana/shared';
-import { getVisibleSettingsAreas, SETTINGS_AREAS } from './settings-map';
+import { getSettingsTabs, getVisibleSettingsAreas, SETTINGS_AREAS } from './settings-map';
 import { MIGRATION_COPY, MIGRATION_PAGE_PERMISSIONS } from './migration/migration-labels';
 import {
   ACCESS_SETTINGS_COPY,
@@ -139,5 +139,66 @@ describe('mapa de Configuración (spec §2)', () => {
     for (const key of MIGRATION_PAGE_PERMISSIONS) {
       expect(visible(key)).toEqual([{ area: 'Datos y cumplimiento', rows: ['importaciones'] }]);
     }
+  });
+});
+
+describe('grupos y pestañas de las subpantallas (spec §16.1)', () => {
+  const tabsFor = (hasPermission: (key: P) => boolean) =>
+    getSettingsTabs(getVisibleSettingsAreas(hasPermission)).map((area) => [
+      area.label,
+      area.items.map((tab) => tab.label),
+    ]);
+  const everything = tabsFor(() => true);
+
+  it('CA-27: con todos los permisos, las pestañas de la tabla y sin Red', () => {
+    expect(everything).toEqual([
+      ['Empresa', ['Datos y sedes', 'Horarios y calendario', 'Marca']],
+      ['Equipo y seguridad', ['Perfiles de acceso']],
+      ['Clientes y ventas', ['Etiquetas de suscriptor', 'Reemplazos de catálogo']],
+      ['Atención', ['Tiempos de atención']],
+      ['Campo', ['Plantillas de órdenes de trabajo']],
+      [
+        'Facturación e impuestos',
+        ['Política de facturación', 'Impuestos', 'Aplicación de impuestos', 'Simulador'],
+      ],
+      ['Datos y cumplimiento', ['Importaciones', 'Conservación de datos']],
+    ]);
+  });
+
+  it.each([
+    [P.ORGANIZATION_HOURS_MANAGE, 'Empresa', 'Horarios y calendario'],
+    [P.ASSURANCE_SLA_POLICIES_READ, 'Atención', 'Tiempos de atención'],
+    [P.TAXATION_SIMULATE, 'Facturación e impuestos', 'Simulador'],
+  ])('CA-27: sin %s desaparece solo lo suyo', (missing, group, tab) => {
+    const expected = everything
+      .map(([label, items]) => [
+        label,
+        label === group ? (items as string[]).filter((item) => item !== tab) : items,
+      ])
+      .filter(([, items]) => items!.length > 0);
+    expect(tabsFor((key) => key !== missing)).toEqual(expected);
+  });
+
+  it('la pestaña compartida toma el nombre y el enlace de la única fila visible', () => {
+    expect(
+      getSettingsTabs(getVisibleSettingsAreas((key) => key === P.TENANT_READ))[0]!.items[0],
+    ).toEqual({
+      id: 'datos',
+      label: 'Datos de la empresa',
+      href: '/dashboard/settings/organization',
+    });
+    expect(
+      getSettingsTabs(getVisibleSettingsAreas((key) => key === P.ORGANIZATION_SITES_READ)),
+    ).toEqual([
+      {
+        id: 'empresa',
+        label: 'Empresa',
+        items: [{ id: 'sedes', label: 'Sedes', href: '/dashboard/settings/organization#sedes' }],
+      },
+    ]);
+  });
+
+  it('un grupo que solo abre otros módulos no se ofrece', () => {
+    expect(getSettingsTabs(getVisibleSettingsAreas((key) => key === P.USERS_READ))).toEqual([]);
   });
 });

@@ -255,7 +255,13 @@ async function setup(page: Page, options: Options = {}) {
 }
 
 const main = (page: Page) => page.locator('main');
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Configuración', exact: true });
+/** La pantalla, sin la navegación de Configuración que va encima (también dentro de `main`). */
+const content = (page: Page) => page.locator('[data-settings-content]');
+/** Abre otro grupo desde el selector: su primera pantalla visible. */
+async function chooseGroup(page: Page, group: string) {
+  await page.getByRole('button', { name: /^Cambiar de grupo:/ }).click();
+  await page.getByRole('menuitem', { name: group, exact: true }).click();
+}
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true });
 const leaveDialog = (page: Page) => page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
@@ -323,11 +329,13 @@ test.describe('Ola 3 · permisos (CA-14, CA-24)', () => {
     await page.goto('/dashboard/settings/service-times');
     await expect(readOnlyNotice(page)).toBeVisible();
     await expect(main(page).getByRole('cell', { name: '90 minutos' })).toBeVisible();
-    await expect(main(page).getByRole('button', { name: /Cambiar|Agregar|Crear/ })).toHaveCount(0);
+    await expect(content(page).getByRole('button', { name: /Cambiar|Agregar|Crear/ })).toHaveCount(
+      0,
+    );
 
-    await rail(page).getByRole('link', { name: 'Plantillas de órdenes de trabajo' }).click();
+    await chooseGroup(page, 'Campo');
     await expect(readOnlyNotice(page)).toBeVisible();
-    await expect(main(page).getByRole('button', { name: /^(Cambiar|Crear)/ })).toHaveCount(0);
+    await expect(content(page).getByRole('button', { name: /^(Cambiar|Crear)/ })).toHaveCount(0);
     await openTemplate(page, 'instalación', 'Ver');
     await expect(main(page).getByText('Equipo del cliente')).toBeVisible();
     await expect(main(page).getByRole('textbox')).toHaveCount(0);
@@ -335,7 +343,7 @@ test.describe('Ola 3 · permisos (CA-14, CA-24)', () => {
       0,
     );
 
-    await rail(page).getByRole('link', { name: 'Conservación de datos' }).click();
+    await chooseGroup(page, 'Datos y cumplimiento');
     await expect(page.getByRole('cell', { name: 'Sin definir' })).toBeVisible();
     await expect(readOnlyNotice(page)).toHaveCount(0);
 
@@ -511,7 +519,7 @@ test.describe('Ola 3 · Plantillas de órdenes de trabajo', () => {
     await expect(page).toHaveURL(/\/dashboard\/settings$/);
   });
 
-  test('409 conserva lo escrito; salir pregunta desde el editor, el raíl y «atrás» (CA-21)', async ({
+  test('409 conserva lo escrito; salir pregunta desde el editor, el selector y «atrás» (CA-21)', async ({
     page,
   }) => {
     let latest = version(INSTALLATION_REQUIREMENTS);
@@ -547,7 +555,7 @@ test.describe('Ola 3 · Plantillas de órdenes de trabajo', () => {
 
     const exits = [
       () => button(main(page), 'Plantillas').click(),
-      () => rail(page).getByRole('link', { name: 'Conservación de datos' }).click(),
+      () => chooseGroup(page, 'Datos y cumplimiento'),
       () => page.goBack().then(() => undefined),
     ];
     for (const exit of exits) {
@@ -727,7 +735,7 @@ test.describe('Ola 3 · anchos, temas y accesibilidad (CA-15)', () => {
 
         await page.goto('/dashboard/settings/service-times');
         await expect(button(page, 'Agregar regla')).toBeVisible();
-        await check('tiempos', main(page));
+        await check('tiempos', content(page));
         await button(page, 'Cambiar la regla: Prioridad alta').click();
         const rule = page.getByRole('dialog', { name: 'Cambiar regla' });
         await rule.getByRole('spinbutton', { name: 'Primera respuesta' }).fill('3');
@@ -738,16 +746,16 @@ test.describe('Ola 3 · anchos, temas y accesibilidad (CA-15)', () => {
 
         await page.goto('/dashboard/settings/work-templates');
         await expect(button(page, 'Cambiar la plantilla de instalación')).toBeVisible();
-        await check('plantillas', main(page));
+        await check('plantillas', content(page));
         await openTemplate(page);
         await page.getByRole('textbox', { name: 'Nombre' }).fill('Instalación residencial');
-        await check('editor de plantilla', main(page));
+        await check('editor de plantilla', content(page));
         await button(page, 'Publicar cambios').click();
         await check('publicar plantilla', page.getByRole('alertdialog'));
 
         await page.goto('/dashboard/settings/retention');
         await expect(main(page).getByText('Sin definir')).toHaveCount(2);
-        await check('conservación', main(page));
+        await check('conservación', content(page));
 
         await page.goto('/dashboard/actividad');
         await button(page, 'Exportar').click();

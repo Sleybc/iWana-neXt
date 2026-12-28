@@ -724,7 +724,7 @@ test.describe('portal-settings-calendar', () => {
     page,
   }) => {
     // Las columnas dependen del ancho de la columna de Configuración (dos desde 1152 px), no del de
-    // la ventana: con menú y raíl eso pide una pantalla de 1920.
+    // la ventana.
     await page.setViewportSize({ width: 1920, height: 1000 });
     await setAdminSession(page);
     await setupCalendarMocks(page);
@@ -936,7 +936,8 @@ test.describe('portal-settings-calendar', () => {
 
   test('ADMIN ve la tabla de eventualidades con datos existentes', async ({ page }) => {
     // La tabla de cambios puntuales aparece con 1024 a 1151 px de columna; antes y después, tarjetas.
-    await page.setViewportSize({ width: 1680, height: 900 });
+    // A 1408 de ventana la columna mide 1040.
+    await page.setViewportSize({ width: 1408, height: 900 });
     await setAdminSession(page);
     await setupCalendarMocks(page);
 
@@ -958,7 +959,7 @@ test.describe('portal-settings-calendar', () => {
   test('R3 · cierres por fecha y cambios puntuales: una sola copia expuesta según el ancho', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1680, height: 900 });
+    await page.setViewportSize({ width: 1408, height: 900 });
     await setAdminSession(page);
     await setupCalendarMocks(page);
     await page.goto('/dashboard/settings/calendar');
@@ -981,8 +982,9 @@ test.describe('portal-settings-calendar', () => {
       list: 'Cambios puntuales de disponibilidad · lista',
       sample: 'Carlos Técnico',
       views: [
-        { width: 1680, table: true },
-        { width: 1440, table: false },
+        // Desde 1152 px de columna hay dos: cada panel es estrecho y vuelve a tarjetas.
+        { width: 1680, table: false },
+        { width: 1408, table: true },
         { width: 1280, table: false },
         { width: 390, table: false },
       ],
@@ -1048,8 +1050,8 @@ test.describe('portal-settings-calendar', () => {
   });
 
   test('ADMIN puede confirmar una eventualidad pendiente desde la tabla', async ({ page }) => {
-    // La tabla aparece con 1024 a 1151 px de columna: a 1680 de ventana son 1040.
-    await page.setViewportSize({ width: 1680, height: 900 });
+    // La tabla aparece con 1024 a 1151 px de columna: a 1408 de ventana son 1040.
+    await page.setViewportSize({ width: 1408, height: 900 });
     await setAdminSession(page);
     const requestLog = await setupCalendarMocks(page);
 
