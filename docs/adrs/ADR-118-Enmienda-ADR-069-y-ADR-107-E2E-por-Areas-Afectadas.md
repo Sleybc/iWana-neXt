@@ -4,6 +4,7 @@
 **Estado:** Propuesto
 **Pendiente de:** aprobación del CTO. Nada de este ADR está implementado en `.github/workflows/ci.yml`: hasta que el CTO lo apruebe, G6.5 sigue exigiendo los dos jobs E2E verdes en cada SHA publicado
 **Fecha:** 2026-11-28
+**Nota (2026-12-28):** las cifras y las áreas de este ADR son anteriores al [ADR-122](ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md), que dejó R4.1 solo con las specs que usan la API real. Hay que medir de nuevo antes de decidirlo
 **Autor:** AI-EM-ARCH (sesión ejecutora, Claude Code)
 **Módulos:** plataforma transversal — CI (`.github/workflows/ci.yml`), gate G6.5, cierre de fase
 **Relacionado:** [ADR-069](ADR-069-Gates-G6.5-Merge-Readiness.md) (taxonomía G6 / G6.5 / G7; se enmienda §Decisión 2) · [ADR-107](ADR-107-Publicacion-por-Lotes-y-G6.5-Asincrono.md) (push por tren y D7; se amplía D7) · [informe de tiempos de entrega](../informes/INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md)

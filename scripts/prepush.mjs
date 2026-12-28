@@ -49,6 +49,7 @@ import {
   changedTestLines,
   changedUiTexts,
   checkErasureManifest,
+  checkPortalSpecs,
   checkR41Assignment,
   dropVersionOnlyChanges,
   findAsyncAnchoredWrappers,
@@ -216,12 +217,18 @@ function staticChecks(root, changes) {
   const changedPaths = changes.filter((change) => change.status !== 'D').map((c) => c.path);
   const allSpecs = walk(root, 'e2e/tests', (path) => path.endsWith('.spec.ts'));
 
-  const r41 = checkR41Assignment(allSpecs, readFileSync(join(root, 'e2e/r41-shards.json'), 'utf8'));
-  const portalSpecs = allSpecs.filter((path) => /\/portal-[^/]*\.spec\.ts$/u.test(path)).length;
+  const manifestText = readFileSync(join(root, 'e2e/r41-shards.json'), 'utf8');
+  const r41 = checkR41Assignment(allSpecs, manifestText);
+  const portalSpecs = allSpecs.filter((path) => /\/portal-[^/]*\.spec\.ts$/u.test(path));
+  // Con el manifiesto inválido o incompleto ya hay un problema que arreglar primero.
+  const manifest = r41.length ? null : JSON.parse(manifestText);
+  if (manifest) r41.push(...checkPortalSpecs(readSources(root, portalSpecs), manifest));
   record(
-    'Reparto R4.1 (e2e/r41-shards.json)',
+    'Reparto E2E portal y R4.1 (e2e/r41-shards.json)',
     r41.length ? 'fail' : 'ok',
-    r41.length ? r41.join('; ') : `${portalSpecs} specs portal-* asignados`,
+    r41.length
+      ? r41.join('; ')
+      : `${portalSpecs.length} specs portal-*, ${manifest.files.length} con API real asignados a R4.1`,
   );
 
   const migrations = changedPaths.filter(

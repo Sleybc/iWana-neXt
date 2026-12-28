@@ -1997,14 +1997,16 @@ function createPortalSuiteEnvironment(env, reporterPath, reportPath, quarantineC
   };
 }
 
-// Suite completa, sin reparto. `--list` no arranca el webServer ni el navegador:
+// Listado de las specs del manifiesto R4.1 (las de API real, ADR-122). `--list` no arranca el webServer ni el navegador:
 // solo carga los specs. Usa el mismo entorno que la corrida para que las pruebas
 // declaradas según variables coincidan.
 function listPortalSuite(command, suiteEnvironment, listPath) {
   // Sin el reporter de marcadores: el listado no debe publicar E2E_PLAYWRIGHT_*.
   const listEnvironment = { ...suiteEnvironment, PLAYWRIGHT_JSON_OUTPUT_NAME: listPath };
   delete listEnvironment.E2E_MARKER_REPORTER_PATH;
-  const listing = spawnSync(command, ['test:e2e:portal', '--list', '--reporter=json'], {
+  const manifestFiles = playwrightFileFilters([...r41Shard.manifestInfo.shardByFile.keys()]);
+  const args = ['test:e2e:portal', '--list', '--reporter=json', ...manifestFiles];
+  const listing = spawnSync(command, args, {
     cwd: process.cwd(),
     env: listEnvironment,
     encoding: 'utf8',

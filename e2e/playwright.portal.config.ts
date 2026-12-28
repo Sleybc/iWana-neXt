@@ -55,6 +55,8 @@ export default defineConfig({
   expect: {
     timeout: 10_000,
   },
+  // Un `test.only` olvidado no pasa en verde en CI.
+  forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
   workers: 1,
   reporter:

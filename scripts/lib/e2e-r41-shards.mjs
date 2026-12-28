@@ -264,7 +264,7 @@ export function collectReportTests(report) {
   return tests;
 }
 
-/** Archivos del listado completo frente al manifiesto: sin specs sin asignar ni sobrantes. */
+/** Archivos del listado de las specs del manifiesto: sin specs sin asignar ni sobrantes. */
 export function verifyManifestCoverage(manifestInfo, listedTests) {
   const listedFiles = new Set(listedTests.map((test) => test.file));
   const unassigned = [...listedFiles].filter((file) => !manifestInfo.shardByFile.has(file));
@@ -338,8 +338,8 @@ function zeroCount(markers, name, source) {
 }
 
 /**
- * Agregador (spec §4.2.2): sobre la unión de las partes, el mismo conjunto que
- * `playwright test --list` completo, sin faltantes, repetidos ni sobrantes;
+ * Agregador (spec §4.2.2): sobre la unión de las partes, el mismo conjunto que el
+ * listado de las specs del manifiesto (ADR-122), sin faltantes, repetidos ni sobrantes;
  * passed ≥ línea base; omitidas = lista declarada por prueba y motivo; el spec de
  * MOD13 en exactamente una parte; y los grupos del manifiesto en su parte y orden.
  *

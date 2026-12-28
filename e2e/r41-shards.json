@@ -1,17 +1,16 @@
 {
   "version": 1,
-  "shards": 3,
+  "shards": 2,
   "balance": {
-    "method": "3 partes desde la corrida 52020890650 (dc9d1449): con 2, la parte 2 agotó el tope de Playwright (1206 s) con 48 pruebas sin correr. estimatedSeconds suma segundos por archivo (E2E_PLAYWRIGHT_FILE_MS) de esa corrida, sin arranque ni preparación (130-190 s más por parte). Lo que allí no corrió se estima: ≈126 s de la verde 51576778231, ≈55 s extrapolados de wfm-scheduling-indicadores y ≈45 s de seguimiento-live medidos en local. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 % o alguna parte pase de 965 s de Playwright (80 % del tope).",
+    "method": "ADR-122: R4.1 corre solo las 22 specs que usan la API real, en 2 partes (con una sola no cabe: la regla spread pide 9 specs entre cierre de venta y MOD13). Las pruebas simuladas corren una vez, en «E2E portal». estimatedSeconds suma el máximo de segundos por archivo medido en tres corridas, sin arranque ni preparación (130-190 s más por parte). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 % o alguna parte pase de 965 s de Playwright (80 % del tope).",
     "estimatedSeconds": {
-      "1": 695,
-      "2": 750,
-      "3": 781
+      "1": 249,
+      "2": 296
     }
   },
   "baseline": {
-    "passed": 931,
-    "reason": "CI 51347240345 (09ccdd1a, main, 2026-12-23): parte 1 E2E_PLAYWRIGHT_PASSED=413, SKIPPED=0; parte 2 PASSED=518, SKIPPED=2, SKIP_REASON_COUNT=2; total 931 sobre 933 pruebas listadas, 0 fallidas y 0 flaky. Subirla o bajarla exige motivo en este campo.",
+    "passed": 95,
+    "reason": "ADR-122: solo las specs con API real, 97 pruebas menos las 2 omisiones declaradas en skipped = 95. Derivada de la corrida 52330069681 (37d30de7): de 1.328 listadas, «E2E portal» omitió 78 por falta de API real; son 97 aquí al sumar las 19 simuladas que comparten archivo con ellas (18 de busqueda-global y 1 de crm-suscriptores-ux-qw-live). Subirla o bajarla exige motivo en este campo.",
     "skipped": [
       {
         "file": "portal-mod05-deuda-fiscal-live.spec.ts",
@@ -24,6 +23,12 @@
         "reason": "El suscriptor convertido no trae contrato: el detalle de servicio no tiene sujeto."
       }
     ]
+  },
+  "portal": {
+    "shards": 4,
+    "specs": 89,
+    "passed": 1250,
+    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). Bajar passed o specs exige motivo en este campo."
   },
   "groups": [
     {
@@ -54,34 +59,6 @@
   ],
   "files": [
     {
-      "file": "portal-admin-first-access.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-assurance-adjuntos.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-assurance-asignacion.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-assurance.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-auth-notifications.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-auth-ready-gate.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-billing-ficha-tarjetas.spec.ts",
-      "shard": 3
-    },
-    {
       "file": "portal-billing-flow.spec.ts",
       "shard": 1
     },
@@ -90,48 +67,16 @@
       "shard": 1
     },
     {
-      "file": "portal-billing-menu-movil.spec.ts",
-      "shard": 3
-    },
-    {
       "file": "portal-billing-primer-cobro-completo-live.spec.ts",
-      "shard": 3
-    },
-    {
-      "file": "portal-branding-upload.spec.ts",
-      "shard": 1
+      "shard": 2
     },
     {
       "file": "portal-busqueda-global.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-commercial-alerts-gate.spec.ts",
       "shard": 1
-    },
-    {
-      "file": "portal-commercial-catalog-products-services.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-commercial-plans-pagination.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-commercial-ui-evidence.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-company-time-zone.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-contract-plan-change.spec.ts",
-      "shard": 2
     },
     {
       "file": "portal-crm-ciclo-facturacion-live.spec.ts",
-      "shard": 2
+      "shard": 1
     },
     {
       "file": "portal-crm-contact-pending-live.spec.ts",
@@ -139,54 +84,14 @@
     },
     {
       "file": "portal-crm-conversion-failure-live.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-crm-expedientes-contacto.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-crm-expedientes.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-crm-ficha-oportunidad.spec.ts",
-      "shard": 3
-    },
-    {
-      "file": "portal-crm-gestion-comercial-operativa.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-crm-oportunidades-tablero.spec.ts",
-      "shard": 3
+      "shard": 1
     },
     {
       "file": "portal-crm-seguimiento-live.spec.ts",
       "shard": 2
     },
     {
-      "file": "portal-crm-subscribers-pagination.spec.ts",
-      "shard": 2
-    },
-    {
       "file": "portal-crm-suscriptores-ux-qw-live.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-dashboard-empresa.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-datalist-r3-ola5.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-fechas-civiles.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-field-flow-ticket-ot-inventory.spec.ts",
       "shard": 2
     },
     {
@@ -196,26 +101,6 @@
     {
       "file": "portal-importacion-uisp-usuarios-live.spec.ts",
       "shard": 1
-    },
-    {
-      "file": "portal-importacion-uisp-zona-carga.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-inventory-purchasing-awards.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-inventory-scm-federated.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-inventory-scm.spec.ts",
-      "shard": 3
-    },
-    {
-      "file": "portal-login-branding.spec.ts",
-      "shard": 2
     },
     {
       "file": "portal-mod05-cierre-venta-f2-live.spec.ts",
@@ -235,74 +120,14 @@
     },
     {
       "file": "portal-mod05-facturacion-ficha-live.spec.ts",
-      "shard": 3
+      "shard": 1
     },
     {
       "file": "portal-mod05-ficha-uisp-live.spec.ts",
       "shard": 2
     },
     {
-      "file": "portal-mod05-lifecycle.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-mod05-lista-movil.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-mod05-lista-operativa.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-mod05-pestana-soporte.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-network-interfaces-a11y.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-network-pages.spec.ts",
-      "shard": 2
-    },
-    {
       "file": "portal-network-provisioning-live.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-operations-bandeja-ot.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-operations-consola-ot-b0.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-operations-consola-ot-ola1.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-operations-consola-ot-r2.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-operations-consola-ot-r3.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-operations-origen-ot-e4.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-pager-a11y.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-paginas-de-sistema.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-password-recovery.spec.ts",
       "shard": 2
     },
     {
@@ -314,100 +139,12 @@
       "shard": 2
     },
     {
-      "file": "portal-privacy.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-profile.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-reagendar-visita.spec.ts",
-      "shard": 1
-    },
-    {
       "file": "portal-reagendar-visita-live.spec.ts",
       "shard": 2
     },
     {
-      "file": "portal-session-recovery.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-settings-access-governance.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-settings-access-ui.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-settings-arrival-focus.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-settings-branding-smoke.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-settings-calendar.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-settings-empresa.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-settings-federated-shell.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-settings-organization-access.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-settings-organization-ui.spec.ts",
-      "shard": 1
-    },
-    {
       "file": "portal-settings-reglas-live.spec.ts",
       "shard": 2
-    },
-    {
-      "file": "portal-settings-reglas-plantillas.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-settings-wfm-organization-sites.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-shell-navegacion.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-shell-touch-a11y.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-tarea-visita-paginas.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-tax-simulator.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-users.spec.ts",
-      "shard": 1
-    },
-    {
-      "file": "portal-wfm-scheduling-indicadores.spec.ts",
-      "shard": 2
-    },
-    {
-      "file": "portal-wfm-scheduling.spec.ts",
-      "shard": 1
     }
   ]
 }

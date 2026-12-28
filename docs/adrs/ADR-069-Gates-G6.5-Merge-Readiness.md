@@ -5,6 +5,7 @@
 **Propuesto por:** AI-EM-ARCH, 2026-08-01
 **Aprobado por:** CTO Humano — 2026-08-02, **sin cambios de contenido**. Regulariza un gate que ya operaba: `INFORME-MOD11-FLOW-CABLEADO-v1.0.md` §15.13 registra **G6.5 GO** con evidencia de CI #112 sobre `1343d6b8`. Mismo criterio con que ADR-056 §Ampliación regularizó ADR-022, ADR-025 y ADR-042.
 **Fecha:** 2026-08-01 (aprobación: 2026-08-02)  
+**Enmendado por:** [ADR-122](ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md) (2026-12-28), §Decisión 2: G6.5 exige también `e2e-portal` con su agregador  
 **Modulos:** MOD09 Programacion / MOD11 Ejecucion Operativa / Plataforma transversal / Seguridad transversal
 
 ## Contexto

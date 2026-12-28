@@ -439,12 +439,15 @@ test('readShardInputs lee los artefactos y durationReport calcula el desvío', (
   assert.throws(() => readShardInputs(path.join(root, 'no-existe')), /ausente/u);
 });
 
-test('el manifiesto versionado asigna exactamente las specs del portal en disco', () => {
+test('el manifiesto versionado asigna exactamente las specs del portal con API real', () => {
   const { manifest, shardByFile } = loadManifest();
-  const onDisk = readdirSync(path.join('e2e', 'tests'))
-    .filter((file) => /^portal-.*\.spec\.ts$/u.test(file))
-    .sort();
-  assert.deepEqual([...shardByFile.keys()].sort(), onDisk);
+  // Recursivo (Playwright recorre subcarpetas) y por nombre de archivo, como el manifiesto.
+  const realApi = readdirSync(path.join('e2e', 'tests'), { recursive: true })
+    .map((file) => path.basename(file))
+    .filter((file) => /^portal-.*-live\.spec\.ts$/u.test(file));
+  // Usan la API real sin el sufijo -live.
+  realApi.push('portal-billing-flow.spec.ts', 'portal-busqueda-global.spec.ts');
+  assert.deepEqual([...shardByFile.keys()].sort(), realApi.sort());
   const privacy = manifest.groups.find((group) => group.name === 'tenant-privacidad');
   assert.ok(privacy, 'falta el grupo del tenant de privacidad (spec §4.1)');
   assert.equal(privacy.files.length, 7);

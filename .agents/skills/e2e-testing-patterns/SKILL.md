@@ -129,7 +129,12 @@ pnpm exec playwright test --config e2e/playwright.web.config.ts <spec> --repeat-
 
 ## Reparto en CI
 
-El CI no usa `--shard`. El E2E operativo (API, storage y BullMQ reales) se reparte en partes por el manifiesto versionado `e2e/r41-shards.json` (archivo → parte). Un spec nuevo de esa suite se asigna ahí: el job `e2e-operativo-gate` compara la unión de las partes con `playwright test --list` y con la línea base del manifiesto, y falla si un spec queda fuera. Diseño y reglas de reequilibrio: `docs/specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md`.
+El CI no usa `--shard`. Cada prueba del portal corre una vez (ADR-122):
+
+- **Red simulada:** «E2E portal» corre la suite completa en partes que se reparten solas. Un spec nuevo solo sube `portal.specs` en `e2e/r41-shards.json`.
+- **API real** (nombre `-live`, variables `E2E_*` o ayudantes como `disposable-tenant`): además se asigna a una parte en `files` del mismo archivo, y corre en el E2E operativo R4.1.
+
+Los agregadores `e2e-portal-gate` y `e2e-operativo-gate` fallan si una prueba falta, se repite o se omite sin correr en el otro trabajo. Reglas y reequilibrio: `docs/runbooks/RUNBOOK-E2E-R41-OPERATIONS-v1.0.md`.
 
 ## Datos y seguridad
 

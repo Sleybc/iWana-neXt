@@ -2,7 +2,8 @@
  * Comprobaciones puras del gate local previo al push (`pnpm prepush`). Cada una
  * reproduce, sin red ni servicios, un rojo de CI del 2026-12-14:
  *
- * - spec `portal-*` nuevo sin parte en `e2e/r41-shards.json` (mismo validador que R4.1);
+ * - spec `portal-*` con API real sin parte en `e2e/r41-shards.json` (mismo validador que
+ *   R4.1) o número de specs `portal-*` distinto del declarado (ADR-122);
  * - migración tenant con columnas de texto fuera del manifiesto D-BT-10;
  * - `selectOption` sobre el `Select` del DS (no es un `<select>` nativo);
  * - sondeos «dos lecturas iguales» y envoltorios `async` de una promesa anclada.
@@ -97,7 +98,7 @@ export function packagesForChanges(changes, packageDirs) {
 const PORTAL_SPEC = /(^|\/)portal-[^/]*\.spec\.ts$/u;
 
 /**
- * Specs `portal-*` de `e2e/tests` frente al manifiesto: el mismo `verifyManifestCoverage`
+ * Specs `-live` y ya asignados frente al manifiesto: el mismo `verifyManifestCoverage`
  * que corre el provisionador de R4.1 con el listado de Playwright, aquí con el árbol del commit.
  * Devuelve la lista de problemas (vacía si cuadra).
  */
@@ -111,6 +112,7 @@ export function checkR41Assignment(specPaths, manifestText) {
   }
   const listed = specPaths
     .filter((path) => path.startsWith('e2e/tests/') && PORTAL_SPEC.test(path))
+    .filter((path) => isLiveSpec(path) || info.shardByFile.has(posix.basename(path)))
     .map((path) => ({ file: posix.basename(path) }));
   try {
     verifyManifestCoverage(info, listed);
@@ -118,6 +120,26 @@ export function checkR41Assignment(specPaths, manifestText) {
   } catch (error) {
     return [error instanceof Error ? error.message : String(error)];
   }
+}
+
+const REAL_API_USE =
+  /\bprocess\.env(?:\.|\[\s*['"`])(?:E2E_(?![A-Z0-9_]*_DIR\b)[A-Z0-9_]+|API_BASE_URL|DB_[A-Z0-9_]+)|\}\s*=\s*process\.env\b|from\s+['"][^'"]*(?:disposable-tenant|cierre-venta-live)[^'"]*['"]/u;
+
+/** Specs `portal-*` ({ path, source }) que el reparto no protege: conteo distinto o API real sin asignar. */
+export function checkPortalSpecs(specs, manifest) {
+  const assigned = new Set(manifest.files.map((entry) => entry.file));
+  const portal = specs.filter(
+    ({ path }) => path.startsWith('e2e/tests/') && PORTAL_SPEC.test(path),
+  );
+  const problems = portal
+    .filter(({ path, source }) => !assigned.has(posix.basename(path)) && REAL_API_USE.test(source))
+    .map(({ path }) => `${posix.basename(path)} usa la API real y no está en e2e/r41-shards.json`);
+  if (portal.length !== manifest.portal?.specs) {
+    problems.push(
+      `hay ${portal.length} specs portal-* y portal.specs dice ${manifest.portal?.specs}: si el cambio es intencional, actualiza el número y portal.reason`,
+    );
+  }
+  return problems;
 }
 
 // ── D-BT-10: manifiesto de columnas de texto ─────────────────────────────────

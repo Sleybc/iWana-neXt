@@ -19,6 +19,7 @@ import {
   usesRealApi,
   visibleTexts,
   checkErasureManifest,
+  checkPortalSpecs,
   checkR41Assignment,
   findAsyncAnchoredWrappers,
   findConsecutiveReadingPolls,
@@ -34,7 +35,10 @@ import {
 } from './lib/prepush-checks.mjs';
 
 const MANIFEST_TEXT = readFileSync('e2e/r41-shards.json', 'utf8');
-const SPECS = readdirSync('e2e/tests').map((name) => `e2e/tests/${name}`);
+// Recursivo: Playwright también recorre las subcarpetas.
+const SPECS = readdirSync('e2e/tests', { recursive: true }).map(
+  (name) => `e2e/tests/${name.replaceAll('\\', '/')}`,
+);
 
 test('parseNameStatus distingue renombrados', () => {
   assert.deepEqual(parseNameStatus('M\ta.ts\nR087\tviejo.ts\tnuevo.ts\nA\tb.ts\n'), [
@@ -54,22 +58,65 @@ test('packagesForChanges: paquete tocado o cambio global', () => {
   assert.deepEqual(packagesForChanges([{ path: 'docs/x.md' }], dirs), { all: false, names: [] });
 });
 
-test('R4.1: el árbol actual cuadra y un spec portal nuevo sin parte falla', () => {
+test('R4.1: solo los specs con API real necesitan parte', () => {
   assert.deepEqual(checkR41Assignment(SPECS, MANIFEST_TEXT), []);
+  assert.deepEqual(
+    checkR41Assignment([...SPECS, 'e2e/tests/portal-nuevo-flujo.spec.ts'], MANIFEST_TEXT),
+    [],
+  );
   const problems = checkR41Assignment(
-    [...SPECS, 'e2e/tests/portal-nuevo-flujo.spec.ts'],
+    [...SPECS, 'e2e/tests/portal-nuevo-flujo-live.spec.ts'],
     MANIFEST_TEXT,
   );
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /sin asignar.*portal-nuevo-flujo\.spec\.ts/u);
-  // Los specs web y las carpetas de capturas no cuentan.
-  assert.deepEqual(
-    checkR41Assignment(
-      [...SPECS, 'e2e/tests/web-x.spec.ts', 'e2e/tests/portal-a.spec.ts-snapshots'],
-      MANIFEST_TEXT,
-    ),
-    [],
+  assert.match(problems[0], /sin asignar.*portal-nuevo-flujo-live\.spec\.ts/u);
+});
+
+test('los specs portal con API real sin asignar y los que desaparecen fallan', () => {
+  const manifest = { files: [{ file: 'portal-a-live.spec.ts' }], portal: { specs: 2 } };
+  const check = (source, total = 2) =>
+    checkPortalSpecs(
+      [
+        { path: 'e2e/tests/portal-a-live.spec.ts', source: 'process.env.E2E_TENANT_SLUG' },
+        { path: 'e2e/tests/portal-b.spec.ts', source },
+      ].slice(0, total),
+      manifest,
+    );
+  assert.deepEqual(check('page.route()'), []);
+  assert.deepEqual(check('process.env.E2E_FICHA_EVIDENCE_DIR'), [], 'solo capturas');
+  for (const source of [
+    'if (!process.env.E2E_TENANT_SLUG) return;',
+    "if (process.env.E2E_TENANT_SLUG) test('x', async () => {});",
+    'process.env.API_BASE_URL',
+    "process.env['E2E_TENANT_SLUG']",
+    'const { E2E_TENANT_SLUG } = process.env;',
+    "import { createDisposableTenant } from './disposable-tenant';",
+  ]) {
+    assert.match(check(source).join(), /portal-b\.spec\.ts usa la API real/u);
+  }
+  assert.match(check('', 1).join(), /hay 1 specs portal-\* y portal\.specs dice 2/u);
+});
+
+test('un spec portal en una subcarpeta cuenta igual que en la raíz', () => {
+  const nested = 'e2e/tests/web/portal-x-live.spec.ts';
+  assert.match(
+    checkR41Assignment([...SPECS, nested], MANIFEST_TEXT).join(),
+    /sin asignar.*portal-x-live/u,
   );
+  const manifest = { files: [], portal: { specs: 1 } };
+  const source = 'process.env.API_BASE_URL';
+  assert.match(
+    checkPortalSpecs([{ path: 'e2e/tests/web/portal-x.spec.ts', source }], manifest).join(),
+    /portal-x\.spec\.ts usa la API real/u,
+  );
+});
+
+test('los specs portal del repo cuadran con el manifiesto (número y API real)', () => {
+  const specs = SPECS.filter((path) => path.endsWith('.spec.ts')).map((path) => ({
+    path,
+    source: readFileSync(path, 'utf8'),
+  }));
+  assert.deepEqual(checkPortalSpecs(specs, JSON.parse(MANIFEST_TEXT)), []);
 });
 
 const MIGRATION_239 = `

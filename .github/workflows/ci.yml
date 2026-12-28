@@ -28,7 +28,8 @@ jobs:
   # ADR-107 D7: detecta los commits de solo documentación. Publica docs_only=true
   # solo si TODAS las rutas cambiadas están bajo docs/ y ninguna la lee ni la cita
   # una prueba; entonces production-images, static, unit, unit-portal-zones, integration,
-  # execution-orders-e2e (y su agregador e2e-operativo-gate) y e2e-portal se omiten y solo corre adr-citations. Ante cualquier duda (before nulo o todo
+  # execution-orders-e2e (y su agregador e2e-operativo-gate) y e2e-portal (y su agregador
+  # e2e-portal-gate) se omiten y solo corre adr-citations. Ante cualquier duda (before nulo o todo
   # ceros, evento sin regla, fetch o diff fallido, diff vacío, error de git grep)
   # docs_only=false. Sin pnpm install: solo git y bash.
   changes:
@@ -1341,14 +1342,14 @@ jobs:
           bash scripts/db/verify-app-cannot-drop-audit-trigger.sh
 
   # Spec docs/specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md (opción A, CTO
-  # 2026-11-25): la suite se reparte en 3 partes (§3, cláusula de A') por el manifiesto
+  # 2026-11-25; ADR-122): las specs con API real se reparten en 2 partes por el manifiesto
   # versionado e2e/r41-shards.json (archivo → parte), no con `--shard` nativo. Cada parte corre
   # en su runner con infraestructura, credenciales y limpieza propias, 1 worker y
-  # --retries=0. Ninguna prueba sale de la suite: `e2e-operativo-gate` compara la
-  # unión de las partes con `playwright test --list` completo y con la línea base.
+  # --retries=0. Las pruebas simuladas corren en `e2e-portal`. `e2e-operativo-gate` compara la
+  # unión de las partes con el listado de las specs del manifiesto y con la línea base.
   # Si cambia `shard`, cambia también `shards` en el manifiesto (dev.test.mjs).
   execution-orders-e2e:
-    name: E2E operativo R4.1 (parte ${{ matrix.shard }}/3) — API + storage + BullMQ reales
+    name: E2E operativo R4.1 (parte ${{ matrix.shard }}/2) — API + storage + BullMQ reales
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -1365,7 +1366,7 @@ jobs:
       # evidencia queda completa para diagnosticar.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
 
     # ── Cross-platform lockfile ──────────────────────────────────────────────
     # El lockfile de este monorepo se genera típicamente en Windows y contiene
@@ -1667,7 +1668,7 @@ jobs:
               --jq '.jobs[] | "  \(.name): \(.conclusion // "in_progress")"' 2>/dev/null \
               || echo "  (no disponible — fallback local, no bloquea)"
             echo ""
-            echo "parte: ${{ matrix.shard }}/3"
+            echo "parte: ${{ matrix.shard }}/2"
             echo ""
             echo "outcomes de pasos de este job:"
             echo "  e2e provision: ${{ steps.e2e.outcome }}"
@@ -1724,8 +1725,8 @@ jobs:
   # Agregador de R4.1 (spec §4.2.2). Ligero: checkout y Node, sin install ni
   # servicios. Lleva el nombre visible «E2E operativo R4.1». Rojo si alguna parte
   # no terminó en verde, falta, se repite o no dejó resumen; si la unión de las
-  # partes no es exactamente `playwright test --list` (sin faltantes, repetidos ni
-  # sobrantes); si passed queda bajo la línea base de e2e/r41-shards.json; si las
+  # partes no es exactamente el listado de las specs del manifiesto (sin faltantes,
+  # repetidos ni sobrantes); si passed queda bajo la línea base de e2e/r41-shards.json; si las
   # omitidas no son las declaradas, prueba por prueba y con su motivo; o si el spec
   # de MOD13 no corrió en exactamente una parte. Publica el consolidado saneado.
   e2e-operativo-gate:
@@ -1786,15 +1787,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Suite completa bloqueante: un fallo no cuarentenado, una omisión sin motivo o
-  # cualquier flaky falla el job. El resumen publica conteos, nunca reportes crudos;
-  # si la suite falla, se sube test-results/ (red simulada) como evidencia.
+  # Suite completa bloqueante (ADR-122), repartida en 4 partes por número de pruebas: un fallo
+  # no cuarentenado, una omisión sin motivo o cualquier flaky falla la parte. El resumen publica
+  # conteos, nunca reportes crudos; si falla, se sube test-results/ (red simulada) como
+  # evidencia. `e2e-portal-gate` verifica que la unión de las partes sea el listado completo.
+  # Si cambia `shard`, cambia también `portal.shards` en e2e/r41-shards.json (dev.test.mjs).
   e2e-portal:
-    name: E2E portal
+    name: E2E portal (parte ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     env:
       CI: true
@@ -1868,9 +1877,10 @@ jobs:
           # Origen sintético del almacenamiento: el build del portal lo pone en la CSP y la E2E
           # de adjuntos (MOD09) simula sus enlaces firmados en él; nunca se contacta.
           S3_ENDPOINT: http://127.0.0.1:9000
+          E2E_PORTAL_RESULTS_PATH: /tmp/e2e-portal-results/e2e-portal-results.json
         run: |
           set -euo pipefail
-          pnpm test:e2e:portal --reporter=list,json --retries=0 2>&1 | tee /tmp/portal-e2e.log
+          node scripts/e2e-portal-shard.mjs run "${{ matrix.shard }}" 2>&1 | tee /tmp/portal-e2e.log
 
       - name: Publish sanitized Portal E2E summary
         if: always()
@@ -1992,13 +2002,79 @@ jobs:
           );
           E2E_SUMMARY
 
+      # Lo lee `e2e-portal-gate`. `overwrite`: al re-ejecutar una parte fallida, su artefacto
+      # anterior se reemplaza en vez de chocar por nombre repetido.
+      - name: Upload Portal E2E shard results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-portal-results-${{ matrix.shard }}
+          path: /tmp/e2e-portal-results/e2e-portal-results.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
       # Repo público: el artefacto es descargable. Este job no recibe secretos y su
       # red es simulada; no copiar este paso a R4.1 (API real).
       - name: Upload Portal E2E failure evidence
         if: failure() && steps.portal-e2e.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-portal-failure-${{ github.run_attempt }}
+          name: e2e-portal-failure-${{ matrix.shard }}-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 5
+
+  # Agregador de «E2E portal» (ADR-122): checkout y Node, sin install. Lleva el nombre visible
+  # «E2E portal». Rojo si una parte no terminó en verde, falta o no dejó resultados; si la unión
+  # no es el listado completo; si passed queda bajo `portal.passed`; o si se omite una prueba
+  # cuya spec no corre en R4.1.
+  e2e-portal-gate:
+    name: E2E portal
+    needs: [changes, e2e-portal]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive Node.js version
+        id: node-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^useNodeVersion:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' pnpm-workspace.yaml)"
+          [[ "$version" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid useNodeVersion: $version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.version }}
+
+      - name: Download Portal E2E shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-portal-results-*
+          path: /tmp/e2e-portal-shards
+
+      - name: Verify Portal E2E across shards
+        shell: bash
+        env:
+          SHARDS_RESULT: ${{ needs.e2e-portal.result }}
+        run: |
+          set -euo pipefail
+          # Sin artefactos la carpeta no existe: el gate debe decir qué partes faltan.
+          mkdir -p /tmp/e2e-portal-shards
+          # Primero la comprobación, para dejar el motivo aunque una parte esté en rojo.
+          status=0
+          node scripts/e2e-portal-shard.mjs gate /tmp/e2e-portal-shards || status=1
+          if [[ "$SHARDS_RESULT" != "success" ]]; then
+            echo "::error title=E2E portal gate::Las partes de E2E portal terminaron en '$SHARDS_RESULT', no en success."
+            status=1
+          fi
+          exit "$status"

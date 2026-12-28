@@ -503,6 +503,31 @@ test('R4.1 reparte tantas partes como declara el manifiesto e2e/r41-shards.json'
   );
 });
 
+test('E2E portal reparte tantas partes como declara el manifiesto y las consolida', () => {
+  const ci = readFileSync(join(process.cwd(), '.github/workflows/ci.yml'), 'utf8');
+  const { portal } = JSON.parse(readFileSync(join(process.cwd(), 'e2e/r41-shards.json'), 'utf8'));
+  const job = workflowJobBlock(ci, 'e2e-portal');
+  const shards = Array.from({ length: portal.shards }, (_, index) => index + 1).join(', ');
+  assert.ok(job.includes(`shard: [${shards}]`), 'la matriz debe cubrir las partes 1..N');
+  assert.ok(job.includes(`matrix.shard }}/${portal.shards})`), 'el nombre debe rotular N partes');
+  assert.match(job, /fail-fast: false/);
+  assert.match(job, /e2e-portal-shard\.mjs run/);
+  assert.doesNotMatch(job, /continue-on-error/);
+  // El agregador lee estos nombres; `overwrite` permite re-ejecutar solo la parte fallida.
+  assert.match(job, /E2E_PORTAL_RESULTS_PATH: \S+\/e2e-portal-results\.json\n/);
+  assert.match(job, /name: e2e-portal-results-\$\{\{ matrix\.shard \}\}\n/);
+  assert.match(job, /overwrite: true/);
+  const gate = workflowJobBlock(ci, 'e2e-portal-gate');
+  assert.match(gate, /needs: \[changes, e2e-portal\]/);
+  assert.match(
+    gate,
+    /if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.docs_only != 'true' \}\}/,
+  );
+  assert.match(gate, /pattern: e2e-portal-results-\*\n/);
+  assert.match(gate, /e2e-portal-shard\.mjs gate/);
+  assert.match(gate, /needs\.e2e-portal\.result/);
+});
+
 test('las pruebas de zona del portal que CI omite en `unit` corren en su propio job', () => {
   const { plan } = createRequire(import.meta.url)('../apps/portal/jest.run.js');
   assert.equal(plan(['--coverage']).runZones, true);

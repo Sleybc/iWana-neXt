@@ -152,21 +152,40 @@ publica un resumen saneado aunque el job falle; nunca sube reportes crudos de
 Playwright. El job usa Docker efímero del runner y no usa el perfil de
 producción.
 
-**Reparto en 3 partes por manifiesto.** Lo define la
-[spec de shards](../specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md)
-(opción A, CTO 2026-11-25, 2 partes; la tercera aplica la cláusula de su §3,
-ratificada por el CTO el 2026-12-27). El job es una matriz `shard: [1, 2, 3]`
-(`fail-fast: false`, 40 min por parte), visible como «E2E operativo R4.1 (parte
-N/3)». Cada parte corre en su propio runner con infraestructura, credenciales,
-cuenta de plataforma y limpieza propias, con 1 worker y `--retries=0`.
+**Solo specs con API real, en 2 partes por manifiesto.** Desde el
+[ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md) (2026-12-28),
+R4.1 corre las 22 specs que usan la API real y «E2E portal» corre la suite
+completa con red simulada. El diseño del reparto está en la
+[spec de shards](../specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md). El job
+es una matriz `shard: [1, 2]` (`fail-fast: false`, 40 min por parte), visible como
+«E2E operativo R4.1 (parte N/2)». Cada parte corre en su propio runner con
+infraestructura, credenciales, cuenta de plataforma y limpieza propias, con 1
+worker y `--retries=0`.
 
-`e2e/r41-shards.json` asigna cada spec del portal a una parte (archivo, nunca
-casos). También declara el grupo `tenant-privacidad`, las seis specs que
-comparten `E2E_PRIVACY_1B_TENANT_SLUG`, que van juntas y en orden
-alfabético, y la línea base: aprobadas mínimas y omisiones esperadas, prueba por
-prueba y con su motivo. Subir o bajar esa línea base exige escribir el motivo en
-`baseline.reason`. Una spec nueva sin asignar, o asignada dos veces, deja el job
-en rojo.
+`e2e/r41-shards.json` asigna cada una de esas specs a una parte (archivo, nunca
+casos). También declara el grupo `tenant-privacidad`, las siete specs que
+comparten `E2E_PRIVACY_1B_TENANT_SLUG`, que van juntas y en orden alfabético, y
+la línea base: aprobadas mínimas y omisiones esperadas, prueba por prueba y con
+su motivo. Cambiar esa línea base exige escribir el motivo en `baseline.reason`.
+
+Qué hacer con una spec `portal-*` nueva:
+
+- **Con red simulada:** subir `portal.specs` en el manifiesto. No se asigna.
+- **Con API real** (nombre `-live`, variables `E2E_*` o ayudantes como
+  `disposable-tenant`): además, asignarla a una parte.
+
+Si falta alguno de los dos pasos, `pnpm prepush` y `pnpm test:tooling` fallan.
+
+**«E2E portal» en 4 partes.** `scripts/e2e-portal-shard.mjs run N` reparte los
+archivos por número de pruebas, sin asignación manual. El job `e2e-portal-gate`
+(«E2E portal») queda en rojo si falta una parte, si la unión no es el listado
+completo, si las aprobadas bajan de `portal.passed` o si se omite una prueba de
+una spec que R4.1 no tiene asignada. Así, cada prueba aprueba en al menos uno de
+los dos trabajos, salvo las omisiones declaradas en `baseline.skipped`.
+
+Límite conocido: una prueba simulada en cuarentena (`e2e/QUARANTINE.md`) deja este
+agregador en rojo, porque no aprueba en ningún trabajo. Si hiciera falta una, hay que
+enseñarle antes a `verifyPortalGate` a aceptarla de forma declarada.
 
 **Tenant operativo y límite de evidencias.** MOD13
 (`portal-network-provisioning-live`, parte 2) y las dos specs de cierre de
@@ -186,8 +205,8 @@ Si una spec nueva usa el tenant operativo y sube evidencias, se añade a esa reg
 Con `E2E_R41_SHARD=N` el provisionador:
 
 - valida el manifiesto y la parte antes de levantar nada;
-- lista la suite portal completa con `playwright test --list` y comprueba que el
-  manifiesto cubre todas sus specs, sin sobrantes;
+- lista con `playwright test --list` las specs del manifiesto y comprueba que
+  existen todas;
 - ejecuta solo las specs de su parte y comprueba que corrió exactamente sus
   pruebas;
 - escribe en `E2E_R41_RESULTS_PATH` un JSON saneado: id (archivo › títulos),
@@ -199,12 +218,12 @@ sin did-not-run, sin cuarentena, motivo en cada omisión, limpieza OK y
 `e2e-r41-summary-N`, con el texto y el JSON.
 
 El job `e2e-operativo-gate` («E2E operativo R4.1», 5 min,
-`if: !cancelled()`) descarga los tres resúmenes y corre
+`if: !cancelled()`) descarga los dos resúmenes y corre
 `scripts/e2e-r41-gate.mjs`. Queda en rojo en estos casos:
 
 - una parte no terminó en verde, falta o se repite;
-- la unión de las partes no es exactamente el `--list` completo (faltantes,
-  repetidos o sobrantes);
+- la unión de las partes no es exactamente el `--list` de las specs del
+  manifiesto (faltantes, repetidos o sobrantes);
 - una prueba corrió en una parte que no le corresponde;
 - `passed` queda bajo la línea base o bajo 30;
 - hay una omisión no declarada, con otro motivo, o una declarada que ya no ocurre;
@@ -215,7 +234,8 @@ Publica el consolidado `e2e-r41-summary` con la duración por parte y por archiv
 Si el desvío entre partes supera el 20 %, o una parte pasa de 1445 s de Playwright
 (80 % del tope calculado, 1806 s: el más bajo medido, 1206 s, más los 10 min
 que ganó el trabajo), se reequilibra el manifiesto. Para
-G6.5 cuentan las tres partes y `e2e-operativo-gate` en verde sobre el mismo SHA.
+G6.5 cuentan las dos partes de R4.1 con `e2e-operativo-gate` y las cuatro de
+«E2E portal» con `e2e-portal-gate`, en verde sobre el mismo SHA (ADR-122).
 
 Para correr una parte en local: `E2E_R41_SHARD=2
 E2E_R41_RESULTS_PATH=/tmp/e2e-r41-results.json node

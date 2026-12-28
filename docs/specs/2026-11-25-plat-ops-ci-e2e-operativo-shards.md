@@ -1,7 +1,9 @@
 # SPEC — E2E operativo R4.1 en shards con servicios desechables propios
 
-**Versión:** 1.2
+**Versión:** 1.3
 **Cambios:**
+
+- **v1.2 → v1.3, 2026-12-28:** el CTO elige la opción C (solo specs con API real, en 2 partes), con dictamen favorable de `sr-qa`. La decisión está en el [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md) y la ejecución en el [plan](../plans/2026-12-28-ci-e2e-sin-repeticion.md). En §4 y §4.2, «la suite» y «`--list` completo» pasan a ser las 22 specs del manifiesto; las demás guardas siguen igual. Las cifras de §1 a §3 son las de noviembre.
 
 - **v1.1 → v1.2, 2026-11-28 (criterio 5, corrida 46199596213):**
   - **Fallo:** el segundo intento cayó en la parte 1 con HTTP 429 `RATE_LIMIT_EXCEEDED` en `POST /tasks/execution-orders/:id/evidence` de MOD13. La causa es el límite por tenant `eo-evidence-media` (10/min, `TenantAwareThrottlerGuard`), que `RATE_LIMIT_E2E_RELAXED` no relaja.
