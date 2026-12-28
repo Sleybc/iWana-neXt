@@ -69,7 +69,7 @@ test('runOptionalStep devuelve true si el paso termina bien', async () => {
   assert.equal(ok, true);
 });
 
-test('el arranque re-sincroniza el usuario ACL del MCP redis-dev tras levantar la infraestructura', () => {
+test('el arranque re-sincroniza el usuario ACL de solo lectura de Redis tras levantar la infraestructura', () => {
   const source = readFileSync(join(process.cwd(), 'scripts', 'dev.mjs'), 'utf8');
   const ps = source.indexOf("['compose', ...composeFileArgs, 'ps']");
   const sync = source.indexOf("['dev:redis-readonly-user']");

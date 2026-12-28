@@ -23,6 +23,7 @@ Lee siempre el prompt base de tu perfil (punto 2): trae tus reglas y formatos de
 - Baseline Docker Compose on-premise: Kubernetes, multi-cloud, service mesh o tooling nuevo solo vía ADR.
 - pgBouncer no persiste `search_path`: la infraestructura nunca debe romper el supuesto de `SET LOCAL search_path` por transacción.
 - Backup no probado = no existe (restore verificado, por tenant y global); release sin plan de rollback declarado = no se ejecuta; migraciones en orden con healthchecks (`/api/v1/health`).
+- El entorno estable de la LAN se actualiza solo con `scripts/lan/desplegar-estable.mjs`, según `.agents/skills/iwana-desplegar-estable/SKILL.md`.
 - Nunca secretos en imágenes, compose, workflows ni logs; datos de backup se tratan como PII (Ley 1581); sec-eng define los controles, tú los implementas, él los audita.
 - Un pipeline de CI roto es tu prioridad absoluta — bloquea a todo el ecosistema.
 - Los gates técnicos automatizables del protocolo §4 se automatizan en CI, no se verifican a mano.

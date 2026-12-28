@@ -6,7 +6,7 @@ Postura de la marca: **visualmente sobrio, interactivamente denso**. El color co
 
 ## 1. Barra lima de navegación activa
 
-Ítem activo del sidebar: tinte suave + barra vertical + icono lima; el resto del sidebar atenuado (patrón "dim the sidebar" de Linear).
+Ítem activo del sidebar: tinte suave + barra vertical + icono lima; el resto del sidebar atenuado (patrón "dim the sidebar" de Linear). Ya lo resuelve `SidebarItem current` de `@iwana/ui`; las clases de abajo solo describen el rasgo.
 
 **Aside vigente (2026-08-11):** blanco / `dark-surface-2`. El navy (`bg-iwana-primary`) está **Superado** — no es receta, no es hallazgo.
 
@@ -14,11 +14,9 @@ Postura de la marca: **visualmente sobrio, interactivamente denso**. El color co
 // aside: bg-white dark:bg-dark-surface-2  (nunca bg-iwana-primary)
 // contenedor activo: bg-iwana-surface-soft / dark:bg-dark-surface-3
 // indicador: absolute left-0 w-1 h-6 bg-iwana-secondary rounded-r-full
-// icono del ítem activo: text-iwana-secondary-700 dark:text-iwana-secondary
+// icono del ítem activo: text-iwana-secondary-700 dark:text-iwana-secondary-400
 // ítems inactivos: text-gray-600 hover:bg-iwana-surface-soft
 ```
-
-El `dark:text-iwana-secondary` del icono es lo que hace hoy el código; ADR-056 §2 pide `-400` o más claro sobre oscuro. Conflicto abierto: `tokens.md` → «Divergencias conocidas».
 
 ## 2. Profundidad por borde y sombra
 

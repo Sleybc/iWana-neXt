@@ -43,6 +43,8 @@ test('guard-paths: bloquea rutas reservadas y deja pasar el resto', () => {
     'C:/appiw/.env',
     'C:/appiw/.env.development.local',
     'C:/appiw/secrets/jwt.key',
+    '/home/x/.config/iwana-stable/stable.env',
+    '/home/x/.config/iwana-stable/stable.env.bak',
     'C:/appiw/pnpm-lock.yaml',
     'C:/appiw/.mcp.json',
     'C:/appiw/.opencode/agents/sr-qa.md',
@@ -52,6 +54,7 @@ test('guard-paths: bloquea rutas reservadas y deja pasar el resto', () => {
   }
   for (const path of [
     'C:/appiw/.env.example',
+    'C:/appiw/tmp/gate.env',
     'C:/appiw/docs/prompts/PROMPT-MOD11-X-v1.0.md',
     'C:/appiw/apps/api/src/main.ts',
   ]) {
@@ -170,6 +173,219 @@ test('guard-bash: deja pasar comandos de lectura y trabajo normal', () => {
     const { code, stdout } = runHook('guard-bash.mjs', { tool_input: { command } });
     assert.equal(code, 0, command);
     assert.equal(stdout, '', command);
+  }
+});
+
+test('guard-bash: niega escrituras con sed, perl, python, node y redirección', () => {
+  const dir = fixture({ 'docs/informes/INFORME-X-v1.0.md': 'x' });
+  try {
+    for (const command of [
+      "sed -i 's/a/b/' .env",
+      "sed -i.bak 's/a/b/' pnpm-lock.yaml",
+      "sed -E -i 's|a|b|;s/c/d/' .mcp.json",
+      "cd x && sed --in-place -e 's/a/b/' .opencode/agents/sr-qa.md",
+      "perl -i -pe 's/a/b/' secrets/a.key",
+      "perl -0pi -e 's/a/b/' .env.local",
+      'echo x > .codex/agents/a.toml',
+      'echo X=1 >> $CFG/stable.env',
+      'echo X=1 >> "$CFG"/stable.env',
+      "sed -i 's/a/b/' ~/.config/iwana-stable/stable.env",
+      'cp ~/.config/iwana-stable/stable.env /tmp/x',
+      'mv /tmp/x stable.env.bak',
+      'echo x > "${CFG}/stable.env.pre-v0.2.1"',
+      'bash -c "cp x .env"',
+      `sh -c "sed -i 's/a/b/' pnpm-lock.yaml"`,
+      "cd x && zsh -lc 'echo y | tee .mcp.json'",
+      'echo x | tee -a .opencode/agents/sr-qa.md',
+      `python3 -c "open('.mcp.json','w').write('x')"`,
+      `node -e "require('fs').appendFileSync('.env', 'x')"`,
+      "python3 - <<'EOF'\nfrom pathlib import Path\nPath('.env').write_text('x')\nEOF",
+      "node <<'EOF'\nfs.writeFileSync('pnpm-lock.yaml', '')\nEOF",
+      'echo x > docs/informes/PROMPT-X-v1.0.md',
+      'echo x > docs/informes/INFORME-X-v1.0.md',
+      "cat > docs/informes/INFORME-X-v1.0.md <<'EOF'\nx\nEOF",
+    ]) {
+      const { stdout } = runHook('guard-bash.mjs', { tool_input: { command } }, dir);
+      assert.match(stdout, /"permissionDecision":"deny"/, command);
+    }
+    for (const command of [
+      'cat .env.example',
+      "sed -n '1,5p' pnpm-lock.yaml",
+      'grep x .mcp.json > /tmp/y',
+      "sed -i 's/a/b/' apps/api/src/main.ts",
+      "sed -i 's/secrets/x/' apps/api/src/main.ts",
+      "perl -ne 'print' .env",
+      `python3 -c "print(open('.mcp.json').read())"`,
+      `grep -n "writeFileSync('.env'" scripts/a.mjs`,
+      "python3 - <<'EOF'\nopen('apps/a.ts','w').write('x')\nEOF",
+      "cat > /tmp/a.py <<'EOF'\nopen('.env','w')\nEOF",
+      "git commit -F - <<'EOF'\nsed -i .env y echo x > docs/informes/PROMPT-X-v1.0.md\nEOF",
+      'echo x >> docs/informes/INFORME-X-v1.0.md',
+      'echo x > docs/informes/INFORME-X-v1.1.md',
+      'echo x > docs/prompts/PROMPT-X-v1.0.md',
+      'git log --format="%an <%ae>" docs/informes/INFORME-X-v1.0.md 2>&1',
+      'git commit -m "no usar cp x .env"',
+      'bash -c "cp a b"',
+      'cat ~/.config/iwana-stable/stable.env',
+      'echo x > /tmp/s/gate.env',
+      'cp ca11-fake.env /tmp/s/unstable.env',
+      'grep "<br>" .env',
+      'pnpm sync:mcp',
+      'pnpm sync:agents',
+      'pnpm install',
+    ]) {
+      const { code, stdout } = runHook('guard-bash.mjs', { tool_input: { command } }, dir);
+      assert.equal(code, 0, command);
+      assert.equal(stdout, '', command);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('guard-bash: el tope del monorepo solo aplica si el directorio efectivo es la raíz', () => {
+  const dir = fixture({
+    'package.json': '{}',
+    'apps/api/package.json': '{}',
+    'apps/api/src/.keep': '',
+    'packages/shared/package.json': '{}',
+    'docs/.keep': '',
+  });
+  const run = (command, cwd) =>
+    runHook('guard-bash.mjs', { cwd: join(dir, cwd), tool_input: { command } }, dir).stdout;
+  try {
+    for (const [command, cwd] of [
+      ['pnpm lint', ''],
+      ['pnpm typecheck', 'docs'],
+      ['pnpm build', 'apps'],
+      [`cd ${dir} && pnpm lint`, 'apps/api'],
+      ['cd ../.. && pnpm lint', 'apps/api'],
+      ['(cd apps/api && pnpm lint); pnpm build', ''],
+      ['(cd apps/api) && pnpm typecheck', ''],
+      ['cd apps/api; cd ../..; turbo run test', ''],
+      ['cd $d; cd ' + dir + '; pnpm lint', ''],
+      ['echo "cd apps/api"; pnpm lint', ''],
+      ['bash -c "true; pnpm lint"', ''],
+    ]) {
+      assert.match(run(command, cwd), /sin tope/, `${cwd}: ${command}`);
+    }
+    for (const [command, cwd] of [
+      ['pnpm typecheck', 'apps/api'],
+      ['pnpm lint', 'apps/api/src'],
+      ['cd apps/api; pnpm typecheck', ''],
+      ['cd "apps/api" 2>/dev/null && pnpm build', ''],
+      ['cd apps/api && cd ../../packages/shared && pnpm typecheck', ''],
+      ['(cd apps/api && pnpm lint)', ''],
+      ['(cd apps/api; (cd src); pnpm lint)', ''],
+      ['cd $d && pnpm lint', ''],
+      ['cd /tmp && pnpm build', ''],
+    ]) {
+      assert.equal(run(command, cwd), '', `${cwd}: ${command}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('guard-bash: el patrón entrecomillado de una búsqueda no es un comando', () => {
+  for (const command of [
+    'grep -n "db:restore" package.json',
+    "ps aux | grep -E 'next build|turbo run'",
+    'rg -n "git reset --hard|--no-verify" docs',
+    "egrep 'docker volume rm' x && fgrep 'git push --force' y",
+    'pgrep -af "pnpm build"',
+    'git grep -n -e "git checkout -b" -- docs',
+    'LC_ALL=C grep -c "x; npm install" a.log',
+  ]) {
+    assert.equal(runHook('guard-bash.mjs', { tool_input: { command } }).stdout, '', command);
+  }
+  for (const command of [
+    'bash -c "git reset --hard"',
+    "sh -c 'docker compose down -v'",
+    'git push "--force"',
+    'grep x f; bash -c "git reset --hard"',
+    'grep "$(git reset --hard)" f',
+    'grep "`pnpm db:restore`" f',
+    'grep -q x f && pnpm db:restore',
+    "grep x f # don't\ngit reset --hard\necho 'ok'",
+    "grep it\\'s f; git reset --hard; echo \\'",
+    'echo "pnpm db:restore" | sh',
+  ]) {
+    const { stdout } = runHook('guard-bash.mjs', { tool_input: { command } });
+    assert.match(stdout, /"permissionDecision":"deny"/, command);
+  }
+});
+
+test('check-staged: falla el commit con el mismo texto que los hooks y deja pasar lo limpio', () => {
+  const tenant = 'packages/database/src/migrations/tenant';
+  const contract = 'packages/shared/src/contracts/operations/execution-orders.ts';
+  const dir = gitFixture({
+    'apps/api/src/a.service.ts': 'this.logger.warn(`Sin contacto: ${subscriber.email}`);',
+    'apps/api/src/b.service.ts': 'this.logger.warn(`Sin contacto: ${subscriber.id}`);',
+    [`${tenant}/runner.ts`]:
+      "import { A1 } from './140_ok';\nexport const TENANT_MIGRATIONS = [A1];",
+    [`${tenant}/140_ok.ts`]: 'export class A1 { async up() {} async down() {} }',
+    [`${tenant}/141_no_down.ts`]: 'export class A2 { async up() {} }',
+    [contract]: "export const INVENTORY_CONSUMPTION_REJECTION_REASON_CODES = ['ITEM_INACTIVE'];",
+    'apps/api/src/a.integration.spec.ts': 'x',
+  });
+  const script = join(HOOKS, '..', '..', 'scripts', 'check-staged.mjs');
+  const run = (...files) =>
+    spawnSync(process.execPath, [script, ...files.map((file) => join(dir, file))], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+  try {
+    const clean = run('apps/api/src/b.service.ts', `${tenant}/140_ok.ts`, `${tenant}/runner.ts`);
+    assert.equal(clean.status, 0, clean.stderr);
+
+    const dirty = run(
+      'apps/api/src/a.service.ts',
+      `${tenant}/141_no_down.ts`,
+      'apps/api/src/a.integration.spec.ts',
+    );
+    assert.equal(dirty.status, 1);
+    assert.match(dirty.stderr, /Posible PII en logs/);
+    assert.match(dirty.stderr, /141_no_down: falta un down\(\)/);
+    assert.match(dirty.stderr, /ITEM_INACTIVE/);
+
+    writeFileSync(join(dir, 'apps/api/src/a.integration.spec.ts'), 'ITEM_INACTIVE');
+    assert.equal(run(contract).status, 0);
+
+    // Borrada sin stage (otra sesión): `git ls-files` la lista y no debe reventar.
+    rmSync(join(dir, 'apps/api/src/a.integration.spec.ts'));
+    const gone = run('apps/api/src/a.integration.spec.ts', 'apps/api/src/no-existe.ts');
+    assert.equal(gone.status, 1);
+    assert.match(gone.stderr, /^Motivos de rechazo.*ITEM_INACTIVE/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const PRE_COMMIT = join(HOOKS, '..', '..', '.husky', 'pre-commit');
+
+test('pre-commit: borrar la única spec de un motivo falla; sin borrados no ejecuta nada', () => {
+  const contract = 'packages/shared/src/contracts/operations/execution-orders.ts';
+  const spec = 'apps/api/src/a.integration.spec.ts';
+  const check = join(HOOKS, '..', '..', 'scripts');
+  const dir = gitFixture({
+    [contract]: "export const INVENTORY_CONSUMPTION_REJECTION_REASON_CODES = ['ITEM_INACTIVE'];",
+    [spec]: 'ITEM_INACTIVE',
+    'scripts/check-staged.mjs': readFileSync(join(check, 'check-staged.mjs'), 'utf8'),
+    'scripts/lib/merge-gates.mjs': readFileSync(join(check, 'lib', 'merge-gates.mjs'), 'utf8'),
+  });
+  // `pnpm run lint:staged` queda fuera: aquí solo se prueba el paso de borrados.
+  const script = readFileSync(PRE_COMMIT, 'utf8').replace('pnpm run lint:staged', ':');
+  const run = () => spawnSync('sh', ['-e', '-c', script], { cwd: dir, encoding: 'utf8' });
+  try {
+    const clean = run();
+    assert.equal(clean.status, 0, clean.stderr);
+    spawnSync('git', ['rm', '-q', spec], { cwd: dir });
+    const blocked = run();
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /ITEM_INACTIVE/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -356,7 +572,6 @@ test('session-context: informa rama, cambios y plan más reciente sin bloquear n
     assert.match(stdout, /Plan más reciente: docs\/plans\/2026-10-09-nuevo\.md/);
     assert.doesNotMatch(stdout, /CI main/, 'sin upstream no consulta gh');
     assert.match(stdout, /MCP postgres-dev: .*pnpm db:dev:readonly-role/);
-    assert.match(stdout, /MCP redis-dev: .*pnpm dev:redis-readonly-user/);
     writeFileSync(join(dir, '.claude/mcp-postgres.local.env'), 'x');
     assert.doesNotMatch(
       runHook('session-context.mjs', {}, dir).stdout,
@@ -411,6 +626,41 @@ test('lib/hook-input: cada hook registra su duración y su salida en .claude/hoo
     rmSync(log);
     runHook('guard-paths.mjs', edit(`${dir}/src/a.ts`), dir);
     assert.equal(existsSync(log), false, 'CLAUDE_HOOK_TIMINGS=off no escribe nada');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lib/hook-input: la negación de guard-bash queda registrada sin el comando y se cuenta', () => {
+  const script = join(HOOKS, '..', '..', 'scripts', 'hook-timings.mjs');
+  const dir = fixture({
+    '.claude/.keep': '',
+    'scripts/hook-timings.mjs': readFileSync(script, 'utf8'),
+  });
+  try {
+    for (const command of ['git reset --hard', 'echo x > secreto/.env', 'git status']) {
+      const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } };
+      runHook('guard-bash.mjs', input, dir, { CLAUDE_HOOK_TIMINGS: 'on' });
+    }
+    const log = readFileSync(join(dir, '.claude', 'hook-timings.jsonl'), 'utf8');
+    const entries = log
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      entries.map(({ exit, deny }) => [exit, deny?.split(';')[0]]),
+      [
+        [0, 'reescribe o descarta trabajo'],
+        [0, 'escritura por shell protegida'],
+        [0, undefined],
+      ],
+    );
+    assert.doesNotMatch(log, /reset|secreto/);
+    const summary = spawnSync(process.execPath, [join(dir, 'scripts/hook-timings.mjs')], {
+      encoding: 'utf8',
+    });
+    const row = summary.stdout.split('\n').find((line) => line.includes('guard-bash'));
+    assert.equal(row.split('│').at(-2).trim(), '2', summary.stdout);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

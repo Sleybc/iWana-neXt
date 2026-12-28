@@ -1,9 +1,9 @@
 # INFORME — Automatizaciones de Claude Code
 
 **Modo activo:** ejecutor
-**Version:** 1.5
+**Version:** 1.7
 **Estado:** Vigente
-**Fecha:** 2026-10-08 (**v1.1: 2026-10-09 — cierre de las cinco decisiones abiertas**, ver §9; **v1.2: 2026-10-09 — segunda pasada: decisiones de guard-bash, Redis, tests de hooks y commit**, ver §10; **v1.3: 2026-10-09 — segunda ola implementada y diagnóstico de CI**, ver §11; **v1.4: 2026-10-31 — tercera pasada: CI de `main`, documentos versionados, pruebas ajustadas y checkpoint de commits**, ver §12; **v1.5: 2026-11-30 — cuarta pasada: MCP multiplataforma, reglas de `guard-bash`, aviso de MCP y revisor regulatorio**, ver §13)
+**Fecha:** 2026-10-08 (**v1.1: 2026-10-09 — cierre de las cinco decisiones abiertas**, ver §9; **v1.2: 2026-10-09 — segunda pasada: decisiones de guard-bash, Redis, tests de hooks y commit**, ver §10; **v1.3: 2026-10-09 — segunda ola implementada y diagnóstico de CI**, ver §11; **v1.4: 2026-10-31 — tercera pasada: CI de `main`, documentos versionados, pruebas ajustadas y checkpoint de commits**, ver §12; **v1.5: 2026-11-30 — cuarta pasada: MCP multiplataforma, reglas de `guard-bash`, aviso de MCP y revisor regulatorio**, ver §13; **v1.6: 2026-12-28 — quinta pasada: evaluación y baja de MCP, controles sobre ediciones por Bash y skill de despliegue al estable**, ver §14; **v1.7: 2026-12-28 — sexta pasada: falsos positivos de `guard-bash` y commit invocable por Claude**, ver §15)
 **Origen:** analisis `claude-code-setup` (`claude-automation-recommender`) del 2026-10-08; implementacion aprobada por el usuario con 15 recomendaciones.
 **Convencion documental:** {TIPO}-{MODULO}-{FASE}-v{VERSION}.md
 
@@ -36,6 +36,8 @@ Los cinco comparten `.claude/hooks/lib/hook-input.mjs` (lectura de stdin, normal
 **Limites declarados:** `guard-paths` solo cubre las herramientas de edicion; una escritura via Bash no pasa por el hook. ESLint queda fuera de `format-file` a proposito (reglas type-aware, coste por edicion); sigue en lint-staged y CI.
 
 ### 3.2 MCP de proyecto (`.mcp.json`)
+
+Tabla del alta inicial (2026-10-08). El catálogo vigente está en §14.1.
 
 | Servidor | Comando | Estado |
 | --- | --- | --- |
@@ -344,3 +346,146 @@ CI de `main` falla desde el 2026-10-06 en tres commits seguidos. Dos causas inde
 - La rama Windows del lanzador solo tiene prueba unitaria.
 - `postgres-dev` y `redis-dev`: verificados el 2026-11-30 en el puesto Linux con `pnpm dev` arriba; ambos lanzadores responden `initialize`. Antes fallaban porque el `.env` traía `DOCKER_CONTEXT=desktop-linux` (ese puesto usa Docker Engine) y el shell un `DOCKER_HOST` rootless inexistente; el usuario corrigió ambos. Falta verlos conectados dentro de una sesión nueva de Claude Code.
 - **G6.5 en rojo (2026-11-30).** Commits `7ffba5f0` y `b49e4abe` publicados en el tren `7b560f72..b49e4abe`. Run CI `46530503591`: failure; run E2E Web Admin Smoke `46530503582`: success. Jobs en rojo: Integration (`text-erasure-coverage`: 828 columnas de texto contra 827 del manifiesto), E2E portal (7 pruebas de configuración de empresa) y E2E operativo R4.1 (sin clasificar). Los dos commits de esta pasada no tocan `apps/`, `packages/` ni `e2e/`; el tren incluía `ddb2ef04` (PQR de MOD10), que añade `support_tickets.pqr_cun` y cambia el formulario de configuración. Corrección y su corrida: informe de MOD10, fase 01. La primera corrida de `regulatory-reviewer` y la revisión `docs-governance` están en el informe de roles §18.
+
+## 14. Actualizacion 2026-12-28 (v1.6) — Quinta pasada de `claude-code-setup`
+
+**Origen:** el usuario pidió implementar «MCP y controles» y evaluar cada MCP. Las cuatro bajas o recortes de §14.1 las aprobó el mismo día.
+
+### 14.1 Evaluación de los MCP del repo
+
+Uso en Claude Code del 2026-11-24 al 2026-12-28 (1292 transcripciones). OpenCode: 10 sesiones guardadas desde el 2026-11-17, sin llamadas a ninguno. La memoria es RSS dividida entre las 7 sesiones abiertas al medir, con páginas compartidas incluidas: orientativa.
+
+| Servidor | Uso | Hallazgo | Decisión |
+| --- | --- | --- | --- |
+| `postgres-dev` | 70 llamadas en 20 sesiones, 0 errores | Rechazaba conexiones: huérfanos y un tope de 10 en `iwana_readonly` | **Conservar y corregir** (§14.2) |
+| `playwright` | 261 llamadas en 2 sesiones, la última el 2026-12-10; ~215 MB por sesión | El navegador integrado de Desktop cubre el día a día (1319 llamadas en 21 sesiones), pero no existe en CLI ni en OpenCode | **Conservar** |
+| `context7` | 3 llamadas; ~195 MB por sesión | El conector Context7 de la cuenta hace lo mismo sin proceso local | **Solo OpenCode**, que lo exige en `.agents/BOOTSTRAP.md` |
+| `redis-dev` | 5 llamadas | Conecta, pero no ofrece `ZCARD` ni `HMGET`, que `iwana-queue-inspect` necesita para los trabajos fallidos y retrasados | **Baja**: la skill usa `redis-cli` con el mismo usuario ACL |
+| `chrome-devtools` (OpenCode) | 0 | Lo cubre `playwright` | **Baja** |
+| `github` (OpenCode) | 0 | Pide `GITHUB_PERSONAL_ACCESS_TOKEN`, sin definir en este puesto; `gh` está autenticado | **Baja**: `github-ops` opera con `gh` |
+
+El usuario ACL de Redis, su script y su credencial se conservan: los usan la skill y `e2e/tests/api/mod11-mod12-reverso.spec.ts`.
+
+### 14.2 Conexiones agotadas de `postgres-dev`
+
+`crystaldba/postgres-mcp` no termina cuando se cierra su stdin. Reproducido el 2026-12-28: tras EOF, `SIGTERM` o `SIGKILL` al lanzador, el contenedor seguía vivo a los 15 s. Había 8 huérfanos, de hasta 2 días, y 90 rechazos `too many connections for role "iwana_readonly"` en 72 h. El lanzador ahora elimina su contenedor al cerrarse y, al arrancar, los etiquetados cuyo lanzador ya no existe.
+
+Los huérfanos no eran la única causa. Con la app reiniciada, 6 sesiones y 0 huérfanos, el tope de 10 seguía lleno: cada sesión abre 2 conexiones al arrancar (hasta 5 con uso), así que solo cabían 5. `CONNECTION LIMIT` sube de 10 a 30 en `scripts/db/dev-readonly-role.sql`, solo en desarrollo; la base admite 100. No cambian la contraseña, el modo de solo lectura ni los permisos por columna.
+
+**Límite de utilidad en este puesto:** la base que consulta (`dbiw`) se creó el 2026-11-30 y nunca ha tenido tenants: 9 tablas en `public` y ningún schema `tenant_*`.
+
+### 14.3 Controles sobre ediciones por Bash
+
+Desde el 2026-12-26 los controles de edición corrieron 27 veces y `guard-bash`, unas 8000: casi todo se edita por shell, así que los primeros apenas actuaban.
+
+- `guard-bash` niega también `sed -i`, `perl -i` y escrituras de Python o Node en rutas protegidas, prompts fuera de `docs/prompts/` y `>` sobre un documento versionado existente. Comparte la lista con `guard-paths` (`.claude/hooks/lib/protected-paths.mjs`).
+- PII en logs, migración tenant y motivos de rechazo corren también en el pre-commit para cualquier IA (`scripts/check-staged.mjs`; lógica en `scripts/lib/merge-gates.mjs`). `.husky/pre-commit` lo llama también con las specs de integración borradas, que lint-staged no entrega.
+- `stable.env` y sus copias quedan en la lista protegida: el patrón nuevo la había perdido.
+- El pre-commit ejecuta el `--check` de `sync-agents`, `sync-skills` o `sync-mcp` cuando el commit incluye una fuente o un generado (ADR-092).
+
+**Contraste con el historial:** pasé por `guard-bash` anterior y nuevo, sin ejecutarlos, los 87 290 comandos Bash únicos guardados. El nuevo añade 20 negaciones y deja de negar 8, archivos de trabajo como `gate.env` y texto con `stable.env` en otra línea. De las 20, 10 son `>` sobre un documento existente, 8 tocan `stable.env` o sus copias, 1 escribe `.mcp.json` y 1 pone un prompt fuera de `docs/prompts/`.
+
+**Límites:** borrar solo un agente, un skill o un generado no dispara el `--check` local (lo cubre el prepush); un agente o skill sin versionar de otra sesión puede hacerlo fallar; `guard-bash` no sigue un `cd` ni una ruta guardada entera en una variable.
+
+### 14.4 Verificación de v1.6
+
+| Prueba | Resultado |
+| --- | --- |
+| `pnpm test:tooling` | 425 tests, 423 pass, 0 fail, 2 skipped |
+| Cierre de `postgres-dev` con Docker real | EOF y `SIGTERM`: sin contenedor a los 15 s. `SIGKILL`: sobrevive hasta el siguiente arranque, que lo elimina |
+| Pre-commit real en un clon temporal | Un log con `user.email` hace fallar lint-staged; con `user.id` pasa |
+| Superficies y borrados, commit real en un clon temporal | Agente sin regenerar: falla; regenerado: pasa. Borrar las dos specs de `ITEM_INACTIVE`: falla |
+| `postgres-dev` en una sesión nueva | Conecta y consulta como `iwana_readonly` |
+| 11 servidores `postgres-dev` a la vez, con el tope en 30 | 22 conexiones, 0 rechazos; los 6 de prueba eliminan su contenedor al cerrar |
+| Rol `iwana_readonly` antes y después del cambio de tope | Mismos permisos (128 filas, mismo md5); `password_hash` → `permission denied` |
+| Barrido del árbol con `check-staged` | 3833 archivos, 0 hallazgos |
+| Redis con `iwana_readonly` | `SCAN`, `LLEN`, `ZCARD`, `ZREVRANGE` y `HMGET` responden; `SET` → `NOPERM` |
+| `sync:mcp:check` · `sync:skills:check` · `sync:agents:check` | 2 + 3 servidores · 43 skills · 16 agentes, todos OK |
+
+La skill de colas pedía `attemptsMade`, que salía vacío: BullMQ lo guarda como `atm`. Corregido.
+
+**No verificado:** Windows; la carga de la configuración nueva en OpenCode; el E2E `mod11-mod12-reverso`.
+
+**Plugins retirados por el usuario el 2026-12-28:** `playwright` (duplicado del MCP del repo, `@latest`; sus 3 llamadas fallaron porque busca Google Chrome), `workflow-audit` (SwiftUI) y `pdf-viewer` (0 llamadas a su MCP, ~150 MB por sesión). `AGENTS.md`, `INDEX.md`, `MANIFEST.json` y `sr-qa` ya no los citan.
+
+### 14.5 Skill `iwana-desplegar-estable`
+
+Cada despliegue al estable rehacía a mano el script de la ventana y el acta: 16 carpetas `iwana-release-*`, 9 desde el 2026-12-24. Ahora los pasos son `preparar`, `cambiar`, `verificar` y `revertir` en `scripts/lan/desplegar-estable.mjs`, y la skill dice cuándo usarlos, quién y qué hacer si paran. Solo la invoca el usuario. La norma sigue en el RUNBOOK-RELEASE-ROLLBACK §1.3 (v1.10).
+
+| Prueba | Resultado |
+| --- | --- |
+| `node --test scripts/lan-ops.test.mjs` | 18 tests, 18 pass (antes, 7) |
+| `pnpm test:tooling` | 436 tests, 434 pass, 0 fail, 2 skipped |
+| `preparar` real de `37d30de7` | 1 min 26 s; 5 imágenes, preflight sin diferencias, copia con suma e índice correctos; el estable no se movió |
+| `cambiar --dry-run` sobre esa carpeta | Orden correcto; `estado.json`, acta y contenedores sin cambios |
+| `cambiar` real, `bb66228c` → `37d30de7`, 2026-12-28 | API sin responder menos de 7 s; los cuatro servicios `healthy` a los 21 s; migraciones 37 y 247, sin cambios |
+| `verificar` real | 21 de 21 comprobaciones; CA-11 93/93; 0 errores en logs; 0 respuestas 5xx tras health 200 |
+| Rechazos reales | SHA corto, SHA que ya corre, SHA inexistente, `cambiar` sin autorización y `revertir` sin preparación: se niega |
+| Ensayo de migraciones con Docker real | Base vacía, `public` 0 → 37; sin contenedores, redes ni volúmenes sobrantes |
+
+**No verificado:** `revertir` contra el estable real; un despliegue con migraciones; el ensayo de migraciones sobre una copia con datos; las ramas de fallo, probadas solo con un ejecutor simulado.
+
+**Atajos:** la búsqueda de NOT NULL, CHECK y FK lee el archivo entero, también `down`, y puede exigir `--g65` de más. Un cambio de `postgres` en el Compose solo lo frena `--g65`, porque su hash guarda la ruta del clon que lo creó.
+
+## 15. Actualizacion 2026-12-28 (v1.7) — Sexta pasada de `claude-code-setup`
+
+**Origen:** análisis del uso real desde el 2026-11-24; el usuario ordenó aplicar las dos mejoras del repo. No hubo altas de hooks, agentes ni MCP.
+
+### 15.1 `guard-bash`: falsos positivos
+
+La regla del monorepo negó 102 comandos y ninguno era una tarea real de todo el monorepo: 82 eran de un solo paquete (`cd apps/api; pnpm typecheck`), 19 eran texto de búsqueda (`grep "turbo run"`) y 1 una sonda. No se veía porque `pnpm hooks:timings` solo contaba `exit 2` y este hook niega con exit 0.
+
+| Cambio | Detalle |
+| --- | --- |
+| Directorio efectivo | La regla solo niega si el comando actúa sobre el `package.json` de la raíz. Parte del `cwd` y sigue los `cd` y los subshells |
+| Texto de búsqueda | Las reglas ignoran lo entrecomillado en `grep`, `egrep`, `fgrep`, `rg`, `pgrep` y `git grep`, salvo con `$(` o backticks |
+| Registro | La negación queda en `hook-timings.jsonl` con el motivo, sin el comando, y cuenta en «bloqueos» |
+
+La detección de escrituras protegidas no cambia.
+
+**Atajo:** un `cd` con destino variable, `cd -` o `pushd` deja pasar la regla del monorepo, que protege la carga del equipo y no la seguridad.
+
+**Límites:** texto citado en `sed`, `echo` o `git commit -m` se sigue negando; `bash -c "cd apps/api; pnpm typecheck"` también. `bash -c "pnpm lint"`, `pnpm -r build` y `pnpm -w lint` desde la raíz pasan, igual que antes. `rg --pre` y `git grep -O` ejecutan su argumento, que ya no se revisa.
+
+### 15.2 `iwana-checkpoint-commit`, invocable por Claude
+
+En dos semanas, unos 70 de 457 mensajes del usuario piden commit, publicación o despliegue con sus palabras, y solo 3 usan `/`. La skill no aparecía en el listado de Claude, y 6 de 28 sesiones con commits no la leyeron. Se retira `disable-model-invocation`, lo que enmienda G0-3 del 2026-11-08. Sigue exigiendo petición expresa. Registro en `INFORME-SISTEMA-SKILLS-AUDITORIA-v1.0.md`.
+
+### 15.3 Verificación de v1.7
+
+| Prueba | Resultado |
+| --- | --- |
+| `node --test scripts/claude-hooks.test.mjs` | 21 tests, 21 pass (antes, 18); ninguna expectativa previa cambió |
+| `pnpm test:tooling` | 439 tests, 437 pass, 0 fail, 2 skipped |
+| Hook anterior y nuevo sobre 1459 comandos del historial, sin ejecutarlos | 135 dejan de negarse y 0 negaciones nuevas. De la regla del monorepo son 128 comandos con 160 apariciones: 116 clasificadas por script y 44 a mano, todas de un paquete o texto |
+| Negaciones que se conservan | `--no-verify`, `migration:tenant:revert`, `volume rm`, `npm` y las escrituras protegidas |
+| p95 del hook | 48 ms (antes, 46) |
+| `iwana-checkpoint-commit` | Aparece en el listado de Claude Code en la misma sesión |
+
+**No verificado:** Windows; que Claude invoque la skill ante un commit real.
+
+### 15.4 Plugins y conectores de la cuenta
+
+Aplicado el 2026-12-28 por el usuario y comprobado en una sesión nueva el mismo día:
+
+| Punto | Resultado |
+| --- | --- |
+| `firecrawl`, `caveman`, `senior-architect` | Ya no cargan |
+| `senior-fullstack`, `prompt-engineering-patterns` | Seguían cargando porque son skills subidas a la cuenta («My Uploads»), no plugins. El usuario las quitó después; ya no están en el registro local de la app |
+| Gmail, Microsoft 365, Perplexity, GitHub MCP | Fuera de la sesión |
+| Claude Docs | Apagado; sigue agregado a la cuenta |
+| Descripciones del repo recortadas | 10 de 42 en una sesión nueva sin esas dos (28 de 41 antes de la limpieza; 16 de 42 con esas dos todavía cargadas) |
+
+`prompt-engineering-patterns` no estaba en la lista inicial; el usuario decidió quitarla tras esa comprobación. Tenía 0 usos desde el 2026-11-24 y sale de `INDEX.md` y `MANIFEST.json` (v1.14).
+
+El mismo día el catálogo del repo bajó de 44 a 33 skills (`INFORME-SISTEMA-SKILLS-AUDITORIA-v1.0.md`) y los plugins `design` y `modern-web-guidance` dejaron de figurar activos en la cuenta. En el listado real de la sesión ya no sale recortada ninguna de las 31 descripciones visibles del repo (sí 9 de las 39 externas), así que no hace falta tocar `skillListingBudgetFraction` ni dejar skills solo con su nombre. Por decisión del usuario, las skills de esos dos plugins salen también de `AGENTS.md`, el catálogo y los agentes.
+
+Lista inicial:
+
+- **Desactivar los plugins `firecrawl`, `caveman`, `senior-architect` y `senior-fullstack`:** 0 usos y ya fuera del dispatch. El listado de skills supera su espacio y recorta 28 de las 41 descripciones visibles del repo. Si no basta, `skillListingBudgetFraction` en `.claude/settings.json`.
+- **Apagar los conectores Gmail, Microsoft 365, Perplexity, Claude Docs y GitHub MCP:** 0 usos, salvo 4 de GitHub el 2026-11-24.
+
+### 15.5 Descartado a propósito
+
+- **Precargar `iwana-test-evidence` en `gate-verifier`:** las corridas que no la leyeron entregaron conteos en 13 de 16 casos; las que sí, en 21 de 32.
+- **Hook `PreCompact`:** 95 de 98 resúmenes conservan el rol de orquestador.

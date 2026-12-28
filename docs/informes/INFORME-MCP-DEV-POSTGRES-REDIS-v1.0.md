@@ -53,7 +53,8 @@ anterior a la corrección. No se reinicia aquí para no cortar esta sesión.
 
 `docs/informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md:150` describe
 `CONNECTION LIMIT 3`; queda como foto histórica de su versión. Este informe la
-sustituye en lo vigente (límite 10).
+sustituye en lo vigente. Desde el 2026-12-28 el límite es 30 y `redis-dev` está dado de baja: ver
+`INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md` §14.
 
 ## 7. Revisión tras reinicio de sesión (misma tarde)
 

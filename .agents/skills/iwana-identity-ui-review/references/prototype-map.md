@@ -4,7 +4,7 @@ La "Estrella Polar" visual tiene **tres capas con dominios de autoridad distinto
 
 | Capa | Qué es | Manda sobre |
 | --- | --- | --- |
-| **Código real** — `globals.css` → `@iwana/ui` → `portal-ui.tsx` | La traducción ejecutada | **Qué existe y con qué valor.** En conflicto con la spec sobre un token, **mandan los tokens** y se documenta la divergencia (spec Firma §8). Nunca cites un token sin verificarlo aquí |
+| **Código real** — `globals.css` → `@iwana/ui` → composiciones de cada app | La traducción ejecutada | **Qué existe y con qué valor.** En conflicto con la spec sobre un token, **mandan los tokens** y se documenta la divergencia (spec Firma §8). Nunca cites un token sin verificarlo aquí |
 | **Spec Firma iWana** — `docs/specs/2026-07-12-firma-iwana-diseno-visual-design.md` (Aprobada) | Dirección visual vigente: los 9 elementos de firma, el plan por fases y la síntesis de **referentes 2025-2026** (Linear, Stripe, Attio, shadcn/ui, Tremor, Catalyst, Untitled UI) | **Qué se debe construir y hacia dónde.** Complementa —no reemplaza— al manual de identidad |
 | **Base de identidad** — `docs/identity/` (marca) + `docs/prototipo/` (composición validada, incl. `tailadmin/`) | Paleta, tipografía, personalidad y los patrones de composición que la spec toma como punto de partida | **Qué es la marca.** ADR-023 gobierna qué se toma del prototipo/TailAdmin |
 
@@ -32,7 +32,7 @@ Manual de identidad (marca)             ──┘         │
                                                     ▼
                               componentes CVA (@iwana/ui)
                                                     ▼
-                              class-tokens de shell (portal-ui.tsx)
+                              composiciones de dominio (apps/*/src/components)
                                                     ▼
                               pantallas reales (solo componen)
 ```
@@ -68,9 +68,9 @@ Template TailAdmin Free completo (HTML + Alpine.js + Tailwind v4), **sin identid
 | Patrón | Dónde vive hoy |
 | --- | --- |
 | Shell: sidebar colapsable + header sticky | `partials/sidebar.html`, `header.html` → shells de portal/web |
-| MetricCard con trend badge (pill success/error con flecha) | `partials/metric-group/` → `MetricCard` de `@iwana/ui` y `PortalDashboardMetric` de `portal-ui.tsx` |
+| MetricCard con trend badge (pill success/error con flecha) | `partials/metric-group/` → `MetricCard` y `PulseStrip` de `@iwana/ui` |
 | Escalas semánticas OKLCH (`success/error/warning-*`) | Adoptadas en `globals.css` |
-| Tabla-en-card, breadcrumb, badges/avatars | Referencia de composición para `portal-ui.tsx` |
+| Tabla-en-card, breadcrumb, badges/avatars | Referencia de composición para `Table`, `Card`, `Badge` y `Avatar` de `@iwana/ui` |
 | Dark mode por clase | Adoptado con tokens `dark-surface-*` (ADR-056 §2) |
 
 ### Qué está PROHIBIDO copiar (ADR-023 + Firma §5)

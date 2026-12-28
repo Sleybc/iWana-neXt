@@ -1,161 +1,56 @@
 ---
 name: codebase-cleanup-deps-audit
-description: "Auditoría de dependencias pnpm: CVE, licencias, paquetes desactualizados y cadena de suministro. Usar cuando se auditan dependencias, antes de un release o cuando pnpm audit reporta problemas. No usar para configurar el workspace o los pipelines (→ monorepo-architect)."
+description: "Auditoría de dependencias pnpm: avisos de seguridad, overrides, licencias y paquetes desactualizados. Usar cuando se auditan o actualizan dependencias, antes de un release o cuando falla el paso de auditoría del CI. No usar para el workspace o la caché de Turbo (→ subagente plat-ops) ni para revisar código (→ security-auditor)."
 ---
 
-# Codebase & Dependency Audit — iWana neXt
+# Auditoría de dependencias
 
-## Propósito
+Solo pnpm. El lockfile cambia únicamente con `pnpm install` o `pnpm add`.
 
-Governa la auditoría de dependencias del monorepo iWana neXt con pnpm.
-Cubre vulnerabilidades CVE, licencias, paquetes desactualizados y supply chain.
+## Qué está vigilado y qué no
 
-## Usar este skill cuando
+| Riesgo | Control real |
+| --- | --- |
+| Aviso crítico en producción | El job `static` de `ci.yml` ejecuta `pnpm audit --prod --audit-level critical` y falla (gate «No critical vulnerabilities» de `AGENTS.md`) |
+| Aviso alto, moderado o bajo | No bloquea el CI: se corrige o se registra |
+| Secretos en el código | **Ninguno automático** en CI, pre-commit ni hooks: se revisa el diff a mano |
+| Paquetes del sistema en las imágenes Docker | Ninguno: ADR-073 (propuesto) sigue sin aprobar |
 
-- Se prepare un release y se quiera verificar el estado de seguridad de las dependencias.
-- `pnpm audit` reporte vulnerabilidades en el pipeline de CI.
-- Se sospeche de una dependencia desactualizada o con CVE conocido.
-- Se revise el lockfile antes de un merge a main.
-
-## No usar este skill cuando
-
-- La tarea sea de seguridad de código fuente (usar `security-auditor`).
-- La tarea sea de configuración de infraestructura (usar `docker-expert`).
-
-## Reglas del monorepo pnpm
-
-- **Siempre usar `pnpm audit`** — nunca `npm audit` ni `yarn audit`.
-- El lockfile es `pnpm-lock.yaml` — nunca `package-lock.json` ni `yarn.lock`.
-- Los workspaces se filtran con `pnpm --filter`.
-- TruffleHog está activo en CI para detección de secretos — no hardcodear credenciales.
-
-## Comandos de auditoría
-
-```bash
-# Auditoría de todo el monorepo
-pnpm audit
-
-# Auditoría solo de dependencias de producción
-pnpm audit --prod
-
-# Auditoría de un workspace específico
-pnpm --filter @iwana/api audit
-pnpm --filter @iwana/web audit
-
-# Ver paquetes desactualizados
-pnpm outdated
-
-# Ver paquetes desactualizados en un workspace
-pnpm --filter @iwana/api outdated
-
-# Actualizar un paquete (con precaución — verificar breaking changes)
-pnpm update nombre-paquete --filter @iwana/api
-
-# Verificar integridad del lockfile
-pnpm install --frozen-lockfile
-```
-
-## Workflow de auditoría pre-release
-
-### Paso 1: Auditoría de vulnerabilidades
+## Auditar
 
 ```bash
 pnpm audit --prod
+pnpm audit --prod --json | jq -r '.advisories[] | [.severity, .module_name, .github_advisory_id, .patched_versions, .findings[0].paths[0]] | @tsv'
+pnpm why <paquete> -r
+pnpm outdated -r
+pnpm licenses list --prod
 ```
 
-Interpretar resultados:
+`pnpm audit` sale con código 1 ante cualquier aviso: léelo antes de llamarlo fallo.
 
-| Severidad | Acción |
-|---|---|
-| `critical` | Bloquea release. Corregir en el sprint actual |
-| `high` | Corregir antes del release o documentar excepción con CTO |
-| `moderate` | Evaluar impacto. Corregir si hay fix disponible |
-| `low` | Documentar en backlog. No bloquea release |
+| Severidad | Qué hacer |
+| --- | --- |
+| Crítica | Bloquea merge y release |
+| Alta | Corregir antes del release, o excepción del CTO con condición de cierre |
+| Moderada | Corregir si hay parche sin salto de major; si no, registrar motivo y disparador de revisión |
+| Baja | Registrar |
 
-### Paso 2: Paquetes desactualizados
+El registro vivo de resueltos y aceptados es `docs/informes/INFORME-PLAT-DEPS-CRITICAS-CIERRE-v1.0.md` §13: consúltalo antes de reabrir un aviso ya aceptado.
 
-```bash
-pnpm outdated
-```
+## Corregir
 
-Priorizar actualizaciones de:
-- Paquetes con CVEs conocidos (ver paso 1)
-- Paquetes en `dependencies` (producción) antes que `devDependencies`
-- Paquetes del stack core: `next`, `@nestjs/*`, `typeorm`, `bullmq`
+1. **Dependencia directa.** Sube la versión en el `package.json` que la declara. Una major es una migración: lee su guía y presupuesta las pruebas.
+2. **Dependencia transitiva.** Sube primero la directa que la trae (`pnpm why`). Si no basta, añade un override en `pnpm-workspace.yaml` → `overrides`; el `package.json` raíz no lleva sección `pnpm`.
+   - Rango vulnerable a la izquierda y **tope de major** a la derecha: `nanoid@<3.3.18: '>=3.3.18 <4.0.0'`. Sin tope, pnpm salta a la major más nueva; es lo que deja `pnpm audit --fix`.
+   - Si solo falla una rama, acótalo al padre: `'@nestjs/swagger>js-yaml': '>=5.4.1 <6.0.0'`.
+   - Confirma con `pnpm why <paquete> -r` que la versión cambió. Un override que no afecta a nada se retira.
+   - `ioredis: '5.10.0'` no es un parche: mantiene una sola copia para la API, el worker y BullMQ.
+3. **Lockfile.** `pnpm install` y luego `pnpm install --frozen-lockfile`. El pre-commit lo formatea con Prettier; si el diff sale enorme, falta ese paso (`pnpm exec prettier --write pnpm-lock.yaml`).
+4. **Scripts de instalación.** pnpm los bloquea. Permite uno en `allowBuilds` solo si el paquete no funciona sin él.
+5. **Pruebas.** Lint, typecheck, build y tests de los paquetes afectados, en serie. Si cambia el tratamiento de una entrada HTTP, un archivo o una sesión, revisión de `sec-eng`.
+6. **Registro.** GHSA en el mensaje del commit y fila en el informe vivo.
 
-### Paso 3: Verificar lockfile
+## Dependencia nueva
 
-```bash
-# Verificar que el lockfile está sincronizado
-pnpm install --frozen-lockfile
-
-# Si falla, regenerar:
-pnpm install
-git add pnpm-lock.yaml
-```
-
-### Paso 4: Verificar secretos (TruffleHog)
-
-TruffleHog corre automáticamente en CI. Para ejecutar localmente:
-
-```bash
-# Si TruffleHog está instalado:
-trufflehog filesystem . --exclude-paths=.gitignore
-```
-
-## Remediación de vulnerabilidades
-
-### Actualización directa (recomendado)
-
-```bash
-# Ver si hay una versión que corrija el CVE
-pnpm audit --json | jq '.advisories | to_entries[] | {package: .value.module_name, severity: .value.severity, fix: .value.patched_versions}'
-
-# Actualizar el paquete vulnerable
-pnpm update nombre-paquete@version-segura --filter workspace-afectado
-```
-
-### Override forzado (solo si no hay actualización directa)
-
-En `package.json` raíz, sección `pnpm.overrides`:
-
-```json
-{
-  "pnpm": {
-    "overrides": {
-      "paquete-vulnerable": ">=version-segura"
-    }
-  }
-}
-```
-
-> **Nota:** El repo ya tiene un override activo: `"ioredis": "5.10.0"`. Documentar cualquier nuevo override con el CVE que lo justifica.
-
-## Revisión de licencias
-
-Para dependencias de producción, verificar que la licencia es compatible:
-
-- ✅ MIT, Apache 2.0, BSD, ISC — compatibles
-- ⚠️ GPL, AGPL — revisar con CTO antes de incluir
-- ❌ Licencias comerciales sin contrato — no incluir sin aprobación
-
-```bash
-# Ver licencias de dependencias directas
-pnpm licenses list
-```
-
-## Checklist pre-release
-
-- [ ] `pnpm audit --prod` sin vulnerabilidades `critical` ni `high` sin excepción documentada
-- [ ] `pnpm outdated` revisado — paquetes core actualizados o decisión documentada
-- [ ] `pnpm install --frozen-lockfile` sin errores
-- [ ] Sin secretos detectados por TruffleHog en CI
-- [ ] Overrides documentados en `package.json` con justificación
-
-## Anti-patrones
-
-- `npm audit fix --force` — sobrescribe el lockfile pnpm y rompe el monorepo
-- Ignorar `critical` sin excepción documentada — bloquea merge según gates de AGENTS.md
-- Hardcodear credenciales en cualquier archivo — TruffleHog lo detecta en CI
-- Actualizar paquetes sin revisar breaking changes — especialmente en `@nestjs/*` y `next`
-- Eliminar overrides sin verificar que el CVE fue corregido upstream
+- Primero la escalera de «Escritura mínima» (`AGENTS.md`): el repo, la plataforma o una dependencia ya instalada suelen bastar. Una librería de UI o un cambio de stack exige ADR.
+- MIT, Apache-2.0, BSD e ISC pasan. GPL, AGPL, LGPL, licencias con restricciones de uso (Hippocratic, Commons Clause) o «Unknown» las decide el CTO. Lee la licencia del paquete instalado, no la que dice un documento.

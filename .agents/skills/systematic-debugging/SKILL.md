@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: "Causa raíz antes de proponer un arreglo. Usar cuando hay un bug, un test rojo o un comportamiento inesperado. No usar para investigar varios fallos independientes a la vez (→ dispatching-parallel-agents)."
+description: "Causa raíz antes de proponer un arreglo. Usar cuando hay un bug, un test rojo o un comportamiento inesperado. No usar para clasificar fallos de Playwright (→ subagente e2e-triage)."
 ---
 
 # Depuración sistemática
@@ -27,7 +27,7 @@ Enunciarla («la causa es X porque Y») y probarla con el cambio más chico posi
 
 ## 4. Arreglar
 
-1. Una prueba que reproduzca el fallo antes del arreglo (`test-driven-development`), o un script puntual si no hay marco de pruebas.
+1. Una prueba que reproduzca el fallo antes del arreglo (`testing-patterns` → `references/prueba-primero.md`), o un script puntual si no hay marco de pruebas.
 2. Un solo cambio que ataque la causa, sin mejoras de paso.
 3. Comprobar que la prueba pasa, que no se rompió otra y que el síntoma original desapareció (`verification-before-completion`).
 

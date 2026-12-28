@@ -1,8 +1,18 @@
 # Indice de Skills de iWana neXt
 
-**Version:** 1.10
+**Version:** 1.15
 **Estado:** Aprobado
-**Fecha:** 2026-12-23
+**Fecha:** 2026-12-28
+
+**Cambio v1.14 → v1.15 (2026-12-28):** limpieza 44 → 33, aprobada por el usuario. Cuatro skills se fusionan en su sucesora (`architect-review`, `receiving-code-review`, `test-driven-development` y `bullmq-specialist`; ver [Skills fusionadas → sucesora](#skills-fusionadas--sucesora)) y siete se dan de baja por genericas (ver [Skills dadas de baja](#skills-dadas-de-baja)). Catorce se corrigen contra el codigo o pierden anexos de otro stack. `anthropic-skills:skill-creator` pasa a apoyo, solo para medir. Las skills de los plugins `design` y `modern-web-guidance` salen de las tablas de externas: ya no estan activos en la cuenta. Trazabilidad en `docs/informes/INFORME-SISTEMA-SKILLS-AUDITORIA-v1.0.md`.
+
+**Cambio v1.13 → v1.14 (2026-12-28):** `prompt-engineering-patterns` sale del apoyo por decision del usuario, que la retira de su cuenta. Los `PROMPT-*` siguen con `docs-architect` y los prompts operativos. Catalogo core sin cambios (44).
+
+**Cambio v1.12 → v1.13 (2026-12-28):** `iwana-checkpoint-commit` pasa a ser invocable por el modelo, por orden del usuario; enmienda la decision G0-3 del 2026-11-08. El usuario pide los commits con sus palabras y la skill no aparecia en el listado de Claude Code. Sigue exigiendo peticion expresa, y el push, su propia orden (paso 7). `iwana-cierre-fase` e `iwana-desplegar-estable` siguen solo de usuario. Catalogo core sin cambios (44).
+
+**Cambio v1.11 → v1.12 (2026-12-28):** alta de una skill propia del repo, por la politica de admision estricta: `iwana-desplegar-estable` (flujo de trabajo; solo la invoca el usuario). Guia `scripts/lan/desplegar-estable.mjs`, que sustituye los scripts y el acta que se rehacian en cada despliegue (16 carpetas de release). Especializada por necesidad, complementa a `docker-expert` y a `iwana-checkpoint-commit` y no reemplaza a ninguna. Catalogo core: 44.
+
+**Cambio v1.10 → v1.11 (2026-12-28):** los plugins `pdf-viewer` y `workflow-audit` salen de la cuenta y de esta seccion; la revision visual de PDFs queda en `anthropic-skills:pdf`. Catalogo core sin cambios (43).
 
 **Cambio v1.9 → v1.10 (2026-12-23):** revision de las skills externas contra los plugins activos de la cuenta. `engineering:*` sale del apoyo porque el plugin no esta activo; `caveman` y `firecrawl:*` quedan fuera del dispatch; se corrigen los nombres calificados de `senior-architect`, `senior-fullstack` y `prompt-engineering-patterns`. Catalogo core sin cambios (43).
 
@@ -42,13 +52,13 @@ Estados admitidos:
 
 1. **Una primaria por intencion.** Una complementaria solo se suma si la columna de alcance de la primaria la nombra.
 2. **Invariantes en un solo lugar.** Tenancy, PII, stack y pnpm viven en `AGENTS.md`; cada skill las cita en una linea y no las repite.
-3. **Desempate por artefacto.** `migrations/tenant/` → `iwana-tenant-migration`; `e2e/` → `e2e-testing-patterns`; `turbo.json` → `monorepo-architect`; `packages/ui/` → `core-components`.
+3. **Desempate por artefacto.** `migrations/tenant/` → `iwana-tenant-migration`; `e2e/` → `e2e-testing-patterns`; `turbo.json` → subagente `plat-ops`; `packages/ui/` → `core-components`.
 4. **Desempate por verbo.** Escribir codigo → skill de implementacion; revisar o auditar → skill de auditoria mas subagente revisor; proponer o disenar → skill de diseno. Una tarea no carga dos modos a la vez.
 5. **Formato de descripcion.** «Usar cuando…» mas «No usar para… → otra skill». Variantes admitidas: «Usar al…» en lugar de «Usar cuando…», y «No usar con/sin…» cuando la exclusion es una condicion (plan escrito, peticion expresa) y no otra skill; en ese caso la redireccion es opcional.
 
 ## Skills core activas
 
-43 skills. La lista de cada prioridad coincide con `usagePriority` de `MANIFEST.json`, y cada dominio con `core`.
+33 skills. La lista de cada prioridad coincide con `usagePriority` de `MANIFEST.json`, y cada dominio con `core`.
 
 ### Prioridad de uso
 
@@ -57,13 +67,11 @@ Estados admitidos:
 - nestjs-expert
 - frontend-dev-guidelines
 - testing-patterns
-- monorepo-architect
 - core-components
 - postgresql
 
 #### Segunda linea
 
-- architect-review
 - architecture-decision-records
 - auth-implementation-patterns
 - backend-security-coder
@@ -71,17 +79,10 @@ Estados admitidos:
 - frontend-security-coder
 - openapi-spec-generation
 - security-auditor
-- typescript-expert
 
 #### Especializadas por necesidad
 
-- bullmq-specialist
-- docker-expert
-- i18n-localization
-- mermaid-expert
-- observability-engineer
 - tailwind-patterns
-- test-driven-development
 - wcag-audit-patterns
 - database-migration
 - e2e-testing-patterns
@@ -94,9 +95,8 @@ Estados admitidos:
 - iwana-matriz-motivos
 - iwana-queue-inspect
 - iwana-checkpoint-commit
-- dispatching-parallel-agents
+- iwana-desplegar-estable
 - executing-plans
-- receiving-code-review
 - requesting-code-review
 - systematic-debugging
 - verification-before-completion
@@ -106,34 +106,26 @@ Estados admitidos:
 
 ### Arquitectura y gobierno
 
-- architect-review
 - architecture-decision-records
 - docs-architect
-- mermaid-expert
-- monorepo-architect
 
 ### Backend y plataforma
 
 - auth-implementation-patterns
 - backend-security-coder
-- bullmq-specialist
 - database-migration
-- docker-expert
 - iwana-queue-inspect
 - iwana-tenant-migration
 - nestjs-expert
 - openapi-spec-generation
-- observability-engineer
 - postgresql
 - security-auditor
-- typescript-expert
 
 ### Frontend y accesibilidad
 
 - core-components
 - frontend-dev-guidelines
 - frontend-security-coder
-- i18n-localization
 - iwana-identity-ui-review
 - system-vocabulary-review
 - tailwind-patterns
@@ -144,17 +136,15 @@ Estados admitidos:
 - e2e-testing-patterns
 - iwana-matriz-motivos
 - iwana-test-evidence
-- test-driven-development
 - testing-patterns
 
 ### Flujos de trabajo
 
 - brainstorming
-- dispatching-parallel-agents
 - executing-plans
 - iwana-checkpoint-commit
 - iwana-cierre-fase
-- receiving-code-review
+- iwana-desplegar-estable
 - requesting-code-review
 - skill-creator
 - systematic-debugging
@@ -183,24 +173,10 @@ Claude Code recibe skills que **no viven en este repo**: plugins instalados en l
 | --- | --- | --- | --- | --- |
 | `anthropic-skills:built-in-browser` | Antes del primer uso del navegador integrado para evidencia visual de `apps/portal` o `apps/web` (cierre de modulo, verificacion de UI en el dev server) | `e2e-testing-patterns` para E2E automatizado | `fe-platform`, `sr-qa` | Las sesiones del navegador son del usuario: no cerrar sesion ni cambiar credenciales |
 | `anthropic-skills:chrome-browser` | Solo cuando el usuario pide expresamente su Chrome real | `anthropic-skills:built-in-browser` (por defecto) | `sr-qa` | No es el navegador por defecto; nunca credenciales reales fuera de entornos de prueba |
-| `pdf-viewer:view-pdf` (comandos `open`, `annotate`) | Revisar visualmente un PDF generado por el sistema (contratos, facturas, D-PDF) y marcar defectos con el usuario | `testing-patterns` (la asercion automatizada sigue siendo el gate) | `sr-qa` | `fill-form` y `sign` quedan fuera: no se firman ni rellenan documentos en nombre de nadie |
-| `anthropic-skills:pdf` | Extraer texto o tablas de un PDF generado para contrastarlo con el contrato de datos, o leer un PDF normativo aportado por el usuario | `testing-patterns` | `sr-qa`, `data-eng` | Datos personales del PDF: solo en el chat, nunca en logs ni en informes |
-| `modern-web-guidance:modern-web-guidance` | Al implementar una API de plataforma del navegador que el catalogo no cubre: `<dialog>`, popover, anchor positioning, container queries, `:has()`, View Transitions, scroll-driven animations, INP/LCP | `frontend-dev-guidelines`, `core-components`, `tailwind-patterns` | `fe-platform` | Ver «Restriccion de `modern-web-guidance`» abajo |
-| `design:ux-copy` | Estructura de mensajes de error, estados vacios, confirmaciones destructivas y CTA | `system-vocabulary-review` (vocabulario, español, sentence case, sin enums crudos) | `prod-ux`, `fe-platform` | Sus ejemplos estan en ingles; se aplica el patron, nunca el texto |
-| `design:design-handoff` | Al redactar la seccion de estados, breakpoints y casos borde de una spec en `docs/specs/` para `fe-platform` | `iwana-identity-ui-review`, `core-components`; formato de `docs/specs/` | `prod-ux`, `ds-owner` | No inventa tokens: solo cita los de `packages/ui` |
-| `design:user-research` | Plan de entrevistas, guion de prueba de usabilidad o encuesta con operadores ISP | — (sin equivalente en el catalogo) | `prod-ux` | Datos de participantes bajo Ley 1581: anonimizar antes de versionar |
-| `design:research-synthesis` | Sintetizar entrevistas, tickets de soporte o notas de usabilidad en hallazgos para un PRD o una spec | — (sin equivalente en el catalogo) | `prod-ux` | Igual que `design:user-research` |
+| `anthropic-skills:pdf` | Revisar un PDF generado por el sistema (contratos, facturas, D-PDF), extraer su texto o tablas para contrastarlo con el contrato de datos, o leer un PDF normativo aportado por el usuario | `testing-patterns` | `sr-qa`, `data-eng` | Datos personales del PDF: solo en el chat, nunca en logs ni en informes |
 | `anthropic-skills:deep-research` | Investigacion multi-fuente para un PRD, HLD o ADR: normativa (Ley 1581, Ley 2573, DIAN, CRC), comparativa de proveedores o tecnologias | `architecture-decision-records`, `docs-architect` | AI-EM-ARCH, `data-eng` | Coordina subagentes de investigacion: solo cuando el usuario la pide. El resultado alimenta el artefacto del repo; no lo sustituye |
-| `prompt-engineering-patterns:prompt-engineering-patterns` | Redactar o depurar un `PROMPT-*` cuando un encargo se ejecuto mal por ambiguedad del prompt | `iwana-cierre-fase`, `docs/prompts/PROMPT-OPERATIVO-*` | AI-EM-ARCH | El formato y la carpeta los fija `AGENTS.md` → Documentation Rules. No aplicar sus frases de razonamiento paso a paso ni sus IDs de modelo: son de modelos anteriores |
 | `claude-code-setup:claude-automation-recommender` | Revisar las automatizaciones de Claude Code del repo (hooks, subagentes, skills, MCP) | `skill-creator` (del repo) | AI-EM-ARCH | Toda recomendacion aprobada se registra en `docs/informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md` |
-
-#### Restriccion de `modern-web-guidance`
-
-Su `SKILL.md` se declara obligatoria «primero» para todo HTML/CSS/JS de cliente. **En este repo no lo es:** prevalecen las skills de frontend del catalogo y la consulta es de apoyo, solo para APIs de plataforma del navegador. Ademas:
-
-- **Primero, las guias locales.** El plugin trae 218 guias en markdown en `guides/` (dentro de `~/.claude/plugins/synced/<cuenta>/modern-web-guidance/skills/modern-web-guidance/`); se buscan con Grep y se leen sin red.
-- **`npx -y modern-web-guidance@latest` descarga y ejecuta codigo de npm sin version fijada.** Solo con aprobacion explicita del usuario en el chat. No se agrega como dependencia ni como script del repo.
-- Next.js resuelve imagenes, fuentes y carga de scripts: una guia que lo contradiga cede ante `frontend-dev-guidelines`.
+| `anthropic-skills:skill-creator` | Medir una skill con evals o comparar dos versiones | `skill-creator` (del repo, mismo nombre) | AI-EM-ARCH | Sus archivos de trabajo van al scratchpad, no a `.agents/skills/` |
 
 ### Fuera del dispatch
 
@@ -210,28 +186,21 @@ No se citan en matrices de dispatch ni se activan en trabajo del repo. Siguen di
 | --- | --- |
 | `engineering:tech-debt`, `engineering:deploy-checklist`, `engineering:incident-response` | El plugin `engineering` no esta activo en la cuenta (revision 2026-12-23). Si se reinstala, se reevaluan segun la regla 5 |
 | `engineering:architecture` | Duplica `architecture-decision-records`; su plantilla de ADR no usa el vocabulario de estado del repo |
-| `engineering:system-design` | Duplica `architect-review` y `monorepo-architect` |
+| `engineering:system-design` | Duplica `architecture-decision-records` (evaluar una propuesta) |
 | `engineering:code-review` | Duplica `requesting-code-review` y los revisores `boundary-reviewer` / `contract-drift-reviewer` |
 | `engineering:debug` | Duplica `systematic-debugging` |
 | `engineering:documentation` | Duplica `docs-architect`; no conoce las Documentation Rules |
 | `engineering:testing-strategy` | Duplica `testing-patterns` |
 | `engineering:standup` | Uso personal; sin caso de uso en el repo |
-| `design:accessibility-review` | Audita WCAG 2.1 AA; el repo exige 2.2 AA (`wcag-audit-patterns`) |
-| `design:design-critique` | Duplica el modo review de `iwana-identity-ui-review` |
-| `design:design-system` | Duplica `core-components`; el contrato del DS es de `ds-owner` |
-| `modern-web-guidance:chrome-extensions` | Sin extensiones de navegador en el roadmap |
 | `caveman:caveman` | Estilo de respuesta telegrafico; contradice el español claro que exige el repo |
 | `firecrawl:*` | Envia URLs y archivos a un servicio externo; para documentacion de librerias esta `context7` y para investigacion, `anthropic-skills:deep-research` |
-| `workflow-audit:workflow-audit` | Especifica de SwiftUI/iOS; no aplica al stack |
-| `workflow-audit:plan` | Duplica `writing-plans` e `iwana-cierre-fase` |
-| `senior-architect:senior-architect`, `senior-fullstack:senior-fullstack` | Empujan stack fuera del baseline (npm, Prisma, Kubernetes, Express, GraphQL, React Native, scaffolding propio); duplican `architect-review` y `nestjs-expert` |
-| `anthropic-skills:skill-creator` | Mismo nombre que la `skill-creator` del repo, que prevalece |
+| `senior-architect:senior-architect`, `senior-fullstack:senior-fullstack` | Empujan stack fuera del baseline (npm, Prisma, Kubernetes, Express, GraphQL, React Native, scaffolding propio); duplican `architecture-decision-records` y `nestjs-expert` |
 | `anthropic-skills:doc-coauthoring`, `anthropic-skills:docs` | La documentacion del repo vive en `docs/` con `docs-architect`; los Claude Docs son para documentos que el usuario comparte fuera del repo |
 | `anthropic-skills:docx`, `anthropic-skills:pptx`, `anthropic-skills:xlsx` | Formatos de oficina: solo si el usuario pide ese archivo |
 | `anthropic-skills:computer-use` | Control del escritorio; las pruebas usan navegador o Playwright |
 | `anthropic-skills:google-workspace`, `anthropic-skills:morning`, `anthropic-skills:import-memory` | Uso personal; sin caso de uso en el repo |
 
-Los comandos `pdf-viewer:fill-form` y `pdf-viewer:sign` del plugin `pdf-viewer` tambien quedan fuera: rellenar o firmar documentos no es tarea de un agente del repo.
+Rellenar o firmar documentos no es tarea de un agente del repo.
 
 ## Skills restaurables priorizadas
 
@@ -289,17 +258,21 @@ Sin entradas vigentes tras la restauracion ejecutada el 2026-03-12.
 
 ## Skills fusionadas → sucesora
 
-Las siete skills de abajo salieron del catalogo y del disco el 2026-11-08. Su contenido unico paso a la sucesora; los planes y prompts historicos que las citan se leen con esta tabla, sin reescribirlos.
+Las siete primeras salieron del catalogo y del disco el 2026-11-08; las cuatro ultimas, el 2026-12-28. Su contenido unico paso a la sucesora; los planes y prompts historicos que las citan se leen con esta tabla, sin reescribirlos.
 
 | Skill absorbida | Sucesora | Que se conservo y donde |
 | --- | --- | --- |
-| `typescript-pro` | `typescript-expert` | Areas de foco y checklist de tipos → seccion «Tipado avanzado» |
+| `typescript-pro` | `typescript-expert` (baja el 2026-12-28) | Areas de foco y checklist de tipos → seccion «Tipado avanzado» |
 | `playwright-skill` | `e2e-testing-patterns` | Estructura de test, casos prioritarios, depuracion en VS Code/Windows y datos y seguridad; `API_REFERENCE.md` → `references/playwright-skill/`. Se retiraron `run.js`, `package.json` y `lib/` (ejecutaban `npm install`) |
 | `nextjs-app-router-patterns` | `frontend-dev-guidelines` | Checklist y heuristica de revision → `references/app-router.md`; tenant y permisos en la carga de datos → cuerpo |
 | `senior-ui-systems-designer` | `iwana-identity-ui-review` | Metodo de 2-3 direcciones y heuristicas por tipo de pantalla → modo «direccion» en `references/direccion-visual.md` |
-| `turborepo-caching` | `monorepo-architect` | Regla `tasks`/`pipeline`, forma del pipeline y depuracion de cache misses → seccion «Turborepo» |
+| `turborepo-caching` | `monorepo-architect` (baja el 2026-12-28) | Regla `tasks`/`pipeline`, forma del pipeline y depuracion de cache misses → seccion «Turborepo» |
 | `subagent-driven-development` | `executing-plans` | Flujo con subagentes, estados del implementador y plantillas de prompt → modo «con subagentes» y `references/`. El subagente ya no commitea |
-| `writing-skills` | `skill-creator` | Anti-racionalizacion y CSO → `references/writing-skills/`. Se descartaron los niveles AWS/Convex y la cita a `opencode-expert` |
+| `writing-skills` | `skill-creator` | Anti-racionalizacion y CSO → condensadas el 2026-12-28 en «Descripción» y «Cuerpo». Se descartaron los niveles AWS/Convex y la cita a `opencode-expert` |
+| `architect-review` | `architecture-decision-records` | Lista, veredicto y salida → `references/evaluar-propuesta.md` |
+| `receiving-code-review` | `requesting-code-review` | Todo su contenido → `references/recibir-revision.md` |
+| `test-driven-development` | `testing-patterns` | Ciclo de prueba primero y mocks que enganan → `references/prueba-primero.md` |
+| `bullmq-specialist` | `nestjs-expert` | Idempotencia, payload, reintentos y tenant, corregidos segun ADR-105 → `references/colas-bullmq.md` |
 
 ## Skills dadas de baja
 
@@ -309,6 +282,13 @@ Una baja no es un archivado: la skill sale del catalogo y del disco porque **no 
 | --- | --- | --- |
 | `using-git-worktrees` | 2026-09-13 | El proyecto trabaja siempre sobre `main`, sin ramas de trabajo paralelas ni worktrees. Sin caso de uso recurrente y verificable en el repo. |
 | `finishing-a-development-branch` | 2026-11-08 | Describia merge, `git checkout`, `branch -d` y limpieza de worktrees en un repo que trabaja solo en `main`. La sustituye `iwana-checkpoint-commit` (G0-2). |
+| `dispatching-parallel-agents` | 2026-12-28 | El despacho ya lo gobiernan el protocolo multiagente, `PROMPT-OPERATIVO-DESPACHO-MULTIAGENTE-v1.0.md` y `executing-plans`. |
+| `mermaid-expert` | 2026-12-28 | Guia generica. Las reglas propias del repo pasan a `docs-architect`. |
+| `observability-engineer` | 2026-12-28 | Generica, sin un dato del repo. Logs y PII: `AGENTS.md`; plataforma: subagente `plat-ops`. |
+| `typescript-expert` | 2026-12-28 | Generica. El tipado estricto lo hacen cumplir `tsc` y ESLint. |
+| `i18n-localization` | 2026-12-28 | No hay biblioteca de i18n ni catalogos de mensajes. Los formatos pasan a `system-vocabulary-review`, con los formateadores que existen. |
+| `monorepo-architect` | 2026-12-28 | Repetia `turbo.json` y el arbol de `AGENTS.md`, con datos vencidos. Cache y CI: subagente `plat-ops`. |
+| `docker-expert` | 2026-12-28 | Generica. Lo propio del repo esta en el perfil de `plat-ops` y en `iwana-desplegar-estable`. |
 
 ## Notas operativas
 
@@ -319,4 +299,4 @@ Una baja no es un archivado: la skill sale del catalogo y del disco porque **no 
 - Toda modificacion sustancial del catalogo debe reflejarse en docs/informes/INFORME-SISTEMA-SKILLS-AUDITORIA-v1.0.md.
 - Toda skill activa debe mantener frontmatter valido con `name` y `description` como minimo.
 - `skills-lock.json` puede limitar sets operativos en clientes que lo soporten, pero no reemplaza el catalogo fuente del workspace para OpenCode o Codex.
-- `skills-lock.json` vive en la raiz del repo y registra procedencia upstream (GitHub) para `skill-creator`; el `skillPath` de esa entrada es la ruta dentro del repo upstream, no un directorio local. La copia gobernada vive en `.agents/skills/`. La procedencia de `ui-ux-pro-max`, retirada, quedo en su fila de «Skills en hold».
+- `skills-lock.json` vive en la raiz del repo. `skill-creator` fue hasta el 2026-12-28 una copia de `anthropics/skills` (`skills/skill-creator/SKILL.md`, `computedHash` `5ea13a6d9f0d4bb694405d79acd00cadec0d21bb138c4dd10fcf3c500cb835c2`); hoy es propia del repo y figura como `workspace`. La procedencia de `ui-ux-pro-max`, retirada, quedo en su fila de «Skills en hold».

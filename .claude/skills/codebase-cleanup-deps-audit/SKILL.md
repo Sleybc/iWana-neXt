@@ -1,7 +1,7 @@
 ---
 # GENERADO por scripts/sync-skills.mjs desde .agents/skills/codebase-cleanup-deps-audit/SKILL.md — no editar a mano.
 name: codebase-cleanup-deps-audit
-description: "Auditoría de dependencias pnpm: CVE, licencias, paquetes desactualizados y cadena de suministro. Usar cuando se auditan dependencias, antes de un release o cuando pnpm audit reporta problemas. No usar para configurar el workspace o los pipelines (→ monorepo-architect)."
+description: "Auditoría de dependencias pnpm: avisos de seguridad, overrides, licencias y paquetes desactualizados. Usar cuando se auditan o actualizan dependencias, antes de un release o cuando falla el paso de auditoría del CI. No usar para el workspace o la caché de Turbo (→ subagente plat-ops) ni para revisar código (→ security-auditor)."
 ---
 
 # codebase-cleanup-deps-audit

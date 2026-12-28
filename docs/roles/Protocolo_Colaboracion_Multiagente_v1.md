@@ -244,7 +244,7 @@ Condición de G5–G7. Los gates 1–14 son de **calidad (G6)**; **G6.5 añade u
 3. **Conflicto con ADR, PRD o boundary:** se detiene la ejecución y se escala a EM-ARCH de inmediato; nadie implementa "mientras tanto".
 4. **Conflicto entre perfiles o con este protocolo:** manda la precedencia documental (`AGENTS.md` → CTO/ADRs **aprobados** → PRD → HLD → **fuentes de diseño** → este protocolo → perfil individual → prompt de ejecución).
 
-   **Fuentes de diseño** = la "Estrella Polar" según los tres dominios de autoridad de [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) §3: código real (`globals.css` → `@iwana/ui` → `portal-ui.tsx`) manda sobre *qué existe*; [spec Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md) sobre *qué construir*; `docs/identity/` + `docs/prototipo/` sobre *qué es la marca*. Esta casilla solo aplica a conflictos de superficie visual; en lo demás la cadena salta de HLD a este protocolo.
+   **Fuentes de diseño** = la "Estrella Polar" según los tres dominios de autoridad de [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) §3: código real (`globals.css` → `@iwana/ui` → composiciones de cada app) manda sobre *qué existe*; [spec Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md) sobre *qué construir*; `docs/identity/` + `docs/prototipo/` sobre *qué es la marca*. Esta casilla solo aplica a conflictos de superficie visual; en lo demás la cadena salta de HLD a este protocolo.
 5. **Dos fuentes contradictorias sobre regulación o stack:** no se sintetiza una respuesta conveniente; se marca "requiere verificación con fuente oficial" y se escala.
 
 ## 6. Red de consulta entre perfiles (soporte entre agentes)

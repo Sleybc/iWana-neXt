@@ -105,6 +105,7 @@ El alcance original era frontend. La actualización de QW1 del 2026-11-20 amplí
 - Nombre y razón social admiten coincidencias parciales. Documento, NIT, teléfono y correo admiten coincidencias exactas. Un término numérico puede coincidir en más de un campo.
 - Una pausa de 350 ms aplica el término junto con los filtros, el orden y la paginación existentes. Una búsqueda nueva vuelve a la primera página. El término viaja en el cuerpo de POST y la auditoría registra un marcador sin el valor.
 - En escritorio, Estado, Tipo de persona, Segmento, Estrato y Etiqueta (si hay catálogo) aparecen bajo las colas. En móvil se mantienen en «Más filtros» y los cambios se confirman con «Aplicar». «Limpiar filtros» restablece también el campo de búsqueda.
+  - _Nota 2026-12-26:_ reemplazado. En todos los anchos solo quedan visibles el buscador, las colas y «Más filtros»; los filtros y el orden van en un panel lateral con «Limpiar» y «Aplicar», y la franja de filtros activos se ve también en escritorio (contrato DS 2026-12-08 §3.15, posterior y del dueño).
 - Los enlaces antiguos descartan los parámetros de modo y búsqueda. Los errores permiten reintentar y la proyección de resultados sigue ajustada a los permisos.
 
 **Alcance del listado.** Oportunidades gestiona Contacto inicial y Prospecto, incluido el registro vinculado al contrato borrador. Suscriptores lista Activo, Suspendido y Cancelado cuando se ha registrado la primera activación del titular. El alcance se aplica también a la búsqueda y a los conteos. El alta comercial del portal abre «Nueva oportunidad».

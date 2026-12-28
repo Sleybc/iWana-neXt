@@ -1,6 +1,6 @@
 ---
 name: docs-architect
-description: "Documentación de PRD, HLD, informes, specs y prompts con gobernanza y trazabilidad. Usar cuando se crea, revisa o consolida cualquier documento de docs/ salvo ADRs. No usar para ADRs (→ architecture-decision-records) ni para diagramas (→ mermaid-expert)."
+description: "Documentación de PRD, HLD, informes, specs y prompts con gobernanza y trazabilidad, y sus diagramas Mermaid. Usar cuando se crea, revisa o consolida cualquier documento de docs/ salvo ADR, o hace falta un diagrama. No usar para ADR (→ architecture-decision-records)."
 ---
 
 # Docs Architect
@@ -50,7 +50,8 @@ Todo documento mayor debe respetar:
 ### 4. Markdown y Mermaid como baseline
 
 - Usa Markdown como formato principal.
-- Usa Mermaid cuando el diagrama realmente aclare.
+- Usa Mermaid cuando el diagrama realmente aclare: responde una sola pregunta y se divide si crece.
+- El diagrama muestra el sistema aprobado, con los nombres reales de los modulos. Si toca datos o seguridad, deja visible donde se resuelve el tenant, se autoriza y se audita. Un ERD no cruza modulos.
 - No insertes PII, secretos ni datos sensibles.
 
 ## Patrones preferidos

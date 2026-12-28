@@ -1,7 +1,7 @@
 ---
 # GENERADO por scripts/sync-skills.mjs desde .agents/skills/tailwind-patterns/SKILL.md — no editar a mano.
 name: tailwind-patterns
-description: "Mecánica de Tailwind v4 CSS-first: clases, variantes con CVA y dark mode; cita los tokens, no los define. Usar cuando se escriben clases o variantes. No usar para definir tokens o primitives (→ core-components)."
+description: "Mecánica de Tailwind v4 CSS-first: clases, variantes con CVA, modo oscuro, contraste del lima y el gate ui-reuse; cita los tokens, no los define. Usar cuando se escriben clases o variantes, o falla ui-reuse. No usar para definir tokens o primitives (→ core-components) ni para decidir el aspecto (→ iwana-identity-ui-review)."
 ---
 
 # tailwind-patterns

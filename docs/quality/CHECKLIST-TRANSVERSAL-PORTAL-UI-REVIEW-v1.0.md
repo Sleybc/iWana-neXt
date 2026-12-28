@@ -24,7 +24,7 @@
 
 ## 3. Primitives y consistencia de portal
 
-- [ ] Se reutilizan primitives de portal antes de crear variantes locales (`PortalAlert`, `PortalEmptyState`, `PortalPanel`, `PortalActionToolbar`).
+- [ ] Se reutilizan las primitives de `@iwana/ui` antes de crear variantes locales (`Alert`, `EmptyState`, `Panel`, `ListToolbar`).
 - [ ] Las tablas mantienen celdas con `align-middle` salvo excepción justificada.
 - [ ] No hay anidación innecesaria de cards cuando una sección plana mejora lectura.
 - [ ] Los tabs y toolbars mantienen comportamiento consistente de foco, teclado y estados activos.

@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import process from 'node:process';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
-import { readCredential } from './postgres-dev.mjs';
+import { orphanIds, readCredential } from './postgres-dev.mjs';
 
 // Marcador ficticio: no es ni ha sido una credencial real.
 const PLACEHOLDER = 'placeholder-not-a-secret';
@@ -98,3 +114,124 @@ test('readCredential: ningún error expone la contraseña', () => {
     );
   }
 });
+
+test('orphanIds: solo los de este host cuyo lanzador ya no existe', () => {
+  const ps = [
+    'muerto pc/linux:10',
+    'vivo pc/linux:11',
+    'otro-sistema pc/win32:10',
+    'sin-etiqueta ',
+    'ilegible pc/linux:x',
+    '',
+  ].join('\n');
+  assert.deepEqual(
+    orphanIds(ps, 'pc/linux', (pid) => pid === 11),
+    ['muerto'],
+  );
+  assert.deepEqual(
+    orphanIds(ps, 'pc/linux', () => true),
+    [],
+  );
+});
+
+// `docker` falso: `run` ignora el EOF, como la imagen real, y vive hasta que `rm` lo quita.
+const FAKE_DOCKER = `#!/usr/bin/env node
+const fs = require('node:fs');
+const [command, ...args] = process.argv.slice(2);
+const dir = process.env.FAKE_DOCKER_DIR;
+fs.appendFileSync(dir + '/calls', JSON.stringify([command, ...args]) + '\\n');
+if (command === 'ps') {
+  if (process.env.FAKE_PS_FAILS) process.exit(1);
+  const owner = require('node:os').hostname() + '/' + process.platform;
+  process.stdout.write('huerfano ' + owner + ':999999999\\nvivo ' + owner + ':' + process.ppid + '\\n');
+}
+if (command === 'rm') for (const name of args) fs.rmSync(dir + '/' + name, { force: true });
+if (command === 'run') {
+  const file = dir + '/' + args[args.indexOf('--name') + 1];
+  fs.writeFileSync(file, '');
+  process.stdin.resume();
+  setInterval(() => fs.existsSync(file) || process.exit(137), 20);
+  setTimeout(() => process.exit(1), 15000);
+}
+`;
+
+async function withLauncher(extraEnv, run) {
+  const root = mkdtempSync(join(tmpdir(), 'iwana-mcp-'));
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    mkdirSync(join(root, 'scripts/mcp'), { recursive: true });
+    mkdirSync(join(root, '.claude'));
+    for (const file of ['postgres-dev.mjs', 'docker-env.mjs']) {
+      copyFileSync(join(here, file), join(root, 'scripts/mcp', file));
+    }
+    writeFileSync(join(root, '.claude/mcp-postgres.local.env'), envFile(uri()));
+    writeFileSync(join(root, 'docker'), FAKE_DOCKER);
+    chmodSync(join(root, 'docker'), 0o755);
+    const child = spawn(process.execPath, [join(root, 'scripts/mcp/postgres-dev.mjs')], {
+      env: {
+        ...process.env,
+        ...extraEnv,
+        FAKE_DOCKER_DIR: root,
+        PATH: `${root}${delimiter}${process.env.PATH}`,
+      },
+    });
+    let output = '';
+    child.stdout.on('data', (data) => (output += data));
+    child.stderr.on('data', (data) => (output += data));
+    const exit = new Promise((resolve) => child.once('exit', resolve));
+    const calls = () =>
+      existsSync(join(root, 'calls'))
+        ? readFileSync(join(root, 'calls'), 'utf8').trim().split('\n').map(JSON.parse)
+        : [];
+    const started = async () => {
+      let name;
+      for (let i = 0; i < 200 && !(name && existsSync(join(root, name))); i += 1) {
+        await delay(25);
+        const args = calls().find(([command]) => command === 'run');
+        name = args?.[args.indexOf('--name') + 1];
+      }
+      assert.ok(name && existsSync(join(root, name)), 'el contenedor falso arrancó');
+      return name;
+    };
+    await run({ child, exit, calls, started, output: () => output, root });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const POSIX_ONLY = { skip: process.platform === 'win32', timeout: 30_000 };
+
+for (const mode of ['EOF', 'SIGTERM', 'SIGINT', 'SIGHUP']) {
+  test(`lanzador: con ${mode} quita su contenedor y sale sin escribir nada`, POSIX_ONLY, () =>
+    withLauncher({}, async ({ child, exit, calls, started, output, root }) => {
+      const name = await started();
+      if (mode === 'EOF') child.stdin.end();
+      else child.kill(mode);
+      assert.equal(await exit, 0);
+      assert.equal(existsSync(join(root, name)), false);
+      assert.equal(output(), '');
+      assert.ok(!JSON.stringify(calls()).includes(PLACEHOLDER), 'la URI no pasa por argv');
+    }),
+  );
+}
+
+test(
+  'lanzador: al arrancar quita el huérfano y respeta el que tiene lanzador vivo',
+  POSIX_ONLY,
+  () =>
+    withLauncher({}, async ({ child, exit, calls, started }) => {
+      await started();
+      const removed = calls().find(([command]) => command === 'rm');
+      assert.deepEqual(removed, ['rm', '--force', 'huerfano']);
+      child.stdin.end();
+      await exit;
+    }),
+);
+
+test('lanzador: un fallo de la limpieza no impide arrancar', POSIX_ONLY, () =>
+  withLauncher({ FAKE_PS_FAILS: '1' }, async ({ child, exit, started }) => {
+    await started();
+    child.stdin.end();
+    assert.equal(await exit, 0);
+  }),
+);

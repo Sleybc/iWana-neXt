@@ -827,3 +827,85 @@ Catalogo core: **43 skills** (43 directorios en `.agents/skills/` = `coreCount` 
 - El plugin `engineering` no figura entre los activos de la cuenta: sus tres skills de apoyo pasan a «Fuera del dispatch» y se retiran de `AGENTS.md` y de `fe-platform`, `plat-ops`, `sec-eng` y `sr-backend`.
 - `caveman` y `firecrawl:*` quedan fuera del dispatch, con su motivo en `INDEX.md`.
 - Nombres calificados corregidos: `senior-architect`, `senior-fullstack` y `prompt-engineering-patterns` ya no llegan bajo `anthropic-skills:`.
+
+## Actualizacion 2026-12-28 — Retiro de pdf-viewer y workflow-audit (core sin cambios: 43)
+
+- El usuario desinstalo los plugins `pdf-viewer`, `workflow-audit` y `playwright`. Salen de `INDEX.md` y `MANIFEST.json` (v1.11), de `AGENTS.md` y de `sr-qa`; `playwright` no figuraba. La revision de PDFs queda en `anthropic-skills:pdf`.
+
+## Actualizacion 2026-12-28 — Alta de iwana-desplegar-estable (43 -> 44)
+
+**Origen:** quinta pasada de `claude-code-setup`, aprobada por el usuario. Detalle en `docs/informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md` §14.
+
+- **Caso de uso:** 16 carpetas `iwana-release-*`, 9 de ellas del 24 al 28 de diciembre, con el script de la ventana y el acta rehechos cada vez.
+- **Prioridad y relacion:** especializada por necesidad, `disable-model-invocation: true`. Complementa a `docker-expert` e `iwana-checkpoint-commit`; no reemplaza a ninguna.
+- **Norma:** RUNBOOK-RELEASE-ROLLBACK §1.3 (v1.10) y ADR-107 D3 y D5. Si divergen, prevalece el runbook.
+- **Catalogo core:** 44; `INDEX.md`, `MANIFEST.json` y `README.md` en v1.12.
+
+## Actualizacion 2026-12-28 — iwana-checkpoint-commit, invocable por el modelo (core sin cambios: 44)
+
+**Origen:** sexta pasada de `claude-code-setup`, ordenada por el usuario. Enmienda G0-3 (`INFORME-SISTEMA-SKILLS-CONSOLIDACION-v1.0.md` §6), que la dejaba solo para el usuario. Datos de uso en `docs/informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md` §15.
+
+- **Cambio:** se retira `disable-model-invocation` y la descripcion nombra «un commit», que es como lo pide el usuario. La peticion expresa sigue siendo condicion.
+- **Sin cambio:** `iwana-cierre-fase` e `iwana-desplegar-estable`. `INDEX.md`, `MANIFEST.json` y `README.md` en v1.13.
+
+## Actualizacion 2026-12-28 — Retiro de prompt-engineering-patterns (core sin cambios: 44)
+
+- Decision del usuario: sale del apoyo en `INDEX.md` y `MANIFEST.json` (v1.14; `README.md` a la par). Sin usos desde el 2026-11-24. El usuario ya la quitó de su cuenta; detalle en `docs/informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md` §15.4.
+
+## Actualizacion 2026-12-28 — Limpieza del catalogo (44 -> 33)
+
+**Origen:** el usuario preguntó si convenía quitar skills y aprobó el cuadro de las 44, una por una.
+
+| Decision | Skills |
+| --- | --- |
+| Baja (7) | `dispatching-parallel-agents`, `mermaid-expert`, `observability-engineer`, `typescript-expert`, `i18n-localization`, `monorepo-architect`, `docker-expert` |
+| Fusion (4) | `architect-review`, `receiving-code-review`, `test-driven-development`, `bullmq-specialist` |
+| Correccion o recorte (14) | `nestjs-expert`, `auth-implementation-patterns`, `codebase-cleanup-deps-audit`, `iwana-identity-ui-review`, `core-components`, `frontend-dev-guidelines`, `tailwind-patterns`, `e2e-testing-patterns`, `openapi-spec-generation`, `wcag-audit-patterns`, `systematic-debugging`, `requesting-code-review`, `brainstorming`, `skill-creator` |
+
+Motivo de cada baja y destino de cada fusion: tablas de `INDEX.md` (v1.15).
+
+**Externas:** por decision del usuario salen de la guia las nueve skills de los plugins `design` y `modern-web-guidance` (cinco de apoyo, cuatro fuera del dispatch), ya inactivos en la cuenta. Se retiran de `AGENTS.md`, el catalogo, cuatro agentes y el prompt operativo de dispatch. Si un plugin vuelve, se evalua de nuevo (regla 5 del nivel externo en `INDEX.md`).
+
+### Datos falsos corregidos
+
+| Donde | Decia | Es |
+| --- | --- | --- |
+| `bullmq-specialist`, `nestjs-expert` | Nunca procesar jobs en `apps/api` | Se permite con las seis condiciones de ADR-105 §2. Cierra su encargo de §6.2 sobre la skill |
+| Skills de diseño, `frontend-dev-guidelines`, `portal.instructions.md`, protocolo, dos perfiles y el checklist de UI del portal | `portal-ui.tsx` y sus piezas `Portal*` | Se retiró el 2026-12-14 (`5dc09d70`); las piezas viven en `@iwana/ui` |
+| `core-components` | `Button loading` deshabilita; `EmptyState` sin `variant` | Conserva el foco y bloquea el clic; `variant` es obligatorio |
+| `frontend-dev-guidelines` | Preferir `<button>` y `<table>` nativos | Los rechaza `ui-reuse.arch.spec.ts`, que ninguna skill citaba |
+| `auth-implementation-patterns` | Guia generica con anexo de Passport | Guards, audiencias, permisos, foto de acceso y revocacion reales |
+| `codebase-cleanup-deps-audit` | Anexo de Python y npm | Lo que el CI vigila hoy: solo `pnpm audit` de criticas |
+| `i18n-localization` | Mensajes en `messages/es-CO.ts` | No existe ninguno |
+| `requesting-code-review` | Una revision por tarea | Una por ola, igual que `executing-plans` |
+
+### Tamaño
+
+| Medida | Antes | Despues |
+| --- | --- | --- |
+| Skills | 44 | 33 |
+| Archivos | 120 | 61 |
+| Tamaño | 1.054 KB | 457 KB |
+| Descripciones recortadas en el listado que carga Claude Code | 10 de 42 | 0 de 31 |
+
+La ultima fila esta medida en el listado real de la sesion, y cuenta tambien con que los plugins `design` y `modern-web-guidance` ya no figuran activos en la cuenta.
+
+### Revision
+
+`sec-eng`, en solo lectura, contrasto con el codigo las skills de sesion, NestJS, colas y dependencias: 14 hallazgos (2 P1, 8 P2, 4 P3) y 3 omisiones. Se verifico cada uno y se corrigieron todos. Los dos P1:
+
+- La foto de accesos no se regenera: es la linea base, y la diferencia se anota a mano.
+- El procesador puesto como modelo de colas encola con un identificador que BullMQ rechaza (hallazgo 2).
+
+### Hallazgos fuera de alcance
+
+1. **Apagado sin cierre de jobs.** Ni `apps/api/src/main.ts` ni `apps/worker/src/main.ts` llaman `enableShutdownHooks()`, y `@nestjs/bullmq` cierra sus workers en `onApplicationShutdown`. Un despliegue corta el job en curso, aunque el worker declara 30 s de `stop_grace_period` (la API, ninguno). Incumple ADR-105 §2, condicion 6. Leido en el codigo, no reproducido.
+2. **Cola de vencimiento de retencion.** `retention-expiry.processor.ts:162` encola el lote siguiente con un `jobId` que lleva «:», y BullMQ lo rechaza. Con mas de 100 datos vencidos en una empresa, el job acaba fallido y avanza unos 500 al dia como maximo. La prueba simula `queue.add` y no lo ve. Leido en el codigo, no reproducido.
+3. **Refresh tras una suspension.** `users.service.ts` solo marca los access ya emitidos: un refresh anterior vuelve a servir si la cuenta se reactiva. Severidad baja.
+4. **Cambio de contraseña en plataforma** sin contador de intentos fallidos (`platform-users.service.ts`, `changePassword`).
+5. El comentario inicial de `access-route-snapshot.arch.spec.ts` recomienda regenerar el fixture, que es el error que copiaba la skill.
+6. **Gotcha 11 de `AGENTS.md` desfasado.** `TenantContext.getOrThrow()` lanza `TenantContextMissingError` y `TenantContextMissingFilter` responde 400, no 500. Se informa; no se edita.
+7. **`react-leaflet`** está instalado en `apps/portal` sin ningun import, con licencia Hippocratic-2.1.
+8. **Sin detector de secretos en CI**, aunque `INFORME-MOD01-CIERRE-v1.0.md` dice que TruffleHog está configurado.
+9. Tres avisos moderados de `pnpm audit` no figuran en `INFORME-PLAT-DEPS-CRITICAS-CIERRE-v1.0.md` §13: `minimatch` GHSA-c859-jr93-m5j4, `semver` GHSA-rfgr-cjwv-66j6 y `cron-parser` GHSA-r9w7-75q6-r884.
+10. El comentario de `packages/shared/src/contracts/crm/contract-signature.ts:166` cita `bullmq-specialist`. Es codigo: se cambia con el siguiente trabajo en ese archivo.

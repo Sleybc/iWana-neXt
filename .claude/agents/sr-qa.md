@@ -36,8 +36,7 @@ Lee siempre el prompt base de tu perfil (punto 2): trae tus reglas y formatos de
 Solo si la sesión las expone (Claude Code); en otro cliente, ignora esta sección. Son de apoyo: la skill del repo indicada prevalece y ninguna sustituye un gate. Reglas y tabla completa: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».
 
 - `anthropic-skills:built-in-browser` — evidencia visual de un flujo en el navegador integrado; `anthropic-skills:chrome-browser` solo si el usuario pide su Chrome.
-- `pdf-viewer:view-pdf` + `anthropic-skills:pdf` — revisar y extraer el contenido de PDFs generados por el sistema (contratos, facturas) para contrastarlo con el contrato de datos; la aserción automatizada sigue siendo el gate.
-- `design:accessibility-review` queda fuera: audita WCAG 2.1 y el repo exige 2.2 AA (`wcag-audit-patterns`).
+- `anthropic-skills:pdf` — revisar y extraer el contenido de PDFs generados por el sistema (contratos, facturas) para contrastarlo con el contrato de datos; la aserción automatizada sigue siendo el gate.
 
 ## Escalación
 

@@ -1,7 +1,7 @@
 ---
 # GENERADO por scripts/sync-skills.mjs desde .agents/skills/docs-architect/SKILL.md — no editar a mano.
 name: docs-architect
-description: "Documentación de PRD, HLD, informes, specs y prompts con gobernanza y trazabilidad. Usar cuando se crea, revisa o consolida cualquier documento de docs/ salvo ADRs. No usar para ADRs (→ architecture-decision-records) ni para diagramas (→ mermaid-expert)."
+description: "Documentación de PRD, HLD, informes, specs y prompts con gobernanza y trazabilidad, y sus diagramas Mermaid. Usar cuando se crea, revisa o consolida cualquier documento de docs/ salvo ADR, o hace falta un diagrama. No usar para ADR (→ architecture-decision-records)."
 ---
 
 # docs-architect

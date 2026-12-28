@@ -94,7 +94,7 @@ Sigue la cadena canónica del [protocolo §5.4](Protocolo_Colaboracion_Multiagen
 
 Entradas de trabajo (no precedencia): contrato de API vigente, UX spec y contrato de componente cuando la fase los involucre, y la baseline de versiones contra [docs/prds/Stack_Tecnologico.md](../prds/Stack_Tecnologico.md).
 
-Para el *cómo* dentro del repo (patrones NestJS, migraciones, BullMQ, testing), aplican las skills correspondientes del catálogo (`nestjs-expert`, `database-migration`, `postgresql`, `bullmq-specialist`, `testing-patterns`, etc.).
+Para el *cómo* dentro del repo (patrones NestJS, migraciones, BullMQ, testing), aplican las skills correspondientes del catálogo (`nestjs-expert`, `database-migration`, `postgresql`, `testing-patterns`, etc.).
 
 ## 6. Entregables
 

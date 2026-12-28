@@ -27,8 +27,8 @@ Los valores exactos viven en las referencias hermanas — no los dupliques desde
 - **Friccion**: pasos que no aportan decision se eliminan; datos que el sistema conoce no se vuelven a pedir.
 - **Carga cognitiva**: densidad suficiente para operar sin comprimir controles; agrupar formularios por decision de negocio, no por azar visual.
 - **Flujos criticos**: crear, editar, despachar, anular — cada uno con camino feliz corto y salida clara ante error. Ponderar hallazgos por cercania a estos flujos.
-- **Feedback del sistema**: toda accion asincrona muestra estado (loading en boton o `PortalSkeletonBlock`), resultado (exito/error via `PortalAlert` o toast) y siguiente paso.
-- **Estados vacios**: `PortalEmptyState` con titulo, explicacion y accion; un vacio sin accion es un callejon sin salida.
+- **Feedback del sistema**: toda accion asincrona muestra estado (loading en boton o `SkeletonBlock`), resultado (exito/error via `Alert` o toast) y siguiente paso.
+- **Estados vacios**: `EmptyState` con titulo, explicacion y accion; un vacio sin accion es un callejon sin salida.
 - **Errores**: mensaje junto al campo que fallo, en español claro, sin codigos crudos; el error global no reemplaza al error de campo.
 
 ## 4. Accesibilidad (barrido AA basico)
@@ -37,14 +37,14 @@ Para auditoria profunda o evidencia formal, derivar a `wcag-audit-patterns`. Est
 
 - **Contraste**: 4.5:1 texto normal, 3:1 texto grande y componentes UI. Regla fija del repo: `iwana-secondary` sobre blanco NO pasa. Texto lima: `iwana-secondary-700` sobre blanco o `iwana-surface-soft`; `iwana-secondary-800` sobre `iwana-primary-50` (ahi `-700` no alcanza AA como texto normal); `iwana-secondary-400` o mas claro sobre oscuro. Tabla por fondo en `tokens.md`; las relaciones medidas estan en `globals.css` y en ADR-056 §2.
 - **Teclado**: todo interactivo alcanzable y operable con Tab/Enter/Escape; orden de tabulacion = orden visual; drawers y modales atrapan y devuelven el foco.
-- **Foco visible**: `interactiveFocusClassName` (o `focus-visible:ring-2 ring-iwana-primary` + offset) en todo interactivo custom.
-- **Labels**: inputs con `<label>` asociado o `sr-only` (patron `PortalSearchField`); botones de solo icono con `aria-label`.
-- **ARIA y lectores**: alertas con `role`/`aria-live` correctos (ya resuelto si se usa `PortalAlert`); iconos decorativos con `aria-hidden`; jerarquia de headings sin saltos.
+- **Foco visible**: el de la primitive; en un interactivo custom, `focus-visible:` con el token `--color-focus` y offset.
+- **Labels**: inputs con `<label>` asociado o `sr-only` (`Input` trae `label`); botones de solo icono con `aria-label`.
+- **ARIA y lectores**: alertas con `role`/`aria-live` correctos (ya resuelto si se usa `Alert`); iconos decorativos con `aria-hidden`; jerarquia de headings sin saltos.
 - **No solo color**: estados y severidades acompañados de icono o texto, no solo tinte.
 
 ## 5. Diseño visual
 
-- **Espaciado**: multiplos de 4 px; ritmo vertical consistente dentro del panel (`PortalPanel` ya define p-5 y separadores).
+- **Espaciado**: multiplos de 4 px; ritmo vertical consistente dentro del panel (`Card` y `Panel` ya definen padding y separadores).
 - **Tipografia**: escala del sistema, sin tamaños arbitrarios; peso semibold para titulos de panel, medium para enfasis; nada por debajo de 12 px para contenido operativo (los 10 px estan reservados al eyebrow del sistema).
 - **Color**: tokens siempre; hex locales o paletas ad hoc son deuda. Estados semanticos con las escalas `success/warning/error` del sistema, no verdes/rojos inventados.
 - **Consistencia**: sombras del set `shadow-iwana*`; radios del set del tema; un solo estilo de borde por contexto.
@@ -52,14 +52,14 @@ Para auditoria profunda o evidencia formal, derivar a `wcag-audit-patterns`. Est
 
 ## 6. Responsive
 
-- **Mobile**: acciones frecuentes visibles y operables (no solo en hover ni escondidas en overflow); targets tactiles ≥ 44 px; sin scroll horizontal del layout (las tablas anchas scrollean dentro de su shell, `portalDataTableShellClassName` + overflow).
-- **Tablet**: toolbars y headers pasan de columna a fila sin solaparse (patron `md:flex-row` de `PortalPanel`/`PortalSectionHeader`).
+- **Mobile**: acciones frecuentes visibles y operables (no solo en hover ni escondidas en overflow); targets tactiles ≥ 44 px; sin scroll horizontal del layout (las tablas anchas scrollean dentro de `Table`, que ya trae su scroller).
+- **Tablet**: toolbars y headers pasan de columna a fila sin solaparse (como resuelven `Panel actions` y `PageHeader actions`).
 - **Desktop**: densidad aprovechada sin estirar lineas de texto mas alla de lo legible; paneles laterales y drawers en vez de navegacion a pantalla completa cuando se preserva contexto.
 - **Adaptacion**: lo que se oculta por breakpoint debe seguir accesible por otra via; ocultar ≠ resolver.
 
 ## 7. Ingenieria frontend
 
-- **Primitives primero**: antes de estilar a mano, verificar `portal-ui.tsx` y `@iwana/ui`. Reimplementar un panel, alerta, empty state o skeleton existente es un hallazgo.
-- **Promocion de patrones**: un patron visual repetido ≥ 2 veces (clase compuesta, valor arbitrario, mini-componente local) se promueve a utility en `globals.css`, a primitive compartida o a instruccion — y el hallazgo debe decir a cual.
+- **Primitives primero**: antes de estilar a mano, verificar `@iwana/ui` y las composiciones de la app. Reimplementar un panel, alerta, empty state o skeleton existente es un hallazgo.
+- **Promocion de patrones**: un patron visual repetido ≥ 2 veces (clase compuesta, valor arbitrario, mini-componente local) se promueve a utility en `globals.css`, a primitive de `@iwana/ui` o a instruccion — y el hallazgo debe decir a cual.
 - **Design system compliance**: cero `tailwind.config.js`; tokens via `@theme`; variante dark via clase `.dark`.
 - **Performance visual**: skeletons que reservan espacio (evitar layout shift); animaciones solo transform/opacity; imagenes y listas largas con carga diferida; respetar `prefers-reduced-motion` en animaciones no triviales.

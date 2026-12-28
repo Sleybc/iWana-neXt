@@ -66,7 +66,7 @@ Ser dueño de la **plataforma de ejecución** de iWana neXt: pipelines de CI/CD,
 
 Sigue la cadena canónica del [protocolo §5.4](Protocolo_Colaboracion_Multiagente_v1.md):
 
-1. `AGENTS.md` (gobernanza maestra del workspace) y catálogo `.agents/skills/` según su dispatch (`monorepo-architect`, `database-migration`, `docker-expert` cuando aplique)
+1. `AGENTS.md` (gobernanza maestra del workspace) y catálogo `.agents/skills/` según su dispatch (`database-migration`, `codebase-cleanup-deps-audit` cuando aplique)
 2. CTO humano y ADRs aprobados
 3. PRD y HLD del módulo vigentes (para releases de módulo)
 4. **Fuentes de diseño** (tres dominios de [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) §3) — solo en conflictos de superficie visual; en lo demás la cadena salta de HLD al protocolo

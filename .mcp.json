@@ -1,9 +1,5 @@
 {
   "mcpServers": {
-    "context7": {
-      "command": "node",
-      "args": ["scripts/mcp/pnpm-dlx.mjs", "@upstash/context7-mcp@4.1.1"]
-    },
     "playwright": {
       "command": "node",
       "args": ["scripts/mcp/pnpm-dlx.mjs", "@playwright/mcp@0.0.82", "--browser", "chromium"]
@@ -11,10 +7,6 @@
     "postgres-dev": {
       "command": "node",
       "args": ["scripts/mcp/postgres-dev.mjs"]
-    },
-    "redis-dev": {
-      "command": "node",
-      "args": ["scripts/mcp/redis-dev.mjs"]
     }
   }
 }

@@ -3,7 +3,7 @@
  * Claude al abrir, reanudar o compactar la sesión. Solo lee; nunca bloquea.
  * Incluye la última corrida de CI de main: el CI estuvo rojo del 12 al 14 de octubre
  * sin que nadie lo viera. Sin gh, sin red o sin remoto, esa línea se omite.
- * Avisa de los MCP de datos que no podrán conectar, con el comando que lo arregla.
+ * Avisa si el MCP postgres-dev no podrá conectar, con el comando que lo arregla.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -71,7 +71,7 @@ if (upstream) {
   }
 }
 
-// Mismo Engine que los lanzadores MCP. Sin Docker la lista queda vacía.
+// Mismo Engine que el lanzador MCP. Sin Docker la lista queda vacía.
 let containers = [];
 try {
   containers = execFileSync('docker', ['ps', '--format', '{{.Names}}'], {
@@ -83,16 +83,12 @@ try {
 } catch {
   // Docker apagado o ausente.
 }
-const mcp = [
-  ['postgres-dev', 'iwana_postgres_dev', 'mcp-postgres.local.env', 'pnpm db:dev:readonly-role'],
-  ['redis-dev', 'iwana_redis_dev', 'mcp-redis.local.env', 'pnpm dev:redis-readonly-user'],
-].flatMap(([name, container, credential, fix]) => {
-  const missing = [
-    containers.includes(container) ? null : `no corre ${container} (pnpm dev)`,
-    existsSync(join(PROJECT_DIR, '.claude', credential)) ? null : `falta la credencial (${fix})`,
-  ].filter(Boolean);
-  return missing.length ? [`MCP ${name}: ${missing.join('; ')}`] : [];
-});
+const missing = [
+  containers.includes('iwana_postgres_dev') ? null : 'no corre iwana_postgres_dev (pnpm dev)',
+  existsSync(join(PROJECT_DIR, '.claude', 'mcp-postgres.local.env'))
+    ? null
+    : 'falta la credencial (pnpm db:dev:readonly-role)',
+].filter(Boolean);
 
 console.log(
   [
@@ -101,7 +97,7 @@ console.log(
     `Árbol: ${dirty} rutas con cambios sin commitear`,
     ci,
     plan ? `Plan más reciente: docs/plans/${plan}` : null,
-    ...mcp,
+    missing.length ? `MCP postgres-dev: ${missing.join('; ')}` : null,
   ]
     .filter(Boolean)
     .join('\n'),

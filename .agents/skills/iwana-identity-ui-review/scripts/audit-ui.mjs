@@ -94,7 +94,7 @@ const LINE_RULES = [
     id: 'spinner-primary',
     kind: 'H',
     sev: 'P3',
-    desc: 'animate-spin — si es carga primaria de página/tabla, usar skeleton con forma (PortalSkeletonBlock)',
+    desc: 'animate-spin — si es carga primaria de página/tabla, usar skeleton con forma (SkeletonBlock, TableSkeletonRows)',
     test: (line) => /\banimate-spin\b/.test(line),
   },
   {

@@ -1026,14 +1026,14 @@ async function runStartupSequence({ dashboard, registry, trackChild, session }) 
       },
     );
 
-    // Redis dev arranca sin aclfile: el usuario `iwana_readonly` del MCP
-    // `redis-dev` desaparece cada vez que el contenedor se reinicia o se recrea,
-    // y el MCP falla sin que nadie lo note. El script es idempotente y conserva
-    // la contraseña. Su fallo solo afecta a Claude Code, no a las apps.
+    // Redis dev arranca sin aclfile: el usuario `iwana_readonly` (inspección de colas
+    // con redis-cli y E2E mod11-mod12-reverso) desaparece cada vez que el contenedor se
+    // reinicia o se recrea. El script es idempotente y conserva la contraseña. Su fallo
+    // no afecta a las apps.
     await runOptionalStep(
       () =>
         runStep(
-          'Sincronizando usuario de solo lectura de Redis (MCP redis-dev)',
+          'Sincronizando usuario de solo lectura de Redis',
           'pnpm',
           ['dev:redis-readonly-user'],
           { dashboard, trackChild, captureFailureOutput: true },
@@ -1041,7 +1041,7 @@ async function runStartupSequence({ dashboard, registry, trackChild, session }) 
       {
         isShuttingDown: () => session.shuttingDown,
         warn: (message) => {
-          const text = `Aviso: el MCP redis-dev no podrá conectar. ${message}`;
+          const text = `Aviso: sin usuario de solo lectura de Redis para inspeccionar colas. ${message}`;
           if (dashboard) dashboard.logSystem(text);
           else console.warn(`[iWana dev] ${text}`);
         },

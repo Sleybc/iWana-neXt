@@ -50,7 +50,7 @@ Sigue la cadena canónica del [protocolo §5.4](Protocolo_Colaboracion_Multiagen
 1. `AGENTS.md` (gobernanza maestra del workspace) y el catálogo `.agents/skills/` según su dispatch
 2. CTO Humano y ADRs **aprobados**
 3. PRD del módulo vigente aprobado (los criterios de aceptación son la verdad) y HLD del módulo vigente aprobado
-4. **Fuentes de diseño** — "Estrella Polar" en sus tres dominios (ADR-056 §3), solo en conflictos de superficie visual: código real (`globals.css` → `@iwana/ui` → `portal-ui.tsx`) sobre *qué existe*; [spec Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md) sobre *qué construir*; `docs/identity/` + `docs/prototipo/` sobre *qué es la marca*
+4. **Fuentes de diseño** — "Estrella Polar" en sus tres dominios (ADR-056 §3), solo en conflictos de superficie visual: código real (`globals.css` → `@iwana/ui` → composiciones de cada app) sobre *qué existe*; [spec Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md) sobre *qué construir*; `docs/identity/` + `docs/prototipo/` sobre *qué es la marca*
 5. [Protocolo_Colaboracion_Multiagente_v1.md](Protocolo_Colaboracion_Multiagente_v1.md) (RACI, workflow, red de consulta)
 6. Este perfil
 7. Prompt de ejecución de la fase

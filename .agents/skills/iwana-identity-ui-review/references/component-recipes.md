@@ -1,146 +1,126 @@
 # Recetas canónicas por patrón
 
-> **Contrato vigente (2026-12-08):** radios, sombras, foco, alturas y recetas de formulario, card, alerta, KPI y menús las fija el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md); donde esta página lo contradiga, manda el contrato. Hasta que fe-platform migre `@iwana/ui`, el código existente conserva los valores antiguos.
-
-Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: `apps/portal/src/components/shared/portal-ui.tsx` (primitives y class-tokens del portal), `packages/ui/src` (`@iwana/ui`), spec Firma iWana §Fase 2, prototipos de `docs/prototipo/`. **Antes de estilar a mano, verifica que el patrón no exista ya aquí** — reimplementar una primitive existente es hallazgo P2.
+Qué usar (y qué nunca) al construir cada patrón de pantalla. La receta visual (radios, sombras, foco, alturas, contraste) la fija el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) («contrato» en esta página); donde esta página lo contradiga, manda el contrato. Las piezas salen de `@iwana/ui` (inventario en `core-components`) y, las propias de una app, de `apps/portal/src/components/shared/` o `apps/web/src/components/shared/`. **Antes de estilar a mano, verifica que el patrón no exista ya**: reimplementar una primitive es hallazgo P2.
 
 ## Índice
 
-1. [KPI / metric cards](#1-kpi--metric-cards) · 2. [Tabla operativa](#2-tabla-operativa-datatable) · 3. [Panel / card de contenido](#3-panel--card-de-contenido) · 4. [Tabs de módulo](#4-tabs-de-módulo) · 5. [Empty states](#5-empty-states) · 6. [Loading](#6-loading) · 7. [Alertas y feedback](#7-alertas-y-feedback) · 8. [Formularios](#8-formularios) · 9. [Side peek / drawer de detalle](#9-side-peek--drawer-de-detalle) · 10. [Shell (sidebar/header)](#10-shell-sidebarheader) · 11. [Eyebrows y headers de sección](#11-eyebrows-y-headers-de-sección) · 12. [Auth](#12-auth) · 13. [Timeline de actividad](#13-timeline-de-actividad) · 14. [Chip de salud de módulo](#14-chip-de-salud-de-módulo) · 15. [Agenda y calendario](#15-agenda-y-calendario) · 16. [Orden en campo (celular)](#16-orden-en-campo-celular) · 17. [Inventario](#17-inventario) · 18. [Casos e historia](#18-casos-e-historia)
+1. [KPI / metric cards](#1-kpi--metric-cards) · 2. [Tabla operativa](#2-tabla-operativa) · 3. [Panel / card de contenido](#3-panel--card-de-contenido) · 4. [Pestañas y secciones](#4-pestañas-y-secciones) · 5. [Empty states](#5-empty-states) · 6. [Loading](#6-loading) · 7. [Alertas y feedback](#7-alertas-y-feedback) · 8. [Formularios](#8-formularios) · 9. [Side peek / diálogo](#9-side-peek--diálogo) · 10. [Shell](#10-shell-sidebarheader) · 11. [Cabeceras y eyebrows](#11-cabeceras-y-eyebrows) · 12. [Auth](#12-auth) · 13. [Timeline de actividad](#13-timeline-de-actividad) · 14. [Chip de salud de módulo](#14-chip-de-salud-de-módulo) · 15. [Agenda y calendario](#15-agenda-y-calendario) · 16. [Orden en campo (celular)](#16-orden-en-campo-celular) · 17. [Inventario](#17-inventario) · 18. [Casos e historia](#18-casos-e-historia)
 
 ## 1. KPI / metric cards
 
-- **Usa:** `PortalDashboardMetric` de `portal-ui.tsx` en el home del portal (props `label`, `value`, `accent`, `delta`, `state`…); en las demás métricas, `MetricCard` de `@iwana/ui` (props `label`, `value`, `tone` — `neutral`, `primary`, `success`, `warning` o `error` —, `eyebrow`, `total`, `description`, `size`).
-- **Anatomía (Firma §4/2.1 + elevación 2026-09-04):** eyebrow opcional + cifra en Exo 2 (rol *title*): `text-3xl font-bold tabular-nums` (cifra gruesa como el dashboard desplegado, corrección dueño 2026-12-08; `text-4xl leading-none` en la franja `PulseStrip`), nunca mono (corrección dueño/CTO 2026-12-08; mono queda para IDs, SKUs, timestamps y columnas de tablas). Receta en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.5 + icono neutro + **delta como badge tonal** (lima solo `tone: progress`) + sparkline **solo si** hay ≥2 puntos reales.
-- **Delta sin información se omite** (decisión dueño 2026-12-08, contrato DS v1.4 §3.5bis): cifra 0 sin periodo previo, variación nula o avance sin total no llevan badge («Sin variación», «0 %»); la frase de la celda dice el estado y la fila de delta conserva su alto `h-5`.
-- **Límite: 5–9 métricas núcleo por vista**; el resto va tras progressive disclosure. >12 KPIs por vista es anti-patrón.
-- **Nunca:** inventar una card de métrica local; usar lima para deltas negativos o alertas; pintar un trazo de sparkline sin serie; % YoY ficticio.
+- **Usa:** `MetricCard size="kpi"` dentro de `MetricGrid` (`columns` 3 o 4) para todo indicador: `label`, `value`, `description` (una línea) y, si hay dato real, `visual` (`StackedBar size="kpi"` o `DailyBars`). En un tablero enlaza (`asChild`); en un listado filtra (`onActivate` + `isActive`). `state="error"` con `onRetry`; `value={null}` se lee «Sin dato».
+- **Excepción:** el Inicio usa `PulseStrip` (`cells`, `ariaLabel`, `labels`); su minigráfica es `PortalSparkline` (`apps/portal`).
+- **Receta:** contrato §3.5, §3.5bis y §3.33. Límite de 5 a 9 métricas núcleo por vista.
+- **Nunca:** una tarjeta de cifra propia; `delta` en `size="kpi"`; una cifra `0` cuando la fuente falló; tono en el fondo de la tarjeta; lima en alertas; una serie o un porcentaje inventados.
 
-## 2. Tabla operativa (DataTable)
+## 2. Tabla operativa
 
-- **Anatomía obligatoria** (contenedor → filtros → conteo → grilla):
-  ```text
-  PortalPanel (§3)
-    ├── filtros / chips (fuera del shell)
-    ├── PortalResultsStrip          ← conteo SOLO en modo cursor; en modo paginado cede el conteo al pie
-    └── portalDataTableShellClassName
-          ├── <table> …
-          └── pie — EXACTAMENTE UNO, nunca los dos:
-                ├── PortalTablePagination   randomAccess:false · «Cargar más» (omitido si !hasMore)
-                └── PortalTablePager        DEFAULT · «Mostrando 21–40 de 128 usuarios»
-                                            + PortalPageSizeSelect + Anterior · 1 … 12 · Siguiente
-                                            (nav omitida si pageCount <= 1)
-  ```
-- **Usa los class-tokens de `portal-ui.tsx`:**
-  - Shell: `portalDataTableShellClassName` (`rounded-2xl` por el contrato DS 2026-12-08, escala Actual unificada, + borde + overflow contenido — evita scroll horizontal del layout). **Solo envuelve la grilla**, no los filtros.
-  - Encabezados: `portalDataTableHeadRowClassName` + `PortalDataTableHead` / `portalDataTableHeadClassName` (eyebrow-muted) / `portalDataTableNestedHeadClassName`.
-  - Cuerpo: `portalDataTableBodyClassName` (`divide-y`); celdas: `portalDataTableCellClassName`; hover: `portalTableRowHoverClassName`.
-  - **Destino (contrato DS v1.9, §3.12 y §3.15, decisión del dueño 2026-12-09):** `Table*` de `@iwana/ui` dentro de un `Card`, con `caption`, `th` en mayúsculas `text-xs font-medium tracking-wide` (v2.53, §3.12), fila cómoda 56 px y compacta 40 px, columna fija con sombra al desplazar, fila clicable (enlace real en la primera celda + clic de ratón), una acción visible + ⋯, y `ListToolbar`, `FilterChip`, `Checkbox`, `BulkActionBar` y tarjetas `DataList` bajo `md`. Hasta que existan, usa los class-tokens de arriba y no crees variantes locales; el `<main>` del shell lleva `isolate` (§2.12).
-- **Paginación (ADR-065 — supersede ADR-064 §§2/3/5/9):**
-  - **El modo lo declara el servidor**, no la pantalla: `meta.capabilities.randomAccess`. Nunca lo infieras en el frontend ni lo codifiques por módulo.
-  - **Default `randomAccess: true` → `PortalTablePager`**: `Anterior · 1 … N · Siguiente` + `PortalPageSizeSelect` (`[10, 20, 50]`, default 20) + conteo `Mostrando {desde}-{hasta} de {total} {recurso}` **en el pie**. Si `pageCount <= 1` → sin nav; si no hay resultados → sin pie.
-  - **`randomAccess: false` → `PortalTablePagination`** (feeds cronológicos y colas de alto volumen): «Cargar más» solo si `hasMore`, conteo en `PortalResultsStrip` con la gramática de ADR-064 §3.
-  - **Una tabla monta un pie o el otro, nunca los dos** — hallazgo P1.
-  - **Un solo conteo visible por tabla.** En modo paginado el strip cede el conteo; duplicarlo es hallazgo.
-  - `page`, `pageSize`, `sort`, filtros y búsqueda **en la URL**: `push` al cambiar de página (el botón Atrás debe funcionar), `replace` para filtros y búsqueda. Cambiar filtro, orden o tamaño → vuelve a página 1.
-  - **Prohibido** ornamento en el pie: «Fin de resultados», filas de relleno, badges decorativos.
-  - Detalles rechazados del demo TailAdmin: números **con borde** (fallan WCAG 1.4.11 como único identificador), targets de 40 px (el mínimo es 44), opciones 5/8/10.
-  - **El lima no entra en el pager** — ni relleno, ni borde, ni subrayado del activo. Página activa = `bg-iwana-primary text-white`; en dark, `bg-iwana-primary-400` **obliga** a `ring-iwana-primary-300`. El lima significa avance; la página actual es posición.
-  - El FE **no** materializa listados unbounded como estrategia permanente.
-  - Excepciones: preview ≤10 filas, matrices/settings de cardinalidad fija pequeña, pickers en modal (búsqueda tipo-ahead) — documentar en el módulo.
-  - Contrato completo: `docs/specs/2026-07-24-paginacion-numerada-ds-contrato.md`; criterios CA-PAG v2 en `docs/specs/2026-07-24-paginacion-numerada-ux.md`.
-- **Orden por columna (ADR-065 §Decisión 17-22):**
-  - **Qué columnas son ordenables lo declara el servidor** en `meta.capabilities.sortableFields`. Nunca una lista local en la pantalla.
-  - Ordenable → `PortalDataTableSortableHead`; no ordenable → `PortalDataTableHead` **sin botón y sin `aria-sort`** (un control deshabilitado sugiere una capacidad que no existe).
-  - Ciclo de tres estados calculado por el primitive: `sin orden → asc → desc → sin orden`. El tercer paso restituye el orden por defecto del recurso.
-  - `aria-sort` en el `<th>`; exactamente **uno** distinto de `none` por tabla. El nombre accesible del botón enuncia la **acción siguiente**, no el estado actual.
-  - El estado activo **no se comunica solo con el ícono**: el rótulo pasa a `font-semibold` + `text-iwana-primary` (WCAG 1.4.1).
-  - **Un solo ícono**, no el par de carets apilados de TailAdmin: a 8×5 px no hay estado distinguible y el encabezado se vuelve una rejilla de ruido.
-  - En un listado de identidad no hay tabla bajo `md`: pasa a tarjetas y el orden va en un `Select` de la barra (contrato DS v1.9 §3.15); las tablas de cifras conservan el scroll horizontal con la primera columna fija.
-  - Bajo `sm` el orden **sale del encabezado** y se expone con el `Select` de `@iwana/ui` en la barra de filtros — pulsar un caret dentro de una tabla que se desplaza horizontalmente es una trampa táctil.
-  - **El lima no entra en el orden** (igual que en el pager): el orden es posición, no avance.
-  - Solo en recursos con `randomAccess: true`; en modo cursor cada orden exigiría su propio codificador keyset.
-- **Cifras:** `tabular-nums` o `font-mono` en columnas numéricas, IDs y timestamps.
-- **Estados por fila:** columna de estado con `<Badge variant={...}>` de `@iwana/ui` mapeada por severidad — nunca enum crudo.
-- **Dirección aprobada (Firma §2.3):** densidad configurable (cómoda 56 / compacta 40 px), filtros en URL, acciones en bloque, virtualización desde ~1k filas — **complementa** la paginación servidor, no la sustituye. Cabecera fija solo en tablas con región de scroll propia (la matriz de cifras); en un listado de página no es sticky, porque la barra en bloque ocupa ese lugar bajo el header (contrato DS v1.9 §3.12).
-- **Nunca:** tabla sin empty state; spinner como carga primaria; acciones solo visibles en hover; filtros metidos dentro del borde del shell; listado operativo sin cota de página.
+- **Anatomía:** `ListToolbar` → `TableResultsStrip` → `Table` dentro de `Card padding="none"` → pie como hermano del scroller. Bajo `md`, los listados de entidad pasan a `DataList` + `DataListItem`.
+- **`ListToolbar`:** `search`, `statusFilter`, `toggleFilters`, `filters`, `moreFilters`, `sort`, `density`, `busy`.
+- **`Table`:** `caption` obligatorio, `density` `comfy`\|`compact`, `fixedColumn` `wide`\|`narrow`, `busy`. Filas `TableRow` (`selected`, `inactive`, `onActivate` con enlace real en la primera celda), celdas `TableCell` (`rowHeader`, `numeric`, `mono`), carga `TableSkeletonRows`, acciones `TableRowActions` (una visible y «⋯»), masivas `BulkActionBar`.
+- **Pie (ADR-065):** el modo lo declara el servidor en `meta.capabilities.randomAccess`. `true` → `TablePager` con `TablePageSizeSelect` (10, 20, 50) en `pageSizeControl`; con una sola página solo muestra el conteo. `false` → `Button` «Cargar más» solo si hay más, y el conteo va en `TableResultsStrip loadMoreCount`. **Nunca los dos (P1)** ni dos conteos visibles.
+- **Orden:** solo las columnas de `meta.capabilities.sortableFields` usan `TableSortableHead` (`field`, `activeSort`, `onSortChange`); las demás, `TableHead`. Bajo `sm` el orden va en la barra.
+- **Estado en la URL:** `page`, `pageSize`, orden, filtros y búsqueda (`push` al cambiar de página, `replace` en filtros; cambiar filtro, orden o tamaño vuelve a la página 1).
+- **Estado de fila:** `Badge` con texto, nunca el enum crudo.
+- **Receta:** contrato §3.12 y §3.15; paginación en `docs/specs/2026-07-24-paginacion-numerada-ds-contrato.md` y `docs/specs/2026-07-24-paginacion-numerada-ux.md`.
+- **Nunca:** `<table>` a mano; tabla sin vacío; spinner como carga; acciones solo en hover; listado operativo sin cota de página; ornamento de fin («Fin de resultados»); lima en el pager o en el orden. Excepciones (preview de 10 filas o menos, matrices fijas, pickers) se documentan en el módulo.
 
 ## 3. Panel / card de contenido
 
-- **Usa (portal):** `PortalPanel` (`rounded-2xl` por el contrato DS 2026-12-08, escala Actual unificada; borde, p-5, header con eyebrow/título/descripción/acciones) — no dupliques su shell a mano.
-- **Usa (apps/web, settings y formularios de módulo):** el canvas `bg-iwana-surface-soft` es el fondo. Las **tabs van sobre el canvas** (como Historial/Empresas). Cada bloque operativo es un panel blanco `rounded-2xl border-line shadow-iwana-soft` (antes `border-gray-200 shadow-iwana-card`; `settingsSectionPanelClassName` en settings). **Nunca** un `Card` que envuelva tabs + todo el contenido de la página.
-- Card base **blanca** con `shadow-iwana-soft` y `border-line` (v2.53; `rest` queda para elementos pequeños y `-card` está deprecado; ver [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 y §3.3); `iwana-surface-soft` solo para pozos internos.
-- **Nunca:** cards dentro de cards con sombra; glass en superficies de contenido; `iwana-secondary-50` como fondo de panel.
+- **Usa:** `Panel` (`title`, `description`, `actions`, `footer`, `headingLevel` 2 o 3) cuando la card lleva título; `Card` cuando no (`variant`, `density`, `padding`, `busy`). Una card por bloque operativo, sobre el canvas `bg-iwana-surface-soft`; el pozo interior es `Card variant="soft"`.
+- **Receta:** contrato §3.3.
+- **Nunca:** un `Card` que envuelva las pestañas y todo el contenido de la página; cards anidadas con sombra; glass en contenido; `iwana-secondary-50` como fondo de panel.
 
-## 4. Tabs de módulo
+## 4. Pestañas y secciones
 
-- **Usa** (class-tokens de `portal-ui.tsx`): `portalModuleTabsShellClassName`, `portalModuleTabsGroupClassName`, `portalModuleTabsDividerClassName`, `portalModuleTabsTrackClassName` y `portalModuleTabTriggerClassName` (el del trigger va sin la «s» de `Tabs`).
-- Pista: `rounded-xl p-0.5 items-center` (16 px, contrato §3.9; el padding se ajusta con la ola 1 del plan `docs/plans/2026-12-08-lenguaje-visual-unico.md`). Trigger: ítem inset `rounded-lg min-h-11` (12 px) (activo = `bg-iwana-primary text-white`). Lima no marca la sección actual — el subrayado lima es de `portalResourceTabTriggerClassName` / `PortalModuleSubnav`, no de esta pista.
-- Volver a una tab no pierde el estado de filtros (dirección: filtros en URL).
+| Caso | Pieza |
+| --- | --- |
+| Secciones de un módulo, agrupadas | `ModuleSubnav` (`groups`, `value`, `onValueChange`, `ariaLabel`), contrato §3.41.9 |
+| Secciones por ruta | `TabsNav` + `TabsNavLink` (`aria-label`, `active`, `asChild`), contrato §3.8 |
+| Paneles de una ficha | `Tabs variant="underline"` con `TabsList`, `TabsTrigger`, `TabsContent`, contrato §3.8 |
+| Alternar vista o elegir una opción breve | `SegmentedControl`, contrato §3.9 |
+
+- Las pestañas que solo filtran un listado van dentro de su card, como primera fila (contrato §3.8).
+- **Nunca:** un `tablist` a mano; volver a una pestaña perdiendo los filtros.
 
 ## 5. Empty states
 
-- **Usa:** `PortalEmptyState` (título + explicación + acción). Un vacío sin acción es un callejón sin salida (P1).
-- **Distinguir (Firma §2.6):** *primera vez* (ilustración ligera opcional — blob lima 5% permitido aquí — + explicación + CTA primario) vs *sin resultados de filtro* (mensaje corto + acción "limpiar filtros").
+- **Usa:** `EmptyState` con `variant` obligatorio (`block` dentro de una `Card`; `embedded` en el cuerpo de un listado), `message`, `title`, `icon`, `action` y `size="compact"`. Error de bloque: `ErrorState` (`message`, `onRetry`, `retryLabel`); página: `StatusPage`.
+- **Distinguir:** *primera vez* (explicación y acción primaria; admite decoración ligera) de *sin resultados de filtro* (mensaje corto y «Limpiar filtros»). Un vacío sin salida es P1.
+- **Receta:** contrato §3.17 y §3.15.
 
 ## 6. Loading
 
-- **Usa:** `PortalSkeletonBlock` — skeletons con forma de contenido que reservan espacio (sin layout shift). Aparecen solo si la carga supera ~300 ms.
-- Loading de acción puntual: estado `loading` del `<Button>` de `@iwana/ui` (spinner + `aria-disabled` + `aria-busy`, sin `disabled` para no perder el foco; contrato DS §3.1, v1.8).
-- **Nunca:** spinner bloqueante como estado de carga primario de una página o tabla (P3).
+- **Usa:** `SkeletonBlock` con la forma del contenido, `TableSkeletonRows`, o la carga propia de la pieza (`DataList loading`, `MetricCard state="loading"`, `DescriptionList loading`, `EntityHeader loading`).
+- Acción puntual: `Button loading` (`aria-busy` y `aria-disabled`, conserva el foco).
+- **Nunca:** spinner bloqueante como carga primaria de página o tabla (P3); atenuar con opacidad.
 
 ## 7. Alertas y feedback
 
-- **Usa:** `PortalAlert` (semántica ARIA ya resuelta — no re-auditarla). Toda acción asíncrona muestra estado, resultado y siguiente paso.
-- Severidad por escala semántica (`success/warning/error` y `primary` como informativo; `info` queda como alias) — el lima no es una severidad. Tonos por `Tone.ts`, nunca `sky/amber/emerald/red` crudos (contrato DS §3.4, v2.0).
-- **Éxito según el caso (contrato DS §3.4, v2.0):** Toast solo con «Deshacer» (10 s) o cuando la pantalla cambia (6 s); si el resultado queda a la vista donde se actuó, aviso en el sitio (`Alert success` en una región `role="status"` persistente); **el error nunca es Toast**. El Toast no lleva `role` propio: la región `aria-live="polite"` es la que anuncia; máximo 3, pausa con cursor o foco.
-- Alertas en línea: región persistente (`role="alert"` para error, `role="status"` para el resto) que existe antes del aviso, y el `Alert` dentro con `live="off"`; cierre «Cerrar aviso». Avisos globales (impersonación, sesión, mantenimiento): banner de shell, máximo 2, sin sticky (§3.4).
-- Vacíos y páginas de error: `EmptyState` con icono `size-10` y una acción; `error.tsx`, `not-found` y 403 con `StatusPage`; carga larga a los 8 s en región `status` (§3.17).
+- **Usa:** `Alert` (`variant`, `placement`, `density`, `live`, `action`, `onClose`; `AlertTitle`, `AlertDescription`); su semántica ARIA ya está resuelta. Confirmación: `ConfirmDialog`. Toast: `useToast` (la `ToastRegion` la monta el shell), solo con «Deshacer» o cuando la pantalla cambia; si el resultado queda a la vista, aviso en el sitio; **el error nunca es toast**.
+- **Receta:** contrato §3.4.
+- **Nunca:** el lima como severidad; `sky`, `amber`, `emerald` o `red` crudos; `err.message` en pantalla.
 
 ## 8. Formularios
 
-- **Usa** de `@iwana/ui`: `Input` (trae `label`, `helperText` y `error` propios), `FormField` para envolver un control que no es `Input`, `FormFieldset`/`FormPanel`/`FormSectionTitle` para agrupar (no existe `FormSection`), `Select`, `MultiSelect`, `DatePicker`, `CheckboxCard` y `OtpInput`; superficies de input con `.portal-input-surface`; textarea con `portalTextareaClassName`.
-- En `apps/web`, el formulario **no** va dentro de un Card de página: tabs en canvas + un `Card` por sección (receta §3; `shadow-iwana-card` está deprecado; la sombra de la sección es `soft`, [contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3).
-- Labels: patrón `PortalSearchField` (label asociado o `sr-only`); agrupar por decisión de negocio.
-- Validación en blur tras tocar el campo (no si el foco va a un botón del pie) y al enviar; error junto al campo en español claro (el error global no reemplaza al de campo). Al enviar: 1 error → foco al campo; ≥ 2 → resumen de errores con anclas y foco en él (`role="group"`, no `alert`; reescritura solo si cambia, v1.8); el error nacido al enviar no lleva `role="alert"`. Formulario de página: columna `max-w-3xl`, una `Card` por sección, rejilla `gap-x-6 gap-y-5`, barra de acciones fijable (contrato DS §3.13, v1.7). Fichas: contrato DS §3.14.
-- Foco visible en todo interactivo custom: `interactiveFocusClassName`.
+| Necesidad | Pieza de `@iwana/ui` |
+| --- | --- |
+| Texto | `Input` (`label`, `helperText`, `error`), `Textarea` (`showCount`) |
+| Control que no trae etiqueta | `FormField` (`label`, `hint`, `error`, `labelAdornment` con `InfoHint`) |
+| Elegir | `Select`, `MultiSelect`, `Combobox`, `ComboboxMulti`, `RadioGroup`, `Radio`, `RadioCardGroup`, `SegmentedControl` |
+| Sí o no | `Checkbox`, `CheckboxGroup`, `CheckboxCard`, `Switch` |
+| Fecha, hora, código, archivo | `DatePicker`, `TimePicker`, `CodeField`, `FileDropzone` |
+| Página | `FormPage`, `FormPageSection`, `FormActionBar`, `FormErrorSummary`, `ChangeSummary` |
+| Edición en el sitio y agrupación | `EditableCard`, `InlineEditForm`, `FormFieldset`, `FormPanel`, `FormSectionTitle`, `SettingsLayout` |
 
-## 9. Side peek / drawer de detalle
+- Guarda de salida: `FormPage dirty` o `useLeaveGuard`; las salidas por código pasan por `guardLeave`. En el portal, `useInvalidSubmitFocus`.
+- En `apps/portal`, los pickers de búsqueda en servidor que ya existen usan `SearchablePicker`; para uno nuevo, `Combobox`.
+- **Receta:** contrato §3.2, §3.13, §3.14 y §3.41. Formulario de página: una `Card` por decisión de negocio; validar en blur y al enviar, error junto al campo.
+- **Nunca:** un campo, casilla o selector a mano; un formulario de más de unos 6 campos en ventana.
 
-- Panel lateral desde la fila (clic en fila o menú) con edición inline, expandible a página completa (patrón Attio/Airtable; Firma §2.7 — generaliza `SupplierFormDrawer`).
-- Regla de edición: cambios de un solo campo → inline; ediciones estructurales o multi-campo → drawer/página con guardado deliberado.
-- Base: `OperationalSidePeek` de `@iwana/ui` (`open`, `onOpenChange`, `title`, `size`, `footer`, `busy`); `PortalSidePeek` de `portal-ui.tsx` es alias en retirada y los paneles laterales a mano se migran a él. Receta (contrato DS §3.16, v2.0): `rounded-2xl`, separado 8 px de los bordes, `sm` 24 / `md` 32 / `lg` 48 rem, **pantalla completa sin radio bajo 640 px**; cabecera, cuerpo con scroll propio y pie fijo. Ya no es «sin radio».
-- `Dialog`: `sm` 28 / `md` 36 / `lg` 48 rem; bajo 640 px `md`/`lg` suben como hoja desde abajo y `sm` queda centrado. Un formulario de **más de ~6 campos va a página** (`FormPage`), nunca a ventana. Confirmación: `ConfirmDialog` (`alertdialog`, sin ×, «Cancelar» con foco, el velo no cierra); confirmación tipada solo para lo irreversible o masivo.
-- Capas apiladas: Escape cierra solo la superior y el scroll se libera al cerrar la última; un `Dialog` sobre un panel es el caso de prueba. La superficie del panel y del diálogo es opaca (§3.16); el velo es `--color-veil`.
+## 9. Side peek / diálogo
+
+- **Usa:** `OperationalSidePeek` (`open`, `onOpenChange`, `title`, `description`, `eyebrow`, `size` `default`\|`wide`\|`lg`\|`xl`, `busy`, `footer`, `onBeforeClose`, `returnFocusFallbackRef`). Ventana: `Dialog` con `DialogContent size="sm"` (`md`, `lg`), `DialogHeader`, `DialogBody`, `DialogFooter`. Confirmación: `ConfirmDialog` (con `reason` si exige motivo).
+- Un campo se edita en el sitio; varios, en panel o en página. Lo largo (más de unos 6 campos) va a `FormPage`.
+- **Receta:** contrato §3.16. Las capas ya apilan Escape, foco y candado de scroll.
+- **Nunca:** un panel o modal a mano (`role="dialog"` propio); superficie translúcida.
 
 ## 10. Shell (sidebar/header)
 
-- Sidebar **blanco** (`bg-white` / `dark:bg-dark-surface-2`), sólido, colapsable. Ítem activo: tinte `iwana-surface-soft` / `dark-surface-3` + **barra lima** (firma #1) + icono lima AA. **Prohibido** `bg-iwana-primary` en el aside (navy Superado 2026-08-11; BLOQUEO-3). No puntuar aside blanco como deuda de identidad.
-- Header con búsqueda (`PortalSearchField` / dirección Cmd+K), campana, chip de usuario.
-- Referencia de arquitectura: TailAdmin (ADR-023) — **solo como referencia**; ver `prototype-map.md` para lo prohibido. El prototipo HTML con sidebar navy **no** es la receta viva.
-- Footers sticky de modo creación: `createModeStickyFooterClassName`, `CreateModeSummaryFooter`, `CreateModeMobileStepIndicator`, `CreateModeMobileCaptureFooter`.
+- **Usa:** `ShellLayout` (`sidebar`, `header`, `stripe`, `notices`), `SidebarNav` con `SidebarGroup`, `SidebarItem` y `SidebarSubmenu`, `ShellHeader` (`search`, `actions`), `GlobalSearch` y `ActivityBell`. Cada app pone rutas, permisos y datos.
+- Aside **blanco** / `dark-surface-2`; activo con tinte, barra lima e icono lima. **Prohibido** `bg-iwana-primary` en el aside (BLOQUEO-3): el navy del prototipo no es receta ni deuda.
+- Pie fijo de un formulario o modo de creación: `FormActionBar`.
+- **Receta:** contrato §3.6, §3.7 y §3.38.
 
-## 11. Eyebrows y headers de sección
+## 11. Cabeceras y eyebrows
 
-- **Usa:** `.portal-eyebrow` / `.portal-eyebrow-muted` (10 px, uppercase, tracking del sistema) — nunca un eyebrow manual (P3).
-- Headers de sección: `PortalSectionHeader`; toolbars: `PortalActionToolbar` (colapsan `md:flex-row` en tablet).
+- Página: `PageHeader` (`title`, `description`, `actions`; un solo `h1`). Ficha: `EntityHeader`. Sección de card: `Panel`, o `SectionHeader` (`icon`, `title`, `headingLevel`) si lleva baldosa de icono.
+- Eyebrow: `.portal-eyebrow` / `.portal-eyebrow-muted`, nunca uno manual (P3).
+- Acciones de un listado: las de página en `PageHeader actions`; los filtros en `ListToolbar`.
 
 ## 12. Auth
 
-- Split-screen: panel oscuro de marca (imagen + gradiente + logo en badge lima + patrón de puntos) + card blanca `rounded-2xl shadow-2xl max-w-[480px]` (valor previo al contrato; se actualiza con la ola 5 del plan `docs/plans/2026-12-08-lenguaje-visual-unico.md`).
-- **Usa:** `AuthPremiumShell`, `AuthBrandHeader`, `auth-form-styles` de `@iwana/ui`. Aquí sí se permiten glass y decoración orgánica (pantalla de marca).
-- **Excepción v2.52 (contrato DS, 2026-12-20):** botón principal y campos de estas pantallas usan las constantes de `auth-form-styles.ts` (botón `secondary` con texto `primary`, 56/52 px; campo con borde suave bajo 3:1, riesgo aceptado por el dueño); no es patrón para otras pantallas. Desde v2.53 el borde de campo del resto del sistema también queda bajo 3:1 en claro (`line-field`, mismo riesgo aceptado, §7 riesgo 306); el acceso conserva su valor propio y su botón fija `rounded-xl`, sin sombra y `font-medium`.
+- **Usa:** `AuthPremiumShell` (`aside`, `intro`, `form`), `AuthBrandHeader` y las constantes `AUTH_FORM_*` de `packages/ui/src/components/auth/auth-form-styles.ts`; `CodeField` para el código. Aquí sí se permiten glass y decoración orgánica.
+- **Excepción acotada (contrato §3.1 y §3.2, v2.52):** botón principal y campos usan esas constantes (borde de campo bajo 3:1, riesgo aceptado por el dueño); no es patrón para otras pantallas.
 
 ## 13. Timeline de actividad
 
-- Línea vertical con degradado a transparente + nodos anillados (`bg-iwana-secondary` activo / `bg-iwana-primary/20` pasado) + timestamps en `font-mono` (prototipo expediente; Firma §3.3).
+| Caso | Pieza |
+| --- | --- |
+| Historia simple con «Ver más» | `Timeline` (`label`, `items`, `empty`, `error`, `onRetry`, `onLoadMore`) |
+| Eventos de un objeto con ciclo de vida | `LifecycleTimeline` + `LifecycleTimelineItem` (`icon`, `tone`, `current`, `limit`) |
+| Actividad de la empresa agrupada por día | `ActivityFeed`; fila suelta: `ActivityEventRow` |
+
+- **Receta:** contrato §3.21 y §3.26.
+- **Nunca:** un conector o nodo a mano.
 
 ## 14. Chip de salud de módulo
 
-- **Usa:** `PortalModuleHealthChip` en `portal-ui.tsx`. Contrato: `docs/specs/2026-09-04-portal-dashboard-centro-mando-ds-contrato.md`.
-- **Dónde:** banda B1b del inicio (`Salud de la operación`). Mapa de estado por módulo, no KPI.
-- **Anatomía:** rótulo de producto + badge (Al día lima AA / Atención warning / En riesgo error / Sin dato neutral) + cifra opcional de **señal** en `font-mono tabular-nums` + chevron. Cáscara blanca `rounded-2xl` `min-h-11` `shadow-iwana-soft` (v2.53).
-- **Nunca:** `PortalDashboardMetric` para salud de módulo; lima en Atención o En riesgo; cifra `0` cuando la fuente falló; tinte de cáscara de urgencia; card-dentro-de-card.
+- **Usa:** `ModuleHealthChip` de `apps/portal/src/components/dashboard/ModuleHealthChip.tsx` (`label`, `status`, `value`, `state`, `href`): compone `Card`, `ListRow` y `Badge`. Estados: Al día `lime`, Atención `warning`, En riesgo `error`, Sin dato `neutral`.
+- **Dónde:** franja «Salud de la operación» del Inicio. Contrato: `docs/specs/2026-09-04-portal-dashboard-centro-mando-ds-contrato.md` (nombra la pieza con su nombre anterior).
+- **Nunca:** usarlo como KPI de módulo; lima en Atención o En riesgo; cifra `0` cuando la fuente falló; card dentro de card.
+
+> **Secciones 15 en adelante:** describen el destino del contrato y varias piezas que nombran aún no existen. Antes de importar una, búscala en el inventario de core-components o en la app.
 
 ## 15. Agenda y calendario
 
@@ -304,35 +284,35 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 ## 32. Mesa de ayuda
 
-- **Receta:** [contrato DS §3.36](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.20), que **enmienda §3.22** (estados, prioridades, colas y plazo), y lámina J `#casos`; no se redefine aquí. **Hoy no existen en código** el tablero, la página de creación ni `PriorityBadge`. Dueño del vocabulario: «caso», **nunca «ticket»**.
+- **Receta:** [contrato DS §3.36](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.20), que **enmienda §3.22** (estados, prioridades, colas y plazo), y lámina J `#casos`; no se redefine aquí. **Hoy no existen en código** la página «Nuevo caso» (se crea en un `Dialog`) ni `PriorityBadge` (el `TicketPriorityBadge` actual es anterior a la receta); el tablero ya está (`/dashboard/assurance/tablero`). Dueño del vocabulario: «caso», **nunca «ticket»**.
 - **Piezas:** un **mapa de nueve estados** `[texto, tono]` sobre `Badge` (fuente única en el módulo, `assurance-labels.ts`); `PriorityBadge` (**receta** sobre `Badge neutral`, texto más cinco puntos de nivel decorativos; ni variante ni primitive: se promueve con un segundo consumidor, y la prioridad de Tarea de §3.28 difiere, riesgo 223); `DeadlineIndicator` enmendado; siete colas y el grupo «Plazo» como `FilterChip`; página «Nuevo caso» (`FormPage`, cinco secciones, la quinta solo con PQR); tablero sobre `ModuleDashboard` (§3.33).
-- **Reglas:** el tono dice la **fase**: Abierto y Asignado `primary`, En progreso y Visita técnica solicitada `lime`, las dos esperas y Cancelado `neutral`, Resuelto y Cerrado `success`; **ningún estado en `warning` ni `error`** (esos tonos son del plazo). **Prioridad = texto y nivel, sin rojo ni ámbar.** Plazo: **«Por vencer»** (no «Vence hoy» ni «En riesgo»); muestra la primera respuesta mientras esté pendiente y luego la resolución, **con su rótulo visible**. PQR: CUN, «15 días hábiles desde la presentación» con la cita de la fuente aprobada y la prórroga solo como «Pendiente de regla» (riesgos 59, 60 y 226). **El compositor abre en «Nota interna»**; responder al cliente es la acción explícita (confirmación adicional: decide sec-eng, riesgo 61; el portal real hoy hace lo contrario, riesgo 218). Tablero: cuatro `MetricCard` (Abiertos, Vencidos, Por vencer, Resueltos hoy), barras por prioridad con «Ver como tabla» y `AttentionQueue` que abre la bandeja filtrada; **sin selector de periodo ni gráfica por día** (el resumen es una foto). El menú «Mesa de ayuda» lleva al tablero (alternativa: riesgo 229).
+- **Reglas:** el tono dice la **fase**: Abierto y Asignado `primary`, En progreso y Visita técnica solicitada `lime`, las dos esperas y Cancelado `neutral`, Resuelto y Cerrado `success`; **ningún estado en `warning` ni `error`** (esos tonos son del plazo). **Prioridad = texto y nivel, sin rojo ni ámbar.** Plazo: **«Por vencer»** (no «Vence hoy» ni «En riesgo»); muestra la primera respuesta mientras esté pendiente y luego la resolución, **con su rótulo visible**. PQR: CUN, «15 días hábiles desde la presentación» con la cita de la fuente aprobada y la prórroga solo como «Pendiente de regla» (riesgos 59, 60 y 226). **El compositor abre en «Nota interna»**; responder al cliente es la acción explícita (confirmación adicional: decide sec-eng, riesgo 61). Tablero: cuatro `MetricCard` (Abiertos, Vencidos, Por vencer, Resueltos hoy), barras por prioridad con «Ver como tabla» y `AttentionQueue` que abre la bandeja filtrada; **sin selector de periodo ni gráfica por día** (el resumen es una foto). El menú «Mesa de ayuda» lleva al tablero (alternativa: riesgo 229).
 - **Nunca:** «ticket» en texto visible, «Escalado» o «Media» (no existen), un estado en `warning` o `error`, la prioridad en rojo o ámbar, «Vence hoy» o «En riesgo» como texto del plazo, una acción o botón de prórroga, regulación o compensaciones inventadas, crear el caso en un `Dialog`, «Adjuntar archivo» al crear (la API no lo admite), un periodo o una serie diaria inventados en el tablero, una región viva por cada mensaje.
 
 ## 33. Consola de plataforma
 
-- **Receta:** [contrato DS §3.37](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.22) y lámina W `#plataforma`; no se redefine aquí. **Hoy `apps/web` no la cumple** (menú de seis entradas con otros nombres, alta con pestañas y jerga, colores crudos, `<table>` propias, `ConfirmDialog` propio). Es **el mismo shell y los mismos tokens que el portal**, no un segundo juego.
+- **Receta:** [contrato DS §3.37](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.22) y lámina W `#plataforma`; no se redefine aquí. **Hoy `apps/web` la cumple en parte:** shell compartido (`SidebarNav` con la etiqueta «Plataforma»), pero el menú conserva sus rótulos anteriores (riesgo 233), el alta de empresa usa `Tabs` y el Inicio usa `PulseStrip` en vez de `ModuleDashboard`. Es **el mismo shell y los mismos tokens que el portal**, no un segundo juego.
 - **Piezas:** ninguna nueva. **Marca discreta** = etiqueta «Plataforma» (`Badge primary`) en la cabecera del aside + franja decorativa de 4 px bajo la cabecera (`iwana-primary`; sin color ni token nuevo). Inicio sobre `ModuleDashboard` (§3.33) con una **fila secundaria opcional** (5 + 7: salud de los servicios y colas de trabajo). **Mapa de seis estados de la empresa** (Activa `success`, En configuración `primary`, Con error `error`, Suspendida `warning`, Inactiva `neutral`, En eliminación `error`; fuente única en el módulo). Ficha de empresa como **destino propio** (resumen, uso, administradores, zona de peligro). Alta como `FormPage` de **seis secciones fijas**, sin `Stepper` ni pestañas, más pantalla de puesta en marcha. Usuarios con `UserStatusBadge` y `TwoStepIndicator` (§3.25); actividad con §3.26 y la exportación de §3.34. **Acceso (v2.22):** las cinco rutas de `apps/web/src/app/auth/` usan el acceso del portal (§27, `AuthLayout`) con la etiqueta «Plataforma» (`Badge primary`) al final de la fila del logo; sin panel de marca, sin fondo por imagen y sin formulario en «Olvidé mi contraseña» (la consola no tiene autoservicio). **Cabecera (v2.23):** la búsqueda y la campana son las del portal (§34); «empresas que requieren atención» queda en el Inicio, no en la campana.
 - **Reglas:** una contraseña temporal se entrega **una sola vez** con `SecretOnceNotice` (§3.25, `closedby="none"`, confirmación antes de cerrar; **no es una receta nueva**), tras motivo de 20 a 500 caracteres y código de verificación. **Contener a un administrador** va en dos vistas (datos y confirmación). **Suspender y reactivar** van en la zona de peligro con `ConfirmDialog` y sus efectos. La puesta en marcha **no inventa porcentaje** (barra indeterminada) y su mapa de estados es gemelo de §3.34 y §3.35. **Suplantación = pieza futura «Sin capacidad hoy»:** «Entrar como…» con motivo obligatorio y banda de shell persistente primera en la prioridad de §3.34; **duración, reglas y auditoría «Pendiente de ADR»** y sec-eng antes de construir.
 - **Nunca:** un color, token o variante de marca propios de la consola, la franja como única señal, «tenant», «slug», «MFA», «Email» o «impersonation» en texto visible, zonas horarias o idiomas crudos, `err.message` o un enum crudo en pantalla, una tabla `<table>` a mano, un `ConfirmDialog` propio, una contraseña temporal que se vuelva a mostrar o que entre a un historial, una regla de suplantación inventada (duración, quién entra, largo del motivo), porcentaje de avance inventado, un periodo en el Inicio, «Eliminar empresa» sin la decisión del dueño, dos regiones vivas por contexto.
 
 ## 34. Búsqueda global y actividad reciente (cabecera)
 
-- **Receta:** [contrato DS §3.38](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.23) y lámina X `#busqueda`; no se redefine aquí. **Una sola receta para el portal y la consola**: hoy hay dos búsquedas y dos `NotificationBell`, y la de `apps/web` incumple el combobox (`aria-controls` huérfano, sin `aria-activedescendant`, `rounded-[28px]`, error crudo, un `listbox` por grupo).
-- **Piezas:** `GlobalSearch` (recibe un modelo de vista; cada app aporta su proveedor), `ListboxOption` (fila: pastilla de icono, título con `SearchHighlight`, `Badge` del **mapa de su módulo**, detalle de hasta 2 líneas, alto mínimo 44 px), `ShellSearchSheet` (existe) y `ActivityBell` (la receta de §3.26 promovida por tener dos consumidores). Panel desde `lg` con la superficie de overlay de §3.10; hoja bajo `lg`.
+- **Receta:** [contrato DS §3.38](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.23) y lámina X `#busqueda`; no se redefine aquí. **Una sola receta para el portal y la consola:** las dos apps ya usan `GlobalSearch` y `ActivityBell` de `@iwana/ui`.
+- **Piezas:** `GlobalSearch` (recibe un modelo de vista; cada app aporta su proveedor), `ListboxOption` (fila: pastilla de icono, título con `SearchHighlight`, `Badge` del **mapa de su módulo**, detalle de hasta 2 líneas, alto mínimo 44 px), `ShellSearchSheet` y `ActivityBell` (la receta de §3.26). Panel desde `lg` con la superficie de overlay de §3.10; hoja bajo `lg`.
 - **Reglas:** **un solo `listbox`** con `role="group"` por grupo (encabezado con conteo «5 de 12» y «Hay N más…» como `role="presentation"`), `aria-activedescendant` solo con opción activa, foco siempre en el campo, **una región `role="status"` por contexto**, `Enter` sin opción activa no hace nada y dice «Elige un resultado con las flechas.», mínimo 3 caracteres, `Ctrl/⌘+K` con **un oyente en el shell** (abre la hoja bajo `lg`, ambas apps). Opción activa = fondo suave + barra lima + anillo (tres señales). **Doce estados:** vacío inicial, corto, cargando, resultados, mejor coincidencia, muchos, sin resultados, error de un grupo, error total, límite por minuto, límite por hora y sesión caducada (la búsqueda no pinta mensaje: lo resuelve el diálogo «Sesión vencida»). **Orden = spec del portal §6.1:** «Ir a» al frente solo si el texto empieza una etiqueta del menú; si no, al final. Consola: Empresas y Usuarios de empresa, **sin correo en la fila**, con el mismo límite de uso y la misma auditoría (sec-eng antes de construir). Campana «Actividad reciente» (§3.26) en ambas, con el registro de la plataforma en la consola; sin punto ni «sin leer».
 - **Nunca:** un correo, documento completo, teléfono, dirección o monto en la fila; el valor que coincidió en el chip; «No encontramos resultados» para un fallo; spinner; reintento automático tras un límite; mensaje de sesión propio; `rounded-[N]`, sombra o color literal; `err.message` en pantalla; «Ticket» en texto visible; un enlace o botón dentro de una opción; el tipo fuera del nombre accesible de la fila; un banner de sesión o un toast «Se abre…» (artefactos de la lámina); «Notificaciones», «Avisos del directorio», un punto de color o «sin leer» en la campana.
 
 ## 35. Compras
 
-- **Receta:** [contrato DS §3.39](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.26) y lámina Y `#compras`; no se redefine aquí. **Hoy `apps/portal` no la cumple** (tarjetas con fondo tonal, estado de la orden en texto plano, un drawer de 1587 líneas con solicitud, orden y recepción, textos y tonos de estado sin mapa de la orden). Pantallas: Tablero de Compras (**plantilla de §3.33 tal cual**: cuatro `MetricCard` —Solicitudes abiertas con `StackedBar`, Por aprobar, Por recibir con `ProgressMeter`, Vencidas— y `AttentionQueue` a 12 columnas, sin periodo ni gráfica), Solicitudes de compra (la tabla, vista propia), Órdenes de compra y Proveedores; el detalle de la orden y la ficha del proveedor son **páginas**, no drawers.
+- **Receta:** [contrato DS §3.39](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.26) y lámina Y `#compras`; no se redefine aquí. **Hoy `apps/portal` no la cumple:** no hay tablero de Compras ni detalle de la orden como página (solicitud, orden y recepción siguen en `PurchaseRequestWorkbenchDrawer` y `PurchaseOrderDrawer`), el estado de la orden va en texto y no existe `OrderStatusBadge`. Pantallas: Tablero de Compras (**plantilla de §3.33 tal cual**: cuatro `MetricCard` —Solicitudes abiertas con `StackedBar`, Por aprobar, Por recibir con `ProgressMeter`, Vencidas— y `AttentionQueue` a 12 columnas, sin periodo ni gráfica), Solicitudes de compra (la tabla, vista propia), Órdenes de compra y Proveedores; el detalle de la orden y la ficha del proveedor son **páginas**, no drawers.
 - **Piezas:** `OrderStatusBadge` (**receta sobre `Badge`**: un mapa `[texto, tono, icono]` de siete estados, fuente única en `inventory-labels.ts`), `ReceiptProgress` (barra «N de M», `role="progressbar"`, sobre la pista de `StockLevelBar` y `OccupancyBar`); `ModuleDashboard` **no cambia** (nunca más de cuatro tarjetas). Resto: `Table`, `FilterChip`, `Tabs` subrayadas, `EntityHeader`, `DescriptionList`, `Dialog` («Recibir»), `ConfirmDialog` con motivo (Cancelar y Cerrar) y el side peek del PDF.
-- **Reglas:** «Aprobada» y «Recepción parcial» comparten `primary` (el informativo): se distinguen **por icono y texto**, nunca por color; «Cerrada» es `neutral` con candado. **Cerrar solo con la orden Recibida**; Recepción parcial no se cancela; «Recibir» valida cantidades de 0 a lo pendiente por línea; Cancelar y Cerrar piden motivo de 10 a 500. **Sin permiso de costos** se ocultan precios, subtotales, totales y el PDF (y el dato no llega al navegador). NIT enmascarado **por el backend** (hoy el API no lo envía); contacto de compras solo con permiso («Restringido»; **hoy sale en claro con `inventory.purchasing.read`**); **sin cuentas bancarias**. **Cerrar con motivo exige un cambio de API** (hoy no lo acepta). La pista de `ProgressMeter` lleva el borde `line-control`, igual que `ReceiptProgress`. El tablero son **cifras agregadas sin nombres**. Los textos acortados de la solicitud («Por cotizar», «Por aprobar», «Lista para orden») son **propuesta pendiente de `system-vocabulary-review`**; «Con orden» sí es decisión del dueño.
+- **Reglas:** «Aprobada» y «Recepción parcial» comparten `primary` (el informativo): se distinguen **por icono y texto**, nunca por color; «Cerrada» es `neutral` con candado. **Cerrar solo con la orden Recibida**; Recepción parcial no se cancela; «Recibir» valida cantidades de 0 a lo pendiente por línea; Cancelar y Cerrar piden motivo de 10 a 500. **Sin permiso de costos** se ocultan precios, subtotales, totales y el PDF (y el dato no llega al navegador). NIT enmascarado **por el backend** (hoy el API no lo envía); contacto de compras solo con permiso («Restringido»; hoy sale con `inventory.purchasing.read`, salvo titular protegido); **sin cuentas bancarias**. La pista de `ProgressMeter` lleva el borde `line-control`, igual que `ReceiptProgress`. El tablero son **cifras agregadas sin nombres**. Los textos acortados de la solicitud («Por cotizar», «Por aprobar», «Lista para orden») son **propuesta pendiente de `system-vocabulary-review`**; «Con orden» sí es decisión del dueño.
 - **Nunca:** el estado de la orden en color o texto plano; dos mapas de estado; un tono informativo propio; el NIT completo, el contacto o una cuenta bancaria en una lista; precios o PDF sin permiso de costos; Cancelar o Cerrar sin motivo; una cantidad recibida mayor que lo pendiente; una barra sin su «N de M»; spinner; `err.message` en pantalla; toast para el éxito de la orden; una persona nombrada en una tarjeta del tablero; IVA, retenciones o plazos legales sin fuente; «Deshacer» o «Reabrir» inventados.
 
 ## 36. Catálogo comercial
 
-- **Receta:** [contrato DS §3.40](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.29) y lámina Z `#comercial`; no se redefine aquí. **Hoy `apps/portal` no la cumple** (alertas en lugar de tablero, `PortalPanel` y `PortalDataTable*`, `<select>` de estado, «Eliminar» e «irreversible» frente a una baja lógica, estado en texto suelto, sin vigencia derivada, «IVA general (19 %)» escrito, sin historial de precios). Pantallas: **Tablero** (plantilla de §3.33 tal cual: cuatro `MetricCard` —Planes activos, Productos y servicios activos con `StackedBar`, Ofertas en riesgo, Sin precio vigente— y `AttentionQueue` a 12 columnas, sin periodo ni gráfica), **Catálogo** (Planes, Productos y Servicios en `Tabs` con búsqueda y `FilterChip` de estado), **Ofertas** (Combos y Promociones con vigencia derivada) y un **panel lateral `md`** con edición, precio e historial.
+- **Receta:** [contrato DS §3.40](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.29) y lámina Z `#comercial`; no se redefine aquí. Pantallas: **Tablero** (plantilla de §3.33 tal cual: cuatro `MetricCard` —Planes activos, Productos y servicios activos con `StackedBar`, Ofertas en riesgo, Sin precio vigente— y `AttentionQueue` a 12 columnas, sin periodo ni gráfica), **Catálogo** (Planes, Productos y Servicios en `Tabs` con búsqueda y `FilterChip` de estado), **Ofertas** (Combos y Promociones con vigencia derivada) y un **panel lateral `md`** con edición, precio e historial.
 - **Piezas:** `CatalogStatusBadge` y `ValidityBadge` (**recetas sobre `Badge`**: mapas `[texto, tono, icono]` en `commercial-labels.ts`, una sola fuente); `ProgressMeter` para el uso; `Money` en negrita para precios (aditivo). `ModuleDashboard` **no cambia**.
 - **Reglas:** estados Activo (`success`, `ok`), Inactivo (`neutral`, `pause`), «Sin precio vigente» (`warning`, `warn`, insignia adicional; ausencia, no $ 0) y vigencia Vigente, Por vencer (`warning`, `clock`), Vencida (`error`, `x`), Inactiva y «Cerca del límite» (adicional); **la vigencia se deriva de las fechas** (Inactiva, Vencida, Por vencer, Vigente) con **una sola constante compartida** (el API usa 7 días y 80 % o 2 usos; los 7 días y el 90 % de la lámina son propuesta). «Activo / Activa» concuerda con el sustantivo y es correcto. **«Desactivar» reversible** con `ConfirmDialog` (`primary`, no `destructive`) y «Activar» inmediato; **sin «Eliminar»**. Precio: diálogo con «Definir precio» o «Cambiar precio», y **aviso con el conteo de contratos activos** solo en planes; **el precio nuevo aplica a contratos nuevos desde hoy y no se promete nada sobre los activos (política del CTO pendiente)**. **IVA sin tarifa escrita:** planes «IVA según estrato del suscriptor» (ADR-093); productos y servicios General, Exento o Excluido con base legal obligatoria si no es General. Historial de precios solo con `commercial.prices.read`; precio solo con `commercial.pricing.manage`. Sin `commercial.offers.read` el tablero sigue con **cuatro** tarjetas («Inactivos» sustituye a «Ofertas en riesgo»).
 - **Nunca:** «Eliminar» o «irreversible»; una tarifa de IVA o un artículo en el copy; $ 0 como «Sin precio vigente»; un estado solo en color; vigencia guardada; umbrales definidos en la pantalla; conteo de contratos calculado en el cliente; promesa sobre los contratos activos; precio o historial del combo, uso del combo o conteo por plan que el API no tiene; `<select>` donde van `FilterChip`; tres tarjetas en el tablero; `err.message`; toast para el éxito; permanencia y segmentos (fuera de alcance).
@@ -341,4 +321,4 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 ## Regla de promoción
 
-Un patrón repetido ≥2 veces (clase compuesta, valor arbitrario, mini-componente local) se promueve: a utility en `globals.css`, a class-token/primitive en `portal-ui.tsx`, o a componente en `@iwana/ui` — y el hallazgo debe decir a cuál. La cadena de madurez es: pantalla → `portal-ui.tsx` → `@iwana/ui`.
+Un patrón repetido 2 veces o más (clase compuesta, valor arbitrario, mini-componente local) se promueve: a utility en `globals.css` o a primitive en `@iwana/ui` (o, si lleva lógica de dominio, a composición sin clases propias en la app), y el hallazgo debe decir a cuál. Antes de crear una variante local, pide la variante o prop en el primitive (contrato §4.6).

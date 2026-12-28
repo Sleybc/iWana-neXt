@@ -1,2 +1,6 @@
 #!/bin/sh
 pnpm run lint:staged
+
+# lint-staged no entrega los borrados: sin la spec, un motivo de rechazo puede quedar sin prueba.
+deleted=$(git diff --cached --name-only --no-renames --diff-filter=D -- '*.integration.spec.ts')
+[ -z "$deleted" ] || node scripts/check-staged.mjs $deleted

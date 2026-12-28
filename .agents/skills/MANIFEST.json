@@ -1,7 +1,7 @@
 {
-  "version": "1.10",
+  "version": "1.15",
   "status": "approved",
-  "date": "2026-12-23",
+  "date": "2026-12-28",
   "governance": {
     "precedence": [
       "AGENTS.md",
@@ -13,14 +13,14 @@
     "archiveDirectory": null
   },
   "summary": {
-    "coreCount": 43,
+    "coreCount": 33,
     "archivedItemCount": 0,
     "archivedDirectoryCount": 0,
     "archivedLegacyFileCount": 0,
     "candidateCount": 0,
     "reviewedArchivedCount": 6,
     "holdCount": 4,
-    "potentializedCoreCount": 33,
+    "potentializedCoreCount": 22,
     "potentializationPhase": 8
   },
   "usagePriority": {
@@ -28,29 +28,20 @@
       "nestjs-expert",
       "frontend-dev-guidelines",
       "testing-patterns",
-      "monorepo-architect",
       "core-components",
       "postgresql"
     ],
     "secondLine": [
-      "architect-review",
       "architecture-decision-records",
       "auth-implementation-patterns",
       "backend-security-coder",
       "docs-architect",
       "frontend-security-coder",
       "openapi-spec-generation",
-      "security-auditor",
-      "typescript-expert"
+      "security-auditor"
     ],
     "specializedOnDemand": [
-      "bullmq-specialist",
-      "docker-expert",
-      "i18n-localization",
-      "mermaid-expert",
-      "observability-engineer",
       "tailwind-patterns",
-      "test-driven-development",
       "wcag-audit-patterns",
       "database-migration",
       "e2e-testing-patterns",
@@ -63,9 +54,8 @@
       "iwana-matriz-motivos",
       "iwana-queue-inspect",
       "iwana-checkpoint-commit",
-      "dispatching-parallel-agents",
+      "iwana-desplegar-estable",
       "executing-plans",
-      "receiving-code-review",
       "requesting-code-review",
       "systematic-debugging",
       "verification-before-completion",
@@ -75,33 +65,22 @@
     ]
   },
   "core": {
-    "architecture": [
-      "architect-review",
-      "architecture-decision-records",
-      "docs-architect",
-      "mermaid-expert",
-      "monorepo-architect"
-    ],
+    "architecture": ["architecture-decision-records", "docs-architect"],
     "backend": [
       "auth-implementation-patterns",
       "backend-security-coder",
-      "bullmq-specialist",
       "database-migration",
-      "docker-expert",
       "iwana-queue-inspect",
       "iwana-tenant-migration",
       "nestjs-expert",
-      "observability-engineer",
       "openapi-spec-generation",
       "postgresql",
-      "security-auditor",
-      "typescript-expert"
+      "security-auditor"
     ],
     "frontend": [
       "core-components",
       "frontend-dev-guidelines",
       "frontend-security-coder",
-      "i18n-localization",
       "iwana-identity-ui-review",
       "system-vocabulary-review",
       "tailwind-patterns",
@@ -111,17 +90,15 @@
       "e2e-testing-patterns",
       "iwana-matriz-motivos",
       "iwana-test-evidence",
-      "test-driven-development",
       "testing-patterns"
     ],
     "maintenance": ["codebase-cleanup-deps-audit"],
     "workflow": [
       "brainstorming",
-      "dispatching-parallel-agents",
       "executing-plans",
       "iwana-checkpoint-commit",
       "iwana-cierre-fase",
-      "receiving-code-review",
+      "iwana-desplegar-estable",
       "requesting-code-review",
       "skill-creator",
       "systematic-debugging",
@@ -147,15 +124,29 @@
     "ui-ux-pro-max"
   ],
   "mergedSkills": {
-    "typescript-pro": "typescript-expert",
     "playwright-skill": "e2e-testing-patterns",
     "nextjs-app-router-patterns": "frontend-dev-guidelines",
     "senior-ui-systems-designer": "iwana-identity-ui-review",
-    "turborepo-caching": "monorepo-architect",
     "subagent-driven-development": "executing-plans",
-    "writing-skills": "skill-creator"
+    "writing-skills": "skill-creator",
+    "architect-review": "architecture-decision-records",
+    "receiving-code-review": "requesting-code-review",
+    "test-driven-development": "testing-patterns",
+    "bullmq-specialist": "nestjs-expert"
   },
-  "removedSkills": ["finishing-a-development-branch", "using-git-worktrees"],
+  "removedSkills": [
+    "dispatching-parallel-agents",
+    "docker-expert",
+    "finishing-a-development-branch",
+    "i18n-localization",
+    "mermaid-expert",
+    "monorepo-architect",
+    "observability-engineer",
+    "turborepo-caching",
+    "typescript-expert",
+    "typescript-pro",
+    "using-git-worktrees"
+  ],
   "restoreOrder": [],
   "externalPlugins": {
     "scope": "claude-code-only",
@@ -170,16 +161,10 @@
     "supporting": [
       "anthropic-skills:built-in-browser",
       "anthropic-skills:chrome-browser",
-      "pdf-viewer:view-pdf",
       "anthropic-skills:pdf",
-      "modern-web-guidance:modern-web-guidance",
-      "design:ux-copy",
-      "design:design-handoff",
-      "design:user-research",
-      "design:research-synthesis",
       "anthropic-skills:deep-research",
-      "prompt-engineering-patterns:prompt-engineering-patterns",
-      "claude-code-setup:claude-automation-recommender"
+      "claude-code-setup:claude-automation-recommender",
+      "anthropic-skills:skill-creator"
     ],
     "outOfDispatch": [
       "engineering:tech-debt",
@@ -192,17 +177,10 @@
       "engineering:documentation",
       "engineering:testing-strategy",
       "engineering:standup",
-      "design:accessibility-review",
-      "design:design-critique",
-      "design:design-system",
-      "modern-web-guidance:chrome-extensions",
       "caveman:caveman",
       "firecrawl:*",
-      "workflow-audit:workflow-audit",
-      "workflow-audit:plan",
       "senior-architect:senior-architect",
       "senior-fullstack:senior-fullstack",
-      "anthropic-skills:skill-creator",
       "anthropic-skills:doc-coauthoring",
       "anthropic-skills:docs",
       "anthropic-skills:docx",
@@ -212,10 +190,9 @@
       "anthropic-skills:google-workspace",
       "anthropic-skills:morning",
       "anthropic-skills:import-memory"
-    ],
-    "outOfDispatchCommands": ["pdf-viewer:fill-form", "pdf-viewer:sign"]
+    ]
   },
-  "restoredFromArchive": ["docs-architect", "observability-engineer"],
+  "restoredFromArchive": ["docs-architect"],
   "restoreCriteria": [
     "adds direct value to the active stack or roadmap",
     "does not duplicate an active core skill",
@@ -257,31 +234,20 @@
     "testing-patterns",
     "core-components",
     "nestjs-expert",
-    "monorepo-architect",
-    "architect-review",
     "architecture-decision-records",
     "backend-security-coder",
     "frontend-security-coder",
     "postgresql",
     "openapi-spec-generation",
     "auth-implementation-patterns",
-    "mermaid-expert",
-    "bullmq-specialist",
-    "docker-expert",
     "security-auditor",
-    "typescript-expert",
     "wcag-audit-patterns",
-    "i18n-localization",
     "tailwind-patterns",
-    "test-driven-development",
     "docs-architect",
-    "observability-engineer",
     "database-migration",
     "e2e-testing-patterns",
     "codebase-cleanup-deps-audit",
-    "dispatching-parallel-agents",
     "executing-plans",
-    "receiving-code-review",
     "requesting-code-review",
     "systematic-debugging",
     "verification-before-completion",

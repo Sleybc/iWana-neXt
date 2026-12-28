@@ -1,24 +1,10 @@
 {
   "$comment": "Fuente única de servidores MCP del repo (ADR-092). Genera .mcp.json (Claude Code) y la clave mcp de .opencode/opencode.json con `pnpm sync:mcp`; nunca editar los generados a mano. `package` = paquete npm ejecutado con pnpm dlx (versión fijada; `args` opcional = opciones simples para el paquete); `command` = comando literal; `{env:VAR}` = variable de entorno. Opcionales solo OpenCode (forma nativa V2 `mcp.servers`): `timeout` = objeto { startup?, catalog?, execution? } en ms; `oauth: false` = remoto con solo header, sin discovery OAuth.",
   "servers": {
-    "chrome-devtools": {
-      "description": "Inspección de navegador vía Chrome DevTools.",
-      "clients": ["opencode"],
-      "package": "chrome-devtools-mcp@1.10.1"
-    },
     "context7": {
-      "description": "Documentación vigente de librerías (Next.js, NestJS, TypeORM, BullMQ, Tailwind).",
-      "clients": ["claude", "opencode"],
-      "package": "@upstash/context7-mcp@4.1.1"
-    },
-    "github": {
-      "description": "GitHub remoto con token propio. Claude Code usa el conector de claude.ai (decisión 2026-10-08).",
+      "description": "Documentación vigente de librerías (Next.js, NestJS, TypeORM, BullMQ, Tailwind). Claude Code usa el conector de la cuenta.",
       "clients": ["opencode"],
-      "url": "https://api.githubcopilot.com/mcp/",
-      "headers": {
-        "Authorization": "Bearer {env:GITHUB_PERSONAL_ACCESS_TOKEN}"
-      },
-      "oauth": false
+      "package": "@upstash/context7-mcp@4.1.1"
     },
     "playwright": {
       "description": "Navegación y snapshots de accesibilidad de web (3001) y portal (3002). Usa el Chromium de Playwright, no Google Chrome: no todos los puestos lo tienen.",
@@ -30,12 +16,6 @@
       "description": "Base de desarrollo en solo lectura con iwana_readonly; el launcher mapea IWANA_MCP_DATABASE_URI al contenedor sin ponerla en argv y usa el Engine de Docker de `pnpm dev`.",
       "clients": ["claude", "opencode"],
       "command": ["node", "scripts/mcp/postgres-dev.mjs"],
-      "timeout": { "startup": 120000 }
-    },
-    "redis-dev": {
-      "description": "Redis de desarrollo en solo lectura (colas BullMQ, claves bull:*) con el usuario ACL iwana_readonly; credencial generada por `pnpm dev:redis-readonly-user`. El launcher usa el Engine de Docker de `pnpm dev`. La imagen expone escrituras: el ACL del servidor es la barrera.",
-      "clients": ["claude", "opencode"],
-      "command": ["node", "scripts/mcp/redis-dev.mjs"],
       "timeout": { "startup": 120000 }
     }
   }

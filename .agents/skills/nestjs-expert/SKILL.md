@@ -1,146 +1,63 @@
 ---
 name: nestjs-expert
-description: "NestJS dentro del Modulith: módulos, servicios, controladores e inyección de dependencias. Usar cuando se escribe código en apps/api o apps/worker. No usar para modelar datos (→ postgresql), contratos HTTP (→ openapi-spec-generation) ni revisar arquitectura (→ architect-review)."
+description: "Backend NestJS dentro del Modulith: módulos, puertos, servicios, controladores, transacciones por schema y colas BullMQ. Usar cuando se escribe código en apps/api o apps/worker, incluido un productor o un consumidor de colas. No usar para modelar datos (→ postgresql), guards y sesión (→ auth-implementation-patterns), contratos HTTP (→ openapi-spec-generation) ni inspeccionar colas (→ iwana-queue-inspect)."
 ---
 
-# NestJS Expert
+# Backend NestJS de iWana neXt
 
-## Proposito
+Boundaries, tenancy, PII y gotchas: `AGENTS.md` → Architecture Rules y Critical Gotchas. Aquí
+están las piezas del repo que los aplican.
 
-Este skill gobierna el trabajo backend de iWana neXt en NestJS bajo un enfoque modulith, TypeORM, OpenAPI y controles de seguridad alineados al repo. Tenancy y PII: `AGENTS.md` → Architecture Rules.
+**Punto de partida:** `apps/api/src/modules/organization/operator-contract-profile.{controller,service,openapi}.ts`
+y su puerto en `ports/`. Es un corte vertical corto y completo: guards, contrato Zod, transacción
+por schema, 409 por edición simultánea, auditoría, OpenAPI y lectura para otro módulo.
 
-## Usar este skill cuando
+**Colas** (productor, consumidor, trabajo repetible o cola nueva): lee antes
+`references/colas-bullmq.md`. Un job puede correr en la API o en el worker según ADR-105.
 
-- se creen o modifiquen modulos, servicios, controladores o providers en NestJS
-- se definan boundaries backend entre modulos
-- se implementen endpoints, validacion, autenticacion o auditoria
-- se escriban pruebas unitarias o de integracion del backend
+## Entre módulos
 
-## No usar este skill cuando
+- Otro módulo nunca consulta tus tablas ni importa tus servicios internos. Le das un **puerto**: clase abstracta o `Symbol` en `ports/`, un adaptador en el módulo dueño y un `*-read.module.ts` que exporta solo el puerto (`inventory/ports/installed-equipment-read.*`).
+- El puerto devuelve una proyección con lo que el consumidor necesita, no la entidad.
+- Un evento avisa de algo que ya ocurrió. Si el fallo del listener debe llegar al emisor, usa `emitAsync` y `@OnEvent(..., { suppressErrors: false })`: por defecto Nest se traga el error.
+- Un evento en memoria se pierde si el proceso cae. Si el efecto debe ocurrir sí o sí, va por outbox en la misma transacción y una cola.
+- `forwardRef` señala un ciclo: extrae un puerto en vez de añadirlo.
 
-- la tarea sea exclusivamente frontend
-- la decision principal sea del monorepo o de infraestructura y no del backend NestJS
-- la solucion dependa de Mongoose, Prisma o patrones fuera del baseline del repo
+## Transacciones y tenant
 
-## Decisiones base del backend
+- En una petición, `TenantContext.getOrThrow()` da `schemaName`. Sin contexto lanza `TenantContextMissingError`, que un filtro global convierte en 400.
+- Toda consulta tenant va dentro de `runInTenantSchema(dataSource, schemaName, async (qr) => …)` de `@iwana/db`, y usa `qr` o `qr.manager`. Un repositorio inyectado no lleva el schema del tenant.
+- Una transacción es **un solo cliente**: nada de `Promise.all` sobre `qr`, `manager` o sus repositorios.
+- Los efectos externos (correo, archivo, HTTP) van después del commit.
+- Una entidad nueva se registra en `dataSourceOptions` o con `forFeature`; si no, falla en ejecución con `EntityMetadataNotFoundError`. El worker tiene su propia lista en `worker-entities.ts`.
+- Una columna de texto nueva en un schema tenant se clasifica en `apps/api/src/cli/text-erasure-manifest.ts`, para que el borrado de datos personales la alcance. Si va cifrada con la clave PII, también en `PII_ENCRYPTED_TARGETS` (`cli/reencrypt-aes.pii.ts`) y en su participante de borrado.
 
-1. NestJS con TypeScript estricto.
-2. Modulith con boundaries explicitos entre modulos.
-3. Tenancy y PII segun `AGENTS.md` → Architecture Rules.
-4. TypeORM como ORM y migraciones versionadas.
-5. OpenAPI actualizada cuando cambien contratos HTTP.
-6. Validacion y logs seguros en cada boundary.
+## HTTP
 
-## Reglas de arquitectura
+- Entrada con esquema de `@iwana/shared`: `@Body(new ZodValidationPipe(Schema))`. Si el módulo ya usa clases de `class-validator`, sigue ese estilo.
+- El pipe global rechaza propiedades sin decorador y convierte tipos: en una clase con `@Allow()`, un arreglo de objetos necesita `@Type(() => Elemento)` o el pipe deforma sus elementos.
+- Escritura que un reintento puede duplicar: cabecera `Idempotency-Key` y registro en la misma transacción.
+- Límite por ruta: `@Throttle({ global: { ttl, limit: resolveRouteRateLimit(n) } })`. Con otro nombre que no sea `global`, el límite no se aplica.
+- La auditoría de POST, PUT, PATCH y DELETE es automática: `AuditInterceptor` guarda la **respuesta**, saneada por nombre de campo. `@AuditEntity('…')` da el nombre. Si la respuesta lleva un secreto o un dato personal que el patrón no reconoce, usa `@AuditOmitResponseFields()`, o `@SkipAudit()` con auditoría propia en el servicio.
+- Errores en logs: `summarizeErrorForLog(error)` de `@iwana/db`, nunca el objeto ni su mensaje.
 
-- no acceder directamente a tablas de otro modulo
-- no introducir imports circulares entre bounded contexts
-- preferir interfaces tipadas y eventos de dominio para integracion interna
-- aislar logica de aplicacion, dominio e infraestructura cuando la complejidad lo requiera
-- toda operacion sensible de escritura debe considerar idempotencia y trazabilidad
+## Lo que rechazan las pruebas de arquitectura
 
-## HTTP y validacion
+Córrelas al terminar; cada una explica en su cabecera el fallo real que la motivó.
 
-- validar payloads de entrada en boundaries externos
-- usar DTOs y contratos claros
-- documentar endpoints con OpenAPI
-- devolver errores consistentes y sin filtrar informacion sensible
-- aplicar autenticacion y autorizacion por guardas y politicas explicitas
+| Prueba (`apps/api/src/…`) | Rechaza |
+| --- | --- |
+| `architecture/single-client-promise-all.arch.spec.ts` | Consultas en paralelo sobre un cliente transaccional |
+| `architecture/entity-registration.arch.spec.ts` | Entidad usada sin registrar |
+| `common/log-error-safety.architecture.spec.ts` | Errores crudos en `error` y `warn` (no revisa `log` ni `debug`) y `process()` sin `@SanitizeFailedReason()` |
+| `common/throttle-names.architecture.spec.ts` | `@Throttle` con un nombre que no existe |
+| `common/dto-allow-array.architecture.spec.ts` | `@Allow()` sobre un arreglo de objetos sin `@Type` |
+| `common/platform-api-queues.spec.ts` | Cola con `@Processor` fuera de la lista compartida |
+| `modules/tenant/tests/postgres-integration-hermeticity.arch.spec.ts` | Spec de integración que copia o escribe en `tenant_iwana` |
+| `modules/audit/audit-*.arch.spec.ts` | Entidad auditada sin nombre visible, `PUT` o `PATCH` sin cuerpo que no declara sus cambios, y texto libre en llamadas directas a `AuditService` |
+| `modules/<módulo>/tests/*.arch.spec.ts` | Reglas propias del módulo: léelas antes de tocarlo |
 
-## Datos y persistencia
+## Al cerrar
 
-- TypeORM es la via principal de persistencia
-- modelar entidades y repositorios de forma coherente con el modulo
-- la resolucion tenant-aware debe respetar schema por request autenticada
-- toda migracion debe ser reversible y revisable
-- no introducir MongoDB, Mongoose o atajos fuera del baseline aprobado
-
-## Testing backend
-
-- unit tests con Jest para servicios y logica aislada
-- integration tests con Jest + Supertest para controladores y contratos HTTP
-- mocks solo donde realmente se aisan dependencias externas
-- verificar en orden: typecheck, unit, integration, e2e cuando aplique
-
-## Checklist de implementacion
-
-- [ ] modulo y provider en el boundary correcto
-- [ ] sin dependencia circular
-- [ ] payload validado
-- [ ] autorizacion explicita si aplica
-- [ ] logs sin PII ni secretos
-- [ ] OpenAPI actualizada si el endpoint cambio
-- [ ] pruebas agregadas o ajustadas
-
-## Patrones recomendados
-
-### Modulo por feature
-
-```ts
-@Module({
-  imports: [TypeOrmModule.forFeature([CustomerEntity])],
-  controllers: [CustomersController],
-  providers: [CustomersService, CustomersRepository],
-  exports: [CustomersService],
-})
-export class CustomersModule {}
-```
-
-### Integration test con Supertest
-
-```ts
-import request from "supertest";
-
-describe("GET /customers", () => {
-  it("returns 401 for unauthenticated requests", async () => {
-    const response = await request(app.getHttpServer()).get("/customers");
-
-    expect(response.status).toBe(401);
-  });
-});
-```
-
-## Anti-patrones
-
-- usar Mongoose o Prisma como camino por defecto en este repo
-- modelar el backend como microservices por reflejo cuando el repo es modulith
-- mezclar autenticacion, dominio y persistencia en el mismo servicio sin corte claro
-- saltarse validacion en controllers o entrypoints
-- acoplar modulos por imports directos de internals ajenos
-
-## Integracion con otras skills
-
-- `auth-implementation-patterns` para autenticacion y autorizacion
-- `backend-security-coder` para implementacion segura
-- `postgresql` para decisiones de schema y rendimiento
-- `openapi-spec-generation` para contrato HTTP
-- `testing-patterns` para estrategia de pruebas
-
-## JWT RS256 asimétrico en este repo
-
-El proyecto usa **RS256 asimétrico** (par de claves pública/privada), NO HMAC simétrico (HS256).
-
-- Clave privada: `secrets/jwt-private.pem` (git-ignored, generada por `scripts/generate-secrets.sh`)
-- Clave pública: `secrets/jwt-public.pem`
-- Las claves se cargan vía `ConfigService` desde las variables `JWT_PRIVATE_KEY` y `JWT_PUBLIC_KEY`
-- Los valores PEM en `.env` usan `\n` literal que debe normalizarse: `.replace(/\\n/g, '\n')`
-
-```typescript
-// Configuración correcta en JwtModule.registerAsync:
-privateKey: config.getOrThrow<string>('JWT_PRIVATE_KEY').replace(/\\n/g, '\n'),
-publicKey: config.getOrThrow<string>('JWT_PUBLIC_KEY').replace(/\\n/g, '\n'),
-signOptions: { algorithm: 'RS256' },
-verifyOptions: { algorithms: ['RS256'] },
-```
-
-## Separación api / worker
-
-El repo separa producción y consumo de colas BullMQ en dos apps:
-
-| App | Rol | Package |
-|---|---|---|
-| `apps/api` (`@iwana/api`) | **Productora** — encola jobs con `Queue.add()` | `@nestjs/bullmq` |
-| `apps/worker` (`@iwana/worker`) | **Consumidora** — procesa jobs con `@Processor` | `@nestjs/bullmq` |
-
-Nunca procesar jobs directamente en `apps/api` — siempre delegar a `apps/worker`.
-Para la implementación detallada de colas, usar `bullmq-specialist`.
+- Contrato HTTP cambiado: OpenAPI en el mismo cambio (`openapi-spec-generation`).
+- Pruebas: servicio (`*.service.spec.ts`), HTTP con Supertest (`*.http.spec.ts`) y contra PostgreSQL (`*.postgres.integration.spec.ts`) cuando hay SQL, bloqueo o tenant (`testing-patterns`).

@@ -17,14 +17,14 @@
 **Superficies activas:**
 
 - `.agents/BOOTSTRAP.md` — bootstrap agnostico de IA, referenciado por OpenCode desde `instructions`. Codex y Claude Code tambien deben consumirlo como capa de arranque despues de `AGENTS.md`. Cualquier IA que arranque en el workspace debe leerlo.
-- `.opencode/opencode.json` — declaracion explicita de OpenCode: `instructions`, `skills.paths` y `mcp.servers` en forma nativa V2 (chrome-devtools, context7, github, playwright, postgres-dev, redis-dev; `disabled`, `timeout.startup`, `oauth` donde aplica). La clave `mcp` es **generada** desde `.agents/mcp/servers.json` por `pnpm sync:mcp` (ADR-092); el resto del archivo se edita a mano.
+- `.opencode/opencode.json` — declaracion explicita de OpenCode: `instructions`, `skills.paths` y `mcp.servers` en forma nativa V2 (context7, playwright, postgres-dev; `disabled` y `timeout.startup` donde aplica). La clave `mcp` es **generada** desde `.agents/mcp/servers.json` por `pnpm sync:mcp` (ADR-092); el resto del archivo se edita a mano.
 - `CLAUDE.md` — bootstrap propio de Claude Code, leido automaticamente al arrancar en el workspace. Esta subordinado a `AGENTS.md` y no debe duplicar reglas que ya viven aqui.
 - `.github/instructions/*.instructions.md` — reglas contextuales por path; aplican en su `applyTo` para todas las IAs.
 - `docs/prompts/PROMPT-*.md` — todos los prompts del workspace (de ejecucion por fase, de lanzamiento y operativos), disponibles para cualquier asistente compatible con prompts markdown. Ubicacion y nombres: Documentation Rules.
 - `.agents/skills/` — catalogo activo de skills. `INDEX.md` y `MANIFEST.json` son la fuente de verdad. OpenCode las descubre via `skills.paths`; Claude Code via `.claude/skills/`, que contiene **punteros generados** por `pnpm sync:skills` (ADR-092) — mismo frontmatter, cuerpo que remite al `SKILL.md` canonico, sin copia de contenido. Codex las usa como referencia documental: leen el `SKILL.md` relevante segun `INDEX.md` antes de actuar.
 - `.claude/agents/*.md` — **fuente canonica de los subagentes de rol** (8 ejecutores del protocolo multiagente; AI-EM-ARCH no es subagente: es el modo Orquestador del agente padre) **y de 8 auxiliares** — 7 verificadores (`boundary-reviewer`, `gate-verifier`, `docs-governance`, `contract-drift-reviewer`, `e2e-triage`, `test-change-reviewer`, `regulatory-reviewer`) y 1 operador no destructivo (`github-ops`): tienen perfil en `docs/roles/` pero no son roles de la RACI ni destinos de escalacion (Protocolo §9). La leen nativamente Claude Code y Cursor. `.opencode/agents/` y `.codex/agents/` son **generados** por `pnpm sync:agents` — no se editan a mano; `pnpm sync:agents:check` verifica la sincronizacion. Cada subagente remite a su perfil en `docs/roles/` y al protocolo (los perfiles definen el rol; el subagente es su adaptador operativo).
-- `.claude/settings.json` + `.claude/hooks/*.mjs` — hooks compartidos de Claude Code: bloqueo de rutas reservadas (`.env` reales, `secrets/`, lockfile, agentes generados, prompts fuera de `docs/prompts/`), gate de migracion tenant reversible y registrada, Prettier al editar, regeneracion de superficies al editar sus fuentes (`.claude/agents/`, `.agents/skills/`, `.agents/mcp/servers.json`) y auditorias documentales al cerrar turno. `guard-bash` niega por Bash lo que `guard-paths` no ve: ramas y worktrees, `--no-verify`, escrituras a rutas protegidas y acciones destructivas (`reset --hard`, `push --force`, `down -v`, revert de migraciones, `db:restore`), que ejecuta el usuario en su terminal; niega siempre porque un `ask` se ignora en modo bypassPermissions. `guard-bash` niega ademas `npm`/`yarn` (el repo usa solo `pnpm`) y las tareas de todo el monorepo sin `--concurrency` ni `--filter`. `rejection-reason-coverage` exige un `*.integration.spec.ts` por cada motivo de `INVENTORY_CONSUMPTION_REJECTION_REASON_CODES` (norma del CTO para MOD11↔MOD12), `pii-log-guard` señala logs de `apps/api` y `apps/worker` que interpolan datos personales (gate «No PII in logs») y `session-context` informa rama, cambios, plan mas reciente y la ultima corrida de CI de `main` (via `gh`; se omite sin red o sin remoto) al abrir la sesion, y avisa de los MCP `postgres-dev`/`redis-dev` que no podran conectar, con el comando que lo arregla. `post-push-ci` recuerda tras cada `git push` revisar la corrida de ese commit antes de declarar G6.5, y `guard-paths` niega un `Write` sobre un documento existente de `docs/{adrs,hlds,informes,plans,prds,prompts,specs}/` (se cambia con `Edit` o se crea la siguiente version libre). Cada hook tiene un caso que bloquea y uno que pasa en `scripts/claude-hooks.test.mjs` (`test:tooling`). Solo aplican a Claude Code; las demas IAs siguen cubiertas por lint-staged y CI. `.claude/settings.local.json` sigue siendo personal y no versionado.
-- `.agents/mcp/servers.json` — **fuente unica de servidores MCP** (ADR-092). `pnpm sync:mcp` genera `.mcp.json` (Claude Code: `context7`, `playwright`, `postgres-dev`, `redis-dev`; los paquetes npm se lanzan con `scripts/mcp/pnpm-dlx.mjs`, igual en Windows y Linux) y la clave `mcp` de `.opencode/opencode.json`; `pnpm sync:mcp:check` lo verifica en CI. `postgres-dev` usa el rol de solo lectura `iwana_readonly` de la base de desarrollo, creado con `pnpm db:dev:readonly-role` (credencial local en `.claude/mcp-postgres.local.env`, no versionada). `redis-dev` usa el usuario ACL `iwana_readonly` del Redis de desarrollo (solo `bull:*`, escritura → `NOPERM`), creado con `pnpm dev:redis-readonly-user`; vive en memoria, asi que se re-ejecuta tras recrear `iwana_redis_dev` (credencial en `.claude/mcp-redis.local.env`, no versionada).
+- `.claude/settings.json` + `.claude/hooks/*.mjs` — hooks compartidos de Claude Code: bloqueo de rutas reservadas (`.env` reales, `secrets/`, lockfile, agentes generados, prompts fuera de `docs/prompts/`), gate de migracion tenant reversible y registrada, Prettier al editar, regeneracion de superficies al editar sus fuentes (`.claude/agents/`, `.agents/skills/`, `.agents/mcp/servers.json`) y auditorias documentales al cerrar turno. `guard-bash` niega por Bash lo que `guard-paths` no ve: ramas y worktrees, `--no-verify`, escrituras a rutas protegidas (redirecciones, `sed -i`, `perl -i` y scripts de Python o Node incluidos) y acciones destructivas (`reset --hard`, `push --force`, `down -v`, revert de migraciones, `db:restore`), que ejecuta el usuario en su terminal; niega siempre porque un `ask` se ignora en modo bypassPermissions. `guard-bash` niega ademas `npm`/`yarn` (el repo usa solo `pnpm`) y las tareas de todo el monorepo sin `--concurrency` ni `--filter`. `rejection-reason-coverage` exige un `*.integration.spec.ts` por cada motivo de `INVENTORY_CONSUMPTION_REJECTION_REASON_CODES` (norma del CTO para MOD11↔MOD12), `pii-log-guard` señala logs de `apps/api` y `apps/worker` que interpolan datos personales (gate «No PII in logs») y `session-context` informa rama, cambios, plan mas reciente y la ultima corrida de CI de `main` (via `gh`; se omite sin red o sin remoto) al abrir la sesion, y avisa si el MCP `postgres-dev` no podra conectar, con el comando que lo arregla. `post-push-ci` recuerda tras cada `git push` revisar la corrida de ese commit antes de declarar G6.5, y `guard-paths` niega un `Write` sobre un documento existente de `docs/{adrs,hlds,informes,plans,prds,prompts,specs}/` (se cambia con `Edit` o se crea la siguiente version libre). Cada hook tiene un caso que bloquea y uno que pasa en `scripts/claude-hooks.test.mjs` (`test:tooling`). Los hooks solo aplican a Claude Code; los controles de PII en logs, migracion tenant y motivos de rechazo corren ademas en el pre-commit (`scripts/check-staged.mjs`) para cualquier IA, junto con el `--check` de las superficies generadas. `.claude/settings.local.json` sigue siendo personal y no versionado.
+- `.agents/mcp/servers.json` — **fuente unica de servidores MCP** (ADR-092). `pnpm sync:mcp` genera `.mcp.json` (Claude Code: `playwright` y `postgres-dev`; `context7` llega por el conector de la cuenta; los paquetes npm se lanzan con `scripts/mcp/pnpm-dlx.mjs`, igual en Windows y Linux) y la clave `mcp` de `.opencode/opencode.json`; `pnpm sync:mcp:check` lo verifica en CI. `postgres-dev` usa el rol de solo lectura `iwana_readonly` de la base de desarrollo, creado con `pnpm db:dev:readonly-role` (credencial local en `.claude/mcp-postgres.local.env`, no versionada). Redis no tiene MCP: la skill `iwana-queue-inspect` consulta las colas con `redis-cli` y el usuario ACL `iwana_readonly` (solo `bull:*`, escritura → `NOPERM`), creado con `pnpm dev:redis-readonly-user`; vive en memoria, asi que se re-ejecuta tras recrear `iwana_redis_dev` (credencial en `.claude/mcp-redis.local.env`, no versionada).
 
 ### Precedencia entre IAs y superficies
 
@@ -57,7 +57,7 @@ Si una IA nueva se suma al workflow o una existente se desactiva:
 | Prompts | `docs/prompts/` | Unica carpeta de prompts del repo, para los tres tipos: prompts de **ejecucion por fase** (`PROMPT-{MODULO}-{FASE}-v{VERSION}.md`, un solo encargo, versionados), prompts de **lanzamiento** (`PROMPT-{MODULO}-{FASE}-LAUNCH-v{VERSION}.md`, max. 40 lineas, lanzan una ola sin repetir el encargo) y prompts **operativos reutilizables** (`PROMPT-OPERATIVO-{NOMBRE}-v{VERSION}.md`, agnosticos de proveedor). Todos deben remitir a `AGENTS.md`, artefactos del modulo y restricciones reales. Un prompt fuera de `docs/prompts/` es defecto bloqueante. |
 | Reglas por path | `.github/instructions/*.instructions.md` | Complementan a `AGENTS.md`; aplican por `applyTo`, no reemplazan la gobernanza global. |
 | MCP | `.agents/mcp/servers.json` → `.mcp.json` (Claude Code) y `.opencode/opencode.json` (OpenCode) via `pnpm sync:mcp` | Los MCP son cliente-dependientes: OpenCode los declara en config versionada; en Codex dependen de la sesion activa y no de un archivo ficticio del repo. |
-| Agentes / subagentes | `.claude/agents/` (fuente canonica) + skills de workflow existentes | Preferir `brainstorming`, `writing-plans`, `architect-review` y `executing-plans` antes que inventar agentes custom paralelos del repo. |
+| Agentes / subagentes | `.claude/agents/` (fuente canonica) + skills de workflow existentes | Preferir `brainstorming`, `writing-plans`, `architecture-decision-records` y `executing-plans` antes que inventar agentes custom paralelos del repo. |
 
 ### Prompts Operativos
 
@@ -214,8 +214,7 @@ Frontend y UX:
 - Clases y variantes Tailwind: `tailwind-patterns`
 - Identidad visual iWana (direccion, diseno y review de UI): `iwana-identity-ui-review`
 - Accesibilidad visual y validacion WCAG: `wcag-audit-patterns`
-- Formularios, i18n y UX de detalle: complementar con `i18n-localization` y la skill del dominio afectado
-- Vocabulario visible, copy de producto, labels, seeds, auditorias, secciones o modulos nuevos: `system-vocabulary-review`
+- Vocabulario visible, copy de producto, labels, formatos de dinero, fecha y numero, seeds, auditorias, secciones o modulos nuevos: `system-vocabulary-review`
 
 Backend y datos:
 
@@ -224,33 +223,31 @@ Backend y datos:
 - Codigo seguro: `backend-security-coder` en `apps/api`, `apps/worker` y `packages/`; `frontend-security-coder` en `apps/web` y `apps/portal` (desempate por ruta tocada); revision o auditoria de seguridad: `security-auditor`
 - Modelado de tablas y entidades: `postgresql`
 - Migracion del schema `public`: `database-migration`; migracion en `migrations/tenant/`: `iwana-tenant-migration`
-- Jobs y workers BullMQ: `bullmq-specialist`
+- Jobs y workers BullMQ: `nestjs-expert` (`references/colas-bullmq.md`)
 - Cambios de contrato OpenAPI: `openapi-spec-generation`
 
 Testing y calidad:
 
-- Tests unit/integration: `testing-patterns`; E2E: `e2e-testing-patterns`; TDD explicito: `test-driven-development`
+- Tests unit/integration: `testing-patterns`; E2E: `e2e-testing-patterns`; TDD explicito: `testing-patterns` (`references/prueba-primero.md`)
 - Auditorias de dependencias y limpieza: `codebase-cleanup-deps-audit`
 
 Arquitectura, docs y flujo de trabajo:
 
-- Estructura monorepo/Turborepo: `monorepo-architect`
-- ADRs: `architecture-decision-records`; review arquitectonico: `architect-review`
+- Estructura monorepo/Turborepo: subagente `plat-ops`
+- ADRs y evaluacion de una propuesta antes de implementarla: `architecture-decision-records`
 - Documentacion e informes vivos: `docs-architect`
 - Debugging de fallas dificiles: `systematic-debugging`
 - Planificacion multi-paso: `writing-plans` → `executing-plans`
-- Solicitar/recibir code review: `requesting-code-review` / `receiving-code-review`
+- Solicitar/recibir code review: `requesting-code-review`
 - Commit y publicacion en `main`: `iwana-checkpoint-commit`
+- Despliegue al entorno estable de la LAN: `iwana-desplegar-estable`
 
 Para dominios no listados, consultar `.agents/skills/INDEX.md` (lista autoritativa vigente).
 
 Skills externas de plugin (solo Claude Code; siempre **de apoyo**, nunca obligatorias, y la skill del repo indicada prevalece):
 
 - Evidencia visual en el navegador integrado: `anthropic-skills:built-in-browser` (con `e2e-testing-patterns` para lo automatizado)
-- APIs de plataforma del navegador (`<dialog>`, popover, container queries, View Transitions, INP): `modern-web-guidance:modern-web-guidance`, guias locales primero y `npx` solo con aprobacion del usuario
-- Estructura de errores, estados vacios y confirmaciones: `design:ux-copy`, subordinada a `system-vocabulary-review`
-- Investigacion con usuarios y sintesis para PRD/spec: `design:user-research` + `design:research-synthesis`; handoff de spec: `design:design-handoff`
-- Revision visual de PDFs generados: `pdf-viewer:view-pdf` + `anthropic-skills:pdf`
+- Revision de PDFs generados: `anthropic-skills:pdf`
 - Investigacion normativa o comparativa para PRD/HLD/ADR: `anthropic-skills:deep-research`
 
 Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».

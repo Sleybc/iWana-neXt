@@ -1,129 +1,78 @@
 ---
 name: auth-implementation-patterns
-description: "Autenticación y autorización: JWT, rotación de tokens, MFA, guards y permisos. Usar cuando se escribe o cambia login, tokens, permisos o guards. No usar para revisar la seguridad de un diff (→ security-auditor) ni para otros endpoints expuestos (→ backend-security-coder)."
+description: "Sesión, tokens, MFA, guards y permisos: JWT RS256, cookies por superficie, revocación y @Permissions. Usar cuando se escribe o cambia login, tokens, permisos o guards, o se protege un endpoint nuevo. No usar para revisar la seguridad de un diff (→ security-auditor) ni para el resto del endpoint (→ backend-security-coder)."
 ---
 
-# Auth Implementation Patterns
+# Sesión y permisos
 
-## Proposito
+Decisiones: ADR-061 (audiencias), ADR-081 (cookies `httpOnly`) y ADR-120 (el permiso es la única
+autoridad dentro del tenant). Gotchas 4 a 7, 10 y 14 de `AGENTS.md`. Las rutas de abajo salen de
+`apps/api/src/modules/`, y las de `common/`, de `apps/api/src/`. Un cambio aquí pasa por `sec-eng`
+antes de integrarse.
 
-Usa esta skill cuando la tarea implique autenticacion, autorizacion o sesion dentro del stack real del proyecto.
+## Proteger un endpoint
 
-Debe aterrizar flujos de identidad al baseline del repo: NestJS, JWT con rotacion, MFA cuando aplique, tenant resuelto segun `AGENTS.md` → Architecture Rules, RBAC o ABAC y auditoria de operaciones sensibles.
+```ts
+@UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
+@TenantAudience()
+@Controller('…')
+export class EjemploController {
+  @Get()
+  @Permissions(AccessPermissionKey.ORGANIZATION_SITES_READ)
+```
 
-## Cuando usarla
+- **`AudienceGuard` va justo después de `JwtAuthGuard`** y nunca como guard global. Sin `@TenantAudience` o `@PlatformAudience`, la ruta responde 403. Hace falta porque `PermissionsGuard` deja pasar cualquier token de plataforma.
+- **`@Permissions` es obligatorio** en toda ruta de tenant y exige todas sus claves. Un servicio no decide por `role`: recibe los permisos con `@RequestPermissions()`. Si llegan `undefined`, cuentan como ninguno: enmascara o niega.
+- Variantes en `access-control/decorators/`:
+  - `@ReadScopePermissions` (todos, asignados o propios) y `@AnyOfPermissions` **sustituyen** a `@Permissions`. Con alcance, el servicio filtra por él; en `crm.subscribers.*` la ruta lleva además `@AssignedSubscriberScope`.
+  - `@SiteScopedPermissions` (la sede que manda el cliente) se **suma** a `@Permissions`: solo, el guard deja pasar. El servicio filtra por esa misma sede, y los permisos de empresa llegan por `@RequestTenantPermissions()`.
+  - `@SiteScopedPermissions` y `@AnyOfPermissions` tienen lista cerrada en sus pruebas.
+- **Actuar sobre la cuenta de otro usuario** (clave, correo de acceso, estado, MFA): `assertTargetWithinActor` y, si puede quitar a un administrador, `assertAdminRemainsWithin`. Los dos son de `AccessControlService` y van dentro de la transacción (ADR-120 D3.5).
+- **`RolesGuard` y `@Roles(UserRole.ADMIN)`** solo en las claves de gobierno `ADMIN_ONLY`. En código nuevo del tenant no hay otro uso.
+- **Plataforma:** `@UseGuards(JwtAuthGuard, RolesGuard, PlatformOnlyGuard)` con `@Roles(PlatformRole.…)`.
+- **Pública:** `@Public()` y su clasificación en `tenant/public-routes.ts` (con tenant o sin él). Sin clasificar, la prueba falla.
 
-Activa esta skill para tareas como:
+Una ruta nueva o cambiada rompe la foto congelada de acceso
+(`access-control/tests/access-route-snapshot.arch.spec.ts`). **No la regeneres:**
+`ACCESS_SNAPSHOT_UPDATE=1` reemplaza la línea base. Añade a mano en `admittedDifferences` del fixture
+la línea que pide la prueba (`route GET /x :: added`) y, si otra prueba del mismo archivo la rechaza, en
+su lista `admittedDebtDifferences` con el motivo. Es la revisión de quién gana o pierde acceso, no un trámite.
 
-- Login, refresh token, logout o revocacion de sesion.
-- Guards, policies o decorators de autorizacion.
-- MFA con TOTP u otro mecanismo aprobado.
-- Resolucion de tenant en requests autenticadas.
-- Problemas de permisos, scopes o aislamiento entre tenants.
-- Diseño de flujos de acceso para modulos del sistema.
+**Clave de permiso nueva:** enum y contrato en `packages/shared`, catálogo y plantillas en
+`access-control/access-control.constants.ts`, migración tenant que las siembra con los mismos valores
+y etiqueta visible en `mod00-settings-labels.ts`. Modelo: la migración tenant 249 y su commit, que
+hereda las suspensiones de la clave de la que nace (`SUSPENSION_CEILINGS`). La 249 no expone datos
+personales: si la tuya sí, declara `personal_data` y la finalidad en la migración y en
+`PERSONAL_DATA_PERMISSION_PURPOSES` (ADR-120 D5).
 
-## Reglas no negociables del repo
+## Tokens
 
-### 1. JWT con rotacion de tokens
+- RS256. Claves por `ConfigService` (`JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`) con `.replace(/\\n/g, '\n')`; nunca HS256 ni un algoritmo tomado del token.
+- Plataforma y tenant comparten clave: los separan `iss`, `aud` y `type`, que deben casar (`auth/auth.constants.ts`).
+- El claim `email` es un hash. No metas en el token datos personales ni permisos.
+- **Alcance limitado** (`scope`: `mfa-setup`, `password-change`, `platform-mfa-setup`): solo abre las rutas de `LIMITED_SCOPES` en `auth/guards/jwt-auth.guard.ts`, comparadas por segmento completo. Un token así nunca abre la consola ni puebla el estado del usuario.
+- Duraciones solo por `auth/token-ttl.constants.ts`: acceso 15 min, refresh 7 días y tope de sesión de 12 h en plataforma y 30 días en tenant. La cookie dura lo mismo que su token.
 
-La autenticacion basada en tokens debe contemplar:
+## Cookies
 
-- access token de vida corta
-- refresh token con rotacion
-- invalidacion al detectar reuse, revocacion o cambios de estado critico
-- almacenamiento y tratamiento seguro del material de sesion
+- Nombre por superficie en `auth/session-cookies.constants.ts`: `portalAccessToken` y `webAccessToken` (con `__Host-` en producción), `refreshToken` y `webRefreshToken` limitadas a `/api/v1/auth`.
+- `X-Tenant-Slug` o `X-Session-Audience: platform` dicen qué cookie leer. **Eligen credencial, no autorizan.**
+- `CsrfGuard` es global: una mutación con cookie y sin Bearer exige `X-Requested-With`. El cliente de cada consola ya la envía; no llames a `fetch` por fuera de él. No cubre las rutas `@Public()`: si una actúa sobre la cookie, comprueba la cabecera en el handler, como `session/close`.
 
-### 2. Tenant en cada request autenticada
+## Sesión y credenciales
 
-Toda autenticacion y autorizacion debe respetar:
+- **Refresh:** cada uso rota. Un token ya usado revoca la familia entera (`REUSE_ATTACK`).
+- **Cortar sesiones** (`auth/session-revocation.ts`):
+  - Tenant: `revokeUserSessionsWithin` dentro de la transacción del cambio. Revoca los refresh y marca en Redis los access ya emitidos. Si Redis falla, el cambio se deshace.
+  - Plataforma: `markUserSessionsRevoked(redis, null, …)` después de guardar. El refresh deja de valer porque lleva la huella de la contraseña y del MFA. Un fallo de Redis no deshace el cambio.
+- **Contraseñas:** `common/password-policy.ts` al fijarlas, nunca al verificarlas en el login. bcrypt con coste 12 (`USER_PASSWORD_BCRYPT_ROUNDS`).
+- **Bloqueo:** en el tenant, 5 fallos y 15 minutos (`common/account-lockout.policy.ts`), también donde se pide la contraseña actual. En el ingreso de plataforma, `PlatformLoginThrottleService`: 10 fallos en 15 minutos por cuenta e IP.
+- **MFA:** secreto TOTP cifrado en reposo, y un código usado no vale dos veces.
+- **Errores:** el mismo mensaje exista o no la cuenta. Códigos estables en `auth/auth-errors.ts`.
+- Auditoría de cada ingreso, fallo, cambio de credencial y revocación, sin correo, token ni código.
 
-- resolucion explicita del tenant
-- propagacion del contexto autenticado a capas internas
-- aislamiento entre tenants desde el inicio
-- ausencia de tenant hardcodeado o derivado de forma insegura
+## Pruebas
 
-### 3. Autorizacion separada de autenticacion
-
-No basta con saber quien es el usuario.
-
-Tambien hay que validar:
-
-- que puede hacer
-- sobre que recurso
-- dentro de que tenant
-- bajo que rol, policy o atributo contextual
-
-### 4. Auditoria en operaciones sensibles
-
-Cuando una accion afecte identidad, permisos, credenciales o datos sensibles, deja trazabilidad suficiente.
-
-## Patrones preferidos
-
-### Autenticacion
-
-- Guards claros y composables.
-- DTOs y payloads validados en runtime.
-- Password hashing con algoritmo aprobado por el baseline vigente.
-- MFA desacoplado de la autenticacion base cuando sea posible.
-- Manejo de errores sin filtrar si una cuenta existe o no, salvo que el caso de negocio lo exija y este aprobado.
-
-### Autorizacion
-
-- RBAC para reglas estables por rol.
-- ABAC cuando el dominio requiera atributos de tenant, recurso o contexto.
-- Policies centralizadas cuando la complejidad lo amerite.
-- Verificacion antes de side effects o lecturas sensibles.
-
-### Sesion y tokens
-
-- Expiraciones claras.
-- Revocacion o versionado de tokens.
-- Rotacion de refresh tokens.
-- Invalidacion en cambio de password, bloqueo o eventos de seguridad relevantes.
-
-### MFA
-
-- TOTP o mecanismo aprobado por el proyecto.
-- Secretos fuera de codigo versionado.
-- Flujos de enrolamiento y recuperacion controlados.
-- Nunca degradar MFA a una verificacion cosmética del frontend.
-
-## Checklist de implementacion
-
-- El flujo define usuarios, tenant y recursos protegidos.
-- El token lifecycle esta claro.
-- Hay validacion runtime de entradas.
-- La autorizacion no depende solo del rol si el dominio requiere mas contexto.
-- El tenant se resuelve y se aplica en todo request autenticado.
-- Existen logs o auditoria de eventos sensibles.
-- No se filtran secretos, tokens ni PII en respuestas o logs.
-
-## Heuristica para revisar codigo
-
-Busca y corrige estas señales:
-
-- login correcto pero sin revocacion ni rotacion de refresh token
-- guards que autentican pero no validan permisos
-- permisos evaluados sin tenant o sin recurso
-- MFA implementado solo en cliente
-- secretos TOTP, JWT o claves embebidas en codigo
-- mensajes de error que enumeran cuentas o estados internos
-
-## Anti-patrones
-
-Evita:
-
-- almacenar tokens o secretos sin estrategia de rotacion
-- mezclar identidad de usuario y tenant como si fueran lo mismo
-- asumir que ocultar botones equivale a autorizacion
-- tratar MFA como opcional sin analizar riesgo del flujo
-- diseñar autenticacion sin considerar auditoria y respuesta a incidentes
-
-## Escalacion
-
-Usa [ESCALACION AL CTO] si:
-
-- se propone un mecanismo de autenticacion fuera del baseline aprobado
-- el flujo rompe aislamiento multi-tenant
-- se quiere debilitar rotacion, MFA o controles de autorizacion por conveniencia
-- aparece una vulnerabilidad critica en identidad o sesiones
+`access-control/tests/permission-authority.arch.spec.ts` (guards, audiencia y claves), la foto de
+acceso y `auth/guards/*.spec.ts`. Además, el caso negativo por HTTP: token de la otra superficie,
+sin la clave, de otra empresa y con alcance limitado.

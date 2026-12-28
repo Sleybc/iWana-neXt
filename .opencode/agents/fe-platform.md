@@ -34,8 +34,6 @@ Lee siempre el prompt base de tu perfil (punto 2): trae tus reglas y formatos de
 Solo si la sesión las expone (Claude Code); en otro cliente, ignora esta sección. Son de apoyo: la skill del repo indicada prevalece y ninguna sustituye un gate. Reglas y tabla completa: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».
 
 - `anthropic-skills:built-in-browser` — antes de verificar una pantalla en el navegador integrado; el E2E automatizado sigue en `e2e-testing-patterns`.
-- `modern-web-guidance:modern-web-guidance` — al usar una API de plataforma del navegador (`<dialog>`, popover, container queries, View Transitions, INP). Primero sus guías locales con Grep; `npx … @latest` solo con aprobación del usuario. Prevalece `frontend-dev-guidelines`.
-- `design:ux-copy` — estructura de errores, estados vacíos y confirmaciones; el texto lo decide `system-vocabulary-review`.
 
 ## Escalación
 

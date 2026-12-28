@@ -1,6 +1,6 @@
 ---
 name: architecture-decision-records
-description: "Redacción y enmienda de ADRs alineados al stack aprobado y a la gobernanza documental. Usar cuando se crea o enmienda un ADR. No usar para PRD, HLD, informes o specs (→ docs-architect) ni para evaluar un diseño (→ architect-review)."
+description: "Redacción y enmienda de ADR, y evaluación de una propuesta técnica antes de implementarla: boundaries, tenancy, seguridad y si necesita ADR. Usar cuando se crea o enmienda un ADR o se evalúa un diseño. No usar para PRD, HLD, informes o specs (→ docs-architect) ni para revisar un diff ya escrito (→ requesting-code-review)."
 ---
 
 # Architecture Decision Records
@@ -23,6 +23,8 @@ Crea o actualiza un ADR cuando ocurra alguno de estos casos:
 - Conflicto entre alternativas tecnicas con impacto de largo plazo.
 
 No abras ADR para cambios pequenos de implementacion local sin impacto estructural.
+
+Para juzgar una propuesta o un diseño antes de implementarlo (lista, veredicto y salida): [`references/evaluar-propuesta.md`](references/evaluar-propuesta.md).
 
 ## Fuentes obligatorias
 

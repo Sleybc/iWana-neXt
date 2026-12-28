@@ -68,7 +68,7 @@ const rows = [...groups].map(([key, list]) => {
     max: ms.at(-1),
     total_s: Math.round(ms.reduce((sum, value) => sum + value, 0) / 100) / 10,
     lentas: ms.filter((value) => value > limit).length,
-    bloqueos: list.filter((entry) => entry.exit === 2).length,
+    bloqueos: list.filter((entry) => entry.exit === 2 || entry.deny).length,
   };
 });
 rows.sort((a, b) => b.total_s - a.total_s);

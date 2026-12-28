@@ -130,7 +130,7 @@ La aprobación de UX/UI se emite contra los **tres dominios de autoridad** de la
 
 Sigue la cadena canónica del [protocolo §5.4](Protocolo_Colaboracion_Multiagente_v1.md), fijada por [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) §4:
 
-1. `AGENTS.md` (gobernanza maestra del workspace) y catálogo `.agents/skills/` según su dispatch (`architecture-decision-records`, `architect-review`, `docs-architect`, `writing-plans`)
+1. `AGENTS.md` (gobernanza maestra del workspace) y catálogo `.agents/skills/` según su dispatch (`architecture-decision-records`, `docs-architect`, `writing-plans`)
 2. CTO humano y ADRs **aprobados**
 3. PRD del sistema y HLD del módulo vigentes
 4. **Fuentes de diseño** — "Estrella Polar" en sus tres dominios (ADR-056 §3): los tokens reales de `packages/ui/src/styles/globals.css` mandan sobre *qué existe*; la [spec Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md) sobre *qué construir*; `docs/identity/` + `docs/prototipo/` sobre *qué es la marca*. Esta casilla solo aplica a conflictos de superficie visual

@@ -52,8 +52,8 @@ Las dos apps comparten la misma forma bajo `src/` (alias `@/` → `src/`). No ex
 
 - `src/app/` solo para rutas del App Router. Las protegidas van bajo `src/app/(protected)/` en la consola de plataforma (`apps/web`) y bajo `src/app/dashboard/` en el portal (`apps/portal`); las de sesion, bajo `src/app/auth/` en ambas
 - `src/components/<dominio>/` para la UI de cada dominio (por ejemplo `tenants` en web; `billing` o `crm` en portal)
-- `src/components/shared/` para lo que comparten varios dominios de la misma app y `src/components/layout/` para el shell. El portal concentra ahi sus primitives propias (`shared/portal-ui.tsx`: `PortalPanel`, `PortalAlert`, `PortalEmptyState`…); la web tiene un `shared/` minimo (`ConfirmDialog`, `PlatformTenantPicker`, `web-chart`)
-- lo que sirve a las dos apps vive en `@iwana/ui` (→ `core-components`) y no se copia de una a otra
+- `src/components/shared/` para lo que comparten varios dominios de la misma app (en el portal, por ejemplo, `SearchablePicker` y `use-portal-confirmation`) y `src/components/layout/` para el shell. Ninguna app tiene primitives visuales propias
+- lo que sirve a las dos apps vive en `@iwana/ui` (→ `core-components`) y no se copia de una a otra. `ui-reuse.arch.spec.ts` falla si una app escribe `<button>`, `<input>`, `<select>`, `<textarea>` o `<table>` nativos (reglas en `tailwind-patterns`)
 - `src/lib/` para el cliente API (`api-client.ts`) y utilidades transversales; `src/architecture/` para los gates de arquitectura (`*.arch.spec.ts`)
 - evitar imports cruzados arbitrarios entre dominios
 
@@ -143,19 +143,18 @@ apps/<web|portal>/src/
     <dominio>/               # UI del dominio
     auth/                    # AuthProvider, AuthReadyGate, formularios de sesion
     layout/                  # shell
-    shared/                  # compartidos de la app (portal: portal-ui.tsx)
+    shared/                  # compartidos de la app
   lib/                       # api-client.ts y utilidades
   architecture/              # gates *.arch.spec.ts
 ```
 
-## Accesibilidad e i18n
+## Accesibilidad
 
 - usar HTML semantico antes que divs sin rol
-- preferir `button`, `nav`, `main`, `section`, `label`, `table` cuando corresponda
+- estructura con `nav`, `main`, `section` y encabezados en orden; controles y tablas, con las primitives de `@iwana/ui`
 - todo control interactivo debe tener nombre accesible
-- no introducir texto visible hardcodeado si la feature debe ser traducible
 - validar contraste, foco visible y navegacion por teclado
-- coordinar con `wcag-audit-patterns` e `i18n-localization`
+- auditar con `wcag-audit-patterns`; textos y formatos de dinero, fecha y numero con `system-vocabulary-review`
 
 ## Rendimiento
 
@@ -192,7 +191,7 @@ Checklist de revision y heuristica de senales de App Router: [`references/app-ro
 - `tailwind-patterns` para clases y variantes; cita los tokens, no los define
 - `testing-patterns` para pruebas unitarias y de integracion; `e2e-testing-patterns` para E2E con Playwright
 - `wcag-audit-patterns` para validacion de accesibilidad
-- `i18n-localization` para internacionalizacion y localizacion
+- `system-vocabulary-review` para el texto visible y los formatos
 
 ## Formularios — Estándar del repo
 

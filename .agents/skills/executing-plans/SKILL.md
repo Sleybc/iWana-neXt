@@ -1,6 +1,6 @@
 ---
 name: executing-plans
-description: Ejecución de un plan escrito de iWana neXt en modo secuencial o con subagentes (un implementador fresco por tarea y una revisión independiente al cerrar la ola). Usar cuando hay un plan escrito en docs/plans/ para ejecutar. No usar sin plan (→ brainstorming o writing-plans), para investigar fallos independientes (→ dispatching-parallel-agents) ni para commitear (→ iwana-checkpoint-commit).
+description: Ejecución de un plan escrito de iWana neXt en modo secuencial o con subagentes (un implementador fresco por tarea y una revisión independiente al cerrar la ola). Usar cuando hay un plan escrito en docs/plans/ para ejecutar. No usar sin plan (→ brainstorming o writing-plans) ni para commitear (→ iwana-checkpoint-commit).
 ---
 
 # Ejecutar un plan
@@ -57,5 +57,5 @@ Nunca dos implementadores en paralelo sobre los mismos archivos: se pisan los ca
 
 - `writing-plans` — crea el plan que esta skill ejecuta.
 - `requesting-code-review` — enruta el diff al revisor.
-- `test-driven-development` — cuando el plan pide TDD.
+- `testing-patterns` — cuando el plan pide TDD (`references/prueba-primero.md`).
 - `iwana-checkpoint-commit` — commit de la ola en `main`, a pedido del usuario.

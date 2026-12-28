@@ -1,6 +1,6 @@
 ---
 name: testing-patterns
-description: "Pruebas unitarias y de integración con Jest y Supertest: pirámide, estructura y cobertura. Usar cuando se escribe un spec que no es E2E. No usar para Playwright (→ e2e-testing-patterns) ni para contar pruebas verdes (→ iwana-test-evidence)."
+description: "Pruebas unitarias y de integración con Jest y Supertest: pirámide, estructura, prueba primero (TDD) y cobertura. Usar cuando se escribe un spec que no es E2E, se corrige un bug o el plan pide TDD. No usar para Playwright (→ e2e-testing-patterns) ni para contar pruebas verdes (→ iwana-test-evidence)."
 ---
 
 # Testing Patterns
@@ -33,7 +33,7 @@ Este skill aterriza las pruebas unitarias y de integracion del proyecto sobre Je
 - usar factories o builders para datos repetidos
 - limpiar mocks entre pruebas
 - mantener una responsabilidad por test
-- en bugfixes, primero reproducir el fallo y despues corregir
+- en bugfixes, primero reproducir el fallo y despues corregir: [`references/prueba-primero.md`](references/prueba-primero.md) (TDD y mocks que engañan)
 
 ## Patrones recomendados
 
@@ -60,23 +60,6 @@ export const buildAuthUser = (overrides: Partial<AuthUser> = {}): AuthUser => ({
 describe("PasswordPolicy", () => {
   it("rejects passwords shorter than the minimum length", () => {
     expect(() => validatePassword("short")).toThrow("PASSWORD_TOO_SHORT");
-  });
-});
-```
-
-### Integration test con Supertest
-
-```ts
-import request from "supertest";
-
-describe("POST /auth/login", () => {
-  it("returns 401 when credentials are invalid", async () => {
-    const response = await request(app.getHttpServer())
-      .post("/auth/login")
-      .send({ email: "bad@example.test", password: "invalid" });
-
-    expect(response.status).toBe(401);
-    expect(response.body.message).toContain("invalid");
   });
 });
 ```
@@ -126,7 +109,6 @@ Los E2E se ejecutan con sus propios comandos y configuracion: `e2e-testing-patte
 
 ## Integracion con otras skills
 
-- `test-driven-development` para disciplina red-green-refactor
 - `nestjs-expert` para pruebas de modulos y controladores
 - `frontend-dev-guidelines` para componentes y pantallas web
 - `e2e-testing-patterns` para automatizacion y validacion de flujos reales
@@ -140,30 +122,14 @@ Son dos controles distintos y ninguno sustituye al otro:
 
 Un paquete que pasa su umbral de Jest no cumple por eso el gate de modulos core. El conteo real y la cobertura se obtienen con `iwana-test-evidence`.
 
-## Tests de integración con contexto multi-tenant
+## Integración en `apps/api`
 
-En los tests de integración NestJS que requieran contexto de tenant:
+| Sufijo | Qué prueba | Con qué corre |
+| --- | --- | --- |
+| `*.http.spec.ts` | Contrato HTTP con guards y pipes, servicio simulado | `pnpm --filter @iwana/api test` |
+| `*.postgres.integration.spec.ts` | Servicio contra PostgreSQL real | `pnpm --filter @iwana/api test:integration` |
 
-```typescript
-import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
-
-describe('UsersController (integración)', () => {
-  let app: INestApplication;
-
-  beforeAll(async () => {
-    // Setup con TestingModule — ver nestjs-expert para configuración completa
-  });
-
-  it('debe retornar usuarios del tenant autenticado', async () => {
-    return request(app.getHttpServer())
-      .get('/api/v1/users')
-      .set('Authorization', `Bearer ${tenantUserToken}`)
-      .set('X-Tenant-Slug', 'tenant-test')  // Para rutas públicas sin JWT de tenant
-      .expect(200)
-      .expect(({ body }) => {
-        expect(body.data).toBeInstanceOf(Array);
-      });
-  });
-});
-```
+- **HTTP:** monta la app con `createAppWithGlobalPipes` (`apps/api/src/common/testing/`): usa la misma validación y el mismo prefijo `api/v1` que `main.ts`. Cubre también 401, 403 y el cuerpo inválido. Modelo: `apps/api/src/modules/inventory/tests/asset-review.http.spec.ts`.
+- **PostgreSQL:** `describe.skip` si `IWANA_DB_INTEGRATION_AVAILABLE` no es `true`. El schema se crea con `ephemeralSchemaName` (`packages/database/test/ephemeral-schema.js`) y `applyTenantMigrationsInOrder`, nunca con un DDL a mano ni copiando `tenant_iwana`, y se borra en `afterAll`.
+- Una guarda bloquea registrar empresas fuera de `test` o de un clon `iwana_it_*`.
+- Modelo: `apps/api/src/modules/organization/organization-site-code.postgres.integration.spec.ts`.

@@ -145,6 +145,6 @@ Toda sombra deriva de `iwana-primary` (`color-mix`). Glass (`.iwana-glass`) es e
 
 1. `packages/ui/src/tokens/` (`iwanaColors`, `iwanaSpacing`, `iwanaTypography`) se retiró el 2026-11-08 (spec `2026-11-08-ui-tokens-fuente-unica-spec.md`, D1): no hay tokens en TypeScript. Si reaparece un espejo TS de los tokens en código, es hallazgo de deriva (P2) — **manda `globals.css`**.
 2. `Login-prototipo.html` usa una config antigua (lima como `primary`, dark `#181818` plano) — no es canónica; ver `prototype-map.md`.
-3. **Lima como texto en oscuro — conflicto abierto.** ADR-056 §2 (regla 2) fija `iwana-secondary-400` o más claro; el código usa además `dark:text-iwana-secondary` (lima base), entre otros sitios en el icono activo del aside de `apps/web/src/components/layout/Sidebar.tsx`, y la receta #1 de `firma-elements.md` lo refleja. La decisión —alinear el código o enmendar la regla— es de DS-OWNER; no la resuelvas en una pantalla. En código nuevo sigue el ADR.
+3. **Lima como texto en oscuro — conflicto abierto.** ADR-056 §2 (regla 2) fija `iwana-secondary-400` o más claro; el código usa además `dark:text-iwana-secondary` (lima base), entre otros sitios en `packages/ui/src/components/ModuleSubnav.tsx` y `SectionAccordion.tsx`. La decisión —alinear el código o enmendar la regla— es de DS-OWNER; no la resuelvas en una pantalla. En código nuevo sigue el ADR.
 
 Los tokens `--chart-1..4` ya existen (alias de la escala de marca; ADR-112): su fuente y su guía de uso están en `core-components`.

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Crea o re-sincroniza el usuario ACL `iwana_readonly` en el Redis de DESARROLLO y
- * escribe la credencial que usa el MCP `redis-dev` de Claude Code.
+ * escribe la credencial que usan la inspección de colas con redis-cli (skill
+ * iwana-queue-inspect) y el E2E mod11-mod12-reverso.
  *
  * Fail-closed: solo fuera de NODE_ENV=production y contra un contenedor `*_dev`. El
  * usuario solo lee claves `bull:*` (colas BullMQ); cualquier escritura responde NOPERM.
@@ -30,7 +31,7 @@ const credentialPath = join(repoRoot, '.claude', 'mcp-redis.local.env');
 
 const READONLY_USER = 'iwana_readonly';
 
-/** Lectura de `bull:*` más lo que el cliente del MCP necesita para conectar. */
+/** Lectura de `bull:*` más los comandos que un cliente Redis usa al conectar. */
 export function buildAclSetUser(password) {
   return [
     'ACL SETUSER',
@@ -112,9 +113,6 @@ function main() {
   );
   console.log(
     'dev-redis-readonly-user: credencial en .claude/mcp-redis.local.env (ignorado por git).',
-  );
-  console.log(
-    'dev-redis-readonly-user: reinicia la sesión de Claude Code para conectar redis-dev.',
   );
 }
 

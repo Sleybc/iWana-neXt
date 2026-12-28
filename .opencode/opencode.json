@@ -6,24 +6,10 @@
   },
   "mcp": {
     "servers": {
-      "chrome-devtools": {
-        "type": "local",
-        "command": ["pnpm", "dlx", "chrome-devtools-mcp@1.10.1"],
-        "disabled": false
-      },
       "context7": {
         "type": "local",
         "command": ["pnpm", "dlx", "@upstash/context7-mcp@4.1.1"],
         "disabled": false
-      },
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "disabled": false,
-        "headers": {
-          "Authorization": "Bearer {env:GITHUB_PERSONAL_ACCESS_TOKEN}"
-        },
-        "oauth": false
       },
       "playwright": {
         "type": "local",
@@ -33,14 +19,6 @@
       "postgres-dev": {
         "type": "local",
         "command": ["node", "scripts/mcp/postgres-dev.mjs"],
-        "disabled": false,
-        "timeout": {
-          "startup": 120000
-        }
-      },
-      "redis-dev": {
-        "type": "local",
-        "command": ["node", "scripts/mcp/redis-dev.mjs"],
         "disabled": false,
         "timeout": {
           "startup": 120000

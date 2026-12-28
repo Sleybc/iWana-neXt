@@ -1,7 +1,7 @@
 ---
 # GENERADO por scripts/sync-skills.mjs desde .agents/skills/iwana-queue-inspect/SKILL.md — no editar a mano.
 name: iwana-queue-inspect
-description: "Inspección de solo lectura de las colas BullMQ del Redis de desarrollo: conteos por estado y últimos fallos con su motivo. Usar al depurar relay, eventos, DLQ o recibos de OT, o antes de afirmar que una cola quedó drenada. No usar para escribir productores o consumidores (→ bullmq-specialist)."
+description: "Inspección de solo lectura de las colas BullMQ del Redis de desarrollo: conteos por estado y últimos fallos con su motivo. Usar al depurar relay, eventos, DLQ o recibos de OT, o antes de afirmar que una cola quedó drenada. No usar para escribir productores o consumidores (→ nestjs-expert)."
 metadata:
   category: backend
   triggers: BullMQ, cola, job fallido, DLQ, relay, outbox, Redis, worker, drenada, failedReason

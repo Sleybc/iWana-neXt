@@ -1,6 +1,6 @@
 ---
 name: system-vocabulary-review
-description: "Vocabulario visible en español, sin términos técnicos internos: copy, labels, seeds, auditorías, módulos nuevos, docs y textos de E2E. Usar cuando se escribe o revisa texto que ve el usuario. No usar para catálogos y formatos (→ i18n-localization)."
+description: "Vocabulario visible en español, sin términos técnicos internos: copy, labels, seeds, auditorías, módulos nuevos, docs y textos de E2E; y formato de dinero, fechas y números. Usar cuando se escribe, revisa o formatea algo que lee el usuario. No usar para el aspecto visual (→ iwana-identity-ui-review)."
 metadata:
   category: discipline
   triggers: vocabulario, copy, labels, textos visibles, auditoria, modulo, seccion, tenant, WFM, NOC, roles, permisos
@@ -83,6 +83,20 @@ Cuando el termino tecnico sea necesario, traduce sin perder precision:
 | inventory_items / InventoryItem | producto operativo (Inventario > Catálogo) |
 | requiresInventory | requiere control de inventario |
 | commercialReferenceId | referencia comercial |
+
+## Formatos
+
+Español de Colombia (`es-CO`). Usa el formateador que ya existe, no un `Intl` nuevo en la pantalla:
+
+| Dato | Formateador |
+| --- | --- |
+| Dinero, en pesos sin centavos | `Money` o `formatMoney` de `@iwana/ui`; abreviado en un indicador, `formatMoneyCompact` de `apps/portal/src/lib/format-money-compact.ts` |
+| Conteo | `formatInt` de `@iwana/ui` |
+| Fecha sin hora (`AAAA-MM-DD`) | `formatDateOnlyEsCo` y sus variantes de `apps/portal/src/lib/format-date.ts`. Con `new Date(valor)` saldria el dia anterior |
+| Hace cuanto | `formatRelativeTime` de `@iwana/shared` |
+| Fecha y hora de un instante | Con la zona explicita: `bogotaCivilDate` o `zonedParts` de `@iwana/shared`. Nunca la zona del navegador ni la del servidor |
+
+No hay biblioteca de i18n ni catalogos de mensajes. Introducirlos pide un ADR.
 
 ## Checklist De Revision
 
