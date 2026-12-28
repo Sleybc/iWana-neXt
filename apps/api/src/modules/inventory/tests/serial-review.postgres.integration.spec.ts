@@ -1753,8 +1753,8 @@ const reservedIn = (issueId: string) =>
         const { units } = await receive(2);
         await sendToTesting(units[0]!);
 
-        for (const attempt of [finishTesting(units[1]!), finishRepair(units[0]!)]) {
-          await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+        for (const attempt of [() => finishTesting(units[1]!), () => finishRepair(units[0]!)]) {
+          await expect(attempt()).rejects.toBeInstanceOf(ConflictException);
         }
         await expect(finishTesting(units[1]!)).rejects.toThrow(NOT_TESTING);
         await expect(finishRepair(units[0]!)).rejects.toThrow(NOT_REPAIRING);

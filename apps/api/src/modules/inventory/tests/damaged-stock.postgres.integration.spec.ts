@@ -977,7 +977,8 @@ const DAMAGED_MATERIAL =
     it('uno disponible no se da por probado', async () => {
       const { units } = await receive({ [NEW]: 1, [DAMAGED]: 1 });
 
-      for (const attempt of [finishTesting(units[NEW][0]!), finishTesting(units[DAMAGED][0]!)]) {
+      for (const unit of [units[NEW][0]!, units[DAMAGED][0]!]) {
+        const attempt = finishTesting(unit);
         await expect(attempt).rejects.toBeInstanceOf(ConflictException);
         await expect(attempt).rejects.toThrow('Este equipo no está en pruebas.');
       }
