@@ -1294,6 +1294,31 @@ describe('AccessControlSettingsClient', () => {
     expect(screen.getByText('Ver centro de Configuración')).toBeInTheDocument();
   });
 
+  it('en un perfil nuevo, marcar accesos o escribir conserva la sección elegida y su búsqueda', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderAsAdmin();
+
+    const peek = await openCreationPeek();
+    fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+    const sectionSelect = await screen.findByRole('combobox', { name: 'Sección de accesos' });
+    await user.click(sectionSelect);
+    await user.click(await screen.findByRole('option', { name: 'Configuración' }));
+    const search = screen.getByLabelText('Buscar accesos en esta sección');
+    fireEvent.change(search, { target: { value: 'centro' } });
+
+    const access = screen.getByLabelText('Ver centro de Configuración');
+    fireEvent.click(access);
+    expect(access).toBeChecked();
+    expect(sectionSelect).toHaveTextContent('Configuración');
+
+    fireEvent.click(access);
+    expect(access).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Perfil soporte' } });
+
+    expect(sectionSelect).toHaveTextContent('Configuración');
+    expect(search).toHaveValue('centro');
+  });
+
   it('shows horizontal scroll controls when permission modules overflow', async () => {
     useAuthMock.mockReturnValue({
       user: { id: 'admin-1', role: UserRole.ADMIN },

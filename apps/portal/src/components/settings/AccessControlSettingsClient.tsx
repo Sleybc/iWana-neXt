@@ -880,8 +880,11 @@ export function AccessControlSettingsClient() {
 
   const customRoles = useMemo(() => profiles.filter((profile) => !profile.isSystem), [profiles]);
 
+  // Solo importa si hay perfil: el borrador es un objeto nuevo con cada marca o tecla.
+  const hasProfileForPermissions = profileForPermissions !== null;
+
   useEffect(() => {
-    if (!profileForPermissions || permissionModules.length === 0) {
+    if (!hasProfileForPermissions || permissionModules.length === 0) {
       setActivePermissionModule(null);
       return;
     }
@@ -912,7 +915,7 @@ export function AccessControlSettingsClient() {
     const keepModule = keepModuleRef.current;
     keepModuleRef.current = false;
     setActivePermissionModule((current) => (keepModule && current ? current : nextModule));
-  }, [creationDraft, permissionModules, profileForPermissions, selectedProfile]);
+  }, [creationDraft, hasProfileForPermissions, permissionModules, selectedProfile]);
 
   useEffect(() => {
     setPermissionSearch('');
