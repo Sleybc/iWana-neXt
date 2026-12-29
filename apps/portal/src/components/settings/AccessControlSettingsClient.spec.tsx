@@ -1058,12 +1058,14 @@ describe('AccessControlSettingsClient', () => {
     expect(
       screen.queryByRole('button', { name: 'Editar datos del nuevo perfil' }),
     ).not.toBeInTheDocument();
-    expect(await screen.findByLabelText('Nombre')).toBeInTheDocument();
+    // El borrador enfoca «Nombre» en el siguiente frame y eso cierra una lista ya abierta.
+    await waitFor(() => expect(screen.getByLabelText('Nombre')).toHaveFocus());
     await waitFor(() => {
       expect(screen.getByLabelText('Ejecutar órdenes de trabajo asignadas')).toBeChecked();
     });
     const sectionSelect = await screen.findByRole('combobox', { name: 'Sección de accesos' });
     await user.click(sectionSelect);
+    expect(sectionSelect).toHaveAttribute('aria-expanded', 'true');
     // RF-ACC-24: las claves de gobierno (`ADMIN_ONLY`) no se ofrecen en un rol de empresa.
     expect(screen.queryByRole('option', { name: 'Control de acceso' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Administrar perfiles de acceso/i)).not.toBeInTheDocument();
@@ -1300,6 +1302,8 @@ describe('AccessControlSettingsClient', () => {
 
     const peek = await openCreationPeek();
     fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+    // El borrador enfoca «Nombre» en el siguiente frame y eso cierra una lista ya abierta.
+    await waitFor(() => expect(screen.getByLabelText('Nombre')).toHaveFocus());
     const sectionSelect = await screen.findByRole('combobox', { name: 'Sección de accesos' });
     await user.click(sectionSelect);
     await user.click(await screen.findByRole('option', { name: 'Configuración' }));
