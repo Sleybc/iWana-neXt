@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
 import * as sql from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
+import { canonicalTitularIdSql } from '../../crm/ports/canonical-titular-id';
 import type {
   ErasureKeys,
   TenantColumn,
@@ -54,7 +55,7 @@ const ALL_COLUMNS = buildColumns(
 
 /** Expediente, suscriptor, contrato y ticket vacíos: el origen es el único vínculo. */
 const NO_OWN_LINKS = ['expediente_id', 'subscriber_id', 'contract_id', 'ticket_id']
-  .map((column) => `COALESCE(lower(btrim("${column}"::text)), '') = ''`)
+  .map((column) => `COALESCE(${canonicalTitularIdSql(`"${column}"::text`)}, '') = ''`)
   .join(' AND ');
 
 const buildScope = (overrides: Partial<TitularErasureScope> = {}): TitularErasureScope => ({
@@ -119,11 +120,11 @@ describe('WfmTitularErasureParticipant', () => {
       const [, table, , predicates, parameters] = selectIds.mock.calls[0];
       expect(table).toBe('visit_requests');
       expect(predicates).toEqual([
-        'lower(btrim("contract_id"::text)) = ANY($3::text[])',
-        'lower(btrim("ticket_id"::text)) = ANY($4::text[])',
+        `${canonicalTitularIdSql('"contract_id"::text')} = ANY($3::text[])`,
+        `${canonicalTitularIdSql('"ticket_id"::text')} = ANY($4::text[])`,
         '"expediente_id" = ANY($1::uuid[])',
         '"subscriber_id" = ANY($2::uuid[])',
-        `("origin_context"::text = 'CRM' AND ${NO_OWN_LINKS} AND lower(btrim("origin_ref"::text)) = ANY($5::text[]))`,
+        `("origin_context"::text = 'CRM' AND ${NO_OWN_LINKS} AND ${canonicalTitularIdSql('"origin_ref"::text')} = ANY($5::text[]))`,
       ]);
       // Cada predicado apunta por posición al parámetro de su propio vínculo.
       expect(parameters).toEqual([
@@ -151,7 +152,7 @@ describe('WfmTitularErasureParticipant', () => {
       expect(schedulePredicates).toEqual(
         expect.arrayContaining([
           '"id" = ANY($3::uuid[])',
-          'lower(btrim("ticket_id"::text)) = ANY($5::text[])',
+          `${canonicalTitularIdSql('"ticket_id"::text')} = ANY($5::text[])`,
         ]),
       );
       const workCall = selectIds.mock.calls.find(([, t]) => t === 'work_orders');
@@ -161,8 +162,8 @@ describe('WfmTitularErasureParticipant', () => {
       expect(workCall?.[3]).toEqual(
         expect.arrayContaining([
           '"scheduled_event_id" = ANY($2::uuid[])',
-          `("source_context" = 'CRM' AND lower(btrim("source_ref"::text)) = ANY($3::text[]))`,
-          `("source_context"::text = 'ASSURANCE' AND lower(btrim("source_ref"::text)) = ANY($4::text[]))`,
+          `("source_context" = 'CRM' AND ${canonicalTitularIdSql('"source_ref"::text')} = ANY($3::text[]))`,
+          `("source_context"::text = 'ASSURANCE' AND ${canonicalTitularIdSql('"source_ref"::text')} = ANY($4::text[]))`,
         ]),
       );
       expect(scope.relatedIds?.scheduleEventIds).toEqual([EVENT_ID]);

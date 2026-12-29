@@ -1,5 +1,10 @@
 import { randomUUID } from 'crypto';
-import { ticketTitularReferences } from '../privacy/ticket-titular-references';
+import { canonicalTitularId } from '../../crm/ports/canonical-titular-id';
+import { ticketReferenceMatches } from '../privacy/ticket-scope';
+import {
+  storedTicketReferences,
+  ticketTitularReferences,
+} from '../privacy/ticket-titular-references';
 import {
   BadRequestException,
   ConflictException,
@@ -392,9 +397,8 @@ export class TicketsService {
           subject: validated.subject,
           description: validated.description ?? null,
           requesterType: validated.requesterType,
-          requesterRefId: validated.requesterRefId ?? null,
           subjectType: validated.subjectType ?? null,
-          subjectRefId: validated.subjectRefId ?? null,
+          ...storedTicketReferences(validated),
           assignedUserId: validated.assignedUserId ?? null,
           queueName: validated.queueName ?? null,
           // La PQR no usa reglas y conserva lo recibido.
@@ -556,9 +560,13 @@ export class TicketsService {
       }
 
       if (validated.requesterRefId) {
-        qb.andWhere('st.requester_ref_id = :requesterRefId', {
-          requesterRefId: validated.requesterRefId,
-        });
+        const titularId = canonicalTitularId(validated.requesterRefId);
+        qb.andWhere(
+          titularId
+            ? ticketReferenceMatches('requester_ref_id', ':requesterRefId::text[]', 'st.')
+            : 'st.requester_ref_id = :requesterRefId',
+          { requesterRefId: titularId ? [titularId] : validated.requesterRefId },
+        );
       }
 
       if (validated.subscriberId) {
@@ -1010,35 +1018,34 @@ export class TicketsService {
 
       // Titular anterior y nuevo en una sola llamada: reenlazar no puede apuntar a uno suprimido.
       const titularReferences = ticketTitularReferences(ticket);
+      const linked = {
+        requesterType: ticket.requesterType,
+        requesterRefId:
+          validated.requesterRefId !== undefined ? validated.requesterRefId : ticket.requesterRefId,
+        subjectType:
+          validated.subjectType !== undefined ? validated.subjectType : ticket.subjectType,
+        subjectRefId:
+          validated.subjectRefId !== undefined ? validated.subjectRefId : ticket.subjectRefId,
+      };
       if (
         validated.requesterRefId !== undefined ||
         validated.subjectType !== undefined ||
         validated.subjectRefId !== undefined
       ) {
-        titularReferences.push(
-          ...ticketTitularReferences({
-            requesterType: ticket.requesterType,
-            requesterRefId:
-              validated.requesterRefId !== undefined
-                ? validated.requesterRefId
-                : ticket.requesterRefId,
-            subjectType:
-              validated.subjectType !== undefined ? validated.subjectType : ticket.subjectType,
-            subjectRefId:
-              validated.subjectRefId !== undefined ? validated.subjectRefId : ticket.subjectRefId,
-          }),
-        );
+        titularReferences.push(...ticketTitularReferences(linked));
       }
       await this.crmSubscriberReadPort.assertWritableReferences(titularReferences, qr);
 
       const updates: Partial<SupportTicket> = {};
+      const stored = storedTicketReferences(linked);
       if (validated.subject !== undefined) updates.subject = validated.subject;
       if (validated.description !== undefined) updates.description = validated.description;
       if (validated.priority !== undefined) updates.priority = validated.priority;
       if (validated.source !== undefined) updates.source = validated.source;
-      if (validated.requesterRefId !== undefined) updates.requesterRefId = validated.requesterRefId;
+      if (validated.requesterRefId !== undefined) updates.requesterRefId = stored.requesterRefId;
       if (validated.subjectType !== undefined) updates.subjectType = validated.subjectType;
-      if (validated.subjectRefId !== undefined) updates.subjectRefId = validated.subjectRefId;
+      if (validated.subjectType !== undefined || validated.subjectRefId !== undefined)
+        updates.subjectRefId = stored.subjectRefId;
       if (validated.assignedUserId !== undefined) updates.assignedUserId = validated.assignedUserId;
       if (validated.queueName !== undefined) updates.queueName = validated.queueName;
       if (validated.fieldDecision !== undefined) updates.fieldDecision = validated.fieldDecision;
@@ -1441,13 +1448,14 @@ export class TicketsService {
     actorUserId: string,
   ): Promise<{ ticket: SupportTicket; created: boolean }> {
     const ctx = TenantContext.getOrThrow();
+    const expedienteId = canonicalTitularId(dto.expedienteId) ?? dto.expedienteId;
 
     return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
       const existing = await qr.manager.findOne(SupportTicket, {
         where: {
           type: TicketType.OPERATIONAL_TASK,
           subjectType: TicketSubjectType.EXPEDIENTE,
-          subjectRefId: dto.expedienteId,
+          subjectRefId: expedienteId,
           status: In(INSTALLATION_OPEN_STATUSES),
         },
         order: { createdAt: 'DESC' },
@@ -1468,7 +1476,7 @@ export class TicketsService {
         ticketNumber,
         type: TicketType.OPERATIONAL_TASK,
         subjectType: TicketSubjectType.EXPEDIENTE,
-        subjectRefId: dto.expedienteId,
+        subjectRefId: expedienteId,
         queueName: TicketQueue.OPERATIONS,
         requesterType: TicketRequesterType.INTERNAL_USER,
         status: TicketStatus.OPEN,

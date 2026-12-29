@@ -501,6 +501,15 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
       expect(await visitText(visitId)).toEqual(ERASED_VISIT);
     });
 
+    it('alcanza la referencia sin guiones, como la guarda la API', async () => {
+      const titular = await makeProspect();
+      const visitId = await createVisitByApi(titular.id.replaceAll('-', ''));
+
+      await erase(byDocument(titular), titular.id);
+
+      expect(await visitText(visitId)).toEqual(ERASED_VISIT);
+    });
+
     it('alcanza la referencia con espacios alrededor', async () => {
       const titular = await makeProspect();
       const visitId = await insertVisit({
@@ -564,12 +573,17 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     });
   });
 
+  const upper = (id: string) => id.toUpperCase();
+  const withoutHyphens = (id: string) => id.replaceAll('-', '');
+
   it.each([
-    ['origen CRM', 'CRM', 'INTERNAL_AREA', 'origin_ref_id'],
-    ['destinatario prospecto', 'MANUAL', 'PROSPECT', 'recipient_ref_id'],
+    ['origen CRM, en mayúsculas', 'CRM', 'INTERNAL_AREA', 'origin_ref_id', upper],
+    ['origen CRM, sin guiones', 'CRM', 'INTERNAL_AREA', 'origin_ref_id', withoutHyphens],
+    ['destinatario, en mayúsculas', 'MANUAL', 'PROSPECT', 'recipient_ref_id', upper],
+    ['destinatario, sin guiones', 'MANUAL', 'PROSPECT', 'recipient_ref_id', withoutHyphens],
   ])(
-    'tarea operativa con el expediente en mayúsculas (%s): la suprime',
-    async (_case, originContext, recipientType, refColumn) => {
+    'tarea operativa con el expediente en otra forma (%s): la suprime',
+    async (_case, originContext, recipientType, refColumn, form) => {
       const titular = await makeProspect();
       const taskId = randomUUID();
       await q(
@@ -585,7 +599,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
           originContext,
           actorId,
           recipientType,
-          titular.id.toUpperCase(),
+          form(titular.id),
         ],
       );
 
@@ -599,7 +613,10 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     },
   );
 
-  it('orden de trabajo con el expediente en mayúsculas en source_ref: la suprime', async () => {
+  it.each([
+    ['en mayúsculas', upper],
+    ['sin guiones', withoutHyphens],
+  ])('orden de trabajo con el expediente %s en source_ref: la suprime', async (_case, form) => {
     const titular = await makeProspect();
     const workOrderId = randomUUID();
     await q(
@@ -607,7 +624,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
          (id, tenant_id, code, type, source_context, source_ref, summary, notes, created_by,
           assigned_user_id)
        VALUES ($1, $2, $3, 'INSTALLATION', 'CRM', $4, 'Resumen ficticio', 'Nota ficticia', $5, $5)`,
-      [workOrderId, tenantId, `W-${workOrderId.slice(0, 8)}`, titular.id.toUpperCase(), actorId],
+      [workOrderId, tenantId, `W-${workOrderId.slice(0, 8)}`, form(titular.id), actorId],
     );
 
     await erase(byDocument(titular), titular.id);
@@ -618,13 +635,16 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     expect(workOrder).toEqual({ summary: 'ANONIMIZADO', notes: null });
   });
 
-  it('OT de despacho directo con origen CRM, sin visita ni suscriptor: la suprime', async () => {
+  it.each([
+    ['canónica', (id: string) => id],
+    ['sin guiones', withoutHyphens],
+  ])('OT de despacho directo con origen CRM (referencia %s): la suprime', async (_case, form) => {
     const titular = await makeProspect();
     const { id } = await inTenant(() =>
       executionOrders.dispatchFromCoordination(
         {
           originContext: WorkOrderSourceContext.CRM,
-          originRefId: titular.id,
+          originRefId: form(titular.id),
           workType: WfmWorkType.INSTALLATION,
           organizationSiteId: randomUUID(),
           customerDisplayLabel: 'Titular Inventado',
@@ -804,9 +824,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     });
   });
 
-  // Fija el comportamiento actual, que es un hueco conocido: RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL
-  // v1.1 §A.1 bis, «Huecos que siguen abiertos». Cambiarlo altera qué PQR obligan a conservar.
-  it('tickets: el que guarda el expediente en mayúsculas no se alcanza', async () => {
+  it('tickets: el que guarda el expediente en mayúsculas también se alcanza', async () => {
     const titular = await makeProspect();
     const exact = await makeTicket(titular.id);
     const upperCase = await makeTicket(titular.id.toUpperCase());
@@ -814,13 +832,8 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     await erase(byDocument(titular), titular.id);
 
     expect(
-      await q('SELECT id, subject FROM {s}.support_tickets WHERE id = ANY($1) ORDER BY subject', [
-        [exact, upperCase],
-      ]),
-    ).toEqual([
-      { id: exact, subject: 'ANONIMIZADO' },
-      { id: upperCase, subject: 'Asunto ficticio' },
-    ]);
+      await q('SELECT subject FROM {s}.support_tickets WHERE id = ANY($1)', [[exact, upperCase]]),
+    ).toEqual([{ subject: 'ANONIMIZADO' }, { subject: 'ANONIMIZADO' }]);
   });
 
   it('un texto libre en origin_ref no aborta la supresión ni se toca', async () => {
@@ -960,7 +973,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     });
     const expected = rows.flatMap((row, index) => (originExpedienteId(row) === id ? [index] : []));
 
-    expect(expected).toHaveLength(3);
+    expect(expected).toHaveLength(6);
     expect(selected.map((row) => row.index)).toEqual(expected);
   });
 });

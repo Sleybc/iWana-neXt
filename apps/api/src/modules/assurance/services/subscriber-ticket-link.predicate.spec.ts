@@ -24,9 +24,9 @@ describe('subscriberTicketLinkPredicate (regla única ticket → suscriptor)', (
   it('cubre solicitante, asunto suscriptor y asunto contrato', () => {
     const clauses = collect(['c-1']);
     expect(clauses.map((clause) => clause.sql)).toEqual([
-      expect.stringContaining('st.requester_ref_id = :subscriberId'),
-      expect.stringContaining('st.subject_ref_id = :subscriberId'),
-      expect.stringContaining('st.subject_ref_id IN (:...subscriberContractIds)'),
+      expect.stringContaining('st.requester_ref_id = ANY(:subscriberIds::text[])'),
+      expect.stringContaining('st.subject_ref_id = ANY(:subscriberIds::text[])'),
+      expect.stringContaining('st.subject_ref_id = ANY(:subscriberContractIds::text[])'),
     ]);
     expect(clauses[2]?.params['subscriberContractIds']).toEqual(['c-1']);
   });
@@ -38,10 +38,10 @@ describe('subscriberTicketLinkPredicate (regla única ticket → suscriptor)', (
   it('cubre el ticket cuyo asunto es el expediente del suscriptor (instalación automática)', () => {
     const clauses = collect([], 'e-1');
     expect(clauses).toHaveLength(3);
-    expect(clauses[2]?.sql).toContain('st.subject_ref_id = :subscriberExpedienteId');
+    expect(clauses[2]?.sql).toContain('st.subject_ref_id = ANY(:subscriberExpedienteIds::text[])');
     expect(clauses[2]?.params).toEqual({
       expedienteSubjectType: 'EXPEDIENTE',
-      subscriberExpedienteId: 'e-1',
+      subscriberExpedienteIds: ['e-1'],
     });
   });
 

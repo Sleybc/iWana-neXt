@@ -7,6 +7,7 @@ import {
   loadPiiAesGcmKeyPair,
 } from '../../../../common/crypto/aes-gcm.util';
 import { hmacPii, resolvePiiHashKey } from '../../../../common/crypto/pii-hash-key.util';
+import { canonicalTitularId, canonicalTitularIdSql } from '../../ports/canonical-titular-id';
 
 export interface TenantColumn {
   table_name: string;
@@ -69,14 +70,14 @@ export async function readTenantColumns(qr: QueryRunner): Promise<Map<string, Te
   return new Map(rows.map((row) => [`${row.table_name}.${row.column_name}`, row]));
 }
 
-/** Forma en que se compara una referencia guardada como texto: en minúsculas y sin espacios alrededor. */
+/** Forma en que se compara una referencia guardada como texto; la misma que da `normalizedReferenceSql`. */
 export function normalizeReference(value: string): string {
-  // Solo espacios, igual que `btrim`: las dos formas deben coincidir.
-  return value.replace(/^ +| +$/gu, '').toLowerCase();
+  // Un texto que no es un id solo pierde los espacios, igual que con `btrim`.
+  return canonicalTitularId(value) ?? value.replace(/^ +| +$/gu, '').toLowerCase();
 }
 
 function normalizedReferenceSql(column: string): string {
-  return `lower(btrim(${quoteErasureIdentifier(column)}::text))`;
+  return canonicalTitularIdSql(`${quoteErasureIdentifier(column)}::text`);
 }
 
 /** Igualdad completa y como texto: una referencia libre no se convierte a `uuid` (22P02). */

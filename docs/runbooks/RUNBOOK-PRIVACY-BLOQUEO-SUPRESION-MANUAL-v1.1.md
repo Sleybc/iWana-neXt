@@ -275,7 +275,7 @@ Ampliación por la [spec del barrido](../specs/2026-11-03-privacy-barrido-texto-
 
 **Alcance ampliado (A-1 a A-4):** órdenes de ejecución directas por `subscriber_id`; visitas y agenda ligadas solo por `contract_id` o `ticket_id`; work orders y tareas operativas ligadas a tickets del alcance.
 
-**Vínculos que identifican al titular (2026-12-17).** Regla de diseño de esta corrección, **ratificada por el CTO el 2026-12-17**. Prevalecen sobre la columna «Alcance» de A.1. En visitas, órdenes y tareas, las referencias guardadas como texto se comparan completas, sin distinguir mayúsculas ni contar los espacios de los extremos; en `support_tickets`, tal como están escritas. Una etiqueta, un código corto o un texto libre no identifican a nadie.
+**Vínculos que identifican al titular (2026-12-17).** Regla de diseño de esta corrección, **ratificada por el CTO el 2026-12-17**. Prevalecen sobre la columna «Alcance» de A.1. En visitas, órdenes y tareas, las referencias guardadas como texto se comparan completas, sin distinguir mayúsculas ni contar los espacios de los extremos. Desde el 2026-12-29, por decisión del dueño, la misma regla rige en `support_tickets`, y en todas se reconoce también el identificador sin guiones. Una etiqueta, un código corto o un texto libre no identifican a nadie.
 
 | Registro | Vínculo directo | Vínculo por origen CRM, solo si el registro no apunta a nada más |
 | --- | --- | --- |
@@ -293,12 +293,13 @@ Ampliación por la [spec del barrido](../specs/2026-11-03-privacy-barrido-texto-
 - evento directo con el expediente solo en `workOrder.sourceRef` (origen CRM): se suprime su orden de trabajo, pero el evento conserva título y dirección, y su orden de ejecución, nombre y dirección;
 - orden directa del titular enlazada a una tarea, aunque la tarea sea suya: se conserva;
 - tareas ligadas al titular solo por `execution_orders.task_id`: se conservan, porque pueden ser de otro;
-- ticket con la referencia del titular en mayúsculas o con espacios: ni se suprime ni cuenta para el deber de conservación de la PQR;
 - visitas ligadas solo por un ticket en `origin_ref` (origen Mesa de ayuda) y órdenes directas ligadas solo por un ticket (en `origin_ref_id` o `ticket_id`): se conservan, porque el ticket del titular puede tener otro solicitante;
 - visitas y órdenes directas que declaran al titular en su origen y además apuntan a otro registro: se conservan y exigen revisión manual;
 - visita sin vínculos directos cuyo evento sí es del titular, posible al editar el evento después de agendar: se conserva;
 - visita de origen CRM con el suscriptor, y no el expediente, en `origin_ref`: se conserva;
 - `origin_ref` admite texto libre y se conserva.
+
+**Titulares anonimizados antes del 2026-12-29:** repetir `--verify-only`. Puede señalar tickets que antes no veía; se limpian volviendo a pasar `anonymize-titular`.
 
 **Correcciones a A.1:** `execution_order_activities.description` usa la marca `ANONIMIZADO`, no `NULL`. El outbox no entra en la verificación de residuos.
 

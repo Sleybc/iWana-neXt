@@ -19,6 +19,7 @@ import {
 } from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
+import { subscriberTicketLinkPredicate } from '../services/subscriber-ticket-link.predicate';
 import { TicketsService } from '../services/tickets.service';
 import {
   applyTenantMigrationsInOrder,
@@ -233,7 +234,57 @@ describeWithDb('Assurance tickets por suscriptor — PostgreSQL real', () => {
     expect(listContractIdsMock).toHaveBeenCalledWith(tenantId, schemaName, subscriberId);
   });
 
-  it('usa los índices de Assurance 159 para las ramas de vínculo del filtro', async () => {
+  it('incluye el ticket con su referencia en otra forma del mismo id, y ninguno ajeno', async () => {
+    const forms = [
+      (id: string) => id.toUpperCase(),
+      (id: string) => ` ${id} `,
+      (id: string) => id.replaceAll('-', ''),
+    ];
+    const own: string[] = [];
+    // Un suscriptor propio de la prueba: el esquema se comparte con los demás casos.
+    const [id, contract, expediente] = [randomUUID(), randomUUID(), randomUUID()];
+    listContractIdsMock.mockResolvedValue([contract]);
+    findExpedienteIdMock.mockResolvedValue(expediente);
+    for (const form of forms) {
+      own.push(
+        await insertTicket({
+          requesterType: TicketRequesterType.SUBSCRIBER,
+          requesterRefId: form(id),
+        }),
+      );
+      for (const [subjectType, subjectRefId] of [
+        [TicketSubjectType.SUBSCRIBER, id],
+        [TicketSubjectType.CONTRACT, contract],
+        [TicketSubjectType.EXPEDIENTE, expediente],
+      ] as const)
+        own.push(
+          await insertTicket({
+            requesterType: TicketRequesterType.INTERNAL_USER,
+            subjectType,
+            subjectRefId: form(subjectRefId),
+          }),
+        );
+      await insertTicket({
+        requesterType: TicketRequesterType.SUBSCRIBER,
+        requesterRefId: form(randomUUID()),
+      });
+    }
+
+    for (const subscriber of [id, id.toUpperCase()]) {
+      const result = await inTenant(() =>
+        service.list({ subscriberId: subscriber } as never, actor, 'ALL', undefined),
+      );
+      expect((result.data as SupportTicket[]).map((ticket) => ticket.id).sort()).toEqual(
+        [...own].sort(),
+      );
+    }
+    const byRequester = await inTenant(() =>
+      service.list({ requesterRefId: id.toUpperCase() } as never, actor, 'ALL', undefined),
+    );
+    expect(byRequester.total).toBe(forms.length);
+  });
+
+  it('usa los índices de Assurance 159 para buscar las filas del filtro', async () => {
     await dataSource.query(
       `INSERT INTO ${quotedSchema}.support_tickets (
          id, tenant_id, ticket_number, type, status, priority, source, subject,
@@ -259,28 +310,27 @@ describeWithDb('Assurance tickets por suscriptor — PostgreSQL real', () => {
     );
     await dataSource.query(`ANALYZE ${quotedSchema}.support_tickets`);
 
-    const plan = await runInTenantSchema(dataSource, schemaName, async (queryRunner) => {
-      return queryRunner.query(
-        `EXPLAIN (ANALYZE, FORMAT JSON)
-         SELECT st.id
-           FROM support_tickets st
-          WHERE st.tenant_id = $1
-            AND (
-              (st.requester_type = $2 AND st.requester_ref_id = $3)
-              OR (st.subject_type = $4 AND st.subject_ref_id = $3)
-              OR (st.subject_type = $5 AND st.subject_ref_id = ANY($6::varchar[]))
-            )`,
-        [
-          tenantId,
-          TicketRequesterType.SUBSCRIBER,
-          subscriberId,
-          TicketSubjectType.SUBSCRIBER,
-          TicketSubjectType.CONTRACT,
-          [contractId],
-        ],
-      );
+    interface PlanNode {
+      'Node Type': string;
+      'Parent Relationship'?: string;
+      Plans?: PlanNode[];
+    }
+    const [plan] = await runInTenantSchema(dataSource, schemaName, async (queryRunner) => {
+      const [query, parameters] = queryRunner.manager
+        .createQueryBuilder(SupportTicket, 'st')
+        .where('st.tenant_id = :tenantId', { tenantId })
+        .andWhere(subscriberTicketLinkPredicate(subscriberId, [contractId], expedienteId))
+        .getQueryAndParameters();
+      return queryRunner.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`, parameters);
     });
-    const explainJson = JSON.stringify(plan);
+    // Las subconsultas sí recorren la columna de referencia: reúnen las formas del mismo id.
+    const rowSearch = (node: PlanNode): PlanNode => ({
+      ...node,
+      Plans: (node.Plans ?? [])
+        .filter((child) => child['Parent Relationship'] !== 'InitPlan')
+        .map(rowSearch),
+    });
+    const explainJson = JSON.stringify(rowSearch(plan['QUERY PLAN'][0].Plan as PlanNode));
 
     expect(explainJson).toContain('idx_support_tickets_tenant_requester_subscriber');
     expect(explainJson).toContain('idx_support_tickets_tenant_subject');

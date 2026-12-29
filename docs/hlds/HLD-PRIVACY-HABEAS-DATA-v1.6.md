@@ -206,7 +206,7 @@ flowchart LR
      - La búsqueda de órdenes del portal consulta siempre el origen de la visita, también si difiere de su vínculo propio, y oculta la orden si algún titular no se puede comprobar.
      - La búsqueda de órdenes también consulta los titulares del evento de agenda de la orden, incluso borrado, y oculta la orden si el evento no existe.
      - La guarda de escritura sobre un titular suprimido (D-BT-7) compara la referencia en forma canónica (sin espacios, en minúsculas y con guiones), y al editar un ticket valida el titular anterior y el nuevo.
-     - La supresión de tickets sigue comparando la referencia tal como está escrita (D-BT-2). Esa diferencia está pendiente de decisión.
+     - Desde el 2026-12-29, la supresión de tickets y el plazo de la PQR comparan la referencia en esa misma forma canónica, y al guardar un ticket se escribe así. D-BT-2 sigue exigiendo tipo y referencia. Decisión del dueño.
    - **`resolve`** exige `erasure.confirm = true` y la lista exacta de candidatos (concurrencia optimista: 409 si cambió). En **una sola transacción**: plan → anonimización por los nueve participantes y Billing → verificación de residuales → `erased_at` y categorías → cierre de `RECLAMO_EN_TRAMITE` y de `DATOS_BLOQUEADOS` → auditoría con `logWithin`. Cualquier fallo revierte todo.
    - **Lo que se conserva (R6 y D-1B-7):** la solicitud y sus eventos, las autorizaciones **con su evidencia**, las marcas, la auditoría y los registros, sin sus campos personales. Los contratos se anonimizan y se conservan, con la marca visible (D-1B-5).
    - **Errores:** de dominio, con `code`. Un fallo de esquema esperable de un participante responde 503 `PRIVACY_ERASURE_PARTICIPANT_UNAVAILABLE`.

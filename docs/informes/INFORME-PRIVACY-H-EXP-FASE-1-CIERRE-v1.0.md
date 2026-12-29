@@ -208,6 +208,16 @@ Tres avisos de la revisión de `f353d20a`, reproducidos y corregidos:
 
 Las marcas de privacidad, los titulares suprimidos y el cerrojo de autorizaciones comparan los identificadores normalizados, y la auditoría guarda así `entity_id` en todos los módulos. Los registros anteriores no se modifican. Prueba: `party-id-normalization.postgres.integration.spec.ts`. Revisado por `sec-eng`: GO.
 
+### Referencias de tickets normalizadas (2026-12-29)
+
+La supresión, el plazo de la PQR y el vínculo con el suscriptor comparan la referencia del ticket normalizada, y al crear o editar se guarda así. Visitas, órdenes y tareas usan la misma regla. Cambia la ratificada el 2026-12-17: una PQR sin responder que antes no se relacionaba con su titular ahora impide suprimirlo.
+
+**Pruebas:** `ticket-reference-normalization.postgres.integration.spec.ts`, por API, motor y CLI. Con solo este cambio sobre `7550cb26`: api 809/12.618 y 11 omitidas, integración 61/840 y 5 omitidas (también incluye `parties`, `assurance` y `audit`). `sec-eng`: GO.
+
+**Costo:** 42 ms por consulta con 100.000 tickets normalizados (antes, 0,07 ms). Bajarlo pide un índice o normalizar los datos, con migración.
+
+**Antes de desplegar:** contar los tickets afectados en cada empresa. **Después:** repetir `--verify-only` en los titulares ya anonimizados (runbook, Anexo A).
+
 ### Gates
 
 | Gate sobre el código final | Resultado (línea base) |
@@ -252,6 +262,7 @@ Las marcas de privacidad, los titulares suprimidos y el cerrojo de autorizacione
 | Baja, leído en el código | `processSolicitud` no repite la condición de retención: una marca abierta durante el lote podría costar el documento de una negativa anterior por `DEBER_CONTRACTUAL` | Repetirla tras bloquear la fila |
 | Baja, reproducido | `anonymize-titular` pide como del titular un expediente enlazado que tiene número cifrado pero no HMAC, y con `--confirm-unmatched` lo anonimiza | Detenerse si hay número y falta el HMAC. Contarlos antes de desplegar |
 | Baja, reproducido | Un expediente suelto cuyo número es el de otra ficha sin contrato se anonimiza si se indica y se confirma | Detenerse: el sistema ya sabe que es de otra ficha |
+| Baja, leído en el código | Buscar tickets por nombre del cliente, y el control previo a revertir una importación, no reconocen referencias antiguas sin normalizar | Usar la misma comparación |
 | Baja, reproducido | La nota de una tarea completada después de minimizar la solicitud no se limpia | Limpiarla en la corrida siguiente |
 | Baja, leído en el código | Un error SQL al evaluar a un titular bloqueado por deber legal aborta el lote y tapa la causa | El mismo savepoint que ya usan las negadas por contrato |
 

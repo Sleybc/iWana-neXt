@@ -9,7 +9,13 @@ import {
   TicketSlaPolicy,
   TicketTimelineEvent,
 } from '@iwana/db';
-import { TicketStatus, TicketSubjectType, UserRole } from '@iwana/shared';
+import {
+  TicketRequesterType,
+  TicketStatus,
+  TicketSubjectType,
+  TicketType,
+  UserRole,
+} from '@iwana/shared';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { assertTitularWritable } from '../../crm/subscribers/guards/assert-titular-writable';
@@ -304,7 +310,7 @@ describeWithDb('Tickets — escrituras y titular anonimizado (PostgreSQL real)',
       );
 
       expect(await stored(ticketId)).toMatchObject({
-        requester_ref_id: ids.otherLiveSubscriber.toUpperCase(),
+        requester_ref_id: ids.otherLiveSubscriber,
         subject_ref_id: ids.liveExpediente,
       });
     });
@@ -323,6 +329,100 @@ describeWithDb('Tickets — escrituras y titular anonimizado (PostgreSQL real)',
         tickets.update(ticketId, { subjectType: null, subjectRefId: null }, actor, 'ALL'),
       );
       expect(await stored(ticketId)).toMatchObject({ subject_type: null, subject_ref_id: null });
+    });
+  });
+
+  describe('la referencia a un titular se guarda normalizada', () => {
+    const forms: Array<[string, (id: string) => string]> = [
+      ['en mayúsculas', (id) => id.toUpperCase()],
+      ['con espacios', (id) => ` ${id} `],
+      ['sin guiones', (id) => id.replaceAll('-', '')],
+    ];
+    const create = (input: Partial<Parameters<TicketsService['create']>[0]>) =>
+      inTenant(() =>
+        tickets.create(
+          {
+            type: TicketType.CUSTOMER_INCIDENT,
+            subject: 'Asunto sintético',
+            requesterType: TicketRequesterType.SUBSCRIBER,
+            ...input,
+          } as Parameters<TicketsService['create']>[0],
+          actor,
+        ),
+      );
+
+    it.each(forms)('al crear (%s)', async (_name, form) => {
+      const ticket = await create({
+        requesterRefId: form(ids.liveSubscriber),
+        subjectType: TicketSubjectType.EXPEDIENTE,
+        subjectRefId: form(ids.liveExpediente),
+      });
+      expect(await stored(ticket.id)).toMatchObject({
+        requester_ref_id: ids.liveSubscriber,
+        subject_ref_id: ids.liveExpediente,
+      });
+    });
+
+    it.each(forms)('al editar (%s)', async (_name, form) => {
+      const ticketId = await subscriberTicket(ids.liveSubscriber);
+      await inTenant(() =>
+        tickets.update(
+          ticketId,
+          {
+            requesterRefId: form(ids.otherLiveSubscriber),
+            subjectType: TicketSubjectType.EXPEDIENTE,
+            subjectRefId: form(ids.liveExpediente),
+          },
+          actor,
+          'ALL',
+        ),
+      );
+      expect(await stored(ticketId)).toMatchObject({
+        requester_ref_id: ids.otherLiveSubscriber,
+        subject_ref_id: ids.liveExpediente,
+      });
+    });
+
+    it('al cambiar solo el tipo del asunto', async () => {
+      const ticketId = await insertTicket({
+        subject: { type: TicketSubjectType.GENERAL, id: ids.liveExpediente.toUpperCase() },
+      });
+      await inTenant(() =>
+        tickets.update(ticketId, { subjectType: TicketSubjectType.EXPEDIENTE }, actor, 'ALL'),
+      );
+      expect(await stored(ticketId)).toMatchObject({ subject_ref_id: ids.liveExpediente });
+    });
+
+    it('un texto que no es un id, o de un tipo que no es titular, se guarda igual', async () => {
+      const free = await create({
+        requesterRefId: ' Cliente 001 ',
+        subjectType: TicketSubjectType.SERVICE,
+        subjectRefId: ids.liveExpediente.toUpperCase(),
+      });
+      expect(await stored(free.id)).toMatchObject({
+        requester_ref_id: ' Cliente 001 ',
+        subject_ref_id: ids.liveExpediente.toUpperCase(),
+      });
+      const ticketId = await subscriberTicket(ids.liveSubscriber);
+      await inTenant(() =>
+        tickets.update(ticketId, { requesterRefId: ' Cliente 002 ' }, actor, 'ALL'),
+      );
+      expect(await stored(ticketId)).toMatchObject({ requester_ref_id: ' Cliente 002 ' });
+    });
+
+    it('el ticket de instalación se guarda normalizado y no se duplica por la forma del id', async () => {
+      const open = (expedienteId: string) =>
+        inTenant(() =>
+          tickets.findOrCreateInstallationTicket(
+            { expedienteId, expedienteFullName: 'Prospecto Sintético Vivo' },
+            actorId,
+          ),
+        );
+      const first = await open(ids.liveExpediente.toUpperCase());
+      expect(first.created).toBe(true);
+      expect(await stored(first.ticket.id)).toMatchObject({ subject_ref_id: ids.liveExpediente });
+      const second = await open(ids.liveExpediente);
+      expect(second).toMatchObject({ created: false, ticket: { id: first.ticket.id } });
     });
   });
 

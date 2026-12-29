@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
 import * as sql from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
+import { canonicalTitularIdSql } from '../../crm/ports/canonical-titular-id';
 import type { TitularErasureScope } from '../../crm/privacy-adapters/titular-erasure/titular-erasure.types';
 import { WfmTitularErasureParticipant } from '../../wfm/privacy/wfm-titular-erasure.participant';
 import { ExecutionOrderTitularErasureParticipant } from './execution-order-titular-erasure.participant';
@@ -61,7 +62,9 @@ describe('B3 — alcance operativo y texto libre', () => {
       qr,
       'execution_orders',
       columns,
-      expect.arrayContaining(['lower(btrim("subscriber_id"::text)) = ANY($1::text[])']),
+      expect.arrayContaining([
+        `${canonicalTitularIdSql('"subscriber_id"::text')} = ANY($1::text[])`,
+      ]),
       [['subscriber']],
     );
   });
