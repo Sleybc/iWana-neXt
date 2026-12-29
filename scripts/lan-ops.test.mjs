@@ -338,6 +338,11 @@ test('new migrations are rehearsed on a throwaway database that is always remove
     const e = estable(t, { diff: migracion, fuente: 'ADD COLUMN x text', fallan });
     assert.equal(await e.correr('preparar', SHA), fallan.length, e.dichos.join('\n'));
     assert.match(e.leer('ensayo.yml'), /network_mode: none/);
+    assert.match(e.leer('ensayo.yml'), /tmpfs: \[\/var\/lib\/postgresql\]/);
+    // 02-audit ya viene en la copia: si se monta, pg_restore --exit-on-error choca.
+    assert.deepEqual(e.leer('ensayo.yml').match(/volumes: .*/gu), [
+      'volumes: [./docker/postgres/init/01-create-roles.sh:/docker-entrypoint-initdb.d/01-create-roles.sh:ro]',
+    ]);
     assert.doesNotMatch(e.leer('ensayo.yml'), new RegExp(SECRETO));
     assert.equal(e.llamadas.at(-1).linea, `docker rm -f iwana_ensayo_${NUEVA}`);
     assert.equal(JSON.parse(e.leer('estado.json')).listo, fallan.length === 0);

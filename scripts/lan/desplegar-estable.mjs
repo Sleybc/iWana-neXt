@@ -595,7 +595,8 @@ async function ensayar(ctx, carpeta, etiqueta, copia, antes) {
       `    image: ${imagen.trim()}`,
       '    network_mode: none',
       '    tmpfs: [/var/lib/postgresql]',
-      '    volumes: [./docker/postgres/init:/docker-entrypoint-initdb.d:ro]',
+      // Solo los roles: lo demás de init ya viene en la copia y pg_restore chocaría al recrearlo.
+      '    volumes: [./docker/postgres/init/01-create-roles.sh:/docker-entrypoint-initdb.d/01-create-roles.sh:ro]',
       '    environment:',
       '      POSTGRES_USER: ${DB_BOOTSTRAP_USER}',
       '      POSTGRES_PASSWORD: ${DB_PASSWORD}',
