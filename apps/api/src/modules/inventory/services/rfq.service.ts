@@ -176,6 +176,7 @@ export class RfqService {
         const partyRefIdsToInsert = validated.partyRefIds.filter(
           (partyRefId) => !existingPartyRefIds.has(partyRefId),
         );
+        await this.supplierProfileService.assertOpenToNewPurchases(manager, partyRefIdsToInsert);
 
         if (partyRefIdsToInsert.length > 0) {
           const invitedAt = rfq.status === PurchaseRfqStatus.DRAFT ? null : new Date();

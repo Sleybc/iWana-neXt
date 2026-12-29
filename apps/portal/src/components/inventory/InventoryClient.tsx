@@ -150,6 +150,7 @@ import {
 import {
   fetchSupplierSummary,
   restrictedSupplierName,
+  restrictedPurchaseMessage,
   RESTRICTED_SUPPLIER_NAME,
 } from './purchase-supplier-labels';
 import {
@@ -1761,7 +1762,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       await loadData(true);
       return true;
     } catch (submitError) {
-      setQuoteError(mapInventoryError(submitError));
+      setQuoteError(restrictedPurchaseMessage(submitError) ?? mapInventoryError(submitError));
       return false;
     } finally {
       setIsSubmittingQuote(false);
@@ -1821,7 +1822,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       await loadData(true);
       return true;
     } catch (submitError) {
-      setAwardsError(mapInventoryError(submitError));
+      setAwardsError(restrictedPurchaseMessage(submitError) ?? mapInventoryError(submitError));
       return false;
     } finally {
       setIsSubmittingAwards(false);
@@ -2015,7 +2016,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       await loadData(true);
       return createdOrders;
     } catch (submitError) {
-      setOrderError(mapInventoryError(submitError));
+      setOrderError(restrictedPurchaseMessage(submitError) ?? mapInventoryError(submitError));
       throw submitError;
     } finally {
       setIsSubmittingOrder(false);
@@ -2076,7 +2077,9 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setLatestCounterPurchase(result);
       await loadData(true);
     } catch (submitError) {
-      setCounterPurchaseError(mapInventoryError(submitError));
+      setCounterPurchaseError(
+        restrictedPurchaseMessage(submitError) ?? mapInventoryError(submitError),
+      );
     } finally {
       setIsSubmittingCounterPurchase(false);
     }

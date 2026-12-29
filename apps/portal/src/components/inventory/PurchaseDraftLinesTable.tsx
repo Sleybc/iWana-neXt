@@ -19,6 +19,7 @@ import {
 } from '@iwana/shared';
 import type { PurchaseDraftLine } from './purchase-request-draft';
 import { getPurchaseRequestLineSourceLabel } from './inventory-labels';
+import { NEW_PURCHASE_BLOCK_REASON } from './purchase-supplier-labels';
 import { PurchaseBulkEditBar } from './PurchaseBulkEditBar';
 import { typedNumberError } from './decimal-cents';
 
@@ -135,6 +136,11 @@ export function PurchaseDraftLinesTable({
                   {line.suggestedPartyName ? (
                     <span className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {line.suggestedPartyName}
+                    </span>
+                  ) : line.blockedSupplierName ? (
+                    <span className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                      {line.blockedSupplierName}: {NEW_PURCHASE_BLOCK_REASON.toLowerCase()}. Elige
+                      otro proveedor.
                     </span>
                   ) : (
                     <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">

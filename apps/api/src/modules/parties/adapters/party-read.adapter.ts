@@ -200,6 +200,13 @@ export class PartyReadAdapter extends IPartyReadPort {
     );
   }
 
+  async listProtectedIds(
+    partyIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<Set<string>> {
+    return protectedPartyIds(this.privacyMarks, ctx.manager, partyIds);
+  }
+
   private async restrictedIds(manager: EntityManager, partyIds: string[]): Promise<Set<string>> {
     const blocked = await blockedPartyIds(this.privacyMarks, manager, partyIds);
     if (blocked.size === 0) return blocked;

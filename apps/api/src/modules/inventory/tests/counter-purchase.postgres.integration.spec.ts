@@ -155,6 +155,8 @@ const actor = { sub: randomUUID() } as never;
     const publisher = new InventoryDomainEventPublisher(new EventEmitter2());
     const costing = new InventoryCostingService();
     const parties = {
+      filterPrivacyRestrictedRefs: async () => new Set<string>(),
+      filterProtectedRefs: async () => new Set<string>(),
       filterActiveSupplierRefs: async (refs: string[]) =>
         new Set(refs.filter((ref) => activeSuppliers.has(ref))),
     } as never;

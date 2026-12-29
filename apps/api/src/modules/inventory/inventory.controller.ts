@@ -1188,7 +1188,8 @@ export class InventoryController {
     status: 409,
     description:
       'La misma clave ya registró un movimiento con otros datos. Sin clave, la misma compra con ' +
-      'otra nota.',
+      'otra nota. `PRIVACY_DATA_BLOCKED` o `PRIVACY_TITULAR_ANONYMIZED`: el proveedor tiene datos ' +
+      'bloqueados o fue suprimido.',
   })
   createCounterPurchase(
     @Body(new ZodValidationPipe(CreateCounterPurchaseSchema)) body: CreateCounterPurchaseDto,

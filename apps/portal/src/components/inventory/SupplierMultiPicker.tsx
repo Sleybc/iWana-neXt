@@ -5,9 +5,10 @@ import { purchasingApi, mapPickerSearchResponse, type PickerSearchItemDto } from
 import {
   SearchableMultiPicker,
   type SearchablePickerItem,
+  blockDisabledOptions,
 } from '@/components/shared/SearchablePicker';
 import { getPartyStatusLabel } from './inventory-labels';
-import { supplierOptionName } from './purchase-supplier-labels';
+import { NEW_PURCHASE_BLOCK_REASON, supplierOptionName } from './purchase-supplier-labels';
 
 export interface SupplierMultiSelection {
   partyRefId: string;
@@ -44,6 +45,7 @@ export function SupplierMultiPicker({
       id: option.partyRefId,
       label: supplierOptionName(option),
       sublabel: getPartyStatusLabel(option.status),
+      disabledReason: option.privacyRestricted ? NEW_PURCHASE_BLOCK_REASON : null,
     }));
 
     return mapPickerSearchResponse({ data: items, total: response.total });
@@ -57,15 +59,17 @@ export function SupplierMultiPicker({
   );
 
   return (
-    <SearchableMultiPicker
-      id={id}
-      label={label}
-      resource={{ singular: 'proveedor', plural: 'proveedores' }}
-      value={value.map((entry) => ({ id: entry.partyRefId, label: entry.displayName }))}
-      onChange={handleChange}
-      onSearch={searchSuppliers}
-      placeholder={placeholder}
-      disabled={disabled}
-    />
+    <div className="w-full min-w-0" {...blockDisabledOptions}>
+      <SearchableMultiPicker
+        id={id}
+        label={label}
+        resource={{ singular: 'proveedor', plural: 'proveedores' }}
+        value={value.map((entry) => ({ id: entry.partyRefId, label: entry.displayName }))}
+        onChange={handleChange}
+        onSearch={searchSuppliers}
+        placeholder={placeholder}
+        disabled={disabled}
+      />
+    </div>
   );
 }

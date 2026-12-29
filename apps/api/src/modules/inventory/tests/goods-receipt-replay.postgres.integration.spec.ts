@@ -189,7 +189,10 @@ interface Order {
       costing,
       publisher,
       { listByContext: async () => [] } as never,
-      { assertNotBlockedForPurchasing: async () => undefined } as never,
+      {
+        assertNotBlockedForPurchasing: async () => undefined,
+        assertOpenToNewPurchases: async () => undefined,
+      } as never,
       { filterActiveSupplierRefs: async (refs: string[]) => new Set(refs) } as never,
     );
   }, 300_000);

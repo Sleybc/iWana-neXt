@@ -225,6 +225,7 @@ describe('PurchasingPolicyService', () => {
 describe('PurchasingService', () => {
   const supplierProfileServiceMock = {
     assertNotBlockedForPurchasing: jest.fn().mockResolvedValue(undefined),
+    assertOpenToNewPurchases: jest.fn().mockResolvedValue(undefined),
   } as unknown as SupplierProfileService;
   /** Todos los proveedores de esta suite tienen rol activo; el rechazo se prueba contra PostgreSQL. */
   const supplierPartyPortMock = {

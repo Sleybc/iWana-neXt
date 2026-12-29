@@ -67,7 +67,10 @@ describe('CounterPurchaseService', () => {
     captureItemSnapshots: jest.fn().mockResolvedValue(new Map()),
     publishAfterCommittedMovement: jest.fn(),
   };
-  const supplierProfileServiceMock = { assertNotBlockedForPurchasing: jest.fn() };
+  const supplierProfileServiceMock = {
+    assertNotBlockedForPurchasing: jest.fn(),
+    assertOpenToNewPurchases: jest.fn(),
+  };
   const supplierPartyPortMock = {
     filterActiveSupplierRefs: async (refs: string[]) => new Set(refs),
   };

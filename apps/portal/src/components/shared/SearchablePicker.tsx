@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Combobox, ComboboxMulti, type ComboboxLabels, type ComboboxResult } from '@iwana/ui';
 
 /**
@@ -16,6 +16,8 @@ export interface SearchablePickerItem {
   label: string;
   /** Detalle corto; si existe, la fila muestra `label — sublabel`. */
   sublabel?: string | null | undefined;
+  /** Con motivo, la fila se ve y se anuncia, pero no se puede elegir. */
+  disabledReason?: string | null | undefined;
 }
 
 export interface SearchablePickerSearchResult {
@@ -152,20 +154,65 @@ function buildLabels(
 
 function DefaultItemContent({ item }: { item: SearchablePickerItem }) {
   const sub = item.sublabel?.trim();
-  if (!sub) {
+  if (!sub && !item.disabledReason) {
     return <span className="block truncate font-medium">{item.label}</span>;
   }
   return (
-    <span className="block min-w-0">
+    <span className={item.disabledReason ? 'block min-w-0 cursor-not-allowed' : 'block min-w-0'}>
       <span className="block truncate font-medium">{item.label}</span>
       {/* La raya larga es parte del nombre accesible «label — sublabel» (CA-PICK-04). */}
-      <span className="sr-only"> — </span>
-      <span className="block truncate text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
-        {sub}
-      </span>
+      {sub ? (
+        <>
+          <span className="sr-only"> — </span>
+          <span className="block truncate text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {sub}
+          </span>
+        </>
+      ) : null}
+      {item.disabledReason ? (
+        <>
+          <span className="sr-only"> — </span>
+          {/* atajo: `Combobox` no tiene opción deshabilitada; se marca desde aquí, subir a @iwana/ui. */}
+          <span
+            ref={markOptionDisabled}
+            data-disabled-reason=""
+            className="block text-xs font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
+          >
+            {item.disabledReason}
+          </span>
+        </>
+      ) : null}
     </span>
   );
 }
+
+function markOptionDisabled(node: HTMLElement | null) {
+  node?.closest('[role="option"]')?.setAttribute('aria-disabled', 'true');
+}
+
+function isBlockedOption(option: Element | null | undefined): boolean {
+  return Boolean(option?.querySelector('[data-disabled-reason]'));
+}
+
+/**
+ * Frena clic y Enter sobre una opción con motivo antes de que el primitive la elija. Lo pone en un
+ * contenedor el selector que ofrece filas con `disabledReason`.
+ */
+export const blockDisabledOptions = {
+  onClickCapture(event: MouseEvent<HTMLDivElement>) {
+    if (isBlockedOption((event.target as Element).closest('[role="option"]'))) {
+      event.stopPropagation();
+    }
+  },
+  onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Enter') return;
+    const activeId = (event.target as Element).getAttribute('aria-activedescendant');
+    if (activeId && isBlockedOption(document.getElementById(activeId))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },
+};
 
 /**
  * Lo que `Combobox` necesita de la API de `SearchablePicker`: los textos del recurso y la búsqueda

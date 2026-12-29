@@ -116,7 +116,11 @@ export function PurchaseRequestComposer({
   const [neededByDate, setNeededByDate] = useState(() => initialValues?.neededByDate ?? '');
   const [draft, setDraft] = useState(() =>
     initialValues
-      ? purchaseRequestLinesToDraft(initialValues.lines, supplierLabels, catalogOptions)
+      ? purchaseRequestLinesToDraft(
+          initialValues.lines,
+          { ...initialValues.supplierLabels, ...supplierLabels },
+          catalogOptions,
+        )
       : createEmptyPurchaseDraft(),
   );
   const [validationError, setValidationError] = useState<string | null>(null);

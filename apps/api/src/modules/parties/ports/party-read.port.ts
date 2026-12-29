@@ -81,6 +81,11 @@ export abstract class IPartyReadPort {
     partyIds: string[],
     ctx?: { manager: EntityManager },
   ): Promise<Set<string>>;
+  /** Los suprimidos y los bloqueados, leídos en la transacción del llamante. */
+  abstract listProtectedIds(
+    partyIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<Set<string>>;
   abstract listRoles(partyId: string): Promise<PartyRoleSnapshot[]>;
   /**
    * Filtra, en una sola consulta, los ids que corresponden a un tercero existente (no eliminado)

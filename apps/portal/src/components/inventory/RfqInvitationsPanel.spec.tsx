@@ -137,6 +137,9 @@ function buildQuote(overrides: Partial<SupplierQuoteRecord> = {}): SupplierQuote
   };
 }
 
+const buildRfqDetailDraft = () =>
+  buildRfqDetail({ rfq: { status: PurchaseRfqStatus.DRAFT }, invitations: [] });
+
 describe('RfqInvitationsPanel', () => {
   const onRefresh = jest.fn().mockResolvedValue(undefined);
 
@@ -1046,5 +1049,40 @@ describe('RfqInvitationsPanel — invitado con datos bloqueados', () => {
     expect(
       screen.getByRole('button', { name: 'Descargar PDF de Datos bloqueados (PROV-002)' }),
     ).toBeInTheDocument();
+  });
+
+  const onRefresh = jest.fn().mockResolvedValue(undefined);
+
+  it.each([
+    ['en una ronda nueva', null, 'Crear e invitar'],
+    ['en una ronda existente', buildRfqDetailDraft, 'Invitar seleccionados'],
+  ] as const)('explica el bloqueo al invitar %s', async (_case, detail, button) => {
+    const user = userEvent.setup();
+    purchasingApiMock.createRfq.mockResolvedValue(
+      buildRfqDetail({ rfq: { status: PurchaseRfqStatus.DRAFT } }).rfq,
+    );
+    purchasingApiMock.inviteSuppliers.mockRejectedValue(
+      Object.assign(new Error('texto de la API'), { code: 'PRIVACY_DATA_BLOCKED' }),
+    );
+
+    render(
+      <RfqInvitationsPanel
+        purchaseRequestId="req-1"
+        requestStatus={PurchaseRequestStatus.DRAFT}
+        rfqDetail={detail ? detail() : null}
+        onRefresh={onRefresh}
+        canManage
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Elegir Proveedor Alfa' }));
+    await user.click(screen.getByRole('button', { name: button }));
+
+    expect(
+      await screen.findByText(
+        'Los datos de este proveedor están bloqueados. No es posible iniciar compras nuevas con él.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Proveedor Alfa', { selector: 'span' })).toBeInTheDocument();
   });
 });

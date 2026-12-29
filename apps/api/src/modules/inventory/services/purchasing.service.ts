@@ -531,6 +531,12 @@ export class PurchasingService {
         }
 
         await this.assertUsableSupplier(manager, tenantId, validated.partyRefId, activeSuppliers);
+        // La que responde a una invitación es de una compra en curso.
+        if (!validated.rfqInvitationId) {
+          await this.supplierProfileService.assertOpenToNewPurchases(manager, [
+            validated.partyRefId,
+          ]);
+        }
 
         const {
           quoteAmount,
@@ -1037,6 +1043,12 @@ export class PurchasingService {
             awardInput.awardedPartyRefId,
             activeSuppliers,
           );
+          // Sin cotización ni adjudicación previa abriría una compra nueva, y con ella una orden.
+          if (!quote && !samePartyAward) {
+            await this.supplierProfileService.assertOpenToNewPurchases(manager, [
+              awardInput.awardedPartyRefId,
+            ]);
+          }
 
           // Snapshot económico (ADR-087, propuesto; adenda del informe de fase
           // §12.5): con cotización se congela desde la línea de la cotización y
@@ -1622,6 +1634,7 @@ export class PurchasingService {
     );
 
     let status = input.status;
+    let allAwarded = lines.length > 0;
     const unitCosts: string[] = [];
     for (const line of lines) {
       let award: PurchaseRequestLineAward | null = null;
@@ -1699,6 +1712,7 @@ export class PurchasingService {
         }
       }
 
+      allAwarded &&= award !== null;
       const unitCost = await this.resolveOrderLineUnitCost(manager, tenantId, line, award);
       unitCosts.push(unitCost);
 
@@ -1706,6 +1720,11 @@ export class PurchasingService {
       if (!(await this.matchesQuote(manager, tenantId, request.id, award, unitCost))) {
         status = PurchaseOrderStatus.PENDING_APPROVAL;
       }
+    }
+
+    // Solo termina lo ya adjudicado a este proveedor en esta solicitud.
+    if (!allAwarded) {
+      await this.supplierProfileService.assertOpenToNewPurchases(manager, [input.partyRefId]);
     }
 
     const orderNumber = await generateSequentialNumber(manager, {

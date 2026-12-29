@@ -309,6 +309,7 @@ describe('Purchasing flow integration (tenant-aware mock)', () => {
       } as unknown as RfqService,
       {
         assertNotBlockedForPurchasing: jest.fn().mockResolvedValue(undefined),
+        assertOpenToNewPurchases: jest.fn().mockResolvedValue(undefined),
       } as unknown as SupplierProfileService,
       {
         listByContext: jest.fn().mockResolvedValue([]),

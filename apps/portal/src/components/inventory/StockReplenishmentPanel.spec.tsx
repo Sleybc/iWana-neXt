@@ -141,6 +141,24 @@ describe('StockReplenishmentPanel', () => {
     expect(screen.queryByRole('button', { name: /Generar solicitud/ })).not.toBeInTheDocument();
   });
 
+  it('marca al proveedor preferido bloqueado para que el borrador no lo cargue', async () => {
+    const onGenerate = jest.fn();
+    listReplenishmentSuggestionsMock.mockResolvedValue([
+      buildSuggestion({
+        preferredSupplier: {
+          partyRefId: 'blocked-1',
+          displayName: 'Datos bloqueados',
+          privacyRestricted: true,
+        },
+      }),
+    ]);
+    render(<StockReplenishmentPanel onGeneratePurchaseRequest={onGenerate} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Generar solicitud de compra/i }));
+
+    expect(onGenerate.mock.calls[0][0].supplierLabels['blocked-1']).toMatch(/^Datos bloqueados \(/);
+  });
+
   it('permite editar cantidad sugerida y construye initialValues al generar', async () => {
     const onGenerate = jest.fn();
     listReplenishmentSuggestionsMock.mockResolvedValue([buildSuggestion({ itemId: 'item-1' })]);

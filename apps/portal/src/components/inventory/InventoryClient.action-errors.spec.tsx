@@ -93,13 +93,32 @@ jest.mock('./StockIssuesWorkspace', () => ({
 }));
 
 let registerCounterPurchase: (() => Promise<unknown>) | undefined;
+let purchaseActions: Record<'quote' | 'order' | 'award', () => Promise<unknown>> | undefined;
 jest.mock('./PurchaseWorkspace', () => ({
   PurchaseWorkspace: (props: {
     counterPurchaseError?: string | null;
+    quoteError?: string | null;
+    orderError?: string | null;
+    awardsError?: string | null;
+    onCreateAwards: (requestId: string, awards: unknown[]) => Promise<unknown>;
     onCounterPurchase?: (dto: unknown) => Promise<unknown>;
+    onAddQuote: (requestId: string, dto: unknown) => Promise<unknown>;
+    onCreateOrder: (dto: unknown) => Promise<unknown>;
   }) => {
     registerCounterPurchase = () => props.onCounterPurchase!({ lines: [] });
-    return <p>{props.counterPurchaseError}</p>;
+    purchaseActions = {
+      quote: () => props.onAddQuote('req-1', {}),
+      order: () => props.onCreateOrder({}),
+      award: () => props.onCreateAwards('req-1', []),
+    };
+    return (
+      <p data-testid="purchase-error">
+        {props.counterPurchaseError}
+        {props.quoteError}
+        {props.orderError}
+        {props.awardsError}
+      </p>
+    );
   },
 }));
 
@@ -181,5 +200,33 @@ describe('InventoryClient · proveedor protegido', () => {
     });
 
     expect(screen.getByTestId('supplier-error')).toHaveTextContent(message);
+  });
+});
+
+describe('InventoryClient · compra nueva a un proveedor protegido', () => {
+  it.each([
+    ['cotización', purchasingApi, 'addQuote', () => purchaseActions!.quote()],
+    ['adjudicación', purchasingApi, 'createAwards', () => purchaseActions!.award()],
+    ['orden', purchasingApi, 'createOrder', () => purchaseActions!.order()],
+    ['mostrador', inventoryApi, 'createCounterPurchase', () => registerCounterPurchase!()],
+  ])('explica en %s por qué no se puede', async (_name, api, method, run) => {
+    render(<InventoryClient initialTab="purchasing" />);
+    await waitFor(() => expect(purchaseActions).toBeDefined());
+
+    for (const [code, message] of [
+      ['PRIVACY_DATA_BLOCKED', 'están bloqueados'],
+      ['PRIVACY_TITULAR_ANONYMIZED', 'fueron eliminados'],
+    ] as const) {
+      (api[method as keyof typeof api] as jest.Mock).mockRejectedValue(
+        new ApiError(409, code, 'texto de la API'),
+      );
+      await act(async () => {
+        await run().catch(() => undefined);
+      });
+
+      expect(screen.getByTestId('purchase-error')).toHaveTextContent(
+        `Los datos de este proveedor ${message}. No es posible iniciar compras nuevas con él.`,
+      );
+    }
   });
 });

@@ -449,7 +449,10 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
         { provide: PurchaseOrderPdfService, useValue: {} },
         {
           provide: SupplierProfileService,
-          useValue: { assertNotBlockedForPurchasing: jest.fn().mockResolvedValue(undefined) },
+          useValue: {
+            assertNotBlockedForPurchasing: jest.fn().mockResolvedValue(undefined),
+            assertOpenToNewPurchases: jest.fn().mockResolvedValue(undefined),
+          },
         },
         { provide: SupplierPartyPort, useValue: supplierPartyPortMock },
         {

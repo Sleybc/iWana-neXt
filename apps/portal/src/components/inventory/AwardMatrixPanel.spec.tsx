@@ -382,6 +382,45 @@ describe('AwardMatrixPanel', () => {
     expect(onDirectAward.mock.calls[0]?.[0]).not.toHaveProperty('supplierQuoteId');
   });
 
+  it.each([
+    'Los datos de este proveedor están bloqueados. No es posible iniciar compras nuevas con él.',
+    'Los datos de este proveedor fueron eliminados. No es posible iniciar compras nuevas con él.',
+  ])('la escotilla rechazada explica el motivo y conserva lo escrito: %s', async (message) => {
+    const user = userEvent.setup();
+    purchasingApiMock.searchSuppliers.mockResolvedValue({
+      data: [
+        {
+          partyRefId: 'party-9',
+          displayName: 'Proveedor Directo',
+          status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
+          supplierCode: null,
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+    renderPanel({
+      error: message,
+      onDirectAward: jest.fn().mockRejectedValue(new Error('AWARD_NOT_SAVED')),
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Acciones' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Adjudicar a proveedor sin cotización' }),
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByRole('combobox', { name: 'Proveedor adjudicado' }), 'Proveedor');
+    await user.click(await dialog.findByRole('option', { name: /Proveedor Directo/ }));
+    await user.clear(dialog.getByLabelText(/Costo unitario/));
+    await user.type(dialog.getByLabelText(/Costo unitario/), '250000');
+    await user.click(dialog.getByRole('button', { name: 'Guardar adjudicación' }));
+
+    expect(await dialog.findByText(message)).toBeInTheDocument();
+    expect(dialog.getByLabelText(/Costo unitario/)).toHaveValue(250000);
+  });
+
   it('D6: la escotilla no lee «1.000» como un peso', async () => {
     const user = userEvent.setup();
     renderPanel({ onDirectAward: jest.fn() });

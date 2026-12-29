@@ -1,5 +1,6 @@
 import { PurchaseRequestLineSourceKind } from '@iwana/shared';
 import type { InventoryCatalogOptionRecord, PurchaseRequestLineRecord } from '@/lib/api-client';
+import { isRestrictedSupplierName } from './purchase-supplier-labels';
 
 export interface PurchaseDraftCatalogSelection {
   id: string;
@@ -20,6 +21,8 @@ export interface PurchaseDraftLine {
   unitOfMeasure: string;
   suggestedPartyRefId: string;
   suggestedPartyName: string;
+  /** Sugerido que no se cargó por tener los datos bloqueados; solo para explicarlo. */
+  blockedSupplierName?: string;
   notes: string;
 }
 
@@ -36,6 +39,13 @@ function createDraftLineId(): string {
 
   draftLineSequence += 1;
   return `draft-line-${draftLineSequence}`;
+}
+
+/** Un bloqueado no se carga como sugerido de una compra nueva. */
+function suggestedSupplier(partyRefId: string | null | undefined, name: string | null | undefined) {
+  return isRestrictedSupplierName(name)
+    ? { suggestedPartyRefId: '', suggestedPartyName: '', blockedSupplierName: name! }
+    : { suggestedPartyRefId: partyRefId ?? '', suggestedPartyName: name ?? '' };
 }
 
 export function createEmptyPurchaseDraft(): PurchaseDraftState {
@@ -65,10 +75,10 @@ export function purchaseRequestLinesToDraft(
         productLabel,
         quantityRequested: line.quantityRequested,
         unitOfMeasure: line.unitOfMeasure,
-        suggestedPartyRefId: line.suggestedPartyRefId ?? '',
-        suggestedPartyName: line.suggestedPartyRefId
-          ? (supplierLabels[line.suggestedPartyRefId] ?? '')
-          : '',
+        ...suggestedSupplier(
+          line.suggestedPartyRefId,
+          line.suggestedPartyRefId ? supplierLabels[line.suggestedPartyRefId] : '',
+        ),
         notes: line.notes ?? '',
       };
     }),
@@ -90,8 +100,7 @@ export function addCatalogSelectionToDraft(
         productLabel: `${selection.sku} - ${selection.name}`,
         quantityRequested: '1',
         unitOfMeasure: selection.purchaseUnitOfMeasure?.trim() || selection.unitOfMeasure,
-        suggestedPartyRefId: selection.preferredSupplierRefId ?? '',
-        suggestedPartyName: selection.preferredSupplierName ?? '',
+        ...suggestedSupplier(selection.preferredSupplierRefId, selection.preferredSupplierName),
         notes: '',
       })),
     ],

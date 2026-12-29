@@ -55,6 +55,7 @@ const PARTY_REF_ID = '44444444-4444-4444-8444-444444444444';
 
 const supplierProfileServiceMock = {
   assertNotBlockedForPurchasingBatch: jest.fn().mockResolvedValue(undefined),
+  assertOpenToNewPurchases: jest.fn().mockResolvedValue(undefined),
 } as unknown as SupplierProfileService;
 
 const supplierPartyPortMock = {

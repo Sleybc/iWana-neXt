@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import {
@@ -29,6 +30,7 @@ import {
   StockLot,
   StockMovement,
   StockMovementLine,
+  StockMovementTax,
   SupplierProfile,
   SupplierQuote,
   SupplierQuoteLine,
@@ -38,6 +40,7 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  DocumentTypeParty,
   InventoryItemCategory,
   InventoryItemStatus,
   InventoryTrackingMode,
@@ -48,6 +51,8 @@ import {
   PurchaseRequestStatus,
   PurchaseRequestType,
   PurchaseRfqInvitationStatus,
+  PartyRoleType,
+  PartyType,
   StockBalanceCondition,
   StockLocationStatus,
   StockLocationType,
@@ -58,6 +63,11 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { PartyReadAdapter } from '../../parties/adapters/party-read.adapter';
+import { PartyWriteAdapter } from '../../parties/adapters/party-write.adapter';
+import { PrivacyMarksAdapter } from '../../privacy/marks/privacy-marks.adapter';
+import { SupplierPartyPortAdapter } from '../ports/supplier-party.port';
+import { CounterPurchaseService } from '../services/counter-purchase.service';
 import { AssetLifecycleService } from '../services/asset-lifecycle.service';
 import { AssetLoanService } from '../services/asset-loan.service';
 import { GoodsReceiptService } from '../services/goods-receipt.service';
@@ -109,6 +119,11 @@ const withoutSupplierRole = randomUUID();
   let queries: PurchasingQueryService;
   let items: InventoryItemService;
   let publisher: InventoryDomainEventPublisher;
+  let counterPurchases: CounterPurchaseService;
+  let writer: PartyWriteAdapter;
+  let marksPort: SupplierPartyPortAdapter;
+  let documentNumber = 800_000_000;
+  const previousHashKey = process.env['PII_HASH_KEY'];
 
   const inSchema = <T>(fn: Parameters<typeof runInTenantSchema<T>>[2]) =>
     runInTenantSchema(dataSource, tenant.schemaName, fn);
@@ -117,6 +132,8 @@ const withoutSupplierRole = randomUUID();
     (await inSchema((qr) => qr.query(text, params))) as T[];
 
   beforeAll(async () => {
+    // Clave sintética de la huella: la suite no depende del `.env`.
+    process.env['PII_HASH_KEY'] = '5a'.repeat(32);
     dataSource = new DataSource({
       ...dataSourceOptions,
       entities: [
@@ -139,10 +156,13 @@ const withoutSupplierRole = randomUUID();
         StockLot,
         StockMovement,
         StockMovementLine,
+        StockMovementTax,
         SupplierQuote,
         SupplierQuoteLine,
         SupplierProfile,
         SupplierQuoteTax,
+        `${__dirname}/../../parties/entities/*.entity.ts`,
+        `${__dirname}/../../privacy/entities/party-privacy-mark.entity.ts`,
       ],
       synchronize: false,
       logging: false,
@@ -182,7 +202,14 @@ const withoutSupplierRole = randomUUID();
       ]),
     );
 
+    const config = new ConfigService();
+    const marks = new PrivacyMarksAdapter(dataSource);
+    writer = new PartyWriteAdapter(config, marks);
+    marksPort = new SupplierPartyPortAdapter(new PartyReadAdapter(dataSource, config, marks));
+    // El rol activo es de mentira; la marca de privacidad se lee de verdad.
     const parties = {
+      filterPrivacyRestrictedRefs: marksPort.filterPrivacyRestrictedRefs.bind(marksPort),
+      filterProtectedRefs: marksPort.filterProtectedRefs.bind(marksPort),
       filterActiveSupplierRefs: async (refs: string[]) =>
         new Set(refs.filter((ref) => ref !== withoutSupplierRole)),
       getSupplierSummariesBatch: async () => new Map(),
@@ -220,25 +247,31 @@ const withoutSupplierRole = randomUUID();
       loans,
     );
     const costing = new InventoryCostingService();
-    receipts = new GoodsReceiptService(
+    const ledger = new StockLedgerService(
       dataSource,
-      purchasing,
-      new StockLedgerService(
-        dataSource,
-        new StockBalanceService(dataSource),
-        assets,
-        lifecycle,
-        costing,
-        loans,
-        publisher,
-      ),
+      new StockBalanceService(dataSource),
+      assets,
+      lifecycle,
+      costing,
+      loans,
+      publisher,
+    );
+    receipts = new GoodsReceiptService(dataSource, purchasing, ledger, assets, costing, publisher);
+    counterPurchases = new CounterPurchaseService(
+      dataSource,
+      ledger,
       assets,
       costing,
       publisher,
+      { listByContext: async () => [] } as never,
+      suppliers,
+      parties,
     );
   }, 300_000);
 
   afterAll(async () => {
+    if (previousHashKey === undefined) delete process.env['PII_HASH_KEY'];
+    else process.env['PII_HASH_KEY'] = previousHashKey;
     if (dataSource?.isInitialized) {
       await dataSource.query(`DROP SCHEMA IF EXISTS "${tenant.schemaName}" CASCADE`);
       await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [tenantId]);
@@ -311,7 +344,11 @@ const withoutSupplierRole = randomUUID();
 
   const approve = (request: Request, actor = approver) =>
     run(() => purchasing.approvePurchaseRequest(request.id, {}, actor));
-  const quote = (request: Request, partyRefId = supplierA, extra: Record<string, unknown> = {}) =>
+  const quote = (
+    request: Request,
+    partyRefId: string = supplierA,
+    extra: Record<string, unknown> = {},
+  ) =>
     run(() =>
       purchasing.addSupplierQuote(
         request.id,
@@ -2019,6 +2056,368 @@ const withoutSupplierRole = randomUUID();
           `SELECT movement_number FROM stock_movements GROUP BY movement_number HAVING COUNT(*) > 1`,
         ),
       ).toEqual([]);
+    });
+  });
+
+  describe('proveedor con datos bloqueados', () => {
+    const rejected = {
+      status: 409,
+      response: {
+        code: 'PRIVACY_DATA_BLOCKED',
+        message:
+          'Los datos de este proveedor están bloqueados. No es posible iniciar compras nuevas con él.',
+      },
+    };
+    /** Tercero real: la marca se lee contra Parties. */
+    const newSupplier = () =>
+      run(() =>
+        inSchema(async ({ manager }) => {
+          const { partyId } = await writer.ensurePartyWithRole(
+            {
+              partyType: PartyType.ORGANIZATION,
+              documentType: DocumentTypeParty.NIT,
+              documentNumber: String((documentNumber += 1)),
+              displayName: 'Proveedor sintético',
+            },
+            PartyRoleType.SUPPLIER,
+            { manager },
+          );
+          return partyId;
+        }),
+      );
+    const block = (partyId: string, schema = tenant.schemaName) =>
+      sql(
+        `INSERT INTO "${schema}".party_privacy_marks (party_id, mark, event)
+         VALUES ($1, 'DATOS_BLOQUEADOS', 'OPEN')`,
+        [partyId],
+      );
+    const blockedSupplier = async () => {
+      const partyId = await newSupplier();
+      await block(partyId);
+      return partyId;
+    };
+    const written = async (request: Request) => ({
+      quotes: (
+        await sql(`SELECT id FROM supplier_quotes WHERE purchase_request_id = $1`, [request.id])
+      ).length,
+      awards: (
+        await sql(
+          `SELECT id FROM purchase_request_line_awards WHERE purchase_request_line_id = ANY($1::uuid[])`,
+          [request.lines.map((line) => line.id)],
+        )
+      ).length,
+      orders: (
+        await sql(`SELECT id FROM purchase_orders WHERE purchase_request_id = $1`, [request.id])
+      ).length,
+      status: (await statusOf(request)).request,
+    });
+    const newRound = async (request: Request) =>
+      run(() => rfqs.createFromRequest(request.id, {} as never, requester));
+    const invite = (rfqId: string, partyRefIds: string[]) =>
+      run(() => rfqs.invite(rfqId, { partyRefIds }, requester));
+    const invited = async (rfqId: string) =>
+      (
+        await sql<{ party: string }>(
+          `SELECT party_ref_id AS party FROM purchase_rfq_invitations WHERE rfq_id = $1`,
+          [rfqId],
+        )
+      ).map((row) => row.party);
+    const buyAtCounter = (partyRefId: string, itemId: string, idempotencyKey: string) =>
+      run(() =>
+        counterPurchases.record(
+          {
+            partyRefId,
+            invoiceNumber: `FAC-${idempotencyKey}`,
+            destinationLocationId: warehouse,
+            idempotencyKey,
+            lines: [{ itemId, quantityReceived: 2, unitCost: 100 }],
+          } as never,
+          requester,
+        ),
+      );
+
+    it('la compra en curso termina: cotiza, se adjudica, se ordena, se aprueba y se recibe', async () => {
+      const supplier = await newSupplier();
+      const declining = await newSupplier();
+      const request = await newRequest([5]);
+      const rfq = await newRound(request);
+      const invitations = await invite(rfq.id, [supplier, declining]);
+      const of = (party: string) => invitations.find((row) => row.partyRefId === party)!.id;
+      await run(() => rfqs.send(rfq.id, requester));
+      await block(supplier);
+      await block(declining);
+
+      // Reinvitar a quien ya está en la ronda no agrega nada.
+      await expect(invite(rfq.id, [supplier])).resolves.toHaveLength(1);
+      const offer = await quote(request, supplier, { rfqInvitationId: of(supplier) });
+      await run(() =>
+        purchasing.updateSupplierQuote(
+          request.id,
+          offer.id,
+          {
+            quoteNumber: 'COT-CORREGIDA',
+            currency: 'COP',
+            lines: [{ purchaseRequestLineId: request.lines[0]!.id, unitCost: 10 }],
+          } as never,
+          requester,
+        ),
+      );
+      await run(() => rfqs.decline(rfq.id, of(declining), {} as never, requester));
+      await approve(request);
+      await run(() => rfqs.close(rfq.id, requester));
+      await award(request, supplier, 5);
+
+      const first = await order(request, supplier, [{ line: 0, quantity: 2 }]);
+      await run(() => purchasing.cancelPurchaseOrder(first.id, { reason: 'Repetida' }, requester));
+      const pending = await order(
+        request,
+        supplier,
+        [{ line: 0, quantity: 5 }],
+        PurchaseOrderStatus.PENDING_APPROVAL,
+      );
+      await run(() => purchasing.approvePurchaseOrder(pending.id, approver));
+      await receive(pending.id, [3]);
+      await close(pending.id, 'No llega el saldo');
+
+      expect(await orderRow(pending.id)).toMatchObject({ party_ref_id: supplier });
+      expect(await written(request)).toMatchObject({ quotes: 1, awards: 1, orders: 2 });
+    });
+
+    it('un lote de invitaciones con un bloqueado no invita a nadie', async () => {
+      const blocked = await blockedSupplier();
+      const request = await newRequest([5]);
+      const rfq = await newRound(request);
+
+      await expect(invite(rfq.id, [await newSupplier(), blocked])).rejects.toMatchObject(rejected);
+      expect(await invited(rfq.id)).toEqual([]);
+    });
+
+    it('no registra una cotización sin invitación', async () => {
+      const request = await newRequest([5]);
+      const before = await written(request);
+
+      await expect(quote(request, await blockedSupplier())).rejects.toMatchObject(rejected);
+      expect(await written(request)).toEqual(before);
+    });
+
+    it('no adjudica sin cotización, salvo la adjudicación que ya existía', async () => {
+      const supplier = await newSupplier();
+      const previous = await newRequest([5]);
+      await approve(previous);
+      await award(previous, supplier, 5);
+      await block(supplier);
+      const request = await newRequest([5]);
+      await approve(request);
+
+      await expect(award(request, supplier, 5)).rejects.toMatchObject(rejected);
+      expect(await written(request)).toMatchObject({ awards: 0 });
+      await order(previous, supplier, [{ line: 0, quantity: 5 }]);
+      expect(await written(previous)).toMatchObject({ orders: 1 });
+    });
+
+    it('no crea órdenes sin adjudicación suya: ni sola, ni en lote, ni con una línea libre', async () => {
+      const supplier = await newSupplier();
+      const request = await newRequest([5, 5]);
+      await approve(request);
+      await award(request, supplier, 5, 0);
+      await block(supplier);
+      const before = await written(request);
+      const line = (index: number) => ({
+        purchaseRequestLineId: request.lines[index]!.id,
+        itemId: request.lines[index]!.itemId,
+        quantity: 1,
+        unitCost: 10,
+      });
+
+      // Línea sin adjudicar, sola y junto a una adjudicada.
+      await expect(order(request, supplier, [{ line: 1, quantity: 1 }])).rejects.toMatchObject(
+        rejected,
+      );
+      await expect(
+        order(request, supplier, [
+          { line: 0, quantity: 1 },
+          { line: null, quantity: 1, itemId: await newItem() },
+        ]),
+      ).rejects.toMatchObject(rejected);
+      await expect(
+        run(async () =>
+          purchasing.createPurchaseOrderFromRequest(
+            {
+              purchaseRequestId: request.id,
+              orders: [
+                { partyRefId: await newSupplier(), lines: [line(1)] },
+                {
+                  partyRefId: supplier,
+                  lines: [{ ...line(0), purchaseRequestLineId: null, itemId: await newItem() }],
+                },
+              ],
+            } as never,
+            requester,
+          ),
+        ),
+      ).rejects.toMatchObject(rejected);
+      expect(await written(request)).toEqual(before);
+    });
+
+    const anonymized = {
+      status: 409,
+      response: {
+        code: 'PRIVACY_TITULAR_ANONYMIZED',
+        message:
+          'Los datos de este proveedor fueron eliminados. No es posible iniciar compras nuevas con él.',
+      },
+    };
+    /** Suprimido que conserva el rol de proveedor y no tiene ficha comercial. */
+    const erasedSupplier = async () => {
+      const partyId = await newSupplier();
+      await sql(
+        `UPDATE party SET anonymized_at = now(), anonymized_request_id = gen_random_uuid() WHERE id = $1`,
+        [partyId],
+      );
+      return partyId;
+    };
+
+    it('a un suprimido no se le invita, cotiza, adjudica, ordena ni compra', async () => {
+      const erased = await erasedSupplier();
+      const request = await newRequest([5]);
+      const rfq = await newRound(request);
+      await expect(invite(rfq.id, [await newSupplier(), erased])).rejects.toMatchObject(anonymized);
+      expect(await invited(rfq.id)).toEqual([]);
+
+      const manual = await newRequest([5]);
+      await expect(quote(manual, erased)).rejects.toMatchObject(anonymized);
+      await approve(manual);
+      const before = await written(manual);
+      await expect(award(manual, erased, 5)).rejects.toMatchObject(anonymized);
+      await expect(order(manual, erased, [{ line: 0, quantity: 1 }])).rejects.toMatchObject(
+        anonymized,
+      );
+      expect(await written(manual)).toEqual(before);
+
+      const itemId = await newItem();
+      await expect(buyAtCounter(erased, itemId, `nueva-${nextSequence()}`)).rejects.toMatchObject(
+        anonymized,
+      );
+      expect(await sql(`SELECT id FROM stock_balances WHERE item_id = $1`, [itemId])).toEqual([]);
+    });
+
+    it('con un bloqueado y un suprimido en el lote responde por el primero', async () => {
+      const blocked = await blockedSupplier();
+      const erased = await erasedSupplier();
+      const rfq = await newRound(await newRequest([5]));
+
+      await expect(invite(rfq.id, [blocked, erased])).rejects.toMatchObject(rejected);
+      await expect(invite(rfq.id, [erased, blocked])).rejects.toMatchObject(anonymized);
+    });
+
+    it('no cotiza con la invitación de otro proveedor ni con la de otra solicitud', async () => {
+      const supplier = await newSupplier();
+      const request = await newRequest([5]);
+      const elsewhere = await newRequest([5]);
+      const rfq = await newRound(request);
+      const [others] = await invite(rfq.id, [await newSupplier()]);
+      await run(() => rfqs.send(rfq.id, requester));
+      const otherRound = await newRound(elsewhere);
+      const [own] = await invite(otherRound.id, [supplier]);
+      await run(() => rfqs.send(otherRound.id, requester));
+      await block(supplier);
+      const before = await written(request);
+
+      await expect(quote(request, supplier, { rfqInvitationId: others!.id })).rejects.toThrow(
+        'La cotización no corresponde al proveedor invitado.',
+      );
+      await expect(quote(request, supplier, { rfqInvitationId: own!.id })).rejects.toThrow(
+        'La cotización no corresponde a la solicitud de esta ronda.',
+      );
+      expect(await written(request)).toEqual(before);
+    });
+
+    it('la adjudicación que ya existía admite más cantidad', async () => {
+      const supplier = await newSupplier();
+      const request = await newRequest([5]);
+      await approve(request);
+      await award(request, supplier, 2);
+      await block(supplier);
+
+      await award(request, supplier, 5);
+
+      expect(
+        await sql(
+          `SELECT awarded_quantity AS quantity FROM purchase_request_line_awards
+            WHERE purchase_request_line_id = $1`,
+          [request.lines[0]!.id],
+        ),
+      ).toEqual([{ quantity: '5.00' }]);
+    });
+
+    it('no compra de mostrador, y el reintento de una compra registrada responde igual', async () => {
+      const supplier = await newSupplier();
+      const itemId = await newItem();
+      const registered = await buyAtCounter(supplier, itemId, `previa-${nextSequence()}`);
+      await block(supplier);
+      const stock = () =>
+        sql(
+          `SELECT (SELECT count(*) FROM stock_movements) AS movements,
+                  (SELECT count(*) FROM stock_lots) AS lots,
+                  (SELECT sum(quantity_on_hand) FROM stock_balances WHERE item_id = $1) AS stock`,
+          [itemId],
+        );
+      const before = await stock();
+
+      await expect(buyAtCounter(supplier, itemId, `nueva-${nextSequence()}`)).rejects.toMatchObject(
+        rejected,
+      );
+      expect(await stock()).toEqual(before);
+      const [{ key }] = (await sql<{ key: string }>(
+        `SELECT idempotency_key AS key FROM stock_movements WHERE id = $1`,
+        [registered.movement.id],
+      )) as [{ key: string }];
+      const replay = await buyAtCounter(supplier, itemId, key);
+      expect(replay.movement.id).toBe(registered.movement.id);
+      expect(await stock()).toEqual(before);
+    });
+
+    it('el bloqueo de otro tenant no cuenta', async () => {
+      const other = ephemeralSchemaName('tenant_inv_other_');
+      const otherId = randomUUID();
+      await dataSource.query(
+        `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
+         VALUES ($1, 'Otra empresa sintética', $2, $3, 'ACTIVE', 'otra@example.invalid')`,
+        [otherId, `inv-other-${otherId.slice(0, 8)}`, other],
+      );
+      await dataSource.query(`CREATE SCHEMA "${other}"`);
+      try {
+        const tenantDataSource = createTenantDataSource(
+          dataSource,
+          other,
+          `inv-other-${otherId.slice(0, 8)}`,
+        );
+        await tenantDataSource.initialize();
+        try {
+          await applyTenantMigrationsInOrder(tenantDataSource);
+        } finally {
+          await tenantDataSource.destroy();
+        }
+        const supplier = await newSupplier();
+        await sql(
+          `INSERT INTO "${other}".party
+           SELECT * FROM jsonb_populate_record(NULL::"${other}".party,
+             (SELECT to_jsonb(p) FROM "${tenant.schemaName}".party p WHERE id = $1))`,
+          [supplier],
+        );
+        await block(supplier, other);
+        const inOther = await TenantContext.run(
+          { tenantId: otherId, schemaName: other } as never,
+          () => marksPort.filterPrivacyRestrictedRefs([supplier]),
+        );
+        const request = await newRequest([5]);
+
+        await expect(quote(request, supplier)).resolves.toMatchObject({ partyRefId: supplier });
+        expect([...inOther]).toEqual([supplier]);
+      } finally {
+        await dataSource.query(`DROP SCHEMA IF EXISTS "${other}" CASCADE`);
+        await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [otherId]);
+      }
     });
   });
 

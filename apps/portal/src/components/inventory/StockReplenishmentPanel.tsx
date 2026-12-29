@@ -51,6 +51,7 @@ import {
   getMissingPurchaseFactorMessage,
   getReplenishmentCriticalityLabel,
 } from './inventory-labels';
+import { restrictedSupplierName } from './purchase-supplier-labels';
 import { useCanReadInventoryCosts } from './inventory-cost-access';
 import { supplierNameLabel, useCanReadSupplierNames } from './supplier-name-access';
 
@@ -125,7 +126,10 @@ export function buildComposerInitialValues(
     const partyRefId = suggestion.preferredSupplier?.partyRefId;
     const displayName = suggestion.preferredSupplier?.displayName?.trim();
     if (partyRefId && displayName) {
-      supplierLabels[partyRefId] = displayName;
+      // El bloqueado lleva su marca: el borrador la reconoce y no lo carga como sugerido.
+      supplierLabels[partyRefId] = suggestion.preferredSupplier?.privacyRestricted
+        ? restrictedSupplierName(partyRefId, displayName)
+        : displayName;
     }
   }
 

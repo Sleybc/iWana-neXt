@@ -49,6 +49,7 @@ import {
   formatInventoryQuantity,
   getSupplierDisplayLabel,
 } from './inventory-labels';
+import { isRestrictedPurchaseMessage } from './purchase-supplier-labels';
 import { focusElementById } from './line-focus';
 import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { AwardMatrixTable } from './AwardMatrixTable';
@@ -719,7 +720,9 @@ export function AwardMatrixPanel({
             {hatchError ? (
               <Alert variant="error">
                 <AlertTitle>No se pudo guardar</AlertTitle>
-                <AlertDescription>{hatchError}</AlertDescription>
+                <AlertDescription>
+                  {isRestrictedPurchaseMessage(error) ? error : hatchError}
+                </AlertDescription>
               </Alert>
             ) : null}
             {hatchFreeRows.length === 0 ? (

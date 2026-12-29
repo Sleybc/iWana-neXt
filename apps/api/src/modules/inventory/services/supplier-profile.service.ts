@@ -369,6 +369,33 @@ export class SupplierProfileService {
     }
   }
 
+  /**
+   * Con un tercero suprimido o bloqueado no nace una compra nueva; las que están en curso
+   * terminan, así que solo lo exigen las altas. Se lee en la transacción del llamante y responde
+   * por el primero de la lista que lo impida.
+   */
+  async assertOpenToNewPurchases(manager: EntityManager, partyRefIds: string[]): Promise<void> {
+    if (partyRefIds.length === 0) return;
+    const closed = await this.supplierPartyPort.filterProtectedRefs(partyRefIds, { manager });
+    const first = partyRefIds.find((partyRefId) => closed.has(partyRefId));
+    if (first === undefined) return;
+
+    const blocked = await this.supplierPartyPort.filterPrivacyRestrictedRefs([first], { manager });
+    throw new ConflictException(
+      blocked.has(first)
+        ? {
+            code: 'PRIVACY_DATA_BLOCKED',
+            message:
+              'Los datos de este proveedor están bloqueados. No es posible iniciar compras nuevas con él.',
+          }
+        : {
+            code: 'PRIVACY_TITULAR_ANONYMIZED',
+            message:
+              'Los datos de este proveedor fueron eliminados. No es posible iniciar compras nuevas con él.',
+          },
+    );
+  }
+
   private blockedProfileError(status: SupplierProfileStatus): BadRequestException {
     const statusLabel = status === SupplierProfileStatus.BLOCKED ? 'bloqueado' : 'inactivo';
     return new BadRequestException(

@@ -92,6 +92,12 @@ export abstract class SupplierPartyPort {
   ): Promise<{ data: SupplierPartyListItem[]; total: number; page: number; limit: number }>;
   /** Todas las referencias de proveedores activos cuyo nombre contiene el texto, sin paginar. */
   abstract searchSupplierRefs(query: string): Promise<string[]>;
+  /** De las referencias dadas, las de terceros suprimidos o bloqueados. */
+  abstract filterProtectedRefs(
+    partyRefIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<Set<string>>;
+
   /**
    * De las referencias dadas, las de terceros con datos bloqueados. Con `ctx` lee la marca en la
    * transacción del llamante.
@@ -184,6 +190,13 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       partyRefIds,
     );
     return new Set(resolved);
+  }
+
+  async filterProtectedRefs(
+    partyRefIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<Set<string>> {
+    return this.partyReadPort.listProtectedIds(partyRefIds, ctx);
   }
 
   async filterPrivacyRestrictedRefs(

@@ -620,6 +620,9 @@ export function PurchaseOrderDrawer({
                 <div className="grid gap-4 md:grid-cols-2">
                   <SupplierPicker
                     label="Proveedor"
+                    allowedRestrictedIds={
+                      detail?.awards.map((award) => award.awardedPartyRefId) ?? []
+                    }
                     value={partyRefId || null}
                     selectedLabel={partyDisplayName}
                     onChange={(nextPartyRefId, displayName) => {

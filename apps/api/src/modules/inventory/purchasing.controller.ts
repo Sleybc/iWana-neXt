@@ -248,6 +248,11 @@ export class PurchasingController {
       'La solicitud ya está aprobada, rechazada o cancelada; o la invitación fue declinada, ' +
       'venció o se canceló.',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PRIVACY_DATA_BLOCKED` o `PRIVACY_TITULAR_ANONYMIZED`: sin `rfqInvitationId`, el proveedor tiene datos bloqueados o fue suprimido.',
+  })
   addQuote(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(AddSupplierQuoteSchema)) body: AddSupplierQuoteDto,
@@ -446,7 +451,9 @@ export class PurchasingController {
     status: 409,
     description:
       'AWARD_PARTY_CONFLICT: producto ya adjudicado a otro proveedor en un tipo no PROJECT. ' +
-      'AWARD_ALREADY_ORDERED: la adjudicación que se quiere cambiar ya tiene una orden viva.',
+      'AWARD_ALREADY_ORDERED: la adjudicación que se quiere cambiar ya tiene una orden viva. ' +
+      'PRIVACY_DATA_BLOCKED o PRIVACY_TITULAR_ANONYMIZED: adjudicación nueva y sin cotización a ' +
+      'un proveedor con datos bloqueados o suprimido.',
   })
   createAwards(
     @Param('id', ParseUUIDPipe) id: string,
@@ -659,6 +666,11 @@ export class PurchasingController {
       'ORDER_EXCEEDS_REQUEST (sin adjudicación, supera lo que falta por ordenar) o ' +
       'REQUEST_LINE_REQUIRED (el producto está en varias líneas y falta purchaseRequestLineId).',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PRIVACY_DATA_BLOCKED` o `PRIVACY_TITULAR_ANONYMIZED`: el proveedor tiene datos bloqueados o fue suprimido, y alguna línea no viene de una adjudicación suya en la solicitud. En un lote no se crea ninguna orden.',
+  })
   createOrder(
     @Body(new ZodValidationPipe(CreatePurchaseOrderSchema)) body: CreatePurchaseOrderDto,
     @CurrentUser() actor: JwtPayload,
@@ -698,6 +710,11 @@ export class PurchasingController {
   @Post('rfqs/:rfqId/invitations')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @ApiOperation({ summary: 'Invitar proveedores a una solicitud de cotización' })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PRIVACY_DATA_BLOCKED` o `PRIVACY_TITULAR_ANONYMIZED`: algún proveedor por invitar tiene datos bloqueados o fue suprimido; no se invita a ninguno.',
+  })
   inviteSuppliers(
     @Param('rfqId', ParseUUIDPipe) rfqId: string,
     @Body(new ZodValidationPipe(InviteSuppliersSchema)) body: InviteSuppliersDto,

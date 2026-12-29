@@ -121,7 +121,7 @@ function buildService(manager: ReturnType<typeof buildManager>) {
       publishAfterCommittedMovement: jest.fn(),
     } as never,
     { listByContext: jest.fn().mockResolvedValue([]) } as never,
-    { assertNotBlockedForPurchasing: jest.fn() } as never,
+    { assertNotBlockedForPurchasing: jest.fn(), assertOpenToNewPurchases: jest.fn() } as never,
     { filterActiveSupplierRefs: async (refs: string[]) => new Set(refs) } as never,
   );
 

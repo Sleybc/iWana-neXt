@@ -39,6 +39,7 @@ import {
   PURCHASE_CURRENCY_OPTIONS,
   type PurchaseCurrencyOption,
 } from './inventory-labels';
+import { restrictedPurchaseMessage } from './purchase-supplier-labels';
 import {
   buildQuoteLinesPayload,
   sumQuoteLinesTotal,
@@ -265,7 +266,7 @@ export function RfqInvitationsPanel({
     } catch (caught) {
       const message =
         caught instanceof Error ? caught.message : 'No fue posible completar la acción.';
-      setError(message);
+      setError(restrictedPurchaseMessage(caught) ?? message);
       setIsBusy(false);
       return;
     }
@@ -299,13 +300,14 @@ export function RfqInvitationsPanel({
       const created = await purchasingApi.createRfq(purchaseRequestId, payload);
       try {
         await purchasingApi.inviteSuppliers(created.id, { partyRefIds });
-      } catch {
+      } catch (inviteError) {
         // Fallo parcial: la ronda ya quedó creada en el servidor (createRfq no
         // es idempotente: una segunda ronda activa se rechaza). Refrescar para
         // caer al modo «ronda existente» con la selección conservada y
         // «Invitar seleccionados» disponible, en vez de un reintento ciego que
         // produciría un 400 opaco.
         await onRefresh().catch(() => undefined);
+        if (restrictedPurchaseMessage(inviteError)) throw inviteError;
         throw new Error(
           'La ronda quedó creada, solo falta invitar. Revisa la selección y pulsa Invitar seleccionados.',
         );

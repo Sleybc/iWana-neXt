@@ -5848,6 +5848,59 @@ test.describe('Portal Inventario / SCM', () => {
     await expect(workbench.getByRole('button', { name: 'Invitar seleccionados' })).toBeVisible();
   });
 
+  test('un proveedor con datos bloqueados se ve pero no se puede invitar', async ({ page }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.purchaseRequests.unshift(
+      buildPurchaseRequest({
+        id: 'pr-rfq-restricted',
+        requestNumber: 'PR-000401',
+        title: 'Compra con datos bloqueados',
+        status: 'DRAFT',
+        approvedByUserId: null,
+      }),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith('/purchasing/providers'),
+      (route) =>
+        route.fulfill({
+          json: {
+            data: [
+              {
+                partyRefId: 'party-restricted',
+                displayName: 'Datos bloqueados',
+                status: 'ACTIVE',
+                privacyRestricted: true,
+                supplierCode: 'PROV-009',
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 20,
+          },
+        }),
+    );
+
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Compras' }).click();
+    await main.getByRole('button', { name: 'Abrir' }).first().click();
+
+    const workbench = page.getByRole('dialog').filter({ hasText: 'Trabajar solicitud' });
+    await workbench.getByRole('tab', { name: 'Cotizar' }).click();
+    await openRfqRoundSection(workbench);
+    const combobox = workbench.getByRole('combobox', { name: 'Proveedores a invitar' });
+    await combobox.fill('Datos');
+
+    const option = page.getByRole('option', { name: /PROV-009/ });
+    await expect(option).toHaveAttribute('aria-disabled', 'true');
+    await expect(option).toContainText('No disponible para compras nuevas');
+    await option.click({ force: true });
+    await combobox.press('Enter');
+
+    await expect(workbench.getByRole('button', { name: 'Crear e invitar' })).toBeDisabled();
+  });
+
   test('rechaza emitir OC a un proveedor BLOCKED (RF-PROV-08)', async ({ page }) => {
     const state = (page as unknown as { inventoryMockState: InventoryMockState })
       .inventoryMockState;

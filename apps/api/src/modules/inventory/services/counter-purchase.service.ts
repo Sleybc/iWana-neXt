@@ -265,6 +265,7 @@ export class CounterPurchaseService {
           tenantId,
           validated.partyRefId,
         );
+        await this.supplierProfileService.assertOpenToNewPurchases(manager, [validated.partyRefId]);
         await assertActiveDestinationWithManager(
           manager,
           tenantId,

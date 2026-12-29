@@ -153,3 +153,61 @@ describe('selectores con proveedores bloqueados', () => {
     }
   });
 });
+
+describe('proveedor bloqueado en una compra nueva', () => {
+  beforeEach(() => {
+    purchasingApiMock.searchSuppliers.mockResolvedValue({
+      data: [
+        {
+          partyRefId: 'blocked-1',
+          displayName: 'Datos bloqueados',
+          status: PartyStatus.ACTIVE,
+          privacyRestricted: true,
+          supplierCode: 'PROV-002',
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+  });
+
+  async function search(picker: React.ReactElement) {
+    const user = userEvent.setup();
+    render(picker);
+    await user.type(screen.getByRole('combobox'), 'Dat');
+    return { user, option: await screen.findByRole('option', { name: /PROV-002/ }) };
+  }
+
+  it.each([
+    ['individual', (onChange: jest.Mock) => <SupplierPicker value={null} onChange={onChange} />],
+    ['múltiple', (onChange: jest.Mock) => <SupplierMultiPicker value={[]} onChange={onChange} />],
+  ])(
+    'selector %s: se ve con el motivo y no se elige ni con clic ni con Enter',
+    async (_n, make) => {
+      const onChange = jest.fn();
+      const { user, option } = await search(make(onChange));
+
+      expect(option).toHaveAttribute('aria-disabled', 'true');
+      expect(option).toHaveAccessibleName(/No disponible para compras nuevas/);
+
+      await user.click(option);
+      await user.keyboard('{Enter}');
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('option', { name: /PROV-002/ })).toBeInTheDocument();
+    },
+  );
+
+  it('se elige cuando ya tiene adjudicación', async () => {
+    const onChange = jest.fn();
+    const { user, option } = await search(
+      <SupplierPicker value={null} onChange={onChange} allowedRestrictedIds={['blocked-1']} />,
+    );
+
+    expect(option).not.toHaveAttribute('aria-disabled');
+    await user.click(option);
+
+    expect(onChange).toHaveBeenCalledWith('blocked-1', 'Datos bloqueados (PROV-002)');
+  });
+});

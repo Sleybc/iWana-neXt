@@ -1,5 +1,6 @@
 import type { PurchaseRequestDetailRecord, SupplierSummaryRecord } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
+import { privacyErrorMessage } from '@/lib/privacy-error-message';
 
 /** IDs de proveedor presentes en el detalle de compra (órdenes, cotizaciones, awards, invitaciones). */
 export function collectPurchaseDetailSupplierIds(
@@ -11,6 +12,12 @@ export function collectPurchaseDetailSupplierIds(
 
   const ids = new Set<string>();
 
+  // El sugerido de una línea se resuelve para saber si el borrador puede volver a cargarlo.
+  for (const line of detail.lines ?? []) {
+    if (line.suggestedPartyRefId) {
+      ids.add(line.suggestedPartyRefId);
+    }
+  }
   for (const order of detail.orders) {
     if (order.partyRefId) {
       ids.add(order.partyRefId);
@@ -37,6 +44,27 @@ export function collectPurchaseDetailSupplierIds(
 
 /** Texto fijo con el que la API nombra a un proveedor con datos bloqueados. */
 export const RESTRICTED_SUPPLIER_NAME = 'Datos bloqueados';
+
+export const NEW_PURCHASE_BLOCK_REASON = 'No disponible para compras nuevas';
+
+const RESTRICTED_PURCHASE_MESSAGE =
+  'Los datos de este proveedor están bloqueados. No es posible iniciar compras nuevas con él.';
+
+const ERASED_PURCHASE_MESSAGE =
+  'Los datos de este proveedor fueron eliminados. No es posible iniciar compras nuevas con él.';
+
+/** `null` si el error no es por protección de datos del proveedor. */
+export function restrictedPurchaseMessage(error: unknown): string | null {
+  return privacyErrorMessage(error, RESTRICTED_PURCHASE_MESSAGE, ERASED_PURCHASE_MESSAGE);
+}
+
+export function isRestrictedPurchaseMessage(message: string | null | undefined): boolean {
+  return message === RESTRICTED_PURCHASE_MESSAGE || message === ERASED_PURCHASE_MESSAGE;
+}
+
+export function isRestrictedSupplierName(name: string | null | undefined): boolean {
+  return Boolean(name?.startsWith(RESTRICTED_SUPPLIER_NAME));
+}
 
 const restrictedTags = new Map<string, string>();
 let unnamedCount = 0;
