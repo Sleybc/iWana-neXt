@@ -1034,7 +1034,7 @@ export class AccessControlService {
     manager: EntityManager,
     tenantId: string,
   ): Promise<{ remappedProfileIds: string[]; remappedAssignmentCount: number }> {
-    // Canon V2: 9 plantillas, identificadas por su clave estable `standardTemplateRole`.
+    // Canon V2: 10 plantillas, identificadas por su clave estable `standardTemplateRole`.
     const templates = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES;
     const roles = templates.map((t) => t.baseRoleConstraint);
 

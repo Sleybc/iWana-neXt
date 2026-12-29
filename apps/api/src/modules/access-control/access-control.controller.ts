@@ -251,6 +251,7 @@ export class AccessControlController {
     UserRole.HR,
     UserRole.AUDITOR,
     UserRole.CONTRACTOR,
+    UserRole.WAREHOUSE,
   )
   @ApiOperation({ summary: 'Consultar permisos efectivos del usuario autenticado' })
   @ApiResponse({

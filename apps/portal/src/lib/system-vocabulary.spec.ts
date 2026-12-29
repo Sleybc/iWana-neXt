@@ -1,6 +1,11 @@
 // apps/portal/src/lib/system-vocabulary.spec.ts
 import { UserRole } from '@iwana/shared';
-import { getAccessProfileDisplayName, getSystemTemplateProfileName } from './system-vocabulary';
+import {
+  getAccessProfileDisplayName,
+  getSystemBaseRoleLabel,
+  getSystemTemplateProfileName,
+} from './system-vocabulary';
+import { getPortalUserRoleLabel } from './user-labels';
 
 describe('system-vocabulary', () => {
   describe('CA-ACV2-02: SYSTEM_TEMPLATE_PROFILE_NAMES extiende a 9 tipos de usuario', () => {
@@ -17,6 +22,12 @@ describe('system-vocabulary', () => {
       expect(getSystemTemplateProfileName(UserRole.TECHNICIAN)).toBe('Técnico de campo');
       expect(getSystemTemplateProfileName(UserRole.CONTRACTOR)).toBe('Contratista');
       expect(getSystemTemplateProfileName(UserRole.AUDITOR)).toBe('Auditor');
+    });
+
+    it('nombra «Compras y almacén» en la categoría y en su plantilla', () => {
+      expect(getSystemBaseRoleLabel(UserRole.WAREHOUSE)).toBe('Compras y almacén');
+      expect(getSystemTemplateProfileName(UserRole.WAREHOUSE)).toBe('Compras y almacén');
+      expect(getPortalUserRoleLabel(UserRole.WAREHOUSE)).toBe('Compras y almacén');
     });
 
     it('un perfil system sin entrada en el mapa cae a profile.name', () => {

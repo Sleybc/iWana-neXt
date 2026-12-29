@@ -954,6 +954,8 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX: Record<UserRole, AccessPermissio
     AccessPermissionKey.BILLING_PAYMENTS_READ,
   ],
   [UserRole.INVESTOR]: [],
+  // Categoría posterior a V1 (migración 253): sin claves en el catálogo anterior.
+  [UserRole.WAREHOUSE]: [],
 };
 
 export const MOD00_ACCESS_V1_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition[] = [
@@ -2174,6 +2176,17 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP,
   ],
   [UserRole.INVESTOR]: [],
+  // Sin `inventory.stock.adjust`: el ajuste se concede aparte, con un rol propio. Sin las claves
+  // transversales de las demás plantillas (migración 253).
+  [UserRole.WAREHOUSE]: [
+    AccessPermissionKey.COMMERCIAL_CATALOG_READ,
+    AccessPermissionKey.INVENTORY_COSTS_READ,
+    AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
+    AccessPermissionKey.INVENTORY_PURCHASING_READ,
+    AccessPermissionKey.INVENTORY_STOCK_MANAGE,
+    AccessPermissionKey.INVENTORY_STOCK_READ,
+    AccessPermissionKey.USERS_READ,
+  ],
 };
 
 export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition[] = [
@@ -2248,12 +2261,19 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
         permissionKey !== AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
     ),
   },
+  {
+    name: 'Acceso estándar Compras y almacén',
+    description: 'Para registrar productos, bodegas, existencias, proveedores y compras.',
+    purpose: 'Gestionar las compras y el almacén de la empresa junto con su personal.',
+    baseRoleConstraint: UserRole.WAREHOUSE,
+    permissionKeys: ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.WAREHOUSE],
+  },
 ];
 
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS`, `OLA8_236_CEILINGS` y `INVENTORY_COSTS_249_CEILINGS` de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS`, `OLA8_236_CEILINGS`, `INVENTORY_COSTS_249_CEILINGS` y `WAREHOUSE_253_CEILINGS` (se suma a los anteriores) de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -2292,21 +2312,36 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.SUPPORT,
   ],
   [AccessPermissionKey.BILLING_POLICY_MANAGE]: [],
-  [AccessPermissionKey.INVENTORY_PURCHASING_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.INVENTORY_PURCHASING_MANAGE]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.WAREHOUSE,
+  ],
   [AccessPermissionKey.INVENTORY_PURCHASING_READ]: [
     UserRole.AUDITOR,
     UserRole.NOC,
     UserRole.SUPPORT,
+    UserRole.WAREHOUSE,
   ],
   // Migración 249: quien tenía suspendida `inventory.purchasing.read` no gana los costos.
-  [AccessPermissionKey.INVENTORY_COSTS_READ]: [UserRole.AUDITOR, UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.INVENTORY_COSTS_READ]: [
+    UserRole.AUDITOR,
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.WAREHOUSE,
+  ],
   [AccessPermissionKey.INVENTORY_STOCK_ADJUST]: [],
-  [AccessPermissionKey.INVENTORY_STOCK_MANAGE]: [UserRole.NOC, UserRole.SUPPORT],
+  [AccessPermissionKey.INVENTORY_STOCK_MANAGE]: [
+    UserRole.NOC,
+    UserRole.SUPPORT,
+    UserRole.WAREHOUSE,
+  ],
   [AccessPermissionKey.INVENTORY_STOCK_READ]: [
     UserRole.AUDITOR,
     UserRole.NOC,
     UserRole.SUPPORT,
     UserRole.TECHNICIAN,
+    UserRole.WAREHOUSE,
   ],
   [AccessPermissionKey.ORGANIZATION_SITES_MANAGE]: [],
   [AccessPermissionKey.ORGANIZATION_SITES_READ]: [
@@ -2420,6 +2455,7 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.SALES,
     UserRole.ACCOUNTANT,
     UserRole.AUDITOR,
+    UserRole.WAREHOUSE,
   ],
   [AccessPermissionKey.COMMERCIAL_OFFERS_READ]: [
     UserRole.SUPPORT,
@@ -2445,7 +2481,7 @@ export const SUSPENSION_CEILINGS: Readonly<
   [AccessPermissionKey.TAXATION_SIMULATE]: [UserRole.SALES, UserRole.ACCOUNTANT],
   // Ola 7 (migración 235, `OLA7_235_CEILINGS`): gobierno y transversales. Las tres lecturas que ya
   // existían (`users.read` y las dos de access-control) solo las abría ADMIN por `@Roles`.
-  [AccessPermissionKey.USERS_READ]: [],
+  [AccessPermissionKey.USERS_READ]: [UserRole.WAREHOUSE],
   [AccessPermissionKey.USERS_EXPORT]: [],
   [AccessPermissionKey.USERS_SECURITY_READ]: [],
   [AccessPermissionKey.USERS_DATA_MANAGE]: [],

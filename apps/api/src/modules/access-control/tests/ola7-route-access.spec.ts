@@ -95,13 +95,13 @@ describe('Ola 7: acceso por permiso en gobierno y transversales', () => {
     expect(await passes(proto, 'findAll', UserRole.SUPPORT, new Set())).toBe(false);
   });
 
-  it('las plantillas estándar entran en las lecturas de usuarios solo con ADMIN (D7.2)', async () => {
+  it('las plantillas estándar entran en las lecturas de usuarios solo con ADMIN y Compras y almacén (D7.2, migración 253)', async () => {
     const { categoryKeys } = await import('./category-keys');
     const proto = UsersController.prototype;
     const passing: string[] = [];
     for (const role of Object.values(UserRole)) {
       if (await passes(proto, 'findAll', role, categoryKeys(role))) passing.push(role);
     }
-    expect(passing).toEqual([UserRole.ADMIN]);
+    expect(passing).toEqual([UserRole.ADMIN, UserRole.WAREHOUSE]);
   });
 });

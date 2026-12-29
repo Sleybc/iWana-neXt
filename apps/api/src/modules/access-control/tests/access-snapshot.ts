@@ -50,7 +50,15 @@ import {
  * El fixture versionado la compara contra esta misma función.
  */
 
-export const SNAPSHOT_ROLES: readonly string[] = [...INTERNAL_TENANT_ROLES, ...PLATFORM_ROLES];
+/**
+ * Categorías de la foto. `WAREHOUSE` es posterior (migración 253) y no tiene «antes» con qué
+ * compararse: lo que abre lo fija `warehouse-route-access.spec.ts`.
+ */
+export const SNAPSHOT_TENANT_ROLES: readonly UserRole[] = INTERNAL_TENANT_ROLES.filter(
+  (role) => role !== UserRole.WAREHOUSE,
+);
+
+export const SNAPSHOT_ROLES: readonly string[] = [...SNAPSHOT_TENANT_ROLES, ...PLATFORM_ROLES];
 
 export interface RouteSnapshot {
   /** Informativo: no entra en la comparación. */
@@ -171,7 +179,7 @@ export async function buildAccessSnapshot(
   const providers = portalSearchProviders();
   const subscriberListFields: AccessSnapshot['subscriberListFields'] = {};
   const portalSearchGroups: AccessSnapshot['portalSearchGroups'] = {};
-  for (const role of INTERNAL_TENANT_ROLES) {
+  for (const role of SNAPSHOT_TENANT_ROLES) {
     // Ola 1 B2: campos del listado por las claves `.list` de la plantilla, no por rol.
     const fields = subscriberListFieldsFor(templates.get(role) ?? new Set());
     subscriberListFields[role] = fields ? [...fields].sort() : null;
@@ -189,7 +197,7 @@ export async function buildAccessSnapshot(
 
   const subscriberSurfaces: AccessSnapshot['subscriberSurfaces'] = {};
   const allows = (id: string, role: string) => routes[id]?.allowed.includes(role) === true;
-  for (const role of INTERNAL_TENANT_ROLES) {
+  for (const role of SNAPSHOT_TENANT_ROLES) {
     subscriberSurfaces[role] = await buildSubscriberSurface(
       role,
       [...(templates.get(role) ?? [])],
@@ -204,7 +212,7 @@ export async function buildAccessSnapshot(
   }
 
   const crmSurfaces: AccessSnapshot['crmSurfaces'] = {};
-  for (const role of INTERNAL_TENANT_ROLES) {
+  for (const role of SNAPSHOT_TENANT_ROLES) {
     crmSurfaces[role] = await buildCrmSurface(role, [...(templates.get(role) ?? [])], {
       routes: new Set(
         (Object.keys(CRM_SURFACE_ROUTES) as Array<keyof typeof CRM_SURFACE_ROUTES>).filter((name) =>
@@ -333,7 +341,7 @@ export function diffSnapshots(before: AccessSnapshot, after: AccessSnapshot): st
     }
   }
 
-  for (const role of INTERNAL_TENANT_ROLES) {
+  for (const role of SNAPSHOT_TENANT_ROLES) {
     if (
       !sameList(before.subscriberListFields[role] ?? null, after.subscriberListFields[role] ?? null)
     ) {
@@ -355,7 +363,7 @@ export function diffSnapshots(before: AccessSnapshot, after: AccessSnapshot): st
     }
   }
 
-  for (const role of INTERNAL_TENANT_ROLES) {
+  for (const role of SNAPSHOT_TENANT_ROLES) {
     const wasCrm = before.crmSurfaces?.[role];
     const nowCrm = after.crmSurfaces?.[role];
     for (const name of CRM_SURFACE_NAMES) {

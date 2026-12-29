@@ -207,7 +207,7 @@ describe('Contrato de usuarios de UISP (spec 2026-11-15 usuarios, ADR-110 D15)',
   });
 
   describe('roles importables', () => {
-    it('excluye SUBSCRIBER, PARTNER e INVESTOR y conserva los demás', () => {
+    it('excluye SUBSCRIBER, PARTNER, INVESTOR y WAREHOUSE y conserva los demás', () => {
       expect(MIGRATION_IMPORTABLE_USER_ROLES).not.toContain(UserRole.SUBSCRIBER);
       expect(MIGRATION_IMPORTABLE_USER_ROLES).not.toContain(UserRole.PARTNER);
       expect(MIGRATION_IMPORTABLE_USER_ROLES).not.toContain(UserRole.INVESTOR);
@@ -217,7 +217,9 @@ describe('Contrato de usuarios de UISP (spec 2026-11-15 usuarios, ADR-110 D15)',
             (role) =>
               role !== UserRole.SUBSCRIBER &&
               role !== UserRole.PARTNER &&
-              role !== UserRole.INVESTOR,
+              role !== UserRole.INVESTOR &&
+              // Compras y almacén no se importa desde UISP (su CHECK no la admite).
+              role !== UserRole.WAREHOUSE,
           )
           .sort(),
       );

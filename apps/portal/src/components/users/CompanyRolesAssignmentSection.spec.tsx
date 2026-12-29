@@ -241,4 +241,70 @@ describe('CompanyRolesAssignmentSection', () => {
 
     expect(screen.queryByRole('link', { name: 'Perfiles de acceso' })).not.toBeInTheDocument();
   });
+
+  const FULL_ACCESS_TEXT =
+    'Con la categoría Administrador, esta persona podrá ver y cambiar todo en la empresa, sin importar los perfiles que marques. Si no debe tener acceso completo, elige otra categoría.';
+  const adminTemplate: AccessProfileView = {
+    ...suggestedProfile,
+    id: 'template-admin',
+    name: 'Administrador general',
+    baseRoleConstraint: UserRole.ADMIN,
+    standardTemplateRole: UserRole.ADMIN,
+  };
+
+  it.each([
+    ['sin marcar', [] as string[]],
+    ['marcado', ['template-admin']],
+  ])(
+    'con categoría Administrador avisa del acceso completo y nunca de «sin el acceso estándar» (%s)',
+    (_case, selectedProfileIds) => {
+      render(
+        <CompanyRolesAssignmentSection
+          layout="flat"
+          baseRole={UserRole.ADMIN}
+          availableProfiles={[adminTemplate]}
+          selectedProfileIds={selectedProfileIds}
+          compatibilityMatrix={catalog.compatibilityMatrix}
+          catalog={catalog}
+          onToggleProfile={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByText('Acceso completo')).toBeInTheDocument();
+      expect(screen.getByText(FULL_ACCESS_TEXT)).toBeInTheDocument();
+      expect(screen.queryByText('Sin el acceso estándar')).not.toBeInTheDocument();
+    },
+  );
+
+  it('el aviso de acceso completo se ve aunque no haya perfiles que asignar', () => {
+    render(
+      <CompanyRolesAssignmentSection
+        baseRole={UserRole.ADMIN}
+        availableProfiles={[]}
+        selectedProfileIds={[]}
+        compatibilityMatrix={catalog.compatibilityMatrix}
+        catalog={catalog}
+        onToggleProfile={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText(FULL_ACCESS_TEXT)).toBeVisible();
+  });
+
+  it('las demás categorías conservan el aviso de acceso estándar y no hablan de acceso completo', () => {
+    render(
+      <CompanyRolesAssignmentSection
+        layout="flat"
+        baseRole={UserRole.TECHNICIAN}
+        availableProfiles={[suggestedProfile]}
+        selectedProfileIds={[]}
+        compatibilityMatrix={catalog.compatibilityMatrix}
+        catalog={catalog}
+        onToggleProfile={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Sin el acceso estándar')).toBeInTheDocument();
+    expect(screen.queryByText('Acceso completo')).not.toBeInTheDocument();
+  });
 });

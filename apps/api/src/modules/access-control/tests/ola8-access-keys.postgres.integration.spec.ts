@@ -1,6 +1,6 @@
 /**
  * ADR-120 ola 8 (WFM y búsqueda global) contra PostgreSQL real, sin HTTP:
- * - Las 9 plantillas de la base migrada (236) coinciden con la constante en las 10 claves de la ola,
+ * - Las 10 plantillas de la base migrada (236) coinciden con la constante en las 10 claves de la ola,
  *   y el catálogo las da de alta con los textos y la finalidad de la constante.
  * - SR8-04 y SEC5-01, sobre un schema efímero con la cadena tenant completa: `wfm.schedule.read` en
  *   un perfil propio de un ACCOUNTANT y `wfm.eventualities.manage` de «Administrador general» en
@@ -90,7 +90,7 @@ describeWithDb('ADR-120 ola 8 — claves de WFM y búsqueda global (PostgreSQL r
     if (dataSource?.isInitialized) await dataSource.destroy();
   });
 
-  it('las 9 plantillas de la base migrada traen las claves de la ola que da la constante', async () => {
+  it('las 10 plantillas de la base migrada traen las claves de la ola que da la constante', async () => {
     expect(schema).toMatch(TENANT_SCHEMA);
     expect(OLA8_KEYS).toHaveLength(10);
     const rows = (await dataSource.query(
@@ -104,7 +104,7 @@ describeWithDb('ADR-120 ola 8 — claves de WFM y búsqueda global (PostgreSQL r
       [OLA8_KEYS],
     )) as Array<{ role: string; keys: string[] }>;
     const inDatabase = Object.fromEntries(rows.map((row) => [row.role, row.keys]));
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(10);
     const inConstant = Object.fromEntries(
       MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.map((template) => [
         template.baseRoleConstraint,

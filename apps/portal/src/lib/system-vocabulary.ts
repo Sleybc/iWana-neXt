@@ -20,6 +20,7 @@ const SYSTEM_BASE_ROLE_LABELS: Record<UserRole | PlatformRole, string> = {
   [UserRole.PARTNER]: 'Aliado',
   [UserRole.AUDITOR]: 'Auditor',
   [UserRole.INVESTOR]: 'Inversionista',
+  [UserRole.WAREHOUSE]: 'Compras y almacén',
   [PlatformRole.SYSTEM_ADMIN]: 'Administrador de plataforma',
   [PlatformRole.IWANA_SUPPORT]: 'Soporte iWana',
 };
@@ -34,6 +35,7 @@ const SYSTEM_TEMPLATE_PROFILE_NAMES: Partial<Record<UserRole, string>> = {
   [UserRole.HR]: 'Talento humano',
   [UserRole.CONTRACTOR]: 'Contratista',
   [UserRole.AUDITOR]: 'Auditor',
+  [UserRole.WAREHOUSE]: 'Compras y almacén',
 };
 
 interface AccessProfileNameSource {

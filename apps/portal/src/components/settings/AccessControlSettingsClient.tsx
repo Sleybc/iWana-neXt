@@ -329,7 +329,7 @@ function createDefaultProfileFormValues(): ProfileFormValues {
   };
 }
 
-/** Orden canónico de los 9 sugeridos (spec MOD00 §3.3, congelado). */
+/** Orden canónico de los 10 sugeridos (spec MOD00 §3.3; Compras y almacén va al final). */
 const SYSTEM_TEMPLATE_PROFILE_ORDER: readonly UserRole[] = [
   UserRole.ADMIN,
   UserRole.NOC,
@@ -340,6 +340,7 @@ const SYSTEM_TEMPLATE_PROFILE_ORDER: readonly UserRole[] = [
   UserRole.HR,
   UserRole.CONTRACTOR,
   UserRole.AUDITOR,
+  UserRole.WAREHOUSE,
 ];
 
 function toProfileFormValues(profile: AccessProfileView): ProfileFormValues {

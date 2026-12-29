@@ -90,6 +90,11 @@ export const STANDARD_TEMPLATE_DASHBOARD_KEYS: Readonly<
     'commercial.offers.read',
     'crm.billing_cycles.read',
   ] as AccessPermissionKey[],
+  [UserRole.WAREHOUSE]: [
+    'commercial.catalog.read',
+    'inventory.stock.read',
+    'inventory.costs.read',
+  ] as AccessPermissionKey[],
 };
 
 /**

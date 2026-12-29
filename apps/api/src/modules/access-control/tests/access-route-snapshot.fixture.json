@@ -247,6 +247,7 @@
     "route DELETE /tenants/me/plans/:planId :: guards",
     "route DELETE /wfm/events/:id :: @Permissions",
     "route DELETE /wfm/operational-eventualities/:id :: @Permissions",
+    "route GET /access-control/me/effective-permissions :: @Roles",
     "route GET /access-control/permissions :: @Roles",
     "route GET /access-control/profiles :: @Roles",
     "route GET /access-control/users/:userId/effective-permissions :: @Roles",

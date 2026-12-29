@@ -23,6 +23,7 @@ const compatibilityMatrix: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.PARTNER]: [],
   [UserRole.AUDITOR]: [],
   [UserRole.INVESTOR]: [],
+  [UserRole.WAREHOUSE]: [],
 };
 
 describe('CreateUserModal', () => {
@@ -368,6 +369,8 @@ describe('CreateUserModal', () => {
     const profiles = [
       buildProfile('tpl-tech', 'Técnico de campo', UserRole.TECHNICIAN),
       buildProfile('tpl-noc', 'Monitoreo operativo', UserRole.NOC),
+      buildProfile('tpl-admin', 'Administrador general', UserRole.ADMIN),
+      buildProfile('tpl-wh', 'Compras y almacén', UserRole.WAREHOUSE),
       buildProfile('own-1', 'Cobertura de zona', UserRole.TECHNICIAN, {
         isSystem: false,
         standardTemplateRole: null,
@@ -409,6 +412,19 @@ describe('CreateUserModal', () => {
       expect(
         screen.queryByText('Perfiles descartados por el cambio de tipo de usuario'),
       ).not.toBeInTheDocument();
+    });
+
+    it('ofrece «Compras y almacén» y marca su acceso estándar', async () => {
+      await openAs('Compras y almacén');
+      expect(await screen.findByRole('checkbox', { name: 'Compras y almacén' })).toBeChecked();
+    });
+
+    it('al elegir Administrador avisa del acceso completo, también con su perfil desmarcado', async () => {
+      await openAs('Administrador');
+      expect(await screen.findByText('Acceso completo')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Administrador general' }));
+      expect(screen.getByText('Acceso completo')).toBeInTheDocument();
+      expect(screen.queryByText('Sin el acceso estándar')).not.toBeInTheDocument();
     });
 
     it('desmarcar el acceso estándar lo avisa y se envía sin él', async () => {

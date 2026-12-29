@@ -2,15 +2,15 @@
   "version": 1,
   "shards": 2,
   "balance": {
-    "method": "ADR-122: R4.1 corre solo las 22 specs que usan la API real, en 2 partes (con una sola no cabe: la regla spread pide 9 specs entre cierre de venta y MOD13). Las pruebas simuladas corren una vez, en «E2E portal». estimatedSeconds suma el máximo de segundos por archivo medido en tres corridas, sin arranque ni preparación (130-190 s más por parte). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 % o alguna parte pase de 965 s de Playwright (80 % del tope).",
+    "method": "ADR-122: R4.1 corre solo las 23 specs que usan la API real, en 2 partes (con una sola no cabe: la regla spread pide 9 specs entre cierre de venta y MOD13). Las pruebas simuladas corren una vez, en «E2E portal». estimatedSeconds suma el máximo de segundos por archivo medido en tres corridas, sin arranque ni preparación (130-190 s más por parte). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 % o alguna parte pase de 965 s de Playwright (80 % del tope).",
     "estimatedSeconds": {
-      "1": 249,
+      "1": 253,
       "2": 296
     }
   },
   "baseline": {
-    "passed": 95,
-    "reason": "ADR-122: solo las specs con API real, 97 pruebas menos las 2 omisiones declaradas en skipped = 95. Derivada de la corrida 52330069681 (37d30de7): de 1.328 listadas, «E2E portal» omitió 78 por falta de API real; son 97 aquí al sumar las 19 simuladas que comparten archivo con ellas (18 de busqueda-global y 1 de crm-suscriptores-ux-qw-live). Subirla o bajarla exige motivo en este campo.",
+    "passed": 96,
+    "reason": "ADR-122: solo las specs con API real, 97 pruebas menos las 2 omisiones declaradas en skipped = 95. Derivada de la corrida 52330069681 (37d30de7): de 1.328 listadas, «E2E portal» omitió 78 por falta de API real; son 97 aquí al sumar las 19 simuladas que comparten archivo con ellas (18 de busqueda-global y 1 de crm-suscriptores-ux-qw-live). Subirla o bajarla exige motivo en este campo. 96: se suma portal-users-warehouse-live.spec.ts (1 prueba, categoría Compras y almacén, migración 253).",
     "skipped": [
       {
         "file": "portal-mod05-deuda-fiscal-live.spec.ts",
@@ -26,9 +26,9 @@
   },
   "portal": {
     "shards": 4,
-    "specs": 89,
+    "specs": 90,
     "passed": 1250,
-    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). Bajar passed o specs exige motivo en este campo."
+    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). 90 specs: se suma portal-users-warehouse-live.spec.ts, que aquí se omite y corre en R4.1. Bajar passed o specs exige motivo en este campo."
   },
   "groups": [
     {
@@ -145,6 +145,10 @@
     {
       "file": "portal-settings-reglas-live.spec.ts",
       "shard": 2
+    },
+    {
+      "file": "portal-users-warehouse-live.spec.ts",
+      "shard": 1
     }
   ]
 }

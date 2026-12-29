@@ -150,6 +150,7 @@ const USER_ROLES_BY_LABEL = [
   UserRole.ADMIN,
   UserRole.PARTNER,
   UserRole.AUDITOR,
+  UserRole.WAREHOUSE,
   UserRole.ACCOUNTANT,
   UserRole.CONTRACTOR,
   UserRole.INVESTOR,

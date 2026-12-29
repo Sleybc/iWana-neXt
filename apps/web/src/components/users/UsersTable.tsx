@@ -58,6 +58,7 @@ function roleBadgeVariant(role: string): BadgeVariant {
     case UserRole.SALES:
       return 'success';
     case UserRole.ACCOUNTANT:
+    case UserRole.WAREHOUSE:
       return 'primary';
     case UserRole.HR:
       return 'lime';

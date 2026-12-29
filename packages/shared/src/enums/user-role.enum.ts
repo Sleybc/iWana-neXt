@@ -24,4 +24,6 @@ export enum UserRole {
   PARTNER = 'PARTNER',
   AUDITOR = 'AUDITOR',
   INVESTOR = 'INVESTOR',
+  /** Compras y almacén (categoría interna, migración tenant 253). */
+  WAREHOUSE = 'WAREHOUSE',
 }

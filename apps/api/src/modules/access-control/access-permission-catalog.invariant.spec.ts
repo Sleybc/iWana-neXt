@@ -54,8 +54,17 @@ import {
   ACCESS_OLA8_236_TEMPLATE_ADDED,
   OLA8_236_CEILINGS,
 } from '../../../../../packages/database/src/migrations/tenant/236_access_wfm_search_keys';
+import {
+  WAREHOUSE_253_CEILINGS,
+  WAREHOUSE_253_TEMPLATE,
+} from '../../../../../packages/database/src/migrations/tenant/253_add_warehouse_user_role';
 
 const MODULES_ROOT = join(__dirname, '..');
+
+/** Las plantillas de las olas de ADR-120; «Compras y almacén» es posterior (migración 253). */
+const ADR120_TEMPLATES = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.filter(
+  (template) => template.baseRoleConstraint !== UserRole.WAREHOUSE,
+);
 
 describe('matriz de permisos de Facturación de HLD §7', () => {
   const readPermissions = [
@@ -332,13 +341,14 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     }
   });
 
-  it('canon de plantillas V2 = 9 plantillas exactas con nombres canónicos', () => {
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+  it('canon de plantillas V2 = 10 plantillas exactas con nombres canónicos', () => {
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(10);
     const names = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         'Acceso estándar Auditoría',
         'Acceso estándar Comercial',
+        'Acceso estándar Compras y almacén',
         'Acceso estándar Contable',
         'Acceso estándar Contratista',
         'Acceso estándar NOC',
@@ -360,6 +370,7 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
         UserRole.SALES,
         UserRole.SUPPORT,
         UserRole.TECHNICIAN,
+        UserRole.WAREHOUSE,
       ].sort(),
     );
     // SUBSCRIBER/PARTNER/INVESTOR sin plantilla
@@ -924,25 +935,29 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236 y la 249 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236, la 249 y la 253 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
-    expect(sorted(SUSPENSION_CEILINGS)).toEqual(
-      sorted({
-        ...OLA2_230_CEILINGS,
-        ...OLA3_231_CEILINGS,
-        ...OLA4_232_CEILINGS,
-        ...OLA5_233_CEILINGS,
-        ...OLA6_234_CEILINGS,
-        ...OLA7_235_CEILINGS,
-        ...OLA8_236_CEILINGS,
-        ...INVENTORY_COSTS_249_CEILINGS,
-      }),
-    );
+    const migrated: Record<string, readonly string[]> = {
+      ...OLA2_230_CEILINGS,
+      ...OLA3_231_CEILINGS,
+      ...OLA4_232_CEILINGS,
+      ...OLA5_233_CEILINGS,
+      ...OLA6_234_CEILINGS,
+      ...OLA7_235_CEILINGS,
+      ...OLA8_236_CEILINGS,
+      ...INVENTORY_COSTS_249_CEILINGS,
+    };
+    // La 253 suma su categoría a claves que ya tenían techo.
+    for (const [key, roles] of Object.entries(WAREHOUSE_253_CEILINGS)) {
+      migrated[key] = [...(migrated[key] ?? []), ...roles];
+    }
+    expect(sorted(SUSPENSION_CEILINGS)).toEqual(sorted(migrated));
   });
 
-  it('privacy.reference.read va en todas las plantillas y no se suspende nunca (D-4)', () => {
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+  it('privacy.reference.read va en las plantillas de las olas y no se suspende nunca (D-4)', () => {
+    // «Compras y almacén» tiene sus siete claves cerradas y ninguna pantalla suya pide finalidades.
+    for (const template of ADR120_TEMPLATES) {
       expect(template.permissionKeys).toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
     }
     expect(SUSPENDABLE_PERMISSION_KEYS).not.toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
@@ -976,8 +991,8 @@ describe('migración 234 frente a la constante (ADR-120 ola 6, SR6-03)', () => {
       [UserRole.ACCOUNTANT]: [read, manage],
       [UserRole.AUDITOR]: [read],
     };
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    expect(ADR120_TEMPLATES).toHaveLength(9);
+    for (const template of ADR120_TEMPLATES) {
       const role = template.baseRoleConstraint;
       const removed = ACCESS_OLA6_234_TEMPLATE_REMOVED[role] ?? [];
       expect({
@@ -994,7 +1009,7 @@ describe('migración 234 frente a la constante (ADR-120 ola 6, SR6-03)', () => {
   });
 
   it('ninguna plantilla excede el techo de hoy de cada clave de la ola', () => {
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    for (const template of ADR120_TEMPLATES) {
       if (template.baseRoleConstraint === UserRole.ADMIN) continue;
       for (const key of template.permissionKeys.filter((candidate) => olaKeys.has(candidate))) {
         expect({ role: template.baseRoleConstraint, key, inCeiling: true }).toEqual({
@@ -1045,8 +1060,8 @@ describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
       [UserRole.AUDITOR]: reads,
     };
     const touched = new Set<string>([...olaKeys, ...reads]);
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    expect(ADR120_TEMPLATES).toHaveLength(9);
+    for (const template of ADR120_TEMPLATES) {
       const role = template.baseRoleConstraint;
       const removed = ACCESS_OLA7_235_TEMPLATE_REMOVED[role] ?? [];
       expect({
@@ -1066,6 +1081,8 @@ describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
   it('ninguna plantilla excede el techo de hoy de cada clave de la ola, y la ADMIN_ONLY no va en ninguna', () => {
     for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
       expect(template.permissionKeys).not.toContain(AccessPermissionKey.TENANT_SETTINGS_MANAGE);
+    }
+    for (const template of ADR120_TEMPLATES) {
       if (template.baseRoleConstraint === UserRole.ADMIN) continue;
       for (const key of template.permissionKeys.filter((candidate) => olaKeys.has(candidate))) {
         expect({ role: template.baseRoleConstraint, key, inCeiling: true }).toEqual({
@@ -1090,7 +1107,7 @@ describe('migración 235 frente a la constante (ADR-120 ola 7)', () => {
   });
 
   it('D-8bis: toda plantilla con `crm.expedientes.list` lleva `lookup`, y AUDITOR lo recibe sin `crm.subscribers.list`', () => {
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    for (const template of ADR120_TEMPLATES) {
       if (!template.permissionKeys.includes(AccessPermissionKey.CRM_EXPEDIENTES_LIST)) continue;
       expect({
         role: template.baseRoleConstraint,
@@ -1233,7 +1250,7 @@ describe('claves de WFM y búsqueda global (ADR-120 ola 8, B1)', () => {
         UserRole.TECHNICIAN,
       ],
     });
-    for (const entry of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    for (const entry of ADR120_TEMPLATES) {
       if (entry.baseRoleConstraint === UserRole.ADMIN) continue;
       for (const key of entry.permissionKeys.filter((candidate) => touched.has(candidate))) {
         expect({ role: entry.baseRoleConstraint, key, inCeiling: true }).toEqual({
@@ -1288,8 +1305,8 @@ describe('migración 236 frente a la constante (ADR-120 ola 8)', () => {
       [UserRole.CONTRACTOR]: [K.WFM_SCHEDULE_READ, K.WFM_WORK_ORDERS_EXECUTE],
     };
     const touched = new Set<string>([...olaKeys, K.WFM_SCHEDULE_READ]);
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    expect(ADR120_TEMPLATES).toHaveLength(9);
+    for (const template of ADR120_TEMPLATES) {
       const role = template.baseRoleConstraint;
       expect({
         role,
@@ -1428,7 +1445,7 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       if (seededBy228.has(key)) continue;
       expect(source).toContain(`'${key}', '${text}'`);
     }
-    for (const template of MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES) {
+    for (const template of ADR120_TEMPLATES) {
       expect(source).toContain(
         `'${template.name}', '${template.baseRoleConstraint}', '${template.purpose}'`,
       );
@@ -1470,6 +1487,31 @@ describe('migración 249 frente a la constante (costos de inventario)', () => {
         .sort();
     const withCosts = templatesWith(AccessPermissionKey.INVENTORY_COSTS_READ);
     expect(withCosts).toEqual(templatesWith(AccessPermissionKey.INVENTORY_PURCHASING_READ));
-    expect(withCosts).toEqual([UserRole.ADMIN, UserRole.AUDITOR, UserRole.NOC, UserRole.SUPPORT]);
+    expect(withCosts).toEqual([
+      UserRole.ADMIN,
+      UserRole.AUDITOR,
+      UserRole.NOC,
+      UserRole.SUPPORT,
+      UserRole.WAREHOUSE,
+    ]);
+  });
+});
+
+describe('migración 253 frente a la constante (categoría Compras y almacén)', () => {
+  it('la plantilla y la matriz son las que siembra la migración', () => {
+    const template = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
+      (entry) => entry.baseRoleConstraint === UserRole.WAREHOUSE,
+    );
+    expect(template).toEqual({
+      name: WAREHOUSE_253_TEMPLATE.name,
+      description: WAREHOUSE_253_TEMPLATE.description,
+      purpose: WAREHOUSE_253_TEMPLATE.purpose,
+      baseRoleConstraint: UserRole.WAREHOUSE,
+      permissionKeys: [...WAREHOUSE_253_TEMPLATE.keys],
+    });
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.WAREHOUSE]).toEqual(
+      template?.permissionKeys,
+    );
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX[UserRole.WAREHOUSE]).toEqual([]);
   });
 });

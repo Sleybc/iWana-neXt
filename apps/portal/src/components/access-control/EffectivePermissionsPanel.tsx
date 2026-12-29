@@ -169,7 +169,11 @@ export function EffectivePermissionsPanel({
               {summary.effectivePermissions.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {summary.effectivePermissions.map((permissionKey) => (
-                    <Badge key={permissionKey} variant="neutral">
+                    <Badge
+                      key={permissionKey}
+                      variant="neutral"
+                      className="h-auto max-w-full whitespace-normal break-words py-0.5"
+                    >
                       {resolvePermissionLabel(permissionKey, catalog)}
                     </Badge>
                   ))}

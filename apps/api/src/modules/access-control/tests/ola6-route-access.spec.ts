@@ -21,9 +21,8 @@ import { CommercialTaxAliasController } from '../../taxation/commercial-tax-alia
 import { TaxRulesController } from '../../taxation/tax-rules.controller';
 import { TaxationController } from '../../taxation/taxation.controller';
 import { PermissionsGuard } from '../guards/permissions.guard';
-import { INTERNAL_TENANT_ROLES } from './access-route-inventory';
 import { categoryKeys } from './category-keys';
-import { SNAPSHOT_FIXTURE_PATH } from './access-snapshot';
+import { SNAPSHOT_FIXTURE_PATH, SNAPSHOT_TENANT_ROLES } from './access-snapshot';
 
 /**
  * ADR-120 ola 6, B3: con `@Roles` retirado, pasa quien tiene la clave. Guards reales sobre los
@@ -93,14 +92,14 @@ describe('Ola 6: acceso por permiso en comercial e impuestos', () => {
     async (_id, route) => {
       const [controllerName, method] = route.source.split('.') as [string, string];
       const passing: string[] = [];
-      for (const role of INTERNAL_TENANT_ROLES) {
+      for (const role of SNAPSHOT_TENANT_ROLES) {
         if (await passes(CONTROLLERS[controllerName]!, method, role)) {
           passing.push(role);
         }
       }
       expect(passing.sort()).toEqual(
         route.allowed
-          .filter((role) => (INTERNAL_TENANT_ROLES as readonly string[]).includes(role))
+          .filter((role) => (SNAPSHOT_TENANT_ROLES as readonly string[]).includes(role))
           .sort(),
       );
     },

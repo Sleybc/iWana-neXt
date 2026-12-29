@@ -1,6 +1,6 @@
 /**
  * ADR-120 ola 6 (comercial e impuestos) contra PostgreSQL real, sin servicios:
- * - D7.3: las 9 plantillas de la base migrada (234) coinciden con la constante en las claves de la
+ * - D7.3: las 10 plantillas de la base migrada (234) coinciden con la constante en las claves de la
  *   ola, y el catálogo las da de alta sin datos personales con los textos de la constante (SR6-03).
  *
  * - SR6-01, sobre un schema efímero con la cadena tenant completa: una plantilla estándar asignada a
@@ -78,7 +78,7 @@ describeWithDb('ADR-120 ola 6 — claves de comercial e impuestos (PostgreSQL re
     if (dataSource?.isInitialized) await dataSource.destroy();
   });
 
-  it('las 9 plantillas de la base migrada traen las claves de la ola que da la constante', async () => {
+  it('las 10 plantillas de la base migrada traen las claves de la ola que da la constante', async () => {
     expect(schema).toMatch(TENANT_SCHEMA);
     const rows = (await dataSource.query(
       `SELECT p.standard_template_role AS role,
@@ -91,7 +91,7 @@ describeWithDb('ADR-120 ola 6 — claves de comercial e impuestos (PostgreSQL re
       [OLA6_KEYS],
     )) as Array<{ role: string; keys: string[] }>;
     const inDatabase = Object.fromEntries(rows.map((row) => [row.role, row.keys]));
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(10);
     const inConstant = Object.fromEntries(
       MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.map((template) => [
         template.baseRoleConstraint,

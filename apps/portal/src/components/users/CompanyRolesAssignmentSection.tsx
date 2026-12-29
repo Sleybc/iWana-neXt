@@ -1,11 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import {
-  isAccessProfileEffectiveForUser,
-  type AccessPermissionKey,
-  type UserRole,
-} from '@iwana/shared';
+import { isAccessProfileEffectiveForUser, UserRole, type AccessPermissionKey } from '@iwana/shared';
 import type { AccessPermissionsCatalog, AccessProfileView } from '@/lib/api-client';
 import { getAccessProfileDisplayName } from '@/lib/system-vocabulary';
 import { ACCESS_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
@@ -170,9 +166,12 @@ export function CompanyRolesAssignmentSection({
     (profile) => profile.isSystem && selectedProfileIds.includes(profile.id),
   );
 
+  // Administrador conserva acceso completo con o sin perfiles (como en el API): se avisa eso y
+  // nunca que quedará sin el acceso estándar.
+  const hasFullAccess = baseRole === UserRole.ADMIN;
   const standardTemplate = findStandardTemplate(assignableProfiles, baseRole);
   const unmarkedTemplateName =
-    standardTemplate && !selectedProfileIds.includes(standardTemplate.id)
+    !hasFullAccess && standardTemplate && !selectedProfileIds.includes(standardTemplate.id)
       ? getAccessProfileDisplayName(standardTemplate)
       : null;
 
@@ -187,29 +186,44 @@ export function CompanyRolesAssignmentSection({
     />
   );
 
+  // Fuera del acordeón: no depende de que esté abierto.
+  const fullAccessAlert = hasFullAccess ? (
+    <Alert variant="warning" live="polite">
+      <AlertTitle>Acceso completo</AlertTitle>
+      <AlertDescription>
+        Con la categoría Administrador, esta persona podrá ver y cambiar todo en la empresa, sin
+        importar los perfiles que marques. Si no debe tener acceso completo, elige otra categoría.
+      </AlertDescription>
+    </Alert>
+  ) : null;
+
   if (layout === 'flat') {
     return (
       <div className="space-y-2">
         <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
           Perfiles de acceso
         </p>
+        {fullAccessAlert}
         {content}
       </div>
     );
   }
 
   return (
-    <SectionAccordion
-      variant="default"
-      {...(assignableProfiles.length > 0 ? { defaultOpen: 'access-profiles' } : {})}
-      items={[
-        {
-          id: 'access-profiles',
-          label: 'Perfiles de acceso',
-          description: 'Acceso operativo',
-          children: content,
-        },
-      ]}
-    />
+    <div className="space-y-2">
+      {fullAccessAlert}
+      <SectionAccordion
+        variant="default"
+        {...(assignableProfiles.length > 0 ? { defaultOpen: 'access-profiles' } : {})}
+        items={[
+          {
+            id: 'access-profiles',
+            label: 'Perfiles de acceso',
+            description: 'Acceso operativo',
+            children: content,
+          },
+        ]}
+      />
+    </div>
   );
 }

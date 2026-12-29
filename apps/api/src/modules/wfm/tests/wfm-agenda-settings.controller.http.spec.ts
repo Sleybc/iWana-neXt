@@ -127,6 +127,8 @@ describe('GET /wfm/agenda-settings', () => {
       UserRole.SALES,
       UserRole.SUPPORT,
       UserRole.TECHNICIAN,
+      // Migración 253: abre inventario y compras, que muestran horas.
+      UserRole.WAREHOUSE,
     ]);
   });
 

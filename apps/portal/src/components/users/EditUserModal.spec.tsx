@@ -82,6 +82,7 @@ const compatibilityMatrix: Record<UserRole, AccessPermissionKey[]> = {
   [UserRole.PARTNER]: [],
   [UserRole.AUDITOR]: [],
   [UserRole.INVESTOR]: [],
+  [UserRole.WAREHOUSE]: [],
 };
 
 describe('EditUserModal', () => {
@@ -711,6 +712,8 @@ describe('EditUserModal', () => {
         buildProfile('tpl-tech', 'Técnico de campo', UserRole.TECHNICIAN, true),
         buildProfile('tpl-noc', 'Monitoreo operativo', UserRole.NOC, true),
         buildProfile('own-1', 'Cobertura de zona', UserRole.TECHNICIAN, false),
+        buildProfile('tpl-admin', 'Administrador general', UserRole.ADMIN, true),
+        buildProfile('tpl-wh', 'Compras y almacén', UserRole.WAREHOUSE, true),
       ];
       const initialIds = ['tpl-tech', 'own-1'];
 
@@ -812,6 +815,32 @@ describe('EditUserModal', () => {
         );
         expect(screen.getByRole('checkbox', { name: 'Monitoreo operativo' })).not.toBeChecked();
       });
+
+      it.each([
+        ['Compras y almacén', 'Compras y almacén', false],
+        ['Administrador', 'Administrador general', true],
+      ])(
+        'al cambiar a %s marca su acceso estándar y avisa del acceso completo solo si aplica',
+        async (option, template, fullAccess) => {
+          render(
+            <EditUserModal
+              {...defaultModalProps}
+              availableProfiles={profiles}
+              initialCompanyRoleIds={initialIds}
+            />,
+          );
+          await screen.findByRole('dialog', { name: 'Editar usuario' });
+          expect(screen.queryByText('Acceso completo')).not.toBeInTheDocument();
+
+          fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+          fireEvent.click(await screen.findByRole('option', { name: option }));
+
+          await waitFor(() =>
+            expect(screen.getByRole('checkbox', { name: template })).toBeChecked(),
+          );
+          expect(screen.queryAllByText('Acceso completo')).toHaveLength(fullAccess ? 1 : 0);
+        },
+      );
 
       it('desmarcar el acceso estándar lo avisa y se envía sin él', async () => {
         const onSubmit = jest.fn().mockResolvedValue(undefined);

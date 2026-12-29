@@ -1,6 +1,6 @@
 /**
  * ADR-120 ola 7 (gobierno y transversales) contra PostgreSQL real, sin HTTP:
- * - D7.3: las 9 plantillas de la base migrada (235) coinciden con la constante en las claves de la
+ * - D7.3: las 10 plantillas de la base migrada (235) coinciden con la constante en las claves de la
  *   ola, y el catálogo las da de alta con los textos, la finalidad y la disponibilidad de la constante.
  * - SR7-11 y SR6-01, sobre un schema efímero con la cadena tenant completa: `users.read` en un
  *   perfil propio de un SUPPORT y la plantilla estándar asignada a otra categoría quedan suspendidos
@@ -87,7 +87,7 @@ describeWithDb('ADR-120 ola 7 — claves de gobierno y transversales (PostgreSQL
     if (dataSource?.isInitialized) await dataSource.destroy();
   });
 
-  it('las 9 plantillas de la base migrada traen las claves de la ola que da la constante', async () => {
+  it('las 10 plantillas de la base migrada traen las claves de la ola que da la constante', async () => {
     expect(schema).toMatch(TENANT_SCHEMA);
     const rows = (await dataSource.query(
       `SELECT p.standard_template_role AS role,
@@ -100,7 +100,7 @@ describeWithDb('ADR-120 ola 7 — claves de gobierno y transversales (PostgreSQL
       [OLA7_KEYS],
     )) as Array<{ role: string; keys: string[] }>;
     const inDatabase = Object.fromEntries(rows.map((row) => [row.role, row.keys]));
-    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(9);
+    expect(MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES).toHaveLength(10);
     const inConstant = Object.fromEntries(
       MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.map((template) => [
         template.baseRoleConstraint,

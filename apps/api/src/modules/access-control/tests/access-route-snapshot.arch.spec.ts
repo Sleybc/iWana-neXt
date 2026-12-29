@@ -127,7 +127,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // MOD00 §14.6: `PATCH /assurance/sla-policies/:id`, bajo `assurance.sla_policies.manage`, solo `added`.
     // MOD00 §14.3: plantillas en uso y publicación en una operación, con las claves ya
     // existentes de plantillas, solo `added`.
+    // Migración 253: `me/effective-permissions` admite además a `WAREHOUSE`; sin ella el portal no
+    // carga sus permisos.
     const admittedDebtDifferences = new Set([
+      'route GET /access-control/me/effective-permissions :: @Roles',
       'route GET /tasks/execution-order-templates/in-use :: added',
       'route POST /tasks/execution-order-templates/publications :: added',
       'route PATCH /assurance/sla-policies/:id :: added',
@@ -213,6 +216,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
           (family === 'ola7' && OLA7_ROUTE.test(id)) ||
           (family === 'ola8' && OLA8_ROUTE.test(id)) ||
           (family === 'ola3' &&
+            // No es de ninguna ola: su `@Roles` cambió con la categoría de la migración 253.
+            id !== 'GET /access-control/me/effective-permissions' &&
             !OLA4_ROUTE.test(id) &&
             !OLA5_ROUTE.test(id) &&
             !OLA6_ROUTE.test(id) &&

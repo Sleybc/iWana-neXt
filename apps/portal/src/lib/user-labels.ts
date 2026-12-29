@@ -38,6 +38,7 @@ export const PORTAL_USER_ROLE_LABELS: Record<UserRole | PlatformRole, string> = 
   [UserRole.PARTNER]: 'Aliado',
   [UserRole.AUDITOR]: 'Auditor',
   [UserRole.INVESTOR]: 'Inversionista',
+  [UserRole.WAREHOUSE]: 'Compras y almacén',
   [PlatformRole.SYSTEM_ADMIN]: 'Administrador de plataforma',
   [PlatformRole.IWANA_SUPPORT]: 'Soporte iWana',
 };

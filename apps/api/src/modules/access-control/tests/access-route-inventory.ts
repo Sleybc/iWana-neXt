@@ -220,6 +220,7 @@ export const INTERNAL_TENANT_ROLES: readonly UserRole[] = [
   UserRole.HR,
   UserRole.CONTRACTOR,
   UserRole.AUDITOR,
+  UserRole.WAREHOUSE,
 ];
 export const PLATFORM_ROLES: readonly string[] = ['SYSTEM_ADMIN', 'IWANA_SUPPORT'];
 

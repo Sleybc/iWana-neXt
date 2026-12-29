@@ -2,6 +2,7 @@ import { QueryRunner } from 'typeorm';
 import { PlatformRole, UserRole } from '@iwana/shared';
 
 import { NarrowUsersRoleToTenantDomain0850000000000 } from '../../../../../../packages/database/src/migrations/tenant/085_narrow_users_role_to_tenant_domain';
+import { AddWarehouseUserRole2530000000253 } from '../../../../../../packages/database/src/migrations/tenant/253_add_warehouse_user_role';
 
 /**
  * Regresión de la migración 085 — ADR-061 §4.
@@ -94,14 +95,26 @@ describe('Migración 085 — estrechamiento del dominio de users.role', () => {
 
     const alterSql = fake.queries.find((sql) => sql.includes(ALTER_FRAGMENT)) ?? '';
 
-    for (const role of Object.values(UserRole)) {
+    // Lo añadido después de la 085 lo lleva su propia migración (253: `WAREHOUSE`).
+    const roles085 = Object.values(UserRole).filter((role) => role !== UserRole.WAREHOUSE);
+    for (const role of roles085) {
       expect(alterSql).toContain(`'${role}'`);
     }
 
     // El acoplamiento en el otro sentido: un rol nuevo en el enum sin migración
     // provocaría un 23514 en producción. Que el conteo coincida lo detecta aquí.
     const declared = alterSql.match(/'[A-Z_]+'/g) ?? [];
-    expect(declared).toHaveLength(Object.values(UserRole).length);
+    expect(declared).toHaveLength(roles085.length);
+
+    // El dominio vigente es el de la última migración que lo declara.
+    const current = createFakeQueryRunner();
+    await new AddWarehouseUserRole2530000000253().up(current.runner);
+    const vigente = current.queries.find((sql) => sql.includes(ALTER_FRAGMENT)) ?? '';
+    expect((vigente.match(/'[A-Z_]+'/g) ?? []).sort()).toEqual(
+      Object.values(UserRole)
+        .map((role) => `'${role}'`)
+        .sort(),
+    );
   });
 
   it('los roles de plataforma quedan FUERA del dominio de la columna', async () => {

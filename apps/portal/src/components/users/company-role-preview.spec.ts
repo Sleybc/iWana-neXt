@@ -53,6 +53,7 @@ describe('buildCompanyRolePreview', () => {
         [UserRole.PARTNER]: [],
         [UserRole.AUDITOR]: [],
         [UserRole.INVESTOR]: [],
+        [UserRole.WAREHOUSE]: [],
       },
     });
 
