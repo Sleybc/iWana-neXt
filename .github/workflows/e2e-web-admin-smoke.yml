@@ -56,8 +56,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Solo el navegador: la imagen del runner ya trae sus librerías y apt ha llegado a tardar 17 min.
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
 
       - name: Run admin bootstrap smoke
         run: pnpm exec playwright test e2e/tests/web/admin-bootstrap.spec.ts --config e2e/playwright.web.config.ts --project=chromium --workers=1
