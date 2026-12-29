@@ -598,6 +598,36 @@ describe('PrivacyWorkspace', () => {
     expect(mockRouterReplace).toHaveBeenCalled();
   });
 
+  it('filtra las supresiones por revisar tras terminar el contrato', async () => {
+    setMockSearch('view=requests&pendingTask=REVISAR_SUPRESION_NEGADA');
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: new Set([AccessPermissionKey.PRIVACY_READ]),
+      hasPermission: () => true,
+      hasAnyPermission: () => true,
+      retry: jest.fn(),
+    });
+    mockPrivacyApi.listRequests.mockResolvedValue({
+      data: [],
+      meta: { total: 0, nextCursor: null, limit: 20 },
+    });
+    render(<PrivacyWorkspace />);
+
+    expect(await screen.findByText('No hay solicitudes con estos filtros')).toBeInTheDocument();
+    expect(mockPrivacyApi.listRequests).toHaveBeenCalledWith({
+      pendingTask: 'REVISAR_SUPRESION_NEGADA',
+      limit: 20,
+    });
+    expect(screen.getByRole('combobox', { name: 'Tarea pendiente' })).toHaveTextContent(
+      'Supresiones por revisar',
+    );
+    await chooseSelectOption('Tarea pendiente', 'Con o sin tareas');
+    expect(mockRouterReplace).toHaveBeenCalledWith(
+      expect.not.stringContaining('pendingTask'),
+      expect.anything(),
+    );
+  });
+
   it('pide las solicitudes una sola vez y no las repite sin una acción del usuario', async () => {
     setMockSearch('view=requests');
     mockUsePermissions.mockReturnValue({
@@ -1006,7 +1036,7 @@ describe('PrivacyWorkspace · CA-UX-PRIV-42, controles de 44 px (lg)', () => {
 
     const row = await screen.findByRole('button', { name: /Consulta · Conocer los datos/ });
     expect(row).toHaveClass('min-h-11');
-    for (const name of ['Tipo', 'Estado', 'Vencimiento']) {
+    for (const name of ['Tipo', 'Estado', 'Vencimiento', 'Tarea pendiente']) {
       expect(screen.getByRole('combobox', { name })).toHaveClass('h-11');
     }
   });

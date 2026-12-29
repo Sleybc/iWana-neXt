@@ -63,6 +63,8 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
     requesterKind?: string;
     hmac?: string | null;
     receivedAt?: string;
+    legalBasis?: 'DEBER_LEGAL_CONSERVACION' | 'DEBER_CONTRACTUAL';
+    resolvedAt?: string;
   }
 
   const inTenant = <T>(operation: (manager: EntityManager) => Promise<T>): Promise<T> =>
@@ -86,8 +88,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
             identity_verification_method, identity_verified_at, identity_verified_by,
             legal_basis, requester_document_hmac, resolved_at)
          VALUES ($1, $2, 'CONSULTA', 'SUPRIMIR', 'NO_PROCEDENTE', $3::timestamptz, '2020-05-30', $4,
-           'DOCUMENTO_PRESENCIAL', '2020-05-20T12:00:00Z', $5, 'DEBER_LEGAL_CONSERVACION', $6,
-           '2020-06-01T12:00:00Z')`,
+           'DOCUMENTO_PRESENCIAL', '2020-05-20T12:00:00Z', $5, $7, $6, $8::timestamptz)`,
       [
         id,
         input.requesterKind ?? 'TITULAR',
@@ -95,6 +96,8 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
         partyId,
         actorId,
         input.hmac === undefined ? `sintetico-${id}` : input.hmac,
+        input.legalBasis ?? 'DEBER_LEGAL_CONSERVACION',
+        input.resolvedAt ?? '2020-06-01T12:00:00Z',
       ],
     );
     return id;
@@ -628,6 +631,152 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
       anonymized: true,
       mark: 'CLOSE',
       ledger: [{ estado: 'COMPLETE' }],
+    });
+  });
+
+  describe('supresión negada por contrato vigente, con el contrato ya terminado', () => {
+    /** Titular sin marca: con contrato vigente, la negativa no lo bloquea. */
+    async function makeDenied(
+      suppressions: Suppression[] = [{}],
+      contractStatus: 'TERMINATED' | 'ACTIVE' = 'TERMINATED',
+    ) {
+      const partyId = await insertParty();
+      const { subscriberId, contractId } = await insertSubscriber(partyId, null, contractStatus);
+      const requestIds: string[] = [];
+      for (const suppression of suppressions) {
+        requestIds.push(
+          await insertSuppression(partyId, { legalBasis: 'DEBER_CONTRACTUAL', ...suppression }),
+        );
+      }
+      return { partyId, subscriberId, contractId, requestIds };
+    }
+    const reviewsOf = (requestIds: string[]) =>
+      q<{ id: string; request_id: string; due_at: string; done: boolean }>(
+        `SELECT id, request_id, due_at::text, done_at IS NOT NULL AS done
+             FROM ${s}.data_subject_request_tasks
+            WHERE kind = 'REVISAR_SUPRESION_NEGADA' AND request_id = ANY($1::uuid[])`,
+        [requestIds],
+      );
+    const completeReview = (requestIds: string[]) =>
+      q(
+        `UPDATE ${s}.data_subject_request_tasks SET done_at = now(), done_by = $2, note = 'Revisado'
+            WHERE request_id = ANY($1::uuid[])`,
+        [requestIds, actorId],
+      );
+
+    // Lo que dejó otro caso no vence ni queda pendiente en este.
+    const settleRequests = () =>
+      q(
+        `UPDATE ${s}.data_subject_requests SET legal_basis = 'OTRO', resolved_at = '2026-06-01'
+          WHERE minimized_at IS NULL AND status = 'NO_PROCEDENTE'`,
+      );
+    beforeEach(settleRequests);
+    afterAll(settleRequests);
+
+    it('queda pendiente de revisión, sin anonimizar ni minimizar, y el tenant no concilia', async () => {
+      const item = await makeDenied();
+      const preview = await inTenant((manager) => service.previewTenant(manager, FISCAL_VENCIDO));
+      expect(preview.revisionManual).toEqual([
+        { partyId: item.partyId, requestId: item.requestIds[0] },
+      ]);
+
+      const result = await runBatch();
+      await runBatch();
+
+      expect(result).toMatchObject({
+        status: 'COMPLETE',
+        counts: { titulares: 0, solicitudes: 0, failed: 0 },
+      });
+      expect(await reviewsOf(item.requestIds)).toEqual([
+        expect.objectContaining({
+          request_id: item.requestIds[0],
+          due_at: '2026-12-09',
+          done: false,
+        }),
+      ]);
+      expect(await titularState(item)).toMatchObject({
+        first_name: 'Nombre sintético',
+        anonymized: false,
+        ledger: [],
+      });
+      expect(await requestState(item.requestIds[0]!)).toMatchObject({
+        party_id: item.partyId,
+        minimized: false,
+      });
+      expect(await verify()).toMatchObject({
+        supresionesPorRevisar: 1,
+        tenantConciliado: false,
+      });
+    });
+
+    it('completada la revisión sale de la lista y la solicitud se minimiza en su plazo', async () => {
+      const item = await makeDenied([
+        { receivedAt: '2020-05-01T12:00:00Z', resolvedAt: '2020-05-15T12:00:00Z' },
+        {},
+      ]);
+      await runBatch();
+      const reviews = await reviewsOf(item.requestIds);
+      expect(reviews.map((review) => review.request_id)).toEqual([item.requestIds[1]]);
+      await completeReview(item.requestIds);
+
+      const result = await runBatch();
+      await runBatch();
+
+      expect(result.counts).toMatchObject({ titulares: 0, solicitudes: 2, failed: 0 });
+      expect(await reviewsOf(item.requestIds)).toHaveLength(1);
+      expect((await titularState(item)).anonymized).toBe(false);
+      expect(await verify()).toMatchObject({ supresionesPorRevisar: 0, tenantConciliado: true });
+    });
+
+    it('con contrato abierto o un plazo vigente no se lista, y la solicitud se conserva', async () => {
+      const open = await makeDenied([{}], 'ACTIVE');
+      const fiscal = await makeDenied();
+      await insertFiscalDocument(fiscal, '2020-08-01');
+
+      await runBatch();
+
+      const requestIds = [...open.requestIds, ...fiscal.requestIds];
+      expect(await reviewsOf(requestIds)).toEqual([]);
+      for (const id of requestIds) {
+        expect(await requestState(id)).toMatchObject({ minimized: false });
+      }
+      expect(await verify()).toMatchObject({ supresionesPorRevisar: 0, tenantConciliado: true });
+    });
+
+    it('una marca abierta solo con una negativa por contrato no anonimiza: se revisa a mano', async () => {
+      const item = await makeDenied();
+      await openMark(item.partyId, item.requestIds[0]!);
+
+      await runBatch();
+
+      expect(await titularState(item)).toMatchObject({ anonymized: false, mark: 'OPEN' });
+      expect(await reviewsOf(item.requestIds)).toHaveLength(1);
+    });
+
+    it('si después se negó por deber legal, lo atiende el motor y no se lista', async () => {
+      const item = await makeDenied([
+        {},
+        { legalBasis: 'DEBER_LEGAL_CONSERVACION', receivedAt: '2020-06-10T12:00:00Z' },
+      ]);
+      await openMark(item.partyId, item.requestIds[1]!);
+
+      await runBatch();
+
+      expect(await titularState(item)).toMatchObject({ anonymized: true, mark: 'CLOSE' });
+      expect(await reviewsOf(item.requestIds)).toEqual([]);
+      expect(await verify()).toMatchObject({ supresionesPorRevisar: 0, tenantConciliado: true });
+    });
+
+    it('un contrato terminado sin fecha también se revisa a mano', async () => {
+      const item = await makeDenied();
+      await q(`ALTER TABLE ${s}.contracts DISABLE TRIGGER USER`);
+      await q(`UPDATE ${s}.contracts SET terminated_at = NULL WHERE id = $1`, [item.contractId]);
+      await q(`ALTER TABLE ${s}.contracts ENABLE TRIGGER USER`);
+
+      const result = await runBatch();
+
+      expect(result.counts.failed).toBe(0);
+      expect(await reviewsOf(item.requestIds)).toHaveLength(1);
     });
   });
 

@@ -951,7 +951,7 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
       new PrivacyRequestsReadAdapter(dataSource).dueCounts('2026-07-08'),
     );
 
-    expect(counts).toEqual({ overdue: 1, dueSoon: 1, overdueTasks: 1 });
+    expect(counts).toEqual({ overdue: 1, dueSoon: 1, overdueTasks: 1, pendingReviews: 0 });
   });
 
   it('el retiro lleva una hora posterior a lo confirmado mientras esperaba el cerrojo', async () => {

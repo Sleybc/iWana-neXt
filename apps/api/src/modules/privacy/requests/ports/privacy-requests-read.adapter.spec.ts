@@ -78,11 +78,14 @@ describe('PrivacyRequestsReadAdapter', () => {
 
   it('calcula conteos y normaliza resultados nulos del driver', async () => {
     const adapter = new PrivacyRequestsReadAdapter({} as never);
-    manager.query.mockResolvedValueOnce([{ overdue: '3', due_soon: '2', overdue_tasks: '1' }]);
+    manager.query.mockResolvedValueOnce([
+      { overdue: '3', due_soon: '2', overdue_tasks: '1', pending_reviews: '4' },
+    ]);
     await expect(adapter.dueCounts('2026-10-14')).resolves.toEqual({
       overdue: 3,
       dueSoon: 2,
       overdueTasks: 1,
+      pendingReviews: 4,
     });
 
     manager.query.mockResolvedValueOnce([]);
@@ -90,6 +93,7 @@ describe('PrivacyRequestsReadAdapter', () => {
       overdue: 0,
       dueSoon: 0,
       overdueTasks: 0,
+      pendingReviews: 0,
     });
   });
 });

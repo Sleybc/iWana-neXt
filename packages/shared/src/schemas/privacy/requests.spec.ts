@@ -37,6 +37,8 @@ describe('contratos de solicitudes de privacidad v1.1', () => {
       'FORMULAR_DENUNCIA_OPERADOR',
       'COMUNICAR_PLAZO_DENUNCIA',
       'CLASIFICAR_DESTINO_TRASLADO',
+      'REVISAR_SUPRESION_NEGADA',
+      'CERTIFICAR_REVISION_FICHAS',
     ]);
     expect(completeRequestTaskOperatorSchema.safeParse({ note: 'Radicado 123' }).success).toBe(
       true,

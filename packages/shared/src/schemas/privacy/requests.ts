@@ -47,6 +47,8 @@ export const requestTaskKindSchema = z.enum([
   'FORMULAR_DENUNCIA_OPERADOR',
   'COMUNICAR_PLAZO_DENUNCIA',
   'CLASIFICAR_DESTINO_TRASLADO',
+  'REVISAR_SUPRESION_NEGADA',
+  'CERTIFICAR_REVISION_FICHAS',
 ]);
 export const erasureCategorySchema = z.enum([
   'IDENTIFICACION',
@@ -208,11 +210,17 @@ export const assignRequestTitularSchema = z
   })
   .strict();
 
+/** Certifica que las fichas halladas se revisaron y no impiden cerrar la solicitud. */
+export const certifyTitularReviewSchema = z
+  .object({ note: z.string().trim().min(1).max(1000) })
+  .strict();
+
 export const listDataSubjectRequestsQuerySchema = z
   .object({
     status: requestStatusSchema.optional(),
     kind: requestKindSchema.optional(),
     dueWithinDays: z.coerce.number().int().min(0).max(365).optional(),
+    pendingTask: requestTaskKindSchema.optional(),
     cursor: z.string().guid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
   })
@@ -386,6 +394,7 @@ export type ResolveDataSubjectRequest = z.infer<typeof resolveRequestSchema>;
 export type CreateDataSubjectRequest = z.infer<typeof createDataSubjectRequestSchema>;
 export type VerifyIdentityRequest = z.infer<typeof verifyIdentityRequestSchema>;
 export type AssignRequestTitular = z.infer<typeof assignRequestTitularSchema>;
+export type CertifyTitularReview = z.infer<typeof certifyTitularReviewSchema>;
 export type ListDataSubjectRequestsQuery = z.infer<typeof listDataSubjectRequestsQuerySchema>;
 export type RequestSummary = z.infer<typeof dataSubjectRequestSummarySchema>;
 export type DataSubjectRequestDetail = z.infer<typeof dataSubjectRequestDetailSchema>;

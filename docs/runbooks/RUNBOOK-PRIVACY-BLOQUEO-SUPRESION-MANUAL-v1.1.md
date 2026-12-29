@@ -61,7 +61,7 @@ El Oficial abre un renglón en el **registro de casos** (§7). Solo registra el 
 
 | Fundamento registrado                                     | Qué significa                                                                                                 | Acción                                                                                                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Obligación contractual vigente** (`DEBER_CONTRACTUAL`)  | El titular tiene un contrato abierto. Sus datos se necesitan para prestar el servicio, facturar y dar soporte | **No restringir la operación** mientras haya contrato. Registrar «bloqueo diferido» y revisar cuando termine el último contrato; desde ese momento rige §4.3 |
+| **Obligación contractual vigente** (`DEBER_CONTRACTUAL`)  | El titular tiene un contrato abierto. Sus datos se necesitan para prestar el servicio, facturar y dar soporte | **No restringir la operación** mientras haya contrato. Registrar «bloqueo diferido» y revisar cuando termine el último contrato; desde ese momento rige §4.3. Vencidos los plazos, el sistema pide decidir el caso (§4.6) |
 | **Deber legal de conservar** (`DEBER_LEGAL_CONSERVACION`) | No hay contrato, pero la retención sigue vigente (5 años desde la terminación)                                | Aplicar §4.3 dentro del SLA                                                                                                                                  |
 
 > **Defecto conocido (P2, corrección en la Fase 1b):** el sistema abre la marca también con el fundamento contractual (`requests.service.ts:776-804`). Hasta que se corrija, la columna «fundamento» del registro es la que manda, no la marca.
@@ -83,6 +83,14 @@ El Oficial abre un renglón en el **registro de casos** (§7). Solo registra el 
 
 Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), sin que el titular tenga que volver a pedirlo. Desde H-EXP Fase 1, el vencimiento lo detecta el motor de §A.4; el paso manual queda como respaldo.
 
+### 4.6 Supresión negada por un contrato que ya terminó
+
+Cuando no queda contrato abierto ni plazo vigente, el sistema crea la tarea **Decidir si se suprimen los datos: el contrato terminó**. No anonimiza a nadie. Se encuentra en la bandeja con el filtro **Tarea pendiente → Supresiones por revisar**, y el aviso diario de las 7:00 la cuenta hasta que se complete.
+
+1. Revisar el caso con §5.1.
+2. Si corresponde anonimizar, usar el Anexo A con el UUID de esa misma solicitud.
+3. Completar la tarea con la decisión y su razón, sin datos personales. Al completarla sale de la lista: hacerlo **después** de anonimizar.
+
 ## 5. Procedimiento B: supresión procedente (anonimización asistida)
 
 ### 5.1 Verificar que procede
@@ -98,7 +106,7 @@ Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), s
 | El titular no es también proveedor | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED` |
 | Los expedientes son con certeza del titular: ninguno está enlazado a otra ficha y no falta ninguno de los suyos. Si la presenta un tercero, el titular tiene además ficha con documento | Vista previa de la solicitud: `UNRECONCILED_TITULAR`. Corregir el enlace o el documento. Si la solicitud se radicó sin ficha, usar «Asignar titular» en su detalle |
 | La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco |
-| Ninguna otra ficha con el mismo número está borrada, fusionada o con otro tipo de documento | Vista previa: `TITULAR_REVIEW_REQUIRED`. Revisar si es del titular. Si lo es y solo está mal el tipo, corregirlo en Terceros y usar «Asignar titular». En los demás casos no se puede resolver: escalar antes de que venza el plazo. Si la solicitud ya tiene ficha o la presenta un tercero, buscarlas a mano en Terceros: ahí el sistema **no las detecta** |
+| Ninguna otra ficha con el mismo número está borrada, fusionada o con otro tipo de documento | Vista previa: `TITULAR_REVIEW_REQUIRED`. Revisar si es del titular. Si lo es y solo está mal el tipo, corregirlo en Terceros y usar «Asignar titular». Si es de otra persona o está borrada, usar «Certificar revisión» con una nota: la solicitud ya se puede cerrar, y esas fichas no cambian. Si la borrada es del titular, sus datos siguen guardados: escalar su anonimización. Si la solicitud ya tiene ficha o la presenta un tercero, buscarlas a mano en Terceros: ahí el sistema **no las detecta** |
 
 Si falla por deber de conservación, la solicitud es **No procede** y aplica el Procedimiento A. Si falta la ficha o los expedientes no concuerdan, corregirlo y volver a comprobar.
 
@@ -393,7 +401,7 @@ El reloj nunca se inventa: un dato ausente no equivale a un plazo cero. Un contr
 
 **`--apply`.** Recorre en lotes de 100 todo lo vencido: un objetivo en `ATTENTION_REQUIRED` no detiene los lotes siguientes. `final` describe solo el último lote; el resultado de la corrida es el código de salida. Cada objetivo deja su fila en `privacy_retention_expiry_runs` con `estado` y `reason_code`.
 
-**`--verify-only`.** Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve.
+**`--verify-only`.** Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve. Si `supresionesPorRevisar` es mayor que 0, aplicar §4.6; el dry-run las lista en `revisionManual`.
 
 **Códigos de salida:**
 

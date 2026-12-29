@@ -15,7 +15,9 @@ import {
 import {
   AccessPermissionKey,
   AssignRequestTitular,
+  CertifyTitularReview,
   assignRequestTitularSchema,
+  certifyTitularReviewSchema,
   completeRequestSchema,
   completeRequestTaskInputSchema,
   CreateDataSubjectRequest,
@@ -43,6 +45,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -137,6 +140,12 @@ export class PrivacyRequestsController {
   @Get()
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Consultar la bandeja de solicitudes' })
+  @ApiQuery({
+    name: 'pendingTask',
+    required: false,
+    enum: requestTaskKindSchema.options,
+    description: 'Solo las solicitudes con esta tarea sin completar.',
+  })
   @ApiOkResponse({ description: 'Lista paginada, sin datos personales del solicitante.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
@@ -333,6 +342,35 @@ export class PrivacyRequestsController {
     @Req() request: AuthenticatedRequest,
   ) {
     return { data: await this.requestsService.assignTitular(id, body, request.user.sub) };
+  }
+
+  @Post(':id/titular-review')
+  @HttpCode(200)
+  @Permissions(AccessPermissionKey.PRIVACY_MANAGE)
+  @SkipAudit()
+  @ApiOperation({ summary: 'Certificar la revisión de las fichas halladas' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['note'],
+      additionalProperties: false,
+      properties: { note: { type: 'string', minLength: 1, maxLength: 1000 } },
+    },
+  })
+  @ApiOkResponse({ description: 'Revisión certificada; responde el detalle de la solicitud.' })
+  @ApiBadRequestResponse({ description: 'Falta la nota o supera el máximo.' })
+  @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
+  @ApiNotFoundResponse({ description: 'No existe la solicitud indicada.' })
+  @ApiConflictResponse({
+    description: 'La solicitud está cerrada o no tiene fichas pendientes de revisar.',
+  })
+  async certifyTitularReview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(certifyTitularReviewSchema)) body: CertifyTitularReview,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return { data: await this.requestsService.certifyTitularReview(id, body, request.user.sub) };
   }
 
   @Post(':id/tasks/:taskId/complete')

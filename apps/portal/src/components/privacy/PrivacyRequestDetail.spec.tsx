@@ -785,6 +785,59 @@ describe('PrivacyRequestDetail · ficha del titular', () => {
     expect(screen.queryByRole('button', { name: 'Asignar titular' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['otro derecho', { right: 'CONOCER' as const }],
+    ['un tercero', { requesterKind: 'APODERADO' as const }],
+    ['con ficha', { partyId: assignedPartyId }],
+  ])('no ofrece certificar la revisión de fichas: %s', async (_name, changes) => {
+    getRequestMock.mockResolvedValue(withRequest(changes));
+    renderDetail();
+    await screen.findByRole('region', { name: 'Resumen de la solicitud' });
+    expect(screen.queryByRole('button', { name: 'Certificar revisión' })).not.toBeInTheDocument();
+  });
+
+  it('certifica la revisión con nota y casilla, y conserva la opción de asignar', async () => {
+    const certify = jest.spyOn(privacyApi, 'certifyTitularReview');
+    const task = {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      kind: 'CERTIFICAR_REVISION_FICHAS' as const,
+      dueAt: '2026-10-15',
+      doneAt: '2026-10-15T15:00:00.000Z',
+      doneBy: assignedPartyId,
+      note: 'Es de otra persona.',
+    };
+    certify
+      .mockRejectedValueOnce(
+        new ApiError(
+          409,
+          'PRIVACY_REQUEST_TITULAR_REVIEW_NOT_NEEDED',
+          'Ninguna ficha por revisar.',
+        ),
+      )
+      .mockImplementationOnce(async () => {
+        const certified = { ...withRequest({ status: 'EN_TRAMITE' }), tasks: [task] };
+        getRequestMock.mockResolvedValue(certified);
+        return certified;
+      });
+    getRequestMock.mockResolvedValue(withRequest({ status: 'EN_TRAMITE' }));
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Certificar revisión' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Certificar revisión de fichas' });
+    const submit = within(dialog).getByRole('button', { name: 'Certificar revisión' });
+    await user.type(within(dialog).getByLabelText('Nota de la revisión'), ' Es de otra persona. ');
+    expect(submit).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(submit);
+    expect(await within(dialog).findByText('Ninguna ficha por revisar.')).toBeInTheDocument();
+    await user.click(submit);
+
+    expect(await screen.findByText('Revisión de fichas certificada')).toBeInTheDocument();
+    expect(certify).toHaveBeenLastCalledWith(requestId, 'Es de otra persona.');
+    expect(screen.queryByRole('button', { name: 'Certificar revisión' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Asignar titular' })).toBeEnabled();
+  });
+
   it('sin permiso de gestión avisa sin botón', async () => {
     renderDetail({ canManage: false });
     expect(await screen.findByText(bannerText)).toBeInTheDocument();

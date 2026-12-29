@@ -262,6 +262,7 @@ import {
   createDataSubjectRequestSchema,
   createLegalTextSchema,
   assignRequestTitularSchema,
+  certifyTitularReviewSchema,
   createPrivacyIncidentSchema,
   createDataAuthorizationSchema,
   dataAuthorizationViewSchema,
@@ -300,6 +301,7 @@ import {
   type RequestKind,
   type RequestLegalBasis,
   type RequestStatus,
+  type RequestTaskKind,
   type ResponseChannel,
   type RequestSummary,
   type ResolveDataSubjectRequest,
@@ -11405,6 +11407,7 @@ export const privacyApi = {
       kind?: RequestKind;
       status?: RequestStatus;
       dueWithinDays?: number;
+      pendingTask?: RequestTaskKind;
       cursor?: string;
       limit?: number;
     } = {},
@@ -11418,6 +11421,7 @@ export const privacyApi = {
     if (params.dueWithinDays !== undefined) {
       query.set('dueWithinDays', String(params.dueWithinDays));
     }
+    if (params.pendingTask) query.set('pendingTask', params.pendingTask);
     if (params.cursor) query.set('cursor', params.cursor);
     query.set('limit', String(params.limit ?? 20));
     const response = await request<{
@@ -11464,6 +11468,15 @@ export const privacyApi = {
     const detail = await request<unknown>(`/privacy/requests/${id}/titular`, {
       method: 'POST',
       body: JSON.stringify(assignRequestTitularSchema.parse(payload)),
+    });
+    return dataSubjectRequestDetailSchema.parse(detail);
+  },
+
+  /** Certifica que las fichas halladas se revisaron y no impiden cerrar la solicitud. */
+  certifyTitularReview: async (id: string, note: string): Promise<DataSubjectRequestDetail> => {
+    const detail = await request<unknown>(`/privacy/requests/${id}/titular-review`, {
+      method: 'POST',
+      body: JSON.stringify(certifyTitularReviewSchema.parse({ note })),
     });
     return dataSubjectRequestDetailSchema.parse(detail);
   },

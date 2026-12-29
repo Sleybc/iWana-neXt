@@ -162,7 +162,7 @@ Asignar y rechazar a la vez podía dejar activa la marca de un reclamo cerrado: 
 
 ### Defectos previos que siguen abiertos
 
-Eran ocho: los dos ya corregidos y las decisiones que esperan los demás están en §9.
+Eran ocho: los tres ya corregidos y las decisiones que esperan los demás están en §9.
 
 | Severidad (`sec-eng`) | Defecto | Corrección propuesta |
 | --- | --- | --- |
@@ -170,7 +170,6 @@ Eran ocho: los dos ya corregidos y las decisiones que esperan los demás están 
 | Media, reproducido | Si la presenta un tercero y el titular no tiene ficha, no se puede asignar, resolver ni rechazar | Permitir cerrarla sin ficha. El fundamento requiere fuente oficial |
 | Media si existe alguna en trámite, reproducido | Solicitudes heredadas del titular sin documento ni ficha: una supresión no se puede asignar, resolver ni rechazar. Con permiso para ver datos sensibles, su detalle responde 500 | Contarlas antes de desplegar (runbook §5.1) y decidir cómo completar su documento |
 | Baja, leído en el código | El desistimiento automático no cierra la marca de reclamo en trámite; cerrar un reclamo la apaga aunque el titular tenga otro abierto | Encargo aparte |
-| Media, reproducido | Una supresión negada solo por `DEBER_CONTRACTUAL` no abre la marca. Terminado el contrato y vencidos los plazos, nadie anonimiza al titular y el tenant sale «conciliado» | Decide el CTO: la spec (D-EXP-2) limita así los candidatos |
 | Baja, leído en el código | `processSolicitud` no repite la condición de retención: una marca abierta durante el lote podría costar el documento de una negativa anterior por `DEBER_CONTRACTUAL` | Repetirla tras bloquear la fila |
 
 Además, un expediente del titular sin enlace y con otro documento no se puede detectar: ningún dato lo relaciona con él.
@@ -196,15 +195,25 @@ Cinco pruebas previas usaban `anonymize-titular` con un contrato abierto (en dos
 | Typecheck de api, shared y portal, y ESLint de lo cambiado | Sin errores |
 | Revisión de `sec-eng` y CI | Pendientes |
 
+### Dos decisiones de Sley, aplicadas el mismo día
+
+| Decisión | Qué hace el sistema |
+| --- | --- |
+| Una supresión negada por contrato vigente, cuando el contrato termina: **avisar para revisión manual** | Sin contrato abierto ni plazo vigente, el barrido crea la tarea `REVISAR_SUPRESION_NEGADA` (5 días hábiles) y no anonimiza. Se lista en la bandeja con un filtro, en el aviso diario, en el dry-run (`revisionManual`) y en `verifyTenant` (`supresionesPorRevisar`), y el tenant no concilia hasta decidir (D-EXP-2, runbook §4.6) |
+| La ficha hallada es de otra persona o está borrada: **certifica el Oficial de privacidad** | `POST /privacy/requests/:id/titular-review` (`privacy.manage`) guarda la nota, quién y cuándo; la solicitud ya se puede cerrar y ninguna ficha cambia. La auditoría registra el acto sin la nota |
+
+- **La solicitud negada se conserva más de 5 años** si su revisión sigue pendiente. Sin esto se minimizaba antes que el titular pudiera listarse. ADR-104 E2 solo lo prevé para titulares bloqueados: falta recogerlo allí.
+- **Hallado y corregido:** una marca abierta sin ninguna negativa por deber legal, herencia del defecto de la Fase 1a, anonimizaba al titular sin que nadie decidiera.
+- **Migración 254:** agrega las dos tareas al catálogo. `up`, `down` y `up` probados; el `down` se detiene si existe alguna.
+- **Evidencia:** 12 pruebas nuevas con PostgreSQL real en `retention-expiry-titular` y `request-titular-assignment`; las 6 primeras, rojas antes. Unitarias: api 12.576 pasadas y las mismas 6 de `users` por IPv6 · shared 1.163 · portal, `components/privacy` y arquitectura, 147 (la suite completa queda para el CI). Integración: 38 suites, 335 pasadas, 0 fallidas; la cola con Redis se corrió aparte y `reencrypt-aes.pii` no se repitió. Tres comprobaciones previas del catálogo de tareas y de rutas incluyen ahora las nuevas. **No verificado:** revisión de `sec-eng` y las pantallas en un navegador
+
 ### Decisiones pendientes
 
 | Asunto | Qué hay que decidir |
 | --- | --- |
-| La persona revisó y la ficha es de otro, o está borrada | Quién lo certifica y cómo se cierra la solicitud. Hoy queda abierta: con otro tipo de documento se corrige la ficha y se asigna, pero no hay salida para los demás casos |
 | La presenta un tercero y el titular no tiene ficha | Con qué fundamento se cierra. Requiere fuente oficial |
 | Solicitudes heredadas sin documento ni ficha | Cómo completar su documento. Antes, contarlas (runbook §5.1) |
-| Supresión negada solo por `DEBER_CONTRACTUAL` | Si abre la marca al terminar el contrato. Cambia D-EXP-2 de la spec |
 
 Los otros tres de la tabla de §8 (revocación de un prospecto sin ficha, marca de reclamo y `processSolicitud`) no esperan una decisión.
 
-**Riesgo:** el bloqueo puede ser un falso positivo si dos personas comparten número en CC y CE, y el plazo legal sigue corriendo. Una ficha sin HMAC no se detecta. Una ficha borrada duplicada tampoco se anonimiza si la solicitud ya tiene asignada la vigente.
+**Riesgo:** si dos personas comparten número en CC y CE, el bloqueo es un falso positivo hasta que se certifica. Si una ficha borrada es del titular, certificar cierra la solicitud y sus datos siguen guardados; la pantalla lo advierte. Con un deber de PQR vigente y sin ficha, la solicitud certificada tampoco se puede resolver ni rechazar. La certificación no caduca si después se borra otra ficha. Una ficha sin HMAC no se detecta. Una ficha borrada duplicada tampoco se anonimiza si la solicitud ya tiene asignada la vigente.

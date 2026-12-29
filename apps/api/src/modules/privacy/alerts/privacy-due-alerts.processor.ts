@@ -51,6 +51,7 @@ interface DueCounts {
   overdue: number;
   dueSoon: number;
   overdueTasks: number;
+  pendingReviews: number;
 }
 
 export function bogotaCivilDate(now: Date): string {
@@ -104,7 +105,7 @@ function parseTenantPayload(value: unknown): PrivacyDueAlertsTenantJobPayload {
 function isDueCounts(value: unknown): value is DueCounts {
   if (!value || typeof value !== 'object') return false;
   const counts = value as Partial<DueCounts>;
-  return [counts.overdue, counts.dueSoon, counts.overdueTasks].every(
+  return [counts.overdue, counts.dueSoon, counts.overdueTasks, counts.pendingReviews].every(
     (count) => Number.isInteger(count) && Number(count) >= 0,
   );
 }
@@ -225,7 +226,8 @@ export class PrivacyDueAlertsProcessor extends WorkerHost implements OnApplicati
         if (!isDueCounts(counts)) {
           throw new Error('El conteo de vencimientos de privacidad no es válido.');
         }
-        if (counts.overdue + counts.dueSoon + counts.overdueTasks === 0) return;
+        if (counts.overdue + counts.dueSoon + counts.overdueTasks + counts.pendingReviews === 0)
+          return;
 
         const holders = await runInTenantSchema(
           this.dataSource,
@@ -250,6 +252,7 @@ export class PrivacyDueAlertsProcessor extends WorkerHost implements OnApplicati
           `Vencidas: ${counts.overdue}`,
           `Vencen en dos días hábiles o menos: ${counts.dueSoon}`,
           `Tareas de suplantación vencidas: ${counts.overdueTasks}`,
+          `Supresiones por revisar tras terminar el contrato: ${counts.pendingReviews}`,
           `Abrir bandeja: ${inboxUrl}`,
         ].join('\n');
         const html = [
@@ -258,6 +261,7 @@ export class PrivacyDueAlertsProcessor extends WorkerHost implements OnApplicati
           `<li>Vencidas: ${counts.overdue}</li>`,
           `<li>Vencen en dos días hábiles o menos: ${counts.dueSoon}</li>`,
           `<li>Tareas de suplantación vencidas: ${counts.overdueTasks}</li>`,
+          `<li>Supresiones por revisar tras terminar el contrato: ${counts.pendingReviews}</li>`,
           '</ul>',
           `<p><a href="${inboxUrlHtml}">Abrir bandeja</a></p>`,
         ].join('');

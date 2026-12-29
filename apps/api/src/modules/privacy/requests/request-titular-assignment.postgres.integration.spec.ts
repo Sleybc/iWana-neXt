@@ -26,6 +26,7 @@ import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-pro
 import { MediaTitularErasureParticipant } from '../../media/privacy/media-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
+import { PrivacyRequestsReadAdapter } from './ports/privacy-requests-read.adapter';
 import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { ExecutionOrderTitularErasureParticipant } from '../../tasks/privacy/execution-order-titular-erasure.participant';
 import { OperationalTaskTitularErasureParticipant } from '../../tasks/privacy/operational-task-titular-erasure.participant';
@@ -373,12 +374,13 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
     }
   });
 
+  const allPermissions = [
+    AccessPermissionKey.PRIVACY_READ,
+    AccessPermissionKey.PRIVACY_MANAGE,
+    AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
+  ];
   beforeEach(() => {
-    permissions.mockResolvedValue([
-      AccessPermissionKey.PRIVACY_READ,
-      AccessPermissionKey.PRIVACY_MANAGE,
-      AccessPermissionKey.PRIVACY_REQUESTS_SENSITIVE_READ,
-    ]);
+    permissions.mockResolvedValue(allPermissions);
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -535,6 +537,125 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
     expect(
       await q(`SELECT anonymized_at IS NOT NULL AS done FROM ${s}.party WHERE id = $1`, [partyId]),
     ).toEqual([{ done: true }]);
+  });
+
+  it('la bandeja filtra las supresiones por revisar y el aviso diario las cuenta', async () => {
+    const [id] = [await openRequest(newDocument()), await openRequest(newDocument())];
+    await q(
+      `INSERT INTO ${s}.data_subject_request_tasks (request_id, kind, due_at)
+       VALUES ($1, 'REVISAR_SUPRESION_NEGADA', '2026-12-09')`,
+      [id],
+    );
+    const pending = () =>
+      inTenant(() => new PrivacyRequestsReadAdapter(dataSource).dueCounts('2026-12-01'));
+    const list = (query: string) =>
+      request(app.getHttpServer()).get(`/privacy/requests?pendingTask=${query}`);
+
+    const response = await list('REVISAR_SUPRESION_NEGADA').expect(200);
+    expect(response.body.data.map((item: { id: string }) => item.id)).toEqual([id]);
+    expect(response.body.meta.total).toBe(1);
+    expect((await pending()).pendingReviews).toBe(1);
+    await list('OTRA').expect(400);
+
+    await q(
+      `UPDATE ${s}.data_subject_request_tasks SET done_at = now(), done_by = $2 WHERE request_id = $1`,
+      [id, actorId],
+    );
+    expect((await list('REVISAR_SUPRESION_NEGADA').expect(200)).body.data).toEqual([]);
+    expect((await pending()).pendingReviews).toBe(0);
+  });
+
+  describe('certificar la revisión de las fichas', () => {
+    const certify = (id: string, note = 'Revisado con el documento a la vista.') =>
+      post(id, 'titular-review', { note });
+
+    it.each([
+      ['de otra persona', { type: CE }],
+      ['borrada', { state: 'DELETED' }],
+    ] as const)(
+      'si la ficha hallada es %s, la nota permite cerrar sin tocar esa ficha',
+      async (_caso, party) => {
+        const document = newDocument();
+        const partyId = await insertParty(document, party);
+        const expedienteId = await insertExpediente(document);
+        const erasure = await openRequest(document, { complete: true });
+        const withdrawal = await openRequest(document, revocation);
+
+        const response = await certify(erasure);
+        expect(response.status).toBe(200);
+        expect(response.body.data.tasks).toEqual([
+          expect.objectContaining({
+            kind: 'CERTIFICAR_REVISION_FICHAS',
+            doneBy: actorId,
+            doneAt: expect.any(String),
+            note: 'Revisado con el documento a la vista.',
+          }),
+        ]);
+        expect((await certify(withdrawal)).status).toBe(200);
+
+        expect(await preview(erasure)).toMatchObject({ eligible: true, blockers: [] });
+        expect((await resolve(erasure, [expedienteId])).body.data.request.status).toBe('RESUELTA');
+        expect((await resolve(withdrawal)).body.data.request.status).toBe('RESUELTA');
+        expect(await q(`SELECT anonymized_at FROM ${s}.party WHERE id = $1`, [partyId])).toEqual([
+          { anonymized_at: null },
+        ]);
+        const audits = await q(
+          `SELECT user_id, new_value FROM ${s}.audit_logs
+            WHERE entity_id = $1 AND new_value->>'operation' = 'REQUEST_TITULAR_REVIEW_CERTIFIED'`,
+          [erasure],
+        );
+        expect(audits).toEqual([
+          {
+            user_id: actorId,
+            new_value: { operation: 'REQUEST_TITULAR_REVIEW_CERTIFIED', requestId: erasure },
+          },
+        ]);
+      },
+    );
+
+    it('una revocación del tratamiento contractual certificada también se puede cerrar', async () => {
+      const document = newDocument();
+      await insertParty(document, { state: 'DELETED' });
+      const id = await openRequest(document, {
+        ...revocation,
+        purpose: 'TRATAMIENTO_CONTRACTUAL',
+      });
+      await certify(id).expect(200);
+      expect((await resolve(id)).body.data.request.status).toBe('RESUELTA');
+    });
+
+    it('no evita asignar una ficha vigente ni sirve si no hay nada que revisar', async () => {
+      const document = newDocument();
+      const without = await openRequest(document, { complete: true });
+      expect((await certify(without)).body.code).toBe('PRIVACY_REQUEST_TITULAR_REVIEW_NOT_NEEDED');
+
+      await insertParty(document, { state: 'DELETED' });
+      await certify(without).expect(200);
+      expect((await certify(without)).status).toBe(409);
+      await insertParty(document);
+      await expectTitularRequired(without, []);
+      const current = await openRequest(document, { complete: true });
+      expect((await certify(current)).body.code).toBe('PRIVACY_REQUEST_TITULAR_REVIEW_NOT_NEEDED');
+    });
+
+    it('exige privacy.manage, una nota y una solicitud abierta; si la auditoría falla, no certifica', async () => {
+      const document = newDocument();
+      await insertParty(document, { state: 'DELETED' });
+      const id = await openRequest(document, { complete: true });
+
+      for (const body of [{}, { note: '  ' }, { note: 'a'.repeat(1001) }, { note: 'a', otro: 1 }]) {
+        expect((await post(id, 'titular-review', body)).status).toBe(400);
+      }
+      jest.spyOn(audit, 'logWithin').mockRejectedValueOnce(new Error('Fallo ficticio.'));
+      expect((await certify(id)).status).toBe(500);
+      expect((await preview(id)).blockers).toEqual(['TITULAR_REVIEW_REQUIRED']);
+
+      permissions.mockResolvedValue([AccessPermissionKey.PRIVACY_READ]);
+      expect((await certify(id)).status).toBe(403);
+      permissions.mockResolvedValue(allPermissions);
+      await q(`UPDATE ${s}.data_subject_requests SET status = 'NO_PROCEDENTE' WHERE id = $1`, [id]);
+      expect((await certify(id)).body.code).toBe('PRIVACY_REQUEST_INVALID_TRANSITION');
+    });
   });
 
   it('una ficha creada después de la vista previa también bloquea', async () => {

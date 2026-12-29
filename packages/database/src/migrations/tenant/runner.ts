@@ -210,6 +210,7 @@ import { AddSerializedAssetCondition2500000000250 } from './250_add_serialized_a
 import { AllowWriteOffWithoutLocation2510000000251 } from './251_allow_write_off_without_location';
 import { UniqueActiveSlaPolicyScope2520000000252 } from './252_unique_active_sla_policy_scope';
 import { AddWarehouseUserRole2530000000253 } from './253_add_warehouse_user_role';
+import { PrivacyReviewTasks2540000000254 } from './254_privacy_review_tasks';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -501,6 +502,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AllowWriteOffWithoutLocation2510000000251,
   UniqueActiveSlaPolicyScope2520000000252,
   AddWarehouseUserRole2530000000253,
+  PrivacyReviewTasks2540000000254,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

@@ -42,6 +42,7 @@ import type {
 } from '@iwana/shared';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import { AssignTitularDialog } from './AssignTitularDialog';
+import { CertifyTitularReviewDialog } from './CertifyTitularReviewDialog';
 import { EvidenceUploadField } from './EvidenceUploadField';
 import {
   formatCivilDate,
@@ -69,6 +70,8 @@ const REQUEST_TASK_LABELS: Record<RequestTaskKind, string> = {
   FORMULAR_DENUNCIA_OPERADOR: 'Formular la denuncia penal de la empresa',
   COMUNICAR_PLAZO_DENUNCIA: 'Comunicar al titular el plazo para denunciar',
   CLASIFICAR_DESTINO_TRASLADO: 'Clasificar la entidad destino del traslado',
+  REVISAR_SUPRESION_NEGADA: 'Decidir si se suprimen los datos: el contrato terminó',
+  CERTIFICAR_REVISION_FICHAS: 'Revisión de fichas certificada',
 };
 const REQUEST_TASK_NOTE_HELP: Record<RequestTaskKind, string> = {
   SUSPENDER_COBRO_EXTERNO: 'Describe la suspensión del cobro que quedó registrada.',
@@ -76,6 +79,9 @@ const REQUEST_TASK_NOTE_HELP: Record<RequestTaskKind, string> = {
   FORMULAR_DENUNCIA_OPERADOR: 'Número de radicado o noticia criminal',
   COMUNICAR_PLAZO_DENUNCIA: 'Canal y fecha de la comunicación',
   CLASIFICAR_DESTINO_TRASLADO: 'Código institucional o decisión de la clasificación',
+  REVISAR_SUPRESION_NEGADA:
+    'Indica si los datos se anonimizaron o se conservan, y por qué. No escribas datos personales.',
+  CERTIFICAR_REVISION_FICHAS: 'Indica qué revisaste.',
 };
 
 /** Área de texto con «Insertar plantilla» junto a la etiqueta (§3.2, adorno de etiqueta). */
@@ -200,6 +206,7 @@ export function PrivacyRequestDetail({
   const [taskNote, setTaskNote] = useState('');
   const [taskCompletionError, setTaskCompletionError] = useState<string | null>(null);
   const [titularDialogOpen, setTitularDialogOpen] = useState(false);
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   // Destino del foco si el disparador de un diálogo ya no existe (§3.16): el título de la identidad.
   const returnFocusRef = useRef<HTMLHeadingElement>(null);
 
@@ -253,6 +260,7 @@ export function PrivacyRequestDetail({
       setTaskNote('');
       setTaskCompletionError(null);
       setTitularDialogOpen(false);
+      setReviewDialogOpen(false);
     }
   }, [load, open, requestId]);
 
@@ -282,6 +290,16 @@ export function PrivacyRequestDetail({
     current &&
     !current.partyId &&
     ['RADICADA', 'INCOMPLETA', 'EN_TRAMITE', 'PRORROGADA'].includes(current.status),
+  );
+  const reviewCertified = Boolean(
+    detail?.tasks.some((task) => task.kind === 'CERTIFICAR_REVISION_FICHAS'),
+  );
+  // Solo el documento del propio titular permite hallar fichas que revisar.
+  const canCertifyReview = Boolean(
+    missingTitular &&
+    !reviewCertified &&
+    current?.requesterKind === 'TITULAR' &&
+    ['SUPRIMIR', 'REVOCAR'].includes(current.right),
   );
   const erasureBlocked = current?.right === 'SUPRIMIR' && !canViewSensitive;
   const showErasureDialog = action === 'resolve' && current?.right === 'SUPRIMIR';
@@ -373,6 +391,16 @@ export function PrivacyRequestDetail({
     setError(null);
     setNotice('La ficha del titular quedó asignada.');
     // La respuesta de la asignación no trae los datos de quien presenta: se relee el detalle.
+    await load();
+    onChanged();
+  };
+
+  const reviewCertifiedDone = async () => {
+    setReviewDialogOpen(false);
+    setErasurePreview(null);
+    setErasureConfirmed(false);
+    setError(null);
+    setNotice('La revisión de fichas quedó certificada. Ya puedes responder la solicitud.');
     await load();
     onChanged();
   };
@@ -523,16 +551,31 @@ export function PrivacyRequestDetail({
               variant="warning"
               action={
                 canManage ? (
-                  <Button variant="secondary" onClick={() => setTitularDialogOpen(true)}>
-                    Asignar titular
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" onClick={() => setTitularDialogOpen(true)}>
+                      Asignar titular
+                    </Button>
+                    {canCertifyReview ? (
+                      <Button variant="secondary" onClick={() => setReviewDialogOpen(true)}>
+                        Certificar revisión
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : undefined
               }
             >
               <AlertTitle>Falta la ficha del titular</AlertTitle>
               <AlertDescription>
-                Asígnala para poder resolver o rechazar una supresión o una revocación.
+                {reviewCertified
+                  ? 'La revisión de fichas está certificada: puedes responder sin asignarla.'
+                  : 'Asígnala para poder resolver o rechazar una supresión o una revocación.'}
               </AlertDescription>
+              {canCertifyReview ? (
+                <AlertDescription>
+                  Si la única ficha con su número es de otra persona o está borrada, certifica la
+                  revisión.
+                </AlertDescription>
+              ) : null}
             </Alert>
           ) : null}
           <Card role="region" aria-label="Resumen de la solicitud" className="@container">
@@ -949,6 +992,15 @@ export function PrivacyRequestDetail({
           onClose={() => setTitularDialogOpen(false)}
           onAssigned={() => void titularAssigned()}
           onStale={() => void load()}
+          returnFocusFallbackRef={returnFocusRef}
+        />
+      ) : null}
+      {current ? (
+        <CertifyTitularReviewDialog
+          requestId={current.id}
+          open={reviewDialogOpen}
+          onClose={() => setReviewDialogOpen(false)}
+          onCertified={() => void reviewCertifiedDone()}
           returnFocusFallbackRef={returnFocusRef}
         />
       ) : null}

@@ -25,12 +25,36 @@ const REQUEST_RETENTION_CATEGORY = 'SOLICITUDES_TITULAR';
 const PROSPECT_RETENTION_CATEGORY = 'PROSPECTO_SIN_CONTRATO';
 const CLASSIFICATION_TASK_KIND = 'CLASIFICAR_DESTINO_TRASLADO';
 const CLASSIFICATION_SLA_BUSINESS_DAYS = 5;
+const MANUAL_REVIEW_SLA_BUSINESS_DAYS = 5;
 const MAX_EXPEDIENTES_PER_OBJECTIVE = 500;
 
 /** Supresión negada con la que el motor puede procesar a su titular (alias `r`). */
 const USABLE_SUPPRESSION_SQL = `r."right" = 'SUPRIMIR' AND r.status = 'NO_PROCEDENTE'
   AND r.legal_basis IN ('DEBER_LEGAL_CONSERVACION', 'DEBER_CONTRACTUAL')
-  AND r.identity_verified_at IS NOT NULL`;
+  AND r.identity_verified_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM data_subject_requests legal
+               WHERE legal.party_id = r.party_id AND legal."right" = 'SUPRIMIR'
+                 AND legal.status = 'NO_PROCEDENTE' AND legal.identity_verified_at IS NOT NULL
+                 AND legal.legal_basis = 'DEBER_LEGAL_CONSERVACION')`;
+
+/**
+ * Supresión negada solo por contrato vigente y sin decisión posterior (alias `r`; $1, titulares
+ * bloqueados; $2, versión de reglas). Nunca se anonimiza sola: al vencer todo, la revisa una persona.
+ */
+const AWAITING_REVIEW_SQL = `r."right" = 'SUPRIMIR' AND r.status = 'NO_PROCEDENTE'
+  AND r.legal_basis = 'DEBER_CONTRACTUAL' AND r.identity_verified_at IS NOT NULL
+  AND r.party_id IS NOT NULL
+  AND NOT (r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL})
+  AND NOT EXISTS (
+        SELECT 1 FROM data_subject_requests handled
+          LEFT JOIN data_subject_request_tasks review
+            ON review.request_id = handled.id AND review.kind = 'REVISAR_SUPRESION_NEGADA'
+         WHERE handled.party_id = r.party_id
+           AND (handled.erased_at >= r.resolved_at OR review.done_at >= r.resolved_at))
+  AND NOT EXISTS (
+        SELECT 1 FROM privacy_retention_expiry_runs l
+         WHERE l.tipo = 'TITULAR' AND l.target_id = r.party_id
+           AND l.rules_version = $2 AND l.estado = 'COMPLETE')`;
 
 /** Lista cerrada de motivos (conteos y ledger, sin PII). */
 export const RETENTION_EXPIRY_REASONS = [
@@ -90,6 +114,8 @@ export interface RetentionExpiryPreview {
     prospectos: Array<{ expedienteId: string; reasonCode: RetentionExpiryReason }>;
     solicitudes: Array<{ requestId: string; reasonCode: RetentionExpiryReason }>;
   };
+  /** Negadas por un contrato ya terminado y sin plazos vigentes: las decide una persona. */
+  revisionManual: Array<{ partyId: string; requestId: string }>;
   generatedAt: string;
 }
 
@@ -101,6 +127,8 @@ export interface RetentionExpiryVerification {
   tareasClasificacionVencidas: number;
   /** Marcas abiertas que el motor no puede procesar: sin solicitud utilizable o con el acto ya COMPLETE. */
   titularesBloqueadosSinSolicitud: number;
+  /** Supresiones negadas por contrato, ya sin deber que las sustente y sin revisión completada. */
+  supresionesPorRevisar: number;
   mediaPendiente: number;
   ultimaCorridaCompleta: string | null;
   tenantConciliado: boolean;
@@ -185,6 +213,7 @@ export class RetentionExpiryService {
             : [{ requestId: item.requestId, reasonCode: item.unreconciled }],
         ),
       },
+      revisionManual: (await this.selectManualReviews(manager, civilToday)).pending,
       generatedAt: civilToday,
     };
   }
@@ -213,6 +242,10 @@ export class RetentionExpiryService {
     await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`hexp:${lockKey}`]);
     if (input.dryRun !== true) await this.lockPolicies(manager);
     const startCursor = input.cursor ?? (await this.loadCursor(manager, input.runId));
+    if (!startCursor) {
+      const failures = await this.openManualReviews(manager, today, input.dryRun === true);
+      this.mergeOutcome(result, failures);
+    }
     const remaining = { count: limit };
     const phases: RetentionExpiryPhase[] = ['TITULAR', 'PROSPECTO', 'SOLICITUD'];
     const startPhase = startCursor ? phases.indexOf(startCursor.phase) : 0;
@@ -300,6 +333,7 @@ export class RetentionExpiryService {
       solicitudesSinCierre: sinCierre,
       tareasClasificacionVencidas: tareas[0]?.total ?? 0,
       titularesBloqueadosSinSolicitud: sinSolicitud[0]?.total ?? 0,
+      supresionesPorRevisar: (await this.selectManualReviews(manager, civilToday)).pending.length,
       mediaPendiente: 0,
       ultimaCorridaCompleta: corridas[0]?.last ?? null,
       tenantConciliado: false,
@@ -309,7 +343,8 @@ export class RetentionExpiryService {
       counts.solicitudesVencidasSinMinimizar === 0 &&
       counts.solicitudesSinCierre === 0 &&
       counts.tareasClasificacionVencidas === 0 &&
-      counts.titularesBloqueadosSinSolicitud === 0;
+      counts.titularesBloqueadosSinSolicitud === 0 &&
+      counts.supresionesPorRevisar === 0;
     return counts;
   }
 
@@ -407,6 +442,48 @@ export class RetentionExpiryService {
     return { scanned: byParty.size, eligible };
   }
 
+  /** Un pendiente por titular, en su negativa más reciente: las anteriores vencen antes. */
+  private async selectManualReviews(
+    manager: EntityManager,
+    today: string,
+  ): Promise<{
+    pending: Array<{ partyId: string; requestId: string }>;
+    failures: Partial<Record<RetentionExpiryReason, number>>;
+  }> {
+    const rows = (await manager.query(
+      `SELECT r.id::text AS id, r.party_id::text AS party_id, r.requester_kind AS requester_kind,
+              r.requester_document_hmac AS hmac
+         FROM data_subject_requests r
+        WHERE ${AWAITING_REVIEW_SQL}
+        ORDER BY r.resolved_at DESC, r.id DESC`,
+      [await this.blockedPartyIds(manager), RETENTION_EXPIRY_RULES_VERSION],
+    )) as Array<SuppressionRow & { party_id: string }>;
+    const byParty = new Map<string, SuppressionRow[]>();
+    for (const row of rows) byParty.set(row.party_id, [...(byParty.get(row.party_id) ?? []), row]);
+    const pending: Array<{ partyId: string; requestId: string }> = [];
+    const failures: Partial<Record<RetentionExpiryReason, number>> = {};
+    for (const [partyId, requests] of byParty) {
+      try {
+        const { applies } = await this.duty.evaluate(
+          manager,
+          partyId,
+          titularDocuments(requests),
+          new Date(`${today}T12:00:00-05:00`),
+        );
+        if (applies) continue;
+      } catch (error) {
+        const reason = this.toReasonCode(error);
+        // Un reloj sin fecha lo aclara la misma persona; lo demás es una falla del sistema.
+        if (reason !== 'CONTRACT_UNRECONCILED' && reason !== 'FISCAL_UNRECONCILED') {
+          failures[reason] = (failures[reason] ?? 0) + 1;
+          continue;
+        }
+      }
+      pending.push({ partyId, requestId: requests[0]!.id });
+    }
+    return { pending, failures };
+  }
+
   private async selectProspectos(
     manager: EntityManager,
     today: string,
@@ -493,12 +570,13 @@ export class RetentionExpiryService {
       `SELECT r.id::text AS id, r.status AS status,
               r.resolved_at AS resolved_at, r.closed_at AS closed_at,
               r.minimized_at AS minimized_at,
-              (r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL}) AS retained
+              (r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL})
+                OR (${AWAITING_REVIEW_SQL}) AS retained
          FROM data_subject_requests r
         WHERE r.status IN ('RESUELTA', 'NO_PROCEDENTE', 'TRASLADADA', 'DESISTIDA')
           AND r.minimized_at IS NULL
         ORDER BY COALESCE(r.closed_at, r.resolved_at), r.id`,
-      [await this.blockedPartyIds(manager)],
+      [await this.blockedPartyIds(manager), RETENTION_EXPIRY_RULES_VERSION],
     )) as Array<{
       id: string;
       status: string;
@@ -517,8 +595,8 @@ export class RetentionExpiryService {
           ? row.resolved_at
           : row.closed_at;
       if (!raw) sinCierre += 1;
-      // Es la referencia que necesita la fase TITULAR: espera a que se cierre la marca. Sin fecha
-      // de cierre sigue adelante, para que la retención no esconda esa incidencia.
+      // Es la referencia que necesita la fase TITULAR o la revisión manual: espera a que se cierre
+      // la marca o se decida. Sin fecha de cierre sigue adelante, para que la retención no esconda esa incidencia.
       else if (row.retained) continue;
       // B4-R2 B-3: una solicitud terminal sin cierre verificable no se
       // minimiza ni se salta en silencio: el lote deja ATTENTION_REQUIRED
@@ -553,6 +631,31 @@ export class RetentionExpiryService {
   }
 
   // -- Ejecución por fase --------------------------------------------------
+
+  /** Crea la tarea de revisión que le falte a cada pendiente; no anonimiza a nadie. */
+  private async openManualReviews(
+    manager: EntityManager,
+    today: string,
+    dryRun: boolean,
+  ): Promise<{ failed: number; reasons: Partial<Record<RetentionExpiryReason, number>> }> {
+    const { pending, failures } = await this.selectManualReviews(manager, today);
+    if (!dryRun && pending.length > 0) {
+      await manager.query(
+        `INSERT INTO data_subject_request_tasks (request_id, kind, due_at)
+         SELECT target.id, 'REVISAR_SUPRESION_NEGADA', $2::date
+           FROM unnest($1::uuid[]) AS target(id)
+          WHERE NOT EXISTS (
+                  SELECT 1 FROM data_subject_request_tasks task
+                   WHERE task.request_id = target.id AND task.kind = 'REVISAR_SUPRESION_NEGADA')`,
+        [
+          pending.map((item) => item.requestId),
+          addColombiaBusinessDays(today, MANUAL_REVIEW_SLA_BUSINESS_DAYS),
+        ],
+      );
+    }
+    const failed = Object.values(failures).reduce((total, count) => total + count, 0);
+    return { failed, reasons: failures };
+  }
 
   private async runTitulares(
     manager: EntityManager,

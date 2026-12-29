@@ -9061,6 +9061,13 @@
       "guards": ["JwtAuthGuard", "PermissionsGuard"],
       "allowed": ["ADMIN"]
     },
+    "POST /privacy/requests/:id/titular-review": {
+      "source": "PrivacyRequestsController.certifyTitularReview",
+      "roles": null,
+      "permissions": ["privacy.manage"],
+      "guards": ["JwtAuthGuard", "PermissionsGuard"],
+      "allowed": ["ADMIN"]
+    },
     "POST /privacy/requests/:id/verify-identity": {
       "source": "PrivacyRequestsController.verifyIdentity",
       "roles": null,

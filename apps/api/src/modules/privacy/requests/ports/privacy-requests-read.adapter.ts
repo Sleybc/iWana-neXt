@@ -90,6 +90,7 @@ export class PrivacyRequestsReadAdapter implements IPrivacyRequestsReadPort {
     overdue: number;
     dueSoon: number;
     overdueTasks: number;
+    pendingReviews: number;
   }> {
     const dueSoonUntil = addColombiaBusinessDays(today, 2);
     return withPrivacyTenant(this.dataSource, async (manager) => {
@@ -110,14 +111,25 @@ export class PrivacyRequestsReadAdapter implements IPrivacyRequestsReadPort {
              WHERE request.kind = 'SUPLANTACION'
                AND task.done_at IS NULL
                AND task.due_at < $1::date
-           ) AS overdue_tasks
+           ) AS overdue_tasks,
+           (
+             SELECT COUNT(*)::int
+             FROM data_subject_request_tasks task
+             WHERE task.kind = 'REVISAR_SUPRESION_NEGADA' AND task.done_at IS NULL
+           ) AS pending_reviews
          FROM data_subject_requests`,
         [today, dueSoonUntil],
-      )) as Array<{ overdue: number; due_soon: number; overdue_tasks: number }>;
+      )) as Array<{
+        overdue: number;
+        due_soon: number;
+        overdue_tasks: number;
+        pending_reviews: number;
+      }>;
       return {
         overdue: Number(rows[0]?.overdue ?? 0),
         dueSoon: Number(rows[0]?.due_soon ?? 0),
         overdueTasks: Number(rows[0]?.overdue_tasks ?? 0),
+        pendingReviews: Number(rows[0]?.pending_reviews ?? 0),
       };
     });
   }

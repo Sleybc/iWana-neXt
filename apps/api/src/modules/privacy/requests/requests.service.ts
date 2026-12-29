@@ -19,6 +19,7 @@ import {
   AuditAction,
   AccessPermissionKey,
   AssignRequestTitular,
+  CertifyTitularReview,
   CreateDataSubjectRequest,
   DocumentTypeParty,
   ErasureBlocker,
@@ -439,6 +440,15 @@ export class PrivacyRequestsService {
     };
     if (query.status) addCondition((i) => `status = $${i}`, query.status);
     if (query.kind) addCondition((i) => `kind = $${i}`, query.kind);
+    if (query.pendingTask) {
+      addCondition(
+        (i) =>
+          `EXISTS (SELECT 1 FROM data_subject_request_tasks task
+                    WHERE task.request_id = data_subject_requests.id
+                      AND task.kind = $${i} AND task.done_at IS NULL)`,
+        query.pendingTask,
+      );
+    }
     if (query.dueWithinDays !== undefined) {
       const dueLimit = addColombiaBusinessDays(today, query.dueWithinDays);
       addCondition((i) => `COALESCE(extended_until, due_at) <= $${i}::date`, dueLimit);
@@ -874,6 +884,68 @@ export class PrivacyRequestsService {
     return this.get(requestId, actorId);
   }
 
+  /**
+   * Certifica que las fichas halladas con el documento del titular se revisaron y no son suyas o
+   * están borradas. Solo cuando esa revisión es lo que impide cerrar; no asigna ni cambia fichas.
+   */
+  async certifyTitularReview(
+    requestId: string,
+    input: CertifyTitularReview,
+    actorId: string,
+  ): Promise<RequestDetailDto> {
+    await withPrivacyTenant(this.dataSource, async (manager) => {
+      const rows = (await manager.query(
+        `SELECT id, status, "right", party_id, requester_kind, requester_document_type,
+                requester_document_hmac
+         FROM data_subject_requests WHERE id = $1 FOR UPDATE`,
+        [requestId],
+      )) as DbRow[];
+      const current = rows[0];
+      if (!current) throw new NotFoundException('No se encontró la solicitud indicada.');
+      const status = current['status'] as RequestStatus;
+      if (!OPEN_STATUSES.includes(status)) {
+        throw new ConflictException({
+          code: 'PRIVACY_REQUEST_INVALID_TRANSITION',
+          message: 'La solicitud está cerrada y no admite certificar la revisión.',
+        });
+      }
+      const unassigned = ['SUPRIMIR', 'REVOCAR'].includes(String(current['right']))
+        ? await this.unassignedTitular(manager, current)
+        : null;
+      if (unassigned?.blocker !== 'TITULAR_REVIEW_REQUIRED') {
+        throw new ConflictException({
+          code: 'PRIVACY_REQUEST_TITULAR_REVIEW_NOT_NEEDED',
+          message:
+            unassigned === null
+              ? 'Ninguna ficha por revisar impide cerrar esta solicitud.'
+              : 'El titular tiene una ficha vigente o falta su documento. Usa «Asignar titular».',
+        });
+      }
+      const now = new Date();
+      await manager.query(
+        `INSERT INTO data_subject_request_tasks (request_id, kind, due_at, done_at, done_by, note)
+         VALUES ($1, 'CERTIFICAR_REVISION_FICHAS', $2::date, $3, $4, $5)`,
+        [requestId, bogotaCivilDate(now), now, actorId, input.note],
+      );
+      await manager.query(
+        `INSERT INTO data_subject_request_events (request_id, from_status, to_status, actor_id, reason)
+         VALUES ($1, $2, $2, $3, 'TAREA_COMPLETADA:CERTIFICAR_REVISION_FICHAS')`,
+        [requestId, status, actorId],
+      );
+      await this.auditService.logWithin(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'DataSubjectRequest',
+          entityId: requestId,
+          userId: actorId,
+          newValue: { operation: 'REQUEST_TITULAR_REVIEW_CERTIFIED', requestId },
+        },
+        manager,
+      );
+    });
+    return this.get(requestId, actorId);
+  }
+
   async markDesisted(today: string, manager: EntityManager): Promise<{ count: number }> {
     const rows = (await manager.query(
       `WITH desisted AS (
@@ -992,7 +1064,7 @@ export class PrivacyRequestsService {
         const requiresConservationCheck =
           right === 'REVOCAR' && current['purpose'] === 'TRATAMIENTO_CONTRACTUAL';
         if (requiresConservationCheck) {
-          if (!partyId) {
+          if (!partyId && !(await this.isTitularReviewCertified(manager, id))) {
             throw new ConflictException(
               'No se puede verificar el deber de conservación sin identificar al titular.',
             );
@@ -1062,7 +1134,11 @@ export class PrivacyRequestsService {
             )
           : { applies: false, openContract: false, retention: false };
 
-        if (requiresConservationCheck && !partyId) {
+        if (
+          requiresConservationCheck &&
+          !partyId &&
+          !(await this.isTitularReviewCertified(manager, id))
+        ) {
           throw new ConflictException(
             'No se puede verificar el deber de conservación sin identificar al titular.',
           );
@@ -1330,9 +1406,23 @@ export class PrivacyRequestsService {
     if (!documentType || !documentHmac) return notAssigned;
     const [partyId, another] = await this.currentParties(manager, documentType, documentHmac);
     if (partyId) return { ...notAssigned, partyId: another ? null : partyId };
-    return (await this.requireTitularPartyPort().hasAnyByDocumentNumber(documentHmac, { manager }))
+    return (await this.requireTitularPartyPort().hasAnyByDocumentNumber(documentHmac, {
+      manager,
+    })) && !(await this.isTitularReviewCertified(manager, stringValue(request['id'])))
       ? { blocker: 'TITULAR_REVIEW_REQUIRED', partyId: null }
       : null;
+  }
+
+  private async isTitularReviewCertified(
+    manager: EntityManager,
+    requestId: string,
+  ): Promise<boolean> {
+    const rows = (await manager.query(
+      `SELECT 1 FROM data_subject_request_tasks
+        WHERE request_id = $1 AND kind = 'CERTIFICAR_REVISION_FICHAS' LIMIT 1`,
+      [requestId],
+    )) as unknown[];
+    return rows.length > 0;
   }
 
   private async assertTitularAssigned(manager: EntityManager, request: DbRow): Promise<void> {

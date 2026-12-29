@@ -64,6 +64,8 @@ Revalidar candidatos y alcance dentro de cada transacción. Usar la solicitud hi
 
 El mismo fallo cerrado aplica si un expediente con su documento está enlazado al suscriptor de otra ficha, cuyos contratos no se evaluaron, o si su suscriptor enlaza un expediente sin anonimizar con otro documento o sin él.
 
+**Negada por un contrato vigente (2026-12-29, decisión de Sley).** Una supresión negada solo por `DEBER_CONTRACTUAL` nunca se anonimiza sola. Cuando ya no hay contrato abierto ni plazo vigente, el barrido crea en ella la tarea `REVISAR_SUPRESION_NEGADA` (5 días hábiles, uno por titular, en su negativa más reciente) y una persona decide y deja la nota. Un contrato o una factura sin fecha válida también se revisa a mano. Si después se le negó otra por `DEBER_LEGAL_CONSERVACION`, rige el camino automático de arriba. Una marca abierta sin ninguna negativa por deber legal, que dejó el defecto de la Fase 1a, tampoco anonimiza: pasa a revisión.
+
 La expiración de prospectos y la minimización de solicitudes son fases explícitas del mismo barrido; no dependen de que exista una marca ni una solicitud de supresión, salvo la supresión negada de un titular bloqueado, que espera a que se anonimice (D-EXP-3). El descarte debe estar demostrado y no haber contratos o deberes sobrevenidos. No incluir prospectos activos por antigüedad.
 
 ## 4. Minimización del paquete de solicitudes y evidencia
@@ -73,6 +75,8 @@ La expiración de prospectos y la minimización de solicitudes son fases explíc
 Para `RESUELTA` y `NO_PROCEDENTE`, usar `resolved_at`. Para `TRASLADADA` y `DESISTIDA`, usar el evento de entrada terminal correspondiente, porque el modelo actual no garantiza `resolved_at` en esos caminos; agregar un `closed_at` explícito con backfill determinista. Si no hay evento terminal verificable, crear tarea de conciliación y conservar el paquete hasta resolverla. Una tarea incompleta que documente deber de actuación bloquea su propia evidencia y genera incidencia.
 
 Una supresión negada no se minimiza mientras su titular siga en `DATOS_BLOQUEADOS`: sin ella el motor no puede localizarlo ni anonimizarlo (ADR-104 E2, enmienda 1.1). No cuenta como vencida ni como incidencia. Al cerrarse la marca, se minimiza en la misma corrida si su plazo venció. `verifyTenant` cuenta en `titularesBloqueadosSinSolicitud` las marcas abiertas que el motor no puede procesar, y con alguna el tenant no queda conciliado.
+
+La negada solo por contrato vigente tampoco se minimiza hasta que se complete su revisión: sin ella no habría cómo listar al titular. `verifyTenant` cuenta las que esperan decisión en `supresionesPorRevisar`, y con alguna el tenant no queda conciliado. El texto de ADR-104 E2 solo nombra a los titulares en `DATOS_BLOQUEADOS`; esta extensión está por recogerse allí.
 
 Tras cinco años efectivos, conservar identificador/radicado, `kind`, `right`, finalidad codificada, estado final, fundamento codificado, fechas y canal de notificación cerrado. Limpiar a `NULL` nombre/documento/contacto cifrados, tipo y HMAC del solicitante, evidencia de identidad, texto de respuesta y notas libres de tareas; limpiar también textos libres de eventos históricos y referencias libres incorporadas al fundamento. No ejecutar un regex de «enmascarado» sobre párrafos. Conservar únicamente códigos de evento de una lista cerrada. Retirar vínculos personales no necesarios (`party_id`, arrays de contratos), sin modificar las marcas inmutables de anonimización ni sus referencias técnicas.
 
