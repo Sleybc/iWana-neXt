@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -20,7 +21,9 @@ import {
   ApiTags,
   getSchemaPath,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
+import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
@@ -240,8 +243,24 @@ export class PartiesController {
    */
   @Patch(':id/roles/:roleId')
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
-  @ApiResponse(PROTECTED_WRITE_CONFLICT)
-  @ApiOperation({ summary: 'Desactivar rol de party' })
+  // `roleRemovalGuard` deja la constancia en la misma transacción.
+  @SkipAudit()
+  @ApiOperation({
+    summary: 'Desactivar rol de party',
+    description:
+      'Con el titular bloqueado solo se puede quitar el rol de proveedor vigente; los demás ' +
+      'roles responden PRIVACY_DATA_BLOCKED. El retiro queda en la auditoría o no se aplica.',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'PRIVACY_DATA_BLOCKED: titular bloqueado y el rol no es el de proveedor vigente. ' +
+      'PRIVACY_TITULAR_ANONYMIZED: el titular no admite cambios.',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'PRIVACY_AUDIT_UNAVAILABLE: no se pudo registrar el retiro; no se aplicó.',
+  })
   @ApiResponse({ status: 200, description: 'Rol desactivado exitosamente.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
@@ -249,11 +268,13 @@ export class PartiesController {
   async deactivateRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('roleId', ParseUUIDPipe) roleId: string,
+    @CurrentUser() user: JwtPayload,
+    @Req() request: Request,
   ): Promise<{ data: PartyRole }> {
     const data = await this.partyRoleService.deactivate(
       id,
       roleId,
-      this.titularAccess.writeGuard(id),
+      this.titularAccess.roleRemovalGuard(id, roleId, user, request),
     );
     return { data };
   }

@@ -103,7 +103,7 @@ Cuando no queda contrato abierto ni plazo vigente, el sistema crea la tarea **De
 | Sin una autoridad que haya ordenado conservar       | Registro del caso                                                                                                                                  |
 | Sin facturación de menos de 10 años | Vista previa de la solicitud: `CONSERVATION_DUTY` |
 | Sin PQR respondida hace menos de 3 años ni PQR sin respuesta (ADR-104 E1) | Vista previa de la solicitud: `CONSERVATION_DUTY` |
-| El titular no es también proveedor: ni perfil comercial ni rol vigente | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED`. Si solo tiene el rol y ya no es proveedor, comprobar que no tenga compras abiertas y desactivar el rol en Terceros **antes** de rechazar por deber legal: con la ficha bloqueada ya no se puede |
+| El titular no es también proveedor: ni perfil comercial ni rol vigente | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED`. Si solo tiene el rol y ya no es proveedor, quitarle el rol, también con la ficha bloqueada. El portal no tiene botón: se hace por la API (`PATCH /parties/:id/roles/:roleId`). Antes, cerrar sus compras y solicitudes abiertas: después solo se podrán cancelar. Quitarlo no basta si tiene compras: siguen frenando |
 | Los expedientes son con certeza del titular: ninguno está enlazado a otra ficha y no falta ninguno de los suyos. Si la presenta un tercero, el titular tiene además ficha con documento | Vista previa de la solicitud: `UNRECONCILED_TITULAR`. Corregir el enlace o el documento. Si la solicitud se radicó sin ficha, usar «Asignar titular» en su detalle |
 | La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco. También encuentra una ficha borrada, que se asigna sin restaurarla |
 | Si hay otras fichas con el mismo tipo y número de documento, son del titular | La vista previa avisa de cuántas: se anonimizan todas, aunque estén borradas, y los demás bloqueos se comprueban en cada una. Si alguna es de otra persona por un error de digitación, no confirmar y escalar (§6). `anonymize-titular` solo trata la ficha de la solicitud y, al repetir una ya resuelta, las que ella marcó |
@@ -301,9 +301,11 @@ Ampliación por la [spec del barrido](../specs/2026-11-03-privacy-barrido-texto-
 
 **Titulares anonimizados antes del 2026-12-29:** repetir `--verify-only`. Puede señalar tickets que antes no veía; se limpian volviendo a pasar `anonymize-titular`.
 
+**Proveedores:** no suprimir mientras se registra una compra de la misma persona. `anonymize-titular` limpia los residuos de una ficha ya anonimizada aunque conserve el rol, el perfil o las compras.
+
 **Correcciones a A.1:** `execution_order_activities.description` usa la marca `ANONIMIZADO`, no `NULL`. El outbox no entra en la verificación de residuos.
 
-**Cuándo no procede (además de §5.1):** una PQR del titular respondida hace menos de 3 años, o sin respuesta, da `CONSERVATION_DUTY` (ADR-104 E1). Un titular que también es proveedor (`supplier_profiles`) da `SUPPLIER_PROFILE_LINKED` y exige resolución manual.
+**Cuándo no procede (además de §5.1):** una PQR del titular respondida hace menos de 3 años, o sin respuesta, da `CONSERVATION_DUTY` (ADR-104 E1). Un titular que también es proveedor (perfil, rol vigente, compras no canceladas o solicitudes de compra abiertas) da `SUPPLIER_PROFILE_LINKED` y exige resolución manual.
 
 **Escritura posterior:** crear o editar un ticket, un comentario, un vínculo de OT, un trabajo de campo o una regularización sobre un titular suprimido da 409. Cerrar un ticket sigue permitido: sus notas de cierre quedan en claro y `--verify-only` las delata.
 

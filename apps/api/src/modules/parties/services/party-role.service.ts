@@ -6,7 +6,6 @@ import { PartyRoleStatus } from '@iwana/shared';
 import { PartyRole } from '../entities/party-role.entity';
 import { AssignRoleDto } from '../dto/assign-role.dto';
 import type { PartyWriteGuard } from './party-titular-access.service';
-import { declareAuditChanges } from '../../audit/audit-changed-fields';
 
 @Injectable()
 export class PartyRoleService {
@@ -65,13 +64,11 @@ export class PartyRoleService {
         throw new NotFoundException(`Rol ${roleId} no encontrado para party ${partyId}`);
       }
 
-      const before = { ...role };
       role.status = PartyRoleStatus.INACTIVE;
       role.validTo = new Date();
       await qr.manager.save(PartyRole, role);
       this.logger.log(`[PartyRoleService] Rol ${roleId} desactivado para party=${partyId}`);
-      // La ruta no lleva cuerpo: la auditoría recibe el cambio de estado desde aquí.
-      return declareAuditChanges(role, before, role);
+      return role;
     });
   }
 }

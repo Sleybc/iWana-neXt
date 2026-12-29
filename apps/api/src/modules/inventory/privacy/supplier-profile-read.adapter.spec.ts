@@ -41,6 +41,25 @@ describe('SupplierProfileReadAdapter', () => {
     },
   );
 
+  it('consulta solo las fuentes cuyas tablas están completas', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce(
+        ['purchase_orders', 'supplier_quotes'].map((table_name) => ({
+          table_name,
+          column_name: 'party_ref_id',
+        })),
+      )
+      .mockResolvedValueOnce([{ linked: true }]);
+
+    await expect(
+      adapter.hasSupplierProfile(partyId, { query } as unknown as QueryRunner),
+    ).resolves.toBe(true);
+    const sql = String(query.mock.calls[1]?.[0]);
+    expect(sql).toContain('FROM purchase_orders');
+    expect(sql).not.toMatch(/supplier_profiles|supplier_quotes|purchase_requests/u);
+  });
+
   it('devuelve false si la consulta de existencia no devuelve filas', async () => {
     const query = jest.fn().mockResolvedValueOnce(catalog).mockResolvedValueOnce([]);
 

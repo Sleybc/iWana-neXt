@@ -159,6 +159,7 @@ describe('PartiesController HTTP', () => {
   const titularAccessMock = {
     readProtected: jest.fn(),
     writeGuard: jest.fn(),
+    roleRemovalGuard: jest.fn(),
     listGuard: jest.fn(),
   };
 
@@ -256,6 +257,7 @@ describe('PartiesController HTTP', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     titularAccessMock.writeGuard.mockReturnValue('guard');
+    titularAccessMock.roleRemovalGuard.mockReturnValue('guard');
     titularAccessMock.listGuard.mockReturnValue('list-guard');
     titularAccessMock.readProtected.mockImplementation(
       (_id: string, _reader: unknown, _resource: string, load: (qr: unknown) => unknown) =>

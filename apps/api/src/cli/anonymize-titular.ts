@@ -1431,8 +1431,8 @@ async function anonymizeTitularInTransaction(
   ) {
     throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
   }
-  if (mode === 'dry-run') await adapter.assertNotSupplier(scope, queryRunner);
-  const participantResults = await adapter.applyScope(scope, queryRunner, mode);
+  if (mode === 'dry-run' && !remediation) await adapter.assertNotSupplier(scope, queryRunner);
+  const participantResults = await adapter.applyScope(scope, queryRunner, mode, remediation);
   for (const result of participantResults) {
     if (result.selected > 0 && result.table === 'visit_requests') {
       report.totals.visitRequests = result.selected;
@@ -1892,7 +1892,7 @@ export function cliErrorMessage(error: unknown): string {
   if (code === 'PRIVACY_ERASURE_CANDIDATES_CHANGED')
     return 'El alcance cambió mientras se ejecutaba: repite el dry-run, revísalo y vuelve a intentarlo. No se aplicaron cambios.';
   if (code === 'PRIVACY_ERASURE_SUPPLIER_PROFILE')
-    return 'El titular es proveedor: tiene ese rol vigente en Terceros o un perfil de proveedor. Requiere resolución manual. No se aplicaron cambios.';
+    return 'El titular es proveedor: tiene ese rol vigente en Terceros, un perfil de proveedor o compras registradas. Requiere resolución manual. No se aplicaron cambios.';
   return 'La operación no se completó. No se exponen detalles sensibles; verifica la conexión y el alcance operativo.';
 }
 

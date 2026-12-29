@@ -833,6 +833,49 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
       return id;
     };
     const preview = (id: string) => inTenant(() => requests.erasurePreview(id));
+    const removeRole = (partyId: string, roleId: string) =>
+      inTenant(() =>
+        roles.deactivate(
+          partyId,
+          roleId,
+          partyAccess.roleRemovalGuard(
+            partyId,
+            roleId,
+            { sub: actorId },
+            { ip: '127.0.0.1', headers: {} },
+          ),
+        ),
+      );
+
+    /** Titular vencido con lo que añada `seed`: lo resuelven el motor y el CLI. */
+    async function engineAndCliDecide(
+      blocks: boolean,
+      seed: (partyId: string) => Promise<unknown>,
+    ): Promise<void> {
+      const own = async () => {
+        const number = newDocument();
+        const ownId = await insertParty(number);
+        await insertSubscriber(ownId, 'TERMINATED', VENCIDO);
+        await seed(ownId);
+        return { number, ownId };
+      };
+      const forEngine = await own();
+      await rejectedSuppression(forEngine.ownId, forEngine.number);
+      await runEngine();
+      expect(await engineReason(forEngine.ownId)).toEqual(
+        blocks
+          ? { estado: 'ATTENTION_REQUIRED', reason_code: 'SUPPLIER_LINKED' }
+          : { estado: 'COMPLETE', reason_code: null },
+      );
+
+      const forCli = await own();
+      const cliRequest = await openSuppression(forCli.ownId, forCli.number);
+      const dryRun = await settle(runCli(cliRequest, [], 'dry-run'));
+      expect(codeOf(dryRun.error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
+      const cli = await settle(runCli(cliRequest, []));
+      expect(codeOf(cli.error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
+      expect(await erased('party', forCli.ownId)).toBe(!blocks);
+    }
 
     it.each([
       ['vigente', 'SUPPLIER', null, true, false],
@@ -855,29 +898,7 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
       // El motor y el CLI no alcanzan otras fichas: las rechazan antes o no las buscan.
       if (additional) return;
 
-      const own = async () => {
-        const number = newDocument();
-        const ownId = await insertParty(number);
-        await insertSubscriber(ownId, 'TERMINATED', VENCIDO);
-        await insertRole(ownId, role, validTo);
-        return { number, ownId };
-      };
-      const forEngine = await own();
-      await rejectedSuppression(forEngine.ownId, forEngine.number);
-      await runEngine();
-      expect(await engineReason(forEngine.ownId)).toEqual(
-        blocks
-          ? { estado: 'ATTENTION_REQUIRED', reason_code: 'SUPPLIER_LINKED' }
-          : { estado: 'COMPLETE', reason_code: null },
-      );
-
-      const forCli = await own();
-      const cliRequest = await openSuppression(forCli.ownId, forCli.number);
-      const dryRun = await settle(runCli(cliRequest, [], 'dry-run'));
-      expect(codeOf(dryRun.error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
-      const cli = await settle(runCli(cliRequest, []));
-      expect(codeOf(cli.error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
-      expect(await erased('party', forCli.ownId)).toBe(!blocks);
+      await engineAndCliDecide(blocks, (ownId) => insertRole(ownId, role, validTo));
     });
 
     it('desactivar el rol con la supresión abierta permite resolverla', async () => {
@@ -888,11 +909,194 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
       const id = await openSuppression(partyId, document);
       expect((await preview(id)).blockers).toEqual(['SUPPLIER_PROFILE_LINKED']);
 
-      await inTenant(() => roles.deactivate(partyId, roleId, partyAccess.writeGuard(partyId)));
+      await removeRole(partyId, roleId);
 
       expect((await preview(id)).blockers).toEqual([]);
       await resolve(id, []);
       expect(await erased('party', partyId)).toBe(true);
     });
+
+    const insertOrder = (partyId: string, status: string) =>
+      q(
+        `INSERT INTO ${s}.purchase_orders (tenant_id, order_number, party_ref_id, status)
+         VALUES ($1, left($2, 40), $3, $4)`,
+        [tenantId, `OC-${randomUUID()}`, partyId, status],
+      );
+    const insertProfile = (partyId: string) =>
+      q(
+        `INSERT INTO ${s}.supplier_profiles (tenant_id, party_ref_id, party_role_id, supplier_code)
+         VALUES ($1, $2, $3, $4)`,
+        [tenantId, partyId, randomUUID(), randomUUID().slice(0, 20)],
+      );
+    const insertCounterPurchase = (partyId: string) =>
+      q(
+        `INSERT INTO ${s}.stock_movements
+           (tenant_id, movement_number, origin, origin_context, origin_ref_id, idempotency_key)
+         VALUES ($1, left($2, 40), 'COUNTER_PURCHASE', 'inventory.counter-purchase', $3, $2)`,
+        [tenantId, randomUUID(), partyId],
+      );
+    /** Solicitud con una línea que sugiere a la ficha; `extra` cuelga de ella el resto. */
+    const insertRequest = async (
+      partyId: string,
+      status: string,
+      extra: (requestId: string, lineId: string) => Promise<unknown> = async () => undefined,
+    ) => {
+      const requestId = randomUUID();
+      const lineId = randomUUID();
+      await q(
+        `INSERT INTO ${s}.purchase_requests
+           (id, tenant_id, request_number, title, status, requested_by_user_id)
+         VALUES ($1, $2, gen_random_uuid()::text, 'Solicitud ficticia', $3, $4)`,
+        [requestId, tenantId, status, actorId],
+      );
+      await q(
+        `INSERT INTO ${s}.purchase_request_lines (id, tenant_id, purchase_request_id, source_kind,
+           free_text_description, quantity_requested, unit_of_measure, suggested_party_ref_id)
+         VALUES ($1, $2, $3, 'FREE_TEXT', 'Línea ficticia', 1, 'UND', $4)`,
+        [lineId, tenantId, requestId, partyId],
+      );
+      await extra(requestId, lineId);
+    };
+    const quote = (partyId: string) => (requestId: string) =>
+      q(
+        `INSERT INTO ${s}.supplier_quotes
+           (tenant_id, purchase_request_id, party_ref_id, quote_number, amount, payable_amount, currency)
+         VALUES ($1, $2, $3, 'COT-FICTICIA', 1, 1, 'COP')`,
+        [tenantId, requestId, partyId],
+      );
+    const invitation = (partyId: string) => async (requestId: string) => {
+      const rfqId = randomUUID();
+      await q(
+        `INSERT INTO ${s}.purchase_rfqs (id, tenant_id, purchase_request_id, rfq_number)
+         VALUES ($1, $2, $3, gen_random_uuid()::text)`,
+        [rfqId, tenantId, requestId],
+      );
+      await q(
+        `INSERT INTO ${s}.purchase_rfq_invitations (tenant_id, rfq_id, party_ref_id)
+         VALUES ($1, $2, $3)`,
+        [tenantId, rfqId, partyId],
+      );
+    };
+    const award = (partyId: string) => (_requestId: string, lineId: string) =>
+      q(
+        `INSERT INTO ${s}.purchase_request_line_awards
+           (tenant_id, purchase_request_line_id, awarded_party_ref_id, awarded_quantity)
+         VALUES ($1, $2, $3, 1)`,
+        [tenantId, lineId, partyId],
+      );
+
+    type Seed = (partyId: string) => Promise<unknown>;
+    it.each<[string, boolean, Seed]>([
+      ['orden en borrador', true, (id) => insertOrder(id, 'DRAFT')],
+      ['orden recibida', true, (id) => insertOrder(id, 'FULLY_RECEIVED')],
+      ['orden cerrada', true, (id) => insertOrder(id, 'CLOSED')],
+      ['orden cancelada', false, (id) => insertOrder(id, 'CANCELLED')],
+      ['compra de mostrador', true, insertCounterPurchase],
+      [
+        'invitación en solicitud abierta',
+        true,
+        (id) => insertRequest(id, 'PENDING_QUOTES', invitation(id)),
+      ],
+      [
+        'cotización en solicitud abierta',
+        true,
+        (id) => insertRequest(id, 'PENDING_APPROVAL', quote(id)),
+      ],
+      [
+        'adjudicación en solicitud aprobada',
+        true,
+        (id) => insertRequest(id, 'APPROVED', award(id)),
+      ],
+      [
+        'cotización, invitación y adjudicación en solicitudes terminadas',
+        false,
+        async (id) => {
+          await insertRequest(id, 'REJECTED', quote(id));
+          await insertRequest(id, 'CANCELLED', invitation(id));
+          await insertRequest(id, 'CONVERTED_TO_PO', award(id));
+        },
+      ],
+      ['solo sugerida en una solicitud abierta', false, (id) => insertRequest(id, 'DRAFT')],
+    ])('sin rol ni perfil, %s: frena=%s en API, motor y CLI', async (_, blocks, seed) => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VENCIDO);
+      await seed(partyId);
+      const id = await openSuppression(partyId, document);
+
+      expect((await preview(id)).blockers).toEqual(blocks ? ['SUPPLIER_PROFILE_LINKED'] : []);
+      const { error } = await settle(resolve(id, []));
+      expect(codeOf(error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
+      expect(await erased('party', partyId)).toBe(!blocks);
+
+      await engineAndCliDecide(blocks, seed);
+    });
+
+    async function blockedSupplier() {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VENCIDO);
+      const roleId = await insertRole(partyId, 'SUPPLIER', null);
+      await rejectedSuppression(partyId, document);
+      return { partyId, roleId };
+    }
+
+    it.each<[string, boolean, Seed]>([
+      ['sin compras se anonimiza', true, async () => undefined],
+      ['con una orden cancelada se anonimiza', true, (id) => insertOrder(id, 'CANCELLED')],
+      ['con una orden abierta sigue frenada', false, (id) => insertOrder(id, 'APPROVED')],
+      ['con una orden cerrada sigue frenada', false, (id) => insertOrder(id, 'CLOSED')],
+      ['con perfil sigue frenada', false, insertProfile],
+    ])('ficha bloqueada a la que se quita el rol: %s', async (_, completes, seed) => {
+      const { partyId, roleId } = await blockedSupplier();
+      await seed(partyId);
+      const pending = { estado: 'ATTENTION_REQUIRED', reason_code: 'SUPPLIER_LINKED' };
+      await runEngine();
+      expect(await engineReason(partyId)).toEqual(pending);
+
+      await removeRole(partyId, roleId);
+      await runEngine();
+
+      expect(await engineReason(partyId)).toEqual(
+        completes ? { estado: 'COMPLETE', reason_code: null } : pending,
+      );
+      expect(await erased('party', partyId)).toBe(completes);
+    });
+
+    it.each(['el retiro del rol', 'el motor'])(
+      'si gana %s, el otro espera sin interbloqueo y la ficha termina anonimizada',
+      async (first) => {
+        const { partyId, roleId } = await blockedSupplier();
+        // El retiro toma la ficha y se detiene en su rol; el motor, en otra ficha del mismo lote.
+        const other = newDocument();
+        const otherId = await insertParty(other);
+        await insertSubscriber(otherId, 'TERMINATED', VENCIDO);
+        await rejectedSuppression(otherId, other);
+        const gate = await (first === 'el motor'
+          ? hold(`SELECT 1 FROM party WHERE id = $1 FOR UPDATE`, [otherId])
+          : hold(`SELECT 1 FROM party_role WHERE id = $1 FOR UPDATE`, [roleId]));
+        const start = {
+          'el retiro del rol': () => settle<unknown>(removeRole(partyId, roleId)),
+          'el motor': () => settle<unknown>(runEngine()),
+        };
+        try {
+          const winner = start[first as keyof typeof start]();
+          await waitBlockedBy(gate.pid);
+          const loser = (first === 'el motor' ? start['el retiro del rol'] : start['el motor'])();
+          await new Promise((done) => setTimeout(done, 500));
+          await gate.release();
+          expect([codeOf((await winner).error), codeOf((await loser).error)]).toEqual([
+            undefined,
+            undefined,
+          ]);
+        } finally {
+          await gate.release();
+        }
+
+        await runEngine();
+        expect(await erased('party', partyId)).toBe(true);
+        expect(await erased('party', otherId)).toBe(true);
+      },
+    );
   });
 });

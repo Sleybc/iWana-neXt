@@ -278,16 +278,20 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     };
   }
 
-  /** Entrada común al CLI de emergencia: las mismas instancias y reglas se usan sin Nest. */
+  /**
+   * Entrada común al CLI de emergencia: las mismas instancias y reglas se usan sin Nest.
+   * `remediation`: todo el alcance ya se anonimizó, así que ser proveedor no detiene la limpieza.
+   */
   async applyScope(
     scope: TitularErasureScope,
     qr: QueryRunner,
     mode: 'dry-run' | 'apply',
+    remediation = false,
   ): Promise<TitularErasureTableResult[]> {
     this.assertBillingParticipantRegistered();
     await this.resolveParticipants(scope, qr);
     if (mode === 'apply') {
-      await this.assertNotSupplier(scope, qr);
+      if (!remediation) await this.assertNotSupplier(scope, qr);
       const active = await this.users.activeAccountCount(scope.userIds, qr);
       if (active > 0) {
         throw new Error(`Hay ${active} cuenta(s) enlazada(s) activa(s); no se aplicaron cambios.`);

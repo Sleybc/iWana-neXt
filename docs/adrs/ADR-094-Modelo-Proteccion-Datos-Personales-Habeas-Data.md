@@ -1,10 +1,11 @@
 # ADR-094: Modelo de protección de datos personales (Habeas Data) para iWana neXt
 
-**Versión:** 1.2
+**Versión:** 1.3
 **Estado:** Aprobado
 **Aprobado por:** CTO — 2026-10-14, sin cambios de contenido. Con la aprobación se adopta la **retención de prospectos sin contrato en 24 meses** (§D7, §7.2). El número de módulo de `privacy` queda pendiente del roadmap. Los puntos ⚠ siguen pendientes de dictamen jurídico y **bloquean producción**, no la construcción
 **Enmienda 1.1:** aprobada por el CTO el 2026-11-08. Añade a §D7 la retención del expediente de vinculación y la renuncia al cobro por ISP. Se basa en el criterio jurídico contrastado en [INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0](../informes/INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0.md) §8. Ese texto **no tiene firma de abogado registrada**: el CTO asume el criterio, y la firma sigue pendiente para `docs/legal/`
 **Enmienda 1.2:** aprobada por el dueño el 2026-12-24. En §D2, «Contacto operativo» deja de otorgar o retirar `TRATAMIENTO_CONTRACTUAL`. ⚠ Es una decisión de producto, **sin criterio jurídico**: ver §7, punto 3
+**Enmienda 1.3:** aprobada por el dueño el 2026-12-29. En §D7, sobre una ficha bloqueada se admite quitar el rol de proveedor vigente. ⚠ Es una decisión de producto, **sin criterio jurídico propio**
 **Fecha:** 2026-10-14
 **Modo activo:** Architect + Product Architect
 **Autor:** AI-EM-ARCH
@@ -200,6 +201,8 @@ Catálogo `retention_policies`, sembrado y editable solo para **alargar** los pl
 - el dato sale de toda proyección operativa;
 - solo es accesible para fines legales, con un permiso propio y acceso auditado;
 - al vencer la retención, se anonimiza.
+
+**Rol de proveedor en una ficha bloqueada (enmienda 1.3).** Sobre una ficha bloqueada se admite un único cambio operativo: que una persona con el permiso de Terceros quite el rol de proveedor vigente. No permite volver a asignarlo ni modificar otro dato, no ocurre de forma automática y no levanta los demás impedimentos para suprimir. Se audita quién y cuándo, sin datos personales. Es una decisión de producto, sin criterio jurídico propio.
 
 Copias de seguridad: anonimizar no reescribe backups. Su rotación debe ser menor o igual que el plazo más corto ⚠ (`plat-ops`).
 

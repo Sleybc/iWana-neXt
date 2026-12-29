@@ -8,10 +8,13 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
+import type { Request } from 'express';
 import { DataSource, type QueryRunner } from 'typeorm';
 import { runInTenantSchema, summarizeErrorForLog, TenantContext } from '@iwana/db';
-import { AccessPermissionKey, AuditAction } from '@iwana/shared';
+import { AccessPermissionKey, AuditAction, PartyRoleStatus, PartyRoleType } from '@iwana/shared';
 import { AuditService } from '../../audit/audit.service';
+import type { AuditEntryInput } from '../../audit/interfaces/audit-entry.interface';
+import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { titularAnonymizedConflict } from '../../crm/subscribers/guards/titular-anonymized-conflict';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
 import type { Party } from '../entities/party.entity';
@@ -65,16 +68,58 @@ export class PartyTitularAccessService {
    */
   async assertWritable(qr: QueryRunner, partyId: string): Promise<void> {
     const party = await this.findParty(qr, partyId, true);
-    if (await this.isBlocked(qr, partyId, party)) {
-      throw new ConflictException({
-        code: 'PRIVACY_DATA_BLOCKED',
-        message: 'Los datos de este titular están bloqueados para edición.',
-      });
-    }
+    if (await this.isBlocked(qr, partyId, party)) throw this.editBlocked();
   }
 
   writeGuard(partyId: string): PartyWriteGuard {
     return (qr) => this.assertWritable(qr, partyId);
+  }
+
+  /**
+   * Retiro de un rol. Con el tercero bloqueado solo pasa el de proveedor sin terminar: sin esa
+   * salida, al vencer el plazo sus datos no se podrían suprimir. Deja la constancia en la misma
+   * transacción (la ruta lleva `@SkipAudit()`), así que sin ella no se quita.
+   */
+  roleRemovalGuard(
+    partyId: string,
+    roleId: string,
+    user: Pick<JwtPayload, 'sub'>,
+    request: Pick<Request, 'ip' | 'headers'>,
+  ): PartyWriteGuard {
+    return async (qr) => {
+      const party = await this.findParty(qr, partyId, true);
+      const blocked = await this.isBlocked(qr, partyId, party);
+      const [role] = (await qr.query(
+        `SELECT role, (valid_to IS NULL OR valid_to > clock_timestamp()) AS unfinished
+           FROM party_role WHERE id = $1 AND party_id = $2 FOR UPDATE`,
+        [roleId, partyId],
+      )) as Array<{ role: string; unfinished: boolean }>;
+      if (blocked && !(role?.role === PartyRoleType.SUPPLIER && role.unfinished)) {
+        throw this.editBlocked();
+      }
+      // Sin rol responde el servicio con su 404.
+      if (!role) return;
+      await this.auditOrFail(
+        qr,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'Parties',
+          entityId: partyId,
+          userId: user.sub,
+          ipAddress: request.ip ?? null,
+          userAgent: request.headers['user-agent'] ?? null,
+          changedFields: ['status', 'validTo'],
+          newValue: {
+            roleId: roleId.toLowerCase(),
+            role: role.role,
+            status: PartyRoleStatus.INACTIVE,
+            ...(blocked && { privacyMark: 'DATOS_BLOQUEADOS' }),
+          },
+        },
+        'el retiro del rol',
+        'No se pudo registrar el retiro del rol. No se aplicaron cambios.',
+      );
+    };
   }
 
   /**
@@ -195,31 +240,44 @@ export class PartyTitularAccessService {
     resource: PartyReadResource,
     blockedServed: number,
   ): Promise<void> {
-    try {
-      await this.auditService.logWithin(
-        {
-          action: AuditAction.LIST_ACCESS,
-          entityType: 'Party',
-          entityId,
-          userId: reader.userId,
-          newValue: {
-            role: reader.role,
-            resource,
-            privacyMark: 'DATOS_BLOQUEADOS',
-            grantedBy: 'PRIVACY_READ',
-            blockedServed,
-          },
+    await this.auditOrFail(
+      qr,
+      {
+        action: AuditAction.LIST_ACCESS,
+        entityType: 'Party',
+        entityId,
+        userId: reader.userId,
+        newValue: {
+          role: reader.role,
+          resource,
+          privacyMark: 'DATOS_BLOQUEADOS',
+          grantedBy: 'PRIVACY_READ',
+          blockedServed,
         },
-        qr.manager,
-      );
+      },
+      `la lectura protegida (recurso=${resource})`,
+      'No se pudo registrar el acceso a los datos protegidos.',
+    );
+  }
+
+  private async auditOrFail(
+    qr: QueryRunner,
+    entry: AuditEntryInput,
+    what: string,
+    message: string,
+  ): Promise<void> {
+    try {
+      await this.auditService.logWithin(entry, qr.manager);
     } catch (error) {
-      this.logger.error(
-        `No se pudo registrar la lectura protegida (recurso=${resource}, ${summarizeErrorForLog(error)})`,
-      );
-      throw new ServiceUnavailableException({
-        code: 'PRIVACY_AUDIT_UNAVAILABLE',
-        message: 'No se pudo registrar el acceso a los datos protegidos.',
-      });
+      this.logger.error(`No se pudo registrar ${what}: ${summarizeErrorForLog(error)}`);
+      throw new ServiceUnavailableException({ code: 'PRIVACY_AUDIT_UNAVAILABLE', message });
     }
+  }
+
+  private editBlocked(): ConflictException {
+    return new ConflictException({
+      code: 'PRIVACY_DATA_BLOCKED',
+      message: 'Los datos de este titular están bloqueados para edición.',
+    });
   }
 }

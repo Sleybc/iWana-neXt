@@ -34,7 +34,7 @@
 - el alcance cubre órdenes directas por suscriptor y trabajo ligado solo por contrato o ticket;
 - un titular suprimido no admite tickets, comentarios, vínculos de OT, trabajo de campo ni regularizaciones nuevas (409); cerrar un ticket sigue permitido (§6.7);
 - el deber de conservación suma la PQR del titular: 3 años desde su respuesta, o sin respuesta (ADR-104 E1, §6.6);
-- vista previa con el bloqueante `SUPPLIER_PROFILE_LINKED` cuando el titular también es proveedor;
+- vista previa con el bloqueante `SUPPLIER_PROFILE_LINKED` cuando el titular también es proveedor o tiene compras;
 - el estrato anonimizado es `NULL`, nunca `1` (ADR-104 E3);
 - la auditoría ya no recibe motivos en texto libre (`reasonProvided`);
 - un manifiesto clasifica toda columna textual tenant y una prueba en CI lo compara con el esquema migrado (§9);
@@ -117,7 +117,7 @@ El **titular** es el `Party` (ADR-030). `subscriberId` y `expedienteId` son cont
 | `crm/privacy-adapters/` | `CrmPersonalDataErasureAdapter` (orquesta los participantes en la transacción de la solicitud) y el participante CRM (`titular-erasure/`) |
 | `parties/privacy/`, `users/privacy/`, `assurance/privacy/`, `wfm/privacy/`, `tasks/privacy/`, `network/privacy/`, `media/privacy/` | Los otros ocho participantes, en este orden: Party, cuentas de usuario dadas de baja, `assurance`, WFM, órdenes de ejecución, tareas operativas, `network` y Media |
 | `billing/privacy/` | Participante fiscal, que actúa al final, y lectura de la situación fiscal para el deber de conservación |
-| `inventory/privacy/` | Lectura de `supplier_profiles` para el bloqueante `SUPPLIER_PROFILE_LINKED` |
+| `inventory/privacy/` | Lectura de `supplier_profiles`, compras no canceladas y solicitudes de compra abiertas para el bloqueante `SUPPLIER_PROFILE_LINKED` |
 | `crm/{subscribers,contracts,expedientes}/guards/` | Guardas de mutación sobre titulares bloqueados (decorador más guard de Nest) |
 | `apps/api/src/cli/anonymize-titular.ts` | Vía de emergencia: usa los mismos participantes (R13) y conserva `--confirm-unmatched` |
 | `apps/api/src/cli/expire-retention.ts` | CLI del vencimiento (`privacy:expire-retention`, §6.9): dry-run por defecto, `--apply` y `--verify-only` excluyentes |
@@ -227,6 +227,7 @@ flowchart LR
    - `reject` de SUPRIMIR abre `DATOS_BLOQUEADOS` **solo** con `DEBER_LEGAL_CONSERVACION` (D-1B-1).
    - **Lectura:** para un titular bloqueado, CRM oculta los datos personales en listados, detalle, 360°, contratos y los seis subrecursos del expediente (403), y lo excluye de la búsqueda. Lo ven completo `privacy.read` (Oficial) y `crm.blocked_data.read` (facturación, D-1B-6). La auditoría de esa lectura se escribe **antes** de responder: si falla, 503 `PRIVACY_AUDIT_UNAVAILABLE` sin datos.
    - **Mutación:** toda ruta `POST`, `PATCH`, `PUT` o `DELETE` de los controllers de suscriptores, contratos, expedientes y `subscriber-tax` sobre un bloqueado responde 409 `PRIVACY_DATA_BLOCKED` antes de escribir, con cualquier permiso. Excepciones cerradas: la búsqueda y la creación de registros nuevos. Un test de arquitectura por reflexión falla si aparece una ruta de mutación sin guarda.
+     - **Terceros:** la ficha bloqueada tampoco se modifica, salvo quitar el rol de proveedor vigente (`PATCH /parties/:id/roles/:roleId`, con el permiso de Terceros). No se puede volver a asignar, no ocurre en automático y no levanta los demás frenos. Se audita quién y cuándo en la misma transacción, sin datos personales: si no se registra, 503 y no cambia nada. ADR-094 D7, enmienda 1.3.
    - **Titular anonimizado (DT-3):** sus registros son de solo lectura. Toda mutación, incluida la creación de contratos ligados al titular y la baja lógica, responde 409 `PRIVACY_TITULAR_ANONYMIZED` con cualquier permiso.
      - **Única excepción:** archivar un contrato `TERMINATED`, con `UPDATE` de `status`, `status_reason_code`, `status_changed_at` y `updated_at`. Por HTTP la deja pasar `allowAnonymized`, que solo lleva `POST crm/contracts/:id/archive`; el test de arquitectura falla si aparece en otra ruta.
      - **Garantía:** la guarda HTTP es un rechazo temprano, no la garantía. Cada escritor de CRM, incluido `ResponsibilitiesService`, bloquea en el orden `expediente_records → subscribers → contracts` y relee `anonymized_at`. Nunca guarda una entidad leída antes del bloqueo. La migración 169 actúa de respaldo para escritores sin ruta HTTP.

@@ -473,6 +473,147 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
     await http().patch(`/parties/${missing}/roles/${randomUUID()}`).expect(404);
   });
 
+  const insertRole = async (partyId: string, role: PartyRoleType) =>
+    (
+      await query<Array<{ id: string }>>(
+        `INSERT INTO party_role (party_id, role, status) VALUES ($1, $2, 'ACTIVE') RETURNING id`,
+        [partyId, role],
+      )
+    )[0]!.id;
+  const rolesOf = (partyId: string) =>
+    query<Array<{ role: string; status: string; ended: boolean }>>(
+      `SELECT role, status, valid_to IS NOT NULL AS ended FROM party_role
+        WHERE party_id = $1 ORDER BY role`,
+      [partyId],
+    );
+  const roleTrail = async (partyId: string) => {
+    // El interceptor escribe sin esperar: si duplicara el asiento, ya estaría.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return query(
+      `SELECT action, entity_type, user_id::text, ip_address IS NOT NULL AS from_ip, new_value
+         FROM audit_logs WHERE entity_id = $1 AND action = 'UPDATE'`,
+      [partyId],
+    );
+  };
+
+  it('bloqueado: solo se quita el rol de proveedor vigente, con una constancia sin datos', async () => {
+    const partyId = await importParty();
+    const supplierId = await insertRole(partyId, PartyRoleType.SUPPLIER);
+    const [customer] = await query<Array<{ id: string }>>(
+      `SELECT id FROM party_role WHERE party_id = $1 AND role = 'CUSTOMER'`,
+      [partyId],
+    );
+    const foreignRoleId = await insertRole(await importParty(), PartyRoleType.SUPPLIER);
+    await block(partyId);
+    const rolesUrl = `/parties/${partyId}/roles`;
+    const before = await rolesOf(partyId);
+
+    const refused = async () => {
+      for (const call of [
+        http().patch(`${rolesUrl}/${customer!.id}`),
+        http().patch(`/parties/${partyId.toUpperCase()}/roles/${customer!.id.toUpperCase()}`),
+        http().patch(`${rolesUrl}/${foreignRoleId}`),
+        http().patch(`${rolesUrl}/${randomUUID()}`),
+        http().post(rolesUrl).send({ role: PartyRoleType.SUPPLIER }),
+        http().post(rolesUrl).send({ role: PartyRoleType.EMPLOYEE }),
+        http().patch(`/parties/${partyId}`).send({ displayName: 'Otra sintética' }),
+      ]) {
+        const response = await call;
+        expect([response.status, response.body.code]).toEqual([409, 'PRIVACY_DATA_BLOCKED']);
+      }
+    };
+    await refused();
+    permissions = [AccessPermissionKey.PARTIES_READ, AccessPermissionKey.PRIVACY_READ];
+    await http().patch(`${rolesUrl}/${supplierId}`).expect(403);
+    permissions = [AccessPermissionKey.PARTIES_MANAGE];
+    expect(await rolesOf(partyId)).toEqual(before);
+    expect(await roleTrail(partyId)).toEqual([]);
+
+    const removed = await http().patch(`${rolesUrl}/${supplierId}`).expect(200);
+
+    expect(Object.keys(removed.body.data).sort()).toEqual([
+      'createdAt',
+      'createdBy',
+      'id',
+      'partyId',
+      'role',
+      'status',
+      'updatedAt',
+      'validFrom',
+      'validTo',
+    ]);
+    expect(await rolesOf(partyId)).toEqual([
+      { role: 'CUSTOMER', status: 'ACTIVE', ended: false },
+      { role: 'SUPPLIER', status: 'INACTIVE', ended: true },
+    ]);
+    expect(await roleTrail(partyId)).toEqual([
+      {
+        action: 'UPDATE',
+        entity_type: 'Parties',
+        user_id: actorId,
+        from_ip: true,
+        new_value: expect.objectContaining({
+          roleId: supplierId,
+          role: 'SUPPLIER',
+          status: 'INACTIVE',
+          privacyMark: 'DATOS_BLOQUEADOS',
+        }),
+      },
+    ]);
+
+    // Ya terminado no hay nada que quitar, y tampoco se reactiva.
+    await refused();
+    const again = await http().patch(`${rolesUrl}/${supplierId}`);
+    expect([again.status, again.body.code]).toEqual([409, 'PRIVACY_DATA_BLOCKED']);
+  });
+
+  it('bloqueado: sin constancia no se quita el rol', async () => {
+    const partyId = await importParty();
+    const roleId = await insertRole(partyId, PartyRoleType.SUPPLIER);
+    await block(partyId);
+    const before = await rolesOf(partyId);
+    const logWithin = jest
+      .spyOn(app.get(AuditService), 'logWithin')
+      .mockRejectedValueOnce(new Error('fallo sintético'));
+
+    const response = await http().patch(`/parties/${partyId}/roles/${roleId}`);
+
+    logWithin.mockRestore();
+    expect([response.status, response.body.code]).toEqual([503, 'PRIVACY_AUDIT_UNAVAILABLE']);
+    expect(await rolesOf(partyId)).toEqual(before);
+  });
+
+  it('suprimido: el rol de proveedor tampoco se quita', async () => {
+    const partyId = await importParty();
+    const roleId = await insertRole(partyId, PartyRoleType.SUPPLIER);
+    await block(partyId);
+    await inTenant((qr) => erase(partyId, qr));
+
+    const response = await http().patch(`/parties/${partyId}/roles/${roleId}`);
+
+    expect([response.status, response.body.code]).toEqual([409, 'PRIVACY_TITULAR_ANONYMIZED']);
+  });
+
+  it('sin bloqueo se quita cualquier rol, con una sola constancia', async () => {
+    const partyId = await importParty();
+    const roleId = await insertRole(partyId, PartyRoleType.EMPLOYEE);
+
+    await http().patch(`/parties/${partyId}/roles/${roleId.toUpperCase()}`).expect(200);
+
+    expect(await roleTrail(partyId)).toEqual([
+      expect.objectContaining({
+        entity_type: 'Parties',
+        user_id: actorId,
+        new_value: {
+          roleId,
+          role: 'EMPLOYEE',
+          status: 'INACTIVE',
+          _auditChangedFields: ['status', 'validTo'],
+        },
+      }),
+    ]);
+  });
+
   it('alta y edición: notas, fechas y ubicación no llegan a la auditoría', async () => {
     const personal = {
       notes: 'nota-sintetica',

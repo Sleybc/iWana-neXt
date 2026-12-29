@@ -218,6 +218,17 @@ La supresión, el plazo de la PQR y el vínculo con el suscriptor comparan la re
 
 **Antes de desplegar:** contar los tickets afectados en cada empresa. **Después:** repetir `--verify-only` en los titulares ya anonimizados (runbook, Anexo A).
 
+### Quitar el rol de proveedor en una ficha bloqueada (2026-12-29)
+
+Con el permiso de Terceros se puede quitar solo ese rol ([ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md) D7, enmienda 1.3; detalle en el HLD §6.7). Además:
+
+- Las compras no canceladas, incluidas las de mostrador, y las solicitudes de compra abiertas frenan la supresión por sí mismas, sin depender del rol, en API, motor y CLI.
+- `anonymize-titular` vuelve a limpiar una ficha ya anonimizada que conserve el rol, el perfil o las compras.
+
+**Sigue sin salida:** quien tiene perfil de proveedor (todos los creados desde Compras) o compras no canceladas, incluso pasados 10 años. La spec H-EXP §2 deja a los proveedores fuera del vencimiento automático.
+
+**Pruebas:** rojas antes y verdes después, con PostgreSQL real. Junto con el cambio de tickets: api 809/12.617 y 11 omitidas, integración 61/861 y 5 omitidas. Hay una prueba unitaria menos: dos comprobaban el registro de auditoría anterior, que ahora cubre la integración, y se agregó una en Inventario. `sec-eng`: GO.
+
 ### Gates
 
 | Gate sobre el código final | Resultado (línea base) |
@@ -238,9 +249,9 @@ La supresión, el plazo de la PQR y el vínculo con el suscriptor comparan la re
 | --- | --- | --- |
 | Media, reproducido | No hay forma de enlazar un suscriptor antiguo a su ficha. Sin deber vigente, la supresión solo se puede rechazar con «Otro motivo», y el bloqueo marca la ficha, no al suscriptor | Herramienta para enlazarlo |
 | Media, reproducido; sin clasificar por `sec-eng` | Un prospecto descartado se anonimiza aunque una ficha con su mismo número tenga un contrato abierto | Evaluar también las fichas con su número |
-| Media, reproducido; nuevo | Una ficha bloqueada con rol de proveedor vigente queda sin salida al vencer el plazo: Terceros no deja quitar el rol y el motor la deja en `SUPPLIER_LINKED` | Permitir desactivar solo ese rol (decidido por el dueño). Antes, que las compras abiertas frenen por sí mismas: hoy solo las protege el rol |
+| Baja, leído en el código | Una compra que se registra a la vez que se quita el rol y se suprime a la persona puede quedar a nombre de una ficha anonimizada | Que Compras reserve la ficha al registrar |
+| Baja, leído en el código | El portal no tiene botón para quitar el rol | Agregarlo en Terceros |
 | Baja, reproducido | Dos fichas repetidas y bloqueadas, el motor en marcha y una supresión nueva de ambas pueden interbloquearse. PostgreSQL cancela una, sin borrar a medias | Soltar los cerrojos del titular que el motor no pudo tratar |
-| Baja, reproducido; nuevo | `anonymize-titular` no puede limpiar una ficha ya anonimizada que conserve el rol de proveedor vigente | No aplicar ese control cuando solo se limpian residuos |
 | Baja, reproducido | La revocación contractual se resuelve sin aviso si el suscriptor con contrato abierto es dudoso (otro tipo o número ilegible). No borra datos | Pedir la misma revisión |
 | Baja, reproducido | El vencimiento descifra todos los suscriptores sin ficha varias veces por titular, y repite el aviso de número ilegible por cada uno | Leerlos una vez por corrida y releerlos antes de borrar |
 | Baja, reproducido | Rechazar dos veces la misma solicitud responde 500 en vez de 409 | Encargo aparte |

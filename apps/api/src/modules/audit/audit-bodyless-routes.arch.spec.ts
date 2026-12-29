@@ -15,7 +15,6 @@ import { join } from 'node:path';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
-import { PartyRoleService } from '../parties/services/party-role.service';
 import { TenantService } from '../tenant/tenant.service';
 import { UsersService } from '../users/users.service';
 import { SKIP_AUDIT_KEY } from './decorators/skip-audit.decorator';
@@ -27,7 +26,6 @@ const method = (service: { prototype: object }, name: string): string => {
 
 /** Ruta → método del servicio que llama a `declareAuditChanges`. */
 const DECLARED: Record<string, () => string> = {
-  'PartiesController.deactivateRole': () => method(PartyRoleService, 'deactivate'),
   'TenantController.suspend': () => method(TenantService, 'updateStatus'),
   'TenantController.activate': () => method(TenantService, 'updateStatus'),
   // `retryProvisioning` escribe el estado con `setProvisioningStatus` → `updateStatus`.

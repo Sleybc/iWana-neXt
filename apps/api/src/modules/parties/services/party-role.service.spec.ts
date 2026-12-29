@@ -14,7 +14,6 @@ jest.mock('@iwana/db', () => ({
 }));
 
 import { TenantContext, runInTenantSchema } from '@iwana/db';
-import { requestChangedFields } from '../../audit/audit-changed-fields';
 
 /** Guarda de paso: el control del titular se prueba en `PartyTitularAccessService`. */
 const noGuard = async () => undefined;
@@ -166,14 +165,6 @@ describe('PartyRoleService', () => {
   describe('deactivate', () => {
     const partyId = 'party-uuid-001';
     const roleId = 'role-uuid-001';
-
-    it('declara el cambio de estado a la auditoría: la ruta no lleva cuerpo', async () => {
-      mockQr.manager.findOne.mockResolvedValue(buildRole({ status: PartyRoleStatus.ACTIVE }));
-
-      const result = await service.deactivate(partyId, roleId, noGuard);
-
-      expect(requestChangedFields(undefined, result)).toContain('status');
-    });
 
     it('desactiva rol existente y fija validTo=now', async () => {
       const role = buildRole({ status: PartyRoleStatus.ACTIVE });

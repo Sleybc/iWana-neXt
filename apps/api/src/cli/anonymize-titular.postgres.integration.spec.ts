@@ -1235,16 +1235,21 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
       await dataSource.query(`UPDATE ${q}.users SET deleted_at = now() WHERE id = $1`, [
         marked.userId,
       ]);
+      // La ficha ya se anonimizó: que sea proveedor no detiene la limpieza de lo que quedó.
       await dataSource.query(
         `INSERT INTO ${q}.supplier_profiles (tenant_id, party_ref_id, party_role_id, supplier_code)
          VALUES ($1, $2, $3, 'SINTETICO')`,
         [fixture.tenantId, marked.partyId, randomUUID()],
       );
-      await expect(run('apply')).rejects.toThrow('también es proveedor');
-      expect(await marked.read()).toEqual(residual);
-      await dataSource.query(`DELETE FROM ${q}.supplier_profiles WHERE party_ref_id = $1`, [
-        marked.partyId,
-      ]);
+      await dataSource.query(
+        `INSERT INTO ${q}.party_role (party_id, role, status) VALUES ($1, 'SUPPLIER', 'ACTIVE')`,
+        [marked.partyId],
+      );
+      await dataSource.query(
+        `INSERT INTO ${q}.purchase_orders (tenant_id, order_number, party_ref_id, status)
+         VALUES ($1, 'OC-SINTETICA', $2, 'CLOSED')`,
+        [fixture.tenantId, marked.partyId],
+      );
 
       expect((await run('dry-run')).totals).toMatchObject({
         parties: 2,
