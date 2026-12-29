@@ -729,6 +729,245 @@ describe('ExecutionOrderProvisioningPanel · lista PCQ', () => {
   );
 });
 
+describe('ExecutionOrderProvisioningPanel · acciones del servicio', () => {
+  const service: ServiceProvisioningDto = {
+    ...provisioningService,
+    status: 'RESERVED',
+    origin: 'NORMAL',
+    version: 3,
+    routerInstruction: { mode: 'MANUAL', steps: ['paso uno', 'paso dos'] },
+  };
+  const reservedContext: ProvisioningOrderContextDto = {
+    ...executionOrderContext,
+    executionOrder: { ...executionOrderContext.executionOrder, canCertify: true },
+    evidences: [
+      {
+        id: 'evidence-1',
+        evidenceType: 'PHOTO',
+        requirementKey: null,
+        createdAt: '2026-10-22T12:00:00.000Z',
+      },
+    ],
+    provisioning: service,
+  };
+  const REASON = 'El cliente canceló la instalación.';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (usePermissions as jest.Mock).mockReturnValue({ hasPermission: () => true });
+    jest.spyOn(networkApi, 'getSettings').mockResolvedValue({
+      enforceProvisioningOnInstallClose: true,
+      updatedAt: '2026-10-22T12:00:00.000Z',
+      updatedBy: { id: 'operator-1', name: null },
+    });
+    jest.spyOn(networkApi, 'getProvisioningMeta').mockResolvedValue({ reservationsPaused: false });
+    jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([router]));
+    jest.spyOn(networkApi, 'listIpv4Networks').mockResolvedValue(listPage([ipv4Network]));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function open(context: ProvisioningOrderContextDto) {
+    jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue(context);
+    render(<ExecutionOrderProvisioningPanel executionOrderId="order-1" />);
+  }
+
+  async function chooseEvidence() {
+    fireEvent.click(
+      await screen.findByRole('combobox', { name: 'Foto o documento para certificar' }),
+    );
+    fireEvent.click(await screen.findByRole('option', { name: /Foto ·/ }));
+  }
+
+  async function openRelease() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Liberar servicio' }));
+    return screen.findByRole('dialog', { name: 'Liberar servicio técnico' });
+  }
+
+  async function enabledReserveButton() {
+    const button = await screen.findByRole('button', { name: 'Reservar dirección IP' });
+    await waitFor(() => expect(button).toBeEnabled());
+    return button;
+  }
+
+  it('certifica con la evidencia elegida y la versión leída, y muestra el nuevo estado', async () => {
+    const certifyApi = jest
+      .spyOn(networkApi, 'certifyProvisioning')
+      .mockResolvedValue({ ...service, status: 'CERTIFIED', version: 4 });
+    open(reservedContext);
+
+    await chooseEvidence();
+    fireEvent.click(screen.getByRole('button', { name: 'Certificar aprovisionamiento' }));
+
+    expect(await screen.findByText('Aprovisionamiento certificado.')).toBeInTheDocument();
+    expect(certifyApi).toHaveBeenCalledWith('service-1', { evidenceId: 'evidence-1', version: 3 });
+    expect(screen.getByText('Certificado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Certificar aprovisionamiento' })).toBeNull();
+  });
+
+  it('si la certificación falla, explica el motivo y deja reintentar', async () => {
+    jest
+      .spyOn(networkApi, 'certifyProvisioning')
+      .mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', 'conflicto'));
+    open(reservedContext);
+
+    await chooseEvidence();
+    fireEvent.click(screen.getByRole('button', { name: 'Certificar aprovisionamiento' }));
+
+    expect(
+      await screen.findByText(/El registro cambió mientras lo editabas\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Aprovisionamiento certificado.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Certificar aprovisionamiento' })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      'falta el técnico',
+      { assignedTechnician: null },
+      [],
+      'Asigna un técnico antes de certificar.',
+    ],
+    [
+      'falta la evidencia',
+      {},
+      [],
+      'Adjunta una foto o un documento a esta orden antes de certificar.',
+    ],
+    [
+      'es la misma persona que instaló',
+      {},
+      reservedContext.evidences,
+      'La certificación debe realizarla una persona distinta del técnico asignado.',
+    ],
+  ])('sin poder certificar porque %s, lo explica', async (_case, order, evidences, message) => {
+    open({
+      ...reservedContext,
+      executionOrder: { ...reservedContext.executionOrder, canCertify: false, ...order },
+      evidences,
+    });
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Certificar aprovisionamiento' })).toBeNull();
+  });
+
+  it('libera el servicio solo con un motivo válido, que se envía recortado', async () => {
+    const releaseApi = jest
+      .spyOn(networkApi, 'releaseProvisioning')
+      .mockResolvedValue({ ...service, status: 'RELEASED', version: 4 });
+    open(reservedContext);
+    const dialog = await openRelease();
+    const confirm = within(dialog).getByRole('button', { name: 'Liberar servicio' });
+    const reason = within(dialog).getByRole('textbox', { name: 'Motivo' });
+
+    fireEvent.change(reason, { target: { value: '  corto    ' } });
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(reason, { target: { value: `  ${REASON}  ` } });
+    fireEvent.click(confirm);
+
+    expect(await screen.findByText('El servicio se liberó.')).toBeInTheDocument();
+    expect(releaseApi).toHaveBeenCalledWith('service-1', { version: 3, reason: REASON });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Liberar servicio' })).toBeNull();
+  });
+
+  it('si la liberación falla, el diálogo sigue abierto con el error y el motivo', async () => {
+    jest
+      .spyOn(networkApi, 'releaseProvisioning')
+      .mockRejectedValue(new ApiError(409, 'PROVISIONING_STATE_INVALID', 'estado'));
+    open(reservedContext);
+    const dialog = await openRelease();
+    const reason = within(dialog).getByRole('textbox', { name: 'Motivo' });
+    fireEvent.change(reason, { target: { value: REASON } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Liberar servicio' }));
+
+    expect(await within(dialog).findByText(/El servicio cambió/)).toBeInTheDocument();
+    expect(reason).toHaveValue(REASON);
+  });
+
+  it('cancelar la liberación no llama a la API y descarta el motivo', async () => {
+    const releaseApi = jest.spyOn(networkApi, 'releaseProvisioning');
+    open(reservedContext);
+    const dialog = await openRelease();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Motivo' }), {
+      target: { value: REASON },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const reopened = await openRelease();
+    expect(within(reopened).getByRole('textbox', { name: 'Motivo' })).toHaveValue('');
+    expect(releaseApi).not.toHaveBeenCalled();
+  });
+
+  it('copia los pasos del router y, si el navegador no deja, pide copiarlos a mano', async () => {
+    const writeText = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    open(reservedContext);
+    const copy = await screen.findByRole('button', { name: 'Copiar instrucción' });
+
+    fireEvent.click(copy);
+    expect(await screen.findByText('Instrucción copiada.')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith('paso uno\npaso dos');
+
+    fireEvent.click(copy);
+    expect(await screen.findByText(/No pudimos copiar la instrucción\./)).toBeInTheDocument();
+  });
+
+  it('la dirección manual es obligatoria al elegirla y se envía recortada', async () => {
+    const reserveApi = jest
+      .spyOn(networkApi, 'reserveProvisioning')
+      .mockResolvedValue({ ...service, contractId: null });
+    open(executionOrderContext);
+    const button = await enabledReserveButton();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Elegir dirección manual' }));
+    expect(button).toBeDisabled();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Dirección IPv4' }), {
+      target: { value: ' 192.0.2.20 ' },
+    });
+    fireEvent.click(button);
+
+    expect(await screen.findByText(/La dirección quedó reservada\./)).toBeInTheDocument();
+    expect(reserveApi).toHaveBeenCalledWith({
+      executionOrderId: 'order-1',
+      routerId: 'router-1',
+      ipv4NetworkId: 'network-1',
+      requestedIp: '192.0.2.20',
+      controlParams: { method: 'SIMPLE_QUEUE_STATIC_IP', queueName: 'cola-ot-1001' },
+    });
+  });
+
+  it('si la dirección ya está en uso, lo explica y deja volver a reservar', async () => {
+    jest
+      .spyOn(networkApi, 'reserveProvisioning')
+      .mockRejectedValue(new ApiError(409, 'IP_IN_USE', 'en uso'));
+    open(executionOrderContext);
+    const button = await enabledReserveButton();
+    fireEvent.click(button);
+
+    expect(await screen.findByText(/La dirección ya está en uso\./)).toBeInTheDocument();
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it('si no cargan los routers y redes, no deja reservar hasta reintentar', async () => {
+    jest.spyOn(networkApi, 'listRouters').mockRejectedValueOnce(new Error('red'));
+    open(executionOrderContext);
+
+    expect(await screen.findByText('No pudimos cargar el catálogo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reservar dirección IP' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    await enabledReserveButton();
+    expect(screen.queryByText('No pudimos cargar el catálogo')).toBeNull();
+  });
+});
+
 describe('network provisioning errors', () => {
   it('explains an infrastructure conflict without exposing the IP or infrastructure details', () => {
     expect(
