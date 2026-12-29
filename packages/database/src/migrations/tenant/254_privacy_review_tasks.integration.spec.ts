@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { requestTaskKindSchema } from '@iwana/shared';
 import { DataSource, QueryRunner } from 'typeorm';
 
 import { resolveMigrationDbCredentials } from '../../db-credentials';
@@ -76,5 +77,18 @@ describePg('Migración 254 — tareas de revisión de privacidad', () => {
     await expect(insert('CERTIFICAR_REVISION_FICHAS')).rejects.toThrow(/kind/u);
     await migration.up(qr);
     await insert('CERTIFICAR_REVISION_FICHAS');
+  });
+
+  it('el CHECK de tareas conserva la paridad con requestTaskKindSchema en la punta', async () => {
+    const [constraint] = (await qr.query(`
+      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+       WHERE conrelid = 'data_subject_request_tasks'::regclass
+         AND conname = 'ck_data_subject_request_tasks_kind'
+    `)) as Array<{ definition: string }>;
+    const kinds = Array.from(
+      constraint?.definition.matchAll(/'([^']+)'/gu) ?? [],
+      (match) => match[1],
+    );
+    expect(kinds.sort()).toEqual([...requestTaskKindSchema.options].sort());
   });
 });
