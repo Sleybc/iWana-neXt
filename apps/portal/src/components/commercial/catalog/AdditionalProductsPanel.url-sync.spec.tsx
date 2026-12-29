@@ -11,12 +11,17 @@ let currentHref = '/dashboard/commercial?tab=products';
 const navLog: string[] = [];
 const listeners = new Set<() => void>();
 const parsed = new Map<string, URLSearchParams>();
+const pendingNavigations: ReturnType<typeof setTimeout>[] = [];
 const applyHref = (href: string) =>
-  setTimeout(() => {
-    currentHref = href;
-    urlQuery = href.split('?')[1] ?? '';
-    listeners.forEach((listener) => listener());
-  }, 50);
+  pendingNavigations.push(
+    setTimeout(() => {
+      currentHref = href;
+      urlQuery = href.split('?')[1] ?? '';
+      listeners.forEach((listener) => listener());
+    }, 50),
+  );
+// Una navegación pendiente no debe aplicarse dentro de la prueba siguiente.
+afterEach(() => pendingNavigations.splice(0).forEach((timer) => clearTimeout(timer)));
 const mockReplace = jest.fn((href: string) => {
   navLog.push(`replace:${href}`);
   applyHref(href);

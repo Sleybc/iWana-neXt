@@ -216,7 +216,7 @@ Tres avisos de la revisión de `f353d20a`, reproducidos y corregidos:
 | Typecheck y ESLint de api, shared, portal y db | Sin errores |
 | Revisión de `sec-eng` | GO, tras un NO-GO por el caso de las dos fichas. GO también para la supresión manual, para asignar la ficha, para exigirla al resolver, para otras fichas y otro tipo de documento, y para anonimizar todas las fichas, tras otro NO-GO por el número distinto al de la ficha; también para el aviso al radicar. Mejoras de la PR 4: GO en dos rondas; la primera encontró dos frenos incompletos del CLI, ya corregidos. Suscriptor sin ficha, altas simultáneas y rol de proveedor: GO. No revisó las pantallas |
 
-**Prueba inestable:** `AdditionalServicesPanel.url-sync.spec.tsx` («si la primera carga falla…») falló en la primera corrida del portal y pasó en la repetición completa, sin cambios de código. Este trabajo no toca esa pantalla. Se estabiliza antes de publicar.
+**Prueba inestable:** `AdditionalServicesPanel.url-sync.spec.tsx` («si la primera carga falla…») falló en la primera corrida del portal y pasó en la repetición completa, sin cambios de código. Causa: la navegación simulada de una prueba, sin cancelar, vencía dentro de la siguiente con el equipo saturado. Reproducida cambiando su retraso y corregida en la prueba; la de productos adicionales tenía la misma.
 
 ### Defectos previos que siguen abiertos
 
