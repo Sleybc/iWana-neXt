@@ -2226,7 +2226,7 @@ Caché de página (bfcache), medida en Chromium 154.0.8037.0 de Playwright, Linu
 
 ## Categoría «Compras y almacén» — 2026-12-28
 
-**Estado:** verificada en local; sin commit ni despliegue. **Origen:** el dueño no encontró la categoría al dar de alta a la persona de bodega y pidió corregirlo.
+**Estado:** publicada en `e936e163`; G6.5 NO GO (CI 52416748220): `permission-authority` contaba 4 plantillas con costos de inventario y la 253 suma la quinta. Se corrige la expectativa y se repite en local la integración de accesos, usuarios y agenda (36 suites de API, 564 pruebas; `@iwana/db`, 521). Despliegue pendiente del verde. **Origen:** el dueño no encontró la categoría al dar de alta a la persona de bodega y pidió corregirlo.
 
 **Causa.** «Compras y almacén» era solo un perfil propio. Las categorías salen de `UserRole` y de un CHECK de la base (migración 085), así que faltaba en ambos. Además, con la categoría Administrador el formulario decía que la persona «solo tendrá los accesos de los perfiles que dejes marcados», cuando conserva el acceso completo.
 

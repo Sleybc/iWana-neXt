@@ -256,7 +256,11 @@ describeWithDb('ADR-120 ola 0 — autoridad por permiso (PostgreSQL real)', () =
       );
     // El `beforeAll` migró sin catálogo y después sembró desde la constante: empresa nueva.
     const newCompany = await costs();
-    expect(newCompany).toHaveLength(4);
+    // La 249 responde por cuatro plantillas; la de Compras y almacén la aporta la 253 (el
+    // `up` de la 249 se la devuelve porque también lleva `inventory.purchasing.read`).
+    const WAREHOUSE = 'Acceso estándar Compras y almacén';
+    expect(newCompany.filter((row) => row['name'] !== WAREHOUSE)).toHaveLength(4);
+    expect(newCompany.filter((row) => row['name'] === WAREHOUSE)).toHaveLength(1);
 
     const migration = new SeedInventoryCostsPermission2490000000249();
     await within((qr) => migration.down(qr));
