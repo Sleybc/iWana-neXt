@@ -35,6 +35,15 @@ export function requestTitularRequired(): ConflictException {
   });
 }
 
+export function requestTitularReviewRequired(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED',
+    message:
+      'Hay una ficha con el mismo número de documento, pero está borrada, fusionada o tiene otro ' +
+      'tipo de documento. Revisa si es del titular antes de resolver la solicitud.',
+  });
+}
+
 export function erasureUnreconciledTitular(): ConflictException {
   return new ConflictException({
     code: 'PRIVACY_ERASURE_UNRECONCILED_TITULAR',

@@ -67,6 +67,7 @@ import {
   erasureTooManyCandidates,
   erasureUnreconciledTitular,
   requestTitularRequired,
+  requestTitularReviewRequired,
 } from './erasure-errors';
 import {
   calculateDesistAt,
@@ -530,7 +531,7 @@ export class PrivacyRequestsService {
       const status = current['status'] as RequestStatus;
       if (status !== 'EN_TRAMITE' && status !== 'PRORROGADA') blockers.push('INVALID_STATUS');
       const unassigned = await this.unassignedTitular(manager, current);
-      if (unassigned) blockers.push('TITULAR_NOT_ASSIGNED');
+      if (unassigned) blockers.push(unassigned.blocker);
       // El resto se evalúa como quedará al asignar la única ficha encontrada.
       const partyId = nullableString(current['party_id']) ?? unassigned?.partyId ?? null;
       const documentHmac = await this.titularDocumentHmac(manager, current);
@@ -987,9 +988,7 @@ export class PrivacyRequestsService {
           return { status: nextStatus, kind, audited: true };
         }
         if (body['erasure'] !== undefined) throw erasureNotApplicable();
-        if (right === 'REVOCAR' && (await this.unassignedTitular(manager, current))) {
-          throw requestTitularRequired();
-        }
+        if (right === 'REVOCAR') await this.assertTitularAssigned(manager, current);
         const requiresConservationCheck =
           right === 'REVOCAR' && current['purpose'] === 'TRATAMIENTO_CONTRACTUAL';
         if (requiresConservationCheck) {
@@ -1183,7 +1182,7 @@ export class PrivacyRequestsService {
       throw erasureConfirmationRequired();
     }
     if (!current['identity_verified_at']) throw erasureIdentityRequired();
-    if (await this.unassignedTitular(manager, current)) throw requestTitularRequired();
+    await this.assertTitularAssigned(manager, current);
     const documentHmac = await this.titularDocumentHmac(manager, current);
     const target = { requestId: id, partyId, requesterDocumentHmac: documentHmac };
     const port = this.requireErasurePort();
@@ -1291,36 +1290,57 @@ export class PrivacyRequestsService {
     return result;
   }
 
+  private requireTitularPartyPort(): ITitularPartyReadPort {
+    if (!this.titularPartyPort) {
+      throw new ServiceUnavailableException('La consulta de fichas no está disponible.');
+    }
+    return this.titularPartyPort;
+  }
+
   private currentParties(
     manager: EntityManager,
     documentType: DocumentTypeParty,
     documentHmac: string,
   ): Promise<string[]> {
-    if (!this.titularPartyPort) {
-      throw new ServiceUnavailableException('La consulta de fichas no está disponible.');
-    }
-    return this.titularPartyPort.findCurrentByDocument(documentType, documentHmac, { manager });
+    return this.requireTitularPartyPort().findCurrentByDocument(documentType, documentHmac, {
+      manager,
+    });
   }
 
   /**
    * Supresión o revocación a la que le falta la ficha del titular; null si no le falta.
-   * `partyId` es la única ficha vigente de su documento, si se pudo determinar.
+   * `partyId` es la única ficha vigente de su documento, si se pudo determinar. Sin ficha vigente,
+   * una borrada, fusionada o con otro tipo de documento puede ser suya: la revisa una persona.
    */
   private async unassignedTitular(
     manager: EntityManager,
     request: DbRow,
-  ): Promise<{ partyId: string | null } | null> {
+  ): Promise<{
+    blocker: 'TITULAR_NOT_ASSIGNED' | 'TITULAR_REVIEW_REQUIRED';
+    partyId: string | null;
+  } | null> {
     if (request['party_id']) return null;
+    const notAssigned = { blocker: 'TITULAR_NOT_ASSIGNED', partyId: null } as const;
     if (request['requester_kind'] !== 'TITULAR') {
       // La supresión de un tercero sin ficha ya la bloquea UNRECONCILED_TITULAR.
-      return request['right'] === 'REVOCAR' ? { partyId: null } : null;
+      return request['right'] === 'REVOCAR' ? notAssigned : null;
     }
     const documentType = request['requester_document_type'] as DocumentTypeParty | null;
     const documentHmac = nullableString(request['requester_document_hmac']);
-    if (!documentType || !documentHmac) return { partyId: null };
+    if (!documentType || !documentHmac) return notAssigned;
     const [partyId, another] = await this.currentParties(manager, documentType, documentHmac);
-    if (!partyId) return null;
-    return { partyId: another ? null : partyId };
+    if (partyId) return { ...notAssigned, partyId: another ? null : partyId };
+    return (await this.requireTitularPartyPort().hasAnyByDocumentNumber(documentHmac, { manager }))
+      ? { blocker: 'TITULAR_REVIEW_REQUIRED', partyId: null }
+      : null;
+  }
+
+  private async assertTitularAssigned(manager: EntityManager, request: DbRow): Promise<void> {
+    const unassigned = await this.unassignedTitular(manager, request);
+    if (!unassigned) return;
+    throw unassigned.blocker === 'TITULAR_REVIEW_REQUIRED'
+      ? requestTitularReviewRequired()
+      : requestTitularRequired();
   }
 
   /** El documento de la solicitud es de quien la presenta: si no es el titular, vale el de su ficha. */

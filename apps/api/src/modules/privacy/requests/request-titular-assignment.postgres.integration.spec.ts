@@ -461,10 +461,10 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
 
   it.each([
     ['no tiene ficha', false],
-    ['solo tiene ficha con otro tipo de documento', true],
-  ])('si el titular %s, se resuelve como hasta ahora', async (_caso, otherType) => {
+    ['solo tiene una ficha ya anonimizada', true],
+  ])('si el titular %s, se resuelve como hasta ahora', async (_caso, anonymizedParty) => {
     const document = newDocument();
-    if (otherType) await insertParty(document, { type: CE });
+    if (anonymizedParty) await insertParty(document, { state: 'ANONYMIZED' });
     const expedienteId = await insertExpediente(document);
     const erasure = await openRequest(document, { complete: true });
     const withdrawal = await openRequest(document, revocation);
@@ -479,6 +479,62 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
     ).toEqual([{ done: true }]);
     expect((await resolve(withdrawal)).body.data.request.status).toBe('RESUELTA');
     expect(await revocations(withdrawal)).toEqual([]);
+  });
+
+  it.each([
+    ['con otro tipo de documento', { type: CE }],
+    ['borrada', { state: 'DELETED' }],
+    ['borrada y con otro tipo de documento', { type: CE, state: 'DELETED' }],
+    ['fusionada', { state: 'MERGED' }],
+  ] as const)(
+    'si su única ficha está %s, no se resuelve sin que una persona la revise',
+    async (_caso, party) => {
+      const document = newDocument();
+      const partyId = await insertParty(document, party);
+      const expedienteId = await insertExpediente(document);
+      const erasure = await openRequest(document, { complete: true });
+      const withdrawal = await openRequest(document, revocation);
+
+      expect(await preview(erasure)).toMatchObject({
+        eligible: false,
+        blockers: ['TITULAR_REVIEW_REQUIRED'],
+      });
+      for (const [id, expedienteIds] of [
+        [erasure, [expedienteId]],
+        [withdrawal, undefined],
+      ] as const) {
+        const response = await resolve(id, expedienteIds && [...expedienteIds]);
+        expect(response.status).toBe(409);
+        expect(response.body.code).toBe('PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED');
+        expect(JSON.stringify(response.body)).not.toContain(document);
+        expect(await statusOf(id)).toBe('EN_TRAMITE');
+        expect(await partyOf(id)).toBeNull();
+      }
+      expect(await revocations(withdrawal)).toEqual([]);
+      expect(
+        await q(
+          `SELECT (SELECT anonymized_at FROM ${s}.party WHERE id = $1) AS party,
+                  (SELECT anonymized_at FROM ${s}.expediente_records WHERE id = $2) AS expediente`,
+          [partyId, expedienteId],
+        ),
+      ).toEqual([{ party: null, expediente: null }]);
+    },
+  );
+
+  it('corregido el tipo de documento de la ficha, se asigna y la supresión la anonimiza', async () => {
+    const document = newDocument();
+    const partyId = await insertParty(document, { type: CE });
+    const id = await openRequest(document, { complete: true });
+    expect((await preview(id)).blockers).toEqual(['TITULAR_REVIEW_REQUIRED']);
+
+    await q(`UPDATE ${s}.party SET document_type = $2 WHERE id = $1`, [partyId, CC]);
+    expect((await preview(id)).blockers).toEqual(['TITULAR_NOT_ASSIGNED']);
+    await assign(id, document).expect(200);
+
+    expect((await resolve(id, [])).body.data.request.status).toBe('RESUELTA');
+    expect(
+      await q(`SELECT anonymized_at IS NOT NULL AS done FROM ${s}.party WHERE id = $1`, [partyId]),
+    ).toEqual([{ done: true }]);
   });
 
   it('una ficha creada después de la vista previa también bloquea', async () => {

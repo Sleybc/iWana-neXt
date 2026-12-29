@@ -178,9 +178,9 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
     await dataSource.query(
       `INSERT INTO ${q}.contracts
          (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, fiscal_name, alias,
-          installation_address, installation_stratum)
+          installation_address, installation_stratum, status, terminated_at)
        VALUES ($1, $2, $3, 'synthetic-plan', '{}'::jsonb, 'Nombre fiscal ficticio',
-         'Alias ficticio', 'Dirección de instalación ficticia', 2)`,
+         'Alias ficticio', 'Dirección de instalación ficticia', 2, 'TERMINATED', '2000-01-01')`,
       [ids.contract, tenantId, ids.subscriber],
     );
   }

@@ -20,4 +20,17 @@ export class TitularPartyReadAdapter implements ITitularPartyReadPort {
     )) as Array<{ id: string }>;
     return rows.map((row) => row.id);
   }
+
+  async hasAnyByDocumentNumber(
+    documentHmac: string,
+    ctx: { manager: EntityManager },
+  ): Promise<boolean> {
+    const rows = (await ctx.manager.query(
+      `SELECT EXISTS (
+         SELECT 1 FROM party WHERE document_number_hmac = $1 AND anonymized_at IS NULL
+       ) AS found`,
+      [documentHmac],
+    )) as Array<{ found: boolean }>;
+    return rows[0]?.found === true;
+  }
 }

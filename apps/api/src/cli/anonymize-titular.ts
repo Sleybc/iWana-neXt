@@ -8,11 +8,15 @@ import { BillingTitularErasureParticipant } from '../modules/billing/privacy/bil
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppDataSource, isValidSchemaName, runInTenantSchema, TenantContext } from '@iwana/db';
 import type { DataSource, QueryRunner } from 'typeorm';
 import { PqrRetentionReadAdapter } from '../modules/assurance/privacy/pqr-retention-read.adapter';
+import { BillingStandingReadAdapter } from '../modules/billing/privacy/billing-standing-read.adapter';
+import { CrmContractStandingReadAdapter } from '../modules/crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { hasPqrConservationDuty } from '../modules/privacy/requests/pqr-retention';
+import { ConservationDutyService } from '../modules/privacy/retention/conservation-duty.service';
 import { bogotaCivilDate } from '../modules/privacy/ports/privacy-tenant-query';
 import {
   decryptAes256Gcm,
@@ -293,6 +297,8 @@ const PERSONAL_RULES: Record<string, FieldRule[]> = {
   ],
 };
 
+const CONSERVATION_DUTY_MESSAGE =
+  'La solicitud requiere una decisión de no procedencia por deber de conservación.';
 const EXPEDIENTE_CHILD_TABLES = ['contact_attempts', 'consent_records', 'coverage_checks'] as const;
 
 /** Error de alcance/configuración con texto redactado y apto para stdout/stderr. */
@@ -1004,6 +1010,53 @@ async function findMarkedSubscriberRows(
   return rows;
 }
 
+/** Mismo deber de conservación que la API y el vencimiento: contratos, facturación y PQR. */
+async function assertNoConservationDuty(
+  queryRunner: QueryRunner,
+  partyId: string | null,
+  titularDocumentHmac: string | null,
+): Promise<void> {
+  const duty = new ConservationDutyService(
+    new CrmContractStandingReadAdapter(),
+    new BillingStandingReadAdapter(),
+    new PqrRetentionReadAdapter(),
+  );
+  let applies: boolean;
+  try {
+    applies = await duty.hasDuty(queryRunner.manager, partyId, titularDocumentHmac);
+  } catch (error) {
+    // Un reloj sin conciliar trae un mensaje redactado; lo demás sigue sin exponerse.
+    if (error instanceof HttpException) throw new AnonymizeTitularCliError(error.message);
+    throw error;
+  }
+  if (applies) throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
+}
+
+/** Expedientes del titular, por documento o por enlace, que quedarían sin anonimizar. */
+async function assertNoMissingExpedientes(
+  queryRunner: QueryRunner,
+  partyId: string | null,
+  titularDocumentHmac: string | null,
+  expedienteIds: string[],
+): Promise<void> {
+  const { expedienteIds: titularExpedienteIds } =
+    await new CrmContractStandingReadAdapter().standing(partyId, {
+      manager: queryRunner.manager,
+      requesterDocumentHmacs: titularDocumentHmac ? [titularDocumentHmac] : [],
+    });
+  const missing = await countRows(
+    queryRunner,
+    'expediente_records',
+    'id = ANY($1::uuid[]) AND id <> ALL($2::uuid[]) AND anonymized_at IS NULL',
+    [titularExpedienteIds, expedienteIds],
+  );
+  if (missing > 0) {
+    throw new AnonymizeTitularCliError(
+      `Faltan ${missing} expediente(s) del titular; indícalos con --expediente. No se aplicaron cambios.`,
+    );
+  }
+}
+
 async function anonymizeTitularInTransaction(
   queryRunner: QueryRunner,
   tenantSchema: string,
@@ -1242,7 +1295,15 @@ async function anonymizeTitularInTransaction(
   report.totals.unmatchedExpedientes = unmatchedExpedientes;
   report.verification.activeMediaAssets = stratumMedia.active;
 
+  await assertNoConservationDuty(queryRunner, partyId, titularDocumentHmac);
+  await assertNoMissingExpedientes(
+    queryRunner,
+    partyId,
+    titularDocumentHmac,
+    effectiveExpedienteIds,
+  );
   await crmParticipant.resolveScope(scope, queryRunner);
+  // El alcance del CLI puede traer expedientes confirmados que el deber general no conoce.
   if (
     await hasPqrConservationDuty(
       new PqrRetentionReadAdapter(),
@@ -1255,9 +1316,7 @@ async function anonymizeTitularInTransaction(
       bogotaCivilDate(new Date()),
     )
   ) {
-    throw new AnonymizeTitularCliError(
-      'La solicitud requiere una decisión de no procedencia por deber de conservación.',
-    );
+    throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
   }
   const participantResults = await adapter.applyScope(scope, queryRunner, mode);
   for (const result of participantResults) {

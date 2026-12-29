@@ -1043,7 +1043,7 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
         dataSource,
         fixture.schema,
         fixture.requestId,
-        [],
+        [fixture.expedienteId],
         false,
         KEYS,
         'apply',
@@ -1292,6 +1292,104 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
     }
   });
 
+  it.each([
+    ['activo', 'ACTIVE', null, 'deber de conservación'],
+    ['suspendido', 'SUSPENDED', null, 'deber de conservación'],
+    ['terminado con el plazo vigente', 'TERMINATED', new Date(), 'deber de conservación'],
+    ['terminado sin fecha de terminación', 'TERMINATED', null, 'CONTRACT_UNRECONCILED'],
+  ])(
+    'un contrato %s detiene el CLI sin cambios, aunque se confirme',
+    async (_caso, status, terminatedAt, message) => {
+      const fixture = await createFixture(dataSource);
+      const q = quoteIdentifier(fixture.schema);
+      try {
+        const { subscriberId } = await insertSubscriberAndUser(dataSource, fixture, new Date());
+        // La 171 impide un terminado sin fecha; en filas anteriores puede haberlo.
+        await dataSource.query(`ALTER TABLE ${q}.contracts DISABLE TRIGGER USER`);
+        await dataSource.query(
+          `INSERT INTO ${q}.contracts
+            (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, status, terminated_at)
+           VALUES ($1, $2, $3, 'synthetic-plan', '{}', $4, $5)`,
+          [randomUUID(), fixture.tenantId, subscriberId, status, terminatedAt],
+        );
+        for (const mode of ['dry-run', 'apply'] as const) {
+          await expect(
+            anonymizeTitularInTenantSchema(
+              dataSource,
+              fixture.schema,
+              fixture.requestId,
+              [fixture.expedienteId],
+              true,
+              KEYS,
+              mode,
+            ),
+          ).rejects.toThrow(message);
+        }
+        expect(
+          await dataSource.query(
+            `SELECT (SELECT display_name FROM ${q}.party WHERE id = $1) AS party,
+                    (SELECT first_name FROM ${q}.subscribers WHERE id = $2) AS subscriber,
+                    (SELECT full_name FROM ${q}.expediente_records WHERE id = $3) AS expediente`,
+            [fixture.partyId, subscriberId, fixture.expedienteId],
+          ),
+        ).toEqual([
+          {
+            party: 'Titular sintético',
+            subscriber: 'Nombre sintético',
+            expediente: 'Prospecto sintético',
+          },
+        ]);
+      } finally {
+        await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+        await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [
+          fixture.schema,
+        ]);
+      }
+    },
+  );
+
+  it('un expediente del titular que no se indicó detiene el CLI hasta indicarlo', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const linkedExpediente = randomUUID();
+    const run = (expedienteIds: string[]) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        expedienteIds,
+        true,
+        KEYS,
+        'apply',
+      );
+    try {
+      const { subscriberId } = await insertSubscriberAndUser(dataSource, fixture, new Date());
+      // Enlazado a su suscriptor y sin documento: solo el enlace dice que es suyo.
+      await dataSource.query(
+        `INSERT INTO ${q}.expediente_records (id, tenant_id, created_by, full_name)
+         VALUES ($1, $2, $3, 'Enlazado sintético')`,
+        [linkedExpediente, fixture.tenantId, fixture.actorId],
+      );
+      await dataSource.query(`UPDATE ${q}.subscribers SET expediente_id = $2 WHERE id = $1`, [
+        subscriberId,
+        linkedExpediente,
+      ]);
+
+      await expect(run([])).rejects.toThrow('Faltan 2 expediente(s) del titular');
+      await expect(run([fixture.expedienteId])).rejects.toThrow('Faltan 1 expediente(s)');
+      await expect(run([linkedExpediente])).rejects.toThrow('Faltan 1 expediente(s)');
+      expect(
+        await dataSource.query(`SELECT full_name FROM ${q}.expediente_records ORDER BY full_name`),
+      ).toEqual([{ full_name: 'Enlazado sintético' }, { full_name: 'Prospecto sintético' }]);
+
+      expect(await run([fixture.expedienteId, linkedExpediente])).toMatchObject({ applied: true });
+      expect(await run([])).toMatchObject({ applied: true });
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
   it('remedia un expediente ya anonimizado por la solicitud aunque lo enlace otra ficha', async () => {
     const fixture = await createFixture(dataSource);
     const q = quoteIdentifier(fixture.schema);
@@ -1351,11 +1449,11 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
            fiscal_document_encrypted, fiscal_document_hmac, alias,
            stratum_evidence_media_id, vat_snapshot, plan_snapshot_json,
            installation_city, installation_department, installation_stratum,
-           service_usage, customer_segment, status, tenant_id, plan_id)
+           service_usage, customer_segment, status, terminated_at, tenant_id, plan_id)
          VALUES ($1, $2, 'fixture-address', 'fixture-postal', 'fixture-notes',
            'fixture-fiscal-name', NULL, 'fixture-fiscal-address', $3, $4, 'fixture-alias',
            $5, $6::jsonb, $7::jsonb, 'fixture-city', 'fixture-department', 3,
-           'RESIDENTIAL', 'STANDARD', 'ACTIVE', $8, 'synthetic-plan')`,
+           'RESIDENTIAL', 'STANDARD', 'TERMINATED', '2000-01-01', $8, 'synthetic-plan')`,
         [
           contractId,
           linked.subscriberId,
@@ -1431,7 +1529,7 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
           installation_stratum: null,
           service_usage: 'RESIDENTIAL',
           customer_segment: 'STANDARD',
-          status: 'ACTIVE',
+          status: 'TERMINATED',
         },
       ]);
       const quotes = (await dataSource.query(

@@ -97,7 +97,8 @@ Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), s
 | Sin PQR respondida hace menos de 3 años ni PQR sin respuesta (ADR-104 E1) | Vista previa de la solicitud: `CONSERVATION_DUTY` |
 | El titular no es también proveedor | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED` |
 | Los expedientes son con certeza del titular: ninguno está enlazado a otra ficha y no falta ninguno de los suyos. Si la presenta un tercero, el titular tiene además ficha con documento | Vista previa de la solicitud: `UNRECONCILED_TITULAR`. Corregir el enlace o el documento. Si la solicitud se radicó sin ficha, usar «Asignar titular» en su detalle |
-| La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco. Buscar además a mano, en Terceros, fichas borradas o con otro tipo de documento: el sistema **no las detecta** |
+| La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco |
+| Ninguna otra ficha con el mismo número está borrada, fusionada o con otro tipo de documento | Vista previa: `TITULAR_REVIEW_REQUIRED`. Revisar si es del titular. Si lo es y solo está mal el tipo, corregirlo en Terceros y usar «Asignar titular». En los demás casos no se puede resolver: escalar antes de que venza el plazo. Si la solicitud ya tiene ficha o la presenta un tercero, buscarlas a mano en Terceros: ahí el sistema **no las detecta** |
 
 Si falla por deber de conservación, la solicitud es **No procede** y aplica el Procedimiento A. Si falta la ficha o los expedientes no concuerdan, corregirlo y volver a comprobar.
 
@@ -191,7 +192,7 @@ Sin PII.
 
 La herramienta es `apps/api/src/cli/anonymize-titular.ts`. Se usa únicamente después de que el Oficial haya confirmado que la supresión procede y el Aprobador haya dejado constancia escrita en el ticket. El UUID de solicitud identifica el caso dentro del tenant; el ticket operativo conserva el número de radicado, tenant, aprobación y conteos, nunca PII.
 
-> **Comprobar a mano antes de `--apply`.** El CLI no revisa contratos: anonimiza a un titular con contrato abierto. Confirmar en CRM que no los hay. Tampoco avisa si el titular tiene otro expediente enlazado que no se indicó: revisar que estén todos. Un expediente de otra ficha lo detiene siempre, también con `--confirm-unmatched`.
+> **Lo que detiene al CLI**, en dry-run y en `--apply`, también con `--confirm-unmatched`: un contrato abierto, un plazo contractual, fiscal o de PQR vigente, un reloj sin conciliar, un expediente de otra ficha y un expediente del titular que no se indicó. No revisa contratos eliminados (`deleted_at`): comprobarlos a mano.
 
 ### A.1 Inventario y alcance de escritura
 

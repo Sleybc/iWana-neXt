@@ -72,6 +72,8 @@ export const ERASURE_CATEGORY_OPTIONS: ReadonlyArray<{ value: ErasureCategory; l
 export const ERASURE_BLOCKER_LABELS: Record<ErasureBlocker, string> = {
   IDENTITY_NOT_VERIFIED: 'La identidad de quien solicita aún no está verificada.',
   TITULAR_NOT_ASSIGNED: 'Falta asignar la ficha del titular.',
+  TITULAR_REVIEW_REQUIRED:
+    'Hay una ficha con el mismo número de documento, pero está borrada, fusionada o tiene otro tipo de documento. Revisa si es del titular.',
   INVALID_STATUS: 'La solicitud no está en un estado que permita resolverla.',
   CONSERVATION_DUTY: 'Existe un deber de conservación vigente para estos datos.',
   UNRECONCILED_TITULAR: 'No fue posible conciliar los datos con una única persona titular.',

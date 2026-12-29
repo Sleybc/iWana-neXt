@@ -329,17 +329,20 @@ describe('PrivacyRequestDetail · supresión', () => {
     expect(resolveRequestMock).not.toHaveBeenCalled();
   });
 
-  it('sin ficha asignada muestra el bloqueo y no deja confirmar', async () => {
+  it.each([
+    ['TITULAR_NOT_ASSIGNED', 'Falta asignar la ficha del titular.'],
+    ['TITULAR_REVIEW_REQUIRED', /Revisa si es del titular\./],
+  ] as const)('con %s muestra el bloqueo y no deja confirmar', async (blocker, text) => {
     const user = userEvent.setup();
     getErasurePreviewMock.mockResolvedValue({
       ...eligiblePreview,
       eligible: false,
-      blockers: ['TITULAR_NOT_ASSIGNED'],
+      blockers: [blocker],
     });
     renderDetail();
     await user.click(await screen.findByRole('button', { name: 'Resolver' }));
     const dialog = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
-    expect(await within(dialog).findByText('Falta asignar la ficha del titular.')).toBeVisible();
+    expect(await within(dialog).findByText(text)).toBeVisible();
     await user.click(within(dialog).getByRole('checkbox'));
     expect(within(dialog).getByRole('button', { name: 'Resolver y anonimizar' })).toBeDisabled();
   });

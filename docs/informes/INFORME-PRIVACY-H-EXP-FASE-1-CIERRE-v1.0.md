@@ -1,7 +1,7 @@
 # INFORME — `privacy` · H-EXP Fase 1 · Anonimizar al vencer la retención · Cierre
 
 **Versión:** 1.0
-**Fecha:** 2026-11-09 · **Actualizado:** 2026-12-28 (§8)
+**Fecha:** 2026-11-09 · **Actualizado:** 2026-12-29 (§8 y §9)
 **Autor:** AI-DOCS (B5)
 **Estado:** Construcción de la Fase 1 cerrada: G6 y G6.5 GO. **G7 sigue bloqueado** (§5): el job aún no está habilitado ni demostrado en operación
 **Spec:** [2026-11-07-privacy-h-exp-retencion-spec.md](../specs/2026-11-07-privacy-h-exp-retencion-spec.md) v1.1 · **Plan:** [orquestación](../plans/2026-11-07-privacy-h-exp-fase-1-orquestacion.md) v1.0 · **ADRs:** [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md), [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md) · **HLD:** [Privacy v1.6](../hlds/HLD-PRIVACY-HABEAS-DATA-v1.6.md)
@@ -162,10 +162,10 @@ Asignar y rechazar a la vez podía dejar activa la marca de un reclamo cerrado: 
 
 ### Defectos previos que siguen abiertos
 
+Eran ocho: los dos ya corregidos y las decisiones que esperan los demás están en §9.
+
 | Severidad (`sec-eng`) | Defecto | Corrección propuesta |
 | --- | --- | --- |
-| Media, reproducido | `anonymize-titular` no comprueba contratos: anonimizó a un titular con uno activo. Tampoco avisa de un expediente suyo que no se indicó | Que falle cerrado. Aviso en el Anexo A |
-| Media, reproducido | Supresión o revocación del titular sin ficha asignada, si su ficha está borrada o registrada con otro tipo de documento: queda `RESUELTA` sin anonimizarla ni registrar el retiro | Bloquear con un motivo propio y que lo revise una persona: con otro tipo puede ser otra |
 | Media, reproducido | La revocación de un prospecto sin ficha queda `RESUELTA`, pero su consentimiento comercial sigue aceptado en el expediente | Registrar el retiro también allí, por un puerto de CRM. Mientras tanto, a mano |
 | Media, reproducido | Si la presenta un tercero y el titular no tiene ficha, no se puede asignar, resolver ni rechazar | Permitir cerrarla sin ficha. El fundamento requiere fuente oficial |
 | Media si existe alguna en trámite, reproducido | Solicitudes heredadas del titular sin documento ni ficha: una supresión no se puede asignar, resolver ni rechazar. Con permiso para ver datos sensibles, su detalle responde 500 | Contarlas antes de desplegar (runbook §5.1) y decidir cómo completar su documento |
@@ -176,3 +176,35 @@ Asignar y rechazar a la vez podía dejar activa la marca de un reclamo cerrado: 
 Además, un expediente del titular sin enlace y con otro documento no se puede detectar: ningún dato lo relaciona con él.
 
 **Omitido:** una regla que rechace «:» en cualquier `jobId` del repo; la prueba contra Redis cubre el caso. `privacy-due-alerts` sigue sin caducidad para sus jobs terminados. **No verificado:** el barrido de las 04:00 contra Redis real, el cruce de lotes de titulares y prospectos en base real (solo unitarias) y el bucle del CLI con prueba automática (se comprobó a mano). El dry-run muestra como elegibles los casos de dos fichas y de expediente con otro documento. Cuántos casos reales hay no se consultó. Los avisos y el diálogo «Asignar titular» no se vieron en un navegador. **Riesgo:** al desplegar, un job en reintento con un cursor anterior puede saltarse titulares en esa corrida; la del día siguiente los recoge.
+
+## 9. Actualización 2026-12-29 — `anonymize-titular` y las solicitudes sin ficha vigente
+
+| Defecto | Arreglo |
+| --- | --- |
+| `anonymize-titular` anonimizaba a un titular con contrato activo | Usa `ConservationDutyService`, el mismo deber que la API y el vencimiento: contrato abierto, plazo contractual o fiscal vigente y PQR. Un reloj sin conciliar también lo detiene. Aplica en dry-run y `--apply`, incluso con `--confirm-unmatched` |
+| `anonymize-titular` no avisaba de un expediente del titular sin indicar | Se detiene y dice cuántos faltan, por documento o por enlace de su suscriptor |
+| Sin ficha vigente, una supresión o revocación del titular quedaba `RESUELTA` aunque su ficha estuviera borrada o tuviera otro tipo de documento | No se resuelve si queda una ficha sin anonimizar con ese número, de cualquier tipo, borrada o fusionada: `PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED`; en la vista previa, `TITULAR_REVIEW_REQUIRED` |
+
+Cinco pruebas previas usaban `anonymize-titular` con un contrato abierto (en dos archivos, tras un doble que respondía «sin contratos») y otra omitía un expediente del titular. Sus datos se ajustaron: contrato terminado en 2000 y expediente indicado. Las comprobaciones de anonimización no cambiaron.
+
+**Evidencia:** 10 pruebas con PostgreSQL real, rojas antes y verdes después, en `anonymize-titular` y `request-titular-assignment` (`*.postgres.integration.spec.ts`).
+
+| Gate | Resultado |
+| --- | --- |
+| Unitarias, suites/pruebas | api 807/12.575 pasadas, 11 omitidas y 6 fallidas en 2 suites de `users`: esperan una IP en formato IPv6, el contenedor no tiene IPv6 y fallan igual en `main` · shared 87/1.163 · portal 606/8.552 y 1 omitida |
+| Integración de `privacy`, `src/cli`, `parties` y adaptadores de CRM (PostgreSQL 16) | 33 suites, 248 pasadas, 0 fallidas. `reencrypt-aes.pii` y la cola con Redis real se corrieron aparte |
+| Typecheck de api, shared y portal, y ESLint de lo cambiado | Sin errores |
+| Revisión de `sec-eng` y CI | Pendientes |
+
+### Decisiones pendientes
+
+| Asunto | Qué hay que decidir |
+| --- | --- |
+| La persona revisó y la ficha es de otro, o está borrada | Quién lo certifica y cómo se cierra la solicitud. Hoy queda abierta: con otro tipo de documento se corrige la ficha y se asigna, pero no hay salida para los demás casos |
+| La presenta un tercero y el titular no tiene ficha | Con qué fundamento se cierra. Requiere fuente oficial |
+| Solicitudes heredadas sin documento ni ficha | Cómo completar su documento. Antes, contarlas (runbook §5.1) |
+| Supresión negada solo por `DEBER_CONTRACTUAL` | Si abre la marca al terminar el contrato. Cambia D-EXP-2 de la spec |
+
+Los otros tres de la tabla de §8 (revocación de un prospecto sin ficha, marca de reclamo y `processSolicitud`) no esperan una decisión.
+
+**Riesgo:** el bloqueo puede ser un falso positivo si dos personas comparten número en CC y CE, y el plazo legal sigue corriendo. Una ficha sin HMAC no se detecta. Una ficha borrada duplicada tampoco se anonimiza si la solicitud ya tiene asignada la vigente.

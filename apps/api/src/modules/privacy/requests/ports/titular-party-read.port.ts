@@ -9,4 +9,13 @@ export abstract class ITitularPartyReadPort {
     documentHmac: string,
     ctx: { manager: EntityManager },
   ): Promise<string[]>;
+
+  /**
+   * ¿Queda alguna ficha sin anonimizar con ese número, sin importar su tipo de documento ni si
+   * está borrada o fusionada? Puede ser del titular o de otra persona: solo dice que hay que revisar.
+   */
+  abstract hasAnyByDocumentNumber(
+    documentHmac: string,
+    ctx: { manager: EntityManager },
+  ): Promise<boolean>;
 }

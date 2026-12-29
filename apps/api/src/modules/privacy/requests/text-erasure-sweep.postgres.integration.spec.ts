@@ -483,13 +483,14 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       );
     }
     // D-BT-13: cada valor de service_usage queda sembrado; sin omisión.
+    // Terminados hace más que el plazo: el CLI no suprime a un titular con contrato abierto.
     await dataSource.query(
       `INSERT INTO ${q}.contracts
         (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, vat_snapshot,
          installation_city, installation_department, installation_stratum, service_usage,
-         fiscal_name, fiscal_document_encrypted, alias)
+         fiscal_name, fiscal_document_encrypted, alias, status, terminated_at)
        VALUES ($1, $2, $3, 'plan-sintetico', $4::jsonb, $5::jsonb, $6, $7, 3, 'RESIDENTIAL',
-         $8, $9, $10)`,
+         $8, $9, $10, 'TERMINATED', '2000-01-01')`,
       [
         ids.contractRes,
         ids.tenantId,
@@ -509,8 +510,10 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     await dataSource.query(
       `INSERT INTO ${q}.contracts
         (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, vat_snapshot,
-         installation_city, installation_department, installation_stratum, service_usage)
-       VALUES ($1, $2, $3, 'plan-sintetico', '{}'::jsonb, '{}'::jsonb, $4, $5, 5, 'NON_RESIDENTIAL')`,
+         installation_city, installation_department, installation_stratum, service_usage,
+         status, terminated_at)
+       VALUES ($1, $2, $3, 'plan-sintetico', '{}'::jsonb, '{}'::jsonb, $4, $5, 5, 'NON_RESIDENTIAL',
+         'TERMINATED', '2000-01-01')`,
       [
         ids.contractNonRes,
         ids.tenantId,

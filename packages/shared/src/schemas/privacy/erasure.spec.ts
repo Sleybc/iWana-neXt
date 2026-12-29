@@ -36,6 +36,7 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
       'IDENTITY_NOT_VERIFIED',
       'INVALID_STATUS',
       'TITULAR_NOT_ASSIGNED',
+      'TITULAR_REVIEW_REQUIRED',
       'CONSERVATION_DUTY',
       'UNRECONCILED_TITULAR',
       'ACTIVE_USER_ACCOUNT',
