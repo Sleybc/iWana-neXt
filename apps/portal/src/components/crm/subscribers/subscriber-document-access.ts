@@ -1,4 +1,5 @@
 import { PersonType, type SubscriberListItem } from '@iwana/shared';
+import { privacyErrorMessage } from '@/lib/privacy-error-message';
 
 /**
  * Acceso al número de documento del titular (`crm.subscribers.document.read`).
@@ -54,6 +55,21 @@ export function isDocumentWriteForbidden(error: unknown): boolean {
 /** 403 de la API por cambiar el segmento de un cliente con servicios abiertos sin `crm.contracts.manage`. */
 export function isSegmentChangeForbidden(error: unknown): boolean {
   return isForbiddenWithCode(error, SEGMENT_CHANGE_FORBIDDEN_CODE);
+}
+
+/** Alta o edición rechazada por protección de datos; `null` si es otro error. */
+export function subscriberPrivacyMessage(error: unknown, editing = true): string | null {
+  return editing
+    ? privacyErrorMessage(
+        error,
+        'No se guardaron los cambios: los datos de este suscriptor o de su representante legal están bloqueados.',
+        'Los datos de este suscriptor fueron anonimizados y ya no se pueden modificar.',
+      )
+    : privacyErrorMessage(
+        error,
+        'No se creó el suscriptor: los datos del titular o de su representante legal están bloqueados.',
+        'No se creó el suscriptor: los datos de este titular fueron anonimizados.',
+      );
 }
 
 /** Mensaje claro para los 403 de guardado que la API distingue por código; `null` si es otro error. */

@@ -28,7 +28,7 @@ export function resolveCatalogSupplierPrefill(
   return {
     suggestedPartyRefId: option.preferredSupplierRefId,
     suggestedPartyName:
-      option.preferredSupplierName ?? supplierLabels[option.preferredSupplierRefId] ?? '',
+      supplierLabels[option.preferredSupplierRefId] ?? option.preferredSupplierName ?? '',
   };
 }
 

@@ -10,6 +10,7 @@ import {
   RUT_RESPONSIBILITY_LABELS,
   VAT_RESPONSIBILITY_LABELS,
 } from './subscriber-fiscal';
+import { subscriberPrivacyMessage } from './subscriber-document-access';
 import { useSubscriberActionAccess } from './subscriber-field-access';
 import { SectionCard } from './SubscriberSections';
 import { SubscriberFiscalFields } from './SubscriberFiscalFields';
@@ -112,8 +113,8 @@ export function SubscriberFiscalSection({
         vatResponsibility: fiscal.vatResponsibility,
         rutResponsibilities: fiscal.rutResponsibilities,
       });
-    } catch {
-      setError('No fue posible guardar los datos fiscales.');
+    } catch (saveError) {
+      setError(subscriberPrivacyMessage(saveError) ?? 'No fue posible guardar los datos fiscales.');
     } finally {
       setSaving(false);
     }

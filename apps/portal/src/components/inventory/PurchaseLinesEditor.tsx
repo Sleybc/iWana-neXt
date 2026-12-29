@@ -72,10 +72,9 @@ function mapCatalogSelection(
     purchaseUnitOfMeasure: option.purchaseUnitOfMeasure,
     preferredSupplierRefId: option.preferredSupplierRefId,
     preferredSupplierName:
+      (option.preferredSupplierRefId ? supplierLabels[option.preferredSupplierRefId] : null) ??
       option.preferredSupplierName ??
-      (option.preferredSupplierRefId
-        ? (supplierLabels[option.preferredSupplierRefId] ?? supplier)
-        : null),
+      (option.preferredSupplierRefId ? supplier : null),
   };
 }
 

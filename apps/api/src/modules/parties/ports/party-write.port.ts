@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import {
@@ -30,6 +31,19 @@ export interface EnsurePartyInput {
 export interface PartyWriteContext {
   manager: EntityManager;
   actorUserId?: string;
+}
+
+/**
+ * El documento pertenece a un tercero con datos bloqueados: no se le agrega ni reactiva un rol.
+ * El mensaje no dice nada de la persona. Los llamantes HTTP la dejan subir como 409.
+ */
+export class PartyDataBlockedException extends ConflictException {
+  constructor() {
+    super({
+      code: 'PRIVACY_DATA_BLOCKED',
+      message: 'Los datos de esta persona o empresa están bloqueados. No es posible registrarla.',
+    });
+  }
 }
 
 /**

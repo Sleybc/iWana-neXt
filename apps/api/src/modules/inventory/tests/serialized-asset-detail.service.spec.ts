@@ -306,6 +306,7 @@ describe('SerializedAssetService.getById composition', () => {
         email: null,
         city: null,
         status: PartyStatus.ACTIVE,
+        privacyRestricted: false,
       });
       runInTenantSchemaMock.mockImplementation(async (_ds, _schema, work) =>
         work({ manager } as never),

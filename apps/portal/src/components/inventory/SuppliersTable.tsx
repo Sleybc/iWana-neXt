@@ -49,6 +49,13 @@ function resolvePurchasingContact(supplier: SupplierProfileRecord): string {
   );
 }
 
+/** Los bloqueados comparten nombre: el código los distingue en el nombre accesible. */
+function supplierActionName(supplier: SupplierProfileRecord, displayName: string): string {
+  return supplier.party?.privacyRestricted
+    ? `${displayName} (${supplier.supplierCode})`
+    : displayName;
+}
+
 export function SuppliersTable({
   suppliers,
   isLoading = false,
@@ -119,6 +126,7 @@ export function SuppliersTable({
 
           {suppliers.map((supplier) => {
             const displayName = supplier.party?.displayName ?? 'Sin nombre';
+            const actionName = supplierActionName(supplier, displayName);
 
             return (
               <TableRow
@@ -130,7 +138,7 @@ export function SuppliersTable({
                     <Button
                       type="button"
                       variant="link"
-                      aria-label={`Abrir proveedor ${displayName}`}
+                      aria-label={`Abrir proveedor ${actionName}`}
                       onClick={() => onRowClick(supplier)}
                     >
                       {displayName}
@@ -159,7 +167,7 @@ export function SuppliersTable({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={`Editar proveedor ${displayName}`}
+                        aria-label={`Editar proveedor ${actionName}`}
                         onClick={() => onRowClick(supplier)}
                       >
                         <Pencil />
@@ -180,6 +188,7 @@ export function SuppliersTable({
       >
         {suppliers.map((supplier) => {
           const displayName = supplier.party?.displayName ?? 'Sin nombre';
+          const actionName = supplierActionName(supplier, displayName);
 
           return (
             <DataListItem
@@ -190,7 +199,7 @@ export function SuppliersTable({
                   <Button
                     type="button"
                     variant="link"
-                    aria-label={`Abrir proveedor ${displayName}`}
+                    aria-label={`Abrir proveedor ${actionName}`}
                     onClick={() => onRowClick(supplier)}
                   >
                     {displayName}

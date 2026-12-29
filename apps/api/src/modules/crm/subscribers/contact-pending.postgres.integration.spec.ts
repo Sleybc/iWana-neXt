@@ -155,7 +155,7 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
         new SubscriberFiscalCompletenessService(),
       ),
       auditService,
-      new PartyWriteAdapter(testConfig),
+      new PartyWriteAdapter(testConfig, new PrivacyMarksAdapter(dataSource)),
       new CommercialCatalogReadAdapter(dataSource),
       privacyAuthorizationAdapter,
       privacyAuthorizationAdapter,

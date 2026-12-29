@@ -54,14 +54,15 @@ Límites del historial: una hora de visita editada sin «reagendar» no deja reg
 
 ## 4. Pendiente y sin verificar
 
-- Terceros (MOD08, sin uso en el portal; `parties.read` y `parties.manage`). Las rutas de `/parties` respetan el bloqueo y la supresión: contactos y ficha desde `560946c8`; listado, edición, borrado, roles, auditoría y puertos en el commit siguiente, sin desplegar. Leer a un bloqueado exige `privacy.read`, opción restrictiva porque ADR-094 y ADR-120 no lo definen. Pruebas: 3.758 unitarias y HTTP, 266 en PostgreSQL real (dos corridas). Revisión de seguridad sin hallazgos críticos ni altos.
-  - A decisión del dueño (gravedad media): (1) la importación y el alta manual crean un suscriptor completo sobre un tercero bloqueado que aún no es suscriptor, y le agregan el rol; (2) Inventario recibe nombre, documento y ubicación de un proveedor bloqueado y permite buscarlo por nombre.
-  - Riesgos bajos: posible interbloqueo entre `PATCH /parties/:id` con documento y el alta de un rol; `removeOrphanImportedParties` no reevalúa los roles tras esperar el bloqueo; el alta con documento repetido revela que existe; la constancia del listado guarda el conteo, no los identificadores.
+- Terceros (MOD08, sin uso en el portal; `parties.read` y `parties.manage`). Las rutas de `/parties` respetan el bloqueo y la supresión: contactos y ficha desde `560946c8`; listado, edición, borrado, roles, auditoría y puertos desde `ab7c305b`; todo desplegado. Leer a un bloqueado exige `privacy.read`, opción restrictiva porque ADR-094 y ADR-120 no lo definen. Pruebas: 3.758 unitarias y HTTP, 266 en PostgreSQL real (dos corridas). Revisión de seguridad sin hallazgos críticos ni altos.
+  - Altas y proveedores (2026-12-29, sin desplegar): un tercero bloqueado no se registra como suscriptor, proveedor ni representante legal (409 `PRIVACY_DATA_BLOCKED`; en la conversión, fallo reintentable; en la importación, rechazo `TITULAR_BLOQUEADO` de ese registro). Inventario recibe «Datos bloqueados» y el código, sin identidad, contactos ni notas, y no lo encuentra por nombre ni documento. Pruebas: 4.106 unitarias y HTTP de la API, 117 en PostgreSQL real, 2.787 del portal y 139 E2E simulados de inventario. Revisión de seguridad sin hallazgos críticos ni altos.
+  - A decisión del dueño: hoy se puede invitar y comprar a un proveedor bloqueado, y sus PDF, también al reimprimir, salen a nombre de «Datos bloqueados»; la validez de ese documento requiere fuente oficial. En Inventario nadie ve la identidad, ni con `privacy.read`.
+  - Para la fase de supresión, en curso: `pendingTitular` debe bloquear la ficha al rechazar por `DEBER_LEGAL_CONSERVACION` (hoy un alta simultánea puede pasar), y la supresión debe tomar las oportunidades antes que la ficha para no interbloquearse con una conversión.
+  - Riesgos bajos: la simulación de importación no anticipa a los bloqueados; una ficha bloqueada y dada de baja no impide un alta nueva; el alta con documento repetido o bloqueado revela que existe; la constancia del listado guarda el conteo, no los identificadores; la tabla de reabastecimiento no muestra el código de un bloqueado.
   - Asientos antiguos de auditoría: 0 con notas de origen o huellas en el estable; otras bases sin revisar.
   - Tres suites de integración y el arranque fallaron en una primera corrida y no se reprodujeron en dos; causa sin demostrar.
   - `crm/contacts` está desmontado y sin tabla (D-CONT): código muerto, no explotable.
 - Riesgos bajos aceptados por ahora: la marca de bloqueo se lee fuera de la transacción de escritura; el asiento de auditoría no es atómico con el cambio; el responsable no se valida contra usuarios existentes.
-- El 409 de titular bloqueado muestra un mensaje genérico en la ficha.
 - Seguimiento sin CI, sin prueba con usuario real en el estable y sin lector de pantalla a mano.
 - `next_contact_at` no está en el catálogo del disparador de la migración 178: incluirla cuando se vuelva a tocar.
 

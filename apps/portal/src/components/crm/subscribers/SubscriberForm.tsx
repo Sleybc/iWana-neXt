@@ -51,6 +51,7 @@ import {
   DOCUMENT_RESTRICTED_EDIT_HELP,
   isDocumentNumberRestricted,
   saveForbiddenMessage,
+  subscriberPrivacyMessage,
 } from './subscriber-document-access';
 
 const CONSENT_CHANNEL_OPTIONS = [
@@ -475,7 +476,11 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
         setSubmitError(error.issues[0]?.message ?? 'No fue posible validar el formulario.');
         return;
       }
-      setSubmitError(saveForbiddenMessage(error) ?? 'No fue posible guardar el suscriptor.');
+      setSubmitError(
+        saveForbiddenMessage(error) ??
+          subscriberPrivacyMessage(error, editing) ??
+          'No fue posible guardar el suscriptor.',
+      );
     }
   };
 

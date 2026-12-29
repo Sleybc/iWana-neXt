@@ -8819,7 +8819,11 @@ export interface ReplenishmentSuggestionRecord {
   orderMultiple: string | null;
   minimumOrderQty: string | null;
   leadTimeDays: number | null;
-  preferredSupplier: { partyRefId: string; displayName: string | null } | null;
+  preferredSupplier: {
+    partyRefId: string;
+    displayName: string | null;
+    privacyRestricted: boolean;
+  } | null;
   estimatedUnitCost: string | null;
   estimatedLineValue: string | null;
   criticality: ReplenishmentCriticality;
@@ -9377,6 +9381,7 @@ export interface PurchaseRfqInvitationRecord {
   declinedAt: string | null;
   declineReason: string | null;
   displayName?: string | null;
+  privacyRestricted?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -9394,12 +9399,18 @@ export interface SupplierSummaryRecord {
   email: string | null;
   city: string | null;
   status: string;
+  /** Datos bloqueados: `displayName` llega con un texto fijo y el resto de la identidad, vacío. */
+  privacyRestricted: boolean;
 }
 
 export interface SupplierListItemRecord {
   partyRefId: string;
   displayName: string;
   status: PartyStatus;
+  /** Datos bloqueados: `displayName` llega con un texto fijo y el resto de la identidad, vacío. */
+  privacyRestricted: boolean;
+  /** `null` si el tercero no tiene perfil comercial. */
+  supplierCode: string | null;
 }
 
 export interface SupplierSearchResultRecord {
@@ -9422,6 +9433,8 @@ export interface SupplierProfilePartyRecord {
   email: string | null;
   city: string | null;
   status: PartyStatus;
+  /** Datos bloqueados: `displayName` llega con un texto fijo y el resto de la identidad, vacío. */
+  privacyRestricted: boolean;
 }
 
 export interface SupplierProfileRecord {

@@ -12,6 +12,7 @@ import {
   SupplierQuote,
   SupplierQuoteLine,
   SupplierQuoteTax,
+  SupplierProfile,
   TenantContext,
   runInTenantSchema,
 } from '@iwana/db';
@@ -696,6 +697,8 @@ export class PurchasingQueryService {
             invitations: invitations.map((invitation) => ({
               ...invitation,
               displayName: supplierSummaries.get(invitation.partyRefId)?.displayName ?? null,
+              privacyRestricted:
+                supplierSummaries.get(invitation.partyRefId)?.privacyRestricted ?? false,
             })),
           }
         : null,
@@ -721,6 +724,27 @@ export class PurchasingQueryService {
   }
 
   async searchSuppliers(query: SearchSuppliersQueryInput) {
-    return this.supplierPartyPort.searchSuppliers(query.search, query.page);
+    const result = await this.supplierPartyPort.searchSuppliers(query.search, query.page);
+    // El código distingue a dos bloqueados, que salen con el mismo nombre.
+    const codes = await this.supplierCodes(result.data.map((item) => item.partyRefId));
+    return {
+      ...result,
+      data: result.data.map((item) => ({
+        ...item,
+        supplierCode: codes.get(item.partyRefId) ?? null,
+      })),
+    };
+  }
+
+  private async supplierCodes(partyRefIds: string[]): Promise<Map<string, string>> {
+    if (partyRefIds.length === 0) return new Map();
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const profiles = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.manager.find(SupplierProfile, {
+        select: { partyRefId: true, supplierCode: true },
+        where: { tenantId, partyRefId: In(partyRefIds) },
+      }),
+    );
+    return new Map(profiles.map((profile) => [profile.partyRefId, profile.supplierCode]));
   }
 }

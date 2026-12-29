@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { PartyStatus } from '@iwana/shared';
 import { purchasingApi } from '@/lib/api-client';
+import { SupplierMultiPicker } from './SupplierMultiPicker';
 import { SupplierPicker } from './SupplierPicker';
 
 jest.mock('@/lib/api-client', () => ({
@@ -26,11 +28,15 @@ describe('SupplierPicker', () => {
           partyRefId: 'supplier-1',
           displayName: 'Proveedor Alfa',
           status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
+          supplierCode: null,
         },
         {
           partyRefId: 'supplier-2',
           displayName: 'Proveedor Beta',
           status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
+          supplierCode: null,
         },
       ],
       total: 2,
@@ -111,5 +117,39 @@ describe('SupplierPicker', () => {
     });
 
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+  });
+});
+
+describe('selectores con proveedores bloqueados', () => {
+  const restricted = (n: string) => ({
+    partyRefId: `blocked-${n}`,
+    displayName: 'Datos bloqueados',
+    status: PartyStatus.ACTIVE,
+    privacyRestricted: true,
+    supplierCode: `PROV-${n}`,
+  });
+
+  beforeEach(() => {
+    purchasingApiMock.searchSuppliers.mockResolvedValue({
+      data: [restricted('002'), restricted('003')],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+  });
+
+  it.each([
+    ['individual', <SupplierPicker key="a" value={null} onChange={jest.fn()} />],
+    ['múltiple', <SupplierMultiPicker key="b" value={[]} onChange={jest.fn()} />],
+  ])('selector %s: el código distingue las opciones', async (_name, picker) => {
+    const user = userEvent.setup();
+    render(picker);
+    await user.type(screen.getByRole('combobox'), 'Dat');
+
+    for (const code of ['PROV-002', 'PROV-003']) {
+      expect(
+        await screen.findByRole('option', { name: new RegExp(`Datos bloqueados \\(${code}\\)`) }),
+      ).toBeInTheDocument();
+    }
   });
 });

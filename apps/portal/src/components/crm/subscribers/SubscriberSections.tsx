@@ -34,6 +34,7 @@ import {
   DOCUMENT_RESTRICTED_EDIT_HELP,
   isDocumentNumberRestricted,
   saveForbiddenMessage,
+  subscriberPrivacyMessage,
 } from './subscriber-document-access';
 import {
   DEPARTAMENTOS,
@@ -409,7 +410,11 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
       await onSave(partial);
       setEditingIdent(false);
     } catch (error) {
-      setErrorIdent(saveForbiddenMessage(error) ?? 'No fue posible guardar la identificación.');
+      setErrorIdent(
+        saveForbiddenMessage(error) ??
+          subscriberPrivacyMessage(error) ??
+          'No fue posible guardar la identificación.',
+      );
     } finally {
       setSavingIdent(false);
     }
@@ -435,7 +440,7 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
       ) {
         setErrorContact('Un suscriptor activo necesita al menos un teléfono o un correo.');
       } else {
-        setErrorContact('No fue posible guardar el contacto.');
+        setErrorContact(subscriberPrivacyMessage(error) ?? 'No fue posible guardar el contacto.');
       }
     } finally {
       setSavingContact(false);
@@ -463,8 +468,8 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
         longitude: parsedCoordinates?.longitude,
       });
       setEditingAddress(false);
-    } catch {
-      setErrorAddress('No fue posible guardar la dirección.');
+    } catch (error) {
+      setErrorAddress(subscriberPrivacyMessage(error) ?? 'No fue posible guardar la dirección.');
     } finally {
       setSavingAddress(false);
     }

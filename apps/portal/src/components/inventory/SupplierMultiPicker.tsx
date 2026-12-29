@@ -7,6 +7,7 @@ import {
   type SearchablePickerItem,
 } from '@/components/shared/SearchablePicker';
 import { getPartyStatusLabel } from './inventory-labels';
+import { supplierOptionName } from './purchase-supplier-labels';
 
 export interface SupplierMultiSelection {
   partyRefId: string;
@@ -41,7 +42,7 @@ export function SupplierMultiPicker({
 
     const items: PickerSearchItemDto[] = response.data.map((option) => ({
       id: option.partyRefId,
-      label: option.displayName,
+      label: supplierOptionName(option),
       sublabel: getPartyStatusLabel(option.status),
     }));
 

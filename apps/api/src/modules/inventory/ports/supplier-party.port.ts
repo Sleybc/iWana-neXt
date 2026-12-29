@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import {
   DocumentTypeParty,
   PartyContactType,
@@ -19,13 +20,18 @@ export interface SupplierPartySummary {
   email: string | null;
   city: string | null;
   status: PartyStatus;
+  /** Datos bloqueados: `displayName` es el texto fijo y el resto de la identidad llega vacío. */
+  privacyRestricted: boolean;
 }
 
 export interface SupplierPartyListItem {
   partyRefId: string;
   displayName: string;
   status: PartyStatus;
+  privacyRestricted: boolean;
 }
+
+export const SUPPLIER_RESTRICTED_DISPLAY_NAME = 'Datos bloqueados';
 
 /** Coincidencia de identidad por documento — habilita la reutilizacion real en el alta (A2). */
 export interface SupplierIdentityMatch {
@@ -48,6 +54,25 @@ interface SummaryContactInput {
 export const SUPPLIER_WITHOUT_ACTIVE_ROLE_MESSAGE =
   'El proveedor no existe o no tiene rol de proveedor activo.';
 
+/** Lo único que sale de un proveedor con datos bloqueados. */
+export function restrictedSupplierSummary(
+  partyRefId: string,
+  partyType: PartyType | undefined,
+  status: PartyStatus,
+): SupplierPartySummary {
+  return {
+    partyRefId,
+    displayName: SUPPLIER_RESTRICTED_DISPLAY_NAME,
+    ...(partyType ? { partyType } : {}),
+    primaryContact: null,
+    phone: null,
+    email: null,
+    city: null,
+    status,
+    privacyRestricted: true,
+  };
+}
+
 @Injectable()
 export abstract class SupplierPartyPort {
   abstract getSupplierSummary(partyRefId: string): Promise<SupplierPartySummary | null>;
@@ -67,6 +92,14 @@ export abstract class SupplierPartyPort {
   ): Promise<{ data: SupplierPartyListItem[]; total: number; page: number; limit: number }>;
   /** Todas las referencias de proveedores activos cuyo nombre contiene el texto, sin paginar. */
   abstract searchSupplierRefs(query: string): Promise<string[]>;
+  /**
+   * De las referencias dadas, las de terceros con datos bloqueados. Con `ctx` lee la marca en la
+   * transacción del llamante.
+   */
+  abstract filterPrivacyRestrictedRefs(
+    partyRefIds: string[],
+    ctx?: { manager: EntityManager },
+  ): Promise<Set<string>>;
   /** Si el tercero tiene o tuvo rol de proveedor, en cualquier estado. */
   abstract hasSupplierRole(partyRefId: string): Promise<boolean>;
   /**
@@ -74,7 +107,10 @@ export abstract class SupplierPartyPort {
    * sin abrir una conexion nueva (evita el defecto A1: `party` null en el response de create).
    */
   abstract summaryFromIdentity(identity: PartyIdentitySnapshot): SupplierPartySummary;
-  /** Busca un tercero por (tipo, numero) de documento para reutilizar su identidad (A2). */
+  /**
+   * Busca un tercero por (tipo, numero) de documento para reutilizar su identidad (A2).
+   * Uno bloqueado responde como si no existiera.
+   */
   abstract findIdentityByDocument(
     documentType: DocumentTypeParty,
     documentNumber: string,
@@ -95,6 +131,10 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       return null;
     }
 
+    if ((await this.partyReadPort.listPrivacyRestrictedIds([party.id])).has(party.id)) {
+      return restrictedSupplierSummary(party.id, party.partyType, party.status);
+    }
+
     const contacts = await this.partyReadPort.listContacts(partyRefId);
     return this.composeSummary(
       party.id,
@@ -110,12 +150,17 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
     partyRefIds: string[],
   ): Promise<Map<string, SupplierPartySummary>> {
     if (partyRefIds.length === 0) return new Map();
-    const [parties, contactsMap] = await Promise.all([
+    const [parties, contactsMap, restricted] = await Promise.all([
       this.partyReadPort.getByIds(partyRefIds),
       this.partyReadPort.listContactsForIds(partyRefIds),
+      this.partyReadPort.listPrivacyRestrictedIds(partyRefIds),
     ]);
     const result = new Map<string, SupplierPartySummary>();
     for (const party of parties) {
+      if (restricted.has(party.id)) {
+        result.set(party.id, restrictedSupplierSummary(party.id, party.partyType, party.status));
+        continue;
+      }
       const contacts = contactsMap.get(party.id) ?? [];
       result.set(
         party.id,
@@ -139,6 +184,13 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       partyRefIds,
     );
     return new Set(resolved);
+  }
+
+  async filterPrivacyRestrictedRefs(
+    partyRefIds: string[],
+    ctx?: { manager: EntityManager },
+  ): Promise<Set<string>> {
+    return this.partyReadPort.listPrivacyRestrictedIds(partyRefIds, ctx);
   }
 
   async searchSupplierRefs(query: string): Promise<string[]> {
@@ -166,6 +218,9 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
   ): Promise<SupplierIdentityMatch | null> {
     const party = await this.partyReadPort.findByDocument(documentType, documentNumber);
     if (!party) {
+      return null;
+    }
+    if ((await this.partyReadPort.listPrivacyRestrictedIds([party.id])).has(party.id)) {
       return null;
     }
 
@@ -213,6 +268,7 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       email: primaryEmail?.value ?? null,
       city,
       status,
+      privacyRestricted: false,
     };
   }
 
@@ -226,12 +282,19 @@ export class SupplierPartyPortAdapter extends SupplierPartyPort {
       limit: SupplierPartyPortAdapter.SEARCH_LIMIT,
     });
 
+    const restricted = await this.partyReadPort.listPrivacyRestrictedIds(
+      result.data.map((party) => party.id),
+    );
+
     return {
       ...result,
       data: result.data.map((party) => ({
         partyRefId: party.id,
-        displayName: party.displayName,
+        displayName: restricted.has(party.id)
+          ? SUPPLIER_RESTRICTED_DISPLAY_NAME
+          : party.displayName,
         status: party.status,
+        privacyRestricted: restricted.has(party.id),
       })),
     };
   }

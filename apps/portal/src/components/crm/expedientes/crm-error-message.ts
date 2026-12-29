@@ -23,6 +23,10 @@ export function getSafeCrmErrorMessage(error: unknown, fallback: string): string
       return 'No hay una aceptación vigente que revocar. Actualiza la página para ver el estado actual.';
     case 'CONSENT_MANAGED_BY_SUBSCRIBER':
       return 'El retiro de esta autorización se gestiona como solicitud del titular en Cumplimiento del suscriptor.';
+    case 'PRIVACY_DATA_BLOCKED':
+      return 'Los datos del titular están bloqueados. No es posible hacer este cambio.';
+    case 'PRIVACY_TITULAR_ANONYMIZED':
+      return 'Los datos del titular fueron anonimizados y ya no se pueden modificar.';
     case 'NOT_FOUND':
       return 'La oportunidad ya no está disponible.';
     default:

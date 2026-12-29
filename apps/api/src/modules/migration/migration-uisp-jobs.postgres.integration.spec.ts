@@ -18,9 +18,11 @@ import { CrmMigrationTitularLookupAdapter } from '../crm/migration-adapters/crm-
 import { SubscriberTagsService } from '../crm/subscribers/tags/subscriber-tags.service';
 import { TicketAttachmentMediaProvider } from '../media/ticket-attachment-media.provider';
 import { PartyWriteAdapter } from '../parties/adapters/party-write.adapter';
+import { PrivacyMarksAdapter } from '../privacy/marks/privacy-marks.adapter';
 import { Party } from '../parties/entities/party.entity';
 import { PartyContact } from '../parties/entities/party-contact.entity';
 import { PartyRole } from '../parties/entities/party-role.entity';
+import { PartyPrivacyMarkEntity } from '../privacy/entities/party-privacy-mark.entity';
 import { TasksMigrationReferencesAdapter } from '../tasks/migration-adapters/tasks-migration-references.adapter';
 import { UsersMigrationDirectoryAdapter } from '../users/migration-adapters/users-migration-directory.adapter';
 import { WfmMigrationWorkOrderImportAdapter } from '../wfm/migration-adapters/wfm-migration-work-order-import.adapter';
@@ -391,6 +393,7 @@ describeDb('Importación UISP — tareas y actividad por API sobre PostgreSQL re
       entities: [
         Party,
         PartyRole,
+        PartyPrivacyMarkEntity,
         PartyContact,
         CatalogItem,
         PlanDetail,
@@ -459,7 +462,7 @@ describeDb('Importación UISP — tareas y actividad por API sobre PostgreSQL re
 
     const crm = new CrmMigrationImportAdapter(
       config,
-      new PartyWriteAdapter(config),
+      new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds)),
       catalog as never,
     );
     const billing = new BillingMigrationImportAdapter();

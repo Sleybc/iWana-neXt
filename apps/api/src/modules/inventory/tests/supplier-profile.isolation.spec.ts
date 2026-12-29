@@ -43,9 +43,14 @@ const actor: JwtPayload = {
   type: 'tenant',
 };
 
+const noMarks = {
+  activeMarks: async () => ({}),
+  partyIdsWithActiveMark: async () => [],
+} as never;
+
 function buildService(): SupplierProfileService {
-  const partyReadAdapter = new PartyReadAdapter({} as DataSource, configService);
-  const partyWriteAdapter = new PartyWriteAdapter(configService);
+  const partyReadAdapter = new PartyReadAdapter({} as DataSource, configService, noMarks);
+  const partyWriteAdapter = new PartyWriteAdapter(configService, noMarks);
   const supplierPartyPort = new SupplierPartyPortAdapter(partyReadAdapter);
   return new SupplierProfileService({} as DataSource, partyWriteAdapter, supplierPartyPort);
 }

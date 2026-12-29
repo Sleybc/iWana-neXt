@@ -7064,6 +7064,57 @@ test.describe('Portal Inventario / Bodegas', () => {
         main.locator('tr').filter({ hasText: 'PROV-001' }).getByText('Bloqueado'),
       ).toBeVisible();
     });
+
+    test('con datos bloqueados edita las condiciones sin enviar contacto ni notas', async ({
+      page,
+    }) => {
+      const state = (page as unknown as { inventoryMockState: InventoryMockState })
+        .inventoryMockState;
+      state.supplierProfiles = ['002', '003'].map((n) =>
+        buildSupplierProfile({
+          id: `sp-${n}`,
+          supplierCode: `PROV-${n}`,
+          partyRefId: `party-${n}`,
+          purchasingContactName: null,
+          purchasingContactEmail: null,
+          purchasingContactPhone: null,
+          party: {
+            partyRefId: `party-${n}`,
+            displayName: 'Datos bloqueados',
+            primaryContact: null,
+            phone: null,
+            email: null,
+            city: null,
+            status: 'ACTIVE',
+            privacyRestricted: true,
+          },
+        }),
+      );
+
+      await page.goto('/dashboard/inventory?tab=suppliers');
+      await page
+        .locator('main')
+        .getByRole('button', { name: 'Editar proveedor Datos bloqueados (PROV-003)' })
+        .click();
+      const drawer = page.getByRole('dialog', { name: 'Editar proveedor' });
+      await expect(
+        drawer.getByText('La información de este proveedor está bloqueada'),
+      ).toBeVisible();
+      await expect(drawer.getByLabel('Contacto de compras')).toHaveCount(0);
+      await expect(drawer.getByLabel('Notas')).toHaveCount(0);
+
+      await drawer.getByLabel('Plazo de pago (días)').fill('60');
+      const patch = page.waitForRequest((request) => request.method() === 'PATCH');
+      await drawer.getByRole('button', { name: 'Guardar cambios' }).click();
+
+      // La API rechaza estas claves aunque lleguen en `null` (409 PRIVACY_DATA_BLOCKED).
+      expect(Object.keys((await patch).postDataJSON()).sort()).toEqual([
+        'currency',
+        'defaultLeadTimeDays',
+        'incoterm',
+        'paymentTermsDays',
+      ]);
+    });
   });
 });
 

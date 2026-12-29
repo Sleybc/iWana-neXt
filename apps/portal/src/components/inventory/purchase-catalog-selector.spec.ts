@@ -49,4 +49,13 @@ describe('purchase-catalog-selector', () => {
       suggestedPartyName: 'Proveedor Alfa',
     });
   });
+
+  it('prefiere el nombre ya resuelto al fijo del catálogo para un bloqueado', () => {
+    expect(
+      resolveCatalogSupplierPrefill(
+        { ...baseOption, preferredSupplierName: 'Datos bloqueados' },
+        { 'supplier-1': 'Datos bloqueados (PROV-002)' },
+      ).suggestedPartyName,
+    ).toBe('Datos bloqueados (PROV-002)');
+  });
 });

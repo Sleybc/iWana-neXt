@@ -89,7 +89,7 @@ describe('CrmMigrationImportAdapter — nota importada (createSubscriber)', () =
   it('inserta la nota cifrada tras el suscriptor, con actor, external_id y lote', async () => {
     const { adapter, calls, ctx } = setup();
     const result = await adapter.createSubscriber(ctx, { ...base, importedNote: note });
-    expect(result.subscriberId).toBe(subscriberId);
+    expect(result).toMatchObject({ subscriberId });
     const sqls = sqlOf(calls);
     const subscriberIdx = sqls.findIndex((sql) => sql.startsWith('INSERT INTO subscribers'));
     const noteIdx = sqls.findIndex((sql) => sql.startsWith('INSERT INTO subscriber_note'));

@@ -176,7 +176,8 @@ function commercialFormFromSupplier(supplier: SupplierProfileRecord): Commercial
   };
 }
 
-function buildCommercialPayload(form: CommercialFormState): UpdateSupplierDto {
+/** Con `restricted` no se envían contacto de compras ni notas: la API rechaza hasta un `null`. */
+function buildCommercialPayload(form: CommercialFormState, restricted = false): UpdateSupplierDto {
   const paymentTermsDays = form.paymentTermsDays.trim();
   const defaultLeadTimeDays = form.defaultLeadTimeDays.trim();
   const currency = form.currency.trim().toUpperCase();
@@ -186,10 +187,14 @@ function buildCommercialPayload(form: CommercialFormState): UpdateSupplierDto {
     currency: currency.length === 3 ? currency : null,
     incoterm: form.incoterm || null,
     defaultLeadTimeDays: defaultLeadTimeDays ? Number.parseInt(defaultLeadTimeDays, 10) : null,
-    purchasingContactName: form.purchasingContactName.trim() || null,
-    purchasingContactEmail: form.purchasingContactEmail.trim() || null,
-    purchasingContactPhone: form.purchasingContactPhone.trim() || null,
-    notes: form.notes.trim() || null,
+    ...(restricted
+      ? {}
+      : {
+          purchasingContactName: form.purchasingContactName.trim() || null,
+          purchasingContactEmail: form.purchasingContactEmail.trim() || null,
+          purchasingContactPhone: form.purchasingContactPhone.trim() || null,
+          notes: form.notes.trim() || null,
+        }),
   };
 }
 
@@ -245,6 +250,7 @@ function mapPartyToSummary(supplier: SupplierProfileRecord): SupplierSummaryReco
     email: supplier.party.email,
     city: supplier.party.city,
     status: supplier.party.status,
+    privacyRestricted: supplier.party.privacyRestricted,
   };
 }
 
@@ -283,6 +289,7 @@ export function SupplierFormDrawer({
   canManage = true,
 }: SupplierFormDrawerProps) {
   const isEditing = supplier !== null;
+  const restricted = supplier?.party?.privacyRestricted ?? false;
 
   const [createStep, setCreateStep] = useState<CreateStep>('identity');
   const [identityForm, setIdentityForm] = useState<IdentityFormState>(defaultIdentityForm());
@@ -411,6 +418,7 @@ export function SupplierFormDrawer({
           email: match.summary.email,
           city: match.summary.city,
           status: match.summary.status,
+          privacyRestricted: match.summary.privacyRestricted,
         });
         setReusedHasProfile(result.hasSupplierProfile);
         setIdentityLocked(true);
@@ -480,7 +488,7 @@ export function SupplierFormDrawer({
 
   async function handleSubmit() {
     if (isEditing && supplier) {
-      await onUpdate(supplier.partyRefId, buildCommercialPayload(commercialForm));
+      await onUpdate(supplier.partyRefId, buildCommercialPayload(commercialForm, restricted));
       return;
     }
 
@@ -531,9 +539,11 @@ export function SupplierFormDrawer({
           <>
             <span className="block">
               {isEditing
-                ? canManage
-                  ? 'Actualiza condiciones comerciales y contacto de compras.'
-                  : 'Consulta condiciones comerciales y contacto de compras.'
+                ? `${canManage ? 'Actualiza' : 'Consulta'} ${
+                    restricted
+                      ? 'las condiciones comerciales.'
+                      : 'condiciones comerciales y contacto de compras.'
+                  }`
                 : 'Registra la identidad del tercero y su perfil comercial de compras.'}
             </span>
             {isEditing && supplier ? (
@@ -872,36 +882,45 @@ export function SupplierFormDrawer({
           />
         </div>
 
-        <Input
-          label="Contacto de compras"
-          value={commercialForm.purchasingContactName}
-          disabled={isSubmitting}
-          onChange={(event) => updateCommercial('purchasingContactName', event.target.value)}
-        />
+        {restricted ? (
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            El contacto de compras y las notas no se pueden ver ni editar porque los datos de este
+            proveedor están bloqueados.
+          </p>
+        ) : (
+          <>
+            <Input
+              label="Contacto de compras"
+              value={commercialForm.purchasingContactName}
+              disabled={isSubmitting}
+              onChange={(event) => updateCommercial('purchasingContactName', event.target.value)}
+            />
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            label="Correo de compras"
-            type="email"
-            value={commercialForm.purchasingContactEmail}
-            disabled={isSubmitting}
-            onChange={(event) => updateCommercial('purchasingContactEmail', event.target.value)}
-          />
-          <Input
-            label="Teléfono de compras"
-            value={commercialForm.purchasingContactPhone}
-            disabled={isSubmitting}
-            onChange={(event) => updateCommercial('purchasingContactPhone', event.target.value)}
-          />
-        </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                label="Correo de compras"
+                type="email"
+                value={commercialForm.purchasingContactEmail}
+                disabled={isSubmitting}
+                onChange={(event) => updateCommercial('purchasingContactEmail', event.target.value)}
+              />
+              <Input
+                label="Teléfono de compras"
+                value={commercialForm.purchasingContactPhone}
+                disabled={isSubmitting}
+                onChange={(event) => updateCommercial('purchasingContactPhone', event.target.value)}
+              />
+            </div>
 
-        <Textarea
-          label="Notas"
-          rows={4}
-          value={commercialForm.notes}
-          disabled={isSubmitting}
-          onChange={(event) => updateCommercial('notes', event.target.value)}
-        />
+            <Textarea
+              label="Notas"
+              rows={4}
+              value={commercialForm.notes}
+              disabled={isSubmitting}
+              onChange={(event) => updateCommercial('notes', event.target.value)}
+            />
+          </>
+        )}
       </div>
     );
   }

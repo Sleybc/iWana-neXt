@@ -148,6 +148,11 @@ import {
   type InventoryTab,
 } from './inventory-tab-params';
 import {
+  fetchSupplierSummary,
+  restrictedSupplierName,
+  RESTRICTED_SUPPLIER_NAME,
+} from './purchase-supplier-labels';
+import {
   INVENTORY_FEDERATED_EYEBROW,
   INVENTORY_FEDERATED_NAV_GROUPS,
   INVENTORY_NAV_GROUPS,
@@ -165,6 +170,7 @@ import {
   mergeById,
 } from './inventory-list-pagination';
 import { PICKER_SOFT_CAP } from '@/lib/picker-soft-cap';
+import { privacyErrorMessage } from '@/lib/privacy-error-message';
 import { trackEvent } from '@/lib/analytics';
 import { parseTypedNumber } from './decimal-cents';
 
@@ -942,7 +948,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setSupplierOptions(
         (response.data ?? []).map((supplier) => ({
           id: supplier.partyRefId,
-          name: supplier.party?.displayName?.trim() || 'Proveedor asignado',
+          name: supplier.party?.privacyRestricted
+            ? restrictedSupplierName(
+                supplier.partyRefId,
+                supplier.party.displayName,
+                supplier.supplierCode,
+              )
+            : supplier.party?.displayName?.trim() || 'Proveedor asignado',
         })),
       );
     } catch (loadError) {
@@ -1032,7 +1044,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     const entries = await Promise.all(
       uniqueIds.map(async (partyRefId) => {
         try {
-          const summary = await purchasingApi.getProviderSummary(partyRefId);
+          const summary = await fetchSupplierSummary(partyRefId);
           return [partyRefId, summary.displayName] as const;
         } catch {
           return [partyRefId, 'Proveedor asignado'] as const;
@@ -1057,7 +1069,15 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         const options = await inventoryApi.listCatalogOptions(
           search?.trim() ? { search: search.trim() } : undefined,
         );
-        if (optionsLoad.isCurrent()) setCatalogOptions(options);
+        if (optionsLoad.isCurrent()) {
+          setCatalogOptions(options);
+          // El catálogo trae a un bloqueado sin código: se resuelve como en el resto de la compra.
+          void loadSupplierLabels(
+            options
+              .filter((option) => option.preferredSupplierName === RESTRICTED_SUPPLIER_NAME)
+              .map((option) => option.preferredSupplierRefId ?? ''),
+          );
+        }
         return options;
       } catch (loadError) {
         if (!optionsLoad.isCurrent()) return [];
@@ -1067,7 +1087,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         if (optionsLoad.end()) setIsCatalogSearching(false);
       }
     },
-    [catalogOptionsRequest],
+    [catalogOptionsRequest, loadSupplierLabels],
   );
 
   const handleCatalogSearch = loadCatalogOptions;
@@ -1495,7 +1515,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setSuppliersListRevision((value) => value + 1);
     } catch (submitError) {
       setSupplierSessionExpired(isSessionError(submitError));
-      setSupplierSubmitError(mapInventoryError(submitError));
+      setSupplierSubmitError(
+        privacyErrorMessage(
+          submitError,
+          'No se creó el proveedor: los datos de esta persona o empresa están bloqueados.',
+          'No se creó el proveedor: los datos de esta persona o empresa fueron anonimizados.',
+        ) ?? mapInventoryError(submitError),
+      );
     } finally {
       setIsSubmittingSupplier(false);
     }
@@ -1512,7 +1538,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setSuppliersListRevision((value) => value + 1);
     } catch (submitError) {
       setSupplierSessionExpired(isSessionError(submitError));
-      setSupplierSubmitError(mapInventoryError(submitError));
+      setSupplierSubmitError(
+        privacyErrorMessage(
+          submitError,
+          'No se guardaron los cambios: los datos de este proveedor están bloqueados. Cierra la ficha y ábrela de nuevo.',
+          'No se guardaron los cambios: los datos de este proveedor fueron anonimizados.',
+        ) ?? mapInventoryError(submitError),
+      );
     } finally {
       setIsSubmittingSupplier(false);
     }

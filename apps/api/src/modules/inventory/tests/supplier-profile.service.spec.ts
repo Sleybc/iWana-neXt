@@ -48,6 +48,7 @@ const partySummary = {
   email: 'compras@acme.test',
   city: 'Bogotá',
   status: PartyStatus.ACTIVE,
+  privacyRestricted: false,
 };
 
 const partyIdentity = {
@@ -57,6 +58,7 @@ const partyIdentity = {
   partyType: PartyType.ORGANIZATION,
   documentType: DocumentTypeParty.NIT,
   status: PartyStatus.ACTIVE,
+  privacyRestricted: false,
   contacts: [],
 };
 
@@ -82,6 +84,7 @@ describe('SupplierProfileService', () => {
     } as never;
 
     supplierPartyPort = {
+      filterPrivacyRestrictedRefs: jest.fn(),
       getSupplierSummary: jest.fn(),
       getSupplierSummariesBatch: jest.fn(),
       searchSuppliers: jest.fn(),
@@ -97,9 +100,15 @@ describe('SupplierProfileService', () => {
     );
     supplierPartyPort.summaryFromIdentity.mockReturnValue(partySummary);
     supplierPartyPort.findIdentityByDocument.mockResolvedValue(null);
+    supplierPartyPort.filterPrivacyRestrictedRefs.mockResolvedValue(new Set());
     supplierPartyPort.searchSuppliers.mockResolvedValue({
       data: [
-        { partyRefId: PARTY_REF_ID, displayName: 'Proveedor ACME', status: PartyStatus.ACTIVE },
+        {
+          partyRefId: PARTY_REF_ID,
+          displayName: 'Proveedor ACME',
+          status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
+        },
       ],
       total: 1,
       page: 1,

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PersonType, VatResponsibility } from '@iwana/shared';
-import type { SubscriberRecord } from '@/lib/api-client';
+import { ApiError, type SubscriberRecord } from '@/lib/api-client';
 import { SubscriberFiscalSection } from './SubscriberFiscalSection';
 import { SubscriberSections } from './SubscriberSections';
 
@@ -313,5 +313,30 @@ describe('SubscriberSections — lectura y edición por sección', () => {
       expect(within(contact).getByRole('button', { name: 'Editar contacto' })).toBeInTheDocument(),
     );
     expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ altContactName: 'Vecina' }));
+  });
+});
+
+describe('SubscriberSections — guardado rechazado por protección de datos', () => {
+  it.each([
+    [
+      'PRIVACY_DATA_BLOCKED',
+      'No se guardaron los cambios: los datos de este suscriptor o de su representante legal están bloqueados.',
+    ],
+    [
+      'PRIVACY_TITULAR_ANONYMIZED',
+      'Los datos de este suscriptor fueron anonimizados y ya no se pueden modificar.',
+    ],
+  ])('explica %s al guardar el contacto', async (code, message) => {
+    const user = userEvent.setup();
+    const onSave = jest.fn().mockRejectedValue(new ApiError(409, code, 'texto de la API'));
+    render(
+      <SubscriberSections subscriber={buildSubscriber({ phone: '3001112233' })} onSave={onSave} />,
+    );
+    const contact = screen.getByRole('region', { name: 'Contacto' });
+    await user.click(within(contact).getByRole('button', { name: 'Editar contacto' }));
+    await user.type(within(contact).getByLabelText('Contacto alternativo'), 'Vecina');
+    await user.click(within(contact).getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 });

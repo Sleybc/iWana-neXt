@@ -1315,6 +1315,7 @@ export class MigrationPromotionService {
       longitude: coordinatesDiscarded ? null : coordinate(raw['addressGpsLon']),
       registeredOn: civilDate(raw['registrationDate']),
     });
+    if ('rejected' in created) throw new TitularRejected(created.rejected);
     const tagsAssigned = await this.assignTags(qr, ctx, created.subscriberId, tagRefs, mappings);
     await this.markPromoted(qr, row, created.subscriberId, {
       partyId: created.partyId,

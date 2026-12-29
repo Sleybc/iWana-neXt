@@ -115,6 +115,7 @@ describe('PartyWriteAdapter', () => {
           deletedAt: IsNull(),
           status: PartyStatus.ACTIVE,
         },
+        lock: { mode: 'for_no_key_update' },
       });
       expect(mockManager.findOne).toHaveBeenNthCalledWith(2, Party, {
         where: {
@@ -123,6 +124,7 @@ describe('PartyWriteAdapter', () => {
           deletedAt: IsNull(),
           status: PartyStatus.INACTIVE,
         },
+        lock: { mode: 'for_no_key_update' },
       });
       expect(mockManager.create).toHaveBeenCalledWith(
         Party,
@@ -344,6 +346,7 @@ describe('PartyWriteAdapter', () => {
           deletedAt: IsNull(),
           status: PartyStatus.ACTIVE,
         },
+        lock: { mode: 'for_no_key_update' },
       });
       expect(mockManager.findOne).toHaveBeenNthCalledWith(2, Party, {
         where: {
@@ -352,6 +355,7 @@ describe('PartyWriteAdapter', () => {
           deletedAt: IsNull(),
           status: PartyStatus.INACTIVE,
         },
+        lock: { mode: 'for_no_key_update' },
       });
     });
 
@@ -374,6 +378,7 @@ describe('PartyWriteAdapter', () => {
           deletedAt: IsNull(),
           status: PartyStatus.INACTIVE,
         },
+        lock: { mode: 'for_no_key_update' },
       });
     });
 
@@ -497,15 +502,29 @@ describe('PartyWriteAdapter', () => {
       warn.mockRestore();
     });
 
-    it('reutilizar un bloqueado conserva el rol y no devuelve sus contactos', async () => {
+    it('reutilizar un bloqueado se rechaza antes de escribir el rol, también si ya lo tiene', async () => {
       marks = { 'party-uuid-existing': ['DATOS_BLOQUEADOS'] };
-      mockManager.findOne.mockResolvedValueOnce(buildExistingParty()).mockResolvedValue(null);
+      mockManager.findOne.mockResolvedValue(buildExistingParty());
 
-      const result = await adapter.ensurePartyWithRole(baseInput, PartyRoleType.SUPPLIER, ctx);
+      await expect(
+        adapter.ensurePartyWithRole(baseInput, PartyRoleType.SUPPLIER, ctx),
+      ).rejects.toMatchObject({ response: { code: 'PRIVACY_DATA_BLOCKED' } });
 
-      expect(result).toMatchObject({ partyId: 'party-uuid-existing', roleAdded: true });
-      expect(result.identity.contacts).toEqual([]);
-      expect(mockManager.find).not.toHaveBeenCalled();
+      expect(mockManager.save).not.toHaveBeenCalled();
+    });
+
+    it('sin puerto de marcas un tercero existente tampoco se reutiliza', async () => {
+      mockManager.findOne.mockResolvedValue(buildExistingParty());
+
+      await expect(
+        new PartyWriteAdapter(configService).ensurePartyWithRole(
+          baseInput,
+          PartyRoleType.SUPPLIER,
+          ctx,
+        ),
+      ).rejects.toMatchObject({ response: { code: 'PRIVACY_DATA_BLOCKED' } });
+
+      expect(mockManager.save).not.toHaveBeenCalled();
     });
   });
 });

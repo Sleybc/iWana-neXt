@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { inventoryApi } from '@/lib/api-client';
+import { ApiError, inventoryApi, purchasingApi } from '@/lib/api-client';
 import { InventoryClient } from './InventoryClient';
 
 jest.mock('next/navigation', () => {
@@ -47,6 +47,8 @@ jest.mock('@/lib/api-client', () => {
         serializedAssetsByStatus: [],
         serializedAssetsByResponsibleType: [],
       }),
+      // El contrato devuelve una lista, no una página.
+      listCatalogOptions: jest.fn().mockResolvedValue([]),
     }),
     purchasingApi: stub({}),
     usersApi: stub({}),
@@ -101,6 +103,21 @@ jest.mock('./PurchaseWorkspace', () => ({
   },
 }));
 
+let supplierActions: { create: () => Promise<unknown>; update: () => Promise<unknown> } | undefined;
+jest.mock('./SupplierFormDrawer', () => ({
+  SupplierFormDrawer: (props: {
+    error: string | null;
+    onCreate: (dto: unknown) => Promise<unknown>;
+    onUpdate: (id: string, dto: unknown) => Promise<unknown>;
+  }) => {
+    supplierActions = {
+      create: () => props.onCreate({}),
+      update: () => props.onUpdate('party-1', {}),
+    };
+    return <p data-testid="supplier-error">{props.error}</p>;
+  },
+}));
+
 describe('InventoryClient · cada error en su sección (B8)', () => {
   it('un fallo de la compra de mostrador se muestra y no deja un rechazo sin capturar', async () => {
     (inventoryApi.createCounterPurchase as jest.Mock).mockRejectedValue(
@@ -138,4 +155,31 @@ describe('InventoryClient · cada error en su sección (B8)', () => {
       );
     },
   );
+});
+
+describe('InventoryClient · proveedor protegido', () => {
+  it.each([
+    [
+      'create',
+      'createSupplier',
+      'No se creó el proveedor: los datos de esta persona o empresa están bloqueados.',
+    ],
+    [
+      'update',
+      'updateSupplier',
+      'No se guardaron los cambios: los datos de este proveedor están bloqueados. Cierra la ficha y ábrela de nuevo.',
+    ],
+  ] as const)('explica el bloqueo en %s', async (action, method, message) => {
+    (purchasingApi[method] as jest.Mock).mockRejectedValue(
+      new ApiError(409, 'PRIVACY_DATA_BLOCKED', 'texto de la API'),
+    );
+    render(<InventoryClient initialTab="suppliers" />);
+    await waitFor(() => expect(supplierActions).toBeDefined());
+
+    await act(async () => {
+      await supplierActions![action]();
+    });
+
+    expect(screen.getByTestId('supplier-error')).toHaveTextContent(message);
+  });
 });

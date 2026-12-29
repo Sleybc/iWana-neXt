@@ -1026,3 +1026,25 @@ describe('RfqInvitationsPanel — hallazgos de auditoría Fase 28', () => {
     expect(reason).toHaveTextContent('Invita al menos un proveedor antes de enviar la solicitud.');
   });
 });
+
+describe('RfqInvitationsPanel — invitado con datos bloqueados', () => {
+  it('lo llama como el resto de la pantalla, con el nombre ya resuelto', () => {
+    const [first] = buildRfqDetail().invitations;
+    render(
+      <RfqInvitationsPanel
+        purchaseRequestId="req-1"
+        requestStatus={PurchaseRequestStatus.PENDING_QUOTES}
+        rfqDetail={buildRfqDetail({
+          invitations: [{ ...first!, displayName: 'Datos bloqueados', privacyRestricted: true }],
+        })}
+        onRefresh={jest.fn(async () => undefined)}
+        supplierLabels={{ 'party-1': 'Datos bloqueados (PROV-002)' }}
+      />,
+    );
+
+    expect(screen.getByText('Datos bloqueados (PROV-002)')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Descargar PDF de Datos bloqueados (PROV-002)' }),
+    ).toBeInTheDocument();
+  });
+});

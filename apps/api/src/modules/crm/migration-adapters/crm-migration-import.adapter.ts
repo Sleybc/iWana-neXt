@@ -31,13 +31,14 @@ import {
   type ImportedSubscriberDocumentInput,
   type ImportedSubscriberInput,
   type ImportedSubscriberNote,
+  type ImportedSubscriberRejection,
   type ImportedSubscriberResult,
   type ImportedSuspensionPeriod,
   type MigrationBatchEntityIds,
   type MigrationReadContext,
   type MigrationWriteContext,
 } from '../../migration/ports/migration-import.ports';
-import { IPartyWritePort } from '../../parties/ports/party-write.port';
+import { IPartyWritePort, PartyDataBlockedException } from '../../parties/ports/party-write.port';
 
 const ALT_PHONE_CIPHERTEXT_MAX = 100;
 /** Dirección por defecto del alta importada: para el complemento cuenta como vacía. */
@@ -158,14 +159,14 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
   async createSubscriber(
     ctx: MigrationWriteContext,
     input: ImportedSubscriberInput,
-  ): Promise<ImportedSubscriberResult> {
+  ): Promise<ImportedSubscriberResult | { rejected: ImportedSubscriberRejection }> {
     const juridica = input.personType === 'JURIDICA';
     const displayName = juridica
       ? input.businessName?.trim() || 'Sin nombre'
       : [input.firstName, input.lastName].filter(Boolean).join(' ').trim() || 'Sin nombre';
     let partyId: string | null = null;
     let partyCreated = false;
-    {
+    try {
       const party = await this.partyWritePort.ensurePartyWithRole(
         {
           partyType: juridica ? PartyType.ORGANIZATION : PartyType.NATURAL,
@@ -213,6 +214,9 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
       );
       partyId = party.partyId;
       partyCreated = party.partyCreated;
+    } catch (error) {
+      if (!(error instanceof PartyDataBlockedException)) throw error;
+      return { rejected: 'TITULAR_BLOQUEADO' };
     }
 
     const document = juridica ? null : input.documentNumber;

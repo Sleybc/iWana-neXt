@@ -341,7 +341,13 @@ describe('AwardMatrixPanel', () => {
     const onDirectAward = jest.fn().mockResolvedValue(undefined);
     purchasingApiMock.searchSuppliers.mockResolvedValue({
       data: [
-        { partyRefId: 'party-9', displayName: 'Proveedor Directo', status: PartyStatus.ACTIVE },
+        {
+          partyRefId: 'party-9',
+          displayName: 'Proveedor Directo',
+          status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
+          supplierCode: null,
+        },
       ],
       total: 1,
       page: 1,

@@ -481,6 +481,11 @@ export class SubscribersController {
   @SkipAudit()
   @ApiOperation({ summary: 'Crear suscriptor' })
   @ApiResponse({
+    status: 409,
+    description:
+      '`PRIVACY_DATA_BLOCKED`: el documento del titular o del representante legal es de un tercero con datos bloqueados; no se escribe nada.',
+  })
+  @ApiResponse({
     status: 403,
     description:
       'Sin crm.subscribers.create; `manualOverrideReason` sin crm.subscribers.override; o `SUBSCRIBER_DOCUMENT_WRITE_FORBIDDEN`: documento sin crm.subscribers.document.read.',
@@ -976,6 +981,11 @@ export class SubscribersController {
   @Permissions(AccessPermissionKey.CRM_SUBSCRIBERS_CREATE)
   @SkipAudit()
   @ApiOperation({ summary: 'Actualizar suscriptor' })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PRIVACY_DATA_BLOCKED`: el suscriptor, o el representante legal indicado, tiene datos bloqueados; no se escribe nada.',
+  })
   @ApiResponse({
     status: 403,
     description:

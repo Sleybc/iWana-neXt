@@ -559,6 +559,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
       email: 'compras@proveedor.test',
       city: 'Bogotá',
       status: PartyStatus.ACTIVE,
+      privacyRestricted: false,
     });
     supplierPartyPortMock.getSupplierSummariesBatch.mockResolvedValue(
       new Map([
@@ -572,6 +573,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
             email: 'compras@proveedor.test',
             city: 'Bogotá',
             status: PartyStatus.ACTIVE,
+            privacyRestricted: false,
           },
         ],
       ]),
@@ -582,6 +584,7 @@ describe('Purchasing HTTP integration (tenant-aware)', () => {
           partyRefId: '55555555-5555-4555-8555-555555555555',
           displayName: 'Proveedor demo',
           status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
         },
       ],
       total: 1,

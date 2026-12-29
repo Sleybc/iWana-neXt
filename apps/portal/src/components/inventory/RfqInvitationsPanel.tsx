@@ -81,6 +81,8 @@ interface RfqInvitationsPanelProps {
   /** Sin permiso de compras: se consulta la ronda y se descargan los PDF. */
   canManage?: boolean;
   onRefresh: () => Promise<void>;
+  /** Nombres ya resueltos en la pantalla; para un bloqueado mandan sobre el de la invitación. */
+  supplierLabels?: Record<string, string> | undefined;
 }
 
 function canInvite(status: PurchaseRfqStatus): boolean {
@@ -155,6 +157,7 @@ export function RfqInvitationsPanel({
   disabled = false,
   canManage = true,
   onRefresh,
+  supplierLabels,
 }: RfqInvitationsPanelProps) {
   const panelInstanceId = useId();
   const awardedQuoteIdSet = useMemo(() => new Set(awardedQuoteIds), [awardedQuoteIds]);
@@ -180,6 +183,11 @@ export function RfqInvitationsPanel({
   const rfq = rfqDetail?.rfq ?? null;
   const invitations = rfqDetail?.invitations ?? [];
   const rfqStatus = rfq?.status as PurchaseRfqStatus | undefined;
+
+  const invitationSupplierName = (invitation: (typeof invitations)[number]) =>
+    (invitation.privacyRestricted ? supplierLabels?.[invitation.partyRefId] : null) ||
+    invitation.displayName?.trim() ||
+    'Proveedor invitado';
 
   const canStartRfq =
     canManage &&
@@ -447,7 +455,7 @@ export function RfqInvitationsPanel({
       );
       triggerBlobDownload(blob, filename);
     } catch {
-      const supplierName = invitation.displayName?.trim() || 'Proveedor invitado';
+      const supplierName = invitationSupplierName(invitation);
       setError(`No fue posible descargar el PDF de: ${supplierName}.`);
     } finally {
       setIsBusy(false);
@@ -669,7 +677,7 @@ export function RfqInvitationsPanel({
                 <div className="space-y-2">
                   {invitations.map((invitation) => {
                     const invitationStatus = invitation.status as PurchaseRfqInvitationStatus;
-                    const supplierName = invitation.displayName?.trim() || 'Proveedor invitado';
+                    const supplierName = invitationSupplierName(invitation);
                     const linkedQuote = quotes.find(
                       (quote) => quote.rfqInvitationId === invitation.id,
                     );

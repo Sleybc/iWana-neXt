@@ -890,6 +890,7 @@ describe('InventoryClient', () => {
       email: 'contacto@proveedor.test',
       city: 'Bogotá',
       status: 'Activo',
+      privacyRestricted: false,
     });
     purchasingApiMock.searchSuppliers.mockResolvedValue({
       data: [
@@ -897,6 +898,8 @@ describe('InventoryClient', () => {
           partyRefId: 'supplier-1',
           displayName: 'Proveedor Alfa',
           status: PartyStatus.ACTIVE,
+          privacyRestricted: false,
+          supplierCode: null,
         },
       ],
       total: 1,

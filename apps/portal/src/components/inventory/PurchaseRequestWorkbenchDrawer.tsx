@@ -1191,6 +1191,7 @@ export function PurchaseRequestWorkbenchDrawer({
                           awardedQuoteIds={awardedQuoteIds}
                           canManage={canManage}
                           onRefresh={onRefreshDetail}
+                          supplierLabels={supplierLabels}
                         />
                       ) : null}
                     </CotizarDisclosureSection>

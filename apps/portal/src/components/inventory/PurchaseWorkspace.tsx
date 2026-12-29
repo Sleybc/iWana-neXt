@@ -79,6 +79,7 @@ import {
 } from './purchase-filters';
 import {
   collectPurchaseDetailSupplierIds,
+  fetchSupplierSummary,
   resolveMissingSupplierLabels,
   seedSupplierLabelsFromDetail,
 } from './purchase-supplier-labels';
@@ -530,7 +531,7 @@ function PurchaseWorkspaceInner({
     setSupplierLoading(true);
     setSupplierError(null);
     try {
-      const summary = await purchasingApi.getProviderSummary(partyRefId.trim());
+      const summary = await fetchSupplierSummary(partyRefId.trim());
       if (!load.isCurrent()) return;
       setSupplierSummary(summary);
       setDetailSupplierLabels((previous) => ({

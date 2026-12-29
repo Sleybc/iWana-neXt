@@ -55,7 +55,11 @@ function buildSuggestion(
     orderMultiple: '10',
     minimumOrderQty: '10',
     leadTimeDays: 5,
-    preferredSupplier: { partyRefId: 'party-1', displayName: 'Proveedor Alfa' },
+    preferredSupplier: {
+      partyRefId: 'party-1',
+      displayName: 'Proveedor Alfa',
+      privacyRestricted: false,
+    },
     estimatedUnitCost: '1000',
     estimatedLineValue: '40000',
     criticality: 'out',
@@ -76,7 +80,7 @@ describe('StockReplenishmentPanel', () => {
     listReplenishmentSuggestionsMock.mockResolvedValue([
       buildSuggestion({
         itemSku: 'RES-01',
-        preferredSupplier: { partyRefId: 'party-1', displayName: null },
+        preferredSupplier: { partyRefId: 'party-1', displayName: null, privacyRestricted: false },
       }),
       buildSuggestion({ itemId: 'item-2', itemSku: 'NON-01', preferredSupplier: null }),
     ]);

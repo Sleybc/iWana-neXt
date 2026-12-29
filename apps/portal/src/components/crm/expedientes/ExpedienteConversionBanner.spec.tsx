@@ -22,6 +22,19 @@ jest.mock('next/link', () => ({
 }));
 
 describe('ExpedienteConversionBanner', () => {
+  it.each([
+    [
+      'PRIVACY_DATA_BLOCKED',
+      'No se creó el suscriptor: los datos del titular o de su representante legal están bloqueados. Pide a quien administra la privacidad que lo revise.',
+    ],
+    [
+      'PRIVACY_TITULAR_ANONYMIZED',
+      'No se creó el suscriptor: los datos de este titular fueron anonimizados.',
+    ],
+  ])('explica el fallo %s', (errorCode, message) => {
+    expect(getExpedienteConversionFailureMessage({ ...pendingFailure, errorCode })).toBe(message);
+  });
+
   it.each(['INSTALACION_AGENDADA', 'CLIENTE_ACTIVO'] as const)(
     'E5 retirado: en %s con el suscriptor activo no hay aviso',
     (status) => {

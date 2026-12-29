@@ -5,13 +5,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource, EntityManager, In } from 'typeorm';
+import { Brackets, DataSource, EntityManager, ILike, In } from 'typeorm';
 import { SupplierProfile, TenantContext, runInTenantSchema } from '@iwana/db';
 import {
   DocumentTypeParty,
   PartyRoleType,
   PartyType,
   SupplierProfileStatus,
+  NitFormatError,
+  parseExpedienteNit,
   type ListMeta,
 } from '@iwana/shared';
 import { IPartyWritePort, EnsurePartyInput } from '../../parties/ports/party-write.port';
@@ -32,11 +34,20 @@ import {
   SupplierIdentityMatch,
   SupplierPartyPort,
   SupplierPartySummary,
+  restrictedSupplierSummary,
 } from '../ports/supplier-party.port';
 import { isPostgresUniqueViolation, saveWithinSavepoint } from './inventory-postgres.util';
 import { generateSequentialNumber } from '../utils/sequential-number';
 import { buildPageMeta } from '../../../common/pagination';
 import { clampPage } from '../../../common/pagination/clamp-page';
+
+/** Campos del perfil que no salen ni se editan cuando el tercero está bloqueado. */
+const RESTRICTED_PROFILE_FIELDS = [
+  'purchasingContactName',
+  'purchasingContactEmail',
+  'purchasingContactPhone',
+  'notes',
+] as const;
 
 export interface SupplierProfileRecord {
   id: string;
@@ -171,6 +182,7 @@ export class SupplierProfileService {
     const { status, search } = validated;
     const { page, limit } = clampPage(validated.page, validated.limit);
     const partyRefIds = search ? await this.supplierPartyPort.searchSupplierRefs(search) : [];
+    const hiddenContactRefs = search ? await this.restrictedContactRefs(search) : [];
 
     const { total, profiles } = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
@@ -183,13 +195,18 @@ export class SupplierProfileService {
 
       if (search) {
         const searchPattern = `%${search}%`;
+        // El contacto de compras de un bloqueado no coincide: delataría lo que no se muestra.
+        const visibleContact = hiddenContactRefs.length
+          ? ' AND sp.party_ref_id NOT IN (:...hiddenContactRefs)'
+          : '';
 
         qb.andWhere(
           new Brackets((where) => {
-            where
-              .where('sp.supplier_code ILIKE :searchPattern', { searchPattern })
-              .orWhere('sp.purchasing_contact_name ILIKE :searchPattern', { searchPattern })
-              .orWhere('sp.purchasing_contact_email ILIKE :searchPattern', { searchPattern });
+            where.where('sp.supplier_code ILIKE :searchPattern', { searchPattern }).orWhere(
+              `((sp.purchasing_contact_name ILIKE :searchPattern
+                   OR sp.purchasing_contact_email ILIKE :searchPattern)${visibleContact})`,
+              { searchPattern, hiddenContactRefs },
+            );
 
             if (partyRefIds.length > 0) {
               where.orWhere('sp.party_ref_id IN (:...partyRefIds)', { partyRefIds });
@@ -282,12 +299,25 @@ export class SupplierProfileService {
           throw new NotFoundException('Perfil de proveedor no encontrado.');
         }
 
+        const current = await this.currentParty(party, partyRefId, manager);
+
+        // Un formulario que los recibió vacíos los borraría al guardar, también con `null`.
+        if (
+          current?.privacyRestricted &&
+          RESTRICTED_PROFILE_FIELDS.some((field) => validated[field] !== undefined)
+        ) {
+          throw new ConflictException({
+            code: 'PRIVACY_DATA_BLOCKED',
+            message: 'Los datos de este titular están bloqueados para edición.',
+          });
+        }
+
         const updated = await manager.save(SupplierProfile, {
           ...profile,
           ...this.applyCommercialPatch(profile, validated),
         });
 
-        return this.toRecord(updated, party);
+        return this.toRecord(updated, current);
       }),
     );
   }
@@ -365,8 +395,10 @@ export class SupplierProfileService {
           throw new NotFoundException('Perfil de proveedor no encontrado.');
         }
 
+        const current = await this.currentParty(party, partyRefId, manager);
+
         if (profile.status === validated.status) {
-          return this.toRecord(profile, party);
+          return this.toRecord(profile, current);
         }
 
         const updated = await manager.save(SupplierProfile, {
@@ -374,16 +406,31 @@ export class SupplierProfileService {
           status: validated.status,
         });
 
-        return this.toRecord(updated, party);
+        return this.toRecord(updated, current);
       }),
     );
+  }
+
+  /** El resumen se leyó antes de la transacción: un bloqueo posterior también lo enmascara. */
+  private async currentParty(
+    party: SupplierPartySummary | null,
+    partyRefId: string,
+    manager: EntityManager,
+  ): Promise<SupplierPartySummary | null> {
+    if (!party) return null;
+    const restricted = await this.supplierPartyPort.filterPrivacyRestrictedRefs([partyRefId], {
+      manager,
+    });
+    return restricted.has(partyRefId)
+      ? restrictedSupplierSummary(party.partyRefId, party.partyType, party.status)
+      : party;
   }
 
   private toEnsurePartyInput(validated: CreateSupplierInput): EnsurePartyInput {
     const input: EnsurePartyInput = {
       partyType: validated.partyType,
       documentType: validated.documentType,
-      documentNumber: validated.documentNumber,
+      documentNumber: this.canonicalDocumentNumber(validated),
       displayName: validated.displayName,
     };
 
@@ -417,6 +464,22 @@ export class SupplierProfileService {
     if (validated.department !== undefined) input.department = validated.department;
 
     return input;
+  }
+
+  /**
+   * El portal envía el NIT sin dígito de verificación. Con él (`900123456-7`) la huella sería otra
+   * y el alta no encontraría al tercero existente ni su bloqueo.
+   */
+  private canonicalDocumentNumber(validated: CreateSupplierInput): string {
+    if (validated.documentType !== DocumentTypeParty.NIT) return validated.documentNumber;
+    try {
+      return parseExpedienteNit(validated.documentNumber)?.nit ?? validated.documentNumber;
+    } catch (error) {
+      if (!(error instanceof NitFormatError)) throw error;
+      throw new BadRequestException(
+        'El NIT no tiene un formato válido o su dígito de verificación no coincide.',
+      );
+    }
   }
 
   private applyCommercialPatch(
@@ -463,10 +526,33 @@ export class SupplierProfileService {
     );
   }
 
+  /** Terceros bloqueados entre los perfiles cuyo contacto de compras coincide con la búsqueda. */
+  private async restrictedContactRefs(search: string): Promise<string[]> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const pattern = ILike(`%${search}%`);
+    const matches = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.manager.find(SupplierProfile, {
+        select: { partyRefId: true },
+        where: [
+          { tenantId, purchasingContactName: pattern },
+          { tenantId, purchasingContactEmail: pattern },
+        ],
+      }),
+    );
+    if (matches.length === 0) return [];
+    return [
+      ...(await this.supplierPartyPort.filterPrivacyRestrictedRefs(
+        matches.map((profile) => profile.partyRefId),
+      )),
+    ];
+  }
+
   private toRecord(
     profile: SupplierProfile,
     party: SupplierPartySummary | null,
   ): SupplierProfileRecord {
+    // El contacto de compras y las notas pueden ser datos de la propia persona bloqueada.
+    const hidden = party?.privacyRestricted === true;
     return {
       id: profile.id,
       supplierCode: profile.supplierCode,
@@ -476,10 +562,10 @@ export class SupplierProfileService {
       currency: profile.currency,
       incoterm: profile.incoterm,
       defaultLeadTimeDays: profile.defaultLeadTimeDays,
-      purchasingContactName: profile.purchasingContactName,
-      purchasingContactEmail: profile.purchasingContactEmail,
-      purchasingContactPhone: profile.purchasingContactPhone,
-      notes: profile.notes,
+      purchasingContactName: hidden ? null : profile.purchasingContactName,
+      purchasingContactEmail: hidden ? null : profile.purchasingContactEmail,
+      purchasingContactPhone: hidden ? null : profile.purchasingContactPhone,
+      notes: hidden ? null : profile.notes,
       createdAt: profile.createdAt,
       updatedAt: profile.updatedAt,
       party,

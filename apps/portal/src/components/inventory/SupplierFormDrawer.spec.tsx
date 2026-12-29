@@ -32,6 +32,7 @@ function buildSupplier(overrides: Partial<SupplierProfileRecord> = {}): Supplier
       email: null,
       city: null,
       status: PartyStatus.ACTIVE,
+      privacyRestricted: false,
     },
     ...overrides,
   };
@@ -187,5 +188,51 @@ describe('SupplierFormDrawer — sin inventory.purchasing.manage (B7)', () => {
     for (const name of ['Guardar cambios', 'Activar', 'Inactivar', 'Bloquear']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
+  });
+});
+
+describe('SupplierFormDrawer — proveedor con datos bloqueados', () => {
+  const restrictedSupplier = buildSupplier({
+    party: {
+      partyRefId: 'party-ref-1',
+      displayName: 'Datos bloqueados',
+      primaryContact: null,
+      phone: null,
+      email: null,
+      city: null,
+      status: PartyStatus.ACTIVE,
+      privacyRestricted: true,
+    },
+  });
+
+  it('oculta contacto de compras y notas, lo explica y no los envía al guardar', async () => {
+    const { onUpdate } = renderDrawer({}, restrictedSupplier);
+    await screen.findByRole('dialog', { name: 'Editar proveedor' });
+
+    for (const label of [
+      'Contacto de compras',
+      'Correo de compras',
+      'Teléfono de compras',
+      'Notas',
+    ]) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    expect(
+      screen.getByText(
+        'El contacto de compras y las notas no se pueden ver ni editar porque los datos de este proveedor están bloqueados.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Sin contacto')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Plazo de pago (días)'), { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0]?.[1]).toStrictEqual({
+      paymentTermsDays: 45,
+      currency: 'COP',
+      incoterm: null,
+      defaultLeadTimeDays: null,
+    });
   });
 });

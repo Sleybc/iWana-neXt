@@ -195,3 +195,11 @@ describe('migrationPendingValueLabel', () => {
     ).toBe('7');
   });
 });
+
+describe('rechazo por titular bloqueado', () => {
+  it('lo nombra sin códigos', () => {
+    expect(MIGRATION_REJECTION_REASON_LABELS.TITULAR_BLOQUEADO).toBe(
+      'Los datos del titular están bloqueados',
+    );
+  });
+});

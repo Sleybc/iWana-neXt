@@ -5,7 +5,7 @@ import { APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
+import { DataSource, type QueryRunner } from 'typeorm';
 import { dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
@@ -34,6 +34,7 @@ import { PartyRoleService } from './services/party-role.service';
 import { PartyContactService } from './services/party-contact.service';
 import { PartyWriteAdapter } from './adapters/party-write.adapter';
 import { PartyTitularErasureParticipant } from './privacy/party-titular-erasure.participant';
+import { createPartyPiiCrypto } from './party-pii.util';
 import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
@@ -564,5 +565,81 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
     }
     await pending;
     expect(await contactRows(partyId)).toEqual([]);
+  });
+
+  /** Transacción aparte con el `search_path` del tenant, para sostener bloqueos a mano. */
+  const holding = async (work: (runner: QueryRunner) => Promise<void>) => {
+    const runner = dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      await runner.query(`SET LOCAL search_path TO "${tenant.schemaName}", public`);
+      await work(runner);
+      if (runner.isTransactionActive) await runner.commitTransaction();
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+    }
+  };
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 500));
+
+  it('cambiar el documento toma el advisory lock antes que la fila, como el alta', async () => {
+    const partyId = await createNamed('Orden de bloqueos');
+    const documentNumber = String(Math.floor(Math.random() * 1e10));
+    const key = `party:CC:${createPartyPiiCrypto(config).documentHmac(
+      DocumentTypeParty.CC,
+      documentNumber,
+    )}`;
+    let pending!: Promise<{ status: number }>;
+
+    await holding(async (runner) => {
+      await runner.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+      pending = http()
+        .patch(`/parties/${partyId}`)
+        .send({ documentNumber })
+        .then((response) => response);
+      await pause();
+      // El PATCH espera el advisory lock sin haber tomado todavía la fila.
+      await expect(
+        runner.query('SELECT id FROM party WHERE id = $1 FOR UPDATE NOWAIT', [partyId]),
+      ).resolves.toHaveLength(1);
+    });
+
+    expect((await pending).status).toBe(200);
+  });
+
+  it('la limpieza de huérfanos no borra al tercero que un alta simultánea acaba de usar', async () => {
+    const partyId = await importParty();
+    const [row] = await query<Array<{ document_number: string }>>(
+      'SELECT document_number FROM party WHERE id = $1',
+      [partyId],
+    );
+    const documentNumber = createPartyPiiCrypto(config).decrypt(row!.document_number);
+    let pending!: Promise<string[]>;
+
+    await holding(async (runner) => {
+      await writer.ensurePartyWithRole(
+        {
+          partyType: PartyType.NATURAL,
+          documentType: DocumentTypeParty.CC,
+          documentNumber,
+          displayName: 'Persona sintética',
+        },
+        PartyRoleType.SUPPLIER,
+        { manager: runner.manager },
+      );
+      pending = TenantContext.run(tenant, () =>
+        inTenant(async (qr) =>
+          writer.removeOrphanImportedParties([partyId], PartyRoleType.CUSTOMER, {
+            manager: qr.manager,
+          }),
+        ),
+      );
+      await pause();
+    });
+
+    await expect(pending).resolves.toEqual([]);
+    expect((await partyRow(partyId))!['roles']).toHaveLength(2);
+    expect(await contactRows(partyId)).toHaveLength(1);
   });
 });

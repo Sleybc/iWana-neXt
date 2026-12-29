@@ -24,6 +24,7 @@ import {
   ConsentType,
 } from '@iwana/shared';
 import { encryptAes256Gcm, parseEncryptionKeyHex } from '../../../common/crypto/aes-gcm.util';
+import { calculateNitVerificationDigit } from '../../../common/crypto/nit-verification-digit.adapter';
 import { createPartyPiiCrypto } from '../../parties/party-pii.util';
 import { AuditService } from '../../audit/audit.service';
 import { PlatformAuditService } from '../../audit/platform-audit.service';
@@ -319,7 +320,7 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
       new VatTreatmentService(),
       statusTransitions,
       auditService,
-      new PartyWriteAdapter(testConfig),
+      new PartyWriteAdapter(testConfig, new PrivacyMarksAdapter(dataSource)),
       { getPlansByIds: async () => new Map() } as never,
       privacyAuthorizationAdapter,
       privacyAuthorizationAdapter,
@@ -1920,10 +1921,8 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
         new EventEmitter2(),
         auditService,
       );
-      eventEmitter.on(
-        'crm.expediente.ready-for-installation',
-        (event) => conversion.handleExpedienteReadyForInstallation(event),
-        { promisify: true },
+      eventEmitter.on('crm.expediente.ready-for-installation', (event) =>
+        conversion.handleExpedienteReadyForInstallation(event),
       );
       const expedienteService = makeExpedienteService(
         auditService,
@@ -2034,6 +2033,171 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
         ),
       ).rejects.toMatchObject(refusedReactivation);
       expect(await reactivationState(expediente.id, subscriber.id)).toEqual(before);
+    });
+  });
+
+  describe('alta sobre un tercero con datos bloqueados', () => {
+    const blockedResponse = {
+      status: 409,
+      response: {
+        code: 'PRIVACY_DATA_BLOCKED',
+        message: 'Los datos de esta persona o empresa están bloqueados. No es posible registrarla.',
+      },
+    };
+    const authorization = {
+      authorizationChannel: ConsentChannel.PRESENCIAL,
+      authorizations: [
+        {
+          purpose: 'TRATAMIENTO_CONTRACTUAL' as const,
+          granted: true,
+          legalTextId: '00000000-0000-4000-8000-000000000099',
+        },
+      ],
+    };
+    const rolesOf = (partyId: string) => countRows('party_role', 'WHERE party_id = $1', [partyId]);
+    const totals = async () => [
+      await countRows('subscribers'),
+      await countRows('party'),
+      await countRows('party_role'),
+    ];
+    const block = (partyId: string) =>
+      runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query(
+          `INSERT INTO party_privacy_marks (party_id, mark, event)
+           VALUES ($1, 'DATOS_BLOQUEADOS', 'OPEN')`,
+          [partyId],
+        ),
+      );
+    const blockedParty = async (documentNumber: string) => {
+      const party = await persistParty(documentNumber, { displayName: 'Persona reservada' });
+      await block(party.id);
+      return party;
+    };
+    const naturalInput = (documentNumber: string) => ({
+      personType: PersonType.NATURAL,
+      customerSegment: CustomerSegment.RESIDENTIAL,
+      documentType: DocumentType.CC,
+      documentNumber,
+      firstName: 'Titular',
+      lastName: 'Sintético',
+      stratum: 2,
+      phone: '3000000004',
+      address: 'Dirección sintética',
+      ...authorization,
+    });
+    const companyInput = (nit: string, representative: string) => ({
+      personType: PersonType.JURIDICA,
+      customerSegment: CustomerSegment.PYME,
+      nit,
+      nitVerificationDigit: calculateNitVerificationDigit(nit),
+      businessName: 'Empresa sintética SAS',
+      phone: '3000000005',
+      address: 'Dirección sintética',
+      legalRepresentative: {
+        fullName: 'Representante Sintético',
+        documentType: DocumentType.CC,
+        documentNumber: representative,
+      },
+      ...authorization,
+    });
+    const service = () => makeSubscribersService(makeAuditService());
+
+    it('el alta manual responde 409 sin suscriptor, rol ni tercero nuevo', async () => {
+      const party = await blockedParty('87000001');
+      const before = await totals();
+
+      await expect(
+        TenantContext.run(context(), () => service().create(naturalInput('87000001'), actorId)),
+      ).rejects.toMatchObject(blockedResponse);
+
+      expect(await totals()).toEqual(before);
+      expect(await rolesOf(party.id)).toBe(0);
+    });
+
+    it('un representante legal bloqueado deshace también el tercero de la empresa', async () => {
+      await blockedParty('87000002');
+      const before = await totals();
+
+      await expect(
+        TenantContext.run(context(), () =>
+          service().create(companyInput('900870002', '87000002'), actorId),
+        ),
+      ).rejects.toMatchObject(blockedResponse);
+
+      expect(await totals()).toEqual(before);
+    });
+
+    it('asignar un representante legal bloqueado al editar no cambia el suscriptor', async () => {
+      const party = await blockedParty('87000003');
+      const subscribers = service();
+      const created = await TenantContext.run(context(), () =>
+        subscribers.create(companyInput('900870003', '87000013'), actorId),
+      );
+      const before = await totals();
+
+      await expect(
+        TenantContext.run(context(), () =>
+          subscribers.update(
+            created.id,
+            {
+              legalRepresentative: companyInput('900870003', '87000003').legalRepresentative!,
+            },
+            actorId,
+          ),
+        ),
+      ).rejects.toMatchObject(blockedResponse);
+
+      expect(await totals()).toEqual(before);
+      expect(await rolesOf(party.id)).toBe(0);
+      expect(
+        await countRows('subscribers', 'WHERE id = $1 AND legal_representative_party_id = $2', [
+          created.id,
+          party.id,
+        ]),
+      ).toBe(0);
+    });
+
+    it('la conversión deja el fallo con su código y no crea suscriptor ni rol', async () => {
+      const party = await blockedParty('87000004');
+      const auditService = makeAuditService();
+      const subscribers = makeSubscribersService(auditService);
+      const eventEmitter = new EventEmitter2();
+      const conversion = new SubscriberCreationService(
+        dataSource,
+        testConfig,
+        subscribers,
+        eventEmitter,
+        auditService,
+      );
+      eventEmitter.on(
+        'crm.expediente.ready-for-installation',
+        (event: ExpedienteReadyForInstallationEvent) =>
+          conversion.handleExpedienteReadyForInstallation(event),
+      );
+      const expedienteService = makeExpedienteService(auditService, subscribers, eventEmitter);
+      const expediente = await createExpediente(
+        {
+          status: ExpedienteStatus.PRECALIFICADO,
+          documentNumberEncrypted: encryptAes256Gcm('87000004', encryptionKey),
+        },
+        { withTreatmentConsent: false },
+      );
+      await captureTreatmentConsent(expediente.id);
+
+      await TenantContext.run(context(), () =>
+        expedienteService.transitionStatus(
+          expediente.id,
+          { targetStatus: ExpedienteStatus.LISTO_PARA_INSTALACION },
+          actorId,
+        ),
+      );
+
+      const failure = await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.manager.findOne(CrmConversionFailure, { where: { expedienteId: expediente.id } }),
+      );
+      expect(failure).toMatchObject({ errorCode: 'PRIVACY_DATA_BLOCKED', resolvedAt: null });
+      expect(await countRows('subscribers', 'WHERE expediente_id = $1', [expediente.id])).toBe(0);
+      expect(await rolesOf(party.id)).toBe(0);
     });
   });
 });

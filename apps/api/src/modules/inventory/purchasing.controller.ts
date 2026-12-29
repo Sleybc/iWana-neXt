@@ -98,8 +98,17 @@ import { SupplierProfileService } from './services/supplier-profile.service';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 
-/** El contacto llega en la respuesta con el resumen de Parties; no debe quedar en la auditoría. */
-const SUPPLIER_AUDIT_OMITTED = ['primaryContact', 'city'] as const;
+/**
+ * La auditoría no conserva identidad, contacto ni notas del proveedor: llegan en la respuesta con
+ * el resumen de Parties y el perfil, y el registro no se puede depurar después.
+ */
+const SUPPLIER_AUDIT_OMITTED = [
+  'party',
+  'purchasingContactName',
+  'purchasingContactEmail',
+  'purchasingContactPhone',
+  'notes',
+] as const;
 
 @ApiTags('purchasing')
 @ApiExtraModels(
@@ -505,6 +514,11 @@ export class PurchasingController {
   @Get('providers')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_READ)
   @ApiOperation({ summary: 'Buscar proveedores disponibles para compras' })
+  @ApiResponse({
+    status: 200,
+    description:
+      '`data[]`: `partyRefId`, `displayName`, `status`, `privacyRestricted` y `supplierCode` (`string | null`, `null` sin perfil comercial). El código no amplía la búsqueda.',
+  })
   searchProviders(
     @Query(new ZodValidationPipe(SearchSuppliersQuerySchema)) query: SearchSuppliersQueryInput,
   ) {
@@ -513,7 +527,11 @@ export class PurchasingController {
 
   @Get('providers/:partyRefId/summary')
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_READ)
-  @ApiOperation({ summary: 'Obtener ficha resumida de proveedor' })
+  @ApiOperation({
+    summary: 'Obtener ficha resumida de proveedor',
+    description:
+      'Con datos bloqueados: `displayName` «Datos bloqueados», sin contacto, teléfono, correo ni ciudad, y `privacyRestricted: true`. Igual en `party` de los perfiles y en los listados, donde además no coincide al buscar por nombre.',
+  })
   @ApiResponse({ status: 404, description: 'El tercero no existe o nunca fue proveedor.' })
   getProviderSummary(@Param('partyRefId', ParseUUIDPipe) partyRefId: string) {
     return this.purchasingQueryService.getProviderSummary(partyRefId);
@@ -523,6 +541,11 @@ export class PurchasingController {
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @AuditOmitResponseFields(...SUPPLIER_AUDIT_OMITTED)
   @ApiOperation({ summary: 'Dar de alta un proveedor con perfil comercial' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Ya existe un perfil para el tercero, o `PRIVACY_DATA_BLOCKED`: el documento es de un tercero con datos bloqueados; no se escribe nada.',
+  })
   createSupplier(
     @Body(new ZodValidationPipe(CreateSupplierSchema)) body: CreateSupplierDto,
     @CurrentUser() actor: JwtPayload,
@@ -584,6 +607,11 @@ export class PurchasingController {
   @Permissions(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE)
   @AuditOmitResponseFields(...SUPPLIER_AUDIT_OMITTED)
   @ApiOperation({ summary: 'Actualizar datos comerciales del proveedor' })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PRIVACY_DATA_BLOCKED`: el tercero tiene datos bloqueados y el cuerpo trae `purchasingContact*` o `notes` (también `null`). El resto se puede editar.',
+  })
   updateSupplier(
     @Param('partyRefId', ParseUUIDPipe) partyRefId: string,
     @Body(new ZodValidationPipe(UpdateSupplierSchema)) body: UpdateSupplierDto,

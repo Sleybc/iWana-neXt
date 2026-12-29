@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, IsNull, Not, type EntityManager } from 'typeorm';
+import { DataSource, IsNull, Not, type EntityManager, type QueryRunner } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { PartyStatus, PartyRoleStatus } from '@iwana/shared';
 import { createPartyPiiCrypto } from '../party-pii.util';
@@ -209,6 +209,8 @@ export class PartyService {
     const { schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      // Mismo orden que el alta: advisory lock del documento y después la fila (la toma el guard).
+      await this.lockTargetDocument(qr, id, dto);
       await guard(qr);
       const party = await qr.manager.findOne(Party, { where: { id, deletedAt: IsNull() } });
 
@@ -236,9 +238,8 @@ export class PartyService {
       const targetDocumentNumber = dto.documentNumber ?? this.pii.decrypt(party.documentNumber);
       const documentNumberHmac = this.pii.documentHmac(targetDocumentType, targetDocumentNumber);
       if (changesDocument) {
-        await qr.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-          `party:${targetDocumentType}:${documentNumberHmac}`,
-        ]);
+        // Reentrante: ya se tomó arriba salvo que el documento haya cambiado entre medias.
+        await this.lockDocument(qr, targetDocumentType, documentNumberHmac);
         const duplicate = await qr.manager.findOne(Party, {
           where: {
             documentType: targetDocumentType,
@@ -277,6 +278,34 @@ export class PartyService {
       this.logger.log(`[PartyService] Party actualizado id=${id}`);
       return this.decryptParty(party);
     });
+  }
+
+  private async lockDocument(qr: QueryRunner, type: string, hmac: string): Promise<void> {
+    await qr.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `party:${type}:${hmac}`,
+    ]);
+  }
+
+  /** Lee sin bloquear la fila. Lo que no se pueda calcular lo rechaza `update` como siempre. */
+  private async lockTargetDocument(
+    qr: QueryRunner,
+    id: string,
+    dto: UpdatePartyDto,
+  ): Promise<void> {
+    if (dto.documentType === undefined && dto.documentNumber === undefined) return;
+    const current = await qr.manager.findOne(Party, { where: { id, deletedAt: IsNull() } });
+    if (!current) return;
+    const type = dto.documentType ?? current.documentType;
+    let hmac: string;
+    try {
+      hmac = this.pii.documentHmac(
+        type,
+        dto.documentNumber ?? this.pii.decrypt(current.documentNumber),
+      );
+    } catch {
+      return;
+    }
+    await this.lockDocument(qr, type, hmac);
   }
 
   async softDelete(id: string, guard: PartyWriteGuard): Promise<void> {

@@ -19,9 +19,10 @@ import {
   PartyWriteContext,
   EnsurePartyResult,
   PartyIdentitySnapshot,
+  PartyDataBlockedException,
 } from '../ports/party-write.port';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
-import { protectedPartyIds } from '../privacy/protected-party-ids';
+import { blockedPartyIds, protectedPartyIds } from '../privacy/protected-party-ids';
 
 const NON_MERGED_PARTY_STATUSES = Object.values(PartyStatus).filter(
   (status) => status !== PartyStatus.MERGED,
@@ -68,6 +69,11 @@ export class PartyWriteAdapter extends IPartyWritePort {
           deletedAt: IsNull(),
           status,
         },
+        // La fila queda tomada hasta el commit: el rol no se cruza con una supresión ni con la
+        // limpieza de terceros huérfanos. Siempre advisory lock primero y fila después.
+        // `NO KEY UPDATE`: no frena a quien solo referencia al tercero (p. ej. un retiro de
+        // autorización, que toma otro advisory lock antes y se cruzaría en un interbloqueo).
+        lock: { mode: 'for_no_key_update' },
       });
       if (party) break;
     }
@@ -103,6 +109,10 @@ export class PartyWriteAdapter extends IPartyWritePort {
         `[PartyWriteAdapter] Party creado id=${party.id} tipo=${input.partyType} rol=${role}`,
       );
     } else {
+      // Antes de cualquier escritura, también de la idempotente: un bloqueado no se reutiliza.
+      if ((await blockedPartyIds(this.privacyMarks, manager, [party.id])).has(party.id)) {
+        throw new PartyDataBlockedException();
+      }
       this.logger.log(
         `[PartyWriteAdapter] Party reutilizado id=${party.id} tipo=${party.partyType} rol=${role}`,
       );
@@ -285,8 +295,19 @@ export class PartyWriteAdapter extends IPartyWritePort {
           FOR UPDATE`,
       [[...new Set(partyIds)], onlyRole],
     )) as Array<{ id: string }>;
+    // La consulta anterior pudo esperar el bloqueo de un alta que agregó otro rol: PostgreSQL no
+    // reevalúa el `NOT EXISTS` de una fila que solo se bloqueó, así que se relee con ella tomada.
+    const shared = new Set(
+      (
+        (await manager.query(
+          `SELECT party_id::text AS id FROM party_role
+            WHERE party_id = ANY($1::uuid[]) AND role <> $2`,
+          [candidates.map((row) => row.id), onlyRole],
+        )) as Array<{ id: string }>
+      ).map((row) => row.id),
+    );
     const removed: string[] = [];
-    for (const { id } of candidates) {
+    for (const { id } of candidates.filter((row) => !shared.has(row.id))) {
       await manager.query('SAVEPOINT party_orphan_removal');
       try {
         await manager.query(`DELETE FROM party_contact WHERE party_id = $1`, [id]);

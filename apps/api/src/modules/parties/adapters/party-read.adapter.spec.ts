@@ -57,6 +57,7 @@ describe('PartyReadAdapter', () => {
     mockDataSource = {} as unknown as jest.Mocked<DataSource>;
     adapter = new PartyReadAdapter(mockDataSource, configService, {
       activeMarks: async () => marks,
+      partyIdsWithActiveMark: async () => [],
     } as never);
   });
 

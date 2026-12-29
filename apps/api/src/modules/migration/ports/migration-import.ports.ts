@@ -157,6 +157,9 @@ export interface ImportedSubscriberResult {
   partyCreated: boolean;
 }
 
+/** El documento es de un tercero con datos bloqueados. */
+export type ImportedSubscriberRejection = 'TITULAR_BLOQUEADO';
+
 /** `DEPENDE_DE_TITULAR_RECHAZADO`: el titular del contrato no se puede leer en CRM. */
 export type ImportedContractRejection =
   | 'PLAN_SIN_EQUIVALENCIA'
@@ -214,10 +217,11 @@ export abstract class MigrationCrmImportPort {
     externalIds: string[],
   ): Promise<Map<string, { id: string; anonymized: boolean; deleted: boolean }>>;
 
+  /** Puede haber escrito antes de rechazar: quien llama deshace hasta su punto de guardado. */
   abstract createSubscriber(
     ctx: MigrationWriteContext,
     input: ImportedSubscriberInput,
-  ): Promise<ImportedSubscriberResult>;
+  ): Promise<ImportedSubscriberResult | { rejected: ImportedSubscriberRejection }>;
 
   abstract findContracts(
     ctx: MigrationReadContext,

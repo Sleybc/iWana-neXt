@@ -22,6 +22,10 @@ export function getExpedienteConversionFailureMessage(
   switch (failure.errorCode) {
     case 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED':
       return 'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones o, si el titular la retiró, en Cumplimiento, en la ficha de su suscriptor, y vuelve a intentarlo.';
+    case 'PRIVACY_DATA_BLOCKED':
+      return 'No se creó el suscriptor: los datos del titular o de su representante legal están bloqueados. Pide a quien administra la privacidad que lo revise.';
+    case 'PRIVACY_TITULAR_ANONYMIZED':
+      return 'No se creó el suscriptor: los datos de este titular fueron anonimizados.';
     case 'PRIVACY_LEGAL_TEXT_NOT_PUBLISHED':
       return 'No se creó el suscriptor: la empresa no tiene publicado el texto de autorización. Pide a quien administra la privacidad que lo publique.';
     case 'SUBSCRIBER_STRATUM_INVALID':

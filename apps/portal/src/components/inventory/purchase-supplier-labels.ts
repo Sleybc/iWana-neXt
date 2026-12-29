@@ -1,4 +1,4 @@
-import type { PurchaseRequestDetailRecord } from '@/lib/api-client';
+import type { PurchaseRequestDetailRecord, SupplierSummaryRecord } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
 
 /** IDs de proveedor presentes en el detalle de compra (órdenes, cotizaciones, awards, invitaciones). */
@@ -35,6 +35,53 @@ export function collectPurchaseDetailSupplierIds(
   return [...ids];
 }
 
+/** Texto fijo con el que la API nombra a un proveedor con datos bloqueados. */
+export const RESTRICTED_SUPPLIER_NAME = 'Datos bloqueados';
+
+const restrictedTags = new Map<string, string>();
+let unnamedCount = 0;
+
+/**
+ * Los bloqueados comparten nombre: se distinguen por código y, sin él, por un número que no cambia
+ * entre pantallas. El código ya visto se conserva para las respuestas que no lo traen.
+ */
+export function restrictedSupplierName(
+  partyRefId: string,
+  displayName: string,
+  supplierCode?: string | null,
+): string {
+  const tag = supplierCode || restrictedTags.get(partyRefId) || String(++unnamedCount);
+  restrictedTags.set(partyRefId, tag);
+  return `${displayName} (${tag})`;
+}
+
+export function supplierOptionName(option: {
+  partyRefId: string;
+  displayName: string;
+  privacyRestricted: boolean;
+  supplierCode?: string | null;
+}): string {
+  return option.privacyRestricted
+    ? restrictedSupplierName(option.partyRefId, option.displayName, option.supplierCode)
+    : option.displayName;
+}
+
+/** Ficha resumida con el nombre ya distinguible; el código de un bloqueado vive en su perfil. */
+export async function fetchSupplierSummary(partyRefId: string): Promise<SupplierSummaryRecord> {
+  const summary = await purchasingApi.getProviderSummary(partyRefId);
+  if (!summary.privacyRestricted) return summary;
+  let supplierCode: string | null = null;
+  try {
+    supplierCode = (await purchasingApi.getSupplier(partyRefId)).supplierCode;
+  } catch {
+    // Sin perfil comercial: se distingue por número.
+  }
+  return {
+    ...summary,
+    displayName: restrictedSupplierName(partyRefId, summary.displayName, supplierCode),
+  };
+}
+
 /** Labels inmediatos desde invitaciones RFQ (sin round-trip). */
 export function seedSupplierLabelsFromDetail(
   detail: PurchaseRequestDetailRecord | null,
@@ -46,7 +93,8 @@ export function seedSupplierLabelsFromDetail(
   const labels: Record<string, string> = {};
   for (const invitation of detail.rfq.invitations) {
     const name = invitation.displayName?.trim();
-    if (invitation.partyRefId && name) {
+    // Un bloqueado se resuelve aparte, porque la invitación no trae su código.
+    if (invitation.partyRefId && name && !invitation.privacyRestricted) {
       labels[invitation.partyRefId] = name;
     }
   }
@@ -66,7 +114,7 @@ export async function resolveMissingSupplierLabels(
   const entries = await Promise.all(
     missing.map(async (partyRefId) => {
       try {
-        const summary = await purchasingApi.getProviderSummary(partyRefId);
+        const summary = await fetchSupplierSummary(partyRefId);
         return [partyRefId, summary.displayName] as const;
       } catch {
         return [partyRefId, 'Proveedor asignado'] as const;

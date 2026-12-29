@@ -39,7 +39,11 @@ export interface ReplenishmentSuggestionRecord {
   orderMultiple: string | null;
   minimumOrderQty: string | null;
   leadTimeDays: number | null;
-  preferredSupplier: { partyRefId: string; displayName: string | null } | null;
+  preferredSupplier: {
+    partyRefId: string;
+    displayName: string | null;
+    privacyRestricted: boolean;
+  } | null;
   estimatedUnitCost: string | null;
   estimatedLineValue: string | null;
   criticality: ReplenishmentCriticality;
@@ -228,6 +232,7 @@ export class ReplenishmentService {
         preferredSupplier = {
           partyRefId: preferredRefId,
           displayName: visibleSupplierName(summary, canReadNaturalSupplier),
+          privacyRestricted: summary?.privacyRestricted ?? false,
         };
       }
 

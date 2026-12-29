@@ -29,6 +29,17 @@ export function SupplierSummaryCard({ summary, isLoading, error }: SupplierSumma
     return null;
   }
 
+  if (summary.privacyRestricted) {
+    return (
+      <Panel title={summary.displayName} description="Resumen de la ficha del proveedor.">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          La información de este proveedor está bloqueada. Estado:{' '}
+          {getPartyStatusLabel(summary.status)}.
+        </p>
+      </Panel>
+    );
+  }
+
   return (
     <Panel title={summary.displayName} description="Resumen de la ficha del proveedor.">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">

@@ -70,6 +70,32 @@ describe('SuppliersPanel ADR-065', () => {
     expect(screen.queryByRole('button', { name: 'Nuevo proveedor' })).not.toBeInTheDocument();
   });
 
+  it('distingue por código a los proveedores con datos bloqueados', async () => {
+    const restricted = (supplierCode: string) =>
+      buildSupplier({
+        id: supplierCode,
+        supplierCode,
+        party: { displayName: 'Datos bloqueados', privacyRestricted: true },
+      } as Partial<SupplierProfileRecord>);
+    listSuppliersMock.mockResolvedValue({
+      data: [restricted('PROV-001'), restricted('PROV-002')],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+
+    render(<SuppliersPanel onCreate={jest.fn()} onRowClick={jest.fn()} />);
+
+    await waitFor(() => expect(suppliersTable()).toHaveTextContent('PROV-002'));
+    for (const code of ['PROV-001', 'PROV-002']) {
+      expect(
+        within(suppliersTable()).getByRole('button', {
+          name: `Abrir proveedor Datos bloqueados (${code})`,
+        }),
+      ).toBeInTheDocument();
+    }
+  });
+
   it('lista proveedores con page y sin Cargar más', async () => {
     listSuppliersMock.mockResolvedValue({
       data: [buildSupplier()],

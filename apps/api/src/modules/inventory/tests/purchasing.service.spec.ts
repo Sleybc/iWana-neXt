@@ -67,6 +67,7 @@ jest.mock('@iwana/db', () => ({
   PurchaseOrder: class PurchaseOrder {},
   PurchaseOrderLine: class PurchaseOrderLine {},
   PurchaseRfq: class PurchaseRfq {},
+  SupplierProfile: class SupplierProfile {},
   GoodsReceipt: class GoodsReceipt {},
   GoodsReceiptLine: class GoodsReceiptLine {},
   InventoryItem: class InventoryItem {},
@@ -4304,6 +4305,10 @@ describe('PurchasingQueryService', () => {
       emptyTaxCatalogPort,
     );
 
+    mockRunInTenantSchema.mockResolvedValueOnce([
+      { partyRefId: syntheticId('party-001'), supplierCode: 'PRV-000001' },
+    ] as never);
+
     const result = await service.searchSuppliers({ search: 'norte', page: 2 });
 
     expect(result).toEqual(
@@ -4317,6 +4322,7 @@ describe('PurchasingQueryService', () => {
       expect.objectContaining({
         partyRefId: syntheticId('party-001'),
         displayName: 'Proveedor Norte',
+        supplierCode: 'PRV-000001',
       }),
     );
     expect(supplierPartyPort.searchSuppliers).toHaveBeenCalledWith('norte', 2);

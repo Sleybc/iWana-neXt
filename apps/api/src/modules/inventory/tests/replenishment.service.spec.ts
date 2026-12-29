@@ -379,6 +379,7 @@ describe('ReplenishmentService', () => {
             email: null,
             city: null,
             status: PartyStatus.ACTIVE,
+            privacyRestricted: false,
           },
         ],
       ]),
@@ -416,6 +417,7 @@ describe('ReplenishmentService', () => {
               email: null,
               city: null,
               status: PartyStatus.ACTIVE,
+              privacyRestricted: false,
             },
           ],
         ]),
@@ -426,6 +428,7 @@ describe('ReplenishmentService', () => {
       expect(row?.preferredSupplier).toEqual({
         partyRefId: 'party-001',
         displayName: expectedName,
+        privacyRestricted: false,
       });
     },
   );

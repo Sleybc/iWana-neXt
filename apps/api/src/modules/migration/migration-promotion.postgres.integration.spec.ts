@@ -1350,6 +1350,49 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
     },
   );
 
+  it('un titular con datos bloqueados se rechaza solo él y el resto del lote se promueve', async () => {
+    const blockedClient = run * 10 + 60;
+    const otherClient = run * 10 + 61;
+    const writer = new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds));
+    const partyId = await runInTenantSchema(ds, schemaName, async (qr) => {
+      const { partyId } = await writer.ensurePartyWithRole(
+        {
+          partyType: 'NATURAL' as never,
+          documentType: 'CC' as never,
+          documentNumber: documentFor(60),
+          displayName: 'Proveedor reservado',
+        },
+        'SUPPLIER' as never,
+        { manager: qr.manager, actorUserId: actorId },
+      );
+      await qr.query(
+        `INSERT INTO party_privacy_marks (party_id, mark, event)
+         VALUES ($1, 'DATOS_BLOQUEADOS', 'OPEN')`,
+        [partyId],
+      );
+      return partyId;
+    });
+    const batchId = await simulatedBatch([blockedClient, otherClient]);
+
+    await promoteNow(batchId);
+
+    expect(await rejectionsOf(batchId, 'SUSCRIPTOR')).toEqual([
+      { rejection_reason: 'TITULAR_BLOQUEADO', total: 1 },
+    ]);
+    expect(await rejectionsOf(batchId, 'CONTRATO')).toEqual([
+      { rejection_reason: 'DEPENDE_DE_TITULAR_RECHAZADO', total: 2 },
+    ]);
+    const report = MigrationBatchReportSchema.parse(await batches.getReport(scope(), batchId));
+    expect(report.promotion).toMatchObject({ promovidos: { SUSCRIPTOR: 1 } });
+    expect(await countsFor(batchId)).toMatchObject({ subscribers: 1, contracts: 2 });
+    expect(await sql('SELECT role::text FROM party_role WHERE party_id = $1', [partyId])).toEqual([
+      { role: 'SUPPLIER' },
+    ]);
+    expect(
+      await sql('SELECT COUNT(*)::int AS total FROM subscribers WHERE party_id = $1', [partyId]),
+    ).toEqual([{ total: 0 }]);
+  });
+
   describe('carrera encolado ↔ commit: el consumidor toma el trabajo antes del COMMIT', () => {
     /** Espera a que el consumidor termine o quede detenido por el bloqueo del solicitante. */
     async function settledOrBlocked(running: Promise<unknown>): Promise<void> {

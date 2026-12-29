@@ -141,7 +141,7 @@ describe('AuditInterceptor — omission de campos de respuesta', () => {
     ['alta', 'POST', PurchasingController.prototype.createSupplier],
     ['edición', 'PATCH', PurchasingController.prototype.updateSupplier],
     ['cambio de estado', 'POST', PurchasingController.prototype.setSupplierStatus],
-  ])('omite el contacto y la ciudad del proveedor (%s)', async (_name, method, handler) => {
+  ])('no conserva nombre, contacto ni notas del proveedor (%s)', async (_name, method, handler) => {
     const auditService = { log: jest.fn() };
     const interceptor = new AuditInterceptor(
       auditService as unknown as AuditService,
@@ -152,6 +152,10 @@ describe('AuditInterceptor — omission de campos de respuesta', () => {
       id: 'profile-1',
       supplierCode: 'PROV-000001',
       status: 'ACTIVE',
+      purchasingContactName: 'Contacto Sintético',
+      purchasingContactEmail: 'compras@example.invalid',
+      purchasingContactPhone: '3000000000',
+      notes: 'Nota sintética',
       party: {
         partyRefId: 'party-1',
         displayName: 'Proveedor sintético',
@@ -175,7 +179,7 @@ describe('AuditInterceptor — omission de campos de respuesta', () => {
     expect(response.party.primaryContact).toBe('contacto@example.invalid');
     const { newValue } = auditService.log.mock.calls[0]![0] as { newValue: object };
     expect(newValue).toMatchObject({ id: 'profile-1', supplierCode: 'PROV-000001' });
-    expect(JSON.stringify(newValue)).not.toMatch(/example\.invalid|3000000000|Calle/u);
+    expect(JSON.stringify(newValue)).not.toMatch(/example\.invalid|3000000000|Calle|intétic/u);
   });
 
   it('omite recursivamente los datos IPAM del newValue sin cambiar respuesta ni contexto de auditoría', async () => {

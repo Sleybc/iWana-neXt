@@ -5,6 +5,7 @@ import { useMarkTouched } from '@iwana/ui';
 import { purchasingApi, mapPickerSearchResponse, type PickerSearchItemDto } from '@/lib/api-client';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { getPartyStatusLabel } from './inventory-labels';
+import { supplierOptionName } from './purchase-supplier-labels';
 
 interface SupplierPickerProps {
   id?: string;
@@ -40,7 +41,7 @@ export function SupplierPicker({
 
     const items: PickerSearchItemDto[] = response.data.map((option) => ({
       id: option.partyRefId,
-      label: option.displayName,
+      label: supplierOptionName(option),
       sublabel: getPartyStatusLabel(option.status),
     }));
 

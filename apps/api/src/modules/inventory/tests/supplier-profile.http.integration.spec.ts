@@ -118,6 +118,11 @@ jest.mock('../../auth/guards/roles.guard', () => ({
   },
 }));
 
+const noMarks = {
+  activeMarks: async () => ({}),
+  partyIdsWithActiveMark: async () => [],
+} as never;
+
 describe('Supplier profile HTTP integration (service + adapter + DB en memoria)', () => {
   let app: INestApplication;
 
@@ -127,8 +132,8 @@ describe('Supplier profile HTTP integration (service + adapter + DB en memoria)'
         cb({ manager: store.managerFor(schemaName) }),
     );
 
-    const partyReadAdapter = new PartyReadAdapter({} as DataSource, configService);
-    const partyWriteAdapter = new PartyWriteAdapter(configService);
+    const partyReadAdapter = new PartyReadAdapter({} as DataSource, configService, noMarks);
+    const partyWriteAdapter = new PartyWriteAdapter(configService, noMarks);
     const supplierPartyPort = new SupplierPartyPortAdapter(partyReadAdapter);
     const supplierProfileService = new SupplierProfileService(
       {} as DataSource,
