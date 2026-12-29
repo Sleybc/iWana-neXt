@@ -2022,7 +2022,7 @@ function listPortalSuite(command, suiteEnvironment, listPath) {
 
 // JSON saneado de la parte (spec R4.1 §4.3): id (archivo › títulos), archivo,
 // estado, motivo de omisión y duración. Nunca errores, salida, trazas ni tokens.
-function writeShardResults(listedTests, executedTests) {
+function writeShardResults(listedTests, executedTests, playwrightMs) {
   mkdirSync(dirname(r41Shard.resultsPath), { recursive: true });
   writeFileSync(
     r41Shard.resultsPath,
@@ -2031,6 +2031,7 @@ function writeShardResults(listedTests, executedTests) {
         version: 1,
         shard: r41Shard.index,
         shards: r41Shard.manifestInfo.shards,
+        playwrightMs,
         suite: listedTests.map((test) => test.id),
         tests: executedTests,
       },
@@ -2113,6 +2114,7 @@ function runPlaywright(env, quarantineCount) {
     } else if (onlySpecs.length > 0) {
       playwrightArgs.push(...playwrightFileFilters(onlySpecs));
     }
+    const suiteStartedAt = Date.now();
     result = spawnSync(command, playwrightArgs, {
       cwd: process.cwd(),
       env: suiteEnvironment,
@@ -2123,6 +2125,7 @@ function runPlaywright(env, quarantineCount) {
       // Red de seguridad si Playwright no sale tras su propio límite global.
       ...(globalTimeoutMs !== null && { timeout: globalTimeoutMs + 90_000 }),
     });
+    const playwrightMs = Date.now() - suiteStartedAt;
     retainFailedReport =
       process.env.E2E_KEEP_FAILED_PORTAL_REPORT === 'true' &&
       (Boolean(result.error) || result.status !== 0);
@@ -2146,7 +2149,7 @@ function runPlaywright(env, quarantineCount) {
         try {
           const executedTests = collectReportTests(report);
           // Se escribe antes de verificar: una parte incompleta (timeout) conserva su evidencia.
-          writeShardResults(listedTests, executedTests);
+          writeShardResults(listedTests, executedTests, playwrightMs);
           verifyShardSelection(r41Shard.manifestInfo, r41Shard.index, listedTests, executedTests);
         } catch (error) {
           shardResultsError = error instanceof Error ? error.message : String(error);

@@ -152,13 +152,13 @@ publica un resumen saneado aunque el job falle; nunca sube reportes crudos de
 Playwright. El job usa Docker efímero del runner y no usa el perfil de
 producción.
 
-**Solo specs con API real, en 2 partes por manifiesto.** Desde el
+**Solo specs con API real, en 3 partes por manifiesto.** Desde el
 [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md) (2026-12-28),
-R4.1 corre las 22 specs que usan la API real y «E2E portal» corre la suite
+R4.1 corre las 23 specs que usan la API real y «E2E portal» corre la suite
 completa con red simulada. El diseño del reparto está en la
 [spec de shards](../specs/2026-11-25-plat-ops-ci-e2e-operativo-shards.md). El job
-es una matriz `shard: [1, 2]` (`fail-fast: false`, 40 min por parte), visible como
-«E2E operativo R4.1 (parte N/2)». Cada parte corre en su propio runner con
+es una matriz `shard: [1, 2, 3]` (`fail-fast: false`, 40 min por parte), visible como
+«E2E operativo R4.1 (parte N/3)». Cada parte corre en su propio runner con
 infraestructura, credenciales, cuenta de plataforma y limpieza propias, con 1
 worker y `--retries=0`.
 
@@ -177,7 +177,10 @@ Qué hacer con una spec `portal-*` nueva:
 Si falta alguno de los dos pasos, `pnpm prepush` y `pnpm test:tooling` fallan.
 
 **«E2E portal» en 4 partes.** `scripts/e2e-portal-shard.mjs run N` reparte los
-archivos por número de pruebas, sin asignación manual. El job `e2e-portal-gate`
+archivos por duración, sin asignación manual: una spec pesa los segundos de
+`portal.seconds` y, si no está ahí, 1,3 s por prueba. Se anota ahí la spec que
+tarda bastante más que eso; si se renombra y sigue en la lista, el trabajo queda
+en rojo. El job `e2e-portal-gate`
 («E2E portal») queda en rojo si falta una parte, si la unión no es el listado
 completo, si las aprobadas bajan de `portal.passed` o si se omite una prueba de
 una spec que R4.1 no tiene asignada. Así, cada prueba aprueba en al menos uno de
@@ -218,7 +221,7 @@ sin did-not-run, sin cuarentena, motivo en cada omisión, limpieza OK y
 `e2e-r41-summary-N`, con el texto y el JSON.
 
 El job `e2e-operativo-gate` («E2E operativo R4.1», 5 min,
-`if: !cancelled()`) descarga los dos resúmenes y corre
+`if: !cancelled()`) descarga los tres resúmenes y corre
 `scripts/e2e-r41-gate.mjs`. Queda en rojo en estos casos:
 
 - una parte no terminó en verde, falta o se repite;
@@ -230,11 +233,14 @@ El job `e2e-operativo-gate` («E2E operativo R4.1», 5 min,
 - MOD13 no corrió en exactamente una parte;
 - el grupo de privacidad no corrió completo y en su orden.
 
-Publica el consolidado `e2e-r41-summary` con la duración por parte y por archivo.
-Si el desvío entre partes supera el 20 %, o una parte pasa de 1445 s de Playwright
-(80 % del tope calculado, 1806 s: el más bajo medido, 1206 s, más los 10 min
-que ganó el trabajo), se reequilibra el manifiesto. Para
-G6.5 cuentan las dos partes de R4.1 con `e2e-operativo-gate` y las cuatro de
+Publica el consolidado `e2e-r41-summary` con la duración por parte y por
+archivo. La duración por parte es la de Playwright, con la preparación de cada
+spec (crear su empresa son unos 27 s que la duración de las pruebas no cuenta).
+Incluye además compilar el portal, igual en todas, así que el desvío sale algo
+menor que el real. Si el desvío entre partes supera el 20 %, o una parte pasa de
+1445 s de Playwright (80 % del tope calculado, 1806 s: el más bajo medido,
+1206 s, más los 10 min que ganó el trabajo), se reequilibra el manifiesto. Para
+G6.5 cuentan las tres partes de R4.1 con `e2e-operativo-gate` y las cuatro de
 «E2E portal» con `e2e-portal-gate`, en verde sobre el mismo SHA (ADR-122).
 
 Para correr una parte en local: `E2E_R41_SHARD=2

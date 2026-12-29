@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 
 import { escapeWorkflowCommand } from './e2e-r41-gate.mjs';
-import { portalConfig, splitByTestCount, verifyPortalGate } from './lib/e2e-portal-split.mjs';
+import { portalConfig, splitByDuration, verifyPortalGate } from './lib/e2e-portal-split.mjs';
 import {
   collectReportTests,
   loadManifest,
@@ -42,7 +42,7 @@ function playwright(args, reportPath, options) {
 const readReport = (path) => collectReportTests(JSON.parse(readFileSync(path, 'utf8')));
 
 function run(rawShard) {
-  const { shards } = portalConfig(loadManifest().manifest);
+  const { shards, seconds } = portalConfig(loadManifest().manifest);
   let shard;
   try {
     shard = parseShardIndex(rawShard, shards);
@@ -63,7 +63,7 @@ function run(rawShard) {
       throw new Error('playwright test --list terminó con error');
     }
     const listed = readReport(listPath);
-    const files = splitByTestCount(listed, shards)[shard - 1];
+    const files = splitByDuration(listed, shards, seconds)[shard - 1];
     // Sin filtros Playwright correría la suite entera.
     if (files.length === 0) throw new Error(`la parte ${shard} quedó sin specs`);
     const planned = listed.filter((test) => files.includes(test.file)).length;

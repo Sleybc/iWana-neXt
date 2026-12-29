@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -437,6 +437,30 @@ test('readShardInputs lee los artefactos y durationReport calcula el desvío', (
   rmSync(path.join(root, 'e2e-r41-summary-2', RESULTS_FILE));
   assert.throws(() => readShardInputs(root), /falta e2e-r41-results\.json/u);
   assert.throws(() => readShardInputs(path.join(root, 'no-existe')), /ausente/u);
+});
+
+test('el desvío entre partes usa la duración de Playwright, con la preparación de cada spec', () => {
+  const inputs = complete().map((entry) => ({
+    ...entry,
+    results: { ...entry.results, playwrightMs: 300_000 },
+  }));
+  const durations = durationReport(inputs);
+  assert.deepEqual(
+    durations.byShard.map((entry) => entry.ms),
+    [300_000, 300_000],
+  );
+  assert.equal(durations.rebalance, false);
+});
+
+// Sin este dato el desvío vuelve en silencio a la suma de las pruebas.
+test('el provisionador mide la suite sin el listado previo y lo escribe en los resultados', () => {
+  const source = readFileSync(path.join('scripts', 'e2e-provision-operational.mjs'), 'utf8');
+  assert.match(
+    source,
+    /const suiteStartedAt = Date\.now\(\);\n\s+result = spawnSync\(command, playwrightArgs, \{[\s\S]*?\n\s+\}\);\n\s+const playwrightMs = Date\.now\(\) - suiteStartedAt;\n/u,
+  );
+  assert.match(source, /writeShardResults\(listedTests, executedTests, playwrightMs\);/u);
+  assert.match(source, /shards: r41Shard\.manifestInfo\.shards,\n\s+playwrightMs,\n/u);
 });
 
 test('el manifiesto versionado asigna exactamente las specs del portal con API real', () => {

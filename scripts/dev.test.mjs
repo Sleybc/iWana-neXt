@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -606,6 +606,42 @@ test('las pruebas de zona del portal que CI omite en `unit` corren en su propio 
   assert.match(zones, /^ +pnpm test:tz 2>&1 \| tee /m);
   assert.match(zones, /"\$ran" != 2/);
   assert.doesNotMatch(zones, /continue-on-error|passWithNoTests/);
+});
+
+test('solo el portal omite la revisión de tipos en Jest y tsc la sigue haciendo en CI', () => {
+  const read = (path) => readFileSync(join(process.cwd(), path), 'utf8');
+  // Solo vale para el portal: shared, database y worker no revisan sus pruebas con tsc, y la
+  // API necesita el metadato de decoradores que solo emite la compilación completa.
+  const skipsTypes = globSync('{apps,packages}/*/**/{jest*.config.js,tsconfig*.json}', {
+    exclude: (path) => /(^|[\\/])(node_modules|dist|\.next)$/.test(path),
+  }).filter((path) =>
+    /isolatedModules["']?\s*:\s*true|diagnostics["']?\s*:\s*false/.test(
+      // Quita comentarios sin confundirlos con los globs que van entre comillas.
+      read(path).replace(
+        /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\/.*|\/\*[\s\S]*?\*\//g,
+        '$1',
+      ),
+    ),
+  );
+  assert.deepEqual(
+    skipsTypes.map((path) => path.replaceAll('\\', '/')),
+    ['apps/portal/jest.config.js'],
+  );
+
+  const tsconfig = JSON.parse(read('apps/portal/tsconfig.json'));
+  assert.deepEqual(tsconfig.include, ['src/**/*', 'next.config.ts', '.next/types/**/*.ts']);
+  assert.deepEqual(tsconfig.exclude, ['node_modules', 'dist']);
+  assert.equal(JSON.parse(read('apps/portal/package.json')).scripts.typecheck, 'tsc --noEmit');
+
+  const ci = read('.github/workflows/ci.yml').replace(/(^|[ \t])#.*$/gm, '$1');
+  const job = workflowJobBlock(ci, 'static');
+  assert.doesNotMatch(job, /^ {4}continue-on-error:/m);
+  assert.deepEqual(job.match(/^ {4}if:.*$/gm), [
+    "    if: needs.changes.outputs.docs_only != 'true'",
+  ]);
+  const steps = job.split(/^ {6}- /m).filter((step) => /^ *run: pnpm typecheck *$/m.test(step));
+  assert.equal(steps.length, 1);
+  assert.doesNotMatch(steps[0], /^ *(if|continue-on-error):/m);
 });
 
 test('el arranque cubre todos los servicios del perfil development', () => {

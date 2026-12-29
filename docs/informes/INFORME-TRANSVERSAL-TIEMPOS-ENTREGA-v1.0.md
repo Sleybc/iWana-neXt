@@ -55,7 +55,15 @@ Cada prueba E2E del portal pasó a correr una vez, con «E2E portal» en 4 parte
 | R4.1 | 21,9 (la parte más lenta) | 13,2 |
 | Integración | 20,5 | 20,7 |
 
-Integración fija ahora el tiempo total; el siguiente trabajo más lento tarda 13,2 min.
+Integración fijaba entonces el tiempo total. `6d2b0b34` la partió en dos y se publicó dentro de `a4683fc1`:
+
+| Minutos | Antes: 52381662608 (`da4bc405`) | 52399288264 (`a4683fc1`) | 52422072932 (`fa2dcbea`) |
+| --- | --- | --- | --- |
+| Corrida completa | 20,4 | 15,4 | 16,2 |
+| Integración (parte más lenta) | 20,1 | 9,8 | 7,8 |
+| Trabajo más lento | 20,1 (Integración) | 14,8 (R4.1, parte 1) | 16 (unitarias del portal) |
+
+El plan calculaba 13–14 min. Integración ya no marca el total: lo marcan, según la corrida, las unitarias del portal (9,9–16 min), E2E portal parte 2 (12,4–15,1) y R4.1 parte 1 (13,7–15,5).
 
 ## 4. Política de commit y push
 

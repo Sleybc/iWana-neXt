@@ -23,6 +23,8 @@ module.exports = {
       'ts-jest',
       {
         tsconfig: {
+          // Los tipos de las pruebas los revisa «pnpm typecheck» (job static); aquí solo se transpila.
+          isolatedModules: true,
           jsx: 'react-jsx',
           types: ['jest', '@testing-library/jest-dom'],
         },

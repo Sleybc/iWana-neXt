@@ -2,7 +2,7 @@
 
 > **For agentic workers:** implement this plan with `executing-plans`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Estado:** Aprobado por el titular el 2026-12-28. En ejecución.
+**Estado:** Aprobado por el titular el 2026-12-28. Cerrado el mismo día con G6.5 GO (corrida 52399288264).
 
 **Goal:** bajar «Integration (PostgreSQL + Redis)» de unos 20,7 a unos 12 minutos sin quitar ninguna prueba, para que el CI completo quede en unos 13 o 14.
 
@@ -537,10 +537,12 @@ integration-gate:
 - [x] `sr-qa`: con PostgreSQL y Redis efímeros, el bloque literal del CI con `--shard=1/2` y luego `2/2`, cada uno sobre una base recién preparada. Es una sola ronda, en serie: unos 15 a 25 min en local. Esperado: la suma de suites y pruebas de las dos partes es igual a la de la corrida del CI más reciente (hoy, 210 suites y 2.526 pruebas, con 4 omisiones declaradas), y `gate` sale con 0 sobre los dos resultados.
 - [x] `sr-qa`: la parte 1 no contiene `auth-credential-races` y la 2 sí deja marcas en Redis.
 - [x] `test-change-reviewer`: el control que sale de `ci.yml` no pierde ninguna exigencia: B5 (41), K2 (5), las dos carreras de sesión, la marca en Redis y las omisiones declaradas.
-- [ ] Publicar solo con orden del titular y vigilar la corrida del SHA. G6.5 síncrono.
-- [ ] Después de la corrida: medición en el informe de tiempos.
+- [x] Publicar solo con orden del titular y vigilar la corrida del SHA. G6.5 síncrono.
+- [x] Después de la corrida: medición en el informe de tiempos.
 
 **Resultado (2026-12-28, en local).** Parte 1: 105 suites, 1.154 pruebas, 0 fallos, 215 s. Parte 2: 105 suites, 1.372 pruebas, 0 fallos, 198 s; latencia 3 de 3 y worker 17 suites y 46 pruebas. Agregador sobre los dos resultados reales: 210 suites y 2.526 pruebas, 2.505 aprobadas y 21 omitidas, igual que la corrida 52381662608. `pnpm test:tooling`: 477 pruebas, 475 en verde y 2 omitidas.
+
+**G6.5 GO (2026-12-28).** `6d2b0b34` se publicó dentro de `a4683fc1`: corrida 52399288264 en verde en 15,4 min (antes 20,4), con 213 suites de la API, 2.598 pruebas, 2.577 aprobadas y 21 omitidas. El total queda por encima de los 13–14 min previstos; medición en el informe de tiempos §3.1. La corrida 52416748220 (`e936e163`) salió en rojo por una prueba de permisos sin actualizar, corregida en `fa2dcbea`; el agregador también dio rojo, como debe.
 
 **Cambios frente al código de las tareas 1 y 2** (manda el del repo):
 

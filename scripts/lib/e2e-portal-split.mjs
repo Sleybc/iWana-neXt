@@ -1,5 +1,5 @@
 /**
- * Reparto de «E2E portal» (red simulada) en partes por número de pruebas y
+ * Reparto de «E2E portal» (red simulada) en partes por duración y
  * verificación de su unión (ADR-122). Funciones puras, sin dependencias fuera de
  * Node: el agregador de CI solo tiene checkout y Node.
  */
@@ -13,18 +13,31 @@ export function portalConfig(manifest) {
   if (typeof reason !== 'string' || reason.trim() === '') {
     throw new Error('e2e/r41-shards.json: portal.reason debe ser un texto no vacío');
   }
-  return { shards, passed };
+  const seconds = manifest.portal.seconds ?? {};
+  for (const [file, value] of Object.entries(seconds)) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new Error(`e2e/r41-shards.json: portal.seconds[${file}] debe ser un entero positivo`);
+    }
+  }
+  return { shards, passed, seconds };
 }
 
-/** Archivos por parte: el de más pruebas va a la parte con menos. Determinista. */
-export function splitByTestCount(tests, shards) {
+// Media de las specs sin duración propia en el manifiesto (cinco corridas, 2026-12-28).
+const SECONDS_PER_TEST = 1.3;
+
+/** Archivos por parte: el más lento va a la parte con menos segundos. Determinista. */
+export function splitByDuration(tests, shards, seconds = {}) {
   const counts = new Map();
   for (const { file } of tests) counts.set(file, (counts.get(file) ?? 0) + 1);
+  const unknown = Object.keys(seconds).filter((file) => !counts.has(file));
+  if (unknown.length > 0) {
+    throw new Error(`portal.seconds cita specs que no están en la suite: ${unknown.join(', ')}`);
+  }
+  const weights = [...counts].map(([file, n]) => [file, seconds[file] ?? n * SECONDS_PER_TEST]);
   const parts = Array.from({ length: shards }, () => ({ total: 0, files: [] }));
-  const ordered = [...counts].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
-  for (const [file, count] of ordered) {
+  for (const [file, weight] of weights.sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))) {
     const lightest = parts.reduce((best, part) => (part.total < best.total ? part : best));
-    lightest.total += count;
+    lightest.total += weight;
     lightest.files.push(file);
   }
   return parts.map((part) => part.files.sort());

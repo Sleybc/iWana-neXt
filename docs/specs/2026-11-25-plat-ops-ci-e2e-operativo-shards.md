@@ -1,7 +1,9 @@
 # SPEC — E2E operativo R4.1 en shards con servicios desechables propios
 
-**Versión:** 1.3
+**Versión:** 1.4
 **Cambios:**
+
+- **v1.3 → v1.4, 2026-12-28:** R4.1 pasa de 2 a 3 partes y «E2E portal» reparte sus archivos por duración ([plan](../plans/2026-12-28-ci-unitarias-y-partes-e2e.md), aprobado por el titular). En §4 la matriz es `shard: [1, 2, 3]`, las pruebas del manifiesto son 23 specs y el desvío entre partes se mide con la duración de Playwright de cada parte, que incluye la preparación de cada spec. Grupos, `spread` y guardas no cambian.
 
 - **v1.2 → v1.3, 2026-12-28:** el CTO elige la opción C (solo specs con API real, en 2 partes), con dictamen favorable de `sr-qa`. La decisión está en el [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md) y la ejecución en el [plan](../plans/2026-12-28-ci-e2e-sin-repeticion.md). En §4 y §4.2, «la suite» y «`--list` completo» pasan a ser las 22 specs del manifiesto; las demás guardas siguen igual. Las cifras de §1 a §3 son las de noviembre.
 

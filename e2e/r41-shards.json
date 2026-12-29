@@ -1,11 +1,12 @@
 {
   "version": 1,
-  "shards": 2,
+  "shards": 3,
   "balance": {
-    "method": "ADR-122: R4.1 corre solo las 23 specs que usan la API real, en 2 partes (con una sola no cabe: la regla spread pide 9 specs entre cierre de venta y MOD13). Las pruebas simuladas corren una vez, en «E2E portal». estimatedSeconds suma el máximo de segundos por archivo medido en tres corridas, sin arranque ni preparación (130-190 s más por parte). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 % o alguna parte pase de 965 s de Playwright (80 % del tope).",
+    "method": "ADR-122: R4.1 corre solo las 23 specs que usan la API real, en 3 partes (con una sola no cabe: la regla spread pide 9 specs entre cierre de venta y MOD13). Las pruebas simuladas corren una vez, en «E2E portal». estimatedSeconds suma el máximo de segundos por archivo medido en tres corridas, más 27 s por cada spec que crea su propia empresa (en beforeAll, fuera de la duración de las pruebas), sin arranque ni preparación (130-190 s más por parte). Cuándo reequilibrar: runbook E2E R4.1 §7.",
     "estimatedSeconds": {
-      "1": 253,
-      "2": 296
+      "1": 266,
+      "2": 265,
+      "3": 258
     }
   },
   "baseline": {
@@ -28,6 +29,12 @@
     "shards": 4,
     "specs": 90,
     "passed": 1250,
+    "seconds": {
+      "portal-reagendar-visita.spec.ts": 300,
+      "portal-crm-oportunidades-tablero.spec.ts": 175,
+      "portal-billing-ficha-tarjetas.spec.ts": 165,
+      "portal-billing-menu-movil.spec.ts": 150
+    },
     "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). 90 specs: se suma portal-users-warehouse-live.spec.ts, que aquí se omite y corre en R4.1. Bajar passed o specs exige motivo en este campo."
   },
   "groups": [
@@ -60,11 +67,11 @@
   "files": [
     {
       "file": "portal-billing-flow.spec.ts",
-      "shard": 1
+      "shard": 3
     },
     {
       "file": "portal-billing-iva-cortesias-live.spec.ts",
-      "shard": 1
+      "shard": 3
     },
     {
       "file": "portal-billing-primer-cobro-completo-live.spec.ts",
@@ -72,11 +79,11 @@
     },
     {
       "file": "portal-busqueda-global.spec.ts",
-      "shard": 1
+      "shard": 3
     },
     {
       "file": "portal-crm-ciclo-facturacion-live.spec.ts",
-      "shard": 1
+      "shard": 3
     },
     {
       "file": "portal-crm-contact-pending-live.spec.ts",
@@ -88,7 +95,7 @@
     },
     {
       "file": "portal-crm-seguimiento-live.spec.ts",
-      "shard": 2
+      "shard": 3
     },
     {
       "file": "portal-crm-suscriptores-ux-qw-live.spec.ts",
@@ -100,7 +107,7 @@
     },
     {
       "file": "portal-importacion-uisp-usuarios-live.spec.ts",
-      "shard": 1
+      "shard": 3
     },
     {
       "file": "portal-mod05-cierre-venta-f2-live.spec.ts",

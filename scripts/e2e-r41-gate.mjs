@@ -66,7 +66,8 @@ export function durationReport(inputs) {
       current.ms += ms;
       byFile.set(test.file, current);
     }
-    byShard.push({ shard: results?.shard, ms: shardMs });
+    // Con la preparación de cada spec (beforeAll); la suma de pruebas no la cuenta.
+    byShard.push({ shard: results?.shard, ms: Number(results?.playwrightMs) || shardMs });
   }
   byShard.sort((left, right) => left.shard - right.shard);
   const values = byShard.map((entry) => entry.ms);
@@ -107,7 +108,7 @@ function writeConsolidated(out, verdict, details, durations) {
     `veredicto: ${verdict}`,
     details,
     '',
-    'duración de pruebas por parte (s):',
+    'duración por parte, con preparación de las specs (s):',
     ...durations.byShard.map((entry) => `  parte ${entry.shard}: ${(entry.ms / 1000).toFixed(1)}`),
     `desvío entre partes: ${(durations.deviation * 100).toFixed(1)} %${durations.rebalance ? ' (supera el 20 %: reequilibrar e2e/r41-shards.json)' : ''}`,
     '',

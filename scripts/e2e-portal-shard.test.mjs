@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { portalConfig, splitByTestCount, verifyPortalGate } from './lib/e2e-portal-split.mjs';
+import { portalConfig, splitByDuration, verifyPortalGate } from './lib/e2e-portal-split.mjs';
 import { loadManifest } from './lib/e2e-r41-shards.mjs';
 
 const LIVE = 'portal-z-live.spec.ts';
@@ -24,19 +24,30 @@ const info = {
   shardByFile: new Map([[LIVE, 1]]),
 };
 const parts = () =>
-  splitByTestCount(ALL, 2).map((files, index) => ({
+  splitByDuration(ALL, 2).map((files, index) => ({
     shard: index + 1,
     suite: ALL.map((entry) => entry.id),
     tests: ALL.filter((entry) => files.includes(entry.file)).map((entry) => ({ ...entry })),
   }));
 
-test('reparte por número de pruebas, sin perder ni repetir archivos', () => {
-  const split = splitByTestCount(ALL, 2);
+test('reparte sin perder ni repetir archivos', () => {
+  const split = splitByDuration(ALL, 2);
   assert.deepEqual(split, [
     ['portal-a.spec.ts', LIVE],
     ['portal-b.spec.ts', 'portal-c.spec.ts'],
   ]);
-  assert.deepEqual(splitByTestCount([...ALL].reverse(), 2), split, 'no depende del orden');
+  assert.deepEqual(splitByDuration([...ALL].reverse(), 2), split, 'no depende del orden');
+});
+
+test('una spec lenta pesa por sus segundos, no por su número de pruebas', () => {
+  assert.deepEqual(splitByDuration(ALL, 2, { 'portal-c.spec.ts': 60 }), [
+    ['portal-c.spec.ts'],
+    ['portal-a.spec.ts', 'portal-b.spec.ts', LIVE],
+  ]);
+  assert.throws(
+    () => splitByDuration(ALL, 2, { 'portal-renombrada.spec.ts': 60 }),
+    /no están en la suite: portal-renombrada\.spec\.ts/u,
+  );
 });
 
 test('la unión completa pasa', () => {
@@ -72,6 +83,10 @@ test('queda en rojo bajo el mínimo y sin configuración válida', () => {
   assert.throws(() => portalConfig({}), /portal/u);
   assert.throws(() => portalConfig({ portal: { shards: 2, reason: 'x' } }), /passed/u);
   assert.throws(() => portalConfig({ portal: { shards: 2, passed: 1, reason: ' ' } }), /reason/u);
+  assert.throws(
+    () => portalConfig({ portal: { shards: 2, passed: 1, reason: 'x', seconds: { a: 0 } } }),
+    /seconds\[a\]/u,
+  );
 });
 
 test('el manifiesto versionado trae una configuración de portal válida', () => {
@@ -79,5 +94,6 @@ test('el manifiesto versionado trae una configuración de portal válida', () =>
   assert.deepEqual(portalConfig(manifest), {
     shards: manifest.portal.shards,
     passed: manifest.portal.passed,
+    seconds: manifest.portal.seconds,
   });
 });
