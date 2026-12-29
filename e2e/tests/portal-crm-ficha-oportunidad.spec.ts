@@ -13,6 +13,8 @@ const TENANT_SLUG = 'isp-demo';
 const EXPEDIENTE_ID = '33333333-3333-4333-8333-333333333333';
 const USER_ID = 'user-ficha-e2e';
 const EVIDENCE_DIR = process.env.E2E_FICHA_EVIDENCE_DIR;
+/** Reloj de «Seguimiento» (mediodía en Bogotá), común a los datos y al navegador. */
+const FOLLOW_UP_NOW = new Date('2026-08-12T17:00:00.000Z');
 
 interface Scenario {
   status: 'LISTO_PARA_INSTALACION' | 'INSTALACION_AGENDADA';
@@ -670,7 +672,7 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
     if (path.endsWith(`${base}/contact-attempts`) && request.method() === 'POST') {
       const sent = request.postDataJSON() as Fields;
       state.contacts.push(sent);
-      const attemptedAt = new Date().toISOString();
+      const attemptedAt = FOLLOW_UP_NOW.toISOString();
       state.events.unshift({
         kind: 'contact',
         id: `contact-${state.contacts.length}`,
@@ -1141,7 +1143,7 @@ test.describe('Ficha de oportunidad: «Gestión»', () => {
  */
 
 const HOUR = 3_600_000;
-const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+const ago = (hours: number) => new Date(FOLLOW_UP_NOW.getTime() - hours * HOUR).toISOString();
 const AUTHOR = { userId: USER_ID, name: 'Asesora de prueba', role: 'ADMIN' };
 
 /** Los ocho tipos de evento, repetidos hasta 23 líneas; varias con nota para el caso alto. */
@@ -1230,7 +1232,7 @@ function historyEvents(): Fields[] {
 
 const busySummary = () => ({
   lastContact: { attemptedAt: ago(1), channel: 'TELEFONO', result: 'EXITOSO' },
-  nextContactAt: new Date(Date.now() + 72 * HOUR).toISOString(),
+  nextContactAt: new Date(FOLLOW_UP_NOW.getTime() + 72 * HOUR).toISOString(),
 });
 
 const rows = (page: Page) => page.locator('[data-timeline-event]');
@@ -1238,6 +1240,7 @@ const contactCard = (page: Page) => page.getByRole('region', { name: 'Contacto c
 const history = (page: Page) => page.getByRole('region', { name: 'Historial' });
 
 async function openFollowUp(page: Page, options: GestionOptions = {}) {
+  await page.clock.setFixedTime(FOLLOW_UP_NOW);
   const state = await mockGestion(page, {
     events: historyEvents(),
     contactSummary: busySummary(),
