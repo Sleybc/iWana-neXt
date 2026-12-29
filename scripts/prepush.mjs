@@ -548,10 +548,31 @@ function toolingGate(root, changedPaths) {
   record('test:tooling', status === 0 ? 'ok' : 'fail', `pass ${pass}, fail ${fail}`);
 }
 
+// Una compilación por paquete y corrida, aunque haya varios specs o rondas de estrés.
+const dependencyBuilds = new Map();
+
+/** Compila en la copia las dependencias del paquete (`^...`, como CI): sus tipos salen de `dist`. */
+function buildDependencies(root, app) {
+  if (!dependencyBuilds.has(app)) {
+    const filter = `--filter=${packageDirs(root)[app]}^...`;
+    const { status } = run(
+      'pnpm',
+      ['exec', 'turbo', 'run', 'build', '--concurrency=1', '--ui=stream', filter],
+      { cwd: root, env: { TURBO_TELEMETRY_DISABLED: '1' } },
+    );
+    dependencyBuilds.set(app, status === 0);
+  }
+  return dependencyBuilds.get(app);
+}
+
 /** Jest contra PostgreSQL de desarrollo (base `test`), como el job «Integration» de CI. */
 function integrationJest(root, specPath, label) {
   linkEnvFiles(root);
   const app = specPath.split('/').slice(0, 2).join('/');
+  if (!buildDependencies(root, app)) {
+    const problem = `no compilaron las dependencias de ${app}: no se ejecutó ninguna prueba`;
+    return { status: 1, totals: parseJestTotals(''), unavailable: false, label, problem };
+  }
   const postgres = specPath.endsWith('.postgres.integration.spec.ts');
   const args = [
     'exec',
@@ -567,7 +588,9 @@ function integrationJest(root, specPath, label) {
   });
   const totals = parseJestTotals(output);
   const unavailable = postgres && /SUITE OMITIDA — no hay PostgreSQL alcanzable/u.test(output);
-  return { status, totals, unavailable, label };
+  const problem =
+    status !== 0 && totals.total === 0 ? 'la suite no arrancó: no se ejecutó ninguna prueba' : null;
+  return { status, totals, unavailable, label, problem };
 }
 
 function erasureIntegration(root, changedPaths) {
@@ -591,7 +614,8 @@ function erasureIntegration(root, changedPaths) {
   record(
     'Manifiesto D-BT-10 (PostgreSQL)',
     result.status === 0 ? 'ok' : 'fail',
-    `Tests ${result.totals.passed} passed, ${result.totals.failed} failed, ${result.totals.skipped} skipped`,
+    result.problem ??
+      `Tests ${result.totals.passed} passed, ${result.totals.failed} failed, ${result.totals.skipped} skipped`,
   );
 }
 
@@ -1063,7 +1087,7 @@ function stressIntegration(root, changedPaths) {
       const result = integrationJest(root, spec, spec);
       unavailable = result.unavailable;
       if (result.status !== 0) failures += 1;
-      counts.push(`${result.totals.passed}/${result.totals.total}`);
+      counts.push(result.problem ?? `${result.totals.passed}/${result.totals.total}`);
     }
     if (unavailable) {
       record(
