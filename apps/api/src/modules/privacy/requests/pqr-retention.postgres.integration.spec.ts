@@ -180,6 +180,8 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
     } as unknown as DataSource;
     const key = keys.activeEncryptionKey.toString('hex');
     const erasure = {
+      lockTitular: jest.fn(),
+      lockScope: jest.fn(),
       titularDocument: async (partyId: string) =>
         (
           await qr.query(
@@ -192,16 +194,17 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
         .mockResolvedValue({ candidateExpedienteIds: [expedienteId], blockers: [], counts: {} }),
       anonymize: jest.fn().mockResolvedValue({ categories: [], changedRows: 0 }),
     };
+    const config = new ConfigService({
+      MFA_ENCRYPTION_KEY: key,
+      PII_ENCRYPTION_KEY: key,
+      PII_HASH_KEY: keys.hashKey.toString('hex'),
+    });
     const service = new PrivacyRequestsService(
       source,
-      new ConfigService({
-        MFA_ENCRYPTION_KEY: key,
-        PII_ENCRYPTION_KEY: key,
-        PII_HASH_KEY: keys.hashKey.toString('hex'),
-      }),
+      config,
       { log: jest.fn(), logWithin: jest.fn() } as never,
       {} as never,
-      new CrmContractStandingReadAdapter(),
+      new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(config)),
       {} as never,
       { getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]) } as never,
       erasure,

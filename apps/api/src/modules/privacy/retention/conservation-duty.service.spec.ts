@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { DocumentTypeParty } from '@iwana/shared';
 import type { EntityManager } from 'typeorm';
 import { ConservationDutyService, toBogotaCivilDate } from './conservation-duty.service';
 
@@ -72,22 +73,15 @@ describe('ConservationDutyService (extraído de requests.service.ts)', () => {
     );
   });
 
-  it.each([
-    [null, []],
-    ['hmac-a', ['hmac-a']],
-    [
-      ['hmac-a', 'hmac-b'],
-      ['hmac-a', 'hmac-b'],
-    ],
-  ])('consulta la vigencia con todos los documentos (%j)', async (input, expected) => {
-    const port = standingPort();
-    const service = new ConservationDutyService(port, billingPort(), pqrPort());
-    await service.evaluate(managerWithPolicies({}), PARTY, input);
-    expect(port.standing).toHaveBeenCalledWith(
-      PARTY,
-      expect.objectContaining({ requesterDocumentHmacs: expected }),
-    );
-  });
+  it.each([null, { type: DocumentTypeParty.CC, hmac: 'hmac-a' }])(
+    'consulta la vigencia con el tipo y el número del titular (%j)',
+    async (document) => {
+      const port = standingPort();
+      const service = new ConservationDutyService(port, billingPort(), pqrPort());
+      await service.evaluate(managerWithPolicies({}), PARTY, document);
+      expect(port.standing).toHaveBeenCalledWith(PARTY, expect.objectContaining({ document }));
+    },
+  );
 
   it('el contrato abierto aplica aunque todo lo demás haya vencido', async () => {
     const service = new ConservationDutyService(

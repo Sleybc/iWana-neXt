@@ -103,13 +103,13 @@ Cuando no queda contrato abierto ni plazo vigente, el sistema crea la tarea **De
 | Sin una autoridad que haya ordenado conservar       | Registro del caso                                                                                                                                  |
 | Sin facturación de menos de 10 años | Vista previa de la solicitud: `CONSERVATION_DUTY` |
 | Sin PQR respondida hace menos de 3 años ni PQR sin respuesta (ADR-104 E1) | Vista previa de la solicitud: `CONSERVATION_DUTY` |
-| El titular no es también proveedor | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED` |
+| El titular no es también proveedor: ni perfil comercial ni rol vigente | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED`. Si solo tiene el rol y ya no es proveedor, comprobar que no tenga compras abiertas y desactivar el rol en Terceros **antes** de rechazar por deber legal: con la ficha bloqueada ya no se puede |
 | Los expedientes son con certeza del titular: ninguno está enlazado a otra ficha y no falta ninguno de los suyos. Si la presenta un tercero, el titular tiene además ficha con documento | Vista previa de la solicitud: `UNRECONCILED_TITULAR`. Corregir el enlace o el documento. Si la solicitud se radicó sin ficha, usar «Asignar titular» en su detalle |
 | La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco. También encuentra una ficha borrada, que se asigna sin restaurarla |
 | Si hay otras fichas con el mismo tipo y número de documento, son del titular | La vista previa avisa de cuántas: se anonimizan todas, aunque estén borradas, y los demás bloqueos se comprueban en cada una. Si alguna es de otra persona por un error de digitación, no confirmar y escalar (§6). `anonymize-titular` solo trata la ficha de la solicitud y, al repetir una ya resuelta, las que ella marcó |
 | Si la presenta el titular, el número de la solicitud es el de su ficha | El formulario avisa al radicar y permite «Registrar de todos modos». Si se registró así, vista previa: `UNRECONCILED_TITULAR`; al revocar, `PRIVACY_REQUEST_TITULAR_MISMATCH`. **Solicitud mal digitada o en la ficha de otra persona:** el número y la ficha no se pueden cambiar; rechazarla con «La persona solicitante no está autorizada para este trámite» u «Otro motivo», radicar otra con el número correcto y anotar en el ticket la fecha de la primera. **Ficha mal digitada:** corregir su documento; si está borrada o tiene roles activos, escalar |
 | La ficha asignada no está ya anonimizada, o ninguna otra tiene el número de la solicitud | Vista previa: `UNRECONCILED_TITULAR`. Ya no hay con qué comprobar que la otra ficha o expediente sea de la misma persona. Comprobarlo con los soportes de la solicitud. Si es suya, rechazar esta con «Otro motivo» y radicar una nueva sobre esa ficha |
-| Los datos con el mismo número y otro tipo de documento se revisaron | Vista previa: `TITULAR_DOCUMENT_REVIEW`. Buscar el número en Terceros y en CRM. **Otra persona:** marcar la casilla; sus datos no se tocan. **La misma persona** (frecuente con cédula y NIT, o con tarjeta de identidad y cédula): no marcarla; corregir el tipo de documento en la ficha o el expediente. Si no se puede, porque la ficha está borrada, tiene roles activos o ya hay otra con ese documento, escalar |
+| Los datos que pueden ser del titular se revisaron: mismo número con otro tipo de documento o sin tipo, o suscriptor antiguo con NIT que solo difiere en el dígito o con número ilegible | Vista previa: `TITULAR_DOCUMENT_REVIEW`. Buscar el número en Terceros y en CRM. Los suscriptores ilegibles salen por su id en los avisos del servidor: pedirlos a soporte. **Otra persona:** marcar la casilla; sus datos no se tocan. **La misma persona** (frecuente con cédula y NIT, o con tarjeta de identidad y cédula): no marcarla; corregir el tipo de documento en la ficha o el expediente. Si no se puede, porque la ficha está borrada, tiene roles activos o ya hay otra con ese documento, escalar |
 
 Si falla por deber de conservación, la solicitud es **No procede** y aplica el Procedimiento A. En los demás casos, corregirlo y volver a comprobar.
 
@@ -119,6 +119,12 @@ Si falla por deber de conservación, la solicitud es **No procede** y aplica el 
 
 ```sql
 SELECT count(*) FROM party WHERE document_number_hmac IS NULL AND anonymized_at IS NULL;
+```
+
+**Suscriptores antiguos sin ficha.** Con el número del titular, detienen su supresión aunque no tengan contratos, y todavía no hay cómo enlazarlos: escalar. Uno con el número ilegible exige revisión en todas las supresiones del tenant y deja pendientes sus vencimientos automáticos. Contarlos en cada tenant antes de desplegar:
+
+```sql
+SELECT count(*) FROM subscribers WHERE party_id IS NULL AND anonymized_at IS NULL;
 ```
 
 **Solicitudes antiguas sin documento.** No se pueden asignar, resolver ni rechazar. Contarlas en cada tenant antes de desplegar, y escalar si hay alguna:
@@ -209,9 +215,11 @@ Sin PII.
 
 La herramienta es `apps/api/src/cli/anonymize-titular.ts`. Se usa únicamente después de que el Oficial haya confirmado que la supresión procede y el Aprobador haya dejado constancia escrita en el ticket. El UUID de solicitud identifica el caso dentro del tenant; el ticket operativo conserva el número de radicado, tenant, aprobación y conteos, nunca PII.
 
-> **Lo que detiene al CLI**, en dry-run y en `--apply`, también con `--confirm-unmatched`: un contrato abierto, un plazo contractual, fiscal o de PQR vigente o un reloj sin conciliar, en cualquier ficha con el tipo y número del titular o de un expediente indicado; un expediente de otra ficha; uno enlazado con otro documento, que puede ser de otra persona: comprobar de quién es y corregir el enlace; y un expediente del titular que no se indicó.
+> **Lo que detiene al CLI**, en dry-run y en `--apply`, también con `--confirm-unmatched`: un contrato abierto, un plazo contractual, fiscal o de PQR vigente o un reloj sin conciliar, en cualquier ficha con el tipo y número del titular o de un expediente indicado; un expediente de otra ficha; uno enlazado con otro documento, que puede ser de otra persona: comprobar de quién es y corregir el enlace; un expediente del titular que no se indicó; y un suscriptor sin ficha con el mismo tipo y número: sin deber vigente, escalar.
 >
-> **Comprobar a mano antes de `--apply`.** No revisa contratos eliminados (`deleted_at`) ni los de un suscriptor sin ficha: buscarlos en CRM por el número, también escrito con puntos o guiones. No avisa de otras fichas del titular, borradas o con otro tipo de documento: buscarlas en Terceros. Si el titular presentó la solicitud y su número no es el de la ficha, se detiene también en simulación: `--confirm-unmatched` anonimiza **la ficha asignada**, así que comprobar antes de quién es.
+> **Suscriptor sin ficha dudoso** (mismo número con otro tipo o sin tipo, NIT que solo difiere en el dígito, o número ilegible): también se detiene. Comprobar de quién es. `--confirm-unmatched` lo da por revisado y sus datos no se tocan, así que usarlo solo si es de otra persona. El informe dice cuántos se dieron por revisados (`reviewedUnlinkedSubscribers`); revisarlo también cuando la opción se use por otro motivo.
+>
+> **Comprobar a mano antes de `--apply`.** No revisa contratos eliminados (`deleted_at`): buscarlos en CRM por el número, también escrito con puntos o guiones. No avisa de otras fichas del titular, borradas o con otro tipo de documento: buscarlas en Terceros. Si el titular presentó la solicitud y su número no es el de la ficha, se detiene también en simulación: `--confirm-unmatched` anonimiza **la ficha asignada**, así que comprobar antes de quién es.
 
 ### A.1 Inventario y alcance de escritura
 

@@ -285,7 +285,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
             }),
             isErasureScopeReconciled: (
               ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
-            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
+            ) => new CrmContractStandingReadAdapter({} as never).isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },

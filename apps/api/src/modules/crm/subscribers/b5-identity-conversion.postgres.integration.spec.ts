@@ -1688,7 +1688,10 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
     await persistContract(subscriber.id, ContractStatus.TERMINATED);
     const standing = await TenantContext.run(context(), () =>
       runInTenantSchema(dataSource, testSchemaName, (qr) =>
-        new CrmContractStandingReadAdapter().standing(subscriber.partyId!, { manager: qr.manager }),
+        new CrmContractStandingReadAdapter({} as never).standing(subscriber.partyId!, {
+          manager: qr.manager,
+          document: null,
+        }),
       ),
     );
     expect(standing.openContractIds).toEqual([open.id]);

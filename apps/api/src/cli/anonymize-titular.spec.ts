@@ -1,5 +1,10 @@
 import type { DataSource } from 'typeorm';
 import {
+  erasureCandidatesChanged,
+  erasureSupplierProfile,
+} from '../modules/privacy/requests/erasure-errors';
+import {
+  cliErrorMessage,
   parseAnonymizeTitularArgs,
   resolveTenantSchema,
   toVerificationOutput,
@@ -165,5 +170,21 @@ describe('toVerificationOutput', () => {
 
   it('añade las solicitudes solo cuando se piden', () => {
     expect(toVerificationOutput(report, [REQUEST_ID]).requestIds).toEqual([REQUEST_ID]);
+  });
+});
+
+describe('cliErrorMessage', () => {
+  it.each([
+    ['alcance cambiado', erasureCandidatesChanged(), /alcance cambió.*dry-run/u],
+    ['proveedor', erasureSupplierProfile(), /proveedor.*Terceros/u],
+  ])('da el motivo cuando es %s', (_, error, expected) => {
+    expect(cliErrorMessage(error)).toMatch(expected);
+    expect(cliErrorMessage(error)).toContain('No se aplicaron cambios.');
+  });
+
+  it('no muestra el detalle de un error desconocido', () => {
+    const message = cliErrorMessage(new Error('dato-sensible'));
+    expect(message).toContain('La operación no se completó');
+    expect(message).not.toContain('dato-sensible');
   });
 });

@@ -44,12 +44,31 @@ export interface PersonalDataErasurePlan {
     | 'UNRECONCILED_TITULAR'
     | 'ACTIVE_USER_ACCOUNT'
     | 'SUPPLIER_PROFILE_LINKED'
-    // Quedaron fuera expedientes con el mismo número y otro tipo de documento.
+    // Quedaron fuera expedientes o suscriptores sin ficha con el mismo número y otro tipo,
+    // o suscriptores sin ficha que no se sabe si son suyos.
     | 'TITULAR_DOCUMENT_REVIEW'
   >[];
   counts: Record<ErasureCategory, number>;
 }
 export abstract class IPersonalDataErasurePort {
+  /**
+   * Toma hasta el commit al titular para bloquear sus datos, en el orden de `lockScope`: sus
+   * suscriptores, también los que sin ficha son suyos, y después sus fichas.
+   */
+  abstract lockTitular(
+    partyId: string,
+    document: TitularDocument,
+    ctx: { manager: EntityManager },
+  ): Promise<void>;
+  /**
+   * Toma todo el alcance antes de decidir, en el orden de altas y conversiones: suscriptores,
+   * expedientes (del documento, enlazados o indicados) y fichas, cada grupo por id. Lanza
+   * `PRIVACY_ERASURE_CANDIDATES_CHANGED` si durante la espera apareció un suscriptor o expediente.
+   */
+  abstract lockScope(
+    target: PersonalDataErasureTarget & { expedienteIds?: string[] },
+    ctx: { manager: EntityManager },
+  ): Promise<void>;
   /** Documento de la ficha del titular. */
   abstract titularDocument(
     partyId: string,

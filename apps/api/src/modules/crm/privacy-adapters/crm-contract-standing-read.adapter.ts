@@ -1,17 +1,24 @@
 import { TenantContext } from '@iwana/db';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ExpedienteStatus } from '@iwana/shared';
+import type { TitularDocument } from '../../privacy/ports/personal-data-erasure.port';
 import {
   IContractStandingReadPort,
   type ProspectDiscardRow,
 } from '../../privacy/requests/ports/contract-standing-read.port';
+import { CrmTitularErasureParticipant } from './titular-erasure/crm-titular-erasure.participant';
 
 @Injectable()
 export class CrmContractStandingReadAdapter implements IContractStandingReadPort {
+  constructor(
+    @Inject(CrmTitularErasureParticipant)
+    private readonly crm: Pick<CrmTitularErasureParticipant, 'findUnlinkedSubscribers'>,
+  ) {}
+
   async standing(
     partyId: string | null,
-    ctx: { manager: EntityManager; requesterDocumentHmacs?: readonly string[] },
+    ctx: { manager: EntityManager; document: TitularDocument | null },
   ): Promise<{
     subscriberIds: string[];
     contractIds: string[];
@@ -25,6 +32,13 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
       "SELECT s.id::text AS id, to_jsonb(s)->>'expediente_id' AS expediente_id FROM subscribers s WHERE s.party_id = $1 AND s.tenant_id = $2 ORDER BY s.id",
       [partyId, tenantId],
     )) as Array<{ id: string; expediente_id: string | null }>;
+    const { document } = ctx;
+    // Sin tipo no se prueba la identidad de ninguno.
+    if (document?.type) {
+      const unlinked = await this.crm.findUnlinkedSubscribers(ctx.manager, document);
+      for (const { id, expedienteId, proven } of unlinked)
+        if (proven) subscribers.push({ id, expediente_id: expedienteId });
+    }
     const rows = (await ctx.manager.query(
       `SELECT COALESCE(array_agg(c.id ORDER BY c.id), ARRAY[]::uuid[]) AS contract_ids, COALESCE(array_agg(c.id ORDER BY c.id) FILTER (
                   WHERE c.status NOT IN ('TERMINATED', 'ARCHIVED')
@@ -41,8 +55,8 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
                 ) AS terminal_with_clock
            FROM contracts c
            JOIN subscribers s ON s.id = c.subscriber_id AND s.tenant_id = c.tenant_id
-          WHERE s.party_id = $1 AND s.tenant_id = $2 AND c.deleted_at IS NULL`,
-      [partyId, tenantId],
+          WHERE s.id = ANY($1::uuid[]) AND s.tenant_id = $2 AND c.deleted_at IS NULL`,
+      [subscribers.map(({ id }) => id), tenantId],
     )) as Array<{
       contract_ids: string[];
       open_contract_ids: string[];
@@ -57,10 +71,10 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
     const expedienteIds = subscribers.flatMap((row) =>
       row.expediente_id ? [row.expediente_id] : [],
     );
-    if (ctx.requesterDocumentHmacs?.length) {
+    if (document?.hmac) {
       const expedientes = (await ctx.manager.query(
-        'SELECT id::text AS id FROM expediente_records WHERE document_number_hmac = ANY($1) AND tenant_id = $2 ORDER BY id',
-        [ctx.requesterDocumentHmacs, tenantId],
+        'SELECT id::text AS id FROM expediente_records WHERE document_number_hmac = $1 AND tenant_id = $2 ORDER BY id',
+        [document.hmac, tenantId],
       )) as Array<{ id: string }>;
       expedienteIds.push(...expedientes.map((row) => row.id));
     }

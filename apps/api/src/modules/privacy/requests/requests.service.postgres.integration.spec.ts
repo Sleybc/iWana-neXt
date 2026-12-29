@@ -66,6 +66,8 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
     suspendForImpersonation: jest.fn(),
   };
   const erasurePort = {
+    lockTitular: jest.fn(),
+    lockScope: jest.fn(),
     titularDocument: async () => ({
       type: DocumentTypeParty.CC,
       hmac: hmacPii('1234567', Buffer.from(keyHex, 'hex')),

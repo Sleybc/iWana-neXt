@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import type { EntityManager } from 'typeorm';
+import type { TitularDocument } from '../ports/personal-data-erasure.port';
 import { PrivacyRequestsService } from './requests.service';
 import { hasPqrConservationDuty } from './pqr-retention';
 
@@ -66,11 +67,13 @@ describe('B7 — reloj de retención PQR', () => {
       conservationDuty(
         manager: EntityManager,
         party: string,
-        hmac: string,
+        document: TitularDocument,
       ): Promise<{ applies: boolean }>;
     };
     const manager = { query: jest.fn().mockResolvedValue([{ years }]) } as unknown as EntityManager;
-    expect((await service.conservationDuty(manager, 'party', 'hmac')).applies).toBe(applies);
+    expect(
+      (await service.conservationDuty(manager, 'party', { type: null, hmac: 'hmac' })).applies,
+    ).toBe(applies);
     expect(pqr.read).toHaveBeenCalledWith(
       { subscriberIds: [], contractIds: [], expedienteIds: ['expediente'] },
       { manager },

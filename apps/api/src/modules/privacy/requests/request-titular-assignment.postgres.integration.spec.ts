@@ -1,17 +1,19 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { ExecutionContext, INestApplication } from '@nestjs/common';
+import { ExecutionContext, INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { AuditLog, resolveMigrationDbCredentials, TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
+  calculateNitVerificationDigit,
   CreateDataSubjectRequest,
   DocumentTypeParty,
   RequestStatus,
 } from '@iwana/shared';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { encryptAes256Gcm } from '../../../common/crypto/aes-gcm.util';
 import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
@@ -404,7 +406,7 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
       config,
       audit,
       new CrmContractImpersonationAdapter(dataSource, new EventEmitter2(), audit),
-      new CrmContractStandingReadAdapter(),
+      new CrmContractStandingReadAdapter(participants.get(CrmTitularErasureParticipant)),
       { findOne: jest.fn() } as never,
       permissionsService,
       participants.get(CrmPersonalDataErasureAdapter),
@@ -1584,7 +1586,7 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
     expect(response.body).toMatchObject({
       code: 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED',
       message:
-        'Hay datos con el mismo número y otro tipo de documento. Revisa si son de la misma persona antes de resolver.',
+        'Hay datos que pueden ser de esta persona, pero su documento no basta para confirmarlo. Revísalos antes de resolver.',
     });
     expect(await statusOf(id)).toBe('EN_TRAMITE');
   }
@@ -2272,6 +2274,245 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
       for (const value of [false, 'true', null]) {
         const response = await file(partyId, newDocument(), { documentMismatchConfirmed: value });
         expect(response.status).toBe(400);
+      }
+    });
+  });
+
+  describe('suscriptor sin ficha con el número del titular', () => {
+    const key = Buffer.from(keyHex, 'hex');
+    const dotted = (document: string) => document.replace(/(\d{3})(?=\d)/gu, '$1.');
+    interface Unlinked {
+      number: string;
+      type?: string;
+      nit?: boolean;
+      digit?: string;
+      encryptedWith?: Buffer;
+      terminatedAt?: string | null;
+      anonymized?: boolean;
+    }
+
+    async function insertUnlinked(input: Unlinked): Promise<string> {
+      const id = randomUUID();
+      const { number, nit = false, anonymized: erased = false, terminatedAt = null } = input;
+      await q(
+        `INSERT INTO ${s}.subscribers
+           (id, tenant_id, person_type, customer_segment, document_type, document_number_encrypted,
+            document_number_hmac, nit, business_name, first_name, last_name, stratum,
+            email_encrypted, phone_encrypted, vat_treatment, tax_regime, vat_responsibility,
+            address, created_by, anonymized_at, anonymized_request_id, nit_verification_digit)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Empresa ficticia', 'Suelto ficticio',
+           'Apellido ficticio', 3, 'sintetico', 'sintetico', 'STANDARD', 'SIMPLIFIED',
+           'RESPONSABLE', 'Dirección ficticia', $9, $10, $11, $12)`,
+        [
+          id,
+          tenantId,
+          nit ? 'JURIDICA' : 'NATURAL',
+          nit ? 'PYME' : 'RESIDENTIAL',
+          nit ? null : (input.type ?? CC),
+          nit || erased ? null : encryptAes256Gcm(number, input.encryptedWith ?? key),
+          nit || erased || input.encryptedWith ? null : hmac(number),
+          nit ? number : null,
+          actorId,
+          erased ? new Date() : null,
+          erased ? randomUUID() : null,
+          input.digit ?? null,
+        ],
+      );
+      await q(
+        `INSERT INTO ${s}.contracts (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json,
+           status, terminated_at, additional_product_ids, additional_service_ids)
+         VALUES ($1, $2, $3, 'plan-sintetico', '{}'::jsonb, $4, $5, '{}', '{}')`,
+        [randomUUID(), tenantId, id, terminatedAt ? 'TERMINATED' : 'ACTIVE', terminatedAt],
+      );
+      return id;
+    }
+    // El que no se puede leer detendría a los titulares de los demás casos.
+    afterEach(async () => {
+      await q(
+        `DELETE FROM ${s}.contracts c USING ${s}.subscribers x
+          WHERE x.id = c.subscriber_id AND x.party_id IS NULL AND x.anonymized_at IS NULL`,
+      );
+      await q(`DELETE FROM ${s}.subscribers WHERE party_id IS NULL AND anonymized_at IS NULL`);
+    });
+
+    const duty = { message: expect.stringContaining('no procedencia por deber de conservación') };
+    const unreconciled = { code: 'PRIVACY_ERASURE_UNRECONCILED_TITULAR' };
+    const review = { code: 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED' };
+    const vencido = '2015-03-01T12:00:00Z';
+
+    it.each<
+      [string, DocumentTypeParty, (document: string) => Unlinked, string[], Record<string, unknown>]
+    >([
+      [
+        'con contrato abierto',
+        CC,
+        (number) => ({ number }),
+        ['CONSERVATION_DUTY', 'UNRECONCILED_TITULAR'],
+        duty,
+      ],
+      [
+        'con el plazo vigente',
+        CC,
+        (number) => ({ number, terminatedAt: new Date().toISOString() }),
+        ['CONSERVATION_DUTY', 'UNRECONCILED_TITULAR'],
+        duty,
+      ],
+      [
+        'terminado y vencido',
+        CC,
+        (number) => ({ number, terminatedAt: vencido }),
+        ['UNRECONCILED_TITULAR'],
+        unreconciled,
+      ],
+      [
+        'con contrato abierto y el número con puntos',
+        CC,
+        (number) => ({ number: dotted(number) }),
+        ['CONSERVATION_DUTY', 'UNRECONCILED_TITULAR'],
+        duty,
+      ],
+      [
+        'vencido y el número con puntos',
+        CC,
+        (number) => ({ number: dotted(number), terminatedAt: vencido }),
+        ['UNRECONCILED_TITULAR'],
+        unreconciled,
+      ],
+      [
+        'jurídico, con el número en nit',
+        DocumentTypeParty.NIT,
+        (number) => ({ number, nit: true }),
+        ['CONSERVATION_DUTY', 'UNRECONCILED_TITULAR'],
+        duty,
+      ],
+      [
+        'jurídico, con el dígito de verificación aparte',
+        DocumentTypeParty.NIT,
+        (number) => ({ number: number.slice(0, -1), digit: number.slice(-1), nit: true }),
+        ['CONSERVATION_DUTY', 'UNRECONCILED_TITULAR'],
+        duty,
+      ],
+    ])('%s: no se anonimiza ni revisándolo', async (_caso, type, unlinked, blockers, error) => {
+      const document = newDocument();
+      const partyId = await insertParty(document, { type });
+      const id = await openRequest(document, {
+        partyId,
+        requesterDocumentType: type,
+        complete: true,
+      });
+      expect(await preview(id)).toMatchObject({ eligible: true, blockers: [] });
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      await insertUnlinked(unlinked(document));
+
+      expect(await preview(id)).toMatchObject({ eligible: false, blockers });
+      for (const extra of [{}, reviewed]) {
+        const response = await resolve(id, [], extra);
+        expect(response.status).toBe(409);
+        expect(response.body).toMatchObject(error);
+      }
+      expect((await partyRow(partyId))?.['anonymized_at']).toBeNull();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(document);
+    });
+
+    const withDigit = (nit: string) => `${nit}${calculateNitVerificationDigit(nit)}`;
+    it.each<[string, DocumentTypeParty, (number: string) => string, (number: string) => Unlinked]>([
+      ['con otro tipo de documento', CC, String, (number) => ({ number, type: CE })],
+      [
+        'jurídico, sin el dígito que la ficha tiene pegado',
+        DocumentTypeParty.NIT,
+        withDigit,
+        (number) => ({ number, nit: true }),
+      ],
+      [
+        'con cédula, sin el dígito que la ficha NIT tiene pegado',
+        DocumentTypeParty.NIT,
+        withDigit,
+        (number) => ({ number }),
+      ],
+      [
+        'jurídico, con el dígito pegado que la ficha no tiene',
+        DocumentTypeParty.NIT,
+        String,
+        (number) => ({ number: withDigit(number), nit: true }),
+      ],
+      [
+        'con un número que no se puede leer',
+        CC,
+        String,
+        () => ({ number: newDocument(), encryptedWith: Buffer.alloc(32, 7) }),
+      ],
+    ])('%s, se anonimiza solo tras revisarlo', async (_caso, type, written, unlinked) => {
+      const number = newDocument();
+      const document = written(number);
+      const partyId = await insertParty(document, { type });
+      const id = await openRequest(document, {
+        partyId,
+        requesterDocumentType: type,
+        complete: true,
+      });
+      const other = await insertUnlinked(unlinked(number));
+
+      expect(await preview(id)).toMatchObject({
+        eligible: false,
+        blockers: ['TITULAR_DOCUMENT_REVIEW'],
+      });
+      expect((await resolve(id, [])).body).toMatchObject(review);
+      expect((await resolve(id, [], reviewed)).body.data.request.status).toBe('RESUELTA');
+      expect((await partyRow(partyId))?.['anonymized_at']).not.toBeNull();
+      expect(await q(`SELECT first_name FROM ${s}.subscribers WHERE id = $1`, [other])).toEqual([
+        { first_name: 'Suelto ficticio' },
+      ]);
+    });
+
+    it('con otro número o ya anonimizado no bloquea', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      const id = await openRequest(document, { partyId, complete: true });
+      await insertUnlinked({ number: newDocument() });
+      await insertUnlinked({ number: newDocument(), nit: true });
+      await insertUnlinked({ number: document, anonymized: true });
+
+      expect(await preview(id)).toMatchObject({ eligible: true, blockers: [] });
+      expect((await resolve(id, [])).body.data.request.status).toBe('RESUELTA');
+    });
+
+    it.each<[string, string | null, string, (document: string) => string]>([
+      ['abierto', null, 'DEBER_CONTRACTUAL', String],
+      ['con el plazo vigente', new Date().toISOString(), 'DEBER_LEGAL_CONSERVACION', String],
+      ['abierto y número con puntos', null, 'DEBER_CONTRACTUAL', dotted],
+    ])('su contrato %s sustenta el rechazo', async (_caso, terminatedAt, basis, written) => {
+      for (const withdrawal of [false, true]) {
+        const document = newDocument();
+        const partyId = await insertParty(document);
+        const id = await openRequest(document, {
+          partyId,
+          complete: !withdrawal,
+          ...(withdrawal ? { ...revocation, purpose: 'TRATAMIENTO_CONTRACTUAL' as const } : {}),
+        });
+        expect((await reject(id, basis)).body.message).toContain('No se encontró un deber vigente');
+        await insertUnlinked({ number: written(document), terminatedAt });
+
+        if (withdrawal) {
+          const response = await resolve(id);
+          expect(response.status).toBe(409);
+          expect(response.body).toMatchObject(duty);
+        }
+        expect((await reject(id, 'OTRO')).status).toBe(409);
+        expect((await reject(id, basis)).body.data.request.status).toBe('NO_PROCEDENTE');
+        expect(await marksOf(partyId)).toEqual(
+          !withdrawal && basis === 'DEBER_LEGAL_CONSERVACION' ? ['DATOS_BLOQUEADOS:OPEN'] : [],
+        );
+      }
+    });
+
+    it('vencido o de otro tipo no sustenta el rechazo por deber', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      const id = await openRequest(document, { partyId, complete: true });
+      await insertUnlinked({ number: document, terminatedAt: vencido });
+      await insertUnlinked({ number: document, type: CE });
+      for (const basis of ['DEBER_CONTRACTUAL', 'DEBER_LEGAL_CONSERVACION']) {
+        expect((await reject(id, basis)).body.message).toContain('No se encontró un deber vigente');
       }
     });
   });

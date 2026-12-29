@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
+import { PartyRoleType } from '@iwana/shared';
 import {
   anonymizeConfiguredTable,
   columnOf,
@@ -70,6 +71,33 @@ export class PartyTitularErasureParticipant implements TitularErasureParticipant
       [partyId],
     )) as TitularPartyDocument[];
     return rows[0] ?? none;
+  }
+
+  /** Fichas indicadas y del documento. `NO KEY UPDATE`: el mismo cerrojo del alta. */
+  async findScopeIds(
+    qr: QueryRunner,
+    partyIds: string[],
+    documentHmac: string | null,
+    lock: boolean,
+  ): Promise<string[]> {
+    const rows = (await qr.query(
+      `SELECT id::text AS id FROM party WHERE id = ANY($1::uuid[]) OR document_number_hmac = $2
+        ORDER BY id ${lock ? 'FOR NO KEY UPDATE' : ''}`,
+      [partyIds, documentHmac],
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
+  }
+
+  /** Alguna ficha es proveedor, aunque no tenga perfil: el rol sin terminar. */
+  async hasSupplierRole(partyIds: string[], qr: QueryRunner): Promise<boolean> {
+    const rows = (await qr.query(
+      `SELECT EXISTS (
+         SELECT 1 FROM party_role
+          WHERE party_id = ANY($1::uuid[]) AND role = $2 AND (valid_to IS NULL OR valid_to > now())
+       ) AS linked`,
+      [partyIds, PartyRoleType.SUPPLIER],
+    )) as Array<{ linked: boolean }>;
+    return rows[0]?.linked === true;
   }
 
   private async run(

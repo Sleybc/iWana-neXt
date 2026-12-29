@@ -111,7 +111,7 @@ describeWithDb('RetentionExpiry B3 — canarios, reloj, carreras y job (sr-qa)',
   ) {
     if (!duty) throw new Error('Integración no inicializada.');
     return TenantContext.run({ tenantId, schemaName, tenantSlug }, () =>
-      duty!.evaluate(manager, partyId, hmac, now),
+      duty!.evaluate(manager, partyId, { type: null, hmac }, now),
     );
   }
 

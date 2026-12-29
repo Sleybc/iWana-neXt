@@ -21,6 +21,7 @@ import {
   IPersonalDataErasurePort,
   type PersonalDataErasurePlan,
   type PersonalDataErasureTarget,
+  type TitularDocument,
   type TitularPartyDocument,
 } from '../../privacy/ports/personal-data-erasure.port';
 import { MediaTitularErasureParticipant } from '../../media/privacy/media-titular-erasure.participant';
@@ -145,6 +146,49 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     return this.party.document(partyId, this.requireTransaction(ctx.manager));
   }
 
+  async lockTitular(
+    partyId: string,
+    document: TitularDocument,
+    ctx: { manager: EntityManager },
+  ): Promise<void> {
+    const qr = this.requireTransaction(ctx.manager);
+    const unlinked = (await this.crm.findUnlinkedSubscribers(qr, document)).flatMap((row) =>
+      row.proven ? [row.id] : [],
+    );
+    const find = async (lock: boolean): Promise<string[]> => {
+      const partyIds = await this.party.findScopeIds(qr, [partyId], document.hmac, false);
+      const subscriberIds = await this.crm.findScopeSubscriberIds(qr, partyIds, unlinked, lock);
+      return [
+        ...subscriberIds,
+        ...(lock ? await this.party.findScopeIds(qr, [partyId], document.hmac, true) : partyIds),
+      ];
+    };
+    await qr.query('SAVEPOINT titular_lock');
+    // Si un alta dejó algo durante la espera, se suelta todo: tomarlo ahora rompería el orden.
+    while (!this.sameSet(await find(true), await find(false))) {
+      await qr.query('ROLLBACK TO SAVEPOINT titular_lock');
+    }
+    await qr.query('RELEASE SAVEPOINT titular_lock');
+  }
+
+  async lockScope(
+    target: PersonalDataErasureTarget & { expedienteIds?: string[] },
+    ctx: { manager: EntityManager },
+  ): Promise<void> {
+    const qr = this.requireTransaction(ctx.manager);
+    const scope = {
+      partyIds: erasurePartyIds(target),
+      documentHmac: target.requesterDocumentHmac,
+      expedienteIds: target.expedienteIds ?? [],
+    };
+    const locked = await this.crm.findScopeIds(qr, scope, true);
+    await this.party.findScopeIds(qr, scope.partyIds, scope.documentHmac, true);
+    // Lo que apareció durante la espera no está tomado: tomarlo ahora rompería el orden.
+    if (!this.sameSet(locked, await this.crm.findScopeIds(qr, scope, false))) {
+      throw erasureCandidatesChanged();
+    }
+  }
+
   async plan(
     target: PersonalDataErasureTarget,
     ctx: { manager: EntityManager },
@@ -243,7 +287,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     this.assertBillingParticipantRegistered();
     await this.resolveParticipants(scope, qr);
     if (mode === 'apply') {
-      if (await this.hasSupplierProfile(scope, qr)) throw erasureSupplierProfile();
+      await this.assertNotSupplier(scope, qr);
       const active = await this.users.activeAccountCount(scope.userIds, qr);
       if (active > 0) {
         throw new Error(`Hay ${active} cuenta(s) enlazada(s) activa(s); no se aplicaron cambios.`);
@@ -288,7 +332,8 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       !row ||
       row.status !== ExpedienteStatus.DESCARTADO ||
       row.has_subscriber ||
-      row.has_contract
+      row.has_contract ||
+      (await this.crm.hasUnlinkedSubscriber(qr, expedienteId))
     ) {
       blockers.push('UNRECONCILED_TITULAR');
     }
@@ -421,6 +466,8 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     }
     const columns = await readTenantColumns(qr);
     const partyIds = erasurePartyIds(target);
+    // Antes que los expedientes: el orden de `assertTitularWritable`.
+    const subscriberIds = await this.crm.findSubscriberIds(qr, partyIds);
     const matches = target.requesterDocumentHmac
       ? await this.crm.findExpedientesByDocument(
           qr,
@@ -428,8 +475,11 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
           partyIds,
         )
       : [];
+    const unlinked = await this.crm.findUnlinkedSubscribers(qr, {
+      type: target.requesterDocumentType ?? null,
+      hmac: target.requesterDocumentHmac,
+    });
     const candidateExpedienteIds = matches.flatMap((row) => (row.own ? [row.id] : [])).sort();
-    const subscriberIds = await this.crm.findSubscriberIds(qr, partyIds);
     const preliminary: TitularErasureScope = {
       partyId: target.partyId,
       ...(target.additionalPartyIds ? { additionalPartyIds: target.additionalPartyIds } : {}),
@@ -449,9 +499,10 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       ...(schemaRows[0]?.schema_name ? { tenantSchema: schemaRows[0].schema_name } : {}),
     };
     const blockers: ErasureBlocker[] = [];
-    if (matches.some((row) => !row.own && !row.anonymized)) {
+    if (matches.some((row) => !row.own && !row.anonymized) || unlinked.some((row) => !row.proven)) {
       blockers.push('TITULAR_DOCUMENT_REVIEW');
     }
+    if (unlinked.some((row) => row.proven)) blockers.push('UNRECONCILED_TITULAR');
     // Contra una ficha ya anonimizada no se puede probar que un expediente suelto sea suyo.
     if (
       target.partyId &&
@@ -482,11 +533,18 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
         ...(await this.runParticipant(entry, 'plan', () => entry.participant.plan(scope, qr))),
       );
     }
-    return { scope, candidateExpedienteIds, blockers, results };
+    return { scope, candidateExpedienteIds, blockers: [...new Set(blockers)], results };
+  }
+
+  /** `applyScope` solo lo exige al aplicar: la verificación recorre titulares ya anonimizados. */
+  async assertNotSupplier(scope: TitularErasureScope, qr: QueryRunner): Promise<void> {
+    if (await this.hasSupplierProfile(scope, qr)) throw erasureSupplierProfile();
   }
 
   private async hasSupplierProfile(scope: TitularErasureScope, qr: QueryRunner): Promise<boolean> {
-    for (const partyId of erasurePartyIds(scope)) {
+    const partyIds = erasurePartyIds(scope);
+    if (await this.party.hasSupplierRole(partyIds, qr)) return true;
+    for (const partyId of partyIds) {
       if (await this.suppliers.hasSupplierProfile(partyId, qr)) return true;
     }
     return false;

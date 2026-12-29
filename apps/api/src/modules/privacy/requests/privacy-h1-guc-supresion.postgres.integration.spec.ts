@@ -334,7 +334,7 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
             }),
             isErasureScopeReconciled: (
               ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
-            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
+            ) => new CrmContractStandingReadAdapter({} as never).isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },

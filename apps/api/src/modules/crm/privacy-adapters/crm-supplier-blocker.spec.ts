@@ -6,9 +6,13 @@ describe('B3 — bloqueo de proveedor', () => {
     plan: jest.fn().mockResolvedValue([]),
     apply: jest.fn().mockResolvedValue([]),
   });
-  function setup(linked: boolean) {
+  function setup(linked: boolean, role = false) {
     const supplier = { hasSupplierProfile: jest.fn().mockResolvedValue(linked) };
-    const crm = { ...participant(), findSubscriberIds: jest.fn().mockResolvedValue([]) };
+    const crm = {
+      ...participant(),
+      findSubscriberIds: jest.fn().mockResolvedValue([]),
+      findUnlinkedSubscribers: jest.fn().mockResolvedValue([]),
+    };
     const users = {
       ...participant(),
       findUserIds: jest.fn().mockResolvedValue([]),
@@ -16,7 +20,7 @@ describe('B3 — bloqueo de proveedor', () => {
     };
     const adapter = Reflect.construct(CrmPersonalDataErasureAdapter, [
       crm,
-      participant(),
+      { ...participant(), hasSupplierRole: jest.fn().mockResolvedValue(role) },
       users,
       participant(),
       participant(),
@@ -39,6 +43,14 @@ describe('B3 — bloqueo de proveedor', () => {
     );
     expect(plan.blockers).toEqual(linked ? ['SUPPLIER_PROFILE_LINKED'] : []);
     expect(supplier.hasSupplierProfile).toHaveBeenCalledWith('party', qr);
+  });
+  it('el rol de proveedor sin perfil también bloquea', async () => {
+    const { adapter, manager } = setup(false, true);
+    const plan = await adapter.plan(
+      { requestId: 'request', partyId: 'party', requesterDocumentHmac: null },
+      { manager },
+    );
+    expect(plan.blockers).toEqual(['SUPPLIER_PROFILE_LINKED']);
   });
   it('sin Party no consulta proveedores', async () => {
     const { adapter, manager, supplier } = setup(true);

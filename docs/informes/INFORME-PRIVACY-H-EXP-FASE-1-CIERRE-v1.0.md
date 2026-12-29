@@ -178,23 +178,60 @@ La PR 4 se escribió en paralelo y se contradecía con lo anterior en qué hacer
 
 La solicitud negada se conserva más de 5 años si su revisión sigue pendiente; ADR-104 E2 solo lo prevé para titulares bloqueados y falta recogerlo allí. Pruebas rojas antes y verdes después: 29 en la API y 3 en el portal. Se ajustaron los datos de cuatro pruebas previas: tres usaban un contrato abierto y una omitía un expediente.
 
+### Suscriptor antiguo sin ficha (2026-12-29)
+
+El deber de conservación solo contaba los suscriptores enlazados a la ficha: con un contrato abierto en uno sin ficha, la API, el vencimiento automático y `anonymize-titular` anonimizaban al titular. Ahora los tres comparan su número, también con puntos o en `nit`:
+
+| Suscriptor sin ficha | Resultado |
+| --- | --- |
+| Mismo tipo y número, con deber vigente | No se anonimiza. El deber también sustenta el rechazo, y niega la revocación contractual |
+| Mismo tipo y número, sin deber | Se detiene: sus datos quedarían fuera (`UNRECONCILED_TITULAR`) |
+| Otro tipo o sin tipo, NIT que solo difiere en el dígito de verificación, o número ilegible | Se detiene hasta que una persona lo revise (`TITULAR_DOCUMENT_REVIEW`; el vencimiento lo deja pendiente) |
+
+Un prospecto descartado tampoco se anonimiza si hay uno con su número. La aplicación ya no crea suscriptores sin ficha: son datos antiguos o cargados por fuera. Contarlos antes de desplegar (runbook §5.1).
+
+**Carga medida con 5.000:** vista previa 0,6 s y resolver 1,3 s (primera versión del arreglo); 40 titulares en el vencimiento, de 32 a 47 s.
+
+**Pruebas:** rojas antes y verdes después en las tres vías, con PostgreSQL real. **No verificado:** cuántos suscriptores sin ficha hay en las empresas reales, E2E, pantallas y CI.
+
+### Altas simultáneas y rol de proveedor (2026-12-29)
+
+Tres avisos de la revisión de `f353d20a`, reproducidos y corregidos:
+
+- **Rechazo por deber legal:** un alta o un contrato nuevo podía entrar mientras se bloqueaba la ficha, y el contrato quedaba atrapado en ella. Ahora el rechazo reserva suscriptores y fichas antes de evaluar el deber: decide con lo que entró primero o lo que llega después se niega.
+- **Supresión y conversión a la vez:** se interbloqueaban (`40P01`). `lockScope`, compartido por API, motor y CLI, toma siempre suscriptores → expedientes → fichas, por id, y relee el alcance; si cambió, se detiene.
+- **Proveedor con rol y sin perfil:** el rol vigente también da `SUPPLIER_PROFILE_LINKED`. Uno terminado, sin perfil, no.
+
+**Pruebas:** `titular-erasure-locks.postgres.integration.spec.ts`, con conexiones simultáneas reales.
+
 ### Gates
 
 | Gate sobre el código final | Resultado (línea base) |
 | --- | --- |
-| Unitarias, suites/pruebas | api 809/12.584 y 11 omitidas (808/12.551 y 11) · shared 87/1.166 (87/1.162) · portal 608/8.599 y 1 omitida · db 95/498 · worker 33/379 (igual), sin cambios desde el primer arreglo |
+| Unitarias, suites/pruebas | api 809/12.613 y 11 omitidas (808/12.551 y 11) · shared 87/1.166 (87/1.162) · portal 608/8.613 y 1 omitida, con `f353d20a` incluido · db 95/498 · worker 33/379 (igual), sin cambios desde el primer arreglo |
 | Integración de `privacy/retention`, con `PII_HASH_KEY` vacía | 8/70, 0 omitidas (6/37) |
-| Integración de lo que usa los mismos puertos (`privacy`, adaptadores de CRM, `parties`, `src/cli` y specs de `billing`, `media`, `wfm` y `crm/subscribers`) | 36/469, 0 fallidas; 1 suite y 5 pruebas (`reencrypt-aes.pii`) omitidas por su propia condición y corridas aparte en un PostgreSQL desechable: 5/5 |
+| Integración de lo que usa los mismos puertos (`privacy`, adaptadores de CRM, `parties`, `src/cli` y specs de `billing`, `media`, `wfm` y `crm/subscribers`) | 36/496, 0 fallidas, más 2/29 de concurrencia en `crm/tests`; 1 suite y 5 pruebas (`reencrypt-aes.pii`) omitidas por su propia condición y corridas aparte en un PostgreSQL desechable: 5/5 |
 | Cobertura de líneas del motor, con la integración | 89 % |
-| Portal, `components/privacy` | 10/153 (10/98) |
+| Portal, `components/privacy` | 10/155 (10/98) |
 | Typecheck y ESLint de api, shared, portal y db | Sin errores |
-| Revisión de `sec-eng` | GO, tras un NO-GO por el caso de las dos fichas. GO también para la supresión manual, para asignar la ficha, para exigirla al resolver, para otras fichas y otro tipo de documento, y para anonimizar todas las fichas, tras otro NO-GO por el número distinto al de la ficha; también para el aviso al radicar. Mejoras de la PR 4: GO en dos rondas; la primera encontró dos frenos incompletos del CLI, ya corregidos. No revisó las pantallas |
+| Revisión de `sec-eng` | GO, tras un NO-GO por el caso de las dos fichas. GO también para la supresión manual, para asignar la ficha, para exigirla al resolver, para otras fichas y otro tipo de documento, y para anonimizar todas las fichas, tras otro NO-GO por el número distinto al de la ficha; también para el aviso al radicar. Mejoras de la PR 4: GO en dos rondas; la primera encontró dos frenos incompletos del CLI, ya corregidos. Suscriptor sin ficha, altas simultáneas y rol de proveedor: GO. No revisó las pantallas |
+
+**Prueba inestable:** `AdditionalServicesPanel.url-sync.spec.tsx` («si la primera carga falla…») falló en la primera corrida del portal y pasó en la repetición completa, sin cambios de código. Este trabajo no toca esa pantalla. Se estabiliza antes de publicar.
 
 ### Defectos previos que siguen abiertos
 
 | Severidad (`sec-eng`) | Defecto | Corrección propuesta |
 | --- | --- | --- |
-| Media, reproducido | Un suscriptor sin ficha con contrato abierto y el número del titular no cuenta como deber: el vencimiento y `anonymize-titular` anonimizan al titular | Contarlos por tenant y evaluar también los suscriptores por número |
+| Media, reproducido | No hay forma de enlazar un suscriptor antiguo a su ficha. Sin deber vigente, la supresión solo se puede rechazar con «Otro motivo», y el bloqueo marca la ficha, no al suscriptor | Herramienta para enlazarlo |
+| Media, reproducido; sin clasificar por `sec-eng` | Un prospecto descartado se anonimiza aunque una ficha con su mismo número tenga un contrato abierto | Evaluar también las fichas con su número |
+| Media, reproducido; nuevo | Una ficha bloqueada con rol de proveedor vigente queda sin salida al vencer el plazo: Terceros no deja quitar el rol y el motor la deja en `SUPPLIER_LINKED` | Permitir desactivar solo ese rol (decidido por el dueño). Antes, que las compras abiertas frenen por sí mismas: hoy solo las protege el rol |
+| Baja, reproducido | Dos fichas repetidas y bloqueadas, el motor en marcha y una supresión nueva de ambas pueden interbloquearse. PostgreSQL cancela una, sin borrar a medias | Soltar los cerrojos del titular que el motor no pudo tratar |
+| Baja, reproducido; nuevo | `anonymize-titular` no puede limpiar una ficha ya anonimizada que conserve el rol de proveedor vigente | No aplicar ese control cuando solo se limpian residuos |
+| Baja, reproducido | La revocación contractual se resuelve sin aviso si el suscriptor con contrato abierto es dudoso (otro tipo o número ilegible). No borra datos | Pedir la misma revisión |
+| Baja, reproducido | El vencimiento descifra todos los suscriptores sin ficha varias veces por titular, y repite el aviso de número ilegible por cada uno | Leerlos una vez por corrida y releerlos antes de borrar |
+| Baja, reproducido | Rechazar dos veces la misma solicitud responde 500 en vez de 409 | Encargo aparte |
+| Baja, leído en el código | Un prospecto descartado con NIT y dígito pegado no se compara con un suscriptor sin ficha con la cédula base | Comparar también esa variante |
+| Baja, reproducido | Un suscriptor sin ficha insertado por SQL durante el borrado no lo detiene | No cargar datos mientras se suprime |
 | Media, por medir | Las fichas sin número cifrado no se pueden suprimir, revocar ni rechazar por deber legal si lo pide el titular | Contarlas antes de desplegar (runbook §5.1) y correr `backfill:party-pii` |
 | Baja, reproducido | El aviso al radicar permite probar, con `privacy.manage`, si un número es el de una ficha. En una suplantación con un contrato que no es suyo, el acierto responde 422 sin quedar auditado | Auditar también ese fallo |
 | Baja, leído en el código | El aviso lee la ficha sin cerrojo, y no salta si la ficha no tiene número o solo difiere el tipo. La supresión y la revocación comprueban el número al resolver | Ninguna por ahora |

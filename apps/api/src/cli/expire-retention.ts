@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AppDataSource, AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
 import { sanitizeAuditPayload } from '../modules/audit/audit-sanitize.policy';
+import { CrmTitularErasureParticipant } from '../modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { CrmContractStandingReadAdapter } from '../modules/crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { BillingStandingReadAdapter } from '../modules/billing/privacy/billing-standing-read.adapter';
 import { PqrRetentionReadAdapter } from '../modules/assurance/privacy/pqr-retention-read.adapter';
@@ -128,7 +129,7 @@ class CliRetentionAuditPort extends RetentionAuditPort {
 
 function createExpiryService(): RetentionExpiryService {
   const config = new ConfigService(process.env);
-  const standing = new CrmContractStandingReadAdapter();
+  const standing = new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(config));
   const billing = new BillingStandingReadAdapter();
   const pqr = new PqrRetentionReadAdapter();
   const duty = new ConservationDutyService(standing, billing, pqr);

@@ -69,6 +69,7 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
     },
     erasure: {
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+      lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 0 })),
     },
@@ -125,6 +126,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     const request = '22222222-2222-4222-8222-222222222222';
     const erasure = {
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+      lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 0 })),
     };
@@ -160,6 +162,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     const request = '22222222-2222-4222-8222-222222222222';
     const erasure = {
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+      lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: ['IDENTIFICACION'], changedRows: 1 })),
     };
@@ -226,6 +229,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     };
     const erasure = {
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+      lockScope: jest.fn(async () => undefined),
       plan: jest.fn(),
       anonymize: jest.fn(),
     };
@@ -467,6 +471,7 @@ describe('RetentionExpiryService prospectos vía puerto CRM (H-EXP B2-R3 B1)', (
     };
     const erasure = {
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+      lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 1 })),
     };

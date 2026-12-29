@@ -66,8 +66,8 @@ export function requestTitularReviewRequired(): ConflictException {
   return new ConflictException({
     code: 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED',
     message:
-      'Hay datos con el mismo número y otro tipo de documento. ' +
-      'Revisa si son de la misma persona antes de resolver.',
+      'Hay datos que pueden ser de esta persona, pero su documento no basta para confirmarlo. ' +
+      'Revísalos antes de resolver.',
   });
 }
 

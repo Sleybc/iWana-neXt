@@ -42,7 +42,9 @@ describeWithDb('Reloj de conservación mixto (B2-R4) en PostgreSQL real', () => 
 
   const evaluate = (partyId: string) =>
     inTenant(() =>
-      runInTenantSchema(dataSource, schemaName, (qr) => service.evaluate(qr.manager, partyId)),
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        service.evaluate(qr.manager, partyId, null),
+      ),
     );
 
   async function insertParty(): Promise<string> {
@@ -151,7 +153,7 @@ describeWithDb('Reloj de conservación mixto (B2-R4) en PostgreSQL real', () => 
       await tenantDataSource.destroy();
     }
     service = new ConservationDutyService(
-      new CrmContractStandingReadAdapter(),
+      new CrmContractStandingReadAdapter({} as never),
       new BillingStandingReadAdapter(),
       new PqrRetentionReadAdapter(),
     );

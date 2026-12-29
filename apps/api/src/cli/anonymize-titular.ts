@@ -82,6 +82,8 @@ export interface AnonymizeTitularReport {
     privacyMediaAssets: number;
     stratumMediaAssets: number;
     unmatchedExpedientes: number;
+    /** Suscriptores sin ficha que no se sabe si son del titular, revisados con --confirm-unmatched. */
+    reviewedUnlinkedSubscribers: number;
     visitRequests?: number;
     scheduleEvents?: number;
     executionOrders?: number;
@@ -450,6 +452,7 @@ function buildReport(mode: AnonymizeTitularMode): AnonymizeTitularReport {
       privacyMediaAssets: 0,
       stratumMediaAssets: 0,
       unmatchedExpedientes: 0,
+      reviewedUnlinkedSubscribers: 0,
     },
     changed: {
       expedienteRecords: 0,
@@ -1017,33 +1020,40 @@ async function findMarkedSubscriberRows(
   return rows;
 }
 
+type UnlinkedSubscriberReader = Pick<CrmTitularErasureParticipant, 'findUnlinkedSubscribers'>;
+
 /**
- * Mismo deber que la API y el vencimiento: en las fichas del alcance, cada una con su número, y en
- * las que tengan alguno de esos documentos. Estas solo cuentan para esto: el CLI no las anonimiza.
+ * Mismo deber que la API y el vencimiento: en las fichas del alcance, cada una con su documento, y en
+ * las fichas y los suscriptores sin ficha que tengan alguno de `documents`. Estos solo cuentan para
+ * esto: el CLI no los anonimiza.
  */
 async function assertNoConservationDuty(
   { manager }: QueryRunner,
-  scope: Array<[partyId: string | null, hmac: string | null]>,
+  scope: Array<[partyId: string | null, document: TitularDocument | null]>,
   documents: TitularDocument[],
+  crm: UnlinkedSubscriberReader,
 ): Promise<void> {
-  const hmacByParty = new Map(scope);
-  for (const { type, hmac } of documents) {
-    if (!hmac) continue;
-    const matches = await new TitularPartyReadAdapter().findByDocument(type, hmac, {
-      manager,
-      lock: false,
-    });
+  const targets = [...scope];
+  for (const document of documents) {
+    if (!document.hmac) continue;
+    targets.push([null, document]);
+    const matches = await new TitularPartyReadAdapter().findByDocument(
+      document.type,
+      document.hmac,
+      { manager, lock: false },
+    );
     // Sin tipo no se puede descartar ninguna.
-    for (const { id, sameType } of matches) if (sameType || !type) hmacByParty.set(id, hmac);
+    for (const { id, sameType } of matches)
+      if (sameType || !document.type) targets.push([id, document]);
   }
   const duty = new ConservationDutyService(
-    new CrmContractStandingReadAdapter(),
+    new CrmContractStandingReadAdapter(crm),
     new BillingStandingReadAdapter(),
     new PqrRetentionReadAdapter(),
   );
   try {
-    for (const [partyId, hmac] of hmacByParty) {
-      if (await duty.hasDuty(manager, partyId, hmac))
+    for (const [partyId, document] of targets) {
+      if (await duty.hasDuty(manager, partyId, document))
         throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
     }
   } catch (error) {
@@ -1051,6 +1061,32 @@ async function assertNoConservationDuty(
     if (error instanceof HttpException) throw new AnonymizeTitularCliError(error.message);
     throw error;
   }
+}
+
+/** Sin deber que los conserve, los datos de un suscriptor sin ficha quedarían fuera del borrado. */
+async function assertNoUnlinkedSubscribers(
+  queryRunner: QueryRunner,
+  documents: TitularDocument[],
+  crm: UnlinkedSubscriberReader,
+  confirmUnmatched: boolean,
+): Promise<number> {
+  const doubtful = new Set<string>();
+  for (const document of documents) {
+    const found = await crm.findUnlinkedSubscribers(queryRunner, document);
+    const own = found.filter(({ proven }) => proven).length;
+    if (own > 0) {
+      throw new AnonymizeTitularCliError(
+        `Hay ${own} suscriptor(es) sin ficha con el documento del titular: escala el caso a soporte técnico. No se aplicaron cambios.`,
+      );
+    }
+    for (const { id } of found) doubtful.add(id);
+  }
+  if (doubtful.size > 0 && !confirmUnmatched) {
+    throw new AnonymizeTitularCliError(
+      `Hay ${doubtful.size} suscriptor(es) sin ficha que pueden ser del titular (mismo número con otro tipo de documento, NIT que solo difiere en el dígito de verificación o número que no se puede leer): comprueba de quién son, registra el motivo en el ticket y usa --confirm-unmatched. No se aplicaron cambios.`,
+    );
+  }
+  return doubtful.size;
 }
 
 async function anonymizeTitularInTransaction(
@@ -1124,6 +1160,17 @@ async function anonymizeTitularInTransaction(
   const markedExpedienteIds = await findMarkedExpedienteIds(queryRunner, columns, requestId);
   const markedExpedienteSet = new Set(markedExpedienteIds);
   const effectiveExpedienteIds = [...new Set([...expedienteIds, ...markedExpedienteIds])].sort();
+
+  const adapter = createErasureAdapter(config);
+  await adapter.lockScope(
+    {
+      requestId,
+      partyId,
+      requesterDocumentHmac: titularDocument.hmac,
+      expedienteIds: effectiveExpedienteIds,
+    },
+    { manager: queryRunner.manager },
+  );
 
   let expedienteRows: ExpedienteRow[] = [];
   if (effectiveExpedienteIds.length > 0) {
@@ -1258,21 +1305,6 @@ async function anonymizeTitularInTransaction(
     effectiveExpedienteIds.every((id) => markedExpedienteSet.has(id)) &&
     partyRows.every(({ marked }) => marked) &&
     subscriberRows.length === markedSubscriberRows.length;
-  const userParticipant = new UserAccountErasureParticipant(config);
-  const adapter = new CrmPersonalDataErasureAdapter(
-    crmParticipant,
-    partyParticipant,
-    userParticipant,
-    new WfmTitularErasureParticipant(config),
-    new ExecutionOrderTitularErasureParticipant(config),
-    new OperationalTaskTitularErasureParticipant(config),
-    new MediaTitularErasureParticipant(),
-    new BillingTitularErasureParticipant(),
-    new AssuranceTitularErasureParticipant(config),
-    new NetworkTitularErasureParticipant(config),
-    new SupplierProfileReadAdapter(),
-    new MigrationTitularErasureParticipant(config),
-  );
   const scope = await adapter.resolveCliScope(
     {
       requestId,
@@ -1347,17 +1379,29 @@ async function anonymizeTitularInTransaction(
   report.verification.activeMediaAssets = stratumMedia.active;
 
   const dutyDocument = remediation ? { type: null, hmac: null } : ownDocument;
+  const unlinkedReader: UnlinkedSubscriberReader = {
+    findUnlinkedSubscribers: (qr, document) =>
+      crmParticipant.findUnlinkedSubscribers(qr, document, keys),
+  };
+  const dutyDocuments = [
+    dutyDocument,
+    // Sin tipo y con el número del titular, vale el tipo del titular.
+    ...expedienteDocuments.map(({ type, hmac }) => ({
+      type: type ?? (hmac === ownDocument.hmac ? ownDocument.type : null),
+      hmac,
+    })),
+  ];
   await assertNoConservationDuty(
     queryRunner,
-    [...partyIds.map((id): [string, null] => [id, null]), [partyId, dutyDocument.hmac]],
-    [
-      dutyDocument,
-      // Sin tipo y con el número del titular, vale el tipo del titular.
-      ...expedienteDocuments.map(({ type, hmac }) => ({
-        type: type ?? (hmac === ownDocument.hmac ? ownDocument.type : null),
-        hmac,
-      })),
-    ],
+    partyIds.map((id) => [id, id === partyId ? dutyDocument : null]),
+    dutyDocuments,
+    unlinkedReader,
+  );
+  report.totals.reviewedUnlinkedSubscribers = await assertNoUnlinkedSubscribers(
+    queryRunner,
+    dutyDocuments,
+    unlinkedReader,
+    confirmUnmatched,
   );
   const missingExpedientes = await countRows(
     queryRunner,
@@ -1387,6 +1431,7 @@ async function anonymizeTitularInTransaction(
   ) {
     throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
   }
+  if (mode === 'dry-run') await adapter.assertNotSupplier(scope, queryRunner);
   const participantResults = await adapter.applyScope(scope, queryRunner, mode);
   for (const result of participantResults) {
     if (result.selected > 0 && result.table === 'visit_requests') {
@@ -1839,6 +1884,18 @@ function printHelp(): void {
   );
 }
 
+/** Solo textos fijos: el mensaje de cualquier otro error podría llevar datos del titular. */
+export function cliErrorMessage(error: unknown): string {
+  if (error instanceof AnonymizeTitularCliError) return error.message;
+  const response = error instanceof HttpException ? error.getResponse() : null;
+  const code = response && typeof response === 'object' && 'code' in response && response.code;
+  if (code === 'PRIVACY_ERASURE_CANDIDATES_CHANGED')
+    return 'El alcance cambió mientras se ejecutaba: repite el dry-run, revísalo y vuelve a intentarlo. No se aplicaron cambios.';
+  if (code === 'PRIVACY_ERASURE_SUPPLIER_PROFILE')
+    return 'El titular es proveedor: tiene ese rol vigente en Terceros o un perfil de proveedor. Requiere resolución manual. No se aplicaron cambios.';
+  return 'La operación no se completó. No se exponen detalles sensibles; verifica la conexión y el alcance operativo.';
+}
+
 async function main(): Promise<void> {
   ensureCliEnvLoaded();
   const flags = parseAnonymizeTitularArgs(process.argv.slice(2));
@@ -1886,11 +1943,7 @@ async function main(): Promise<void> {
 
 if (require.main === module) {
   main().catch((error: unknown) => {
-    const message =
-      error instanceof AnonymizeTitularCliError
-        ? error.message
-        : 'La operación no se completó. No se exponen detalles sensibles; verifica la conexión y el alcance operativo.';
-    process.stderr.write(`[PRIVACY-ANONYMIZE] ${message}\n`);
+    process.stderr.write(`[PRIVACY-ANONYMIZE] ${cliErrorMessage(error)}\n`);
     process.exitCode = 1;
   });
 }

@@ -411,7 +411,7 @@ export class RetentionExpiryService {
         evaluation = await this.duty.evaluate(
           manager,
           partyId,
-          document && document.hmac,
+          document,
           new Date(`${today}T12:00:00-05:00`),
         );
       } catch (error) {
@@ -551,7 +551,7 @@ export class RetentionExpiryService {
                 await this.duty.evaluate(
                   manager,
                   partyId,
-                  document.hmac,
+                  document,
                   new Date(`${today}T12:00:00-05:00`),
                 )
               ).applies;
@@ -1016,6 +1016,15 @@ export class RetentionExpiryService {
         'REQUEST_CHANGED',
       );
     }
+    const found = await this.titularDocument(manager, item.partyId, locked);
+    await this.erasurePort.lockScope(
+      {
+        requestId: item.requestId,
+        partyId: item.partyId,
+        requesterDocumentHmac: found?.hmac ?? null,
+      },
+      { manager },
+    );
     if (!(await this.markStillOpen(manager, item.partyId))) {
       return this.fail(
         manager,
@@ -1037,7 +1046,7 @@ export class RetentionExpiryService {
         'UNRECONCILED_SCOPE',
       );
     }
-    const evaluation = await this.duty.evaluate(manager, item.partyId, document.hmac);
+    const evaluation = await this.duty.evaluate(manager, item.partyId, document);
     if (evaluation.applies) {
       return this.fail(
         manager,
@@ -1708,7 +1717,8 @@ export class RetentionExpiryService {
     if (/retention policy/i.test(message)) return 'MISSING_POLICY';
     if (/not registered|no.+disponible|ServiceUnavailable/i.test(message))
       return 'PORT_UNAVAILABLE';
-    if (/UNRECONCILED_TITULAR|sin conciliar/i.test(message)) return 'UNRECONCILED_SCOPE';
+    if (/UNRECONCILED_TITULAR|sin conciliar|datos del titular cambiaron/i.test(message))
+      return 'UNRECONCILED_SCOPE';
     if (/ACTIVE_USER_ACCOUNT|cuenta.*activa/i.test(message)) return 'ACTIVE_ACCOUNT';
     if (/SUPPLIER_PROFILE_LINKED|proveedor/i.test(message)) return 'SUPPLIER_LINKED';
     if (/500 expedientes|TOO_MANY/i.test(message)) return 'TOO_MANY_CANDIDATES';

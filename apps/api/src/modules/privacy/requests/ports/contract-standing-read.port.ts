@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import type { TitularDocument } from '../../ports/personal-data-erasure.port';
 
 export interface ProspectDiscardRow {
   expedienteId: string;
@@ -8,9 +9,10 @@ export interface ProspectDiscardRow {
 }
 
 export abstract class IContractStandingReadPort {
+  /** Suma los suscriptores sin ficha que se prueba que son de quien tiene ese documento. */
   abstract standing(
     partyId: string | null,
-    ctx: { manager: EntityManager; requesterDocumentHmacs?: readonly string[] },
+    ctx: { manager: EntityManager; document: TitularDocument | null },
   ): Promise<{
     subscriberIds: string[];
     contractIds: string[];

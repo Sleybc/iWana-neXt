@@ -616,7 +616,7 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
             }),
             isErasureScopeReconciled: (
               ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
-            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
+            ) => new CrmContractStandingReadAdapter({} as never).isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },

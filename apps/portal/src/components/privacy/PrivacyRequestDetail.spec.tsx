@@ -1000,7 +1000,8 @@ describe('PrivacyRequestDetail · ficha del titular', () => {
 });
 
 describe('PrivacyRequestDetail · otro tipo de documento', () => {
-  const blockerText = 'Hay datos con el mismo número y otro tipo de documento.';
+  const blockerText =
+    'Hay datos que pueden ser de esta persona, pero su documento no basta para confirmarlo.';
   const help =
     'Si son de la misma persona, no marques la casilla: corrige el tipo de documento y, si no puedes, escala el caso.';
   const dialogReview = 'Revisé esos datos y son de otra persona. No se anonimizarán.';

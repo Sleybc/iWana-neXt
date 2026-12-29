@@ -1,13 +1,21 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { QueryRunner } from 'typeorm';
+import type { EntityManager, QueryRunner } from 'typeorm';
+import { TenantContext } from '@iwana/db';
 import { STORAGE_PORT, type StoragePort } from '@iwana/storage';
-import { DocumentTypeParty, type ErasureCategory } from '@iwana/shared';
+import {
+  calculateNitVerificationDigit,
+  DocumentTypeParty,
+  normalizeDocumentNumber,
+  type ErasureCategory,
+} from '@iwana/shared';
+import { decryptAes256Gcm, looksLikeEncryptedAesGcm } from '../../../../common/crypto/aes-gcm.util';
 import type { TitularDocument } from '../../../privacy/ports/personal-data-erasure.port';
 import {
   ANONYMIZED,
   anonymizeConfiguredTable,
   columnOf,
+  hmacForErasure,
   loadErasureKeys,
   markAnonymizedRows,
   normalizeErasureRows,
@@ -32,6 +40,79 @@ function partyDocumentType(stored: string): DocumentTypeParty {
   return (
     Object.values(DocumentTypeParty).find((type) => type === stored) ?? DocumentTypeParty.OTHER
   );
+}
+
+/** Un jurídico puede tener solo el NIT, sin tipo de documento. */
+function subscriberDocumentType(row: {
+  type: string | null;
+  nit: string | null;
+}): DocumentTypeParty | null {
+  if (row.type) return partyDocumentType(row.type);
+  return row.nit ? DocumentTypeParty.NIT : null;
+}
+
+interface StoredDocument {
+  type: DocumentTypeParty | null;
+  /** HMAC de la columna y de cada número normalizado. */
+  hmacs: string[];
+  /** HMAC del NIT al calcularle o quitarle el dígito: una coincidencia solo aquí no prueba nada. */
+  doubtful: string[];
+  /** Hay un número cifrado que no se puede leer. */
+  unreadable: boolean;
+}
+
+/** El número de una fila tal como se guardó y normalizado, para compararlo sin que cuente el formato. */
+function storedDocument(
+  type: DocumentTypeParty | null,
+  hmac: string | null,
+  value: string | null,
+  keys: ErasureKeys,
+  options: { verificationDigit?: string | null; againstNit?: boolean } = {},
+): StoredDocument {
+  const hmacs = hmac ? [hmac] : [];
+  let number = value ?? '';
+  try {
+    if (looksLikeEncryptedAesGcm(number))
+      number = decryptAes256Gcm(number, keys.activeEncryptionKey, keys.previousEncryptionKey);
+  } catch {
+    return { type, hmacs, doubtful: [], unreadable: true };
+  }
+  const hash = (forms: string[]) =>
+    forms
+      .map((form) => normalizeDocumentNumber(type ?? DocumentTypeParty.OTHER, form))
+      .flatMap((form) => (form ? [hmacForErasure(form, keys.hashKey)] : []));
+  const forms = [number];
+  let base = number;
+  if (type === DocumentTypeParty.NIT) {
+    // El dígito escrito tras un guion o en su columna sí se sabe que es el de verificación.
+    base = number.replace(/-\s*\d\s*$/u, '');
+    forms.push(base);
+    if (base && options.verificationDigit) forms.push(`${base}${options.verificationDigit}`);
+  }
+  // El NIT de una persona natural es su cédula más el dígito; entre dos cédulas no hay dígito.
+  const mayDifferInDigit =
+    type === DocumentTypeParty.NIT ||
+    (options.againstNit && (!type || type === DocumentTypeParty.CC));
+  const doubtful = mayDifferInDigit ? nitDigitVariants(base.replace(/\D/gu, '')) : [];
+  return { type, hmacs: [...hmacs, ...hash(forms)], doubtful: hash(doubtful), unreadable: false };
+}
+
+/** El NIT con su dígito calculado y, si el último coincide con el calculado, sin él. */
+function nitDigitVariants(nit: string): string[] {
+  // El cálculo lanza con más de 15 cifras.
+  if (!/^\d{2,15}$/u.test(nit)) return [];
+  const base = nit.slice(0, -1);
+  return [
+    `${nit}${calculateNitVerificationDigit(nit)}`,
+    ...(calculateNitVerificationDigit(base) === nit.slice(-1) ? [base] : []),
+  ];
+}
+
+export interface UnlinkedSubscriber {
+  id: string;
+  expedienteId: string | null;
+  /** Falso si no se sabe si es la misma persona. */
+  proven: boolean;
 }
 
 /**
@@ -392,6 +473,8 @@ async function anonymizeNonNullTextRows(
 
 @Injectable()
 export class CrmTitularErasureParticipant implements TitularErasureParticipant {
+  private readonly logger = new Logger(CrmTitularErasureParticipant.name);
+
   constructor(
     private readonly config: ConfigService,
     /**
@@ -482,6 +565,131 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
       [expedienteIds, subscriberIds],
     )) as Array<{ type: string | null; hmac: string; linked: boolean }>;
     return rows.map((row) => ({ ...row, type: row.type ? partyDocumentType(row.type) : null }));
+  }
+
+  /**
+   * Suscriptores sin ficha y sin anonimizar con ese número: el borrado no los alcanza. No prueban
+   * identidad otro tipo de documento o ninguno, un número ilegible ni un NIT que solo coincide
+   * calculándole o quitándole el dígito de verificación.
+   */
+  async findUnlinkedSubscribers(
+    qr: Pick<EntityManager, 'query'>,
+    document: TitularDocument,
+    keys?: ErasureKeys,
+  ): Promise<UnlinkedSubscriber[]> {
+    const { type, hmac } = document;
+    if (!hmac) return [];
+    return this.unlinkedSubscribers(qr, [hmac], keys ?? loadErasureKeys(this.config), type);
+  }
+
+  /** ¿Hay un suscriptor sin ficha y sin anonimizar con el número del expediente? */
+  async hasUnlinkedSubscriber(qr: QueryRunner, expedienteId: string): Promise<boolean> {
+    const keys = loadErasureKeys(this.config);
+    const [row] = (await qr.query(
+      `SELECT document_type AS type, document_number_hmac AS hmac,
+              document_number_encrypted AS number,
+              COALESCE(fiscal_document_encrypted, fiscal_document) AS fiscal
+         FROM expediente_records WHERE id = $1::uuid`,
+      [expedienteId],
+    )) as Array<Record<'type' | 'hmac' | 'number' | 'fiscal', string | null>>;
+    if (!row) return false;
+    const documents = [
+      storedDocument(row.type ? partyDocumentType(row.type) : null, row.hmac, row.number, keys),
+      storedDocument(DocumentTypeParty.NIT, null, row.fiscal, keys),
+    ];
+    const hmacs = documents.flatMap((document) => document.hmacs);
+    const unreadable = documents.some((document) => document.unreadable);
+    if (hmacs.length === 0 && !unreadable) return false;
+    return (await this.unlinkedSubscribers(qr, unreadable ? null : hmacs, keys)).length > 0;
+  }
+
+  /** `hmacs` nulo: no se sabe el número y ninguno se puede descartar. */
+  private async unlinkedSubscribers(
+    qr: Pick<EntityManager, 'query'>,
+    hmacs: string[] | null,
+    keys: ErasureKeys,
+    type: DocumentTypeParty | null = null,
+  ): Promise<UnlinkedSubscriber[]> {
+    // El número no viaja como parámetro: se compara aquí.
+    const rows = (await qr.query(
+      `SELECT id::text AS id, expediente_id::text AS expediente_id, document_type AS type,
+              document_number_hmac AS hmac, document_number_encrypted AS number, nit,
+              nit_verification_digit AS nit_digit
+         FROM subscribers
+        WHERE party_id IS NULL AND anonymized_at IS NULL AND tenant_id = $1
+        ORDER BY id`,
+      [TenantContext.getOrThrow().tenantId],
+    )) as Array<
+      { id: string } & Record<
+        'expediente_id' | 'type' | 'hmac' | 'number' | 'nit' | 'nit_digit',
+        string | null
+      >
+    >;
+    const unreadable: string[] = [];
+    const matches = rows.flatMap((row) => {
+      const documents = [
+        storedDocument(subscriberDocumentType(row), row.hmac, row.number, keys, {
+          againstNit: type === DocumentTypeParty.NIT,
+        }),
+        storedDocument(DocumentTypeParty.NIT, null, row.nit, keys, {
+          verificationDigit: row.nit_digit,
+        }),
+      ];
+      const illegible = documents.some((document) => document.unreadable);
+      if (illegible) unreadable.push(row.id);
+      const matching = documents.filter(
+        (document) => !hmacs || document.hmacs.some((hmac) => hmacs.includes(hmac)),
+      );
+      if (
+        matching.length === 0 &&
+        !illegible &&
+        !documents.some(({ doubtful }) => doubtful.some((hmac) => hmacs?.includes(hmac)))
+      ) {
+        return [];
+      }
+      const proven = matching.some((document) => type !== null && document.type === type);
+      return [{ id: row.id, expedienteId: row.expediente_id, proven }];
+    });
+    if (unreadable.length > 0)
+      this.logger.warn(
+        `${unreadable.length} suscriptor(es) sin ficha con un número de documento ilegible: revísalos antes de suprimir. Identificadores (máximo 20): ${unreadable.slice(0, 20).join(', ')}.`,
+      );
+    return matches;
+  }
+
+  /**
+   * Suscriptores de las fichas y, después, expedientes del documento, enlazados o indicados. Con
+   * `lock` los toma en ese orden, el de `assertTitularWritable`.
+   */
+  async findScopeIds(
+    qr: QueryRunner,
+    scope: { partyIds: string[]; documentHmac: string | null; expedienteIds: string[] },
+    lock: boolean,
+  ): Promise<string[]> {
+    const subscriberIds = await this.findScopeSubscriberIds(qr, scope.partyIds, [], lock);
+    const expedientes = (await qr.query(
+      `SELECT id::text AS id FROM expediente_records
+        WHERE document_number_hmac = $1 OR id = ANY($2::uuid[])
+           OR id IN (SELECT expediente_id FROM subscribers WHERE party_id = ANY($3::uuid[]))
+        ORDER BY id ${lock ? 'FOR UPDATE' : ''}`,
+      [scope.documentHmac, scope.expedienteIds, scope.partyIds],
+    )) as Array<{ id: string }>;
+    return [...subscriberIds, ...expedientes.map((row) => row.id)];
+  }
+
+  /** Suscriptores de las fichas y los indicados. */
+  async findScopeSubscriberIds(
+    qr: QueryRunner,
+    partyIds: string[],
+    subscriberIds: string[],
+    lock: boolean,
+  ): Promise<string[]> {
+    const rows = (await qr.query(
+      `SELECT id::text AS id FROM subscribers
+        WHERE party_id = ANY($1::uuid[]) OR id = ANY($2::uuid[]) ORDER BY id ${lock ? 'FOR UPDATE' : ''}`,
+      [partyIds, subscriberIds],
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
   }
 
   async findSubscriberIds(qr: QueryRunner, partyIds: string[]): Promise<string[]> {

@@ -1,0 +1,898 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  AuditLog,
+  resolveMigrationDbCredentials,
+  runInTenantSchema,
+  TenantContext,
+} from '@iwana/db';
+import {
+  ConsentStatus,
+  ConsentType,
+  DocumentTypeParty,
+  ExpedienteStatus,
+  PartyRoleType,
+  PartyType,
+} from '@iwana/shared';
+import { DataSource, type EntityManager, type QueryRunner } from 'typeorm';
+import {
+  anonymizeTitularInTenantSchema,
+  createErasureAdapter,
+} from '../../../cli/anonymize-titular';
+import { encryptAes256Gcm } from '../../../common/crypto/aes-gcm.util';
+import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
+import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { AuditService } from '../../audit/audit.service';
+import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
+import { PartyWriteAdapter } from '../../parties/adapters/party-write.adapter';
+import { PartyContact } from '../../parties/entities/party-contact.entity';
+import { PartyRole } from '../../parties/entities/party-role.entity';
+import { Party } from '../../parties/entities/party.entity';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
+import { PartyRoleService } from '../../parties/services/party-role.service';
+import { PartyTitularAccessService } from '../../parties/services/party-titular-access.service';
+import { PrivacyAuthorizationAdapter } from '../../privacy/authorizations/privacy-authorization.adapter';
+import { DataAuthorizationEntity } from '../../privacy/entities/data-authorization.entity';
+import { LegalTextEntity } from '../../privacy/entities/legal-text.entity';
+import { PartyPrivacyMarkEntity } from '../../privacy/entities/party-privacy-mark.entity';
+import { LegalTextsService } from '../../privacy/legal-texts/legal-texts.service';
+import { PrivacyMarksAdapter } from '../../privacy/marks/privacy-marks.adapter';
+import { PrivacyRequestsService } from '../../privacy/requests/requests.service';
+import { ConservationDutyService } from '../../privacy/retention/conservation-duty.service';
+import { RetentionExpiryService } from '../../privacy/retention/retention-expiry.service';
+import { SalesAttribution } from '../attributions/entities/sales-attribution.entity';
+import { Contract } from '../contracts/entities/contract.entity';
+import { ContractsService } from '../contracts/contracts.service';
+import { ConsentRecord } from '../expedientes/entities/consent-record-v2.entity';
+import { ContactAttempt } from '../expedientes/entities/contact-attempt.entity';
+import { CoverageCheck } from '../expedientes/entities/coverage-check.entity';
+import { CrmConversionFailure } from '../expedientes/entities/crm-conversion-failure.entity';
+import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
+import { StatusChange } from '../expedientes/entities/status-change.entity';
+import { CrmContractImpersonationAdapter } from '../privacy-adapters/crm-contract-impersonation.adapter';
+import { CrmContractStandingReadAdapter } from '../privacy-adapters/crm-contract-standing-read.adapter';
+import { CrmTitularErasureParticipant } from '../privacy-adapters/titular-erasure/crm-titular-erasure.participant';
+import { Subscriber } from '../subscribers/entities/subscriber.entity';
+import { SubscriberCreationService } from '../subscribers/subscriber-creation.service';
+import { SubscriberFiscalCompletenessService } from '../subscribers/subscriber-fiscal-completeness.service';
+import { SubscriberStatusTransitionService } from '../subscribers/subscriber-status-transition.service';
+import { SubscribersService } from '../subscribers/subscribers.service';
+import { VatTreatmentService } from '../subscribers/vat-treatment.service';
+import {
+  applyTenantMigrationsInOrder,
+  createTenantDataSource,
+} from '../../../../../../packages/database/src/migrations/tenant/runner';
+import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+
+/**
+ * Cerrojos de la supresión frente a altas y conversiones simultáneas, y rol de proveedor, contra
+ * PostgreSQL real con conexiones distintas. Datos ficticios.
+ */
+const describeWithDb =
+  process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true' ? describe : describe.skip;
+const allowedDatabaseName = /^(test|iwana_it_[a-z0-9_]+)$/u;
+const keyHex = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const key = Buffer.from(keyHex, 'hex');
+const { CC } = DocumentTypeParty;
+const VENCIDO = '2015-03-01T12:00:00Z';
+
+jest.setTimeout(300_000);
+
+describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () => {
+  const schemaName = ephemeralSchemaName('tenant_erasure_locks_');
+  const s = `"${schemaName}"`;
+  const tenantId = randomUUID();
+  const tenantSlug = `erasure-locks-${schemaName.slice(-10)}`;
+  const actorId = randomUUID();
+  const legalTextId = randomUUID();
+
+  let dataSource: DataSource;
+  let requests: PrivacyRequestsService;
+  let engine: RetentionExpiryService;
+  let conversion: SubscriberCreationService;
+  let partyWrite: PartyWriteAdapter;
+  let roles: PartyRoleService;
+  let contracts: ContractsService;
+  /** Se ejecuta dentro del alta del contrato, con el suscriptor tomado y la marca ya comprobada. */
+  let duringContract: (manager: EntityManager) => Promise<void> = async () => undefined;
+  let partyAccess: PartyTitularAccessService;
+
+  const inTenant = <T>(operation: () => Promise<T>): Promise<T> =>
+    TenantContext.run({ tenantId, schemaName, tenantSlug }, operation);
+  const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
+    (await dataSource.query(sql, params)) as T[];
+  const hmac = (document: string) => hmacPii(document, key);
+  const settle = <T>(pending: Promise<T>) =>
+    pending.then(
+      (value) => ({ value, error: undefined }),
+      (error: unknown) => ({ value: undefined, error: error as Record<string, unknown> }),
+    );
+  /** Código de dominio o de PostgreSQL: un 40P01 se ve tal cual. */
+  const codeOf = (error: unknown) => {
+    const source = error as { response?: { code?: string }; code?: string; message?: string };
+    return source?.response?.code ?? source?.code ?? source?.message;
+  };
+
+  /** Transacción de otra sesión que retiene lo que tome `sql` hasta `release`. */
+  async function hold(sql: string, params: unknown[] = []) {
+    const runner = dataSource.createQueryRunner();
+    await runner.startTransaction();
+    await runner.query(`SET LOCAL search_path TO ${s}, public`);
+    await runner.query(sql, params);
+    const [{ pid }] = (await runner.query('SELECT pg_backend_pid() AS pid')) as [{ pid: number }];
+    return {
+      pid,
+      runner,
+      release: async () => {
+        if (runner.isReleased) return;
+        if (runner.isTransactionActive) await runner.commitTransaction();
+        await runner.release();
+      },
+    };
+  }
+
+  /** Espera a que otra sesión quede detenida por `blockerPid` y devuelve su pid. */
+  async function waitBlockedBy(blockerPid: number): Promise<number> {
+    const deadline = Date.now() + 8_000;
+    while (Date.now() < deadline) {
+      const [row] = await q<{ pid: number }>(
+        `SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND $1 = ANY(pg_blocking_pids(pid)) LIMIT 1`,
+        [blockerPid],
+      );
+      if (row) return row.pid;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('Nadie quedó esperando el cerrojo.');
+  }
+
+  async function insertParty(document: string | null, deleted = false): Promise<string> {
+    const id = randomUUID();
+    await q(
+      `INSERT INTO ${s}.party (id, party_type, document_type, document_number, display_name,
+         document_number_hmac, deleted_at)
+       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio', $3, $4)`,
+      [
+        id,
+        encryptAes256Gcm(document ?? 'sintetico', key),
+        document && hmac(document),
+        deleted ? new Date() : null,
+      ],
+    );
+    return id;
+  }
+
+  async function insertSubscriber(
+    partyId: string | null,
+    status: 'TERMINATED' | 'DRAFT',
+    terminatedAt: string | null,
+    runner: Pick<QueryRunner, 'query'> = dataSource as never,
+    document: string | null = null,
+  ): Promise<string> {
+    const id = randomUUID();
+    await runner.query(
+      `INSERT INTO ${s}.subscribers
+         (id, tenant_id, party_id, person_type, customer_segment, document_type,
+          document_number_encrypted, first_name, last_name, stratum, email_encrypted,
+          phone_encrypted, vat_treatment, tax_regime, vat_responsibility, address, created_by,
+          rut_responsibilities)
+       VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', $5, 'Nombre ficticio',
+         'Apellido ficticio', 3, 'sintetico', 'sintetico', 'STANDARD', 'SIMPLIFIED', 'RESPONSABLE',
+         'Dirección ficticia', $4, '{O-13}')`,
+      [id, tenantId, partyId, actorId, document ? encryptAes256Gcm(document, key) : 'sintetico'],
+    );
+    await runner.query(
+      `INSERT INTO ${s}.contracts (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, status,
+         terminated_at, additional_product_ids, additional_service_ids)
+       VALUES ($1, $2, $3, 'plan-sintetico', '{}'::jsonb, $4, $5, '{}', '{}')`,
+      [randomUUID(), tenantId, id, status, terminatedAt],
+    );
+    return id;
+  }
+
+  /** Oportunidad lista para convertir, con la autorización que exige el alta. */
+  async function insertOpportunity(document: string): Promise<string> {
+    const id = randomUUID();
+    await q(
+      `INSERT INTO ${s}.expediente_records (id, tenant_id, status, full_name, first_name, last_name,
+         document_type, person_type, stratum, document_number_encrypted, document_number_hmac,
+         email_primary_encrypted, phone_primary_encrypted, address, municipality, created_by)
+       VALUES ($1, $2, $3, 'Persona ficticia', 'Persona', 'Ficticia', 'CC', 'PERSONA_NATURAL', 2, $4,
+         $5, $6, $7, 'Dirección ficticia', 'Municipio ficticio', $8)`,
+      [
+        id,
+        tenantId,
+        ExpedienteStatus.LISTO_PARA_INSTALACION,
+        encryptAes256Gcm(document, key),
+        hmac(document),
+        encryptAes256Gcm('titular@example.invalid', key),
+        encryptAes256Gcm('3000000000', key),
+        actorId,
+      ],
+    );
+    await runInTenantSchema(dataSource, schemaName, (qr) =>
+      qr.manager.save(
+        ConsentRecord,
+        Object.assign(new ConsentRecord(), {
+          tenantId,
+          expedienteId: id,
+          legacyProspectId: id,
+          consentType: ConsentType.TRATAMIENTO_DATOS,
+          status: ConsentStatus.ACEPTADO,
+          legacyAccepted: true,
+          channel: 'WEB',
+          obtainedAt: new Date('2026-10-01T12:00:00Z'),
+          ipAddress: '127.0.0.1',
+          legalTextVersion: 'privacy-v1',
+        }),
+      ),
+    );
+    return id;
+  }
+
+  /** Supresión en trámite, lista para resolver o rechazar. */
+  async function openSuppression(
+    partyId: string,
+    document: string,
+    requesterKind: 'TITULAR' | 'APODERADO' = 'TITULAR',
+  ): Promise<string> {
+    const created = await inTenant(() =>
+      requests.create(
+        {
+          kind: 'CONSULTA',
+          right: 'SUPRIMIR',
+          requesterKind,
+          requesterName: 'Solicitante ficticio',
+          requesterDocumentType: CC,
+          requesterDocument: document,
+          requesterContact: 'solicitante@example.invalid',
+          identityVerificationMethod: 'DOCUMENTO_PRESENCIAL',
+          partyId,
+        },
+        actorId,
+      ),
+    );
+    const { id } = created.request;
+    await inTenant(() => requests.transition(id, 'complete', {}, actorId));
+    return id;
+  }
+
+  /** Supresión negada por deber legal con la ficha bloqueada, para el motor. */
+  async function rejectedSuppression(partyId: string, document: string): Promise<string> {
+    const id = randomUUID();
+    await q(
+      `INSERT INTO ${s}.data_subject_requests
+         (id, requester_kind, kind, "right", status, received_at, due_at, party_id,
+          identity_verification_method, identity_verified_at, identity_verified_by, legal_basis,
+          requester_document_hmac, requester_document_type, resolved_at)
+       VALUES ($1, 'TITULAR', 'CONSULTA', 'SUPRIMIR', 'NO_PROCEDENTE', '2020-05-10T12:00:00Z',
+         '2020-05-30', $2, 'DOCUMENTO_PRESENCIAL', '2020-05-20T12:00:00Z', $3,
+         'DEBER_LEGAL_CONSERVACION', $4, 'CC', '2020-06-01T12:00:00Z')`,
+      [id, partyId, actorId, hmac(document)],
+    );
+    await q(
+      `INSERT INTO ${s}.party_privacy_marks (party_id, mark, event, request_id, actor_id)
+       VALUES ($1, 'DATOS_BLOQUEADOS', 'OPEN', $2, $3)`,
+      [partyId, id, actorId],
+    );
+    return id;
+  }
+
+  const resolve = (id: string, expedienteIds: string[], additionalPartyIds: string[] = []) =>
+    inTenant(() =>
+      requests.transition(
+        id,
+        'resolve',
+        {
+          responseText: 'Respuesta ficticia.',
+          responseChannel: 'EMAIL',
+          erasure: { confirm: true, expedienteIds, additionalPartyIds },
+        },
+        actorId,
+      ),
+    );
+  const reject = (id: string) =>
+    inTenant(() =>
+      requests.transition(
+        id,
+        'reject',
+        {
+          responseText: 'Respuesta ficticia.',
+          responseChannel: 'EMAIL',
+          legalBasis: 'DEBER_LEGAL_CONSERVACION',
+        },
+        actorId,
+      ),
+    );
+  const runEngine = () =>
+    runInTenantSchema(dataSource, schemaName, (qr) =>
+      inTenant(() => engine.runTenantBatch(qr.manager, { actorId, runId: randomUUID() })),
+    );
+  const engineReason = async (partyId: string) =>
+    (
+      await q<{ estado: string; reason_code: string | null }>(
+        `SELECT estado, reason_code FROM ${s}.privacy_retention_expiry_runs
+          WHERE tipo = 'TITULAR' AND target_id = $1`,
+        [partyId],
+      )
+    )[0];
+  const runCli = (id: string, expedienteIds: string[], mode: 'apply' | 'dry-run' = 'apply') =>
+    anonymizeTitularInTenantSchema(
+      dataSource,
+      schemaName,
+      id,
+      expedienteIds,
+      false,
+      { hashKey: key, activeEncryptionKey: key, previousEncryptionKey: null },
+      mode,
+    );
+  const convert = (expedienteId: string) =>
+    inTenant(() => conversion.createFromExpediente(expedienteId, actorId));
+  const erased = async (table: 'party' | 'expediente_records', id: string) =>
+    (
+      await q<{ erased: boolean }>(
+        `SELECT anonymized_at IS NOT NULL AS erased FROM ${s}.${table} WHERE id = $1`,
+        [id],
+      )
+    )[0]?.erased;
+  const marksOf = async (partyId: string) =>
+    (
+      await q<{ event: string }>(
+        `SELECT event FROM ${s}.party_privacy_marks WHERE party_id = $1 AND mark = 'DATOS_BLOQUEADOS'`,
+        [partyId],
+      )
+    ).map((row) => row.event);
+
+  beforeAll(async () => {
+    const databaseName = process.env['DB_NAME'] ?? '';
+    if (!allowedDatabaseName.test(databaseName)) {
+      throw new Error('Cerrojos de supresión: DB_NAME debe ser test o iwana_it_*.');
+    }
+    const credentials = resolveMigrationDbCredentials();
+    dataSource = new DataSource({
+      type: 'postgres',
+      host: process.env['DB_HOST'] ?? '127.0.0.1',
+      port: Number.parseInt(process.env['DB_PORT'] ?? '5432', 10),
+      username: credentials.username,
+      password: credentials.password,
+      database: databaseName,
+      entities: [
+        AuditLog,
+        Party,
+        PartyRole,
+        PartyContact,
+        Subscriber,
+        ExpedienteRecord,
+        ContactAttempt,
+        ConsentRecord,
+        Contract,
+        CoverageCheck,
+        StatusChange,
+        SalesAttribution,
+        CrmConversionFailure,
+        DataAuthorizationEntity,
+        LegalTextEntity,
+        PartyPrivacyMarkEntity,
+      ],
+      migrations: [],
+      synchronize: false,
+      logging: false,
+      extra: {
+        max: 8,
+        min: 1,
+        connectionTimeoutMillis: 5_000,
+        // Nada se queda colgado: una espera sin fin falla como 55P03.
+        options: '-c lock_timeout=15000',
+      },
+    });
+    await dataSource.initialize();
+    await dataSource.query(`CREATE SCHEMA ${s}`);
+    await dataSource.query(
+      `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
+       VALUES ($1, 'Cerrojos de supresión sintético', $2, $3, 'ACTIVE', 'locks@example.invalid')`,
+      [tenantId, tenantSlug, schemaName],
+    );
+    const tenantDataSource = createTenantDataSource(dataSource, schemaName, tenantSlug);
+    await tenantDataSource.initialize();
+    try {
+      await applyTenantMigrationsInOrder(tenantDataSource);
+    } finally {
+      await tenantDataSource.destroy();
+    }
+    await q(
+      `INSERT INTO ${s}.legal_texts (id, type, version, sha256, content, published_at)
+       VALUES ($1, 'AUTORIZACION', 'privacy-v1', repeat('a', 64), 'Texto ficticio', now())`,
+      [legalTextId],
+    );
+
+    const config = new ConfigService({
+      MFA_ENCRYPTION_KEY: keyHex,
+      PII_ENCRYPTION_KEY: keyHex,
+      PII_HASH_KEY: keyHex,
+    });
+    const audit = new AuditService(dataSource, { log: jest.fn() } as never);
+    const erasure = createErasureAdapter(config);
+    const standing = new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(config));
+    const billing = new BillingStandingReadAdapter();
+    const pqr = new PqrRetentionReadAdapter();
+    const titularParties = new TitularPartyReadAdapter();
+    const marks = new PrivacyMarksAdapter(dataSource);
+    const authorizations = new PrivacyAuthorizationAdapter(dataSource);
+    requests = new PrivacyRequestsService(
+      dataSource,
+      config,
+      audit,
+      new CrmContractImpersonationAdapter(dataSource, new EventEmitter2(), audit),
+      standing,
+      { findOne: jest.fn() } as never,
+      { getEffectivePermissionsForUser: jest.fn(async () => []) } as never,
+      erasure,
+      billing,
+      pqr,
+      undefined,
+      titularParties,
+    );
+    engine = new RetentionExpiryService(
+      new ConservationDutyService(standing, billing, pqr),
+      standing,
+      erasure,
+      audit as never,
+      pqr,
+      titularParties,
+    );
+    partyWrite = new PartyWriteAdapter(config, marks);
+    roles = new PartyRoleService(dataSource);
+    contracts = new ContractsService(
+      dataSource,
+      {
+        getPlanById: async () => ({ isActive: true }),
+        createSnapshot: async (
+          _tenantId: string,
+          _schemaName: string,
+          planId: string,
+          _segment: string,
+          { manager }: { manager: EntityManager },
+        ) => {
+          await duringContract(manager);
+          return {
+            planId,
+            name: 'Plan ficticio',
+            monthlyPrice: 0,
+            installationFee: 0,
+            snapshotAt: new Date(),
+          };
+        },
+        getItemVatTreatments: async () => [],
+      } as never,
+      {} as never,
+      audit,
+      {} as never,
+      config,
+      new SubscriberFiscalCompletenessService(),
+      {} as never,
+      authorizations,
+      marks,
+    );
+    partyAccess = new PartyTitularAccessService(dataSource, marks, audit);
+    conversion = new SubscriberCreationService(
+      dataSource,
+      config,
+      new SubscribersService(
+        dataSource,
+        config,
+        new VatTreatmentService(),
+        new SubscriberStatusTransitionService(
+          dataSource,
+          audit,
+          new SubscriberFiscalCompletenessService(),
+          authorizations,
+        ),
+        audit,
+        partyWrite,
+        { getPlansByIds: async () => new Map() } as never,
+        authorizations,
+        authorizations,
+        new LegalTextsService(dataSource, audit),
+        marks,
+      ),
+      new EventEmitter2(),
+      audit,
+    );
+  }, 180_000);
+
+  afterAll(async () => {
+    if (!dataSource?.isInitialized) return;
+    if (!/^tenant_erasure_locks_itx[0-9a-z]{8}[a-f0-9]{8}$/u.test(schemaName)) {
+      throw new Error('Schema de limpieza inválido.');
+    }
+    try {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${s} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [tenantId]);
+    } finally {
+      await dataSource.destroy();
+    }
+  });
+
+  const newDocument = () => String(randomInt(100_000_000, 999_999_999));
+
+  describe('rechazo por deber legal frente a un alta', () => {
+    const VIGENTE = '2024-01-10T12:00:00Z';
+    const ensureParty = (document: string, runner: QueryRunner) =>
+      inTenant(() =>
+        partyWrite.ensurePartyWithRole(
+          {
+            partyType: PartyType.NATURAL,
+            documentType: CC,
+            documentNumber: document,
+            displayName: 'Persona ficticia',
+          },
+          PartyRoleType.CUSTOMER,
+          { manager: runner.manager, actorUserId: actorId },
+        ),
+      );
+
+    it('si gana el alta, el rechazo espera y decide con el contrato que ella dejó', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
+      const id = await openSuppression(partyId, document);
+
+      const signUp = await hold('SELECT 1');
+      try {
+        await ensureParty(document, signUp.runner);
+        await insertSubscriber(partyId, 'DRAFT', null, signUp.runner);
+        const rejection = settle(reject(id));
+        const first = await Promise.race([
+          waitBlockedBy(signUp.pid).then(() => 'espera'),
+          rejection.then(() => 'termina'),
+        ]);
+        await signUp.release();
+        const { error } = await rejection;
+
+        expect(first).toBe('espera');
+        expect(codeOf(error)).toContain('fundamento');
+        expect(await marksOf(partyId)).toEqual([]);
+      } finally {
+        await signUp.release();
+      }
+    });
+
+    it('si gana el rechazo, el alta espera y se niega', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
+      const id = await openSuppression(partyId, document);
+
+      // Detiene el rechazo con la marca ya abierta y sin confirmar.
+      const gate = await hold(`LOCK TABLE ${s}.data_subject_request_events IN SHARE MODE`);
+      const signUp = await hold('SELECT 1');
+      try {
+        const rejection = settle(reject(id));
+        const rejectionPid = await waitBlockedBy(gate.pid);
+        const second = settle(ensureParty(document, signUp.runner));
+        const first = await Promise.race([
+          waitBlockedBy(rejectionPid).then(() => 'espera'),
+          second.then(() => 'termina'),
+        ]);
+        await gate.release();
+
+        expect((await rejection).error).toBeUndefined();
+        expect(first).toBe('espera');
+        expect(codeOf((await second).error)).toBe('PRIVACY_DATA_BLOCKED');
+        expect(await marksOf(partyId)).toEqual(['OPEN']);
+      } finally {
+        await gate.release();
+        await signUp.release();
+      }
+    });
+
+    const createContract = (subscriberId: string) =>
+      inTenant(() =>
+        contracts.create(
+          { subscriberId, planId: randomUUID(), expectedMonthlyPrice: 0 } as never,
+          actorId,
+        ),
+      );
+    const contractsOf = async (subscriberId: string) =>
+      (
+        await q<{ status: string }>(
+          `SELECT status FROM ${s}.contracts WHERE subscriber_id = $1 ORDER BY status`,
+          [subscriberId],
+        )
+      ).map((row) => row.status);
+    /** Titular con contrato terminado y autorización: se le puede vender y también rechazar. */
+    async function arrangeCustomer() {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      const subscriberId = await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
+      await q(
+        `INSERT INTO ${s}.data_authorizations
+           (party_id, purpose, kind, granted, channel, legal_text_id, captured_by, captured_at)
+         VALUES ($1, 'TRATAMIENTO_CONTRACTUAL', 'GRANT', true, 'PRESENCIAL', $2, $3, now())`,
+        [partyId, legalTextId, actorId],
+      );
+      return { partyId, subscriberId, id: await openSuppression(partyId, document) };
+    }
+
+    it('si gana un contrato nuevo del suscriptor, el rechazo espera y decide con él', async () => {
+      const { partyId, subscriberId, id } = await arrangeCustomer();
+      let resume = () => undefined as void;
+      const paused = new Promise<void>((done) => (resume = done));
+      const contractPid = new Promise<number>((done) => {
+        duringContract = async (manager) => {
+          const [{ pid }] = (await manager.query('SELECT pg_backend_pid() AS pid')) as [
+            { pid: number },
+          ];
+          done(pid);
+          await paused;
+        };
+      });
+      try {
+        const contract = settle(createContract(subscriberId));
+        const pid = await Promise.race([
+          contractPid,
+          contract.then(({ error }) => {
+            throw error;
+          }),
+        ]);
+        const rejection = settle(reject(id));
+        const first = await Promise.race([
+          waitBlockedBy(pid).then(() => 'espera'),
+          rejection.then(() => 'termina'),
+        ]);
+        resume();
+
+        expect((await contract).error).toBeUndefined();
+        const { error } = await rejection;
+        expect(first).toBe('espera');
+        expect(codeOf(error)).toContain('fundamento');
+        expect(await marksOf(partyId)).toEqual([]);
+        expect(await contractsOf(subscriberId)).toEqual(['DRAFT', 'TERMINATED']);
+      } finally {
+        resume();
+        duringContract = async () => undefined;
+      }
+    });
+
+    it('si gana el rechazo, el contrato nuevo del suscriptor espera y se niega', async () => {
+      const { partyId, subscriberId, id } = await arrangeCustomer();
+      const gate = await hold(`LOCK TABLE ${s}.data_subject_request_events IN SHARE MODE`);
+      try {
+        const rejection = settle(reject(id));
+        const rejectionPid = await waitBlockedBy(gate.pid);
+        const contract = settle(createContract(subscriberId));
+        const first = await Promise.race([
+          waitBlockedBy(rejectionPid).then(() => 'espera'),
+          contract.then(() => 'termina'),
+        ]);
+        await gate.release();
+
+        expect((await rejection).error).toBeUndefined();
+        expect(first).toBe('espera');
+        expect(codeOf((await contract).error)).toBe('PRIVACY_DATA_BLOCKED');
+        expect(await marksOf(partyId)).toEqual(['OPEN']);
+        expect(await contractsOf(subscriberId)).toEqual(['TERMINATED']);
+      } finally {
+        await gate.release();
+      }
+    });
+
+    it('toma también el suscriptor sin ficha que es del titular', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
+      const unlinkedId = await insertSubscriber(null, 'TERMINATED', VIGENTE, undefined, document);
+      const id = await openSuppression(partyId, document);
+      const writer = await hold('SELECT 1 FROM subscribers WHERE id = $1 FOR UPDATE', [unlinkedId]);
+      try {
+        const rejection = settle(reject(id));
+        const first = await Promise.race([
+          waitBlockedBy(writer.pid).then(() => 'espera'),
+          rejection.then(() => 'termina'),
+        ]);
+        await writer.release();
+
+        expect((await rejection).error).toBeUndefined();
+        expect(first).toBe('espera');
+      } finally {
+        await writer.release();
+        await q(`DELETE FROM ${s}.contracts WHERE subscriber_id = $1`, [unlinkedId]);
+        await q(`DELETE FROM ${s}.subscribers WHERE id = $1`, [unlinkedId]);
+      }
+    });
+
+    it('toma el suscriptor que dejó el alta mientras esperaba', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
+      const id = await openSuppression(partyId, document);
+      const gate = await hold(`LOCK TABLE ${s}.data_subject_request_events IN SHARE MODE`);
+      const signUp = await hold('SELECT 1');
+      try {
+        await ensureParty(document, signUp.runner);
+        const newId = await insertSubscriber(partyId, 'TERMINATED', VIGENTE, signUp.runner);
+        const rejection = settle(reject(id));
+        await waitBlockedBy(signUp.pid);
+        await signUp.release();
+        await waitBlockedBy(gate.pid);
+
+        const taken = await settle(
+          q(`SELECT 1 FROM ${s}.subscribers WHERE id = $1 FOR UPDATE NOWAIT`, [newId]),
+        );
+        await gate.release();
+        expect((await rejection).error).toBeUndefined();
+        expect(codeOf(taken.error)).toBe('55P03');
+      } finally {
+        await gate.release();
+        await signUp.release();
+      }
+    });
+
+    it('toma también la ficha asignada que la búsqueda por documento no devuelve', async () => {
+      const partyId = await insertParty(null);
+      await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
+      const id = await openSuppression(partyId, newDocument(), 'APODERADO');
+
+      const writer = await hold('SELECT 1 FROM party WHERE id = $1 FOR NO KEY UPDATE', [partyId]);
+      try {
+        const rejection = settle(reject(id));
+        const first = await Promise.race([
+          waitBlockedBy(writer.pid).then(() => 'espera'),
+          rejection.then(() => 'termina'),
+        ]);
+        await writer.release();
+
+        expect((await rejection).error).toBeUndefined();
+        expect(first).toBe('espera');
+      } finally {
+        await writer.release();
+      }
+    });
+  });
+
+  describe.each(['API', 'motor', 'CLI'] as const)('supresión por %s y conversión', (source) => {
+    async function arrange() {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VENCIDO);
+      const expedienteId = await insertOpportunity(document);
+      const id =
+        source === 'motor'
+          ? await rejectedSuppression(partyId, document)
+          : await openSuppression(partyId, document);
+      const erase = (): Promise<unknown> =>
+        source === 'API'
+          ? resolve(id, [expedienteId])
+          : source === 'motor'
+            ? runEngine()
+            : runCli(id, [expedienteId]);
+      return { document, partyId, expedienteId, erase };
+    }
+
+    it('con la conversión primero no hay interbloqueo', async () => {
+      const { document, partyId, expedienteId, erase } = await arrange();
+      // Detiene la conversión con su oportunidad tomada y antes de llegar a la ficha.
+      const gate = await hold('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `party:CC:${hmac(document)}`,
+      ]);
+      try {
+        const converted = settle(convert(expedienteId));
+        const conversionPid = await waitBlockedBy(gate.pid);
+        const erasure = settle(erase());
+        await waitBlockedBy(conversionPid);
+        await gate.release();
+        const [conversionResult, erasureResult] = await Promise.all([converted, erasure]);
+
+        if (source === 'motor') {
+          // La ficha está bloqueada: la conversión se niega y el motor sigue.
+          expect(codeOf(conversionResult.error)).toBe('PRIVACY_DATA_BLOCKED');
+          expect(erasureResult.error).toBeUndefined();
+          expect(await engineReason(partyId)).toEqual({ estado: 'COMPLETE', reason_code: null });
+        } else {
+          expect(conversionResult.error).toBeUndefined();
+          expect(codeOf(erasureResult.error)).toBe('PRIVACY_ERASURE_CANDIDATES_CHANGED');
+        }
+        expect(await erased('party', partyId)).toBe(source === 'motor');
+        expect(await erased('expediente_records', expedienteId)).toBe(source === 'motor');
+      } finally {
+        await gate.release();
+      }
+    });
+
+    it('con la supresión primero no hay interbloqueo y la conversión se niega', async () => {
+      const { partyId, expedienteId, erase } = await arrange();
+      const gate = await hold('SELECT 1 FROM party WHERE id = $1 FOR NO KEY UPDATE', [partyId]);
+      try {
+        const erasure = settle(erase());
+        const erasurePid = await waitBlockedBy(gate.pid);
+        const converted = settle(convert(expedienteId));
+        await waitBlockedBy(erasurePid);
+        await gate.release();
+        const [erasureResult, conversionResult] = await Promise.all([erasure, converted]);
+
+        expect(erasureResult.error).toBeUndefined();
+        expect(codeOf(conversionResult.error)).toBe('PRIVACY_TITULAR_ANONYMIZED');
+        expect(await erased('party', partyId)).toBe(true);
+        expect(await erased('expediente_records', expedienteId)).toBe(true);
+      } finally {
+        await gate.release();
+      }
+    });
+  });
+
+  describe('rol de proveedor sin perfil', () => {
+    const insertRole = async (partyId: string, role: string, validTo: string | null) => {
+      const id = randomUUID();
+      await q(
+        `INSERT INTO ${s}.party_role (id, party_id, role, status, valid_from, valid_to)
+         VALUES ($1, $2, $3, 'ACTIVE', now() - interval '2 days', now() + $4::interval)`,
+        [id, partyId, role, validTo],
+      );
+      return id;
+    };
+    const preview = (id: string) => inTenant(() => requests.erasurePreview(id));
+
+    it.each([
+      ['vigente', 'SUPPLIER', null, true, false],
+      ['con fecha de fin futura', 'SUPPLIER', '1 day', true, false],
+      ['vigente en la ficha adicional', 'SUPPLIER', null, true, true],
+      ['terminado', 'SUPPLIER', '-1 day', false, false],
+      ['solo de cliente', 'CUSTOMER', null, false, false],
+    ])('%s: API, motor y CLI deciden igual', async (_, role, validTo, blocks, additional) => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      const otherId = additional ? await insertParty(document, true) : null;
+      await insertSubscriber(partyId, 'TERMINATED', VENCIDO);
+      await insertRole(otherId ?? partyId, role, validTo);
+      const id = await openSuppression(partyId, document);
+
+      expect((await preview(id)).blockers).toEqual(blocks ? ['SUPPLIER_PROFILE_LINKED'] : []);
+      const { error } = await settle(resolve(id, [], otherId ? [otherId] : []));
+      expect(codeOf(error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
+      expect(await erased('party', partyId)).toBe(!blocks);
+      // El motor y el CLI no alcanzan otras fichas: las rechazan antes o no las buscan.
+      if (additional) return;
+
+      const own = async () => {
+        const number = newDocument();
+        const ownId = await insertParty(number);
+        await insertSubscriber(ownId, 'TERMINATED', VENCIDO);
+        await insertRole(ownId, role, validTo);
+        return { number, ownId };
+      };
+      const forEngine = await own();
+      await rejectedSuppression(forEngine.ownId, forEngine.number);
+      await runEngine();
+      expect(await engineReason(forEngine.ownId)).toEqual(
+        blocks
+          ? { estado: 'ATTENTION_REQUIRED', reason_code: 'SUPPLIER_LINKED' }
+          : { estado: 'COMPLETE', reason_code: null },
+      );
+
+      const forCli = await own();
+      const cliRequest = await openSuppression(forCli.ownId, forCli.number);
+      const dryRun = await settle(runCli(cliRequest, [], 'dry-run'));
+      expect(codeOf(dryRun.error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
+      const cli = await settle(runCli(cliRequest, []));
+      expect(codeOf(cli.error)).toBe(blocks ? 'PRIVACY_ERASURE_SUPPLIER_PROFILE' : undefined);
+      expect(await erased('party', forCli.ownId)).toBe(!blocks);
+    });
+
+    it('desactivar el rol con la supresión abierta permite resolverla', async () => {
+      const document = newDocument();
+      const partyId = await insertParty(document);
+      await insertSubscriber(partyId, 'TERMINATED', VENCIDO);
+      const roleId = await insertRole(partyId, 'SUPPLIER', null);
+      const id = await openSuppression(partyId, document);
+      expect((await preview(id)).blockers).toEqual(['SUPPLIER_PROFILE_LINKED']);
+
+      await inTenant(() => roles.deactivate(partyId, roleId, partyAccess.writeGuard(partyId)));
+
+      expect((await preview(id)).blockers).toEqual([]);
+      await resolve(id, []);
+      expect(await erased('party', partyId)).toBe(true);
+    });
+  });
+});

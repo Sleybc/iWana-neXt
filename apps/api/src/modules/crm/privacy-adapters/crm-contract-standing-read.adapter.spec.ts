@@ -1,5 +1,6 @@
 import { EntityManager } from 'typeorm';
 import { TenantContext } from '@iwana/db';
+import { DocumentTypeParty } from '@iwana/shared';
 import { CrmContractStandingReadAdapter } from './crm-contract-standing-read.adapter';
 
 const tenantContext = {
@@ -23,8 +24,9 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
           },
         ]);
       const result = await TenantContext.run(tenantContext, () =>
-        new CrmContractStandingReadAdapter().standing('party-test', {
+        new CrmContractStandingReadAdapter({} as never).standing('party-test', {
           manager: { query } as unknown as EntityManager,
+          document: null,
         }),
       );
       expect(result).toEqual({
@@ -39,9 +41,9 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
       expect(query.mock.calls[0][0]).toContain('tenant_id = $2');
       expect(query.mock.calls[0][1]).toEqual(['party-test', 'tenant-test']);
       expect(query.mock.calls[1][0]).toContain('max(c.terminated_at)');
-      expect(query.mock.calls[1][1]).toEqual(['party-test', 'tenant-test']);
+      expect(query.mock.calls[1][1]).toEqual([['subscriber-test'], 'tenant-test']);
       expect(query.mock.calls[1][0]).toContain('c.deleted_at IS NULL');
-      expect(query.mock.calls[1][0]).toContain('WHERE s.party_id = $1 AND s.tenant_id = $2');
+      expect(query.mock.calls[1][0]).toContain('WHERE s.id = ANY($1::uuid[]) AND s.tenant_id = $2');
     },
   );
 
@@ -54,8 +56,9 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
         .mockResolvedValueOnce(rows);
       expect(
         await TenantContext.run(tenantContext, () =>
-          new CrmContractStandingReadAdapter().standing('party-test', {
+          new CrmContractStandingReadAdapter({} as never).standing('party-test', {
             manager: { query } as unknown as EntityManager,
+            document: null,
           }),
         ),
       ).toEqual({
@@ -69,19 +72,27 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
     },
   );
 
-  it('une los expedientes de todos los documentos en una consulta parametrizada', async () => {
-    const query = jest.fn(async (sql: string) =>
-      sql.includes('document_number_hmac') ? [{ id: 'exp-a' }, { id: 'exp-b' }] : [],
-    );
+  it('suma los expedientes del número y los suscriptores sin ficha con identidad probada', async () => {
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM expediente_records')) return [{ id: 'exp-a' }, { id: 'exp-b' }];
+      return [];
+    });
+    const document = { type: DocumentTypeParty.CC, hmac: 'hmac-a' };
+    const findUnlinkedSubscribers = jest.fn().mockResolvedValue([
+      { id: 'sub-propio', expedienteId: 'exp-c', proven: true },
+      { id: 'sub-dudoso', expedienteId: 'exp-d', proven: false },
+    ]);
     const result = await TenantContext.run(tenantContext, () =>
-      new CrmContractStandingReadAdapter().standing(null, {
+      new CrmContractStandingReadAdapter({ findUnlinkedSubscribers }).standing(null, {
         manager: { query } as unknown as EntityManager,
-        requesterDocumentHmacs: ['hmac-a', 'hmac-b'],
+        document,
       }),
     );
-    expect(result.expedienteIds).toEqual(['exp-a', 'exp-b']);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('= ANY($1)'), [
-      ['hmac-a', 'hmac-b'],
+    expect(result.expedienteIds).toEqual(['exp-a', 'exp-b', 'exp-c']);
+    expect(result.subscriberIds).toEqual(['sub-propio']);
+    expect(findUnlinkedSubscribers).toHaveBeenCalledWith({ query }, document);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM expediente_records'), [
+      'hmac-a',
       'tenant-test',
     ]);
   });
@@ -93,9 +104,13 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
   ])('concilia el alcance dentro de la empresa y falla cerrado (%j)', async (rows, expected) => {
     const query = jest.fn().mockResolvedValue(rows);
     const result = await TenantContext.run(tenantContext, () =>
-      new CrmContractStandingReadAdapter().isErasureScopeReconciled('party-test', ['exp-a'], {
-        manager: { query } as unknown as EntityManager,
-      }),
+      new CrmContractStandingReadAdapter({} as never).isErasureScopeReconciled(
+        'party-test',
+        ['exp-a'],
+        {
+          manager: { query } as unknown as EntityManager,
+        },
+      ),
     );
     expect(result).toBe(expected);
     expect(query.mock.calls[0][1]).toEqual([['party-test'], ['exp-a'], 'tenant-test']);

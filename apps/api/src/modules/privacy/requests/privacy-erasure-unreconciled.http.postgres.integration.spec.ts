@@ -11,6 +11,7 @@ import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-r
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
 import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
+import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
@@ -225,7 +226,7 @@ describeWithDb('Supresión por HTTP — reloj sin conciliar (B4-R2) en PostgreSQ
         logWithin: jest.fn(async () => undefined),
       } as unknown as AuditService,
       { suspendForImpersonation: jest.fn() } as unknown as IContractImpersonationPort,
-      new CrmContractStandingReadAdapter(),
+      new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(configService)),
       { findOne: jest.fn() } as unknown as MediaService,
       {
         getEffectivePermissionsForUser: jest
@@ -236,6 +237,7 @@ describeWithDb('Supresión por HTTP — reloj sin conciliar (B4-R2) en PostgreSQ
           ]),
       } as unknown as EffectivePermissionsService,
       {
+        lockTitular: jest.fn(),
         titularDocument: (partyId: string, { manager }: { manager: EntityManager }) =>
           new PartyTitularErasureParticipant(configService).document(partyId, manager.queryRunner!),
       } as never,

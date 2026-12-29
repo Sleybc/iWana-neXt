@@ -96,7 +96,7 @@ El **titular** es el `Party` (ADR-030). `subscriberId` y `expedienteId` son cont
 | `IPrivacyMarksReadPort` (`activeMarks(partyIds)` por lote; `partyIdsWithActiveMark(mark)`) | `privacy` | `privacy` | CRM: 360°, listados, búsqueda y guardas de mutación |
 | `IPrivacyRequestsReadPort` (`RequestSummary`, `dueCounts`) | `privacy/requests` | `privacy/requests` | CRM (360°), alertas |
 | `IContractImpersonationPort` (`suspendForImpersonation`, con `manager`) | `privacy` | **CRM** (`crm/privacy-adapters`) | Solicitudes de suplantación |
-| `IContractStandingReadPort` (`openContractIds`, `lastTerminatedAt`, `unreconciledContractClock` obligatorio; `standing(partyId, { manager })`; `listProspectDiscard` y `findProspectDiscard` abstractos) | `privacy/requests` | **CRM** | Deber de conservación y motor de vencimiento. `lastTerminatedAt` = `max(terminated_at)` de los contratos `TERMINATED` y `ARCHIVED` no borrados (O-1). `unreconciledContractClock` es `true` si algún contrato terminal no tiene fecha. La revalidación del prospecto bloquea su fila con `FOR UPDATE` |
+| `IContractStandingReadPort` (`openContractIds`, `lastTerminatedAt`, `unreconciledContractClock` obligatorio; `standing(partyId, { manager, document })`; `listProspectDiscard` y `findProspectDiscard` abstractos) | `privacy/requests` | **CRM** | Deber de conservación y motor de vencimiento. `lastTerminatedAt` = `max(terminated_at)` de los contratos `TERMINATED` y `ARCHIVED` no borrados (O-1). `unreconciledContractClock` es `true` si algún contrato terminal no tiene fecha. La revalidación del prospecto bloquea su fila con `FOR UPDATE` |
 | `IBillingStandingReadPort` (`lastFiscalDocumentAt`, `hasUnreconciledFiscalClock`, ambos abstractos) | `privacy/requests` | **Billing** | Reloj fiscal de 10 años desde `issue_date`; un documento `EMITIDO` o `ANULADO` sin fecha falla cerrado con `FISCAL_UNRECONCILED` |
 | `IPqrRetentionReadPort` | `privacy/requests` | **Assurance** (`PqrRetentionReadAdapter`) | Reloj `PQR_SOPORTES` (ADR-104), también para prospectos |
 | `IPersonalDataErasurePort` (`plan`, `anonymize`, con `ctx: { manager }`) | `privacy` | **CRM** (`CrmPersonalDataErasureAdapter`) | `resolve` de SUPRIMIR, su vista previa y el motor de vencimiento |
@@ -217,7 +217,8 @@ flowchart LR
      - una PQR del titular (`support_tickets.type = PQR`) respondida hace menos de 3 años, o sin respuesta definitiva, también lo impone (ADR-104 E1, `PQR_SOPORTES`). `privacy` la lee por `IPqrRetentionReadPort`, que implementa `assurance`.
    - **Veracidad (ADR-104 E3):** el estrato del suscriptor y del contrato anonimizados queda en `NULL`; la migración 177 lo admite solo con `anonymized_at`.
    - **Concurrencia (DT-3):**
-     - el deber de conservación se evalúa dentro de la transacción, después de bloquear las filas del titular (`IContractStandingReadPort.standing(partyId, { manager })`);
+     - el deber de conservación se evalúa dentro de la transacción, después de bloquear las filas del titular (`IContractStandingReadPort.standing(partyId, { manager, document })`). Cuentan también los suscriptores sin Party con el mismo tipo y número; si no se puede saber si son del titular, la supresión se detiene hasta revisarlos;
+     - quien suprime toma los cerrojos en el orden `subscribers → expediente_records → party`, por id, con `lockScope`; el rechazo por deber legal toma `subscribers → party` con `lockTitular`;
      - toda fila que la supresión cambia, aunque solo sea por la marca, avanza `updated_at` con `GREATEST(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', updated_at) + 1 ms)`;
      - un reintento sobre un titular limpio no avanza la versión;
      - una escritura de CRM que bloqueó antes se suprime al confirmar; una que llega después recibe 409.

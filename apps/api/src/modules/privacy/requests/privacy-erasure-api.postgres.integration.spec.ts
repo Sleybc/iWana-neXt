@@ -76,7 +76,7 @@ async function waitForSubscriberLockWait(dataSource: DataSource): Promise<void> 
          FROM pg_stat_activity
         WHERE datname = current_database()
           AND wait_event_type = 'Lock'
-          AND query LIKE '%ORDER BY id::text FOR UPDATE%'`,
+          AND query LIKE '%FROM subscribers%FOR UPDATE%'`,
     )) as Array<{ waiting: number }>;
     if ((rows[0]?.waiting ?? 0) > 0) return;
     await new Promise((resolveWait) => setTimeout(resolveWait, 25));
@@ -378,7 +378,7 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
             }),
             isErasureScopeReconciled: (
               ...args: Parameters<IContractStandingReadPort['isErasureScopeReconciled']>
-            ) => new CrmContractStandingReadAdapter().isErasureScopeReconciled(...args),
+            ) => new CrmContractStandingReadAdapter({} as never).isErasureScopeReconciled(...args),
           },
         },
         { provide: MediaService, useValue: { findOne: jest.fn() } },
@@ -425,7 +425,7 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
       configService,
       auditService as never,
       moduleRef.get(IContractImpersonationPort),
-      new CrmContractStandingReadAdapter(),
+      new CrmContractStandingReadAdapter(moduleRef.get(CrmTitularErasureParticipant)),
       moduleRef.get(MediaService),
       moduleRef.get(EffectivePermissionsService),
       moduleRef.get(IPersonalDataErasurePort),

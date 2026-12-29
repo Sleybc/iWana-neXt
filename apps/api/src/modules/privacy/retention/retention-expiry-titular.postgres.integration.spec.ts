@@ -1,10 +1,12 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { TenantContext, resolveMigrationDbCredentials, runInTenantSchema } from '@iwana/db';
-import { DocumentTypeParty } from '@iwana/shared';
+import { calculateNitVerificationDigit, DocumentTypeParty } from '@iwana/shared';
+import { encryptAes256Gcm } from '../../../common/crypto/aes-gcm.util';
+import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../../crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
@@ -62,6 +64,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
   const actorId = randomUUID();
   const s = `"${schemaName}"`;
   const hashKey = randomBytes(32);
+  const encryptionKey = randomBytes(32);
 
   let dataSource: DataSource;
   let service: RetentionExpiryService;
@@ -173,7 +176,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
   async function makeTitular(
     suppressions: Suppression[] = [{}],
     expedienteId: string | null = null,
-    party: { hmac?: string | undefined } = {},
+    party: { hmac?: string | undefined; type?: string } = {},
   ) {
     // Salvo que el caso diga otra cosa, la ficha y las solicitudes tienen el mismo número.
     const own = suppressions.find((row) => row.hmac && row.requesterKind !== 'APODERADO');
@@ -326,6 +329,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
           useValue: new ConfigService({
             ...process.env,
             PII_HASH_KEY: hashKey.toString('hex'),
+            PII_ENCRYPTION_KEY: encryptionKey.toString('hex'),
           }),
         },
         { provide: AuditService, useValue: { logWithin: jest.fn(async () => undefined) } },
@@ -830,14 +834,156 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
     });
   });
 
+  describe('suscriptor sin ficha con el número del titular', () => {
+    const hmac = (document: string) => hmacPii(document, hashKey);
+    const newDocument = () => String(randomInt(100_000_000, 999_999_999));
+
+    /** Sin ficha, con su número cifrado y un contrato terminado en 2020 salvo que se indique. */
+    async function insertUnlinked(
+      number: string,
+      input: { type?: string; key?: Buffer; contractStatus?: 'TERMINATED' | 'ACTIVE' } = {},
+    ) {
+      const item = await insertSubscriber(null, null, input.contractStatus);
+      await q(
+        `UPDATE ${s}.subscribers SET document_type = $2, document_number_encrypted = $3,
+           document_number_hmac = $4 WHERE id = $1`,
+        [
+          item.subscriberId,
+          input.type ?? 'CC',
+          encryptAes256Gcm(number, input.key ?? encryptionKey),
+          hmac(number),
+        ],
+      );
+      return item;
+    }
+    // El que no se puede leer dejaría pendientes a los titulares de los demás casos.
+    afterEach(async () => {
+      await q(
+        `UPDATE ${s}.subscribers SET document_number_encrypted = 'sintetico'
+          WHERE party_id IS NULL AND anonymized_at IS NULL AND document_number_encrypted IS NOT NULL`,
+      );
+    });
+    const pendingScope = {
+      first_name: 'Nombre sintético',
+      anonymized: false,
+      mark: 'OPEN',
+      ledger: [expect.objectContaining({ reason_code: 'UNRECONCILED_SCOPE' })],
+    };
+
+    it.each<[string, (document: string) => string]>([
+      ['', String],
+      [' y el número con puntos', (document) => document.replace(/(\d{3})(?=\d)/gu, '$1.')],
+    ])(
+      'con contrato abierto%s retiene al titular; vencido, lo deja pendiente',
+      async (_caso, written) => {
+        const document = newDocument();
+        const item = await makeTitular([{ hmac: hmac(document) }]);
+        const { contractId } = await insertUnlinked(written(document), {
+          contractStatus: 'ACTIVE',
+        });
+
+        await runBatch();
+        expect(await titularState(item)).toMatchObject({ ...pendingScope, ledger: [] });
+        expect(
+          await inTenant((manager) =>
+            service['processTitular'](manager, actorId, {
+              partyId: item.partyId,
+              requestId: item.requestIds[0]!,
+              eligibleOn: FISCAL_VENCIDO,
+            }),
+          ),
+        ).toBe('OPEN_CONTRACT');
+
+        await q(
+          `UPDATE ${s}.contracts SET status = 'TERMINATED', terminated_at = '2020-06-01' WHERE id = $1`,
+          [contractId],
+        );
+        await runBatch();
+        expect(await titularState(item)).toMatchObject(pendingScope);
+      },
+    );
+
+    it.each<[string, (document: string) => [string, { type?: string; key?: Buffer }]]>([
+      ['de otro tipo', (document) => [document, { type: 'CE' }]],
+      ['con un número ilegible', () => [newDocument(), { key: randomBytes(32) }]],
+    ])('%s y contrato abierto deja al titular pendiente', async (_caso, unlinked) => {
+      const document = newDocument();
+      const item = await makeTitular([{ hmac: hmac(document) }]);
+      const [number, input] = unlinked(document);
+      await insertUnlinked(number, { ...input, contractStatus: 'ACTIVE' });
+      await runBatch();
+      expect(await titularState(item)).toMatchObject(pendingScope);
+    });
+
+    it('con cédula, sin el dígito que la ficha NIT tiene pegado, deja al titular pendiente', async () => {
+      const number = newDocument();
+      const withDigit = hmac(`${number}${calculateNitVerificationDigit(number)}`);
+      const item = await makeTitular([{ hmac: withDigit, type: 'NIT' }], null, { type: 'NIT' });
+      await insertUnlinked(number, { contractStatus: 'ACTIVE' });
+      await runBatch();
+      expect(await titularState(item)).toMatchObject(pendingScope);
+    });
+
+    it('con otro número no impide anonimizar', async () => {
+      const item = await makeTitular([{ hmac: hmac(newDocument()) }]);
+      await insertUnlinked(newDocument(), { contractStatus: 'ACTIVE' });
+      await runBatch();
+      expect(await titularState(item)).toMatchObject({ anonymized: true, mark: 'CLOSE' });
+    });
+
+    it.each<[string, string, string, string | null]>([
+      ['con puntos', 'document_number_encrypted', '1.', null],
+      ['en el NIT', 'fiscal_document_encrypted', '', 'nit'],
+    ])(
+      'un prospecto con su número %s queda pendiente mientras exista',
+      async (_caso, column, prefix, nit) => {
+        const document = newDocument();
+        const number = `${prefix}${document}`;
+        const [prospect, control] = [
+          await insertExpediente({ status: 'DESCARTADO', type: nit ? 'NIT' : 'CC' }),
+          await insertExpediente({ status: 'DESCARTADO', type: 'CC' }),
+        ];
+        await q(
+          `UPDATE ${s}.expediente_records SET ${column} = $2, document_number_hmac = $3
+            WHERE id = $1`,
+          [prospect, encryptAes256Gcm(number, encryptionKey), nit ? null : hmac(number)],
+        );
+        await q(
+          `UPDATE ${s}.expediente_records SET document_number_encrypted = $2,
+             document_number_hmac = $3 WHERE id = $1`,
+          [control, encryptAes256Gcm(`9${document}`, encryptionKey), hmac(`9${document}`)],
+        );
+        const { subscriberId } = await insertUnlinked(number.replace(/\D/gu, ''));
+        if (nit) {
+          await q(
+            `UPDATE ${s}.subscribers SET person_type = 'JURIDICA', business_name = 'Sintética',
+               document_type = NULL, document_number_encrypted = NULL, document_number_hmac = NULL,
+               nit = $2 WHERE id = $1`,
+            [subscriberId, document],
+          );
+        }
+        await runBatch();
+        expect(await expedienteName(prospect)).toBe('Expediente sintético');
+        expect(await expedienteName(control)).toBe('ANONIMIZADO');
+
+        await q(`UPDATE ${s}.subscribers SET party_id = $2 WHERE id = $1`, [
+          subscriberId,
+          await insertParty(),
+        ]);
+        await runBatch();
+        expect(await expedienteName(prospect)).toBe('ANONIMIZADO');
+      },
+    );
+  });
+
   describe('supresión negada por contrato vigente, con el contrato ya terminado', () => {
     /** Titular sin marca: con contrato vigente, la negativa no lo bloquea. */
     async function makeDenied(
       suppressions: Suppression[] = [{}],
       contractStatus: 'TERMINATED' | 'ACTIVE' = 'TERMINATED',
       party: { hmac?: string | undefined } = {},
+      hmac = `sintetico-negada-${randomUUID()}`,
     ) {
-      const hmac = `sintetico-negada-${randomUUID()}`;
       const partyId = await insertParty({ hmac, ...party });
       const { subscriberId, contractId } = await insertSubscriber(partyId, null, contractStatus);
       const requestIds: string[] = [];
@@ -969,6 +1115,30 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
       await runBatch();
       expect(await reviewsOf(item.requestIds)).toHaveLength(1);
       expect(await verify()).toMatchObject({ supresionesPorRevisar: 1 });
+    });
+
+    it('un contrato abierto solo en un suscriptor sin ficha también evita la revisión', async () => {
+      const number = String(randomInt(100_000_000, 999_999_999));
+      const item = await makeDenied([{}], 'TERMINATED', {}, hmacPii(number, hashKey));
+      const written = encryptAes256Gcm(number.replace(/(\d{3})(?=\d)/gu, '$1.'), encryptionKey);
+      const setDocument = (id: string, type: string) =>
+        q(
+          `UPDATE ${s}.subscribers SET document_type = $2, document_number_encrypted = $3
+            WHERE id = $1`,
+          [id, type, written],
+        );
+      const unlinked = await insertSubscriber(null, null, 'ACTIVE');
+      await setDocument(unlinked.subscriberId, 'CC');
+      // Con otro tipo de documento puede ser otra persona: su contrato no cuenta.
+      await setDocument((await insertSubscriber(null, null, 'ACTIVE')).subscriberId, 'CE');
+
+      await runBatch();
+      expect(await reviewsOf(item.requestIds)).toEqual([]);
+      expect(await requestState(item.requestIds[0]!)).toMatchObject({ minimized: false });
+
+      await terminate(unlinked.contractId);
+      await runBatch();
+      expect(await reviewsOf(item.requestIds)).toHaveLength(1);
     });
 
     it('negada en dos fichas repetidas es un solo pendiente, en la negativa más reciente', async () => {

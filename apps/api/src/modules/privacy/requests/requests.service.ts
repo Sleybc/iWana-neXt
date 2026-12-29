@@ -589,7 +589,7 @@ export class PrivacyRequestsService {
       const { additionalPartyIds } = pending;
       if (
         reconciled &&
-        (await this.hasConservationDuty(manager, [partyId, ...additionalPartyIds], document.hmac))
+        (await this.hasConservationDuty(manager, [partyId, ...additionalPartyIds], document))
       ) {
         blockers.push('CONSERVATION_DUTY');
       }
@@ -1081,7 +1081,7 @@ export class PrivacyRequestsService {
             await this.hasConservationDuty(
               manager,
               [partyId],
-              (await this.titularDocument(manager, current)).hmac,
+              await this.titularDocument(manager, current),
             )
           ) {
             throw new ConflictException(
@@ -1138,7 +1138,13 @@ export class PrivacyRequestsService {
         let additionalPartyIds: string[] = [];
         let anonymized = false;
         if (requiresConservationCheck) {
-          const document = await this.titularDocument(manager, current);
+          let document = await this.titularDocument(manager, current);
+          const blocksData = right === 'SUPRIMIR' && basis === 'DEBER_LEGAL_CONSERVACION';
+          if (blocksData && partyId) {
+            // Un alta o un contrato suyo termina antes de decidir, o espera y encuentra la marca.
+            await this.requireErasurePort().lockTitular(partyId, document, { manager });
+            document = await this.titularDocument(manager, current);
+          }
           let { reconciled } = document;
           // El deber de cualquiera de las fichas impide suprimir, así que también sustenta el rechazo.
           if (right === 'SUPRIMIR') {
@@ -1146,16 +1152,12 @@ export class PrivacyRequestsService {
               manager,
               current,
               document,
-              false,
+              blocksData,
             ));
           }
           // Sin saber que la ficha es suya, su deber no sustenta nada ni se bloquean sus datos.
           if (reconciled) {
-            duty = await this.conservationDuty(
-              manager,
-              [partyId, ...additionalPartyIds],
-              document.hmac,
-            );
+            duty = await this.conservationDuty(manager, [partyId, ...additionalPartyIds], document);
           } else if (basis === 'DEBER_CONTRACTUAL' || basis === 'DEBER_LEGAL_CONSERVACION') {
             throw requestTitularMismatch();
           }
@@ -1288,6 +1290,19 @@ export class PrivacyRequestsService {
       throw erasureConfirmationRequired();
     }
     if (!current['identity_verified_at']) throw erasureIdentityRequired();
+    const port = this.requireErasurePort();
+    const found = await this.titularDocument(manager, current);
+    const pending = await this.pendingTitular(manager, current, found, false);
+    await port.lockScope(
+      {
+        requestId: id,
+        partyId,
+        additionalPartyIds: pending.additionalPartyIds,
+        requesterDocumentHmac: found.hmac,
+      },
+      { manager },
+    );
+    // Con todo tomado se decide de nuevo.
     const document = await this.titularDocument(manager, current);
     const { review: partyReviewed, additionalPartyIds } = await this.assertTitularDecided(
       manager,
@@ -1295,6 +1310,9 @@ export class PrivacyRequestsService {
       document,
       body,
     );
+    if (additionalPartyIds.join() !== pending.additionalPartyIds.join()) {
+      throw erasureCandidatesChanged();
+    }
     const target = {
       requestId: id,
       partyId,
@@ -1302,14 +1320,13 @@ export class PrivacyRequestsService {
       requesterDocumentHmac: document.hmac,
       requesterDocumentType: document.type,
     };
-    const port = this.requireErasurePort();
     const plan = await port.plan(target, { manager });
     const expedienteReview = plan.blockers.includes('TITULAR_DOCUMENT_REVIEW');
     if (expedienteReview && body['otherDocumentTypeReviewed'] !== true) {
       throw requestTitularReviewRequired();
     }
     const otherDocumentTypeReviewed = partyReviewed || expedienteReview;
-    if (await this.hasConservationDuty(manager, [partyId, ...additionalPartyIds], document.hmac)) {
+    if (await this.hasConservationDuty(manager, [partyId, ...additionalPartyIds], document)) {
       throw new ConflictException(
         'La solicitud requiere una decisión de no procedencia por deber de conservación.',
       );
@@ -1601,17 +1618,13 @@ export class PrivacyRequestsService {
   private async conservationDuty(
     manager: EntityManager,
     partyIds: Array<string | null>,
-    requesterDocumentHmac: string | null = null,
+    document: TitularDocument | null,
   ): Promise<{ applies: boolean; openContract: boolean }> {
     const duty = { applies: false, openContract: false };
     let unreconciled: ConflictException | null = null;
     for (const partyId of partyIds) {
       try {
-        const { applies, openContract } = await this.duty.evaluate(
-          manager,
-          partyId,
-          requesterDocumentHmac,
-        );
+        const { applies, openContract } = await this.duty.evaluate(manager, partyId, document);
         duty.applies ||= applies;
         duty.openContract ||= openContract;
       } catch (error) {
@@ -1627,10 +1640,10 @@ export class PrivacyRequestsService {
   private async hasConservationDuty(
     manager: EntityManager,
     partyIds: Array<string | null>,
-    requesterDocumentHmac: string | null = null,
+    document: TitularDocument | null,
   ): Promise<boolean> {
     for (const partyId of partyIds) {
-      if (await this.duty.hasDuty(manager, partyId, requesterDocumentHmac)) return true;
+      if (await this.duty.hasDuty(manager, partyId, document)) return true;
     }
     return false;
   }

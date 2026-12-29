@@ -1,5 +1,10 @@
+import { TenantContext } from '@iwana/db';
+import { calculateNitVerificationDigit, DocumentTypeParty } from '@iwana/shared';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
+import { encryptAes256Gcm } from '../../../../common/crypto/aes-gcm.util';
+import { hmacPii } from '../../../../common/crypto/pii-hash-key.util';
 import { CrmTitularErasureParticipant } from './crm-titular-erasure.participant';
 import type { ErasureKeys, TenantColumn } from './titular-erasure-sql';
 import type { TitularErasureScope } from './titular-erasure.types';
@@ -501,5 +506,92 @@ describe('CrmTitularErasureParticipant — soportes documentales (ADR-110 D13)',
       category: 'EVIDENCIA_DOCUMENTAL',
       selected: 0,
     });
+  });
+});
+
+describe('suscriptores sin ficha con el número del titular', () => {
+  const { CC, CE, NIT } = DocumentTypeParty;
+  const NUMBER = '900100200';
+  const DIGIT = calculateNitVerificationDigit(NUMBER);
+  const WRONG_DIGIT = String((Number(DIGIT) + 1) % 10);
+  const hmac = (number: string) => hmacPii(number, KEYS.hashKey);
+  const encrypted = (number: string) => encryptAes256Gcm(number, KEYS.activeEncryptionKey);
+  const unreadable = encryptAes256Gcm('1', Buffer.alloc(32, 9));
+  const natural = { type: 'CC', hmac: null, number: null, nit: null, nit_digit: null };
+  const legal = { ...natural, type: null, nit: NUMBER };
+
+  const find = async (
+    type: DocumentTypeParty | null,
+    number: string,
+    rows: Array<Record<string, string | null>>,
+  ) => {
+    const query = jest
+      .fn()
+      .mockResolvedValue(rows.map((row, index) => ({ id: `sub-${index}`, ...row })));
+    const found = await TenantContext.run(
+      { tenantId: 'tenant-test', schemaName: 'test', tenantSlug: 'test' },
+      () =>
+        new CrmTitularErasureParticipant(new ConfigService()).findUnlinkedSubscribers(
+          { query },
+          { type, hmac: hmac(number) },
+          KEYS,
+        ),
+    );
+    expect(query).toHaveBeenCalledWith(expect.any(String), ['tenant-test']);
+    return found.map(({ proven }) => proven);
+  };
+
+  it.each<[string, DocumentTypeParty | null, Record<string, string | null>, boolean[]]>([
+    ['mismo número, solo el HMAC', CC, { ...natural, hmac: hmac(NUMBER) }, [true]],
+    ['mismo número con puntos', CC, { ...natural, number: encrypted('900.100.200') }, [true]],
+    ['mismo número sin cifrar', CC, { ...natural, number: NUMBER }, [true]],
+    ['otro tipo', CE, { ...natural, number: encrypted(NUMBER) }, [false]],
+    ['titular sin tipo', null, { ...natural, number: encrypted(NUMBER) }, [false]],
+    ['jurídico con el NIT', NIT, legal, [true]],
+    ['jurídico frente a una cédula', CC, legal, [false]],
+    ['ilegible', CC, { ...natural, number: unreadable }, [false]],
+    ['ilegible, mismo HMAC', CC, { ...natural, number: unreadable, hmac: hmac(NUMBER) }, [true]],
+    ['ilegible, mismo NIT', NIT, { ...legal, number: unreadable }, [true]],
+    ['otro número', CC, { ...natural, hmac: hmac('5'), number: encrypted('5'), nit: '6' }, []],
+  ])('%s', async (_caso, type, row, expected) => {
+    expect(await find(type, NUMBER, [row])).toEqual(expected);
+  });
+
+  // Solo prueba identidad el dígito escrito: diez cifras seguidas pueden ser otro NIT.
+  it.each<[string, string, Record<string, string | null>, boolean[]]>([
+    ['guardado en su columna', NUMBER + DIGIT, { nit_digit: DIGIT }, [true]],
+    ['sin guardar', NUMBER + DIGIT, {}, [false]],
+    ['guardado con otro valor', NUMBER + DIGIT, { nit_digit: WRONG_DIGIT }, [false]],
+    ['que no corresponde al NIT', NUMBER + WRONG_DIGIT, {}, []],
+    ['separado con guion', NUMBER, { nit: `${NUMBER}-${DIGIT}` }, [true]],
+    ['pegado', NUMBER, { nit: NUMBER + DIGIT }, [false]],
+    [
+      'pegado y cifrado',
+      NUMBER,
+      { type: 'NIT_PERSONA', number: encrypted(NUMBER + DIGIT), nit: null },
+      [false],
+    ],
+    ['pegado que no corresponde', NUMBER, { nit: NUMBER + WRONG_DIGIT }, []],
+    ['de un número demasiado largo', NUMBER, { nit: '1'.repeat(16) }, []],
+  ])('NIT con dígito %s', async (_caso, number, row, expected) => {
+    expect(await find(NIT, number, [{ ...legal, ...row }])).toEqual(expected);
+  });
+
+  it.each<[string, DocumentTypeParty, Record<string, string | null>, boolean[]]>([
+    ['cédula sin el dígito', NIT, { ...natural, number: encrypted('900.100.200') }, [false]],
+    ['sin tipo y sin el dígito', NIT, { ...natural, type: null, number: NUMBER }, [false]],
+    ['otra cédula que solo difiere en una cifra', CC, { ...natural, number: NUMBER }, []],
+  ])('ficha con el dígito pegado: %s', async (_caso, type, row, expected) => {
+    expect(await find(type, NUMBER + DIGIT, [row])).toEqual(expected);
+  });
+
+  it('avisa de los ilegibles con su conteo y como máximo 20 identificadores', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await find(CC, NUMBER, Array(21).fill({ ...natural, number: unreadable, nit: '7654321' }));
+    const [message] = warn.mock.calls.at(-1) as [string];
+    warn.mockRestore();
+    expect(message).toContain('21 suscriptor(es)');
+    expect(message.match(/sub-\d+/gu)).toEqual(Array.from({ length: 20 }, (_, i) => `sub-${i}`));
+    expect(message).not.toContain('7654321');
   });
 });

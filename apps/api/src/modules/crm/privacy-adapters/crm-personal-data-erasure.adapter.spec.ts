@@ -26,6 +26,12 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
   let crm: ReturnType<typeof participant> & {
     findSubscriberIds: jest.Mock;
     findExpedientesByDocument: jest.Mock;
+    findUnlinkedSubscribers: jest.Mock;
+    findScopeIds: jest.Mock;
+  };
+  let party: ReturnType<typeof participant> & {
+    findScopeIds: jest.Mock;
+    hasSupplierRole: jest.Mock;
   };
   let users: ReturnType<typeof participant> & {
     findUserIds: jest.Mock;
@@ -42,6 +48,13 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       ...participant(),
       findSubscriberIds: jest.fn().mockResolvedValue([]),
       findExpedientesByDocument: jest.fn().mockResolvedValue([]),
+      findUnlinkedSubscribers: jest.fn().mockResolvedValue([]),
+      findScopeIds: jest.fn().mockResolvedValue([]),
+    };
+    party = {
+      ...participant(),
+      findScopeIds: jest.fn().mockResolvedValue([]),
+      hasSupplierRole: jest.fn().mockResolvedValue(false),
     };
     users = {
       ...participant(),
@@ -55,7 +68,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
     };
     adapter = new CrmPersonalDataErasureAdapter(
       crm as never,
-      participant() as never,
+      party as never,
       users as never,
       wfm as never,
       participant() as never,
@@ -93,6 +106,30 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
     );
     const plan = await adapter.plan({ ...target, requesterDocumentHmac: 'hmac-a' }, { manager });
     expect(plan.candidateExpedienteIds).toEqual(['exp-1', 'exp-3']);
+  });
+
+  it('toma las fichas después de suscriptores y expedientes, y relee sin tomar nada más', async () => {
+    const steps: string[] = [];
+    crm.findScopeIds.mockImplementation(async (_qr, _scope, lock: boolean) => {
+      steps.push(lock ? 'alcance' : 'relectura');
+      return ['exp-1'];
+    });
+    party.findScopeIds.mockImplementation(async () => {
+      steps.push('fichas');
+      return [];
+    });
+
+    await adapter.lockScope({ ...target, partyId: 'party-1' }, { manager });
+
+    expect(steps).toEqual(['alcance', 'fichas', 'relectura']);
+  });
+
+  it('falla si durante la espera apareció otro expediente', async () => {
+    crm.findScopeIds.mockResolvedValueOnce(['exp-1']).mockResolvedValueOnce(['exp-1', 'exp-2']);
+
+    await expect(adapter.lockScope(target, { manager })).rejects.toMatchObject({
+      response: { code: 'PRIVACY_ERASURE_CANDIDATES_CHANGED' },
+    });
   });
 
   it('falla cerrado cuando no se registró el participante fiscal', async () => {
@@ -218,6 +255,7 @@ describe('CrmPersonalDataErasureAdapter — alcance explícito de prospecto (H-E
       ...participant(),
       findSubscriberIds: jest.fn().mockResolvedValue([]),
       findExpedientesByDocument: jest.fn(),
+      hasUnlinkedSubscriber: jest.fn().mockResolvedValue(false),
     };
     const localUsers = {
       ...participant(),

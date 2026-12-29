@@ -4,6 +4,7 @@ import { addCalendarMonths } from '@iwana/shared';
 import { bogotaCivilDate, toBogotaCivilDate } from '../ports/privacy-tenant-query';
 
 export { toBogotaCivilDate };
+import type { TitularDocument } from '../ports/personal-data-erasure.port';
 import { hasPqrConservationDuty } from '../requests/pqr-retention';
 import { IBillingStandingReadPort } from '../requests/ports/billing-standing-read.port';
 import { IContractStandingReadPort } from '../requests/ports/contract-standing-read.port';
@@ -58,7 +59,7 @@ export class ConservationDutyService {
   async evaluate(
     manager: EntityManager,
     partyId: string | null,
-    requesterDocumentHmac: string | readonly string[] | null = null,
+    document: TitularDocument | null,
     now: Date = new Date(),
   ): Promise<ConservationDutyEvaluation> {
     const evaluatedOn = bogotaCivilDate(now);
@@ -72,12 +73,8 @@ export class ConservationDutyService {
       evaluatedOn,
       clocks: { contract: null, fiscal: null },
     };
-    const requesterDocumentHmacs = [requesterDocumentHmac ?? []].flat().filter(Boolean);
-    if (!partyId && requesterDocumentHmacs.length === 0) return empty;
-    const standing = await this.standingPort.standing(partyId, {
-      manager,
-      requesterDocumentHmacs,
-    });
+    if (!partyId && !document?.hmac) return empty;
+    const standing = await this.standingPort.standing(partyId, { manager, document });
     const openContract = standing.openContractIds.length > 0;
     if (!this.billingStandingPort) throw new Error('Billing standing port is not registered');
     const fiscalDate = await this.billingStandingPort.lastFiscalDocumentAt(standing.subscriberIds, {
@@ -142,9 +139,9 @@ export class ConservationDutyService {
   async hasDuty(
     manager: EntityManager,
     partyId: string | null,
-    requesterDocumentHmac: string | null = null,
+    document: TitularDocument | null,
   ): Promise<boolean> {
-    return (await this.evaluate(manager, partyId, requesterDocumentHmac)).applies;
+    return (await this.evaluate(manager, partyId, document)).applies;
   }
 
   private async clock(

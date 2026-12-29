@@ -17,6 +17,7 @@ import { ContractStatus } from '../../crm/enums/contract-status.enum';
 import { Subscriber } from '../../crm/subscribers/entities/subscriber.entity';
 import { SubscriberFiscalCompletenessService } from '../../crm/subscribers/subscriber-fiscal-completeness.service';
 import { SubscriberLifecycleService } from '../../crm/subscribers/subscriber-lifecycle.service';
+import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { InternetVatResolverAdapter } from '../../taxation/ports/internet-vat-resolver.adapter';
 import { IPrivacyMarksReadPort } from '../ports/privacy-marks-read.port';
@@ -79,6 +80,8 @@ describeWithDb('Retención del suscriptor (O-1) en PostgreSQL real', () => {
     suspendForImpersonation: jest.fn(),
   } as never;
   const erasurePort = {
+    lockTitular: jest.fn(),
+    lockScope: jest.fn(),
     titularDocument: async () => ({
       type: DocumentTypeParty.CC,
       hmac: hmacPii('1234567', Buffer.from(keyHex, 'hex')),
@@ -194,7 +197,7 @@ describeWithDb('Retención del suscriptor (O-1) en PostgreSQL real', () => {
   const standingOf = (partyId: string) =>
     inTenant(() =>
       runInTenantSchema(dataSource, schemaName, (qr) =>
-        standing.standing(partyId, { manager: qr.manager }),
+        standing.standing(partyId, { manager: qr.manager, document: null }),
       ),
     );
 
@@ -242,7 +245,7 @@ describeWithDb('Retención del suscriptor (O-1) en PostgreSQL real', () => {
     }
 
     const audit = new AuditService(dataSource, {} as PlatformAuditService);
-    standing = new CrmContractStandingReadAdapter();
+    standing = new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(configService));
     contracts = new ContractsService(
       dataSource,
       catalog as unknown as CommercialCatalogReadPort,

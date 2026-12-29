@@ -501,7 +501,10 @@ describeDb('BR-4 hallazgos de los revisores de G3 sobre migración 173 real', ()
       });
       const standing = await run(() =>
         runInTenantSchema(ds, schemaName, (qr) =>
-          new CrmContractStandingReadAdapter().standing(own.party, { manager: qr.manager }),
+          new CrmContractStandingReadAdapter({} as never).standing(own.party, {
+            manager: qr.manager,
+            document: null,
+          }),
         ),
       );
       expect(standing.subscriberIds).toEqual([own.subscriber]);

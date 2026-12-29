@@ -102,6 +102,8 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
   const effectivePermissionsService = { getEffectivePermissionsForUser: jest.fn() };
   const erasurePort = {
     titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+    lockTitular: jest.fn(),
+    lockScope: jest.fn(),
     plan: jest.fn(),
     anonymize: jest.fn(),
   };

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { calculateNitVerificationDigit } from '@iwana/shared';
 import { resolveMigrationDbCredentials, runInTenantSchema } from '@iwana/db';
 import { decryptAes256Gcm, encryptAes256Gcm } from '../common/crypto/aes-gcm.util';
 import { hmacPii } from '../common/crypto/pii-hash-key.util';
@@ -51,7 +52,7 @@ function quoteIdentifier(value: string): string {
  */
 async function createFixture(
   dataSource: DataSource,
-  options: { authorizationEvidenceMediaId?: string } = {},
+  options: { authorizationEvidenceMediaId?: string; documentNumber?: string } = {},
 ): Promise<Fixture> {
   const schema = ephemeralSchemaName('tenant_anonymize_');
   const tenantId = randomUUID();
@@ -59,7 +60,10 @@ async function createFixture(
   const partyId = randomUUID();
   const expedienteId = randomUUID();
   const actorId = randomUUID();
-  const documentHmac = hmacPii(`synthetic-document-${randomUUID()}`, HASH_KEY);
+  const documentHmac = hmacPii(
+    options.documentNumber ?? `synthetic-document-${randomUUID()}`,
+    HASH_KEY,
+  );
   const q = quoteIdentifier(schema);
 
   // La migración 092 exige un tenant canónico en public.tenants para su esquema.
@@ -1751,6 +1755,108 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
     } finally {
       await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
       await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it('un suscriptor sin ficha con el número del titular detiene el CLI', async () => {
+    const [own, other] = ['123456789', '987654321'];
+    const fixture = await createFixture(dataSource, { documentNumber: own });
+    const q = quoteIdentifier(fixture.schema);
+    const documentHmac = (number: string) => hmacPii(number, HASH_KEY);
+    const run = (confirmUnmatched: boolean, mode: 'dry-run' | 'apply' = 'dry-run') =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        [fixture.expedienteId],
+        confirmUnmatched,
+        KEYS,
+        mode,
+      );
+    try {
+      const { partyId, contractId } = await insertOtherParty(dataSource, fixture, { hmac: null });
+      await dataSource.query(`UPDATE ${q}.subscribers SET party_id = NULL`);
+      await dataSource.query(`DELETE FROM ${q}.party WHERE id = $1`, [partyId]);
+      const set = (number: string, type = 'CC', key = ENCRYPTION_KEY) =>
+        dataSource.query(
+          `UPDATE ${q}.subscribers SET document_type = $1, document_number_encrypted = $2,
+             document_number_hmac = $3`,
+          [type, encryptAes256Gcm(number, key), documentHmac(number)],
+        );
+      const expectStopped = async (message: string, confirmations = [false, true]) => {
+        for (const mode of ['dry-run', 'apply'] as const) {
+          for (const confirmUnmatched of confirmations) {
+            const error = (await run(confirmUnmatched, mode).catch(
+              (caught: unknown) => caught,
+            )) as Error;
+            expect(error.message).toContain(message);
+            expect(error.message).not.toContain(own);
+          }
+        }
+      };
+
+      await set(other);
+      expect(await run(false)).toMatchObject({ totals: { reviewedUnlinkedSubscribers: 0 } });
+      await set(own);
+      await expectStopped('deber de conservación');
+      await set('123.456.789');
+      await expectStopped('deber de conservación');
+      await set(other, 'CC', RETIRED_ENCRYPTION_KEY);
+      const reviewed = { totals: { reviewedUnlinkedSubscribers: 1 } };
+      await expectStopped('comprueba de quién', [false]);
+      expect(await run(true)).toMatchObject(reviewed);
+      await set(own, 'CE');
+      await expectStopped('comprueba de quién', [false]);
+      expect(await run(true)).toMatchObject(reviewed);
+
+      // La ficha es un NIT con el dígito pegado y el suscriptor tiene cédula sin él.
+      const setTitular = async (number: string, type: string) => {
+        await dataSource.query(`UPDATE ${q}.party SET document_type = $1`, [type]);
+        for (const [table, column] of [
+          ['party', 'document_number_hmac'],
+          ['expediente_records', 'document_number_hmac'],
+          ['data_subject_requests', 'requester_document_hmac'],
+        ]) {
+          await dataSource.query(`UPDATE ${q}.${table} SET ${column} = $1`, [documentHmac(number)]);
+        }
+      };
+      await set(own);
+      await setTitular(`${own}${calculateNitVerificationDigit(own)}`, 'NIT');
+      await expectStopped('comprueba de quién', [false]);
+      expect(await run(true)).toMatchObject(reviewed);
+      await setTitular(own, 'CC');
+
+      await dataSource.query(
+        `UPDATE ${q}.contracts SET status = 'TERMINATED', terminated_at = '2000-01-01' WHERE id = $1`,
+        [contractId],
+      );
+      await set(own);
+      await expectStopped(
+        '1 suscriptor(es) sin ficha con el documento del titular: escala el caso a soporte técnico',
+      );
+
+      // Sin conciliar y confirmado, cuenta también el documento del expediente indicado.
+      await dataSource.query(`UPDATE ${q}.party SET document_number_hmac = $1`, [
+        documentHmac(other),
+      ]);
+      await dataSource.query(`UPDATE ${q}.expediente_records SET document_type = 'CC'`);
+      await expectStopped('1 suscriptor(es) sin ficha con el documento del titular', [true]);
+      await dataSource.query(`UPDATE ${q}.party SET document_number_hmac = $1`, [
+        documentHmac(own),
+      ]);
+
+      await set(other);
+      await run(false, 'apply');
+      // Lo anonimizó todo esta solicitud: quien llegó después no impide limpiar el residuo.
+      await set(own);
+      await seedResidualOnAnonymizedExpediente(dataSource, fixture, 'residuo sintético');
+      expect(await run(false, 'apply')).toMatchObject({
+        applied: true,
+        verification: { residualFields: 0 },
+      });
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
     }
   });
 
