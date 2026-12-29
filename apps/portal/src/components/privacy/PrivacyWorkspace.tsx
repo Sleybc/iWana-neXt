@@ -65,6 +65,9 @@ import {
   PRIVACY_REQUEST_STATUSES,
 } from './privacy-labels';
 
+/** Supresiones negadas por un contrato que ya terminó: las decide una persona. */
+const REVIEW_TASK = 'REVISAR_SUPRESION_NEGADA';
+
 type Surface = 'requests' | 'legal' | 'incidents' | 'inventory';
 
 const LEGAL_TEXT_TYPE_ORDER: LegalTextType[] = [
@@ -237,6 +240,7 @@ function RequestsSurface({
   const kind = readRequestKind(search.get('kind'));
   const status = readRequestStatus(search.get('status'));
   const dueWithinDays = search.get('dueWithinDays') ?? '';
+  const pendingTask = search.get('pendingTask') === REVIEW_TASK ? REVIEW_TASK : '';
   const cursor = search.get('cursor') ?? '';
   const page = Math.max(1, Number(search.get('page') ?? '1'));
   const [items, setItems] = useState<RequestSummary[]>([]);
@@ -248,9 +252,12 @@ function RequestsSurface({
   const [selectedId, setSelectedId] = useState<string | null>(search.get('requestId'));
   const [creationNotice, setCreationNotice] = useState<string | null>(null);
   const previousCursors = useRef<string[]>([]);
-  const [filters, setFilters] = useState({ kind, status, dueWithinDays });
+  const [filters, setFilters] = useState({ kind, status, dueWithinDays, pendingTask });
 
-  useEffect(() => setFilters({ kind, status, dueWithinDays }), [kind, status, dueWithinDays]);
+  useEffect(
+    () => setFilters({ kind, status, dueWithinDays, pendingTask }),
+    [kind, status, dueWithinDays, pendingTask],
+  );
 
   const replaceQuery = useCallback(
     (updates: Record<string, string | null>) => {
@@ -272,6 +279,7 @@ function RequestsSurface({
         ...(kind ? { kind } : {}),
         ...(status ? { status } : {}),
         ...(dueWithinDays ? { dueWithinDays: Number(dueWithinDays) } : {}),
+        ...(pendingTask ? { pendingTask } : {}),
         ...(cursor ? { cursor } : {}),
         limit: 20,
       });
@@ -287,19 +295,24 @@ function RequestsSurface({
     } finally {
       setLoading(false);
     }
-  }, [cursor, dueWithinDays, kind, status]);
+  }, [cursor, dueWithinDays, kind, pendingTask, status]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const changeFilter = (name: 'kind' | 'status' | 'dueWithinDays', value: string) => {
+  const changeFilter = (
+    name: 'kind' | 'status' | 'dueWithinDays' | 'pendingTask',
+    value: string,
+  ) => {
     if (name === 'kind') {
       const selected = readRequestKind(value);
       setFilters((current) => ({ ...current, kind: selected }));
     } else if (name === 'status') {
       const selected = readRequestStatus(value);
       setFilters((current) => ({ ...current, status: selected }));
+    } else if (name === 'pendingTask') {
+      setFilters((current) => ({ ...current, pendingTask: value === REVIEW_TASK ? value : '' }));
     } else {
       setFilters((current) => ({ ...current, dueWithinDays: value }));
     }
@@ -322,7 +335,7 @@ function RequestsSurface({
           ) : undefined
         }
       >
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Select
             size="lg"
             label="Tipo"
@@ -354,6 +367,16 @@ function RequestsSurface({
             options={[
               { value: '', label: 'Cualquier fecha' },
               { value: '2', label: 'En los próximos 2 días hábiles' },
+            ]}
+          />
+          <Select
+            size="lg"
+            label="Tarea pendiente"
+            value={filters.pendingTask}
+            onChange={(event) => changeFilter('pendingTask', event.target.value)}
+            options={[
+              { value: '', label: 'Con o sin tareas' },
+              { value: REVIEW_TASK, label: 'Supresiones por revisar' },
             ]}
           />
         </div>
@@ -388,17 +411,17 @@ function RequestsSurface({
           <EmptyState
             variant="block"
             title={
-              kind || status || dueWithinDays
+              kind || status || dueWithinDays || pendingTask
                 ? 'No hay solicitudes con estos filtros'
                 : 'Aún no hay solicitudes'
             }
             message={
-              kind || status || dueWithinDays
+              kind || status || dueWithinDays || pendingTask
                 ? 'Limpia los filtros para revisar todas las solicitudes.'
                 : 'Las solicitudes radicadas aparecerán aquí con su fecha límite.'
             }
             action={
-              kind || status || dueWithinDays ? (
+              kind || status || dueWithinDays || pendingTask ? (
                 <Button
                   variant="secondary"
                   onClick={() => {
@@ -407,6 +430,7 @@ function RequestsSurface({
                       kind: null,
                       status: null,
                       dueWithinDays: null,
+                      pendingTask: null,
                       cursor: null,
                       page: null,
                     });

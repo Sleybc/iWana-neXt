@@ -1,4 +1,5 @@
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
 import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-titular-erasure.participant';
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
@@ -23,6 +24,7 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
+import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
 import { TenantContextMissingFilter } from '../../../common/filters/tenant-context-missing.filter';
 import { ContractStatus } from '../enums/contract-status.enum';
 import { Contract } from '../contracts/entities/contract.entity';
@@ -165,6 +167,7 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
   let subscriberTaxProfileService: SubscriberTaxProfileService;
   let subscriberLifecycleService: SubscriberLifecycleService;
 
+  const piiHashKeyHex = 'fedcba9876543210'.repeat(4);
   const context = () => ({ tenantId, schemaName, tenantSlug });
   const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
 
@@ -184,9 +187,10 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
 
     await runInTenantSchema(dataSource, schemaName, async (qr) => {
       await qr.query(
-        `INSERT INTO party (id, party_type, document_type, document_number, display_name)
-         VALUES ($1, 'NATURAL', 'CC', $2, 'Fixture DT3')`,
-        [partyId, document],
+        `INSERT INTO party (id, party_type, document_type, document_number, display_name,
+           document_number_hmac)
+         VALUES ($1, 'NATURAL', 'CC', $2, 'Fixture DT3', $3)`,
+        [partyId, document, hmacPii(document, Buffer.from(piiHashKeyHex, 'hex'))],
       );
       await qr.query(
         `INSERT INTO subscribers (
@@ -553,7 +557,7 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
 
     const config = new ConfigService({
       PII_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
-      PII_HASH_KEY: 'fedcba9876543210'.repeat(4),
+      PII_HASH_KEY: piiHashKeyHex,
       STORAGE_DRIVER: 'local',
     });
     const auditActorResolver = new AuditActorResolver(dataSource);
@@ -607,6 +611,8 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
       erasureAdapter,
       new BillingStandingReadAdapter(),
       new PqrRetentionReadAdapter(),
+      undefined,
+      new TitularPartyReadAdapter(),
     );
     const contractsService = new ContractsService(
       dataSource,

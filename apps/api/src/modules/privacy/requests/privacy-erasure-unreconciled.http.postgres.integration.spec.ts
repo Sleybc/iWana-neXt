@@ -4,9 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { resolveMigrationDbCredentials, TenantContext } from '@iwana/db';
 import { AccessPermissionKey, DocumentTypeParty } from '@iwana/shared';
+import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
@@ -128,6 +131,11 @@ describeWithDb('Supresión por HTTP — reloj sin conciliar (B4-R2) en PostgreSQ
   }
 
   async function verifiedSuppression(partyId: string): Promise<string> {
+    const document = String(randomBytes(4).readUInt32BE(0));
+    await q(`UPDATE ${s}.party SET document_number_hmac = $2 WHERE id = $1`, [
+      partyId,
+      hmacPii(document, Buffer.from(keyHex, 'hex')),
+    ]);
     const created = await inTenant(() =>
       service.create(
         {
@@ -137,7 +145,7 @@ describeWithDb('Supresión por HTTP — reloj sin conciliar (B4-R2) en PostgreSQ
           requesterKind: 'TITULAR',
           requesterName: 'Titular sintético HTTP',
           requesterDocumentType: DocumentTypeParty.CC,
-          requesterDocument: String(randomBytes(4).readUInt32BE(0)),
+          requesterDocument: document,
           requesterContact: 'titular-http@example.invalid',
           identityVerificationMethod: 'DOCUMENTO_PRESENCIAL',
         },
@@ -227,9 +235,14 @@ describeWithDb('Supresión por HTTP — reloj sin conciliar (B4-R2) en PostgreSQ
             AccessPermissionKey.PRIVACY_MANAGE,
           ]),
       } as unknown as EffectivePermissionsService,
-      undefined,
+      {
+        titularDocument: (partyId: string, { manager }: { manager: EntityManager }) =>
+          new PartyTitularErasureParticipant(configService).document(partyId, manager.queryRunner!),
+      } as never,
       new BillingStandingReadAdapter(),
       new PqrRetentionReadAdapter(),
+      undefined,
+      new TitularPartyReadAdapter(),
     );
 
     const moduleRef = await Test.createTestingModule({

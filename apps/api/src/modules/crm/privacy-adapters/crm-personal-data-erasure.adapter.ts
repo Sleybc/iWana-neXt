@@ -1,7 +1,10 @@
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
-import { erasureSupplierProfile } from '../../privacy/requests/erasure-errors';
+import {
+  erasureCandidatesChanged,
+  erasureSupplierProfile,
+} from '../../privacy/requests/erasure-errors';
 import {
   ConflictException,
   Inject,
@@ -18,6 +21,7 @@ import {
   IPersonalDataErasurePort,
   type PersonalDataErasurePlan,
   type PersonalDataErasureTarget,
+  type TitularPartyDocument,
 } from '../../privacy/ports/personal-data-erasure.port';
 import { MediaTitularErasureParticipant } from '../../media/privacy/media-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
@@ -35,10 +39,11 @@ import {
   type ErasureKeys,
   type TenantColumn,
 } from './titular-erasure/titular-erasure-sql';
-import type {
-  TitularErasureParticipant,
-  TitularErasureScope,
-  TitularErasureTableResult,
+import {
+  erasurePartyIds,
+  type TitularErasureParticipant,
+  type TitularErasureScope,
+  type TitularErasureTableResult,
 } from './titular-erasure/titular-erasure.types';
 
 const CATEGORIES = [
@@ -133,11 +138,11 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     ];
   }
 
-  async titularDocumentHmac(
+  async titularDocument(
     partyId: string,
     ctx: { manager: EntityManager },
-  ): Promise<string | null> {
-    return this.party.documentHmac(partyId, this.requireTransaction(ctx.manager));
+  ): Promise<TitularPartyDocument> {
+    return this.party.document(partyId, this.requireTransaction(ctx.manager));
   }
 
   async plan(
@@ -159,8 +164,12 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
           blocker,
         ): blocker is Extract<
           ErasureBlocker,
-          'UNRECONCILED_TITULAR' | 'ACTIVE_USER_ACCOUNT' | 'SUPPLIER_PROFILE_LINKED'
+          | 'UNRECONCILED_TITULAR'
+          | 'ACTIVE_USER_ACCOUNT'
+          | 'SUPPLIER_PROFILE_LINKED'
+          | 'TITULAR_DOCUMENT_REVIEW'
         > =>
+          blocker === 'TITULAR_DOCUMENT_REVIEW' ||
           blocker === 'UNRECONCILED_TITULAR' ||
           blocker === 'ACTIVE_USER_ACCOUNT' ||
           blocker === 'SUPPLIER_PROFILE_LINKED',
@@ -178,10 +187,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
     const resolved = await this.resolve(input, qr);
     if (!this.sameSet(input.expedienteIds, resolved.candidateExpedienteIds)) {
-      throw new ConflictException({
-        code: 'PRIVACY_ERASURE_CANDIDATES_CHANGED',
-        message: 'Los expedientes del titular cambiaron; actualiza la vista previa.',
-      });
+      throw erasureCandidatesChanged();
     }
     if (resolved.blockers.includes('ACTIVE_USER_ACCOUNT')) {
       throw new ConflictException({
@@ -237,8 +243,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     this.assertBillingParticipantRegistered();
     await this.resolveParticipants(scope, qr);
     if (mode === 'apply') {
-      if (scope.partyId && (await this.suppliers.hasSupplierProfile(scope.partyId, qr)))
-        throw erasureSupplierProfile();
+      if (await this.hasSupplierProfile(scope, qr)) throw erasureSupplierProfile();
       const active = await this.users.activeAccountCount(scope.userIds, qr);
       if (active > 0) {
         throw new Error(`Hay ${active} cuenta(s) enlazada(s) activa(s); no se aplicaron cambios.`);
@@ -331,7 +336,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     const mergedExpedienteIds = [
       ...new Set([...explicitExpedienteIds, ...markedExpedienteIds]),
     ].sort();
-    const byPartySubscriberIds = await this.crm.findSubscriberIds(qr, target.partyId);
+    const byPartySubscriberIds = await this.crm.findSubscriberIds(qr, erasurePartyIds(target));
     const markedSubscriberIds = await this.findSubscriberIdsByAnonymizedRequest(
       qr,
       columns,
@@ -341,6 +346,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     const userIds = await this.users.findUserIds(
       {
         partyId: target.partyId,
+        additionalPartyIds: target.additionalPartyIds ?? [],
         subscriberIds,
         expedienteIds: mergedExpedienteIds,
         userIds: [],
@@ -349,6 +355,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     );
     return {
       partyId: target.partyId,
+      additionalPartyIds: target.additionalPartyIds ?? [],
       subscriberIds,
       expedienteIds: mergedExpedienteIds,
       userIds,
@@ -413,15 +420,19 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       return this.resolveProspectScope(target, qr);
     }
     const columns = await readTenantColumns(qr);
-    const candidates = new Set<string>();
-    for (const hmac of [target.requesterDocumentHmac, ...(target.additionalDocumentHmacs ?? [])]) {
-      if (!hmac) continue;
-      for (const id of await this.crm.findExpedienteIdsByDocumentHmac(qr, hmac)) candidates.add(id);
-    }
-    const candidateExpedienteIds = [...candidates].sort();
-    const subscriberIds = await this.crm.findSubscriberIds(qr, target.partyId);
+    const partyIds = erasurePartyIds(target);
+    const matches = target.requesterDocumentHmac
+      ? await this.crm.findExpedientesByDocument(
+          qr,
+          { type: target.requesterDocumentType ?? null, hmac: target.requesterDocumentHmac },
+          partyIds,
+        )
+      : [];
+    const candidateExpedienteIds = matches.flatMap((row) => (row.own ? [row.id] : [])).sort();
+    const subscriberIds = await this.crm.findSubscriberIds(qr, partyIds);
     const preliminary: TitularErasureScope = {
       partyId: target.partyId,
+      ...(target.additionalPartyIds ? { additionalPartyIds: target.additionalPartyIds } : {}),
       subscriberIds,
       expedienteIds: candidateExpedienteIds,
       userIds: [],
@@ -438,21 +449,31 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       ...(schemaRows[0]?.schema_name ? { tenantSchema: schemaRows[0].schema_name } : {}),
     };
     const blockers: ErasureBlocker[] = [];
+    if (matches.some((row) => !row.own && !row.anonymized)) {
+      blockers.push('TITULAR_DOCUMENT_REVIEW');
+    }
+    // Contra una ficha ya anonimizada no se puede probar que un expediente suelto sea suyo.
+    if (
+      target.partyId &&
+      matches.some((row) => row.own && !row.linked && !row.anonymized) &&
+      (await this.party.document(target.partyId, qr)).anonymized
+    ) {
+      blockers.push('UNRECONCILED_TITULAR');
+    }
     if (
       !target.partyId &&
       target.requesterDocumentHmac &&
       columns.has('subscribers.document_number_hmac')
     ) {
-      const matches = (await qr.query(
+      const linked = (await qr.query(
         'SELECT COUNT(*)::int AS count FROM subscribers WHERE document_number_hmac = $1',
         [target.requesterDocumentHmac],
       )) as Array<{ count: number }>;
-      if ((matches[0]?.count ?? 0) > 0) blockers.push('UNRECONCILED_TITULAR');
+      if ((linked[0]?.count ?? 0) > 0) blockers.push('UNRECONCILED_TITULAR');
     }
     const activeAccountCount = await this.users.activeAccountCount(userIds, qr);
     if (activeAccountCount > 0) blockers.push('ACTIVE_USER_ACCOUNT');
-    if (scope.partyId && (await this.suppliers.hasSupplierProfile(scope.partyId, qr)))
-      blockers.push('SUPPLIER_PROFILE_LINKED');
+    if (await this.hasSupplierProfile(scope, qr)) blockers.push('SUPPLIER_PROFILE_LINKED');
 
     await this.resolveParticipants(scope, qr, true);
     const results: TitularErasureTableResult[] = [];
@@ -462,6 +483,13 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       );
     }
     return { scope, candidateExpedienteIds, blockers, results };
+  }
+
+  private async hasSupplierProfile(scope: TitularErasureScope, qr: QueryRunner): Promise<boolean> {
+    for (const partyId of erasurePartyIds(scope)) {
+      if (await this.suppliers.hasSupplierProfile(partyId, qr)) return true;
+    }
+    return false;
   }
 
   private requireTransaction(manager: EntityManager): QueryRunner {

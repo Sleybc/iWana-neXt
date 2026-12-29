@@ -69,6 +69,7 @@ const REQUEST_TASK_LABELS: Record<RequestTaskKind, string> = {
   FORMULAR_DENUNCIA_OPERADOR: 'Formular la denuncia penal de la empresa',
   COMUNICAR_PLAZO_DENUNCIA: 'Comunicar al titular el plazo para denunciar',
   CLASIFICAR_DESTINO_TRASLADO: 'Clasificar la entidad destino del traslado',
+  REVISAR_SUPRESION_NEGADA: 'Decidir si se suprimen los datos: el contrato terminó',
 };
 const REQUEST_TASK_NOTE_HELP: Record<RequestTaskKind, string> = {
   SUSPENDER_COBRO_EXTERNO: 'Describe la suspensión del cobro que quedó registrada.',
@@ -76,6 +77,8 @@ const REQUEST_TASK_NOTE_HELP: Record<RequestTaskKind, string> = {
   FORMULAR_DENUNCIA_OPERADOR: 'Número de radicado o noticia criminal',
   COMUNICAR_PLAZO_DENUNCIA: 'Canal y fecha de la comunicación',
   CLASIFICAR_DESTINO_TRASLADO: 'Código institucional o decisión de la clasificación',
+  REVISAR_SUPRESION_NEGADA:
+    'Indica si los datos se anonimizaron o se conservan, y por qué. No escribas datos personales.',
 };
 
 /** Área de texto con «Insertar plantilla» junto a la etiqueta (§3.2, adorno de etiqueta). */
@@ -121,6 +124,44 @@ function ChannelSelect({
       ))}
     </Select>
   );
+}
+
+/** Declara que los datos con el mismo número y otro tipo de documento son de otra persona. */
+function OtherDocumentReview({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div>
+      <Checkbox
+        size="lg"
+        label={label}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        aria-describedby="privacy-other-document-help"
+      />
+      <p
+        id="privacy-other-document-help"
+        className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+      >
+        Si son de la misma persona, no marques la casilla: corrige el tipo de documento y, si no
+        puedes, escala el caso.
+      </p>
+    </div>
+  );
+}
+
+/** Las fichas repetidas se anonimizan con la asignada: se avisa sin mostrar identificadores. */
+function getAdditionalPartiesNotice(count: number): string | null {
+  if (count === 0) return null;
+  return count === 1
+    ? 'También se anonimizará otra ficha con el mismo tipo y número de documento, aunque esté borrada.'
+    : `También se anonimizarán ${count} fichas más con el mismo tipo y número de documento, aunque estén borradas.`;
 }
 
 function isClosed(status: string): boolean {
@@ -194,6 +235,9 @@ export function PrivacyRequestDetail({
   const [erasureError, setErasureError] = useState<string | null>(null);
   const [erasureNotice, setErasureNotice] = useState<string | null>(null);
   const [erasureConfirmed, setErasureConfirmed] = useState(false);
+  const [otherDocumentReviewed, setOtherDocumentReviewed] = useState(false);
+  // Sin vista previa (revocación), solo el rechazo de la API dice que hace falta revisar.
+  const [reviewRequired, setReviewRequired] = useState(false);
   const [taskToComplete, setTaskToComplete] = useState<
     DataSubjectRequestDetail['tasks'][number] | null
   >(null);
@@ -222,6 +266,7 @@ export function PrivacyRequestDetail({
     if (!requestId || !canViewSensitive) return;
     setErasureLoading(true);
     setErasureError(null);
+    setOtherDocumentReviewed(false);
     if (notice) setErasureNotice(notice);
     try {
       setErasurePreview(await privacyApi.getErasurePreview(requestId));
@@ -256,6 +301,15 @@ export function PrivacyRequestDetail({
     }
   }, [load, open, requestId]);
 
+  const resetDocumentReview = useCallback(() => {
+    setOtherDocumentReviewed(false);
+    setReviewRequired(false);
+  }, []);
+
+  useEffect(() => {
+    resetDocumentReview();
+  }, [open, requestId, resetDocumentReview]);
+
   const current = detail?.request;
   const editable = Boolean(current && !isClosed(current.status));
   const showVerify = Boolean(
@@ -286,6 +340,21 @@ export function PrivacyRequestDetail({
   const erasureBlocked = current?.right === 'SUPRIMIR' && !canViewSensitive;
   const showErasureDialog = action === 'resolve' && current?.right === 'SUPRIMIR';
 
+  const previewNeedsReview = Boolean(erasurePreview?.blockers.includes('TITULAR_DOCUMENT_REVIEW'));
+  // Solo la revisión pendiente se puede levantar desde aquí; cualquier otro bloqueo impide.
+  const erasureAllowed = Boolean(
+    erasurePreview &&
+    (erasurePreview.eligible ||
+      (otherDocumentReviewed &&
+        erasurePreview.blockers.every((blocker) => blocker === 'TITULAR_DOCUMENT_REVIEW'))),
+  );
+  const sendsDocumentReview =
+    otherDocumentReviewed && (current?.right === 'SUPRIMIR' ? previewNeedsReview : reviewRequired);
+
+  const additionalPartiesNotice = getAdditionalPartiesNotice(
+    erasurePreview?.additionalPartyIds.length ?? 0,
+  );
+
   const submitAction = async () => {
     if (!current || !requestId || !action) return;
     setBusy(true);
@@ -305,11 +374,13 @@ export function PrivacyRequestDetail({
           ...(dataChangeReference.trim()
             ? { dataChangeReference: dataChangeReference.trim() }
             : {}),
+          ...(sendsDocumentReview ? { otherDocumentTypeReviewed: true as const } : {}),
           ...(current.right === 'SUPRIMIR' && erasurePreview
             ? {
                 erasure: {
                   confirm: true,
                   expedienteIds: erasurePreview.candidateExpedienteIds,
+                  additionalPartyIds: erasurePreview.additionalPartyIds,
                 },
               }
             : {}),
@@ -333,6 +404,7 @@ export function PrivacyRequestDetail({
       setErasureDialogOpen(false);
       setErasurePreview(null);
       setErasureConfirmed(false);
+      resetDocumentReview();
       setNotice(
         action === 'resolve'
           ? current.right === 'SUPRIMIR'
@@ -355,6 +427,20 @@ export function PrivacyRequestDetail({
         );
         return;
       }
+      if (
+        action === 'resolve' &&
+        submitError instanceof ApiError &&
+        submitError.code === 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED'
+      ) {
+        if (current.right === 'SUPRIMIR') {
+          // La vista previa en pantalla no traía el bloqueo: se vuelve a pedir.
+          setErasureConfirmed(false);
+          await loadErasurePreview(submitError.message);
+          return;
+        }
+        setReviewRequired(true);
+        setOtherDocumentReviewed(false);
+      }
       setError(
         submitError instanceof ApiError
           ? submitError.message
@@ -370,6 +456,7 @@ export function PrivacyRequestDetail({
     // La vista previa anterior se calculó sin la ficha.
     setErasurePreview(null);
     setErasureConfirmed(false);
+    resetDocumentReview();
     setError(null);
     setNotice('La ficha del titular quedó asignada.');
     // La respuesta de la asignación no trae los datos de quien presenta: se relee el detalle.
@@ -393,6 +480,7 @@ export function PrivacyRequestDetail({
 
   const launch = (next: Action) => {
     setError(null);
+    resetDocumentReview();
     if (next === 'resolve' && erasureBlocked) return;
     if (next === 'resolve' && current?.right === 'SUPRIMIR') {
       setAction('resolve');
@@ -414,6 +502,7 @@ export function PrivacyRequestDetail({
     setErasureConfirmed(false);
     setErasureError(null);
     setErasureNotice(null);
+    resetDocumentReview();
   };
 
   const closeTaskCompletionDialog = () => {
@@ -902,6 +991,13 @@ export function PrivacyRequestDetail({
                     onChange={(event) => setDataChangeReference(event.target.value)}
                   />
                 ) : null}
+                {action === 'resolve' && reviewRequired ? (
+                  <OtherDocumentReview
+                    label="Revisé esos datos y son de otra persona."
+                    checked={otherDocumentReviewed}
+                    onChange={setOtherDocumentReviewed}
+                  />
+                ) : null}
                 {action === 'require-info' || action === 'transfer' ? (
                   <ChannelSelect label="Canal" value={channel} onChange={setChannel} />
                 ) : null}
@@ -928,6 +1024,7 @@ export function PrivacyRequestDetail({
                       (action === 'extend' && !reason.trim()) ||
                       (action === 'transfer' && (!transferredTo.trim() || !reason.trim())) ||
                       ((action === 'resolve' || action === 'reject') && !responseText.trim()) ||
+                      (action === 'resolve' && reviewRequired && !otherDocumentReviewed) ||
                       (action === 'reject' &&
                         current.identityStatus === 'PENDIENTE' &&
                         legalBasis !== 'SOLICITANTE_NO_LEGITIMADO')
@@ -1018,6 +1115,13 @@ export function PrivacyRequestDetail({
                       </AlertDescription>
                     </Alert>
                   ) : null}
+                  {additionalPartiesNotice ? (
+                    <Alert variant="warning">
+                      <AlertDescription id="privacy-erasure-additional-parties">
+                        {additionalPartiesNotice}
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
                   <h3 className="text-sm font-semibold">Conteo por categoría</h3>
                   <Card variant="soft" density="compact" className="@container">
                     <CardContent>
@@ -1050,11 +1154,23 @@ export function PrivacyRequestDetail({
                   </Alert>
                 )}
 
+                {previewNeedsReview ? (
+                  <OtherDocumentReview
+                    label="Revisé esos datos y son de otra persona. No se anonimizarán."
+                    checked={otherDocumentReviewed}
+                    onChange={setOtherDocumentReviewed}
+                  />
+                ) : null}
+
                 <Checkbox
                   size="lg"
                   checked={erasureConfirmed}
                   onChange={(event) => setErasureConfirmed(event.target.checked)}
-                  aria-describedby="privacy-erasure-confirmation-help"
+                  aria-describedby={
+                    additionalPartiesNotice
+                      ? 'privacy-erasure-additional-parties'
+                      : 'privacy-erasure-confirmation-help'
+                  }
                   label={
                     <>
                       Entiendo que los datos personales se anonimizarán de forma irreversible
@@ -1100,7 +1216,7 @@ export function PrivacyRequestDetail({
                 disabled={
                   busy ||
                   erasureLoading ||
-                  !erasurePreview.eligible ||
+                  !erasureAllowed ||
                   !erasureConfirmed ||
                   !responseText.trim()
                 }

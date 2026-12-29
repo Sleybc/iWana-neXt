@@ -208,6 +208,7 @@ describe('PrivacyRequestsController HTTP', () => {
       'FORMULAR_DENUNCIA_OPERADOR',
       'COMUNICAR_PLAZO_DENUNCIA',
       'CLASIFICAR_DESTINO_TRASLADO',
+      'REVISAR_SUPRESION_NEGADA',
     ]);
     expect(note).toMatchObject({ type: 'string', minLength: 1, maxLength: 1000 });
     expect(note['description']).toContain('1 a 120 caracteres');

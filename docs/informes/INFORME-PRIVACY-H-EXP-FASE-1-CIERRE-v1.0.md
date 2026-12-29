@@ -1,7 +1,7 @@
 # INFORME — `privacy` · H-EXP Fase 1 · Anonimizar al vencer la retención · Cierre
 
 **Versión:** 1.0
-**Fecha:** 2026-11-09 · **Actualizado:** 2026-12-28 (§8)
+**Fecha:** 2026-11-09 · **Actualizado:** 2026-12-29 (§8)
 **Autor:** AI-DOCS (B5)
 **Estado:** Construcción de la Fase 1 cerrada: G6 y G6.5 GO. **G7 sigue bloqueado** (§5): el job aún no está habilitado ni demostrado en operación
 **Spec:** [2026-11-07-privacy-h-exp-retencion-spec.md](../specs/2026-11-07-privacy-h-exp-retencion-spec.md) v1.1 · **Plan:** [orquestación](../plans/2026-11-07-privacy-h-exp-fase-1-orquestacion.md) v1.0 · **ADRs:** [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md), [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md) · **HLD:** [Privacy v1.6](../hlds/HLD-PRIVACY-HABEAS-DATA-v1.6.md)
@@ -128,7 +128,7 @@ La revisión encontró tres casos más en el mismo camino. Ahora fallan cerrados
 - El titular tiene dos fichas: se anonimizaba un expediente enlazado al contrato abierto de la otra.
 - Su suscriptor enlaza un expediente con otro documento o sin él: quedaba sin anonimizar y el tenant salía «conciliado».
 
-**Evidencia:** `retention-expiry-titular.postgres.integration.spec.ts`, 16 pruebas con PostgreSQL real. 15 fallaban antes de su arreglo; la otra es un control. Cómo resolver cada `UNRECONCILED_SCOPE`: runbook v1.1, §A.4.
+**Evidencia:** `retention-expiry-titular.postgres.integration.spec.ts`, 30 pruebas con PostgreSQL real. De las 16 de este arreglo, 15 fallaban antes y la otra es un control; las demás son de los apartados siguientes. Cómo resolver cada `UNRECONCILED_SCOPE`: runbook v1.1, §A.4.
 
 ### Supresión manual presentada por un tercero
 
@@ -146,32 +146,73 @@ Asignar y rechazar a la vez podía dejar activa la marca de un reclamo cerrado: 
 
 **Ficha obligatoria.** Una supresión del titular sin ficha asignada quedaba `RESUELTA` sin anonimizar su ficha, y una revocación, sin registrar el retiro. Ahora, si existe una ficha vigente con ese tipo y documento, o la solicitud no los tiene, no se resuelve hasta asignarla (`PRIVACY_REQUEST_TITULAR_REQUIRED`; en la vista previa, `TITULAR_NOT_ASSIGNED`). La revocación de un tercero también la exige. Ocho pruebas rojas antes y verdes después.
 
-**Evidencia:** `request-titular-assignment.postgres.integration.spec.ts`, 26 pruebas por HTTP.
+**Otras fichas y otro tipo de documento.** Una ficha borrada, duplicada o registrada con otro tipo de documento quedaba intacta con la solicitud `RESUELTA`. Además, los expedientes se buscaban solo por número: se anonimizaba el de otra persona con el mismo número en otro tipo. Ahora se buscan siempre todas las fichas con el número del titular:
+
+- Borrada, sin ninguna vigente: se asigna y se anonimiza.
+- Otras con el mismo tipo y número: se anonimizan todas en la misma supresión (decisión del dueño, 2026-12-28). La pantalla dice cuántas son, un bloqueo en cualquiera las detiene todas y la confirmación debe coincidir con la vista previa.
+- Ficha o expediente con otro tipo: `TITULAR_DOCUMENT_REVIEW`. Continúa solo si alguien declara que es otra persona; queda auditado y esos datos no se tocan.
+- El vencimiento automático termina en `UNRECONCILED_SCOPE` en cualquiera de los casos, y `anonymize-titular` exige `--confirm-unmatched` para un expediente de otro tipo.
+
+De paso se corrigieron dos interbloqueos: al resolver a la vez dos supresiones del mismo titular, y al abrir la vista previa mientras otra persona resuelve (9 errores 500 en 12 rondas provocadas; 0 en 24 después). 31 pruebas rojas antes y verdes después, en tres tandas; para anonimizar todas las fichas, 26 más en la API (en dos el rojo no prueba el defecto: tenían además un error de siembra) y 4 en el portal.
+
+**Número distinto al de la ficha.** `sec-eng` dio NO-GO a la primera versión: si al radicar se digitaba el número de otra persona, su ficha entraba como repetida y se anonimizaba. Ahora, con ficha asignada, manda el documento de la ficha y un número distinto bloquea sin escribir. La misma regla cerró tres defectos previos:
+
+- El rechazo por deber legal bloqueaba los datos de la persona equivocada.
+- La revocación registraba el retiro en la ficha equivocada; responde `PRIVACY_REQUEST_TITULAR_MISMATCH`.
+- `anonymize-titular` anonimizaba la ficha asignada; se detiene salvo `--confirm-unmatched`.
+
+Además, el rechazo por deber legal abre `DATOS_BLOQUEADOS` en todas las fichas repetidas. 29 pruebas rojas antes y verdes después.
+
+**Aviso al radicar.** Si el titular radica desde una ficha con otro número, `POST /privacy/requests` responde `PRIVACY_REQUEST_DOCUMENT_MISMATCH` sin escribir nada. El formulario permite corregirlo o registrar así (`documentMismatchConfirmed`, auditado). La API y el portal deben desplegarse juntos. Pruebas rojas antes: 13 en la API y 7 en el portal.
+
+**Evidencia:** `request-titular-assignment.postgres.integration.spec.ts`, 120 pruebas por HTTP.
+
+### Mejoras tomadas de la PR 4 (2026-12-29)
+
+La PR 4 se escribió en paralelo y se contradecía con lo anterior en qué hacer con una ficha borrada o con otro tipo de documento. El dueño decidió partir de lo de arriba y dejar fuera «Certificar revisión», que cerraba la solicitud con los datos aún guardados. Lo demás se pasó a mano:
+
+- **`anonymize-titular`** se detiene, también en dry-run y con `--confirm-unmatched`, con un contrato abierto o un plazo vigente en cualquier ficha del titular, si falta indicar un expediente suyo o si hay uno enlazado con otro documento.
+- **Marca abierta sin ninguna negativa por deber legal:** ya no anonimiza sola.
+- **Supresión negada por contrato vigente:** cuando no queda ningún deber, el barrido crea la tarea `REVISAR_SUPRESION_NEGADA` y no anonimiza. Se ve en la bandeja (filtro «Tarea pendiente»), el aviso diario, el dry-run y `verifyTenant`; el tenant no concilia hasta decidir. Runbook §4.6.
+- **Migración tenant 254:** agrega esa tarea al catálogo. El `down` se detiene si existe alguna, aunque esté completada.
+
+La solicitud negada se conserva más de 5 años si su revisión sigue pendiente; ADR-104 E2 solo lo prevé para titulares bloqueados y falta recogerlo allí. Pruebas rojas antes y verdes después: 29 en la API y 3 en el portal. Se ajustaron los datos de cuatro pruebas previas: tres usaban un contrato abierto y una omitía un expediente.
 
 ### Gates
 
 | Gate sobre el código final | Resultado (línea base) |
 | --- | --- |
-| Unitarias, suites/pruebas | api 808/12.572 y 11 omitidas (808/12.551 y 11) · shared 87/1.163 (87/1.162) · portal 605/8.539 y 1 omitida · worker 33/379 (igual), sin cambios desde el primer arreglo |
-| Integración de `privacy/retention`, con `PII_HASH_KEY` vacía | 8/56, 0 omitidas (6/37) |
-| Integración de lo que usa los mismos puertos (`privacy`, adaptadores de CRM, `parties`, `src/cli` y specs de `billing`, `media`, `wfm` y `crm/subscribers`) | 36/336, 0 fallidas; 1 suite y 5 pruebas (`reencrypt-aes.pii`) omitidas por su propia condición y corridas aparte en un PostgreSQL desechable: 5/5 |
+| Unitarias, suites/pruebas | api 809/12.584 y 11 omitidas (808/12.551 y 11) · shared 87/1.166 (87/1.162) · portal 608/8.599 y 1 omitida · db 95/498 · worker 33/379 (igual), sin cambios desde el primer arreglo |
+| Integración de `privacy/retention`, con `PII_HASH_KEY` vacía | 8/70, 0 omitidas (6/37) |
+| Integración de lo que usa los mismos puertos (`privacy`, adaptadores de CRM, `parties`, `src/cli` y specs de `billing`, `media`, `wfm` y `crm/subscribers`) | 36/469, 0 fallidas; 1 suite y 5 pruebas (`reencrypt-aes.pii`) omitidas por su propia condición y corridas aparte en un PostgreSQL desechable: 5/5 |
 | Cobertura de líneas del motor, con la integración | 89 % |
-| Portal, `components/privacy` | 10/130 (10/98) |
-| Typecheck y ESLint de api, shared y portal | Sin errores |
-| Revisión de `sec-eng` | GO, tras un NO-GO por el caso de las dos fichas. GO también para la supresión manual, para asignar la ficha y para exigirla al resolver |
+| Portal, `components/privacy` | 10/153 (10/98) |
+| Typecheck y ESLint de api, shared, portal y db | Sin errores |
+| Revisión de `sec-eng` | GO, tras un NO-GO por el caso de las dos fichas. GO también para la supresión manual, para asignar la ficha, para exigirla al resolver, para otras fichas y otro tipo de documento, y para anonimizar todas las fichas, tras otro NO-GO por el número distinto al de la ficha; también para el aviso al radicar. Mejoras de la PR 4: GO en dos rondas; la primera encontró dos frenos incompletos del CLI, ya corregidos. No revisó las pantallas |
 
 ### Defectos previos que siguen abiertos
 
 | Severidad (`sec-eng`) | Defecto | Corrección propuesta |
 | --- | --- | --- |
-| Media, reproducido | `anonymize-titular` no comprueba contratos: anonimizó a un titular con uno activo. Tampoco avisa de un expediente suyo que no se indicó | Que falle cerrado. Aviso en el Anexo A |
-| Media, reproducido | Supresión o revocación del titular sin ficha asignada, si su ficha está borrada o registrada con otro tipo de documento: queda `RESUELTA` sin anonimizarla ni registrar el retiro | Bloquear con un motivo propio y que lo revise una persona: con otro tipo puede ser otra |
+| Media, reproducido | Un suscriptor sin ficha con contrato abierto y el número del titular no cuenta como deber: el vencimiento y `anonymize-titular` anonimizan al titular | Contarlos por tenant y evaluar también los suscriptores por número |
+| Media, por medir | Las fichas sin número cifrado no se pueden suprimir, revocar ni rechazar por deber legal si lo pide el titular | Contarlas antes de desplegar (runbook §5.1) y correr `backfill:party-pii` |
+| Baja, reproducido | El aviso al radicar permite probar, con `privacy.manage`, si un número es el de una ficha. En una suplantación con un contrato que no es suyo, el acierto responde 422 sin quedar auditado | Auditar también ese fallo |
+| Baja, leído en el código | El aviso lee la ficha sin cerrojo, y no salta si la ficha no tiene número o solo difiere el tipo. La supresión y la revocación comprueban el número al resolver | Ninguna por ahora |
+| Baja, reproducido | Si la ficha se anonimizó con el CLI y solo hay solicitudes de terceros, la marca queda abierta y el motor la reporta en cada corrida | Cerrarla cuando la ficha ya está anonimizada |
+| Baja, leído en el código | El vencimiento automático no anonimiza fichas repetidas: quedan en `UNRECONCILED_SCOPE` | Nueva solicitud de supresión al terminar el deber |
+| Baja, leído en el código | El vencimiento automático y `anonymize-titular` no toman el cerrojo por titular: a la vez que una vista previa o resolución pueden interbloquearse. PostgreSQL cancela una, sin pérdida | Que tomen el mismo cerrojo |
+| Baja, leído en el código | Al convertir en ficha un expediente con PPT u otro documento, CRM guarda el tipo como CC: puede pedirse revisión siendo la misma persona | Un solo mapa de tipos compartido |
+| Baja, leído en el código | `anonymize-titular` no avisa de otras fichas del titular. El HMAC del expediente se calcula sin normalizar el número, y el de la ficha sí | Encargo aparte |
+| Baja, sin medir | Buscar fichas solo por número no usa el índice y recorre `party`, también por cada titular del vencimiento automático | Medir con volumen; un índice pide migración |
 | Media, reproducido | La revocación de un prospecto sin ficha queda `RESUELTA`, pero su consentimiento comercial sigue aceptado en el expediente | Registrar el retiro también allí, por un puerto de CRM. Mientras tanto, a mano |
 | Media, reproducido | Si la presenta un tercero y el titular no tiene ficha, no se puede asignar, resolver ni rechazar | Permitir cerrarla sin ficha. El fundamento requiere fuente oficial |
 | Media si existe alguna en trámite, reproducido | Solicitudes heredadas del titular sin documento ni ficha: una supresión no se puede asignar, resolver ni rechazar. Con permiso para ver datos sensibles, su detalle responde 500 | Contarlas antes de desplegar (runbook §5.1) y decidir cómo completar su documento |
 | Baja, leído en el código | El desistimiento automático no cierra la marca de reclamo en trámite; cerrar un reclamo la apaga aunque el titular tenga otro abierto | Encargo aparte |
-| Media, reproducido | Una supresión negada solo por `DEBER_CONTRACTUAL` no abre la marca. Terminado el contrato y vencidos los plazos, nadie anonimiza al titular y el tenant sale «conciliado» | Decide el CTO: la spec (D-EXP-2) limita así los candidatos |
 | Baja, leído en el código | `processSolicitud` no repite la condición de retención: una marca abierta durante el lote podría costar el documento de una negativa anterior por `DEBER_CONTRACTUAL` | Repetirla tras bloquear la fila |
+| Baja, reproducido | `anonymize-titular` pide como del titular un expediente enlazado que tiene número cifrado pero no HMAC, y con `--confirm-unmatched` lo anonimiza | Detenerse si hay número y falta el HMAC. Contarlos antes de desplegar |
+| Baja, reproducido | Un expediente suelto cuyo número es el de otra ficha sin contrato se anonimiza si se indica y se confirma | Detenerse: el sistema ya sabe que es de otra ficha |
+| Baja, reproducido | La nota de una tarea completada después de minimizar la solicitud no se limpia | Limpiarla en la corrida siguiente |
+| Baja, leído en el código | Un error SQL al evaluar a un titular bloqueado por deber legal aborta el lote y tapa la causa | El mismo savepoint que ya usan las negadas por contrato |
 
 Además, un expediente del titular sin enlace y con otro documento no se puede detectar: ningún dato lo relaciona con él.
 

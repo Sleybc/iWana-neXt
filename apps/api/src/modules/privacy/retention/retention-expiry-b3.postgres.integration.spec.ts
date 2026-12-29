@@ -9,6 +9,7 @@ import { runInTenantSchema } from '@iwana/db';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../../crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
 import { UserAccountErasureParticipant } from '../../users/privacy/user-account-erasure.participant';
 import { WfmTitularErasureParticipant } from '../../wfm/privacy/wfm-titular-erasure.participant';
@@ -135,9 +136,10 @@ describeWithDb('RetentionExpiry B3 — canarios, reloj, carreras y job (sr-qa)',
     const contractTerminatedAt: string | null =
       contract.terminatedAt === undefined ? 'DEFAULT_6Y' : contract.terminatedAt;
     await q(
-      `INSERT INTO "${schemaName}".party (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'NATURAL', 'CC', 'sintetico', 'Titular sintético B3')`,
-      [partyId],
+      `INSERT INTO "${schemaName}".party (id, party_type, document_type, document_number, display_name,
+         document_number_hmac)
+       VALUES ($1, 'NATURAL', 'CC', 'sintetico', 'Titular sintético B3', $2)`,
+      [partyId, hmac],
     );
     await q(
       `INSERT INTO "${schemaName}".subscribers
@@ -280,8 +282,10 @@ describeWithDb('RetentionExpiry B3 — canarios, reloj, carreras y job (sr-qa)',
             RetentionAuditPort,
             IPqrRetentionReadPort,
           ],
-          useFactory: (...deps: ConstructorParameters<typeof RetentionExpiryService>) =>
-            new RetentionExpiryService(...deps),
+          useFactory: (...deps: ConstructorParameters<typeof RetentionExpiryService>) => {
+            deps[5] = new TitularPartyReadAdapter();
+            return new RetentionExpiryService(...deps);
+          },
         },
       ],
     }).compile();
@@ -496,9 +500,10 @@ describeWithDb('RetentionExpiry B3 — canarios, reloj, carreras y job (sr-qa)',
       const requestId = randomUUID();
       const ds = baseDataSource!;
       await ds.query(
-        `INSERT INTO "${schema}".party (id, party_type, document_type, document_number, display_name)
-         VALUES ($1, 'NATURAL', 'CC', 'sintetico', 'Titular sintético B3')`,
-        [partyId],
+        `INSERT INTO "${schema}".party (id, party_type, document_type, document_number, display_name,
+           document_number_hmac)
+         VALUES ($1, 'NATURAL', 'CC', 'sintetico', 'Titular sintético B3', $2)`,
+        [partyId, hmac],
       );
       await ds.query(
         `INSERT INTO "${schema}".subscribers

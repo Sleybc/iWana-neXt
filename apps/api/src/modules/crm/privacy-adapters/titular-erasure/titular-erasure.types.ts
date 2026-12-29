@@ -4,6 +4,8 @@ import type { ErasureKeys } from './titular-erasure-sql';
 
 export interface TitularErasureScope {
   partyId: string | null;
+  /** Otras fichas del mismo titular. */
+  additionalPartyIds?: string[];
   subscriberIds: string[];
   expedienteIds: string[];
   userIds: string[];
@@ -30,6 +32,13 @@ export interface TitularErasureScope {
     ticketAttachmentMediaIds?: string[];
     taskOriginRefIds?: string[];
   };
+}
+
+/** Todas las fichas del alcance. */
+export function erasurePartyIds(
+  scope: Pick<TitularErasureScope, 'partyId' | 'additionalPartyIds'>,
+): string[] {
+  return [...(scope.partyId ? [scope.partyId] : []), ...(scope.additionalPartyIds ?? [])];
 }
 
 export interface TitularErasureTableResult {

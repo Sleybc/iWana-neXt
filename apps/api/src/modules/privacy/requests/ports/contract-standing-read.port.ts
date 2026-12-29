@@ -30,11 +30,12 @@ export abstract class IContractStandingReadPort {
    * ¿Los expedientes candidatos son del titular y no falta ninguno? Falso si alguno está enlazado
    * al suscriptor de otra ficha (o sin ficha), o si un suscriptor del titular enlaza un expediente
    * sin anonimizar que no es candidato. Con `partyId` null, cualquier suscriptor enlazado es ajeno.
+   * `additionalPartyIds` son otras fichas del mismo titular.
    */
   abstract isErasureScopeReconciled(
     partyId: string | null,
     expedienteIds: string[],
-    ctx: { manager: EntityManager },
+    ctx: { manager: EntityManager; additionalPartyIds?: readonly string[] },
   ): Promise<boolean>;
 
   /**

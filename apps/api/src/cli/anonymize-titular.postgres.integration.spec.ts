@@ -228,7 +228,74 @@ async function insertSubscriberAndUser(
   return { subscriberId, userId, email };
 }
 
+async function insertContract(
+  dataSource: DataSource,
+  fixture: Fixture,
+  subscriberId: string,
+  status = 'ACTIVE',
+  terminatedAt: Date | null = null,
+): Promise<string> {
+  const id = randomUUID();
+  await dataSource.query(
+    `INSERT INTO ${quoteIdentifier(fixture.schema)}.contracts
+      (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, status, terminated_at)
+     VALUES ($1, $2, $3, 'synthetic-plan', '{}', $4, $5)`,
+    [id, fixture.tenantId, subscriberId, status, terminatedAt],
+  );
+  return id;
+}
+
 /** Suscriptor de otra ficha (o sin ella) enlazado al expediente de la solicitud. */
+/** Otra ficha con un suscriptor y su contrato, abierto salvo que se indique. */
+async function insertOtherParty(
+  dataSource: DataSource,
+  fixture: Fixture,
+  input: { hmac: string | null; type?: string; marked?: boolean; expedienteId?: string },
+): Promise<{ partyId: string; contractId: string }> {
+  const q = quoteIdentifier(fixture.schema);
+  const partyId = randomUUID();
+  const subscriberId = randomUUID();
+  await dataSource.query(
+    `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name,
+       document_number_hmac, deleted_at, anonymized_at, anonymized_request_id)
+     VALUES ($1, 'NATURAL', $2, 'sintetico', 'Repetida sintética', $3, now(), $4, $5)`,
+    [
+      partyId,
+      input.type ?? 'CC',
+      input.hmac,
+      input.marked ? new Date() : null,
+      input.marked ? fixture.requestId : null,
+    ],
+  );
+  await dataSource.query(
+    `INSERT INTO ${q}.subscribers
+      (id, tenant_id, party_id, person_type, customer_segment, document_type,
+       document_number_encrypted, first_name, last_name, stratum, email_encrypted,
+       phone_encrypted, vat_treatment, address, created_by, expediente_id)
+     VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', 'sintetico', 'Nombre sintético',
+       'Apellido sintético', 3, 'sintetico', 'sintetico', 'STANDARD', 'Dirección sintética', $4, $5)`,
+    [subscriberId, fixture.tenantId, partyId, fixture.actorId, input.expedienteId ?? null],
+  );
+  return { partyId, contractId: await insertContract(dataSource, fixture, subscriberId) };
+}
+
+async function insertExpediente(
+  dataSource: DataSource,
+  fixture: Fixture,
+  name: string,
+  hmac: string | null,
+  type: string | null = null,
+): Promise<string> {
+  const id = randomUUID();
+  await dataSource.query(
+    `INSERT INTO ${quoteIdentifier(fixture.schema)}.expediente_records
+      (id, tenant_id, created_by, full_name, document_number_hmac, document_type)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, fixture.tenantId, fixture.actorId, name, hmac, type],
+  );
+  return id;
+}
+
 async function linkForeignSubscriber(
   dataSource: DataSource,
   fixture: Fixture,
@@ -1043,7 +1110,7 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
         dataSource,
         fixture.schema,
         fixture.requestId,
-        [],
+        [fixture.expedienteId],
         false,
         KEYS,
         'apply',
@@ -1100,6 +1167,105 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
     } finally {
       await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
       await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it('remedia las demás fichas que marcó la solicitud, con sus contactos y usuarios', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const run = (mode: 'dry-run' | 'apply', expedienteIds: string[] = []) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        expedienteIds,
+        false,
+        KEYS,
+        mode,
+      );
+    /** Ficha ya marcada por una solicitud, pero con datos personales sin anonimizar. */
+    const seedMarkedParty = async (requestId: string) => {
+      const partyId = randomUUID();
+      const userId = randomUUID();
+      await dataSource.query(
+        `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name,
+           anonymized_at, anonymized_request_id)
+         VALUES ($1, 'NATURAL', 'CC', 'sintetico', 'Residuo sintético', now(), $2)`,
+        [partyId, requestId],
+      );
+      await dataSource.query(
+        `INSERT INTO ${q}.party_contact (party_id, type, value)
+         VALUES ($1, 'EMAIL', 'residuo@example.invalid')`,
+        [partyId],
+      );
+      await dataSource.query(
+        `INSERT INTO ${q}.users (id, tenant_id, email, email_hmac, password_hash, role, party_id)
+         VALUES ($1, $2, $3, $4, 'sintetico', 'SUBSCRIBER', $5)`,
+        [userId, fixture.tenantId, `${userId}@example.invalid`, hmacPii(userId, HASH_KEY), partyId],
+      );
+      const read = async () =>
+        (
+          await dataSource.query(
+            `SELECT p.display_name, c.value, u.email
+               FROM ${q}.party p JOIN ${q}.party_contact c ON c.party_id = p.id
+               JOIN ${q}.users u ON u.party_id = p.id WHERE p.id = $1`,
+            [partyId],
+          )
+        )[0];
+      return { partyId, userId, requestId, read };
+    };
+    try {
+      await run('apply', [fixture.expedienteId]);
+      const marked = await seedMarkedParty(fixture.requestId);
+      const foreign = await seedMarkedParty(randomUUID());
+      const residual = await marked.read();
+      const untouched = await foreign.read();
+
+      const before = await verifyAnonymizedTenant(dataSource, fixture.schema, KEYS);
+      expect(before.residualFields).toBeGreaterThan(0);
+      expect(await listFindingRequestIds(dataSource, fixture.schema, before)).toContain(
+        fixture.requestId,
+      );
+
+      await expect(run('apply')).rejects.toThrow('1 cuenta(s) enlazada(s) activa(s)');
+      await dataSource.query(`UPDATE ${q}.users SET deleted_at = now() WHERE id = $1`, [
+        marked.userId,
+      ]);
+      await dataSource.query(
+        `INSERT INTO ${q}.supplier_profiles (tenant_id, party_ref_id, party_role_id, supplier_code)
+         VALUES ($1, $2, $3, 'SINTETICO')`,
+        [fixture.tenantId, marked.partyId, randomUUID()],
+      );
+      await expect(run('apply')).rejects.toThrow('también es proveedor');
+      expect(await marked.read()).toEqual(residual);
+      await dataSource.query(`DELETE FROM ${q}.supplier_profiles WHERE party_ref_id = $1`, [
+        marked.partyId,
+      ]);
+
+      expect((await run('dry-run')).totals).toMatchObject({
+        parties: 2,
+        partyContacts: 2,
+        users: 1,
+      });
+      expect(await run('apply')).toMatchObject({
+        applied: true,
+        changed: { parties: 1, partyContacts: 1, users: 1 },
+        verification: { residualFields: 0 },
+      });
+
+      expect(await marked.read()).toEqual({
+        display_name: 'ANONIMIZADO',
+        value: null,
+        email: `anon+${marked.userId}@anon.invalid`,
+      });
+      expect(await foreign.read()).toEqual(untouched);
+      const after = await verifyAnonymizedTenant(dataSource, fixture.schema, KEYS);
+      expect(await listFindingRequestIds(dataSource, fixture.schema, after)).toEqual([
+        foreign.requestId,
+      ]);
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
     }
   });
 
@@ -1184,7 +1350,7 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
           'apply',
         ),
       ).rejects.toThrow(
-        '1 expediente(s) sin coincidencia HMAC; registra el motivo en el ticket y usa --confirm-unmatched.',
+        '1 expediente(s) sin coincidencia HMAC o de tipo de documento; registra el motivo en el ticket y usa --confirm-unmatched.',
       );
       expect(
         await dataSource.query(
@@ -1258,6 +1424,93 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
     }
   });
 
+  it('un expediente con otro tipo de documento exige --confirm-unmatched', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const run = (confirmUnmatched: boolean) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        [fixture.expedienteId],
+        confirmUnmatched,
+        KEYS,
+        'dry-run',
+      );
+    try {
+      await dataSource.query(
+        `UPDATE ${q}.data_subject_requests SET requester_document_type = 'CC' WHERE id = $1`,
+        [fixture.requestId],
+      );
+      await dataSource.query(
+        `UPDATE ${q}.expediente_records SET document_type = 'CE' WHERE id = $1`,
+        [fixture.expedienteId],
+      );
+      await expect(run(false)).rejects.toThrow('usa --confirm-unmatched');
+      expect(await run(true)).toMatchObject({ totals: { unmatchedExpedientes: 1 } });
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it.each(['otro número', 'la ficha sin número'])(
+    'con %s, ni la ficha ni un expediente de la solicitud se anonimizan sin confirmarlo',
+    async (caso) => {
+      const fixture = await createFixture(dataSource);
+      const q = quoteIdentifier(fixture.schema);
+      const run = (
+        expedienteIds: string[],
+        confirmUnmatched: boolean,
+        mode: 'dry-run' | 'apply' = 'apply',
+      ) =>
+        anonymizeTitularInTenantSchema(
+          dataSource,
+          fixture.schema,
+          fixture.requestId,
+          expedienteIds,
+          confirmUnmatched,
+          KEYS,
+          mode,
+        );
+      const names = async () =>
+        (
+          (await dataSource.query(
+            `SELECT (SELECT display_name FROM ${q}.party WHERE id = $1) AS party,
+                    (SELECT full_name FROM ${q}.expediente_records WHERE id = $2) AS expediente`,
+            [fixture.partyId, fixture.expedienteId],
+          )) as unknown[]
+        )[0];
+      try {
+        await dataSource.query(`UPDATE ${q}.party SET document_number_hmac = $2 WHERE id = $1`, [
+          fixture.partyId,
+          caso === 'otro número' ? hmacPii(`synthetic-document-${randomUUID()}`, HASH_KEY) : null,
+        ]);
+        for (const mode of ['dry-run', 'apply'] as const) {
+          await expect(run([], false, mode)).rejects.toThrow('usa --confirm-unmatched');
+        }
+        expect(await names()).toEqual({
+          party: 'Titular sintético',
+          expediente: 'Prospecto sintético',
+        });
+
+        await run([], true);
+        // La ficha ya no tiene número con qué comparar: repetir sigue exigiendo confirmarlo.
+        await run([], false);
+        await expect(run([fixture.expedienteId], false)).rejects.toThrow('usa --confirm-unmatched');
+        expect(await names()).toEqual({
+          party: 'ANONIMIZADO',
+          expediente: 'Prospecto sintético',
+        });
+        await run([fixture.expedienteId], true);
+        expect(await names()).toEqual({ party: 'ANONIMIZADO', expediente: 'ANONIMIZADO' });
+      } finally {
+        await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+        await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
+      }
+    },
+  );
+
   it('un expediente de otra ficha detiene el CLI sin cambios, aunque se confirme', async () => {
     const fixture = await createFixture(dataSource);
     const q = quoteIdentifier(fixture.schema);
@@ -1289,6 +1542,179 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
     } finally {
       await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
       await dataSource.query('DELETE FROM public.tenants WHERE schema_name = $1', [fixture.schema]);
+    }
+  });
+
+  it.each([
+    ['activo', 'ACTIVE', null, 'deber de conservación'],
+    ['suspendido', 'SUSPENDED', null, 'deber de conservación'],
+    ['terminado con el plazo vigente', 'TERMINATED', new Date(), 'deber de conservación'],
+    ['terminado sin fecha de terminación', 'TERMINATED', null, 'CONTRACT_UNRECONCILED'],
+  ])(
+    'un contrato %s detiene el CLI sin cambios, aunque se confirme',
+    async (_caso, status, terminatedAt, message) => {
+      const fixture = await createFixture(dataSource);
+      const q = quoteIdentifier(fixture.schema);
+      try {
+        const { subscriberId } = await insertSubscriberAndUser(dataSource, fixture, new Date());
+        // La 171 impide un terminado sin fecha; en filas anteriores puede haberlo.
+        await dataSource.query(`ALTER TABLE ${q}.contracts DISABLE TRIGGER USER`);
+        await insertContract(dataSource, fixture, subscriberId, status, terminatedAt);
+        for (const mode of ['dry-run', 'apply'] as const) {
+          await expect(
+            anonymizeTitularInTenantSchema(
+              dataSource,
+              fixture.schema,
+              fixture.requestId,
+              [fixture.expedienteId],
+              true,
+              KEYS,
+              mode,
+            ),
+          ).rejects.toThrow(message);
+        }
+        expect(
+          await dataSource.query(
+            `SELECT (SELECT display_name FROM ${q}.party WHERE id = $1) AS party,
+                    (SELECT first_name FROM ${q}.subscribers WHERE id = $2) AS subscriber,
+                    (SELECT full_name FROM ${q}.expediente_records WHERE id = $3) AS expediente`,
+            [fixture.partyId, subscriberId, fixture.expedienteId],
+          ),
+        ).toEqual([
+          {
+            party: 'Titular sintético',
+            subscriber: 'Nombre sintético',
+            expediente: 'Prospecto sintético',
+          },
+        ]);
+      } finally {
+        await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+        await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
+      }
+    },
+  );
+
+  it('un contrato abierto solo en otra ficha del titular también detiene el CLI', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const run = (confirmUnmatched: boolean, mode: 'dry-run' | 'apply' = 'dry-run') =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        [fixture.expedienteId],
+        confirmUnmatched,
+        KEYS,
+        mode,
+      );
+    const terminate = (contractId: string) =>
+      dataSource.query(
+        `UPDATE ${q}.contracts SET status = 'TERMINATED', terminated_at = '2000-01-01' WHERE id = $1`,
+        [contractId],
+      );
+    const name = async (partyId: string) =>
+      (await dataSource.query(`SELECT display_name FROM ${q}.party WHERE id = $1`, [partyId]))[0]
+        .display_name as string;
+    try {
+      for (const marked of [false, true]) {
+        const { contractId } = await insertOtherParty(dataSource, fixture, {
+          hmac: marked ? null : fixture.documentHmac,
+          marked,
+        });
+        for (const mode of ['dry-run', 'apply'] as const) {
+          for (const confirmUnmatched of [false, true]) {
+            await expect(run(confirmUnmatched, mode)).rejects.toThrow('deber de conservación');
+          }
+        }
+        await terminate(contractId);
+        await run(false);
+      }
+      // Con otro tipo de documento puede ser otra persona.
+      await insertOtherParty(dataSource, fixture, { hmac: fixture.documentHmac, type: 'CE' });
+      await run(false);
+
+      // Con la ficha sin conciliar, confirmar no anula el deber: ni el de otra ficha con el número de
+      // la asignada ni el de la ficha con el número del expediente indicado.
+      const otherHmac = hmacPii(`synthetic-document-${randomUUID()}`, HASH_KEY);
+      await dataSource.query(`UPDATE ${q}.party SET document_number_hmac = $2 WHERE id = $1`, [
+        fixture.partyId,
+        otherHmac,
+      ]);
+      await expect(run(false)).rejects.toThrow('usa --confirm-unmatched');
+      const others: string[] = [];
+      for (const hmac of [otherHmac, fixture.documentHmac]) {
+        const other = await insertOtherParty(dataSource, fixture, { hmac });
+        for (const mode of ['dry-run', 'apply'] as const) {
+          await expect(run(true, mode)).rejects.toThrow('deber de conservación');
+        }
+        await terminate(other.contractId);
+        others.push(other.partyId);
+      }
+      await dataSource.query(
+        `UPDATE ${q}.expediente_records SET document_type = 'CC' WHERE id = $1`,
+        [fixture.expedienteId],
+      );
+      await run(true, 'apply');
+      expect(await name(fixture.partyId)).toBe('ANONIMIZADO');
+      for (const partyId of others) expect(await name(partyId)).toBe('Repetida sintética');
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
+    }
+  });
+
+  it('un expediente del titular que no se indicó detiene el CLI hasta indicarlo', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const run = (expedienteIds: string[]) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        expedienteIds,
+        true,
+        KEYS,
+        'apply',
+      );
+    const names = () =>
+      dataSource.query(
+        `SELECT full_name FROM ${q}.expediente_records ORDER BY full_name COLLATE "C"`,
+      );
+    try {
+      const { subscriberId } = await insertSubscriberAndUser(dataSource, fixture, new Date());
+      // Enlazado a su suscriptor y sin documento: solo el enlace dice que es suyo.
+      const linkedExpediente = await insertExpediente(
+        dataSource,
+        fixture,
+        'Enlazado sintético',
+        null,
+      );
+      await dataSource.query(`UPDATE ${q}.subscribers SET expediente_id = $2 WHERE id = $1`, [
+        subscriberId,
+        linkedExpediente,
+      ]);
+      // Mismo número y otro tipo: puede ser de otra persona y no se pide.
+      await insertExpediente(dataSource, fixture, 'Ajeno sintético', fixture.documentHmac, 'CE');
+
+      await expect(run([])).rejects.toThrow('Faltan 2 expediente(s) del titular');
+      await expect(run([fixture.expedienteId])).rejects.toThrow('Faltan 1 expediente(s)');
+      await expect(run([linkedExpediente])).rejects.toThrow('Faltan 1 expediente(s)');
+      expect(await names()).toEqual([
+        { full_name: 'Ajeno sintético' },
+        { full_name: 'Enlazado sintético' },
+        { full_name: 'Prospecto sintético' },
+      ]);
+
+      expect(await run([fixture.expedienteId, linkedExpediente])).toMatchObject({ applied: true });
+      expect(await run([])).toMatchObject({ applied: true });
+      expect(await names()).toEqual([
+        { full_name: 'ANONIMIZADO' },
+        { full_name: 'ANONIMIZADO' },
+        { full_name: 'Ajeno sintético' },
+      ]);
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
     }
   });
 
@@ -1328,6 +1754,183 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
     }
   });
 
+  it('un apoderado sin ficha no anula el deber de la ficha del expediente indicado', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const requestId = randomUUID();
+    const run = () =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        requestId,
+        [fixture.expedienteId],
+        true,
+        KEYS,
+        'apply',
+      );
+    try {
+      await dataSource.query(
+        `INSERT INTO ${q}.data_subject_requests
+          (id, requester_document_hmac, requester_kind, identity_verification_method,
+           identity_verified_at, identity_verified_by, kind, "right", status, received_at, due_at)
+         VALUES ($1, $2, 'APODERADO', 'PODER_O_REPRESENTACION', now(), $3, 'CONSULTA', 'SUPRIMIR',
+           'EN_TRAMITE', now(), CURRENT_DATE + 30)`,
+        [requestId, hmacPii(`synthetic-document-${randomUUID()}`, HASH_KEY), fixture.actorId],
+      );
+      const linked = await insertOtherParty(dataSource, fixture, {
+        hmac: null,
+        expedienteId: fixture.expedienteId,
+      });
+      await expect(run()).rejects.toThrow('no es de la ficha de la solicitud');
+      await dataSource.query(`UPDATE ${q}.subscribers SET expediente_id = NULL`);
+      await dataSource.query(`UPDATE ${q}.party SET document_number_hmac = $2 WHERE id = $1`, [
+        linked.partyId,
+        fixture.documentHmac,
+      ]);
+      await expect(run()).rejects.toThrow('deber de conservación');
+
+      // Con el tipo del expediente informado, una ficha de otro tipo no cuenta.
+      await dataSource.query(
+        `UPDATE ${q}.expediente_records SET document_type = 'CE' WHERE id = $1`,
+        [fixture.expedienteId],
+      );
+      expect(await run()).toMatchObject({ applied: true });
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
+    }
+  });
+
+  it('un expediente enlazado con otro documento detiene el CLI sin pedirlo, aunque se indique', async () => {
+    const fixture = await createFixture(dataSource);
+    const q = quoteIdentifier(fixture.schema);
+    const run = (expedienteIds: string[], confirmUnmatched: boolean) =>
+      anonymizeTitularInTenantSchema(
+        dataSource,
+        fixture.schema,
+        fixture.requestId,
+        expedienteIds,
+        confirmUnmatched,
+        KEYS,
+        'apply',
+      );
+    const setDocument = (table: string, id: string, hmac: string | null, type: string) =>
+      dataSource.query(
+        `UPDATE ${q}.${table} SET document_number_hmac = $2, document_type = $3 WHERE id = $1`,
+        [id, hmac, type],
+      );
+    try {
+      const { subscriberId } = await insertSubscriberAndUser(dataSource, fixture, new Date());
+      const otherHmac = hmacPii(`synthetic-document-${randomUUID()}`, HASH_KEY);
+      const linked = await insertExpediente(dataSource, fixture, 'De otra persona', otherHmac);
+      await dataSource.query(`UPDATE ${q}.subscribers SET expediente_id = $2 WHERE id = $1`, [
+        subscriberId,
+        linked,
+      ]);
+      const expectStopped = async () => {
+        for (const expedienteIds of [[fixture.expedienteId], [fixture.expedienteId, linked]]) {
+          for (const confirmUnmatched of [false, true]) {
+            const error = (await run(expedienteIds, confirmUnmatched).catch(
+              (caught: unknown) => caught,
+            )) as Error;
+            expect(error.message).toContain('1 expediente(s) enlazado(s) con otro documento');
+            expect(error.message).not.toContain('--');
+          }
+        }
+      };
+      await expectStopped();
+      await setDocument('expediente_records', linked, fixture.documentHmac, 'CE');
+      await expectStopped();
+
+      // Sin conciliar, el documento del titular es el de la ficha y no el de la solicitud.
+      await setDocument('expediente_records', linked, otherHmac, 'CC');
+      await setDocument('party', fixture.partyId, otherHmac, 'CC');
+      await expect(run([], true)).rejects.toThrow('Faltan 1 expediente(s)');
+      await setDocument('expediente_records', linked, fixture.documentHmac, 'CC');
+      await expect(run([], true)).rejects.toThrow('enlazado(s) con otro documento');
+      expect(
+        await dataSource.query(`SELECT full_name FROM ${q}.expediente_records WHERE id = $1`, [
+          linked,
+        ]),
+      ).toEqual([{ full_name: 'De otra persona' }]);
+
+      await setDocument('party', fixture.partyId, fixture.documentHmac, 'CC');
+      expect(await run([fixture.expedienteId, linked], false)).toMatchObject({ applied: true });
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
+    }
+  });
+
+  it.each([true, false])(
+    'limpia el residuo aunque la persona haya vuelto como cliente (solicitud con ficha: %s)',
+    async (withParty) => {
+      const fixture = await createFixture(dataSource);
+      const q = quoteIdentifier(fixture.schema);
+      const run = (expedienteIds: string[]) =>
+        anonymizeTitularInTenantSchema(
+          dataSource,
+          fixture.schema,
+          fixture.requestId,
+          expedienteIds,
+          true,
+          KEYS,
+          'apply',
+        );
+      try {
+        await dataSource.query(
+          `UPDATE ${q}.data_subject_requests SET requester_document_type = 'CC' WHERE id = $1`,
+          [fixture.requestId],
+        );
+        if (!withParty) {
+          await dataSource.query(
+            `UPDATE ${q}.data_subject_requests SET party_id = NULL WHERE id = $1`,
+            [fixture.requestId],
+          );
+          await dataSource.query(
+            `UPDATE ${q}.party SET document_number_hmac = NULL WHERE id = $1`,
+            [fixture.partyId],
+          );
+        }
+        await run([fixture.expedienteId]);
+        const expedienteId = await insertExpediente(
+          dataSource,
+          fixture,
+          'Cliente que volvió',
+          fixture.documentHmac,
+          'CC',
+        );
+        const returned = await insertOtherParty(dataSource, fixture, {
+          hmac: fixture.documentHmac,
+          expedienteId,
+        });
+        await seedResidualOnAnonymizedExpediente(dataSource, fixture, 'residuo sintético');
+
+        expect(await run([])).toMatchObject({
+          applied: true,
+          verification: { residualFields: 0 },
+        });
+        expect(
+          (await verifyAnonymizedTenant(dataSource, fixture.schema, KEYS)).residualFields,
+        ).toBe(0);
+        expect(
+          await dataSource.query(
+            `SELECT (SELECT display_name FROM ${q}.party WHERE id = $1) AS party,
+                    (SELECT full_name FROM ${q}.expediente_records WHERE id = $2) AS expediente`,
+            [returned.partyId, expedienteId],
+          ),
+        ).toEqual([{ party: 'Repetida sintética', expediente: 'Cliente que volvió' }]);
+
+        // Con algo sin anonimizar en el alcance, el deber vuelve a contar entero.
+        const pending = await insertExpediente(dataSource, fixture, 'Pendiente', null);
+        await expect(run([pending])).rejects.toThrow('deber de conservación');
+      } finally {
+        await dataSource.query(`DROP SCHEMA IF EXISTS ${q} CASCADE`);
+        await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [fixture.tenantId]);
+      }
+    },
+  );
+
   it('anonimiza contratos y cotizaciones sin borrar el insumo ni claves no personales de snapshots', async () => {
     const fixture = await createFixture(dataSource);
     const q = quoteIdentifier(fixture.schema);
@@ -1351,11 +1954,11 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
            fiscal_document_encrypted, fiscal_document_hmac, alias,
            stratum_evidence_media_id, vat_snapshot, plan_snapshot_json,
            installation_city, installation_department, installation_stratum,
-           service_usage, customer_segment, status, tenant_id, plan_id)
+           service_usage, customer_segment, status, terminated_at, tenant_id, plan_id)
          VALUES ($1, $2, 'fixture-address', 'fixture-postal', 'fixture-notes',
            'fixture-fiscal-name', NULL, 'fixture-fiscal-address', $3, $4, 'fixture-alias',
            $5, $6::jsonb, $7::jsonb, 'fixture-city', 'fixture-department', 3,
-           'RESIDENTIAL', 'STANDARD', 'ACTIVE', $8, 'synthetic-plan')`,
+           'RESIDENTIAL', 'STANDARD', 'TERMINATED', '2000-01-01', $8, 'synthetic-plan')`,
         [
           contractId,
           linked.subscriberId,
@@ -1431,7 +2034,7 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
           installation_stratum: null,
           service_usage: 'RESIDENTIAL',
           customer_segment: 'STANDARD',
-          status: 'ACTIVE',
+          status: 'TERMINATED',
         },
       ]);
       const quotes = (await dataSource.query(

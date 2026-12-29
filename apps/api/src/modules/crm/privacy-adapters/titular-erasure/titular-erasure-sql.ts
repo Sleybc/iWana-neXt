@@ -283,7 +283,7 @@ export async function anonymizeConfiguredTable(
     `SELECT ${selected.map(quoteErasureIdentifier).join(', ')}
        FROM ${quoteErasureIdentifier(table)}
       WHERE id = ANY($1::uuid[])
-      FOR UPDATE`,
+      ORDER BY id FOR UPDATE`,
     [ids],
   )) as Array<Record<string, unknown>>;
   const changedIds = new Set<string>();

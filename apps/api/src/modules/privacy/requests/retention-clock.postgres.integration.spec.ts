@@ -1,10 +1,12 @@
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditLog, TenantContext, dataSourceOptions, runInTenantSchema } from '@iwana/db';
 import { DocumentTypeParty } from '@iwana/shared';
+import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
 import { AuditService } from '../../audit/audit.service';
 import { PlatformAuditService } from '../../audit/platform-audit.service';
 import { MediaService } from '../../media/media.service';
@@ -76,7 +78,14 @@ describeWithDb('Retención del suscriptor (O-1) en PostgreSQL real', () => {
   const impersonationPort: jest.Mocked<IContractImpersonationPort> = {
     suspendForImpersonation: jest.fn(),
   } as never;
-  const erasurePort = { plan: jest.fn(), anonymize: jest.fn() };
+  const erasurePort = {
+    titularDocument: async () => ({
+      type: DocumentTypeParty.CC,
+      hmac: hmacPii('1234567', Buffer.from(keyHex, 'hex')),
+    }),
+    plan: jest.fn(),
+    anonymize: jest.fn(),
+  };
   const mediaService = { findOne: jest.fn(), getPrivacyEvidenceSignedUrl: jest.fn() };
   const effectivePermissionsService = { getEffectivePermissionsForUser: jest.fn() };
   const configService = new ConfigService({
@@ -267,6 +276,8 @@ describeWithDb('Retención del suscriptor (O-1) en PostgreSQL real', () => {
         hasUnreconciledFiscalClock: jest.fn().mockResolvedValue(false),
       },
       new PqrRetentionReadAdapter(),
+      undefined,
+      new TitularPartyReadAdapter(),
     );
   });
 

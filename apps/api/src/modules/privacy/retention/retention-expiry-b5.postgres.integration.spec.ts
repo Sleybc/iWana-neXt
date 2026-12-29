@@ -7,6 +7,7 @@ import { TenantContext, resolveMigrationDbCredentials, runInTenantSchema } from 
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../../crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
 import { UserAccountErasureParticipant } from '../../users/privacy/user-account-erasure.participant';
 import { WfmTitularErasureParticipant } from '../../wfm/privacy/wfm-titular-erasure.participant';
@@ -213,8 +214,10 @@ describeWithDb(
               RetentionAuditPort,
               IPqrRetentionReadPort,
             ],
-            useFactory: (...deps: ConstructorParameters<typeof RetentionExpiryService>) =>
-              new RetentionExpiryService(...deps),
+            useFactory: (...deps: ConstructorParameters<typeof RetentionExpiryService>) => {
+              deps[5] = new TitularPartyReadAdapter();
+              return new RetentionExpiryService(...deps);
+            },
           },
         ],
       }).compile();

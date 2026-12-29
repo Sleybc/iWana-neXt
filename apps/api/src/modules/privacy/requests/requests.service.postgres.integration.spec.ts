@@ -1,4 +1,5 @@
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { DataAuthorizationEntity } from '../entities/data-authorization.entity';
 import { PrivacyAuthorizationAdapter } from '../authorizations/privacy-authorization.adapter';
 import { lockPartyAuthorizations } from '../authorizations/lock-party-authorizations';
@@ -12,6 +13,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { AccessPermissionKey, DocumentTypeParty } from '@iwana/shared';
+import { hmacPii } from '../../../common/crypto/pii-hash-key.util';
 import { AuditService } from '../../audit/audit.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { MediaService } from '../../media/media.service';
@@ -63,7 +65,14 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
   const impersonationPort: jest.Mocked<IContractImpersonationPort> = {
     suspendForImpersonation: jest.fn(),
   };
-  const erasurePort = { plan: jest.fn(), anonymize: jest.fn() };
+  const erasurePort = {
+    titularDocument: async () => ({
+      type: DocumentTypeParty.CC,
+      hmac: hmacPii('1234567', Buffer.from(keyHex, 'hex')),
+    }),
+    plan: jest.fn(),
+    anonymize: jest.fn(),
+  };
   const auditService = {
     log: jest.fn().mockResolvedValue(undefined),
     logWithin: jest.fn().mockResolvedValue(undefined),
@@ -195,6 +204,8 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
         hasUnreconciledFiscalClock: jest.fn().mockResolvedValue(false),
       },
       new PqrRetentionReadAdapter(),
+      undefined,
+      new TitularPartyReadAdapter(),
     );
   }, 180_000);
 
@@ -951,7 +962,7 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
       new PrivacyRequestsReadAdapter(dataSource).dueCounts('2026-07-08'),
     );
 
-    expect(counts).toEqual({ overdue: 1, dueSoon: 1, overdueTasks: 1 });
+    expect(counts).toEqual({ overdue: 1, dueSoon: 1, overdueTasks: 1, pendingReviews: 0 });
   });
 
   it('el retiro lleva una hora posterior a lo confirmado mientras esperaba el cerrojo', async () => {

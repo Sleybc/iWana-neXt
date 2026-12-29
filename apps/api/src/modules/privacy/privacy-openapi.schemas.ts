@@ -285,6 +285,7 @@ const erasureBlocker = {
     'IDENTITY_NOT_VERIFIED',
     'INVALID_STATUS',
     'TITULAR_NOT_ASSIGNED',
+    'TITULAR_DOCUMENT_REVIEW',
     'CONSERVATION_DUTY',
     'UNRECONCILED_TITULAR',
     'ACTIVE_USER_ACCOUNT',
@@ -297,6 +298,12 @@ export const resolveErasureBodySchema = objectSchema(
   {
     confirm: { type: 'boolean', enum: [true] },
     expedienteIds: { type: 'array', maxItems: 500, items: uuid },
+    additionalPartyIds: {
+      type: 'array',
+      maxItems: 500,
+      items: uuid,
+      description: 'Las que mostró la vista previa; sin ellas se entiende que no hay.',
+    },
   },
   ['confirm', 'expedienteIds'],
 );
@@ -310,6 +317,7 @@ export const resolveDataSubjectRequestSchema = objectSchema(
     },
     dataChangeReference: { type: 'string', maxLength: 200 },
     erasure: resolveErasureBodySchema,
+    otherDocumentTypeReviewed: { type: 'boolean', enum: [true] },
   },
   ['responseText', 'responseChannel'],
 );
@@ -320,10 +328,23 @@ export const erasurePreviewResponseSchema = dataEnvelopeSchema(
       eligible: { type: 'boolean' },
       blockers: { type: 'array', items: erasureBlocker },
       candidateExpedienteIds: { type: 'array', maxItems: 500, items: uuid },
+      additionalPartyIds: {
+        type: 'array',
+        items: uuid,
+        description:
+          'Otras fichas con el mismo tipo y número de documento; se anonimizan con la asignada.',
+      },
       counts: erasureCounts,
       categories: { type: 'array', items: erasureCategory },
     },
-    ['eligible', 'blockers', 'candidateExpedienteIds', 'counts', 'categories'],
+    [
+      'eligible',
+      'blockers',
+      'candidateExpedienteIds',
+      'additionalPartyIds',
+      'counts',
+      'categories',
+    ],
   ),
 );
 

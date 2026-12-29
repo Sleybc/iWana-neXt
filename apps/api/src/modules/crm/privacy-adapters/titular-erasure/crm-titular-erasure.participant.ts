@@ -2,7 +2,8 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
 import { STORAGE_PORT, type StoragePort } from '@iwana/storage';
-import type { ErasureCategory } from '@iwana/shared';
+import { DocumentTypeParty, type ErasureCategory } from '@iwana/shared';
+import type { TitularDocument } from '../../../privacy/ports/personal-data-erasure.port';
 import {
   ANONYMIZED,
   anonymizeConfiguredTable,
@@ -24,6 +25,14 @@ import type {
   TitularErasureScope,
   TitularErasureTableResult,
 } from './titular-erasure.types';
+
+/** El expediente usa un catálogo propio (PEP, PPT, OTRO…): lo que Parties no distingue es OTHER. */
+function partyDocumentType(stored: string): DocumentTypeParty {
+  if (stored === 'NIT_PERSONA') return DocumentTypeParty.NIT;
+  return (
+    Object.values(DocumentTypeParty).find((type) => type === stored) ?? DocumentTypeParty.OTHER
+  );
+}
 
 /**
  * Se anula en la misma pasada que las reglas del expediente, antes de la marca. Va fuera de
@@ -423,7 +432,15 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
     }
   }
 
-  async findExpedienteIdsByDocumentHmac(qr: QueryRunner, hmac: string): Promise<string[]> {
+  /**
+   * Expedientes con ese número. `own` es false si el tipo informado es otro: puede ser otra
+   * persona, salvo que lo enlace un suscriptor de una ficha del titular.
+   */
+  async findExpedientesByDocument(
+    qr: QueryRunner,
+    document: TitularDocument,
+    partyIds: string[],
+  ): Promise<Array<{ id: string; own: boolean; linked: boolean; anonymized: boolean }>> {
     const columns = await readTenantColumns(qr);
     if (
       !columnOf(columns, 'expediente_records', 'document_number_hmac') ||
@@ -432,22 +449,50 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
       return [];
     }
     const rows = (await qr.query(
-      `SELECT id::text FROM expediente_records
-        WHERE document_number_hmac = $1 ORDER BY id::text FOR SHARE`,
-      [hmac],
-    )) as Array<{ id: string }>;
-    return rows.map((row) => row.id);
+      `SELECT e.id::text AS id, e.document_type AS type, e.anonymized_at IS NOT NULL AS anonymized,
+              EXISTS (
+                SELECT 1 FROM subscribers s WHERE s.expediente_id = e.id AND s.party_id = ANY($2::uuid[])
+              ) AS linked
+         FROM expediente_records e
+        WHERE e.document_number_hmac = $1 ORDER BY e.id::text FOR SHARE OF e`,
+      [document.hmac, partyIds],
+    )) as Array<{ id: string; type: string | null; anonymized: boolean; linked: boolean }>;
+    return rows.map((row) => ({
+      id: row.id,
+      own:
+        !document.type || !row.type || row.linked || partyDocumentType(row.type) === document.type,
+      linked: row.linked,
+      anonymized: row.anonymized,
+    }));
   }
 
-  async findSubscriberIds(qr: QueryRunner, partyId: string | null): Promise<string[]> {
-    if (!partyId) return [];
+  /** Documento de los expedientes sin anonimizar indicados o enlazados (`linked`) por esos suscriptores. */
+  async findExpedienteDocuments(
+    qr: QueryRunner,
+    expedienteIds: string[],
+    subscriberIds: string[],
+  ): Promise<Array<TitularDocument & { linked: boolean }>> {
+    const rows = (await qr.query(
+      `SELECT document_type AS type, document_number_hmac AS hmac, linked
+         FROM (SELECT e.*, EXISTS (
+                        SELECT 1 FROM subscribers s
+                         WHERE s.expediente_id = e.id AND s.id = ANY($2::uuid[])) AS linked
+                 FROM expediente_records e WHERE e.anonymized_at IS NULL) e
+        WHERE document_number_hmac IS NOT NULL AND (linked OR id = ANY($1::uuid[]))`,
+      [expedienteIds, subscriberIds],
+    )) as Array<{ type: string | null; hmac: string; linked: boolean }>;
+    return rows.map((row) => ({ ...row, type: row.type ? partyDocumentType(row.type) : null }));
+  }
+
+  async findSubscriberIds(qr: QueryRunner, partyIds: string[]): Promise<string[]> {
+    if (partyIds.length === 0) return [];
     const columns = await readTenantColumns(qr);
     if (!tableExists(columns, 'subscribers') || !columnOf(columns, 'subscribers', 'party_id')) {
       return [];
     }
     const rows = (await qr.query(
-      `SELECT id::text FROM subscribers WHERE party_id = $1 ORDER BY id::text FOR UPDATE`,
-      [partyId],
+      `SELECT id::text FROM subscribers WHERE party_id = ANY($1::uuid[]) ORDER BY id::text FOR UPDATE`,
+      [partyIds],
     )) as Array<{ id: string }>;
     return rows.map((row) => row.id);
   }

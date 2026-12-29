@@ -138,6 +138,14 @@ describe('Privacy OpenAPI', () => {
     }
   });
 
+  it('documenta el aviso al radicar con un número distinto del de la ficha', () => {
+    const operation = document().paths['/privacy/requests']?.post as SwaggerOperation | undefined;
+    expect(getBodySchema(operation)?.properties).toMatchObject({
+      documentMismatchConfirmed: { type: 'boolean', enum: [true] },
+    });
+    expect(operation?.responses).toHaveProperty('409');
+  });
+
   it('documenta el body de autorización sin aceptar IP ni user agent del cliente', () => {
     const operation = document().paths['/privacy/authorizations']?.post as
       | SwaggerOperation
@@ -238,6 +246,7 @@ describe('Privacy OpenAPI', () => {
       'eligible',
       'blockers',
       'candidateExpedienteIds',
+      'additionalPartyIds',
       'counts',
       'categories',
     ]);

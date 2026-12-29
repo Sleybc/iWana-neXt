@@ -25,7 +25,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
   let manager: EntityManager;
   let crm: ReturnType<typeof participant> & {
     findSubscriberIds: jest.Mock;
-    findExpedienteIdsByDocumentHmac: jest.Mock;
+    findExpedientesByDocument: jest.Mock;
   };
   let users: ReturnType<typeof participant> & {
     findUserIds: jest.Mock;
@@ -41,7 +41,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
     crm = {
       ...participant(),
       findSubscriberIds: jest.fn().mockResolvedValue([]),
-      findExpedienteIdsByDocumentHmac: jest.fn().mockResolvedValue([]),
+      findExpedientesByDocument: jest.fn().mockResolvedValue([]),
     };
     users = {
       ...participant(),
@@ -87,21 +87,12 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
     });
   });
 
-  it('une los expedientes de todos los documentos sin duplicados y ordenados', async () => {
-    const byHmac: Record<string, string[]> = {
-      'hmac-a': ['exp-3', 'exp-1'],
-      'hmac-b': ['exp-2', 'exp-1'],
-    };
-    crm.findExpedienteIdsByDocumentHmac.mockImplementation(
-      async (_qr: QueryRunner, hmac: string) => byHmac[hmac],
+  it('devuelve ordenados los expedientes del documento', async () => {
+    crm.findExpedientesByDocument.mockResolvedValue(
+      ['exp-3', 'exp-1'].map((id) => ({ id, own: true, anonymized: false })),
     );
-    const own = { ...target, requesterDocumentHmac: 'hmac-a' };
-
-    const single = await adapter.plan(own, { manager });
-    const both = await adapter.plan({ ...own, additionalDocumentHmacs: ['hmac-b'] }, { manager });
-
-    expect(single.candidateExpedienteIds).toEqual(['exp-1', 'exp-3']);
-    expect(both.candidateExpedienteIds).toEqual(['exp-1', 'exp-2', 'exp-3']);
+    const plan = await adapter.plan({ ...target, requesterDocumentHmac: 'hmac-a' }, { manager });
+    expect(plan.candidateExpedienteIds).toEqual(['exp-1', 'exp-3']);
   });
 
   it('falla cerrado cuando no se registró el participante fiscal', async () => {
@@ -226,7 +217,7 @@ describe('CrmPersonalDataErasureAdapter — alcance explícito de prospecto (H-E
     const localCrm = {
       ...participant(),
       findSubscriberIds: jest.fn().mockResolvedValue([]),
-      findExpedienteIdsByDocumentHmac: jest.fn().mockResolvedValue(['otro-expediente']),
+      findExpedientesByDocument: jest.fn(),
     };
     const localUsers = {
       ...participant(),
@@ -261,7 +252,7 @@ describe('CrmPersonalDataErasureAdapter — alcance explícito de prospecto (H-E
 
     expect(plan.candidateExpedienteIds).toEqual([prospectId]);
     expect(plan.blockers).toEqual([]);
-    expect(localCrm.findExpedienteIdsByDocumentHmac).not.toHaveBeenCalled();
+    expect(localCrm.findExpedientesByDocument).not.toHaveBeenCalled();
   });
 
   it('anonymize valida y anonimiza solo el expediente del alcance', async () => {

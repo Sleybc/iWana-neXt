@@ -29,6 +29,7 @@ import { AuditService } from '../../audit/audit.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
 import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-titular-erasure.participant';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
@@ -392,6 +393,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
       adapter,
       audit,
       pqr,
+      new TitularPartyReadAdapter(),
     );
     // Crear solo usa la base, la auditoría y el nombre del expediente para la respuesta.
     const unused = undefined as never;

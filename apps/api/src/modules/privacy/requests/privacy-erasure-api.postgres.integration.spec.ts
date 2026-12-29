@@ -163,9 +163,13 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
     );
     await dataSource.query(
       `INSERT INTO ${q}.party
-         (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio')`,
-      [ids.party, encryptAes256Gcm('synthetic-party-document', Buffer.from(keyHex, 'hex'))],
+         (id, party_type, document_type, document_number, display_name, document_number_hmac)
+       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio', $3)`,
+      [
+        ids.party,
+        encryptAes256Gcm('synthetic-party-document', Buffer.from(keyHex, 'hex')),
+        documentHmac,
+      ],
     );
     await dataSource.query(
       `INSERT INTO ${q}.subscribers
@@ -409,6 +413,7 @@ describeWithDb('Privacy erasure por la API — adaptador CRM real en PostgreSQL'
           ],
           useFactory: (...deps: ConstructorParameters<typeof PrivacyRequestsService>) => {
             deps[9] = new PqrRetentionReadAdapter();
+            deps[11] = new TitularPartyReadAdapter();
             return new PrivacyRequestsService(...deps);
           },
         },

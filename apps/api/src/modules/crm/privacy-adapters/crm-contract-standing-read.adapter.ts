@@ -81,20 +81,24 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
   async isErasureScopeReconciled(
     partyId: string | null,
     expedienteIds: string[],
-    ctx: { manager: EntityManager },
+    ctx: { manager: EntityManager; additionalPartyIds?: readonly string[] },
   ): Promise<boolean> {
     const rows = (await ctx.manager.query(
       `SELECT NOT EXISTS (
                 SELECT 1 FROM subscribers s
                  WHERE s.tenant_id = $3 AND s.expediente_id = ANY($2::uuid[])
-                   AND (s.party_id = $1::uuid) IS NOT TRUE
+                   AND (s.party_id = ANY($1::uuid[])) IS NOT TRUE
               ) AND NOT EXISTS (
                 SELECT 1 FROM subscribers s
                   JOIN expediente_records e ON e.id = s.expediente_id AND e.tenant_id = s.tenant_id
-                 WHERE s.tenant_id = $3 AND s.party_id = $1::uuid
+                 WHERE s.tenant_id = $3 AND s.party_id = ANY($1::uuid[])
                    AND e.anonymized_at IS NULL AND e.id <> ALL($2::uuid[])
               ) AS reconciled`,
-      [partyId, expedienteIds, TenantContext.getOrThrow().tenantId],
+      [
+        [...(partyId ? [partyId] : []), ...(ctx.additionalPartyIds ?? [])],
+        expedienteIds,
+        TenantContext.getOrThrow().tenantId,
+      ],
     )) as Array<{ reconciled: boolean }>;
     return rows[0]?.reconciled === true;
   }

@@ -16,6 +16,7 @@ import { AuditService } from '../../audit/audit.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { MediaService } from '../../media/media.service';
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
@@ -153,9 +154,10 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
       [ids.expediente, tenantId, documentHmac, actorId],
     );
     await dataSource.query(
-      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio H1')`,
-      [ids.party, encryptAes256Gcm('synthetic-party-document', key)],
+      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name,
+         document_number_hmac)
+       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio H1', $3)`,
+      [ids.party, encryptAes256Gcm('synthetic-party-document', key), documentHmac],
     );
     await dataSource.query(
       `INSERT INTO ${q}.subscribers
@@ -178,9 +180,9 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
     await dataSource.query(
       `INSERT INTO ${q}.contracts
          (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, fiscal_name, alias,
-          installation_address, installation_stratum)
+          installation_address, installation_stratum, status, terminated_at)
        VALUES ($1, $2, $3, 'synthetic-plan', '{}'::jsonb, 'Nombre fiscal ficticio',
-         'Alias ficticio', 'Dirección de instalación ficticia', 2)`,
+         'Alias ficticio', 'Dirección de instalación ficticia', 2, 'TERMINATED', '2000-01-01')`,
       [ids.contract, tenantId, ids.subscriber],
     );
   }
@@ -367,6 +369,7 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
           ],
           useFactory: (...deps: ConstructorParameters<typeof PrivacyRequestsService>) => {
             deps[9] = new PqrRetentionReadAdapter();
+            deps[11] = new TitularPartyReadAdapter();
             return new PrivacyRequestsService(...deps);
           },
         },

@@ -49,6 +49,7 @@ const eligiblePreview: ErasurePreview = {
   eligible: true,
   blockers: [],
   candidateExpedienteIds: [candidateId],
+  additionalPartyIds: [],
   counts: {
     IDENTIFICACION: 1,
     CONTACTO: 2,
@@ -280,7 +281,7 @@ describe('PrivacyRequestDetail · supresión', () => {
         requestId,
         expect.objectContaining({
           responseChannel: 'EMAIL',
-          erasure: { confirm: true, expedienteIds: [candidateId] },
+          erasure: { confirm: true, expedienteIds: [candidateId], additionalPartyIds: [] },
         }),
       ),
     );
@@ -995,5 +996,318 @@ describe('PrivacyRequestDetail · ficha del titular', () => {
     const second = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
     expect(await within(second).findByText('1', { selector: 'span' })).toBeInTheDocument();
     expect(getErasurePreviewMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PrivacyRequestDetail · otro tipo de documento', () => {
+  const blockerText = 'Hay datos con el mismo número y otro tipo de documento.';
+  const help =
+    'Si son de la misma persona, no marques la casilla: corrige el tipo de documento y, si no puedes, escala el caso.';
+  const dialogReview = 'Revisé esos datos y son de otra persona. No se anonimizarán.';
+  const formReview = 'Revisé esos datos y son de otra persona.';
+  const irreversible = /se anonimizarán de forma irreversible/i;
+  const reviewPreview: ErasurePreview = {
+    ...eligiblePreview,
+    eligible: false,
+    blockers: ['TITULAR_DOCUMENT_REVIEW'],
+  };
+  const reviewRequired = () =>
+    new ApiError(409, 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED', 'Revisa los otros datos.');
+  const revocation = {
+    ...requestDetail,
+    request: { ...requestDetail.request, right: 'REVOCAR' as const },
+  };
+
+  async function openErasure(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    await within(dialog).findByText('Expedientes encontrados:');
+    return dialog;
+  }
+
+  const submitButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole('button', { name: 'Resolver y anonimizar' });
+
+  it('con ese único bloqueo se confirma al marcar ambas casillas y envía el campo', async () => {
+    getErasurePreviewMock.mockResolvedValue(reviewPreview);
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openErasure(user);
+    expect(within(dialog).getByText(blockerText)).toBeVisible();
+    const review = within(dialog).getByRole('checkbox', { name: dialogReview });
+    expect(review).toHaveAccessibleDescription(help);
+
+    await user.click(within(dialog).getByRole('checkbox', { name: irreversible }));
+    expect(submitButton(dialog)).toBeDisabled();
+    await user.click(review);
+    await user.click(submitButton(dialog));
+
+    await waitFor(() =>
+      expect(resolveRequestMock).toHaveBeenCalledWith(
+        requestId,
+        expect.objectContaining({ otherDocumentTypeReviewed: true }),
+      ),
+    );
+  });
+
+  it('con otro bloqueo sigue impedido aunque se marque', async () => {
+    getErasurePreviewMock.mockResolvedValue({
+      ...reviewPreview,
+      blockers: ['TITULAR_DOCUMENT_REVIEW', 'ACTIVE_USER_ACCOUNT'],
+    });
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openErasure(user);
+    await user.click(within(dialog).getByRole('checkbox', { name: dialogReview }));
+    await user.click(within(dialog).getByRole('checkbox', { name: irreversible }));
+    expect(submitButton(dialog)).toBeDisabled();
+  });
+
+  it('sin el bloqueo no hay casilla ni se envía el campo', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openErasure(user);
+    expect(within(dialog).queryByRole('checkbox', { name: dialogReview })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: irreversible }));
+    await user.click(submitButton(dialog));
+    await waitFor(() => expect(resolveRequestMock).toHaveBeenCalled());
+    expect(resolveRequestMock.mock.calls[0]?.[1]).not.toHaveProperty('otherDocumentTypeReviewed');
+  });
+
+  it('al cerrar y reabrir la casilla vuelve desmarcada', async () => {
+    getErasurePreviewMock.mockResolvedValue(reviewPreview);
+    const user = userEvent.setup();
+    renderDetail();
+    let dialog = await openErasure(user);
+    await user.click(within(dialog).getByRole('checkbox', { name: dialogReview }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    dialog = await openErasure(user);
+    expect(within(dialog).getByRole('checkbox', { name: dialogReview })).not.toBeChecked();
+  });
+
+  it('al recargar la vista previa se desmarca, también si el rechazo llega al resolver', async () => {
+    getErasurePreviewMock.mockResolvedValue(reviewPreview);
+    resolveRequestMock.mockRejectedValueOnce(reviewRequired());
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openErasure(user);
+    await user.click(within(dialog).getByRole('checkbox', { name: dialogReview }));
+    await user.click(within(dialog).getByRole('checkbox', { name: irreversible }));
+    await user.click(submitButton(dialog));
+
+    expect(await within(dialog).findByText('Revisa los otros datos.')).toBeVisible();
+    expect(getErasurePreviewMock).toHaveBeenCalledTimes(2);
+    expect(await within(dialog).findByRole('checkbox', { name: dialogReview })).not.toBeChecked();
+  });
+
+  it('al revocar solo aparece tras el rechazo y el reenvío marcado lleva el campo', async () => {
+    getRequestMock.mockResolvedValue(revocation);
+    resolveRequestMock.mockRejectedValueOnce(reviewRequired());
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Responder y cerrar' }));
+    const form = () => screen.getByRole('region', { name: 'Datos del cambio' });
+    expect(screen.queryByRole('checkbox', { name: formReview })).not.toBeInTheDocument();
+    await user.click(within(form()).getByRole('button', { name: 'Insertar plantilla' }));
+    await user.click(within(form()).getByRole('button', { name: 'Confirmar' }));
+
+    expect(await screen.findByText('Revisa los otros datos.')).toBeVisible();
+    const review = within(form()).getByRole('checkbox', { name: formReview });
+    expect(review).not.toBeChecked();
+    expect(review).toHaveAccessibleDescription(help);
+    expect(within(form()).getByRole('button', { name: 'Confirmar' })).toBeDisabled();
+    expect(resolveRequestMock.mock.calls[0]?.[1]).not.toHaveProperty('otherDocumentTypeReviewed');
+
+    await user.click(review);
+    await user.click(within(form()).getByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(resolveRequestMock).toHaveBeenCalledTimes(2));
+    expect(resolveRequestMock.mock.calls[1]?.[1]).toHaveProperty('otherDocumentTypeReviewed', true);
+  });
+
+  it('al revocar, cerrar el formulario y reabrirlo quita la casilla', async () => {
+    getRequestMock.mockResolvedValue(revocation);
+    resolveRequestMock.mockRejectedValueOnce(reviewRequired());
+    const user = userEvent.setup();
+    renderDetail();
+    const launch = await screen.findByRole('button', { name: 'Responder y cerrar' });
+    await user.click(launch);
+    const form = screen.getByRole('region', { name: 'Datos del cambio' });
+    await user.click(within(form).getByRole('button', { name: 'Insertar plantilla' }));
+    await user.click(within(form).getByRole('button', { name: 'Confirmar' }));
+    await within(form).findByRole('checkbox', { name: formReview });
+    await user.click(within(form).getByRole('button', { name: 'Cancelar' }));
+    await user.click(screen.getByRole('button', { name: 'Responder y cerrar' }));
+    expect(screen.queryByRole('checkbox', { name: formReview })).not.toBeInTheDocument();
+  });
+});
+
+describe('PrivacyRequestDetail · ficha duplicada', () => {
+  const message = 'Hay otra ficha con el mismo documento. Escala el caso.';
+  const duplicated = () => new ApiError(409, 'PRIVACY_REQUEST_TITULAR_DUPLICATED', message);
+
+  it('al suprimir, el rechazo se ve dentro del diálogo', async () => {
+    resolveRequestMock.mockRejectedValueOnce(duplicated());
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    await user.click(await within(dialog).findByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Resolver y anonimizar' }));
+    expect(await within(dialog).findByText(message)).toBeVisible();
+  });
+
+  it('al revocar, el rechazo se ve en el detalle', async () => {
+    getRequestMock.mockResolvedValue({
+      ...requestDetail,
+      request: { ...requestDetail.request, right: 'REVOCAR' },
+    });
+    resolveRequestMock.mockRejectedValueOnce(duplicated());
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Responder y cerrar' }));
+    const form = screen.getByRole('region', { name: 'Datos del cambio' });
+    await user.click(within(form).getByRole('button', { name: 'Insertar plantilla' }));
+    await user.click(within(form).getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText(message)).toBeVisible();
+  });
+
+  it('al asignar titular, el rechazo se ve dentro del diálogo', async () => {
+    assignTitularMock.mockRejectedValueOnce(duplicated());
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Asignar titular' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Asignar titular' });
+    await user.type(within(dialog).getByLabelText('Número de documento'), '900123');
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Asignar titular' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
+  });
+});
+
+describe('PrivacyRequestDetail · fichas repetidas', () => {
+  const firstParty = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const secondParty = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const one =
+    'También se anonimizará otra ficha con el mismo tipo y número de documento, aunque esté borrada.';
+  const two =
+    'También se anonimizarán 2 fichas más con el mismo tipo y número de documento, aunque estén borradas.';
+  const irreversible = /se anonimizarán de forma irreversible/i;
+
+  async function openErasure(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revisar supresión de datos' });
+    await within(dialog).findByText('Expedientes encontrados:');
+    return dialog;
+  }
+
+  async function confirm(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+    await user.click(within(dialog).getByRole('checkbox', { name: irreversible }));
+    await user.click(within(dialog).getByRole('button', { name: 'Resolver y anonimizar' }));
+  }
+
+  it('sin fichas repetidas no avisa', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openErasure(user);
+    expect(within(dialog).queryByText(/También se anonimizar/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['una', [firstParty], one],
+    ['varias', [firstParty, secondParty], two],
+  ])(
+    'con %s avisa en el resumen y al confirmar, sin ids, y envía la lista',
+    async (_name, additionalPartyIds, text) => {
+      getErasurePreviewMock.mockResolvedValue({ ...eligiblePreview, additionalPartyIds });
+      const user = userEvent.setup();
+      renderDetail();
+      const dialog = await openErasure(user);
+      const summary = within(dialog).getByRole('region', {
+        name: 'Resumen de datos que se anonimizarán',
+      });
+      expect(within(summary).getByText(text)).toBeVisible();
+      expect(within(dialog).getAllByText(text)).toHaveLength(1);
+      expect(
+        within(dialog).getByRole('checkbox', { name: irreversible }),
+      ).toHaveAccessibleDescription(text);
+      expect(dialog).not.toHaveTextContent(firstParty);
+
+      await confirm(user, dialog);
+      await waitFor(() =>
+        expect(resolveRequestMock).toHaveBeenCalledWith(
+          requestId,
+          expect.objectContaining({
+            erasure: { confirm: true, expedienteIds: [candidateId], additionalPartyIds },
+          }),
+        ),
+      );
+    },
+  );
+
+  it('si cambian las fichas recarga, pide confirmar de nuevo y envía la lista nueva', async () => {
+    getErasurePreviewMock
+      .mockResolvedValueOnce({ ...eligiblePreview, additionalPartyIds: [firstParty] })
+      .mockResolvedValue({ ...eligiblePreview, additionalPartyIds: [firstParty, secondParty] });
+    resolveRequestMock.mockRejectedValueOnce(
+      new ApiError(409, 'PRIVACY_ERASURE_CANDIDATES_CHANGED', 'El alcance cambió.'),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await openErasure(user);
+    await confirm(user, dialog);
+
+    expect(await within(dialog).findByText(two)).toBeVisible();
+    expect(within(dialog).queryByText(one)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox', { name: irreversible })).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Resolver y anonimizar' })).toBeDisabled();
+
+    await confirm(user, dialog);
+    await waitFor(() => expect(resolveRequestMock).toHaveBeenCalledTimes(2));
+    expect(resolveRequestMock.mock.calls[1]?.[1].erasure?.additionalPartyIds).toEqual([
+      firstParty,
+      secondParty,
+    ]);
+  });
+});
+
+describe('PrivacyRequestDetail · supresión negada por revisar', () => {
+  it('en una solicitud no procedente permite completar la tarea', async () => {
+    getRequestMock.mockResolvedValue({
+      ...requestDetail,
+      request: { ...requestDetail.request, status: 'NO_PROCEDENTE' },
+      tasks: [
+        {
+          id: '99999999-9999-4999-8999-999999999999',
+          kind: 'REVISAR_SUPRESION_NEGADA',
+          dueAt: '2026-11-05',
+          doneAt: null,
+          doneBy: null,
+          note: null,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderDetail();
+    expect(
+      await screen.findByText('Decidir si se suprimen los datos: el contrato terminó'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Acciones disponibles')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Marcar como completada' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Completar tarea' });
+    const note = within(dialog).getByLabelText('Nota de cierre');
+    expect(note).toHaveAccessibleDescription(
+      'Indica si los datos se anonimizaron o se conservan, y por qué. No escribas datos personales.',
+    );
+    await user.type(note, 'Se conservan por obligación legal.');
+    await user.click(within(dialog).getByRole('button', { name: 'Completar tarea' }));
+
+    await waitFor(() =>
+      expect(completeTaskMock).toHaveBeenCalledWith(
+        requestId,
+        '99999999-9999-4999-8999-999999999999',
+        'Se conservan por obligación legal.',
+      ),
+    );
   });
 });

@@ -55,7 +55,9 @@ function buildHarness() {
   };
   const requestsService = { markDesisted: jest.fn().mockResolvedValue({ count: 0 }) };
   const requestsReadPort = {
-    dueCounts: jest.fn().mockResolvedValue({ overdue: 0, dueSoon: 1, overdueTasks: 0 }),
+    dueCounts: jest
+      .fn()
+      .mockResolvedValue({ overdue: 0, dueSoon: 1, overdueTasks: 0, pendingReviews: 0 }),
   };
   const permissionHolders = {
     holders: jest.fn().mockResolvedValue([{ userId: 'user-1', email: 'privacy@example.test' }]),
@@ -200,6 +202,30 @@ describe('PrivacyDueAlertsProcessor', () => {
     expect(email.html).not.toContain('privacy@example.test');
     expect(email.text).not.toContain('privacy@example.test');
     expect(email.subject).not.toContain('privacy@example.test');
+  });
+
+  it('avisa aunque lo único pendiente sea una supresión por revisar', async () => {
+    const { processor, requestsReadPort, mailer } = buildHarness();
+    requestsReadPort.dueCounts.mockResolvedValue({
+      overdue: 0,
+      dueSoon: 0,
+      overdueTasks: 0,
+      pendingReviews: 2,
+    });
+
+    await processor.process(
+      job(PRIVACY_DUE_ALERTS_TENANT_JOB, {
+        tenantId: TENANT.id,
+        tenantSlug: TENANT.slug,
+        schemaName: TENANT.schema_name,
+        date: '2026-04-01',
+      }),
+    );
+
+    const email = mailer.sendMail.mock.calls[0]?.[0] as { html: string; text: string };
+    for (const body of [email.html, email.text]) {
+      expect(body).toContain('Supresiones por revisar tras terminar el contrato: 2');
+    }
   });
 
   it('records the no-recipient metric and completes without sending when holders are absent', async () => {

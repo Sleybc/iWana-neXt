@@ -300,6 +300,7 @@ import {
   type RequestKind,
   type RequestLegalBasis,
   type RequestStatus,
+  type RequestTaskKind,
   type ResponseChannel,
   type RequestSummary,
   type ResolveDataSubjectRequest,
@@ -11418,6 +11419,7 @@ export const privacyApi = {
       kind?: RequestKind;
       status?: RequestStatus;
       dueWithinDays?: number;
+      pendingTask?: RequestTaskKind;
       cursor?: string;
       limit?: number;
     } = {},
@@ -11431,6 +11433,7 @@ export const privacyApi = {
     if (params.dueWithinDays !== undefined) {
       query.set('dueWithinDays', String(params.dueWithinDays));
     }
+    if (params.pendingTask) query.set('pendingTask', params.pendingTask);
     if (params.cursor) query.set('cursor', params.cursor);
     query.set('limit', String(params.limit ?? 20));
     const response = await request<{

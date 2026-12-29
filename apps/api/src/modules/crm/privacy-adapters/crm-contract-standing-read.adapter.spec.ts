@@ -98,6 +98,6 @@ describe('CrmContractStandingReadAdapter retention clock', () => {
       }),
     );
     expect(result).toBe(expected);
-    expect(query.mock.calls[0][1]).toEqual(['party-test', ['exp-a'], 'tenant-test']);
+    expect(query.mock.calls[0][1]).toEqual([['party-test'], ['exp-a'], 'tenant-test']);
   });
 });

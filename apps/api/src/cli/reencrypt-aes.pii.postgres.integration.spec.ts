@@ -1,4 +1,5 @@
 import { PqrRetentionReadAdapter } from '../modules/assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../modules/parties/privacy/titular-party-read.adapter';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -482,9 +483,14 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
       ],
     );
     await dataSource.query(
-      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio')`,
-      [erasureIds.partyNatural, encryptLegacy('synthetic-party-document', key)],
+      `INSERT INTO ${q}.party
+        (id, party_type, document_type, document_number, display_name, document_number_hmac)
+       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular ficticio', $3)`,
+      [
+        erasureIds.partyNatural,
+        encryptLegacy('synthetic-party-document', key),
+        hmacPii(normalizeDocumentNumber(DocumentTypeParty.CC, naturalDocument), hashKey),
+      ],
     );
     await dataSource.query(
       `INSERT INTO ${q}.party_contact (party_id, type, value_encrypted) VALUES ($1, 'EMAIL', $2)`,
@@ -556,9 +562,14 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
     );
     // Jurídico sin documento: el borrado anterior también le escribía la marca (spec §2, R5).
     await dataSource.query(
-      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'ORGANIZATION', 'NIT', $2, 'Empresa ficticia')`,
-      [erasureIds.partyJuridica, encryptLegacy('synthetic-party-nit', key)],
+      `INSERT INTO ${q}.party
+        (id, party_type, document_type, document_number, display_name, document_number_hmac)
+       VALUES ($1, 'ORGANIZATION', 'NIT', $2, 'Empresa ficticia', $3)`,
+      [
+        erasureIds.partyJuridica,
+        encryptLegacy('synthetic-party-nit', key),
+        hmacPii(normalizeDocumentNumber(DocumentTypeParty.NIT, juridicaDocument), hashKey),
+      ],
     );
     await dataSource.query(
       `INSERT INTO ${q}.subscribers
@@ -650,6 +661,7 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
           ],
           useFactory: (...deps: ConstructorParameters<typeof PrivacyRequestsService>) => {
             deps[9] = new PqrRetentionReadAdapter();
+            deps[11] = new TitularPartyReadAdapter();
             return new PrivacyRequestsService(...deps);
           },
         },

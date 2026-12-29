@@ -1,7 +1,12 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
-import { addCalendarMonths, addColombiaBusinessDays, AuditAction } from '@iwana/shared';
+import {
+  addCalendarMonths,
+  addColombiaBusinessDays,
+  AuditAction,
+  type DocumentTypeParty,
+} from '@iwana/shared';
 import { TenantContext } from '@iwana/db';
 import { bogotaCivilDate, toBogotaCivilDate } from '../ports/privacy-tenant-query';
 import { ConservationDutyService } from './conservation-duty.service';
@@ -10,8 +15,13 @@ import {
   IContractStandingReadPort,
   type ProspectDiscardRow,
 } from '../requests/ports/contract-standing-read.port';
-import { IPersonalDataErasurePort } from '../ports/personal-data-erasure.port';
+import {
+  isTitularNumberReconciled,
+  IPersonalDataErasurePort,
+  type TitularDocument,
+} from '../ports/personal-data-erasure.port';
 import { IPqrRetentionReadPort } from '../requests/ports/pqr-retention-read.port';
+import { ITitularPartyReadPort } from '../requests/ports/titular-party-read.port';
 import { hasPqrConservationDuty } from '../requests/pqr-retention';
 
 /** Versión de reglas del barrido; cambiarla obliga a verificar antes de remediar. */
@@ -25,12 +35,26 @@ const REQUEST_RETENTION_CATEGORY = 'SOLICITUDES_TITULAR';
 const PROSPECT_RETENTION_CATEGORY = 'PROSPECTO_SIN_CONTRATO';
 const CLASSIFICATION_TASK_KIND = 'CLASIFICAR_DESTINO_TRASLADO';
 const CLASSIFICATION_SLA_BUSINESS_DAYS = 5;
+const MANUAL_REVIEW_SLA_BUSINESS_DAYS = 5;
 const MAX_EXPEDIENTES_PER_OBJECTIVE = 500;
 
-/** Supresión negada con la que el motor puede procesar a su titular (alias `r`). */
-const USABLE_SUPPRESSION_SQL = `r."right" = 'SUPRIMIR' AND r.status = 'NO_PROCEDENTE'
-  AND r.legal_basis IN ('DEBER_LEGAL_CONSERVACION', 'DEBER_CONTRACTUAL')
-  AND r.identity_verified_at IS NOT NULL`;
+/**
+ * Supresión negada que mantiene bloqueada la ficha `blocked.party_id`: una propia, o la de otra ficha
+ * que la bloqueó como repetida. La minimizada ya no tiene ficha y no sirve.
+ */
+const blockingSuppressionSql = (r: string) => `${r}."right" = 'SUPRIMIR'
+  AND ${r}.status = 'NO_PROCEDENTE'
+  AND ${r}.legal_basis IN ('DEBER_LEGAL_CONSERVACION', 'DEBER_CONTRACTUAL')
+  AND ${r}.identity_verified_at IS NOT NULL AND ${r}.party_id IS NOT NULL
+  AND (${r}.party_id = blocked.party_id OR EXISTS (
+    SELECT 1 FROM party_privacy_marks m
+     WHERE m.party_id = blocked.party_id AND m.request_id = ${r}.id
+       AND m.mark = 'DATOS_BLOQUEADOS' AND m.event = 'OPEN'))`;
+
+/** Con la que el motor puede procesar la ficha (alias `r`): exige alguna negada por deber legal. */
+const BLOCKING_SUPPRESSION_SQL = `${blockingSuppressionSql('r')} AND EXISTS (
+  SELECT 1 FROM data_subject_requests legal
+   WHERE ${blockingSuppressionSql('legal')} AND legal.legal_basis = 'DEBER_LEGAL_CONSERVACION')`;
 
 /** Lista cerrada de motivos (conteos y ledger, sin PII). */
 export const RETENTION_EXPIRY_REASONS = [
@@ -90,6 +114,8 @@ export interface RetentionExpiryPreview {
     prospectos: Array<{ expedienteId: string; reasonCode: RetentionExpiryReason }>;
     solicitudes: Array<{ requestId: string; reasonCode: RetentionExpiryReason }>;
   };
+  /** Negadas por un contrato ya terminado y sin plazos vigentes: las decide una persona. */
+  revisionManual: Array<{ partyId: string; requestId: string }>;
   generatedAt: string;
 }
 
@@ -101,6 +127,8 @@ export interface RetentionExpiryVerification {
   tareasClasificacionVencidas: number;
   /** Marcas abiertas que el motor no puede procesar: sin solicitud utilizable o con el acto ya COMPLETE. */
   titularesBloqueadosSinSolicitud: number;
+  /** Negadas por contrato, ya sin deber que las sustente (o sin poder evaluarlo) y sin revisar. */
+  supresionesPorRevisar: number;
   mediaPendiente: number;
   ultimaCorridaCompleta: string | null;
   tenantConciliado: boolean;
@@ -110,18 +138,15 @@ type DbRow = Record<string, unknown>;
 
 interface SuppressionRow {
   id: string;
+  party_id: string;
   requester_kind: string;
+  type: DocumentTypeParty | null;
   hmac: string | null;
 }
 
-/**
- * Documentos del titular, o null si ninguna solicitud la presentó él. El HMAC es del solicitante:
- * el de un apoderado, representante o causahabiente es de otra persona y nunca amplía el alcance.
- */
-function titularDocuments(rows: SuppressionRow[]): string[] | null {
-  const own = rows.filter((row) => row.requester_kind === 'TITULAR');
-  if (own.length === 0) return null;
-  return [...new Set(own.flatMap((row) => row.hmac ?? []))];
+interface AwaitingReviewRow extends SuppressionRow {
+  resolved_at: Date | null;
+  reviewed_at: Date | null;
 }
 
 /**
@@ -144,6 +169,7 @@ export class RetentionExpiryService {
     @Optional() private readonly erasurePort?: IPersonalDataErasurePort,
     @Optional() private readonly auditPort?: RetentionAuditPort,
     @Optional() private readonly pqrRetentionPort?: IPqrRetentionReadPort,
+    private readonly titularPartyPort?: ITitularPartyReadPort,
   ) {}
 
   async previewTenant(manager: EntityManager, today?: string): Promise<RetentionExpiryPreview> {
@@ -185,6 +211,9 @@ export class RetentionExpiryService {
             : [{ requestId: item.requestId, reasonCode: item.unreconciled }],
         ),
       },
+      revisionManual: (await this.selectManualReviews(manager, civilToday)).map(
+        ({ partyId, requestId }) => ({ partyId, requestId }),
+      ),
       generatedAt: civilToday,
     };
   }
@@ -213,6 +242,12 @@ export class RetentionExpiryService {
     await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`hexp:${lockKey}`]);
     if (input.dryRun !== true) await this.lockPolicies(manager);
     const startCursor = input.cursor ?? (await this.loadCursor(manager, input.runId));
+    if (!startCursor) {
+      this.mergeOutcome(
+        result,
+        await this.openManualReviews(manager, today, input.dryRun === true),
+      );
+    }
     const remaining = { count: limit };
     const phases: RetentionExpiryPhase[] = ['TITULAR', 'PROSPECTO', 'SOLICITUD'];
     const startPhase = startCursor ? phases.indexOf(startCursor.phase) : 0;
@@ -276,8 +311,7 @@ export class RetentionExpiryService {
     const sinSolicitud = (await manager.query(
       `SELECT COUNT(*)::int AS total FROM unnest($1::uuid[]) AS blocked(party_id)
         WHERE NOT EXISTS (
-                SELECT 1 FROM data_subject_requests r
-                 WHERE r.party_id = blocked.party_id AND ${USABLE_SUPPRESSION_SQL})
+                SELECT 1 FROM data_subject_requests r WHERE ${BLOCKING_SUPPRESSION_SQL})
            OR EXISTS (
                 SELECT 1 FROM privacy_retention_expiry_runs l
                  WHERE l.tipo = 'TITULAR' AND l.target_id = blocked.party_id
@@ -300,6 +334,7 @@ export class RetentionExpiryService {
       solicitudesSinCierre: sinCierre,
       tareasClasificacionVencidas: tareas[0]?.total ?? 0,
       titularesBloqueadosSinSolicitud: sinSolicitud[0]?.total ?? 0,
+      supresionesPorRevisar: (await this.selectManualReviews(manager, civilToday)).length,
       mediaPendiente: 0,
       ultimaCorridaCompleta: corridas[0]?.last ?? null,
       tenantConciliado: false,
@@ -309,7 +344,8 @@ export class RetentionExpiryService {
       counts.solicitudesVencidasSinMinimizar === 0 &&
       counts.solicitudesSinCierre === 0 &&
       counts.tareasClasificacionVencidas === 0 &&
-      counts.titularesBloqueadosSinSolicitud === 0;
+      counts.titularesBloqueadosSinSolicitud === 0 &&
+      counts.supresionesPorRevisar === 0;
     return counts;
   }
 
@@ -338,6 +374,7 @@ export class RetentionExpiryService {
     eligible: Array<{
       partyId: string;
       requestId: string;
+      orderId: string;
       eligibleOn: string;
       alreadyComplete: boolean;
       /** B4-R2 B-5: código saneado si la evaluación falló cerrado. */
@@ -347,28 +384,34 @@ export class RetentionExpiryService {
     const partyIds = await this.blockedPartyIds(manager);
     if (partyIds.length === 0) return { scanned: 0, eligible: [] };
     const rows = (await manager.query(
-      `SELECT r.id::text AS id, r.party_id::text AS party_id, r.requester_kind AS requester_kind,
-              r.requester_document_hmac AS hmac
-         FROM data_subject_requests r
-        WHERE r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL}
-        ORDER BY r.received_at, r.id`,
+      `SELECT blocked.party_id::text AS blocked_party_id, r.id::text AS id,
+              r.party_id::text AS party_id, r.requester_kind AS requester_kind,
+              r.requester_document_type AS type, r.requester_document_hmac AS hmac
+         FROM unnest($1::uuid[]) AS blocked(party_id)
+         JOIN data_subject_requests r ON ${BLOCKING_SUPPRESSION_SQL}
+        ORDER BY r.party_id <> blocked.party_id, r.received_at, r.id`,
       [partyIds],
-    )) as Array<SuppressionRow & { party_id: string }>;
+    )) as Array<SuppressionRow & { blocked_party_id: string }>;
     const byParty = new Map<string, SuppressionRow[]>();
-    for (const row of rows) byParty.set(row.party_id, [...(byParty.get(row.party_id) ?? []), row]);
+    for (const row of rows) {
+      const blockedId = row.blocked_party_id;
+      byParty.set(blockedId, [...(byParty.get(blockedId) ?? []), row]);
+    }
     const eligible: Awaited<ReturnType<RetentionExpiryService['selectTitulares']>>['eligible'] = [];
     for (const [partyId, requests] of byParty) {
       const requestId = requests[0]!.id;
-      const documents = titularDocuments(requests);
+      // Las repetidas comparten la solicitud de otra ficha: el orden del lote necesita uno propio.
+      const orderId = requests[0]!.party_id === partyId ? requestId : partyId;
+      const document = await this.titularDocument(manager, partyId, requests);
       // La evaluación por titular no oculta a los demás: si el deber falla
       // cerrado aquí, el lote lo reevalúa dentro del savepoint y lo clasifica.
       let evaluation: Awaited<ReturnType<ConservationDutyService['evaluate']>> | null = null;
-      let unreconciled: RetentionExpiryReason | null = documents ? null : 'UNRECONCILED_SCOPE';
+      let unreconciled: RetentionExpiryReason | null = document ? null : 'UNRECONCILED_SCOPE';
       try {
         evaluation = await this.duty.evaluate(
           manager,
           partyId,
-          documents,
+          document && document.hmac,
           new Date(`${today}T12:00:00-05:00`),
         );
       } catch (error) {
@@ -383,13 +426,14 @@ export class RetentionExpiryService {
       if (
         cursor &&
         (eligibleOn < cursor.eligibleOn ||
-          (eligibleOn === cursor.eligibleOn && requestId < cursor.id))
+          (eligibleOn === cursor.eligibleOn && orderId < cursor.id))
       )
         continue;
       const alreadyComplete = await this.isComplete(manager, 'TITULAR', partyId);
       eligible.push({
         partyId,
         requestId,
+        orderId,
         eligibleOn,
         alreadyComplete,
         unreconciled,
@@ -397,7 +441,7 @@ export class RetentionExpiryService {
     }
     eligible.sort((a, b) =>
       a.eligibleOn === b.eligibleOn
-        ? a.requestId < b.requestId
+        ? a.orderId < b.orderId
           ? -1
           : 1
         : a.eligibleOn < b.eligibleOn
@@ -405,6 +449,129 @@ export class RetentionExpiryService {
           : 1,
     );
     return { scanned: byParty.size, eligible };
+  }
+
+  /**
+   * Supresiones negadas solo por contrato vigente y sin decisión posterior, por titular y de la más
+   * reciente a la más antigua. Las fichas con el mismo tipo y número son un solo titular, y la ya
+   * anonimizada está atendida. Si el número no concilia, `document` va vacío: puede ser de otra persona.
+   * `retained` suma la solicitud que lleva la decisión mientras quede otra anterior a ella: sin su
+   * tarea, la otra se volvería a revisar.
+   */
+  private async awaitingReviews(manager: EntityManager): Promise<
+    Array<{
+      document: TitularDocument;
+      requests: AwaitingReviewRow[];
+      retained: AwaitingReviewRow[];
+    }>
+  > {
+    const rows = (await manager.query(
+      `SELECT r.id::text AS id, r.party_id::text AS party_id, r.requester_kind AS requester_kind,
+              r.requester_document_type AS type, r.requester_document_hmac AS hmac,
+              r.resolved_at AS resolved_at, review.done_at AS reviewed_at
+         FROM data_subject_requests r
+         LEFT JOIN data_subject_request_tasks review
+           ON review.request_id = r.id AND review.kind = 'REVISAR_SUPRESION_NEGADA'
+        WHERE r."right" = 'SUPRIMIR' AND r.status = 'NO_PROCEDENTE'
+          AND r.legal_basis = 'DEBER_CONTRACTUAL' AND r.identity_verified_at IS NOT NULL
+          AND r.party_id IS NOT NULL
+          AND NOT EXISTS (
+                SELECT 1 FROM unnest($1::uuid[]) AS blocked(party_id)
+                 WHERE blocked.party_id = r.party_id AND ${BLOCKING_SUPPRESSION_SQL})
+        ORDER BY r.resolved_at DESC, r.id DESC`,
+      [await this.blockedPartyIds(manager)],
+    )) as AwaitingReviewRow[];
+    if (rows.length === 0) return [];
+    if (!this.erasurePort) throw new Error('Personal data erasure port is not registered');
+    const documents = new Map<string, TitularDocument>();
+    for (const partyId of new Set(rows.map((row) => row.party_id))) {
+      const party = await this.erasurePort.titularDocument(partyId, { manager });
+      if (party.anonymized) continue;
+      const reconciled = rows.every(
+        (row) =>
+          row.party_id !== partyId ||
+          row.requester_kind !== 'TITULAR' ||
+          isTitularNumberReconciled(row, party),
+      );
+      documents.set(partyId, reconciled ? party : { type: null, hmac: null });
+    }
+    const titulares = new Map<
+      string,
+      { document: TitularDocument; requests: AwaitingReviewRow[] }
+    >();
+    for (const row of rows) {
+      const document = documents.get(row.party_id);
+      if (!document) continue;
+      const key = document.hmac ? `${document.type}:${document.hmac}` : row.party_id;
+      const titular = titulares.get(key) ?? { document, requests: [] };
+      titular.requests.push(row);
+      titulares.set(key, titular);
+    }
+    return [...titulares.values()].map(({ document, requests }) => {
+      const reviewedAt = Math.max(...requests.map((row) => row.reviewed_at?.getTime() ?? -1));
+      const awaiting = requests.filter((row) => (row.resolved_at?.getTime() ?? 0) > reviewedAt);
+      const decision = requests.find((row) => row.reviewed_at?.getTime() === reviewedAt);
+      const covers = requests.some(
+        (row) => row !== decision && row.resolved_at && row.resolved_at.getTime() <= reviewedAt,
+      );
+      return {
+        document,
+        requests: awaiting,
+        retained: decision && covers ? [...awaiting, decision] : awaiting,
+      };
+    });
+  }
+
+  /** Un pendiente por titular, en su negativa más reciente: las anteriores vencen antes. */
+  private async selectManualReviews(
+    manager: EntityManager,
+    today: string,
+  ): Promise<Array<{ partyId: string; requestId: string; failure: RetentionExpiryReason | null }>> {
+    const pending: Awaited<ReturnType<RetentionExpiryService['selectManualReviews']>> = [];
+    for (const { document, requests } of await this.awaitingReviews(manager)) {
+      if (requests.length === 0) continue;
+      const partyIds = new Set(requests.map((row) => row.party_id));
+      let applies = false;
+      let failure: RetentionExpiryReason | null = null;
+      try {
+        await this.withSavepoint(manager, 'hexp_revision', async () => {
+          if (document.hmac) {
+            if (!this.titularPartyPort) throw new Error('Titular party port is not registered');
+            // El contrato de una ficha repetida también sustentó la negativa.
+            const parties = await this.titularPartyPort.findByDocument(
+              document.type,
+              document.hmac,
+              { manager, lock: false },
+            );
+            for (const party of parties) if (party.sameType) partyIds.add(party.id);
+          }
+          for (const partyId of partyIds) {
+            try {
+              applies ||= (
+                await this.duty.evaluate(
+                  manager,
+                  partyId,
+                  document.hmac,
+                  new Date(`${today}T12:00:00-05:00`),
+                )
+              ).applies;
+            } catch (error) {
+              const reason = this.toReasonCode(error);
+              // Un reloj sin fecha lo aclara la misma persona; lo demás es una falla del sistema.
+              if (reason !== 'CONTRACT_UNRECONCILED' && reason !== 'FISCAL_UNRECONCILED') {
+                throw error;
+              }
+            }
+          }
+        });
+      } catch (error) {
+        failure = this.toReasonCode(error);
+      }
+      if (!applies) {
+        pending.push({ partyId: requests[0]!.party_id, requestId: requests[0]!.id, failure });
+      }
+    }
+    return pending;
   }
 
   private async selectProspectos(
@@ -493,12 +660,19 @@ export class RetentionExpiryService {
       `SELECT r.id::text AS id, r.status AS status,
               r.resolved_at AS resolved_at, r.closed_at AS closed_at,
               r.minimized_at AS minimized_at,
-              (r.party_id = ANY($1::uuid[]) AND ${USABLE_SUPPRESSION_SQL}) AS retained
+              (r.id = ANY($2::uuid[]) OR EXISTS (
+                SELECT 1 FROM unnest($1::uuid[]) AS blocked(party_id)
+                 WHERE ${BLOCKING_SUPPRESSION_SQL})) AS retained
          FROM data_subject_requests r
         WHERE r.status IN ('RESUELTA', 'NO_PROCEDENTE', 'TRASLADADA', 'DESISTIDA')
           AND r.minimized_at IS NULL
         ORDER BY COALESCE(r.closed_at, r.resolved_at), r.id`,
-      [await this.blockedPartyIds(manager)],
+      [
+        await this.blockedPartyIds(manager),
+        (await this.awaitingReviews(manager)).flatMap(({ retained }) =>
+          retained.map((row) => row.id),
+        ),
+      ],
     )) as Array<{
       id: string;
       status: string;
@@ -517,8 +691,8 @@ export class RetentionExpiryService {
           ? row.resolved_at
           : row.closed_at;
       if (!raw) sinCierre += 1;
-      // Es la referencia que necesita la fase TITULAR: espera a que se cierre la marca. Sin fecha
-      // de cierre sigue adelante, para que la retención no esconda esa incidencia.
+      // Es la referencia que necesita la fase TITULAR o la revisión manual: espera a que se cierre la
+      // marca o se decida. Sin fecha de cierre sigue adelante, para no esconder esa incidencia.
       else if (row.retained) continue;
       // B4-R2 B-3: una solicitud terminal sin cierre verificable no se
       // minimiza ni se salta en silencio: el lote deja ATTENTION_REQUIRED
@@ -554,6 +728,35 @@ export class RetentionExpiryService {
 
   // -- Ejecución por fase --------------------------------------------------
 
+  /** Crea la tarea de revisión que le falte a cada pendiente; no anonimiza a nadie. */
+  private async openManualReviews(
+    manager: EntityManager,
+    today: string,
+    dryRun: boolean,
+  ): Promise<{ failed: number; reasons: Partial<Record<RetentionExpiryReason, number>> }> {
+    const reasons: Partial<Record<RetentionExpiryReason, number>> = {};
+    const requestIds: string[] = [];
+    let failed = 0;
+    for (const { requestId, failure } of await this.selectManualReviews(manager, today)) {
+      if (failure) {
+        failed += 1;
+        reasons[failure] = (reasons[failure] ?? 0) + 1;
+      } else requestIds.push(requestId);
+    }
+    if (!dryRun && requestIds.length > 0) {
+      await manager.query(
+        `INSERT INTO data_subject_request_tasks (request_id, kind, due_at)
+         SELECT target.id, 'REVISAR_SUPRESION_NEGADA', $2::date
+           FROM unnest($1::uuid[]) AS target(id)
+          WHERE NOT EXISTS (
+                  SELECT 1 FROM data_subject_request_tasks task
+                   WHERE task.request_id = target.id AND task.kind = 'REVISAR_SUPRESION_NEGADA')`,
+        [requestIds, addColombiaBusinessDays(today, MANUAL_REVIEW_SLA_BUSINESS_DAYS)],
+      );
+    }
+    return { failed, reasons };
+  }
+
   private async runTitulares(
     manager: EntityManager,
     actorId: string,
@@ -578,7 +781,7 @@ export class RetentionExpiryService {
     const { eligible } = await this.selectTitulares(manager, today, cursor);
     for (const item of eligible) {
       if (remaining.count <= 0) {
-        outcome.nextCursor = { phase: 'TITULAR', eligibleOn: item.eligibleOn, id: item.requestId };
+        outcome.nextCursor = { phase: 'TITULAR', eligibleOn: item.eligibleOn, id: item.orderId };
         return outcome;
       }
       if (item.alreadyComplete) continue;
@@ -760,12 +963,33 @@ export class RetentionExpiryService {
 
   // -- Actos por objetivo (un savepoint cada uno) ---------------------------
 
+  /**
+   * Documento de la ficha, o null si el titular no presentó ninguna solicitud sobre ella (la de otra
+   * ficha solo la bloqueó como repetida) o si alguna suya trae otro número. Una ficha ya anonimizada
+   * perdió el suyo: vale el de las solicitudes que la bloquean, si es uno solo.
+   */
+  private async titularDocument(
+    manager: EntityManager,
+    partyId: string,
+    rows: SuppressionRow[],
+  ): Promise<TitularDocument | null> {
+    if (!this.erasurePort) return null;
+    const party = await this.erasurePort.titularDocument(partyId, { manager });
+    const own = rows.filter(
+      (row) => row.requester_kind === 'TITULAR' && (party.anonymized || row.party_id === partyId),
+    );
+    const document = (party.anonymized && own.find((row) => row.hmac)) || party;
+    return own.length > 0 && own.every((row) => isTitularNumberReconciled(row, document))
+      ? document
+      : null;
+  }
+
   private async processTitular(
     manager: EntityManager,
     actorId: string,
     item: { partyId: string; requestId: string; eligibleOn: string },
   ): Promise<RetentionExpiryReason | null> {
-    if (!this.erasurePort)
+    if (!this.erasurePort || !this.titularPartyPort)
       return this.fail(
         manager,
         'TITULAR',
@@ -775,11 +999,11 @@ export class RetentionExpiryService {
         'PORT_UNAVAILABLE',
       );
     const locked = (await manager.query(
-      `SELECT r.id::text AS id, r.requester_kind AS requester_kind,
-              r.requester_document_hmac AS hmac
-         FROM data_subject_requests r
-        WHERE r.party_id = $1 AND ${USABLE_SUPPRESSION_SQL}
-        ORDER BY r.id FOR UPDATE`,
+      `SELECT r.id::text AS id, r.party_id::text AS party_id, r.requester_kind AS requester_kind,
+              r.requester_document_type AS type, r.requester_document_hmac AS hmac
+         FROM data_subject_requests r, (SELECT $1::uuid AS party_id) blocked
+        WHERE ${BLOCKING_SUPPRESSION_SQL}
+        ORDER BY r.id FOR UPDATE OF r`,
       [item.partyId],
     )) as SuppressionRow[];
     if (!locked.some((row) => row.id === item.requestId)) {
@@ -802,8 +1026,8 @@ export class RetentionExpiryService {
         'MARK_NOT_ACTIVE',
       );
     }
-    const documents = titularDocuments(locked);
-    if (!documents) {
+    const document = await this.titularDocument(manager, item.partyId, locked);
+    if (!document) {
       return this.fail(
         manager,
         'TITULAR',
@@ -813,7 +1037,7 @@ export class RetentionExpiryService {
         'UNRECONCILED_SCOPE',
       );
     }
-    const evaluation = await this.duty.evaluate(manager, item.partyId, documents);
+    const evaluation = await this.duty.evaluate(manager, item.partyId, document.hmac);
     if (evaluation.applies) {
       return this.fail(
         manager,
@@ -830,11 +1054,27 @@ export class RetentionExpiryService {
               : 'PQR_RETENTION',
       );
     }
+    // Otra ficha con su número, de cualquier tipo, quedaría sin anonimizar o puede ser de otro.
+    if (document.hmac) {
+      const parties = await this.titularPartyPort.findByDocument(document.type, document.hmac, {
+        manager,
+        lock: true,
+      });
+      if (parties.some((party) => party.id !== item.partyId))
+        return this.fail(
+          manager,
+          'TITULAR',
+          item.partyId,
+          item.requestId,
+          item.eligibleOn,
+          'UNRECONCILED_SCOPE',
+        );
+    }
     const target = {
       requestId: item.requestId,
       partyId: item.partyId,
-      requesterDocumentHmac: documents[0] ?? null,
-      additionalDocumentHmacs: documents.slice(1),
+      requesterDocumentHmac: document.hmac,
+      requesterDocumentType: document.type,
     };
     const plan = await this.erasurePort.plan(target, { manager });
     if (plan.candidateExpedienteIds.length > MAX_EXPEDIENTES_PER_OBJECTIVE)
@@ -846,7 +1086,11 @@ export class RetentionExpiryService {
         item.eligibleOn,
         'TOO_MANY_CANDIDATES',
       );
-    if (plan.blockers.includes('UNRECONCILED_TITULAR'))
+    // Sin nadie que revise los expedientes con otro tipo de documento, no se anonimiza nada.
+    if (
+      plan.blockers.includes('UNRECONCILED_TITULAR') ||
+      plan.blockers.includes('TITULAR_DOCUMENT_REVIEW')
+    )
       return this.fail(
         manager,
         'TITULAR',
@@ -1082,9 +1326,11 @@ export class RetentionExpiryService {
         );
       }
     }
+    // La revisión sin decidir ya la retuvo la selección; la que llega aquí quedó sin objeto.
     const pending = (await manager.query(
       `SELECT kind AS kind FROM data_subject_request_tasks
-        WHERE request_id = $1 AND done_at IS NULL AND kind <> 'CLASIFICAR_DESTINO_TRASLADO'`,
+        WHERE request_id = $1 AND done_at IS NULL
+          AND kind NOT IN ('CLASIFICAR_DESTINO_TRASLADO', 'REVISAR_SUPRESION_NEGADA')`,
       [item.requestId],
     )) as Array<{ kind: string }>;
     if (pending.length > 0) {
@@ -1223,6 +1469,24 @@ export class RetentionExpiryService {
 
   // -- Infraestructura -----------------------------------------------------
 
+  /** Un error SQL dentro no deja abortada la transacción del lote. */
+  private async withSavepoint<T>(
+    manager: EntityManager,
+    name: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    await manager.query(`SAVEPOINT ${name}`);
+    try {
+      const result = await operation();
+      await manager.query(`RELEASE SAVEPOINT ${name}`);
+      return result;
+    } catch (error) {
+      await manager.query(`ROLLBACK TO SAVEPOINT ${name}`);
+      await manager.query(`RELEASE SAVEPOINT ${name}`);
+      throw error;
+    }
+  }
+
   private async inSavepoint(
     manager: EntityManager,
     name: string,
@@ -1234,14 +1498,9 @@ export class RetentionExpiryService {
     },
     operation: () => Promise<RetentionExpiryReason | null>,
   ): Promise<RetentionExpiryReason | null> {
-    await manager.query(`SAVEPOINT ${name}`);
     try {
-      const reason = await operation();
-      await manager.query(`RELEASE SAVEPOINT ${name}`);
-      return reason;
+      return await this.withSavepoint(manager, name, operation);
     } catch (error) {
-      await manager.query(`ROLLBACK TO SAVEPOINT ${name}`);
-      await manager.query(`RELEASE SAVEPOINT ${name}`);
       const reason = this.toReasonCode(error);
       const terminal = reason === 'PARTICIPANT_ERROR' || reason === 'RESIDUAL_MISMATCH';
       // B2-R2: el throw revierte el objetivo, pero el acto queda registrado

@@ -35,6 +35,42 @@ export function requestTitularRequired(): ConflictException {
   });
 }
 
+export function requestDocumentMismatch(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_REQUEST_DOCUMENT_MISMATCH',
+    message:
+      'El número de documento no es el de la ficha. Corrígelo o confirma que quieres registrar ' +
+      'la solicitud así.',
+  });
+}
+
+export function requestTitularMismatch(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_REQUEST_TITULAR_MISMATCH',
+    message:
+      'El documento de la ficha asignada falta o no es el de la solicitud. La presentó el propio ' +
+      'titular, así que debe ser el mismo; revisa la ficha antes de continuar.',
+  });
+}
+
+export function requestTitularDuplicated(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_REQUEST_TITULAR_DUPLICATED',
+    message:
+      'Hay otra ficha con el mismo documento de la persona titular. ' +
+      'Escala el caso antes de resolver.',
+  });
+}
+
+export function requestTitularReviewRequired(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_REQUEST_TITULAR_REVIEW_REQUIRED',
+    message:
+      'Hay datos con el mismo número y otro tipo de documento. ' +
+      'Revisa si son de la misma persona antes de resolver.',
+  });
+}
+
 export function erasureUnreconciledTitular(): ConflictException {
   return new ConflictException({
     code: 'PRIVACY_ERASURE_UNRECONCILED_TITULAR',
@@ -56,7 +92,7 @@ export function erasureCandidatesChanged(): ConflictException {
   return new ConflictException({
     code: 'PRIVACY_ERASURE_CANDIDATES_CHANGED',
     message:
-      'Los expedientes del titular cambiaron desde la vista previa; ' +
+      'Los datos del titular cambiaron desde la vista previa; ' +
       'revisa la vista previa antes de resolver la supresión.',
   });
 }

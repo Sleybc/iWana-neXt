@@ -6,6 +6,7 @@ import { sanitizeAuditPayload } from '../modules/audit/audit-sanitize.policy';
 import { CrmContractStandingReadAdapter } from '../modules/crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { BillingStandingReadAdapter } from '../modules/billing/privacy/billing-standing-read.adapter';
 import { PqrRetentionReadAdapter } from '../modules/assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../modules/parties/privacy/titular-party-read.adapter';
 import { ConservationDutyService } from '../modules/privacy/retention/conservation-duty.service';
 import {
   RETENTION_EXPIRY_SYSTEM_ACTOR,
@@ -137,6 +138,7 @@ function createExpiryService(): RetentionExpiryService {
     createErasureAdapter(config),
     new CliRetentionAuditPort(),
     pqr,
+    new TitularPartyReadAdapter(),
   );
 }
 

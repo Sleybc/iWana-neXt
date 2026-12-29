@@ -27,7 +27,7 @@ function zeroCounts(): Record<(typeof ERASURE_CATEGORIES)[number], number> {
 }
 
 describe('contratos de supresión de privacidad (Fase 1b)', () => {
-  it('fija las nueve categorías y los ocho bloqueos de anonimización', () => {
+  it('fija las nueve categorías y los nueve bloqueos de anonimización', () => {
     for (const category of ERASURE_CATEGORIES) {
       expect(erasureCategorySchema.safeParse(category).success).toBe(true);
     }
@@ -36,6 +36,7 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
       'IDENTITY_NOT_VERIFIED',
       'INVALID_STATUS',
       'TITULAR_NOT_ASSIGNED',
+      'TITULAR_DOCUMENT_REVIEW',
       'CONSERVATION_DUTY',
       'UNRECONCILED_TITULAR',
       'ACTIVE_USER_ACCOUNT',
@@ -50,6 +51,11 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
   it('acepta resolver sin supresión y exige confirmación literal con expedientes acotados', () => {
     const base = { responseText: 'Respuesta', responseChannel: 'EMAIL' };
     expect(resolveRequestSchema.safeParse(base).success).toBe(true);
+    for (const reviewed of [true, false]) {
+      expect(
+        resolveRequestSchema.safeParse({ ...base, otherDocumentTypeReviewed: reviewed }).success,
+      ).toBe(reviewed);
+    }
     expect(
       resolveRequestSchema.safeParse({
         ...base,
@@ -59,6 +65,17 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
         },
       }).success,
     ).toBe(true);
+    for (const [partyId, valid] of [
+      ['60000000-0000-4000-8000-000000000002', true],
+      ['no-es-un-identificador', false],
+    ] as const) {
+      expect(
+        resolveRequestSchema.safeParse({
+          ...base,
+          erasure: { confirm: true, expedienteIds: [], additionalPartyIds: [partyId] },
+        }).success,
+      ).toBe(valid);
+    }
     expect(
       resolveRequestSchema.safeParse({ ...base, erasure: { confirm: false, expedienteIds: [] } })
         .success,
@@ -88,6 +105,7 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
       eligible: true,
       blockers: [],
       candidateExpedienteIds: ['60000000-0000-4000-8000-000000000001'],
+      additionalPartyIds: ['60000000-0000-4000-8000-000000000002'],
       counts: { ...zeroCounts(), IDENTIFICACION: 2 },
       categories: ['IDENTIFICACION'],
     };
@@ -119,6 +137,7 @@ describe('contratos de supresión de privacidad (Fase 1b)', () => {
       eligible: true,
       blockers: [],
       candidateExpedienteIds,
+      additionalPartyIds: [],
       counts: zeroCounts(),
       categories: [],
     };

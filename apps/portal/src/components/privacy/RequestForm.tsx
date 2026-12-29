@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DocumentTypeParty } from '@iwana/shared';
 import { createDataSubjectRequestSchema } from '@iwana/shared';
 import type { Contract } from '@/lib/api-client';
@@ -101,6 +101,20 @@ export function RequestForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [contractDowngrade, setContractDowngrade] = useState(false);
+  // Guarda los datos sobre los que se avisó: la confirmación solo vale para ellos.
+  const [mismatchFor, setMismatchFor] = useState<string | null>(null);
+  const documentKey = `${requesterKind}|${documentType}|${document.trim()}`;
+  const documentMismatch = mismatchFor === documentKey;
+  const mismatchRef = useRef<HTMLDivElement>(null);
+
+  // Con el foco, el aviso se anuncia y queda a la vista aunque el cuerpo esté desplazado.
+  useEffect(() => {
+    if (documentMismatch) mismatchRef.current?.focus();
+  }, [documentMismatch]);
+
+  useEffect(() => {
+    if (!open) setMismatchFor(null);
+  }, [open]);
 
   const availableKinds = useMemo(
     () =>
@@ -159,6 +173,7 @@ export function RequestForm({
     setContextConfirmed(false);
     setError(null);
     setContractDowngrade(false);
+    setMismatchFor(null);
   };
   // «Cancelar», la × y Escape: con algo escrito pregunta, y al salir descarta.
   const requestClose = () =>
@@ -216,6 +231,7 @@ export function RequestForm({
       ...(method ? { identityVerificationMethod: method } : {}),
       ...(partyId ? { partyId } : {}),
       ...(actualKind === 'SUPLANTACION' ? { disputedContractIds: selectedContracts } : {}),
+      ...(documentMismatch ? { documentMismatchConfirmed: true as const } : {}),
     };
 
     const parsed = createDataSubjectRequestSchema.safeParse(payload);
@@ -234,6 +250,13 @@ export function RequestForm({
         suspendedContractCount: result.suspendedContractIds.length,
       });
     } catch (submitError) {
+      if (
+        submitError instanceof ApiError &&
+        submitError.code === 'PRIVACY_REQUEST_DOCUMENT_MISMATCH'
+      ) {
+        setMismatchFor(documentKey);
+        return;
+      }
       setError(
         submitError instanceof ApiError
           ? 'No fue posible registrar la solicitud. Revisa los datos e inténtalo de nuevo.'
@@ -262,7 +285,11 @@ export function RequestForm({
               Cancelar
             </Button>
             <Button type="submit" form="privacy-request-form" disabled={busy}>
-              {busy ? 'Registrando…' : 'Registrar solicitud'}
+              {busy
+                ? 'Registrando…'
+                : documentMismatch
+                  ? 'Registrar de todos modos'
+                  : 'Registrar solicitud'}
             </Button>
           </div>
         }
@@ -332,6 +359,7 @@ export function RequestForm({
               }))}
               onChange={(event) => {
                 setRequesterKind(event.target.value as typeof requesterKind);
+                setMismatchFor(null);
                 setMethod('');
               }}
             />
@@ -349,7 +377,10 @@ export function RequestForm({
                 label="Tipo de documento"
                 value={documentType}
                 options={DOCUMENT_TYPE_OPTIONS}
-                onChange={(event) => setDocumentType(event.target.value as DocumentTypeParty)}
+                onChange={(event) => {
+                  setDocumentType(event.target.value as DocumentTypeParty);
+                  setMismatchFor(null);
+                }}
               />
               <Input
                 size="lg"
@@ -357,7 +388,10 @@ export function RequestForm({
                 autoComplete="off"
                 value={document}
                 maxLength={100}
-                onChange={(event) => setDocument(event.target.value)}
+                onChange={(event) => {
+                  setDocument(event.target.value);
+                  setMismatchFor(null);
+                }}
               />
             </div>
             <Input
@@ -445,6 +479,17 @@ export function RequestForm({
                 Sin contratos impugnados, el sistema tramita el caso como reclamo.
               </AlertDescription>
             </Alert>
+          ) : null}
+          {documentMismatch ? (
+            <div ref={mismatchRef} tabIndex={-1}>
+              <Alert variant="warning">
+                <AlertTitle>El número no es el de esta ficha</AlertTitle>
+                <AlertDescription>
+                  Si está mal digitado, corrígelo. Si lo registras así, no se podrán eliminar los
+                  datos ni retirar una autorización con esta solicitud.
+                </AlertDescription>
+              </Alert>
+            </div>
           ) : null}
           {error ? (
             <Alert variant="error">

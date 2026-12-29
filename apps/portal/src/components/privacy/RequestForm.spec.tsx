@@ -1,11 +1,19 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { privacyApi } from '@/lib/api-client';
+import { ApiError, privacyApi } from '@/lib/api-client';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { RequestForm } from './RequestForm';
 
 jest.mock('@/lib/api-client', () => ({
-  ApiError: class ApiError extends Error {},
+  ApiError: class ApiError extends Error {
+    constructor(
+      public status?: number,
+      public code?: string,
+      message?: string,
+    ) {
+      super(message);
+    }
+  },
   privacyApi: { createRequest: jest.fn(), uploadEvidence: jest.fn() },
 }));
 
@@ -162,5 +170,169 @@ describe('RequestForm', () => {
     await user.click(await screen.findByRole('option', { name: 'Reporte de suplantación' }));
     const contract = await within(dialog).findByRole('checkbox', { name: /Hogar 300/ });
     expect(contract.parentElement).toHaveClass('size-11');
+  });
+});
+
+describe('RequestForm · número distinto al de la ficha', () => {
+  const title = 'El número no es el de esta ficha';
+  const body =
+    'Si está mal digitado, corrígelo. Si lo registras así, no se podrán eliminar los datos ni retirar una autorización con esta solicitud.';
+  const mismatch = () =>
+    new ApiError(409, 'PRIVACY_REQUEST_DOCUMENT_MISMATCH', 'El número no coincide.');
+  const created = { request: { id: 'req-1' }, suspendedContractIds: [] };
+
+  beforeEach(() => createRequest.mockReset());
+
+  type User = ReturnType<typeof userEvent.setup>;
+
+  async function fill(user: User) {
+    await screen.findByRole('dialog', { name: 'Radicar solicitud' });
+    await user.type(screen.getByLabelText('Nombre completo'), 'Ana Prueba');
+    await user.type(screen.getByLabelText('Número de documento'), '1012345678');
+    await user.type(screen.getByLabelText('Correo o dirección para responder'), 'ana@example.test');
+  }
+
+  async function choose(user: User, field: string, option: string) {
+    await user.click(screen.getByRole('combobox', { name: field }));
+    await user.click(await screen.findByRole('option', { name: option }));
+  }
+
+  const submit = (user: User, name = 'Registrar solicitud') =>
+    user.click(screen.getByRole('button', { name }));
+
+  it('avisa con el foco, conserva lo escrito y no muestra el error genérico', async () => {
+    createRequest.mockRejectedValue(mismatch());
+    const user = userEvent.setup();
+    renderForm();
+    await fill(user);
+    await submit(user);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(body)).toBeInTheDocument();
+    const notice = screen.getByText(title).closest('[role="status"]');
+    expect(notice?.parentElement).toHaveFocus();
+    expect(screen.queryByText('Revisa la solicitud')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Nombre completo')).toHaveValue('Ana Prueba');
+    expect(screen.getByLabelText('Número de documento')).toHaveValue('1012345678');
+    expect(screen.getByRole('button', { name: 'Registrar de todos modos' })).toBeEnabled();
+    expect(createRequest.mock.calls[0]![0]).not.toHaveProperty('documentMismatchConfirmed');
+  });
+
+  it('«Registrar de todos modos» envía la confirmación', async () => {
+    createRequest.mockRejectedValueOnce(mismatch()).mockResolvedValue(created);
+    const user = userEvent.setup();
+    const { onCreated } = renderForm();
+    await fill(user);
+    await submit(user);
+    await screen.findByText(title);
+    await submit(user, 'Registrar de todos modos');
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(createRequest.mock.calls[1]![0]).toHaveProperty('documentMismatchConfirmed', true);
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['el número', (user: User) => user.type(screen.getByLabelText('Número de documento'), '9')],
+    [
+      'el tipo de documento',
+      (user: User) => choose(user, 'Tipo de documento', 'Cédula de extranjería'),
+    ],
+    [
+      'la relación',
+      (user: User) => choose(user, 'Relación de quien presenta la solicitud', 'Apoderado'),
+    ],
+  ])('al cambiar %s se retira y el siguiente envío va sin confirmación', async (_name, change) => {
+    createRequest.mockRejectedValueOnce(mismatch()).mockResolvedValue(created);
+    const user = userEvent.setup();
+    renderForm();
+    await fill(user);
+    await submit(user);
+    await screen.findByText(title);
+
+    await change(user);
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    await submit(user);
+    await waitFor(() => expect(createRequest).toHaveBeenCalledTimes(2));
+    expect(createRequest.mock.calls[1]![0]).not.toHaveProperty('documentMismatchConfirmed');
+  });
+
+  it('si el número cambia mientras se envía, no muestra un aviso sobre otro número', async () => {
+    let reject: (error: Error) => void = () => undefined;
+    createRequest.mockReturnValueOnce(new Promise((_resolve, fail) => (reject = fail)));
+    const user = userEvent.setup();
+    renderForm();
+    await fill(user);
+    await submit(user);
+    await user.type(screen.getByLabelText('Número de documento'), '9');
+    reject(mismatch());
+
+    await screen.findByRole('button', { name: 'Registrar solicitud' });
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+  });
+
+  it('al descartar el formulario se retira el aviso', async () => {
+    createRequest.mockRejectedValueOnce(mismatch());
+    const user = userEvent.setup();
+    renderForm();
+    await fill(user);
+    await submit(user);
+    await screen.findByText(title);
+    await submit(user, 'Cancelar');
+    await user.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
+
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Registrar solicitud' })).toBeInTheDocument();
+  });
+
+  it('otro 409 sigue mostrando el error genérico', async () => {
+    createRequest.mockRejectedValue(new ApiError(409, 'OTRO_CODIGO', 'Detalle interno.'));
+    const user = userEvent.setup();
+    renderForm();
+    await fill(user);
+    await submit(user);
+
+    expect(
+      await screen.findByText(
+        'No fue posible registrar la solicitud. Revisa los datos e inténtalo de nuevo.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Registrar solicitud' })).toBeInTheDocument();
+  });
+
+  it('en un reporte de suplantación conserva los contratos elegidos', async () => {
+    createRequest.mockRejectedValueOnce(mismatch()).mockResolvedValue(created);
+    const contractId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const user = userEvent.setup();
+    render(
+      <RequestForm
+        open
+        onClose={jest.fn()}
+        onCreated={jest.fn()}
+        partyId="11111111-1111-4111-8111-111111111111"
+        allowImpersonation
+        contracts={[
+          { id: contractId, alias: 'Hogar 300', status: 'ACTIVE', planSnapshotJson: {} } as never,
+        ]}
+      />,
+    );
+    await fill(user);
+    await user.click(
+      screen.getByRole('checkbox', { name: /Confirmo que la solicitud corresponde/ }),
+    );
+    await choose(user, 'Tipo de solicitud', 'Reporte de suplantación');
+    await choose(user, 'Método', 'Validación presencial del documento');
+    await user.click(screen.getByRole('checkbox', { name: /Hogar 300/ }));
+    await submit(user);
+    await screen.findByText(title);
+    expect(screen.getByRole('checkbox', { name: /Hogar 300/ })).toBeChecked();
+
+    await submit(user, 'Registrar de todos modos');
+    await waitFor(() => expect(createRequest).toHaveBeenCalledTimes(2));
+    expect(createRequest.mock.calls[1]![0]).toMatchObject({
+      documentMismatchConfirmed: true,
+      disputedContractIds: [contractId],
+    });
   });
 });

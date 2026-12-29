@@ -41,7 +41,7 @@ import {
 } from '@iwana/shared';
 import { TenantContext } from '@iwana/db';
 import { DataSource, EntityManager } from 'typeorm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { normalizeDocumentNumber } from '@iwana/shared';
 import { hmacPii, resolvePiiHashKey } from '../../../common/crypto/pii-hash-key.util';
 import {
@@ -55,18 +55,26 @@ import { MediaService } from '../../media/media.service';
 import { MediaUsage } from '@iwana/db';
 import { IContractImpersonationPort } from '../ports/contract-impersonation.port';
 import {
+  isTitularNumberReconciled,
   IPersonalDataErasurePort,
   type PersonalDataErasurePlan,
+  type TitularDocument,
+  type TitularPartyDocument,
 } from '../ports/personal-data-erasure.port';
 import { withPrivacyTenant, bogotaCivilDate } from '../ports/privacy-tenant-query';
 import {
   erasureActiveAccount,
+  erasureCandidatesChanged,
   erasureConfirmationRequired,
   erasureIdentityRequired,
   erasureNotApplicable,
   erasureTooManyCandidates,
   erasureUnreconciledTitular,
+  requestDocumentMismatch,
+  requestTitularDuplicated,
+  requestTitularMismatch,
   requestTitularRequired,
+  requestTitularReviewRequired,
 } from './erasure-errors';
 import {
   calculateDesistAt,
@@ -80,7 +88,7 @@ import {
   RequestAction,
 } from './requests-domain';
 import { IContractStandingReadPort } from './ports/contract-standing-read.port';
-import { ITitularPartyReadPort } from './ports/titular-party-read.port';
+import { ITitularPartyReadPort, type TitularPartyMatch } from './ports/titular-party-read.port';
 
 type DbRow = Record<string, unknown>;
 type RequestEventDto = {
@@ -227,6 +235,13 @@ function transferredLateFor(transferDueAt: string, trasladadaAt: string | null):
   return bogotaCivilDate(new Date(trasladadaAt)) > transferDueAt;
 }
 
+/** Las fichas que se pueden asignar: las vigentes del documento o, si no hay, las borradas. */
+function assignableParties(matches: TitularPartyMatch[]): TitularPartyMatch[] {
+  const sameType = matches.filter((match) => match.sameType);
+  const current = sameType.filter((match) => match.state === 'CURRENT');
+  return current.length > 0 ? current : sameType.filter((match) => match.state === 'DELETED');
+}
+
 @Injectable()
 export class PrivacyRequestsService {
   private readonly encryptionKey: Buffer;
@@ -300,6 +315,14 @@ export class PrivacyRequestsService {
       const dueAt = calculateInitialDueAt(input.kind, receivedAt, null);
       let suspendedContractIds: string[] = [];
       let complaintDueAt: string | null = null;
+      const party =
+        input.partyId && input.requesterKind === 'TITULAR'
+          ? await this.requireErasurePort().titularDocument(input.partyId, { manager })
+          : null;
+      const documentMismatch = Boolean(
+        party?.hmac && !party.anonymized && party.hmac !== requesterDocumentHmac,
+      );
+      if (documentMismatch && !input.documentMismatchConfirmed) throw requestDocumentMismatch();
       if (input.kind === 'SUPLANTACION') {
         complaintDueAt = calculateImpersonationComplaintDueAt(receivedAt);
         const suspended = await this.impersonationPort.suspendForImpersonation(
@@ -400,13 +423,30 @@ export class PrivacyRequestsService {
         if (updateRows[0]) Object.assign(row, updateRows[0]);
       }
 
-      return { row, suspendedContractIds, tasks };
+      return { row, suspendedContractIds, tasks, documentMismatch };
+    }).catch(async (error: unknown) => {
+      const code =
+        error instanceof HttpException && (error.getResponse() as { code?: string }).code;
+      if (code === 'PRIVACY_REQUEST_DOCUMENT_MISMATCH') {
+        // No hay solicitud: el intento queda en la ficha. Si falla, el usuario recibe igual el aviso.
+        await this.auditService
+          .log({
+            action: AuditAction.UPDATE,
+            entityType: 'Party',
+            entityId: input.partyId!,
+            userId: actorId,
+            newValue: { operation: 'REQUEST_FILE_FAILED', code },
+          })
+          .catch(() => undefined);
+      }
+      throw error;
     });
 
     await this.audit(AuditAction.CREATE, requestId, actorId, {
       operation: 'REQUEST_FILED',
       kind: input.kind,
       status: 'RADICADA',
+      ...(result.documentMismatch ? { documentMismatchConfirmed: true } : {}),
     });
     return {
       request: {
@@ -438,6 +478,15 @@ export class PrivacyRequestsService {
     };
     if (query.status) addCondition((i) => `status = $${i}`, query.status);
     if (query.kind) addCondition((i) => `kind = $${i}`, query.kind);
+    if (query.pendingTask) {
+      addCondition(
+        (i) =>
+          `EXISTS (SELECT 1 FROM data_subject_request_tasks task
+                    WHERE task.request_id = data_subject_requests.id
+                      AND task.kind = $${i} AND task.done_at IS NULL)`,
+        query.pendingTask,
+      );
+    }
     if (query.dueWithinDays !== undefined) {
       const dueLimit = addColombiaBusinessDays(today, query.dueWithinDays);
       addCondition((i) => `COALESCE(extended_until, due_at) <= $${i}::date`, dueLimit);
@@ -515,6 +564,7 @@ export class PrivacyRequestsService {
 
   async erasurePreview(id: string): Promise<ErasurePreview> {
     return withPrivacyTenant(this.dataSource, async (manager) => {
+      await this.lockTitularErasure(manager, id);
       const rows = (await manager.query(
         `SELECT id, "right", status, party_id, requester_kind, requester_document_type,
                 requester_document_hmac, identity_verified_at
@@ -529,36 +579,46 @@ export class PrivacyRequestsService {
       if (!current['identity_verified_at']) blockers.push('IDENTITY_NOT_VERIFIED');
       const status = current['status'] as RequestStatus;
       if (status !== 'EN_TRAMITE' && status !== 'PRORROGADA') blockers.push('INVALID_STATUS');
-      const unassigned = await this.unassignedTitular(manager, current);
-      if (unassigned) blockers.push('TITULAR_NOT_ASSIGNED');
-      // El resto se evalúa como quedará al asignar la única ficha encontrada.
-      const partyId = nullableString(current['party_id']) ?? unassigned?.partyId ?? null;
-      const documentHmac = await this.titularDocumentHmac(manager, current);
-      if (await this.hasConservationDuty(manager, partyId, documentHmac)) {
+      const document = await this.titularDocument(manager, current);
+      const pending = await this.pendingTitular(manager, current, document, false);
+      const { reconciled } = pending;
+      if (pending.unassigned) blockers.push('TITULAR_NOT_ASSIGNED');
+      if (pending.review) blockers.push('TITULAR_DOCUMENT_REVIEW');
+      // El resto se evalúa como quedará al asignar la ficha encontrada.
+      const partyId = nullableString(current['party_id']) ?? pending.partyId;
+      const { additionalPartyIds } = pending;
+      if (
+        reconciled &&
+        (await this.hasConservationDuty(manager, [partyId, ...additionalPartyIds], document.hmac))
+      ) {
         blockers.push('CONSERVATION_DUTY');
       }
       const plan = await this.requireErasurePort().plan(
         {
           requestId: id,
           partyId,
-          requesterDocumentHmac: documentHmac,
+          additionalPartyIds,
+          requesterDocumentHmac: document.hmac,
+          requesterDocumentType: document.type,
         },
         { manager },
       );
       const planBlockers = [...plan.blockers];
       if (
+        !reconciled ||
         !(await this.isTitularReconciled(
           manager,
           { ...current, party_id: partyId },
-          documentHmac,
+          document.hmac,
           plan,
+          additionalPartyIds,
         ))
       ) {
         planBlockers.unshift('UNRECONCILED_TITULAR');
       }
       for (const blocker of planBlockers) {
         // Sin saber cuál es la ficha, la conciliación se comprueba después de asignarla.
-        if (blocker === 'UNRECONCILED_TITULAR' && unassigned && !partyId) continue;
+        if (blocker === 'UNRECONCILED_TITULAR' && pending.unassigned && !partyId) continue;
         if (!blockers.includes(blocker)) blockers.push(blocker);
       }
       const tooManyCandidates = plan.candidateExpedienteIds.length > 500;
@@ -572,6 +632,7 @@ export class PrivacyRequestsService {
         eligible: blockers.length === 0,
         blockers,
         candidateExpedienteIds: tooManyCandidates ? [] : plan.candidateExpedienteIds,
+        additionalPartyIds,
         counts: plan.counts,
         categories,
       };
@@ -785,7 +846,7 @@ export class PrivacyRequestsService {
 
     const assign = withPrivacyTenant(this.dataSource, async (manager) => {
       const rows = (await manager.query(
-        `SELECT status, kind, party_id, requester_kind, requester_document_type,
+        `SELECT status, kind, "right", party_id, requester_kind, requester_document_type,
                 requester_document_hmac
          FROM data_subject_requests WHERE id = $1 FOR UPDATE`,
         [requestId],
@@ -816,18 +877,19 @@ export class PrivacyRequestsService {
             'El documento no coincide con el de la solicitud. La presentó el propio titular, así que debe ser el mismo.',
         });
       }
-      const [partyId, another] = await this.currentParties(
-        manager,
-        input.documentType,
-        documentHmac,
+      const [party, another] = assignableParties(
+        await this.partiesByDocument(manager, input.documentType, documentHmac, true),
       );
-      if (!partyId || another) {
+      // En una supresión, las demás se anonimizan junto con la asignada.
+      if (another && current['right'] !== 'SUPRIMIR') throw requestTitularDuplicated();
+      if (!party) {
         throw new NotFoundException({
           code: 'PRIVACY_REQUEST_TITULAR_NOT_FOUND',
           message:
             'No hay una ficha vigente con ese tipo y número de documento. Crea la ficha del titular o corrige su documento y vuelve a intentarlo.',
         });
       }
+      const partyId = party.id;
       await manager.query('UPDATE data_subject_requests SET party_id = $2 WHERE id = $1', [
         requestId,
         partyId,
@@ -847,7 +909,11 @@ export class PrivacyRequestsService {
           entityType: 'DataSubjectRequest',
           entityId: requestId,
           userId: actorId,
-          newValue: { operation: 'REQUEST_TITULAR_ASSIGNED', requestId },
+          newValue: {
+            operation: 'REQUEST_TITULAR_ASSIGNED',
+            requestId,
+            ...(party.state === 'DELETED' ? { deletedParty: true } : {}),
+          },
         },
         manager,
       );
@@ -859,6 +925,7 @@ export class PrivacyRequestsService {
         error instanceof HttpException && (error.getResponse() as { code?: string }).code;
       if (
         code === 'PRIVACY_REQUEST_TITULAR_NOT_FOUND' ||
+        code === 'PRIVACY_REQUEST_TITULAR_DUPLICATED' ||
         code === 'PRIVACY_REQUEST_TITULAR_MISMATCH'
       ) {
         // Si el registro falla, el usuario recibe igual el error original.
@@ -905,6 +972,10 @@ export class PrivacyRequestsService {
     actorId: string,
   ): Promise<RequestDetailDto> {
     const result = await withPrivacyTenant(this.dataSource, async (manager) => {
+      // De los rechazos, solo este fundamento deja bloqueados los datos de la ficha.
+      if (action === 'resolve' || body['legalBasis'] === 'DEBER_LEGAL_CONSERVACION') {
+        await this.lockTitularErasure(manager, id);
+      }
       const rows = (await manager.query(
         'SELECT * FROM data_subject_requests WHERE id = $1 FOR UPDATE',
         [id],
@@ -920,6 +991,7 @@ export class PrivacyRequestsService {
       const receivedAt = bogotaCivilDate(new Date(stringValue(current['received_at'])));
       const now = new Date();
       let reasonCode = action.toUpperCase().replace('-', '_');
+      let otherDocumentTypeReviewed = false;
 
       if (action === 'require-info') {
         if (!isWithinBusinessDeadline(today, receivedAt, 5)) {
@@ -987,8 +1059,15 @@ export class PrivacyRequestsService {
           return { status: nextStatus, kind, audited: true };
         }
         if (body['erasure'] !== undefined) throw erasureNotApplicable();
-        if (right === 'REVOCAR' && (await this.unassignedTitular(manager, current))) {
-          throw requestTitularRequired();
+        if (right === 'REVOCAR') {
+          otherDocumentTypeReviewed = (
+            await this.assertTitularDecided(
+              manager,
+              current,
+              await this.titularDocument(manager, current),
+              body,
+            )
+          ).review;
         }
         const requiresConservationCheck =
           right === 'REVOCAR' && current['purpose'] === 'TRATAMIENTO_CONTRACTUAL';
@@ -1001,8 +1080,8 @@ export class PrivacyRequestsService {
           if (
             await this.hasConservationDuty(
               manager,
-              partyId,
-              await this.titularDocumentHmac(manager, current),
+              [partyId],
+              (await this.titularDocument(manager, current)).hmac,
             )
           ) {
             throw new ConflictException(
@@ -1055,13 +1134,33 @@ export class PrivacyRequestsService {
           Boolean(current['identity_verified_at']) &&
           (right === 'SUPRIMIR' ||
             (right === 'REVOCAR' && current['purpose'] === 'TRATAMIENTO_CONTRACTUAL'));
-        const duty = requiresConservationCheck
-          ? await this.conservationDuty(
+        let duty = { applies: false, openContract: false };
+        let additionalPartyIds: string[] = [];
+        let anonymized = false;
+        if (requiresConservationCheck) {
+          const document = await this.titularDocument(manager, current);
+          let { reconciled } = document;
+          // El deber de cualquiera de las fichas impide suprimir, así que también sustenta el rechazo.
+          if (right === 'SUPRIMIR') {
+            ({ additionalPartyIds, reconciled } = await this.pendingTitular(
               manager,
-              partyId,
-              await this.titularDocumentHmac(manager, current),
-            )
-          : { applies: false, openContract: false, retention: false };
+              current,
+              document,
+              false,
+            ));
+          }
+          // Sin saber que la ficha es suya, su deber no sustenta nada ni se bloquean sus datos.
+          if (reconciled) {
+            duty = await this.conservationDuty(
+              manager,
+              [partyId, ...additionalPartyIds],
+              document.hmac,
+            );
+          } else if (basis === 'DEBER_CONTRACTUAL' || basis === 'DEBER_LEGAL_CONSERVACION') {
+            throw requestTitularMismatch();
+          }
+          anonymized = document.anonymized;
+        }
 
         if (requiresConservationCheck && !partyId) {
           throw new ConflictException(
@@ -1097,7 +1196,10 @@ export class PrivacyRequestsService {
           if (right === 'SUPRIMIR' && basis === 'DEBER_LEGAL_CONSERVACION') {
             if (!partyId)
               throw new ConflictException('No se puede abrir la marca sin identificar al titular.');
-            await this.appendMark(manager, partyId, 'DATOS_BLOQUEADOS', 'OPEN', id, actorId);
+            // Una ficha ya anonimizada no tiene datos que bloquear.
+            for (const blockedId of anonymized ? [] : [partyId, ...additionalPartyIds]) {
+              await this.appendMark(manager, blockedId, 'DATOS_BLOQUEADOS', 'OPEN', id, actorId);
+            }
           }
         } else if (right === 'REVOCAR' && current['purpose'] === 'CONTACTO_COMERCIAL') {
           // Esta finalidad siempre procede; solo se rechaza por una causa distinta de conservación.
@@ -1130,7 +1232,7 @@ export class PrivacyRequestsService {
         action === 'transfer'
           ? today > transferDueAtFor(stringValue(current['received_at']))
           : undefined;
-      return { status: nextStatus, kind, transferLate };
+      return { status: nextStatus, kind, transferLate, otherDocumentTypeReviewed };
     });
 
     const auditValue: Record<string, unknown> = {
@@ -1139,6 +1241,7 @@ export class PrivacyRequestsService {
       toStatus: result.status,
     };
     if (result.transferLate !== undefined) auditValue['late'] = result.transferLate;
+    if (result.otherDocumentTypeReviewed) auditValue['otherDocumentTypeReviewed'] = true;
     if (!result.audited) {
       await this.audit(AuditAction.UPDATE, id, actorId, auditValue);
     }
@@ -1178,17 +1281,35 @@ export class PrivacyRequestsService {
     },
   ): Promise<void> {
     const { id, current, body, actorId, now, nextStatus, kind, partyId } = args;
-    const erasure = body['erasure'] as { confirm?: unknown; expedienteIds?: unknown } | undefined;
+    const erasure = body['erasure'] as
+      | { confirm?: unknown; expedienteIds?: unknown; additionalPartyIds?: string[] }
+      | undefined;
     if (!erasure || erasure.confirm !== true || !Array.isArray(erasure.expedienteIds)) {
       throw erasureConfirmationRequired();
     }
     if (!current['identity_verified_at']) throw erasureIdentityRequired();
-    if (await this.unassignedTitular(manager, current)) throw requestTitularRequired();
-    const documentHmac = await this.titularDocumentHmac(manager, current);
-    const target = { requestId: id, partyId, requesterDocumentHmac: documentHmac };
+    const document = await this.titularDocument(manager, current);
+    const { review: partyReviewed, additionalPartyIds } = await this.assertTitularDecided(
+      manager,
+      current,
+      document,
+      body,
+    );
+    const target = {
+      requestId: id,
+      partyId,
+      additionalPartyIds,
+      requesterDocumentHmac: document.hmac,
+      requesterDocumentType: document.type,
+    };
     const port = this.requireErasurePort();
     const plan = await port.plan(target, { manager });
-    if (await this.hasConservationDuty(manager, partyId, documentHmac)) {
+    const expedienteReview = plan.blockers.includes('TITULAR_DOCUMENT_REVIEW');
+    if (expedienteReview && body['otherDocumentTypeReviewed'] !== true) {
+      throw requestTitularReviewRequired();
+    }
+    const otherDocumentTypeReviewed = partyReviewed || expedienteReview;
+    if (await this.hasConservationDuty(manager, [partyId, ...additionalPartyIds], document.hmac)) {
       throw new ConflictException(
         'La solicitud requiere una decisión de no procedencia por deber de conservación.',
       );
@@ -1196,11 +1317,14 @@ export class PrivacyRequestsService {
     if (plan.candidateExpedienteIds.length > 500) throw erasureTooManyCandidates();
     if (
       plan.blockers.includes('UNRECONCILED_TITULAR') ||
-      !(await this.isTitularReconciled(manager, current, documentHmac, plan))
+      !(await this.isTitularReconciled(manager, current, document.hmac, plan, additionalPartyIds))
     ) {
       throw erasureUnreconciledTitular();
     }
     if (plan.blockers.includes('ACTIVE_USER_ACCOUNT')) throw erasureActiveAccount();
+    // Es irreversible: solo se anonimizan las fichas que mostró la vista previa.
+    const confirmed = [...(erasure.additionalPartyIds ?? [])].sort();
+    if (confirmed.join() !== additionalPartyIds.join()) throw erasureCandidatesChanged();
     const result = await port.anonymize(
       { ...target, expedienteIds: erasure.expedienteIds as string[], actorId },
       { manager },
@@ -1224,8 +1348,8 @@ export class PrivacyRequestsService {
     if (kind === 'RECLAMO' && partyId) {
       await this.appendMark(manager, partyId, 'RECLAMO_EN_TRAMITE', 'CLOSE', id, actorId);
     }
-    if (partyId) {
-      await this.closeActiveBlockedDataMark(manager, partyId, id, actorId);
+    for (const erasedId of partyId ? [partyId, ...additionalPartyIds] : []) {
+      await this.closeActiveBlockedDataMark(manager, erasedId, id, actorId);
     }
     await this.auditService.logWithin(
       {
@@ -1237,7 +1361,12 @@ export class PrivacyRequestsService {
           operation: 'REQUEST_TRANSITION',
           action: 'resolve',
           toStatus: nextStatus,
-          erasure: { categories: result.categories, changedRows: result.changedRows },
+          ...(otherDocumentTypeReviewed ? { otherDocumentTypeReviewed } : {}),
+          erasure: {
+            categories: result.categories,
+            changedRows: result.changedRows,
+            additionalParties: additionalPartyIds.length,
+          },
         },
       },
       manager,
@@ -1291,48 +1420,166 @@ export class PrivacyRequestsService {
     return result;
   }
 
-  private currentParties(
+  /**
+   * Pone en fila las vistas previas y resoluciones de supresión de un mismo titular: bloquean las
+   * mismas filas en distinto orden. Va antes de cualquier bloqueo de fila, y con una clave por la
+   * ficha y otra por cada número de documento para cubrir solicitudes que solo comparten uno.
+   */
+  private async lockTitularErasure(manager: EntityManager, requestId: string): Promise<void> {
+    const rows = (await manager.query(
+      `SELECT party_id, requester_kind, requester_document_hmac
+         FROM data_subject_requests WHERE id = $1 AND "right" = 'SUPRIMIR'`,
+      [requestId],
+    )) as DbRow[];
+    const request = rows[0];
+    if (!request) return;
+    const partyId = nullableString(request['party_id']);
+    const party =
+      partyId && (await this.requireErasurePort().titularDocument(partyId, { manager }));
+    const { tenantId } = TenantContext.getOrThrow();
+    const keys = [
+      partyId,
+      party && party.hmac,
+      request['requester_kind'] === 'TITULAR' && request['requester_document_hmac'],
+    ].flatMap((value) =>
+      // Resumido aquí: el parámetro de la consulta puede acabar en un registro de errores.
+      value
+        ? [
+            createHash('sha256')
+              .update(`privacy-erasure:${tenantId}:${String(value)}`)
+              .digest()
+              .readBigInt64BE()
+              .toString(),
+          ]
+        : [],
+    );
+    // En orden, para que dos solicitudes que comparten claves no se esperen entre sí.
+    for (const key of [...new Set(keys)].sort()) {
+      await manager.query('SELECT pg_advisory_xact_lock($1::bigint)', [key]);
+    }
+  }
+
+  private partiesByDocument(
     manager: EntityManager,
-    documentType: DocumentTypeParty,
+    documentType: DocumentTypeParty | null,
     documentHmac: string,
-  ): Promise<string[]> {
+    lock: boolean,
+  ): Promise<TitularPartyMatch[]> {
     if (!this.titularPartyPort) {
       throw new ServiceUnavailableException('La consulta de fichas no está disponible.');
     }
-    return this.titularPartyPort.findCurrentByDocument(documentType, documentHmac, { manager });
+    return this.titularPartyPort.findByDocument(documentType, documentHmac, { manager, lock });
   }
 
   /**
-   * Supresión o revocación a la que le falta la ficha del titular; null si no le falta.
-   * `partyId` es la única ficha vigente de su documento, si se pudo determinar.
+   * Qué falta decidir sobre la ficha del titular antes de resolver una supresión o revocación.
+   * `partyId` es la ficha que quedaría al asignarla, si se pudo determinar, y `additionalPartyIds`
+   * las demás del mismo documento, que una supresión anonimiza con ella.
    */
-  private async unassignedTitular(
+  private async pendingTitular(
     manager: EntityManager,
     request: DbRow,
-  ): Promise<{ partyId: string | null } | null> {
-    if (request['party_id']) return null;
-    if (request['requester_kind'] !== 'TITULAR') {
+    document: TitularPartyDocument & { reconciled: boolean },
+    lock: boolean,
+  ): Promise<{
+    reconciled: boolean;
+    unassigned: boolean;
+    partyId: string | null;
+    additionalPartyIds: string[];
+    duplicated: boolean;
+    review: boolean;
+  }> {
+    const nothing = {
+      reconciled: document.reconciled,
+      unassigned: false,
+      partyId: null,
+      additionalPartyIds: [],
+      duplicated: false,
+      review: false,
+    };
+    const assignedId = nullableString(request['party_id']);
+    const revocation = request['right'] === 'REVOCAR';
+    if (!assignedId && request['requester_kind'] !== 'TITULAR') {
       // La supresión de un tercero sin ficha ya la bloquea UNRECONCILED_TITULAR.
-      return request['right'] === 'REVOCAR' ? { partyId: null } : null;
+      return { ...nothing, unassigned: revocation };
     }
-    const documentType = request['requester_document_type'] as DocumentTypeParty | null;
-    const documentHmac = nullableString(request['requester_document_hmac']);
-    if (!documentType || !documentHmac) return { partyId: null };
-    const [partyId, another] = await this.currentParties(manager, documentType, documentHmac);
-    if (!partyId) return null;
-    return { partyId: another ? null : partyId };
+    // Sin conciliar el número, otra ficha que coincida puede ser de otra persona.
+    if (!document.hmac || !document.reconciled || (!document.type && !document.anonymized)) {
+      return { ...nothing, unassigned: !assignedId };
+    }
+    const others = (
+      await this.partiesByDocument(manager, document.type, document.hmac, lock)
+    ).filter((match) => match.id !== assignedId);
+    const sameType = others.filter((match) => match.sameType);
+    const review = sameType.length < others.length;
+    const unassigned = !assignedId && sameType.length > 0;
+    // Contra una ficha ya anonimizada no se puede probar que la otra sea de la misma persona.
+    if (document.anonymized && sameType.length > 0)
+      return { ...nothing, reconciled: false, review };
+    if (revocation) {
+      const duplicated = sameType.some((match) => match.state === 'CURRENT');
+      return { ...nothing, unassigned, duplicated, review };
+    }
+    const partyId = assignedId ?? assignableParties(sameType)[0]?.id ?? null;
+    return {
+      ...nothing,
+      unassigned,
+      partyId,
+      additionalPartyIds: partyId
+        ? sameType.flatMap(({ id }) => (id === partyId ? [] : [id])).sort()
+        : [],
+      review,
+    };
   }
 
-  /** El documento de la solicitud es de quien la presenta: si no es el titular, vale el de su ficha. */
-  private async titularDocumentHmac(
+  /** `review`: la resolución se apoya en la declaración de que la otra ficha es de otra persona. */
+  private async assertTitularDecided(
     manager: EntityManager,
     request: DbRow,
-  ): Promise<string | null> {
-    if (request['requester_kind'] === 'TITULAR') {
-      return nullableString(request['requester_document_hmac']);
+    document: TitularPartyDocument & { reconciled: boolean },
+    body: Record<string, unknown>,
+  ): Promise<{ review: boolean; additionalPartyIds: string[] }> {
+    const { reconciled, unassigned, duplicated, review, additionalPartyIds } =
+      await this.pendingTitular(manager, request, document, true);
+    if (!reconciled) {
+      throw request['right'] === 'REVOCAR'
+        ? requestTitularMismatch()
+        : erasureUnreconciledTitular();
     }
+    if (unassigned) throw requestTitularRequired();
+    if (duplicated) throw requestTitularDuplicated();
+    if (review && body['otherDocumentTypeReviewed'] !== true) throw requestTitularReviewRequired();
+    return { review, additionalPartyIds };
+  }
+
+  /**
+   * Documento con que se busca al titular: el de su ficha y, sin ella o ya anonimizada, el de la
+   * solicitud si la presentó él. `reconciled` es falso si la solicitud trae un número distinto del
+   * de la ficha.
+   */
+  private async titularDocument(
+    manager: EntityManager,
+    request: DbRow,
+  ): Promise<TitularPartyDocument & { reconciled: boolean }> {
+    const own: TitularDocument =
+      request['requester_kind'] === 'TITULAR'
+        ? {
+            type: (request['requester_document_type'] as DocumentTypeParty | null) ?? null,
+            hmac: nullableString(request['requester_document_hmac']),
+          }
+        : { type: null, hmac: null };
     const partyId = nullableString(request['party_id']);
-    return partyId ? this.requireErasurePort().titularDocumentHmac(partyId, { manager }) : null;
+    if (!partyId) return { ...own, anonymized: false, reconciled: true };
+    const party = await this.requireErasurePort().titularDocument(partyId, { manager });
+    const { anonymized } = party;
+    // Revocar solo escribe en la ficha asignada: el documento de la solicitud sirve para detectar
+    // que hay otra vigente con él.
+    const useOwn = anonymized || (request['right'] === 'REVOCAR' && own.type && own.hmac);
+    return {
+      ...(useOwn ? own : party),
+      anonymized,
+      reconciled: anonymized || isTitularNumberReconciled(own, party),
+    };
   }
 
   /** Los candidatos son del titular y no falta ninguno; si no presenta él, exige ficha y documento. */
@@ -1341,28 +1588,51 @@ export class PrivacyRequestsService {
     request: DbRow,
     documentHmac: string | null,
     plan: PersonalDataErasurePlan,
+    additionalPartyIds: string[],
   ): Promise<boolean> {
     const partyId = nullableString(request['party_id']);
     if (request['requester_kind'] !== 'TITULAR' && (!partyId || !documentHmac)) return false;
     return this.standingPort.isErasureScopeReconciled(partyId, plan.candidateExpedienteIds, {
       manager,
+      additionalPartyIds,
     });
   }
 
   private async conservationDuty(
     manager: EntityManager,
-    partyId: string | null,
+    partyIds: Array<string | null>,
     requesterDocumentHmac: string | null = null,
-  ): Promise<{ applies: boolean; openContract: boolean; retention: boolean }> {
-    return this.duty.evaluate(manager, partyId, requesterDocumentHmac);
+  ): Promise<{ applies: boolean; openContract: boolean }> {
+    const duty = { applies: false, openContract: false };
+    let unreconciled: ConflictException | null = null;
+    for (const partyId of partyIds) {
+      try {
+        const { applies, openContract } = await this.duty.evaluate(
+          manager,
+          partyId,
+          requesterDocumentHmac,
+        );
+        duty.applies ||= applies;
+        duty.openContract ||= openContract;
+      } catch (error) {
+        // Un contrato o factura sin fecha en una ficha no impide que otra tenga el deber.
+        if (!(error instanceof ConflictException)) throw error;
+        unreconciled ??= error;
+      }
+    }
+    if (unreconciled && !duty.applies) throw unreconciled;
+    return duty;
   }
 
   private async hasConservationDuty(
     manager: EntityManager,
-    partyId: string | null,
+    partyIds: Array<string | null>,
     requesterDocumentHmac: string | null = null,
   ): Promise<boolean> {
-    return this.duty.hasDuty(manager, partyId, requesterDocumentHmac);
+    for (const partyId of partyIds) {
+      if (await this.duty.hasDuty(manager, partyId, requesterDocumentHmac)) return true;
+    }
+    return false;
   }
 
   private assertIdentityMethodForRequester(

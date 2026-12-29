@@ -9,10 +9,11 @@ import {
   readTenantColumns,
   type FieldRule,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
-import type {
-  TitularErasureParticipant,
-  TitularErasureScope,
-  TitularErasureTableResult,
+import {
+  erasurePartyIds,
+  type TitularErasureParticipant,
+  type TitularErasureScope,
+  type TitularErasureTableResult,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure.types';
 
 const USER_RULES: FieldRule[] = [
@@ -49,10 +50,11 @@ export class UserAccountErasureParticipant implements TitularErasureParticipant 
         for (const row of linked) ids.add(row.id);
       }
     }
-    if (scope.partyId && columns.has('users.party_id')) {
+    const partyIds = erasurePartyIds(scope);
+    if (partyIds.length > 0 && columns.has('users.party_id')) {
       const partyUsers = (await qr.query(
-        'SELECT id::text AS id FROM users WHERE party_id = $1 FOR SHARE',
-        [scope.partyId],
+        'SELECT id::text AS id FROM users WHERE party_id = ANY($1::uuid[]) FOR SHARE',
+        [partyIds],
       )) as Array<{ id: string }>;
       for (const row of partyUsers) ids.add(row.id);
     }

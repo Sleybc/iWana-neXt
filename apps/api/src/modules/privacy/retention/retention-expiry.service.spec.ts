@@ -14,12 +14,17 @@ function managerStub(rows: Record<string, unknown[]> = {}): EntityManager & {
     if (/^\s*(INSERT|UPDATE|DELETE)/iu.test(sql)) writes.push(sql);
     if (sql.includes('retention_policies')) return [{ years: 5 }];
     if (sql.includes('ROW_NUMBER')) return rows['blockedParties'] ?? [];
+    // Negadas por contrato: estos casos solo traen las negadas por deber legal.
+    if (sql.includes('REVISAR_SUPRESION_NEGADA')) return [];
     // Barrido de solicitudes terminales: filas propias, no las del titular
     // (B4-R2 B-3: una fila sin cierre ya no se salta en silencio).
     if (sql.includes('FROM data_subject_requests r') && sql.includes('minimized_at IS NULL'))
       return rows['solicitudes'] ?? [];
     if (sql.includes('data_subject_requests') && /^\s*SELECT/iu.test(sql))
-      return rows['requests'] ?? [];
+      return (rows['requests'] ?? []).map((row) => ({
+        blocked_party_id: (row as { party_id?: string }).party_id,
+        ...(row as object),
+      }));
     if (sql.includes('party_privacy_marks')) return rows['marks'] ?? [];
     if (sql.includes('privacy_retention_expiry_runs')) return rows['runs'] ?? [];
     if (sql.includes('expediente_records')) return rows['prospectos'] ?? [];
@@ -63,6 +68,7 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
       listProspectDiscard: jest.fn(async () => []),
     },
     erasure: {
+      titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 0 })),
     },
@@ -76,6 +82,7 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
     deps.erasure as never,
     deps.audit as never,
     (deps.pqr ?? undefined) as never,
+    { findByDocument: jest.fn(async () => []) },
   );
 }
 
@@ -117,6 +124,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     const party = '11111111-1111-4111-8111-111111111111';
     const request = '22222222-2222-4222-8222-222222222222';
     const erasure = {
+      titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 0 })),
     };
@@ -151,6 +159,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     const party = '11111111-1111-4111-8111-111111111111';
     const request = '22222222-2222-4222-8222-222222222222';
     const erasure = {
+      titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: ['IDENTIFICACION'], changedRows: 1 })),
     };
@@ -215,7 +224,11 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       }),
       hasDuty: jest.fn(async () => false),
     };
-    const erasure = { plan: jest.fn(), anonymize: jest.fn() };
+    const erasure = {
+      titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
+      plan: jest.fn(),
+      anonymize: jest.fn(),
+    };
     const service = serviceWith({
       duty,
       erasure,
@@ -453,6 +466,7 @@ describe('RetentionExpiryService prospectos vía puerto CRM (H-EXP B2-R3 B1)', (
       ]),
     };
     const erasure = {
+      titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 1 })),
     };

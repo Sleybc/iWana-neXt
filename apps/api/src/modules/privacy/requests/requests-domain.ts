@@ -43,6 +43,8 @@ export function calculateRequestTaskDueAt(
       // D-EXP-3: el vencimiento (5 días hábiles) se fija al crear la tarea en
       // RetentionExpiryService; aquí no hay "hoy" contra qué calcularlo.
       throw new RangeError('El vencimiento se fija al crear la tarea de clasificación.');
+    case 'REVISAR_SUPRESION_NEGADA':
+      throw new RangeError('El vencimiento se fija al crear la tarea de revisión.');
   }
 }
 

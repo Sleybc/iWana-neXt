@@ -1,4 +1,5 @@
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -329,6 +330,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
           ],
           useFactory: (...deps: ConstructorParameters<typeof PrivacyRequestsService>) => {
             deps[9] = new PqrRetentionReadAdapter();
+            deps[11] = new TitularPartyReadAdapter();
             return new PrivacyRequestsService(...deps);
           },
         },
@@ -428,14 +430,16 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
 
     // Núcleo del titular A.
     await dataSource.query(
-      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular Ficticio B4')`,
-      [ids.partyA, encryptAes256Gcm('synthetic-party-doc-a', keyBuffer)],
+      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name,
+         document_number_hmac)
+       VALUES ($1, 'NATURAL', 'CC', $2, 'Titular Ficticio B4', $3)`,
+      [ids.partyA, encryptAes256Gcm('synthetic-party-doc-a', keyBuffer), hmacA],
     );
     await dataSource.query(
-      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name)
-       VALUES ($1, 'NATURAL', 'CC', $2, 'Segundo Titular Ficticio B4')`,
-      [ids.partyB, encryptAes256Gcm('synthetic-party-doc-b', keyBuffer)],
+      `INSERT INTO ${q}.party (id, party_type, document_type, document_number, display_name,
+         document_number_hmac)
+       VALUES ($1, 'NATURAL', 'CC', $2, 'Segundo Titular Ficticio B4', $3)`,
+      [ids.partyB, encryptAes256Gcm('synthetic-party-doc-b', keyBuffer), hmacB],
     );
     await dataSource.query(
       `INSERT INTO ${q}.expediente_records
@@ -483,13 +487,14 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       );
     }
     // D-BT-13: cada valor de service_usage queda sembrado; sin omisión.
+    // Terminados hace más que el plazo: el CLI no suprime a un titular con contrato abierto.
     await dataSource.query(
       `INSERT INTO ${q}.contracts
         (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, vat_snapshot,
          installation_city, installation_department, installation_stratum, service_usage,
-         fiscal_name, fiscal_document_encrypted, alias)
+         fiscal_name, fiscal_document_encrypted, alias, status, terminated_at)
        VALUES ($1, $2, $3, 'plan-sintetico', $4::jsonb, $5::jsonb, $6, $7, 3, 'RESIDENTIAL',
-         $8, $9, $10)`,
+         $8, $9, $10, 'TERMINATED', '2000-01-01')`,
       [
         ids.contractRes,
         ids.tenantId,
@@ -509,8 +514,10 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     await dataSource.query(
       `INSERT INTO ${q}.contracts
         (id, tenant_id, subscriber_id, plan_id, plan_snapshot_json, vat_snapshot,
-         installation_city, installation_department, installation_stratum, service_usage)
-       VALUES ($1, $2, $3, 'plan-sintetico', '{}'::jsonb, '{}'::jsonb, $4, $5, 5, 'NON_RESIDENTIAL')`,
+         installation_city, installation_department, installation_stratum, service_usage,
+         status, terminated_at)
+       VALUES ($1, $2, $3, 'plan-sintetico', '{}'::jsonb, '{}'::jsonb, $4, $5, 5, 'NON_RESIDENTIAL',
+         'TERMINATED', '2000-01-01')`,
       [
         ids.contractNonRes,
         ids.tenantId,

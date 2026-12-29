@@ -12,6 +12,7 @@ import { TitularPartyReadAdapter } from '../parties/privacy/titular-party-read.a
 import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
 import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { PrivacyRequestsService } from './requests/requests.service';
+import { RetentionExpiryService } from './retention/retention-expiry.service';
 import { CrmPrivacyAdaptersModule } from '../crm/privacy-adapters/crm-privacy-adapters.module';
 import { PRIVACY_DUE_ALERTS_QUEUE } from './alerts/privacy-due-alerts.constants';
 import { RETENTION_EXPIRY_QUEUE } from './retention/retention-expiry.constants';
@@ -110,9 +111,11 @@ describe('PrivacyModule composition', () => {
       .useValue({ add: jest.fn() })
       .compile();
 
-    expect(moduleRef.get(PrivacyRequestsService, { strict: false })).toMatchObject({
-      titularPartyPort: expect.any(TitularPartyReadAdapter) as unknown,
-    });
+    for (const service of [PrivacyRequestsService, RetentionExpiryService]) {
+      expect(moduleRef.get<object>(service, { strict: false })).toMatchObject({
+        titularPartyPort: expect.any(TitularPartyReadAdapter) as unknown,
+      });
+    }
     await moduleRef.close();
   });
 

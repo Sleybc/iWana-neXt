@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { requestTaskKindSchema } from '@iwana/shared';
 import { DataSource, QueryRunner } from 'typeorm';
 import { resolveMigrationDbCredentials } from '../../db-credentials';
 import { TENANT_MIGRATIONS } from './runner';
@@ -372,7 +371,8 @@ describePg('179 — ledger de vencimiento y minimización de solicitudes (H-EXP 
     ).rejects.toMatchObject({ driverError: { code: '55000' } });
   });
 
-  it('el CHECK de tareas conserva la paridad con requestTaskKindSchema en la punta', async () => {
+  // La paridad con requestTaskKindSchema se comprueba en la 254, la última que cambia el CHECK.
+  it('el CHECK de tareas añade la clasificación del traslado', async () => {
     const constraint = (await qr.query(`
       SELECT pg_get_constraintdef(oid) AS definition
       FROM pg_constraint
@@ -383,8 +383,13 @@ describePg('179 — ledger de vencimiento y minimización de solicitudes (H-EXP 
       constraint[0]?.definition.matchAll(/'([^']+)'/gu) ?? [],
       (match) => match[1],
     ).sort();
-    expect(databaseKinds).toEqual([...requestTaskKindSchema.options].sort());
-    expect(databaseKinds).toContain('CLASIFICAR_DESTINO_TRASLADO');
+    expect(databaseKinds).toEqual([
+      'CLASIFICAR_DESTINO_TRASLADO',
+      'COMUNICAR_PLAZO_DENUNCIA',
+      'ENTREGAR_COPIA_DOCUMENTOS',
+      'FORMULAR_DENUNCIA_OPERADOR',
+      'SUSPENDER_COBRO_EXTERNO',
+    ]);
   });
 
   it('R4 cubre transferred_to, destinos, arrays de contratos y status (B2-R3 P2a)', async () => {

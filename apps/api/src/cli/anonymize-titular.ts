@@ -8,11 +8,21 @@ import { BillingTitularErasureParticipant } from '../modules/billing/privacy/bil
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppDataSource, isValidSchemaName, runInTenantSchema, TenantContext } from '@iwana/db';
 import type { DataSource, QueryRunner } from 'typeorm';
+import type { DocumentTypeParty } from '@iwana/shared';
+import {
+  isTitularNumberReconciled,
+  type TitularDocument,
+} from '../modules/privacy/ports/personal-data-erasure.port';
 import { PqrRetentionReadAdapter } from '../modules/assurance/privacy/pqr-retention-read.adapter';
+import { BillingStandingReadAdapter } from '../modules/billing/privacy/billing-standing-read.adapter';
+import { CrmContractStandingReadAdapter } from '../modules/crm/privacy-adapters/crm-contract-standing-read.adapter';
+import { TitularPartyReadAdapter } from '../modules/parties/privacy/titular-party-read.adapter';
 import { hasPqrConservationDuty } from '../modules/privacy/requests/pqr-retention';
+import { ConservationDutyService } from '../modules/privacy/retention/conservation-duty.service';
 import { bogotaCivilDate } from '../modules/privacy/ports/privacy-tenant-query';
 import {
   decryptAes256Gcm,
@@ -110,6 +120,7 @@ interface RequestRow {
   id: string;
   party_id: string | null;
   requester_kind: string;
+  requester_document_type: DocumentTypeParty | null;
   requester_document_hmac: string | null;
 }
 
@@ -293,6 +304,8 @@ const PERSONAL_RULES: Record<string, FieldRule[]> = {
   ],
 };
 
+const CONSERVATION_DUTY_MESSAGE =
+  'La solicitud requiere una decisión de no procedencia por deber de conservación.';
 const EXPEDIENTE_CHILD_TABLES = ['contact_attempts', 'consent_records', 'coverage_checks'] as const;
 
 /** Error de alcance/configuración con texto redactado y apto para stdout/stderr. */
@@ -1004,6 +1017,42 @@ async function findMarkedSubscriberRows(
   return rows;
 }
 
+/**
+ * Mismo deber que la API y el vencimiento: en las fichas del alcance, cada una con su número, y en
+ * las que tengan alguno de esos documentos. Estas solo cuentan para esto: el CLI no las anonimiza.
+ */
+async function assertNoConservationDuty(
+  { manager }: QueryRunner,
+  scope: Array<[partyId: string | null, hmac: string | null]>,
+  documents: TitularDocument[],
+): Promise<void> {
+  const hmacByParty = new Map(scope);
+  for (const { type, hmac } of documents) {
+    if (!hmac) continue;
+    const matches = await new TitularPartyReadAdapter().findByDocument(type, hmac, {
+      manager,
+      lock: false,
+    });
+    // Sin tipo no se puede descartar ninguna.
+    for (const { id, sameType } of matches) if (sameType || !type) hmacByParty.set(id, hmac);
+  }
+  const duty = new ConservationDutyService(
+    new CrmContractStandingReadAdapter(),
+    new BillingStandingReadAdapter(),
+    new PqrRetentionReadAdapter(),
+  );
+  try {
+    for (const [partyId, hmac] of hmacByParty) {
+      if (await duty.hasDuty(manager, partyId, hmac))
+        throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
+    }
+  } catch (error) {
+    // Un reloj sin conciliar trae un mensaje redactado; lo demás sigue sin exponerse.
+    if (error instanceof HttpException) throw new AnonymizeTitularCliError(error.message);
+    throw error;
+  }
+}
+
 async function anonymizeTitularInTransaction(
   queryRunner: QueryRunner,
   tenantSchema: string,
@@ -1026,7 +1075,8 @@ async function anonymizeTitularInTransaction(
     await queryRunner.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
   }
   const request = (await queryRunner.query(
-    `SELECT id::text, party_id::text, requester_kind, requester_document_hmac
+    `SELECT id::text, party_id::text, requester_kind, requester_document_type,
+            requester_document_hmac
        FROM data_subject_requests WHERE id = $1::uuid FOR SHARE`,
     [requestId],
   )) as RequestRow[];
@@ -1036,11 +1086,28 @@ async function anonymizeTitularInTransaction(
   const config = new ConfigService(process.env);
   const partyParticipant = new PartyTitularErasureParticipant(config);
   // El documento de la solicitud es de quien la presenta: si no es el titular, vale el de su ficha.
-  let titularDocumentHmac: string | null = null;
+  let titularDocument: TitularDocument = { type: null, hmac: null };
   if (requestRow.requester_kind === 'TITULAR') {
-    titularDocumentHmac = requestRow.requester_document_hmac;
-  } else if (partyId) {
-    titularDocumentHmac = await partyParticipant.documentHmac(partyId, queryRunner);
+    titularDocument = {
+      type: requestRow.requester_document_type,
+      hmac: requestRow.requester_document_hmac,
+    };
+  }
+  const partyDocument = partyId && (await partyParticipant.document(partyId, queryRunner));
+  const partyAnonymized = Boolean(partyDocument && partyDocument.anonymized);
+  // El de la ficha asignada aunque no concilie: confirmar no cambia de quién es.
+  const ownDocument = partyDocument && !partyAnonymized ? partyDocument : titularDocument;
+  // Una ficha ya anonimizada no tiene número: al remediar vale el de la solicitud.
+  if (partyDocument && !partyAnonymized) {
+    if (isTitularNumberReconciled(titularDocument, partyDocument)) {
+      titularDocument = partyDocument;
+    } else if (confirmUnmatched) {
+      titularDocument = { type: null, hmac: null };
+    } else {
+      throw new AnonymizeTitularCliError(
+        'El documento de la ficha falta o no es el de la solicitud; registra el motivo en el ticket y usa --confirm-unmatched. No se aplicaron cambios.',
+      );
+    }
   }
 
   let potentialLeads = 0;
@@ -1088,13 +1155,23 @@ async function anonymizeTitularInTransaction(
     }
   }
 
+  const crmParticipant = new CrmTitularErasureParticipant(config);
+  const matching = titularDocument.hmac
+    ? await crmParticipant.findExpedientesByDocument(
+        queryRunner,
+        titularDocument,
+        partyId ? [partyId] : [],
+      )
+    : [];
+  // Contra una ficha ya anonimizada no se puede probar que un expediente suelto sea suyo.
+  const ownExpedientes = new Set(
+    matching.filter(({ own, linked }) => own && (linked || !partyAnonymized)).map(({ id }) => id),
+  );
   let unmatchedExpedientes = 0;
   for (const row of expedienteRows) {
     // Ya marcado por esta solicitud: es remediación, no un alcance nuevo sin HMAC.
     if (markedExpedienteSet.has(String(row.id).toLowerCase())) continue;
-    if (titularDocumentHmac && row.document_number_hmac === titularDocumentHmac) {
-      continue;
-    }
+    if (ownExpedientes.has(row.id)) continue;
     if (!row.document_number_hmac && columnOf(columns, 'expediente_records', 'full_name')) {
       const priorAnonymization = await anonymizeTable(
         queryRunner,
@@ -1108,28 +1185,27 @@ async function anonymizeTitularInTransaction(
     }
     unmatchedExpedientes += 1;
   }
-  if (unmatchedExpedientes > 0 && !confirmUnmatched) {
-    throw new AnonymizeTitularCliError(
-      `${unmatchedExpedientes} expediente(s) sin coincidencia HMAC; registra el motivo en el ticket y usa --confirm-unmatched.`,
-    );
-  }
 
-  let partyRows: Array<{ id: string }> = [];
-  if (partyId) {
-    if (!tableExists(columns, 'party'))
-      throw new AnonymizeTitularCliError('El Party de la solicitud no está disponible.');
-    partyRows = (await queryRunner.query(`SELECT id::text FROM party WHERE id = $1 FOR UPDATE`, [
-      partyId,
-    ])) as Array<{
-      id: string;
-    }>;
-    if (partyRows.length !== 1)
-      throw new AnonymizeTitularCliError('No se encontró el Party de la solicitud.');
-  }
+  if (partyId && !tableExists(columns, 'party'))
+    throw new AnonymizeTitularCliError('El Party de la solicitud no está disponible.');
+  // La ficha de la solicitud y las que esta ya marcó: no se buscan otras.
+  const markedParty = columnOf(columns, 'party', 'anonymized_request_id')
+    ? 'anonymized_request_id = $2::uuid'
+    : '$2::uuid IS NULL';
+  const partyRows = tableExists(columns, 'party')
+    ? ((await queryRunner.query(
+        `SELECT id::text, (${markedParty}) IS TRUE AS marked
+           FROM party WHERE id = $1::uuid OR ${markedParty} ORDER BY id FOR UPDATE`,
+        [partyId, requestId],
+      )) as Array<{ id: string; marked: boolean }>)
+    : [];
+  const partyIds = partyRows.map((row) => row.id);
+  if (partyId && !partyIds.includes(partyId))
+    throw new AnonymizeTitularCliError('No se encontró el Party de la solicitud.');
 
   let subscriberRows: SubscriberRow[] = [];
   if (
-    partyId &&
+    partyIds.length > 0 &&
     tableExists(columns, 'subscribers') &&
     columnOf(columns, 'subscribers', 'party_id')
   ) {
@@ -1138,11 +1214,12 @@ async function anonymizeTitularInTransaction(
       : 'NULL::text AS user_id';
     subscriberRows = (await queryRunner.query(
       `SELECT id::text, ${userIdSelect}
-         FROM subscribers WHERE party_id = $1 FOR UPDATE`,
-      [partyId],
+         FROM subscribers WHERE party_id = ANY($1::uuid[]) FOR UPDATE`,
+      [partyIds],
     )) as SubscriberRow[];
   }
-  for (const markedRow of await findMarkedSubscriberRows(queryRunner, columns, requestId)) {
+  const markedSubscriberRows = await findMarkedSubscriberRows(queryRunner, columns, requestId);
+  for (const markedRow of markedSubscriberRows) {
     if (
       !subscriberRows.some(
         (row) => String(row.id).toLowerCase() === String(markedRow.id).toLowerCase(),
@@ -1155,7 +1232,32 @@ async function anonymizeTitularInTransaction(
     String(left.id).toLowerCase().localeCompare(String(right.id).toLowerCase()),
   );
   const subscriberIds = subscriberRows.map((row) => row.id);
-  const crmParticipant = new CrmTitularErasureParticipant(config);
+  const expedienteDocuments = await crmParticipant.findExpedienteDocuments(
+    queryRunner,
+    effectiveExpedienteIds,
+    subscriberIds,
+  );
+  const foreignDocuments = expedienteDocuments.filter(
+    ({ linked, type, hmac }) =>
+      linked &&
+      (hmac !== ownDocument.hmac || Boolean(type && ownDocument.type && type !== ownDocument.type)),
+  ).length;
+  if (foreignDocuments > 0) {
+    throw new AnonymizeTitularCliError(
+      `Hay ${foreignDocuments} expediente(s) enlazado(s) con otro documento: comprueba de quién son y corrige el enlace. No se aplicaron cambios.`,
+    );
+  }
+  if (unmatchedExpedientes > 0 && !confirmUnmatched) {
+    throw new AnonymizeTitularCliError(
+      `${unmatchedExpedientes} expediente(s) sin coincidencia HMAC o de tipo de documento; registra el motivo en el ticket y usa --confirm-unmatched.`,
+    );
+  }
+  // Todo lo anonimizó ya esta solicitud: quien tenga ahora ese número volvió como cliente.
+  const remediation =
+    effectiveExpedienteIds.length + partyRows.length + subscriberRows.length > 0 &&
+    effectiveExpedienteIds.every((id) => markedExpedienteSet.has(id)) &&
+    partyRows.every(({ marked }) => marked) &&
+    subscriberRows.length === markedSubscriberRows.length;
   const userParticipant = new UserAccountErasureParticipant(config);
   const adapter = new CrmPersonalDataErasureAdapter(
     crmParticipant,
@@ -1175,7 +1277,9 @@ async function anonymizeTitularInTransaction(
     {
       requestId,
       partyId,
-      requesterDocumentHmac: titularDocumentHmac,
+      additionalPartyIds: partyIds.filter((id) => id !== partyId),
+      requesterDocumentHmac: titularDocument.hmac,
+      requesterDocumentType: titularDocument.type,
     },
     effectiveExpedienteIds,
     queryRunner,
@@ -1233,8 +1337,8 @@ async function anonymizeTitularInTransaction(
   );
   report.totals.parties = partyRows.length;
   report.totals.partyContacts =
-    partyId && tableExists(columns, 'party_contact')
-      ? await countRows(queryRunner, 'party_contact', 'party_id = $1::uuid', [partyId])
+    partyIds.length > 0 && tableExists(columns, 'party_contact')
+      ? await countRows(queryRunner, 'party_contact', 'party_id = ANY($1::uuid[])', [partyIds])
       : 0;
   report.totals.subscribers = subscriberRows.length;
   report.totals.users = users.length;
@@ -1242,7 +1346,33 @@ async function anonymizeTitularInTransaction(
   report.totals.unmatchedExpedientes = unmatchedExpedientes;
   report.verification.activeMediaAssets = stratumMedia.active;
 
+  const dutyDocument = remediation ? { type: null, hmac: null } : ownDocument;
+  await assertNoConservationDuty(
+    queryRunner,
+    [...partyIds.map((id): [string, null] => [id, null]), [partyId, dutyDocument.hmac]],
+    [
+      dutyDocument,
+      // Sin tipo y con el número del titular, vale el tipo del titular.
+      ...expedienteDocuments.map(({ type, hmac }) => ({
+        type: type ?? (hmac === ownDocument.hmac ? ownDocument.type : null),
+        hmac,
+      })),
+    ],
+  );
+  const missingExpedientes = await countRows(
+    queryRunner,
+    'expediente_records',
+    `anonymized_at IS NULL AND id <> ALL($1::uuid[]) AND (id = ANY($2::uuid[]) OR id IN (
+       SELECT expediente_id FROM subscribers WHERE id = ANY($3::uuid[])))`,
+    [effectiveExpedienteIds, remediation ? [] : [...ownExpedientes], subscriberIds],
+  );
+  if (missingExpedientes > 0) {
+    throw new AnonymizeTitularCliError(
+      `Faltan ${missingExpedientes} expediente(s) del titular; indícalos con --expediente. No se aplicaron cambios.`,
+    );
+  }
   await crmParticipant.resolveScope(scope, queryRunner);
+  // El alcance puede traer expedientes confirmados que el deber general no conoce.
   if (
     await hasPqrConservationDuty(
       new PqrRetentionReadAdapter(),
@@ -1255,9 +1385,7 @@ async function anonymizeTitularInTransaction(
       bogotaCivilDate(new Date()),
     )
   ) {
-    throw new AnonymizeTitularCliError(
-      'La solicitud requiere una decisión de no procedencia por deber de conservación.',
-    );
+    throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
   }
   const participantResults = await adapter.applyScope(scope, queryRunner, mode);
   for (const result of participantResults) {
@@ -1445,6 +1573,11 @@ async function verifyAnonymizedTenantInTransaction(
   )) as Array<{ id: string; party_id: string | null; anonymized_request_id: string | null }>;
 
   const markedExpedienteIds = new Set(expedientes.map((row) => row.id));
+  const parties = columnOf(columns, 'party', 'anonymized_at')
+    ? ((await queryRunner.query(
+        `SELECT id::text FROM party WHERE anonymized_at IS NOT NULL ORDER BY id::text`,
+      )) as Array<{ id: string }>)
+    : [];
   const groups = new Map<
     string,
     {
@@ -1492,6 +1625,17 @@ async function verifyAnonymizedTenantInTransaction(
     if (!group.expedienteIds.includes(row.id)) group.expedienteIds.push(row.id);
     group.titularIds.push(row.id);
     groups.set(key, group);
+  }
+  // Una ficha sin suscriptor ni expediente también puede tener residuos.
+  for (const { id } of parties) {
+    if (groups.has(`party:${id}`)) continue;
+    groups.set(`party:${id}`, {
+      partyId: id,
+      subscriberIds: [],
+      userIds: [],
+      expedienteIds: [],
+      titularIds: [id],
+    });
   }
   const adapter = createErasureAdapter(new ConfigService(process.env));
   const findings: AnonymizedTenantVerificationFinding[] = [];
@@ -1610,6 +1754,9 @@ export async function listFindingRequestIds(
         WHERE id = ANY($1::uuid[]) AND anonymized_request_id IS NOT NULL
        UNION
        SELECT anonymized_request_id::text FROM expediente_records
+        WHERE id = ANY($1::uuid[]) AND anonymized_request_id IS NOT NULL
+       UNION
+       SELECT anonymized_request_id::text FROM party
         WHERE id = ANY($1::uuid[]) AND anonymized_request_id IS NOT NULL`,
         [titularIds],
       )) as Array<{ id: string }>,

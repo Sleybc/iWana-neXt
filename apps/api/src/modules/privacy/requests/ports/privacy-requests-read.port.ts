@@ -6,5 +6,7 @@ export abstract class IPrivacyRequestsReadPort {
     overdue: number;
     dueSoon: number;
     overdueTasks: number;
+    /** Supresiones negadas por contrato que esperan la decisión de una persona. */
+    pendingReviews: number;
   }>;
 }

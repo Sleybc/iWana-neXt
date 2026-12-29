@@ -43,6 +43,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -108,7 +109,17 @@ export class PrivacyRequestsController {
   @SkipAudit()
   @ApiOperation({ summary: 'Radicar una solicitud del titular' })
   @ApiBody({
-    schema: { type: 'object', description: 'Solicitud y datos cifrados del solicitante.' },
+    schema: {
+      type: 'object',
+      description: 'Solicitud y datos cifrados del solicitante.',
+      properties: {
+        documentMismatchConfirmed: {
+          type: 'boolean',
+          enum: [true],
+          description: 'Registra la solicitud aunque el número no sea el de la ficha indicada.',
+        },
+      },
+    },
   })
   @ApiCreatedResponse({
     description: 'Solicitud radicada.',
@@ -124,6 +135,9 @@ export class PrivacyRequestsController {
     },
   })
   @ApiBadRequestResponse({ description: 'Los datos de radicación no cumplen el contrato.' })
+  @ApiConflictResponse({
+    description: 'El titular presenta un número que no es el de su ficha y no se confirmó.',
+  })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
   async create(
@@ -137,6 +151,12 @@ export class PrivacyRequestsController {
   @Get()
   @Permissions(AccessPermissionKey.PRIVACY_READ)
   @ApiOperation({ summary: 'Consultar la bandeja de solicitudes' })
+  @ApiQuery({
+    name: 'pendingTask',
+    required: false,
+    enum: requestTaskKindSchema.options,
+    description: 'Solo las solicitudes con esta tarea sin completar.',
+  })
   @ApiOkResponse({ description: 'Lista paginada, sin datos personales del solicitante.' })
   @ApiUnauthorizedResponse({ description: 'La sesión no es válida.' })
   @ApiForbiddenResponse({ description: 'El rol o permiso no permite esta acción.' })
@@ -325,7 +345,7 @@ export class PrivacyRequestsController {
   })
   @ApiConflictResponse({
     description:
-      'La solicitud está cerrada, ya tiene ficha o el documento no es el del titular que la presentó.',
+      'La solicitud está cerrada o ya tiene ficha, el documento no es el del titular que la presentó o, salvo en una supresión, hay varias fichas con él.',
   })
   async assignTitular(
     @Param('id', ParseUUIDPipe) id: string,

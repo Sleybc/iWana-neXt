@@ -101,6 +101,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
   };
   const effectivePermissionsService = { getEffectivePermissionsForUser: jest.fn() };
   const erasurePort = {
+    titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
     plan: jest.fn(),
     anonymize: jest.fn(),
   };
@@ -114,6 +115,10 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-10-14T16:00:00.000Z'));
     jest.clearAllMocks();
     manager.query.mockReset().mockResolvedValue([]);
+    // Las respuestas de `manager.query` van por orden; el cerrojo se prueba con PostgreSQL real.
+    jest
+      .spyOn(PrivacyRequestsService.prototype as never, 'lockTitularErasure')
+      .mockResolvedValue(undefined as never);
     auditService.log.mockReset().mockResolvedValue(undefined);
     auditService.logWithin.mockReset().mockResolvedValue(undefined);
     mediaService.findOne.mockReset();
@@ -870,7 +875,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
         action: AuditAction.UPDATE,
         newValue: expect.objectContaining({
           operation: 'REQUEST_TRANSITION',
-          erasure: { categories: ['IDENTIFICACION'], changedRows: 2 },
+          erasure: { categories: ['IDENTIFICACION'], changedRows: 2, additionalParties: 0 },
         }),
       }),
       manager,

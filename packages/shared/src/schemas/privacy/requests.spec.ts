@@ -30,13 +30,14 @@ describe('contratos de solicitudes de privacidad v1.1', () => {
     receivedAt: '2026-07-06',
   };
 
-  it('publica los cinco tipos de tarea y valida las notas de las tareas de suplantación', () => {
+  it('publica los seis tipos de tarea y valida las notas de las tareas de suplantación', () => {
     expect(requestTaskKindSchema.options).toEqual([
       'SUSPENDER_COBRO_EXTERNO',
       'ENTREGAR_COPIA_DOCUMENTOS',
       'FORMULAR_DENUNCIA_OPERADOR',
       'COMUNICAR_PLAZO_DENUNCIA',
       'CLASIFICAR_DESTINO_TRASLADO',
+      'REVISAR_SUPRESION_NEGADA',
     ]);
     expect(completeRequestTaskOperatorSchema.safeParse({ note: 'Radicado 123' }).success).toBe(
       true,
@@ -73,6 +74,16 @@ describe('contratos de solicitudes de privacidad v1.1', () => {
     expect(
       createDataSubjectRequestSchema.safeParse({ ...base, identityVerifiedBy: 'actor' }).success,
     ).toBe(false);
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+    ['true', false],
+  ])('la confirmación de otro número %p: %p', (documentMismatchConfirmed, valid) => {
+    expect(
+      createDataSubjectRequestSchema.safeParse({ ...base, documentMismatchConfirmed }).success,
+    ).toBe(valid);
   });
 
   it('rechaza fechas civiles imposibles', () => {

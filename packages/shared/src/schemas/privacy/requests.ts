@@ -47,6 +47,7 @@ export const requestTaskKindSchema = z.enum([
   'FORMULAR_DENUNCIA_OPERADOR',
   'COMUNICAR_PLAZO_DENUNCIA',
   'CLASIFICAR_DESTINO_TRASLADO',
+  'REVISAR_SUPRESION_NEGADA',
 ]);
 export const erasureCategorySchema = z.enum([
   'IDENTIFICACION',
@@ -63,6 +64,7 @@ export const erasureBlockerSchema = z.enum([
   'IDENTITY_NOT_VERIFIED',
   'INVALID_STATUS',
   'TITULAR_NOT_ASSIGNED',
+  'TITULAR_DOCUMENT_REVIEW',
   'CONSERVATION_DUTY',
   'UNRECONCILED_TITULAR',
   'ACTIVE_USER_ACCOUNT',
@@ -93,6 +95,7 @@ export const createDataSubjectRequestSchema = z
     partyId: z.string().guid().optional(),
     disputedContractIds: z.array(z.string().guid()).min(1).max(20).optional(),
     receivedAt: civilDateSchema.optional(),
+    documentMismatchConfirmed: z.literal(true).optional(),
   })
   .strict()
   .superRefine((input, context) => {
@@ -212,6 +215,7 @@ export const listDataSubjectRequestsQuerySchema = z
     status: requestStatusSchema.optional(),
     kind: requestKindSchema.optional(),
     dueWithinDays: z.coerce.number().int().min(0).max(365).optional(),
+    pendingTask: requestTaskKindSchema.optional(),
     cursor: z.string().guid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
   })
@@ -233,9 +237,13 @@ export const resolveRequestSchema = z
       .object({
         confirm: z.literal(true),
         expedienteIds: z.array(z.string().guid()).max(500),
+        // Las fichas repetidas que mostró la vista previa; sin ellas se entiende que no hay.
+        additionalPartyIds: z.array(z.string().guid()).max(500).optional(),
       })
       .strict()
       .optional(),
+    // Declara que la ficha con el mismo número y otro tipo de documento es de otra persona.
+    otherDocumentTypeReviewed: z.literal(true).optional(),
   })
   .strict();
 export const rejectRequestSchema = z
@@ -274,6 +282,8 @@ export const erasurePreviewSchema = z
     eligible: z.boolean(),
     blockers: z.array(erasureBlockerSchema),
     candidateExpedienteIds: z.array(z.string().guid()).max(500),
+    // Otras fichas con el mismo tipo y número de documento: se anonimizan con la asignada.
+    additionalPartyIds: z.array(z.string().guid()),
     counts: z.partialRecord(erasureCategorySchema, z.number().int().nonnegative()),
     categories: z.array(erasureCategorySchema),
   })

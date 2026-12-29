@@ -1,5 +1,6 @@
 import { TenantContext } from '@iwana/db';
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-read.adapter';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { PrivacyRequestsService } from './requests.service';
 import { PrivacyPqrRetentionAndNullStratum1770000000177 } from '../../../../../../packages/database/src/migrations/tenant/177_privacy_pqr_retention_and_null_stratum';
@@ -179,7 +180,13 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
     } as unknown as DataSource;
     const key = keys.activeEncryptionKey.toString('hex');
     const erasure = {
-      titularDocumentHmac: jest.fn(),
+      titularDocument: async (partyId: string) =>
+        (
+          await qr.query(
+            'SELECT document_type AS type, document_number_hmac AS hmac FROM party WHERE id = $1',
+            [partyId],
+          )
+        )[0],
       plan: jest
         .fn()
         .mockResolvedValue({ candidateExpedienteIds: [expedienteId], blockers: [], counts: {} }),
@@ -203,6 +210,8 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
         hasUnreconciledFiscalClock: jest.fn().mockResolvedValue(false),
       },
       new PqrRetentionReadAdapter(),
+      undefined,
+      new TitularPartyReadAdapter(),
     );
     return { service, erasure };
   }
@@ -214,8 +223,8 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
       ticket = randomUUID();
     const hmac = `synthetic-${randomUUID()}`;
     await qr.query(
-      `INSERT INTO party (id,party_type,document_type,document_number,display_name) VALUES ($1,'NATURAL','OTHER',$2,'Sonda B7')`,
-      [party, randomUUID()],
+      `INSERT INTO party (id,party_type,document_type,document_number,display_name,document_number_hmac) VALUES ($1,'NATURAL','OTHER',$2,'Sonda B7',$3)`,
+      [party, randomUUID(), hmac],
     );
     await qr.query(
       `INSERT INTO expediente_records (id,tenant_id,full_name,document_number_hmac,created_by) VALUES ($1,$2,'Sonda B7',$3,$4)`,

@@ -61,7 +61,7 @@ El Oficial abre un renglón en el **registro de casos** (§7). Solo registra el 
 
 | Fundamento registrado                                     | Qué significa                                                                                                 | Acción                                                                                                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Obligación contractual vigente** (`DEBER_CONTRACTUAL`)  | El titular tiene un contrato abierto. Sus datos se necesitan para prestar el servicio, facturar y dar soporte | **No restringir la operación** mientras haya contrato. Registrar «bloqueo diferido» y revisar cuando termine el último contrato; desde ese momento rige §4.3 |
+| **Obligación contractual vigente** (`DEBER_CONTRACTUAL`)  | El titular tiene un contrato abierto. Sus datos se necesitan para prestar el servicio, facturar y dar soporte | **No restringir la operación** mientras haya contrato. Registrar «bloqueo diferido» y revisar cuando termine el último contrato; desde ese momento rige §4.3. Vencidos los plazos, el sistema pide decidir el caso (§4.6) |
 | **Deber legal de conservar** (`DEBER_LEGAL_CONSERVACION`) | No hay contrato, pero la retención sigue vigente (5 años desde la terminación)                                | Aplicar §4.3 dentro del SLA                                                                                                                                  |
 
 > **Defecto conocido (P2, corrección en la Fase 1b):** el sistema abre la marca también con el fundamento contractual (`requests.service.ts:776-804`). Hasta que se corrija, la columna «fundamento» del registro es la que manda, no la marca.
@@ -83,6 +83,14 @@ El Oficial abre un renglón en el **registro de casos** (§7). Solo registra el 
 
 Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), sin que el titular tenga que volver a pedirlo. Desde H-EXP Fase 1, el vencimiento lo detecta el motor de §A.4; el paso manual queda como respaldo.
 
+### 4.6 Supresión negada por un contrato que ya terminó
+
+Cuando no queda contrato abierto ni plazo vigente, el sistema crea la tarea **Decidir si se suprimen los datos: el contrato terminó**. No anonimiza a nadie. Se encuentra en la bandeja con el filtro **Tarea pendiente → Supresiones por revisar**, y el aviso diario la cuenta hasta que se complete.
+
+1. Revisar el caso con §5.1.
+2. Si corresponde anonimizar, usar el Anexo A con el UUID de esa misma solicitud. Si el titular tiene fichas repetidas, radicar una supresión nueva: el Anexo A solo anonimiza la ficha de la solicitud.
+3. Completar la tarea con la decisión y su razón, sin datos personales, **después** de anonimizar. Hacerlo también si el titular ya se anonimizó por otra solicitud: el aviso la cuenta hasta entonces.
+
 ## 5. Procedimiento B: supresión procedente (anonimización asistida)
 
 ### 5.1 Verificar que procede
@@ -97,11 +105,21 @@ Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), s
 | Sin PQR respondida hace menos de 3 años ni PQR sin respuesta (ADR-104 E1) | Vista previa de la solicitud: `CONSERVATION_DUTY` |
 | El titular no es también proveedor | Vista previa de la solicitud: `SUPPLIER_PROFILE_LINKED` |
 | Los expedientes son con certeza del titular: ninguno está enlazado a otra ficha y no falta ninguno de los suyos. Si la presenta un tercero, el titular tiene además ficha con documento | Vista previa de la solicitud: `UNRECONCILED_TITULAR`. Corregir el enlace o el documento. Si la solicitud se radicó sin ficha, usar «Asignar titular» en su detalle |
-| La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco. Buscar además a mano, en Terceros, fichas borradas o con otro tipo de documento: el sistema **no las detecta** |
+| La solicitud tiene ficha, si el titular tiene una | Vista previa: `TITULAR_NOT_ASSIGNED`. Usar «Asignar titular». Es definitiva: comprobar el documento con el poder o la prueba de parentesco. También encuentra una ficha borrada, que se asigna sin restaurarla |
+| Si hay otras fichas con el mismo tipo y número de documento, son del titular | La vista previa avisa de cuántas: se anonimizan todas, aunque estén borradas, y los demás bloqueos se comprueban en cada una. Si alguna es de otra persona por un error de digitación, no confirmar y escalar (§6). `anonymize-titular` solo trata la ficha de la solicitud y, al repetir una ya resuelta, las que ella marcó |
+| Si la presenta el titular, el número de la solicitud es el de su ficha | El formulario avisa al radicar y permite «Registrar de todos modos». Si se registró así, vista previa: `UNRECONCILED_TITULAR`; al revocar, `PRIVACY_REQUEST_TITULAR_MISMATCH`. **Solicitud mal digitada o en la ficha de otra persona:** el número y la ficha no se pueden cambiar; rechazarla con «La persona solicitante no está autorizada para este trámite» u «Otro motivo», radicar otra con el número correcto y anotar en el ticket la fecha de la primera. **Ficha mal digitada:** corregir su documento; si está borrada o tiene roles activos, escalar |
+| La ficha asignada no está ya anonimizada, o ninguna otra tiene el número de la solicitud | Vista previa: `UNRECONCILED_TITULAR`. Ya no hay con qué comprobar que la otra ficha o expediente sea de la misma persona. Comprobarlo con los soportes de la solicitud. Si es suya, rechazar esta con «Otro motivo» y radicar una nueva sobre esa ficha |
+| Los datos con el mismo número y otro tipo de documento se revisaron | Vista previa: `TITULAR_DOCUMENT_REVIEW`. Buscar el número en Terceros y en CRM. **Otra persona:** marcar la casilla; sus datos no se tocan. **La misma persona** (frecuente con cédula y NIT, o con tarjeta de identidad y cédula): no marcarla; corregir el tipo de documento en la ficha o el expediente. Si no se puede, porque la ficha está borrada, tiene roles activos o ya hay otra con ese documento, escalar |
 
-Si falla por deber de conservación, la solicitud es **No procede** y aplica el Procedimiento A. Si falta la ficha o los expedientes no concuerdan, corregirlo y volver a comprobar.
+Si falla por deber de conservación, la solicitud es **No procede** y aplica el Procedimiento A. En los demás casos, corregirlo y volver a comprobar.
 
 **Revocación de un prospecto sin ficha:** el sistema no retira el consentimiento comercial de su expediente. Retirarlo en CRM antes de resolver.
+
+**Fichas antiguas sin número cifrado.** Sus supresiones, revocaciones y rechazos por deber legal quedan bloqueados si los pide el propio titular. Contarlas en cada tenant antes de desplegar; si hay alguna, completar con `backfill:party-pii` (`RUNBOOK-MOD05-PARTY-PII-BACKFILL-v1.0.md`):
+
+```sql
+SELECT count(*) FROM party WHERE document_number_hmac IS NULL AND anonymized_at IS NULL;
+```
 
 **Solicitudes antiguas sin documento.** No se pueden asignar, resolver ni rechazar. Contarlas en cada tenant antes de desplegar, y escalar si hay alguna:
 
@@ -191,11 +209,13 @@ Sin PII.
 
 La herramienta es `apps/api/src/cli/anonymize-titular.ts`. Se usa únicamente después de que el Oficial haya confirmado que la supresión procede y el Aprobador haya dejado constancia escrita en el ticket. El UUID de solicitud identifica el caso dentro del tenant; el ticket operativo conserva el número de radicado, tenant, aprobación y conteos, nunca PII.
 
-> **Comprobar a mano antes de `--apply`.** El CLI no revisa contratos: anonimiza a un titular con contrato abierto. Confirmar en CRM que no los hay. Tampoco avisa si el titular tiene otro expediente enlazado que no se indicó: revisar que estén todos. Un expediente de otra ficha lo detiene siempre, también con `--confirm-unmatched`.
+> **Lo que detiene al CLI**, en dry-run y en `--apply`, también con `--confirm-unmatched`: un contrato abierto, un plazo contractual, fiscal o de PQR vigente o un reloj sin conciliar, en cualquier ficha con el tipo y número del titular o de un expediente indicado; un expediente de otra ficha; uno enlazado con otro documento, que puede ser de otra persona: comprobar de quién es y corregir el enlace; y un expediente del titular que no se indicó.
+>
+> **Comprobar a mano antes de `--apply`.** No revisa contratos eliminados (`deleted_at`) ni los de un suscriptor sin ficha: buscarlos en CRM por el número, también escrito con puntos o guiones. No avisa de otras fichas del titular, borradas o con otro tipo de documento: buscarlas en Terceros. Si el titular presentó la solicitud y su número no es el de la ficha, se detiene también en simulación: `--confirm-unmatched` anonimiza **la ficha asignada**, así que comprobar antes de quién es.
 
 ### A.1 Inventario y alcance de escritura
 
-El CLI toma el `party_id` únicamente de la solicitud. Los expedientes son IDs UUID repetibles indicados por el Oficial; antes de escribir se comparan sus `document_number_hmac` con el documento del titular: el de la solicitud si la presentó él, o el de su ficha si la presentó un apoderado, representante o causahabiente. Si falta alguno o difiere, la ejecución se detiene salvo que el Oficial registre el motivo en el ticket y agregue `--confirm-unmatched`. La excepción para repetir un expediente tras su anonimización solo aplica si el HMAC ya es `NULL` y la verificación completa de todos sus campos inventariados confirma cero residuos; un expediente con HMAC ausente y datos personales todavía presentes sigue sujeto a confirmación.
+El CLI toma el `party_id` únicamente de la solicitud. Los expedientes son IDs UUID repetibles indicados por el Oficial; antes de escribir se comparan su tipo de documento y su `document_number_hmac` con los del titular: el de la solicitud si la presentó él, o el de su ficha si la presentó un apoderado, representante o causahabiente. Si falta alguno o difiere, la ejecución se detiene salvo que el Oficial registre el motivo en el ticket y agregue `--confirm-unmatched`. La excepción para repetir un expediente tras su anonimización solo aplica si el HMAC ya es `NULL` y la verificación completa de todos sus campos inventariados confirma cero residuos; un expediente con HMAC ausente y datos personales todavía presentes sigue sujeto a confirmación.
 
 | Tabla                                      | Campos anonimizados                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -384,6 +404,9 @@ Solo lleva UUID internos y códigos, sin valores personales.
 | Ninguna supresión negada la presentó el propio titular (solo apoderado, representante o causahabiente) | Verificar cuáles son sus expedientes antes de tramitar la supresión |
 | Un expediente con su documento está enlazado al suscriptor de otra ficha, o de ninguna | Conciliar las dos fichas con CRM. `anonymize-titular` también se detiene en este caso |
 | Su suscriptor enlaza un expediente con otro documento o sin documento | Comprobar de quién es. Corregir el enlace o el documento; si es del titular, el Anexo A permite incluirlo con `--expediente` y el motivo en el ticket |
+| Hay otra ficha o expediente con el mismo número, del mismo tipo de documento o de otro | Comprobar de quién es, como en §5.1. Si es del titular, corregir el tipo; si es una ficha repetida suya, el vencimiento automático no la trata: hace falta una solicitud de supresión, que las anonimiza todas; si es de otra persona, escalar (§6) |
+| El número de la solicitud no es el de la ficha, o las solicitudes del titular traen números distintos | Comprobar cuál es el correcto, como en §5.1 |
+| La ficha ya se anonimizó con el Anexo A y todas las solicitudes son de terceros | No queda nada que anonimizar, pero la marca sigue abierta y el motor lo repite. Escalar (§6): hoy no hay forma de cerrarla desde el sistema |
 | Es un prospecto cuyo expediente ya no está descartado, o tiene suscriptor, contrato o cuenta activa | Revisar el expediente en CRM |
 
 El dry-run muestra el segundo y el tercer caso como `eligible`: esa comprobación solo corre con `--apply`.
@@ -392,7 +415,7 @@ El reloj nunca se inventa: un dato ausente no equivale a un plazo cero. Un contr
 
 **`--apply`.** Recorre en lotes de 100 todo lo vencido: un objetivo en `ATTENTION_REQUIRED` no detiene los lotes siguientes. `final` describe solo el último lote; el resultado de la corrida es el código de salida. Cada objetivo deja su fila en `privacy_retention_expiry_runs` con `estado` y `reason_code`.
 
-**`--verify-only`.** Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve.
+**`--verify-only`.** Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve. Si `supresionesPorRevisar` es mayor que 0, aplicar §4.6; el dry-run las lista en `revisionManual`.
 
 **Códigos de salida:**
 
