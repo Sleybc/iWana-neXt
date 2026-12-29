@@ -2,7 +2,7 @@
 
 > **For agentic workers:** implement this plan with `executing-plans`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Estado:** Ejecutado y verificado en local el 2026-12-28, con un cambio de alcance: la API sigue revisando tipos en Jest (sección 2). Publicado en `29859850` (2026-12-29). Corrida 52454198990: 13,1 min, en rojo por una prueba ajena que falla a medianoche; G6.5 pendiente de la corrida de su arreglo.
+**Estado:** Cerrado el 2026-12-29 con G6.5 GO (corrida 52462608784, `7298981d`). Cambio de alcance: la API sigue revisando tipos en Jest (sección 2). El criterio 4 no se cumple en esa corrida: tardó 21,4 min por una descarga lenta en GitHub; la 52454198990, en rojo por una prueba ajena, tardó 13,1. Medición en el informe de tiempos §3.1.
 
 **Goal:** bajar el CI de unos 15–16 minutos a unos 13 sin quitar ninguna prueba ni ninguna exigencia.
 

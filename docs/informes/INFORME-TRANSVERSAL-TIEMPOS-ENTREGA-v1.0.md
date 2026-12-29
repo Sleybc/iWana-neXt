@@ -74,7 +74,7 @@ El plan calculaba 13–14 min. Integración ya no marca el total: lo marcan, seg
 | E2E portal (parte más lenta) | 15,1 | 12,6 |
 | R4.1 (parte más lenta) | 13,7 | 10,2 |
 
-Terminó en rojo por una prueba anterior a este cambio: esperaba «Hoy» para un contacto de hace una hora y fallaba entre las 0:00 y la 1:00 de Colombia.
+Terminó en rojo por una prueba anterior a este cambio: esperaba «Hoy» para un contacto de hace una hora y fallaba entre las 0:00 y la 1:00 de Colombia. Corregida en `0151c843`; la corrida 52462608784 (`7298981d`) quedó en verde en 21,4 min. De ellos, 7,4 son la descarga del código (`Checkout`) en las unitarias de la API, que suele tardar segundos; el siguiente trabajo más lento tardó 14 min (E2E portal, parte 3).
 
 ## 4. Política de commit y push
 

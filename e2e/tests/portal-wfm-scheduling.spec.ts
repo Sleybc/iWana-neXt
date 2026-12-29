@@ -95,15 +95,16 @@ async function selectDateFromPicker(
     (targetDate.getFullYear() - displayedMonth.getFullYear()) * 12 +
     (targetDate.getMonth() - displayedMonth.getMonth());
 
+  // Los botones de mes son hermanos de la rejilla, no hijos: se buscan en el popover.
   if (monthDelta > 0) {
     for (let index = 0; index < monthDelta; index += 1) {
-      await calendar.getByRole('button', { name: /siguiente|next/i }).click();
+      await popover.getByRole('button', { name: /siguiente|next/i }).click();
     }
   }
 
   if (monthDelta < 0) {
     for (let index = 0; index < Math.abs(monthDelta); index += 1) {
-      await calendar.getByRole('button', { name: /anterior|previous/i }).click();
+      await popover.getByRole('button', { name: /anterior|previous/i }).click();
     }
   }
 
