@@ -204,13 +204,17 @@ Tres avisos de la revisión de `f353d20a`, reproducidos y corregidos:
 
 **Pruebas:** `titular-erasure-locks.postgres.integration.spec.ts`, con conexiones simultáneas reales.
 
+### Identificadores normalizados (2026-12-29)
+
+Las marcas de privacidad, los titulares suprimidos y el cerrojo de autorizaciones comparan los identificadores normalizados, y la auditoría guarda así `entity_id` en todos los módulos. Los registros anteriores no se modifican. Prueba: `party-id-normalization.postgres.integration.spec.ts`. Revisado por `sec-eng`: GO.
+
 ### Gates
 
 | Gate sobre el código final | Resultado (línea base) |
 | --- | --- |
-| Unitarias, suites/pruebas | api 809/12.613 y 11 omitidas (808/12.551 y 11) · shared 87/1.166 (87/1.162) · portal 608/8.613 y 1 omitida, con `f353d20a` incluido · db 95/498 · worker 33/379 (igual), sin cambios desde el primer arreglo |
+| Unitarias, suites/pruebas | api 809/12.618 y 11 omitidas (808/12.551 y 11) · shared 87/1.166 (87/1.162) · portal 608/8.613 y 1 omitida, con `f353d20a` incluido · db 95/498 · worker 33/379 (igual), sin cambios desde el primer arreglo |
 | Integración de `privacy/retention`, con `PII_HASH_KEY` vacía | 8/70, 0 omitidas (6/37) |
-| Integración de lo que usa los mismos puertos (`privacy`, adaptadores de CRM, `parties`, `src/cli` y specs de `billing`, `media`, `wfm` y `crm/subscribers`) | 36/496, 0 fallidas, más 2/29 de concurrencia en `crm/tests`; 1 suite y 5 pruebas (`reencrypt-aes.pii`) omitidas por su propia condición y corridas aparte en un PostgreSQL desechable: 5/5 |
+| Integración de lo que usa los mismos puertos (`privacy`, adaptadores de CRM, `parties`, `src/cli` y specs de `billing`, `media`, `wfm` y `crm/subscribers`) | 37/501, 0 fallidas, más 7/107 de concurrencia en `crm/tests` y de auditoría; 1 suite y 5 pruebas (`reencrypt-aes.pii`) omitidas por su propia condición y corridas aparte en un PostgreSQL desechable: 5/5 |
 | Cobertura de líneas del motor, con la integración | 89 % |
 | Portal, `components/privacy` | 10/155 (10/98) |
 | Typecheck y ESLint de api, shared, portal y db | Sin errores |

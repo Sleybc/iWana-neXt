@@ -125,6 +125,21 @@ describe('AuditService', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
+  it('guarda el UUID de la entidad normalizado y deja igual lo que no es UUID', async () => {
+    mockTenantContextGet.mockReturnValue({ tenantId: 'tenant-1', schemaName: 'tenant_s1' });
+    const { save, manager } = setupRunInTenantSchema();
+    const id = 'abcdef00-0000-4000-8000-00000000000a';
+
+    await service.log({ ...BASE_ENTRY, entityId: id.toUpperCase() });
+    await service.logWithin(
+      { ...BASE_ENTRY, entityId: id.toUpperCase() },
+      manager as unknown as EntityManager,
+    );
+    await service.log({ ...BASE_ENTRY, entityId: 'N/A' });
+
+    expect(save.mock.calls.map(([, row]) => row.entityId)).toEqual([id, id, 'N/A']);
+  });
+
   // --------------------------------------------------------------------------
   // Caso 2: usa tenantId/schemaName explícitos (bypass de TenantContext)
   // --------------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuditLog, runInTenantSchema, summarizeErrorForLog, TenantContext } from '@iwana/db';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
-import { storedNewValue } from './audit-changed-fields.storage';
+import { storedEntityId, storedNewValue } from './audit-changed-fields.storage';
 import { ANOMALIA_AUDITORIA_PREFIX } from './audit.constants';
 import { PlatformAuditService } from './platform-audit.service';
 import { AuditEntryInput } from './interfaces/audit-entry.interface';
@@ -64,7 +64,7 @@ export class AuditService {
       userId: entry.userId ?? null,
       action: entry.action,
       entityType: entry.entityType,
-      entityId: entry.entityId,
+      entityId: storedEntityId(entry.entityId),
       oldValue: sanitizeAuditPayload(entry.oldValue ?? null),
       newValue: storedNewValue(entry),
       ipAddress: entry.ipAddress ?? null,
@@ -120,7 +120,7 @@ export class AuditService {
           userId: entry.userId ?? null,
           action: entry.action,
           entityType: entry.entityType,
-          entityId: entry.entityId,
+          entityId: storedEntityId(entry.entityId),
           oldValue,
           newValue,
           ipAddress: entry.ipAddress ?? null,

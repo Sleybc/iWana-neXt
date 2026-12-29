@@ -28,9 +28,18 @@ export async function protectedPartyIds(
   if (!marks) return new Set(partyIds);
   if (partyIds.length === 0) return new Set();
   const blocked = await blockedPartyIds(marks, manager, partyIds);
-  const anonymized = (await manager.query(
+  return new Set([...(await anonymizedPartyIds(manager, partyIds)), ...blocked]);
+}
+
+/** De los ids dados, los suprimidos. Se comparan normalizados y se devuelven como se pidieron. */
+export async function anonymizedPartyIds(
+  manager: EntityManager,
+  partyIds: string[],
+): Promise<string[]> {
+  const rows = (await manager.query(
     `SELECT id::text AS id FROM party WHERE id = ANY($1::uuid[]) AND anonymized_at IS NOT NULL`,
     [partyIds],
   )) as Array<{ id: string }>;
-  return new Set([...anonymized.map((row) => row.id), ...blocked]);
+  const anonymized = new Set(rows.map((row) => row.id));
+  return partyIds.filter((id) => anonymized.has(id.toLowerCase()));
 }

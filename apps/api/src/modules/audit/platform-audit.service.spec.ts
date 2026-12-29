@@ -11,7 +11,7 @@
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { AuditAction } from '@iwana/shared';
 import { PlatformAuditService } from './platform-audit.service';
 import { AuditEntryInput } from './interfaces/audit-entry.interface';
@@ -159,6 +159,18 @@ describe('PlatformAuditService', () => {
       }),
     );
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('guarda el UUID de la entidad normalizado', async () => {
+    const id = 'abcdef00-0000-4000-8000-00000000000a';
+    const within = { create: jest.fn(), save: jest.fn() };
+    const entry = { action: AuditAction.UPDATE, entityType: 'Party', entityId: id.toUpperCase() };
+
+    await service.log(entry);
+    await service.logWithin(entry, within as unknown as EntityManager);
+
+    expect(create.mock.calls[0]![0].entityId).toBe(id);
+    expect(within.create.mock.calls[0]![1].entityId).toBe(id);
   });
 
   // --------------------------------------------------------------------------

@@ -14,10 +14,7 @@ export class PrivacyMarksAdapter implements IPrivacyMarksReadPort {
     partyIds: string[],
     ctx?: { manager: EntityManager },
   ): Promise<Record<string, PrivacyMark[]>> {
-    const result: Record<string, PrivacyMark[]> = Object.fromEntries(
-      partyIds.map((partyId) => [partyId, []]),
-    );
-    if (partyIds.length === 0) return result;
+    if (partyIds.length === 0) return {};
 
     // Con contexto se reutiliza la transacción del llamante; sin él la lectura
     // abre su propia transacción tenant, como antes.
@@ -31,12 +28,16 @@ export class PrivacyMarksAdapter implements IPrivacyMarksReadPort {
         latest.set(`${row.partyId}:${row.mark}`, row);
       }
     }
+    // Los identificadores se comparan normalizados; la respuesta usa la clave pedida.
+    const active = new Map<string, PrivacyMark[]>(partyIds.map((id) => [id.toLowerCase(), []]));
     for (const row of latest.values()) {
-      if (row.event === 'OPEN') {
-        result[row.partyId]?.push(row.mark as PrivacyMark);
-      }
+      if (row.event !== 'OPEN') continue;
+      const marks = active.get(row.partyId.toLowerCase());
+      if (!marks)
+        throw new Error('Hay una marca de privacidad que no corresponde a lo consultado.');
+      marks.push(row.mark as PrivacyMark);
     }
-    return result;
+    return Object.fromEntries(partyIds.map((id) => [id, active.get(id.toLowerCase()) ?? []]));
   }
 
   async partyIdsWithActiveMark(

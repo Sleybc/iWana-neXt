@@ -14,7 +14,7 @@ import type {
 } from './interfaces/entity-lifecycle.interface';
 import { hideInventoryCosts } from './audit-inventory-costs.policy';
 import { sanitizeAuditPayload } from './audit-sanitize.policy';
-import { splitChangedFields, storedNewValue } from './audit-changed-fields.storage';
+import { splitChangedFields, storedEntityId, storedNewValue } from './audit-changed-fields.storage';
 import { AuditEntryInput } from './interfaces/audit-entry.interface';
 import { AuditActorResolver } from './audit-actor.resolver';
 import {
@@ -91,7 +91,7 @@ export class PlatformAuditService {
         userId: entry.userId ?? null,
         action: entry.action,
         entityType: entry.entityType,
-        entityId: entry.entityId,
+        entityId: storedEntityId(entry.entityId),
         oldValue,
         newValue,
         ipAddress: entry.ipAddress ?? null,
@@ -118,7 +118,7 @@ export class PlatformAuditService {
       userId: entry.userId ?? null,
       action: entry.action,
       entityType: entry.entityType,
-      entityId: entry.entityId,
+      entityId: storedEntityId(entry.entityId),
       oldValue: sanitizeAuditPayload(entry.oldValue ?? null),
       newValue: storedNewValue(entry),
       ipAddress: entry.ipAddress ?? null,

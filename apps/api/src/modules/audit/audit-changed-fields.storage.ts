@@ -20,6 +20,13 @@ export function withChangedFields(
   return { ...clean, [AUDIT_CHANGED_FIELDS_KEY]: normalizeAuditFieldNames(changedFields) };
 }
 
+/** Identificador normalizado de la entidad; lo que no es UUID se guarda igual. */
+export function storedEntityId(entityId: string): string {
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(entityId)
+    ? entityId.toLowerCase()
+    : entityId;
+}
+
 /** `new_value` saneado de una entrada, con la lista de campos cambiados si es un `UPDATE`. */
 export function storedNewValue(entry: AuditEntryInput): Record<string, unknown> | null {
   const { oldValue, newValue } = entry;

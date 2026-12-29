@@ -9,7 +9,11 @@ import { PartyContact } from '../entities/party-contact.entity';
 import { PartyRole } from '../entities/party-role.entity';
 import { createPartyPiiCrypto } from '../party-pii.util';
 import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
-import { blockedPartyIds, protectedPartyIds } from '../privacy/protected-party-ids';
+import {
+  anonymizedPartyIds,
+  blockedPartyIds,
+  protectedPartyIds,
+} from '../privacy/protected-party-ids';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import {
   IPartyReadPort,
@@ -210,11 +214,7 @@ export class PartyReadAdapter extends IPartyReadPort {
   private async restrictedIds(manager: EntityManager, partyIds: string[]): Promise<Set<string>> {
     const blocked = await blockedPartyIds(this.privacyMarks, manager, partyIds);
     if (blocked.size === 0) return blocked;
-    const anonymized = (await manager.query(
-      `SELECT id::text AS id FROM party WHERE id = ANY($1::uuid[]) AND anonymized_at IS NOT NULL`,
-      [[...blocked]],
-    )) as Array<{ id: string }>;
-    for (const { id } of anonymized) blocked.delete(id);
+    for (const id of await anonymizedPartyIds(manager, [...blocked])) blocked.delete(id);
     return blocked;
   }
 

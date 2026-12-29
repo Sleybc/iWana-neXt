@@ -9,6 +9,6 @@ export async function lockPartyAuthorizations(
   partyId: string,
 ): Promise<void> {
   await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-    `privacy-authorization:${partyId}`,
+    `privacy-authorization:${partyId.toLowerCase()}`,
   ]);
 }

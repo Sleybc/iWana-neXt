@@ -17,7 +17,6 @@ describe('PrivacyMarksAdapter', () => {
         { partyId: partyA, mark: 'RECLAMO_EN_TRAMITE', event: 'CLOSE' },
         { partyId: partyB, mark: 'DATOS_BLOQUEADOS', event: 'CLOSE' },
         { partyId: partyB, mark: 'VICTIMA_FALSEDAD_PERSONAL', event: 'OPEN' },
-        { partyId: unknownParty, mark: 'DATOS_BLOQUEADOS', event: 'OPEN' },
       ]),
     };
     const manager = { getRepository: jest.fn(() => repository) };
@@ -34,6 +33,36 @@ describe('PrivacyMarksAdapter', () => {
       [partyB]: ['VICTIMA_FALSEDAD_PERSONAL'],
     });
     expect(repository.find).toHaveBeenCalled();
+  });
+
+  const withRows = (rows: unknown[]) => ({
+    manager: { getRepository: () => ({ find: jest.fn().mockResolvedValue(rows) }) } as never,
+  });
+
+  it('compara los identificadores normalizados y responde bajo cada clave pedida', async () => {
+    const id = 'abcdef00-0000-4000-8000-00000000000a';
+    const adapter = new PrivacyMarksAdapter({} as never);
+
+    await expect(
+      adapter.activeMarks(
+        [id.toUpperCase(), id],
+        withRows([{ partyId: id, mark: 'DATOS_BLOQUEADOS', event: 'OPEN' }]),
+      ),
+    ).resolves.toEqual({
+      [id.toUpperCase()]: ['DATOS_BLOQUEADOS'],
+      [id]: ['DATOS_BLOQUEADOS'],
+    });
+  });
+
+  it('rechaza una respuesta con marcas de un id que no se pidió', async () => {
+    const adapter = new PrivacyMarksAdapter({} as never);
+
+    await expect(
+      adapter.activeMarks(
+        [partyA],
+        withRows([{ partyId: unknownParty, mark: 'DATOS_BLOQUEADOS', event: 'OPEN' }]),
+      ),
+    ).rejects.toThrow('marca de privacidad');
   });
 
   it('evita abrir la base de datos para una lista vacía', async () => {

@@ -76,4 +76,22 @@ describe('PrivacyAuthorizationAdapter.hasActive · contexto de transacción', ()
     expect(tenantSpy).toHaveBeenCalledTimes(1);
     expect(repository.findOne).toHaveBeenCalled();
   });
+
+  it('con lock, la clave del cerrojo usa el id normalizado', async () => {
+    const id = 'abcdef00-0000-4000-8000-00000000000a';
+    const query = jest.fn().mockResolvedValue([]);
+    const manager = {
+      query,
+      getRepository: () => ({ findOne: jest.fn().mockResolvedValue(null) }),
+    };
+    const adapter = new PrivacyAuthorizationAdapter({} as never);
+
+    for (const partyId of [id, id.toUpperCase()]) {
+      await adapter.hasActive(partyId, 'TRATAMIENTO_CONTRACTUAL', {
+        manager: manager as never,
+        lock: true,
+      });
+    }
+    expect(query.mock.calls[1]).toEqual(query.mock.calls[0]);
+  });
 });
