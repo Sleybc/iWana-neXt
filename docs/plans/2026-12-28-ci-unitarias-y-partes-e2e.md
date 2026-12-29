@@ -2,7 +2,7 @@
 
 > **For agentic workers:** implement this plan with `executing-plans`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Estado:** Ejecutado y verificado en local el 2026-12-28, con un cambio de alcance: la API sigue revisando tipos en Jest (sección 2). Falta el commit, publicar y medir.
+**Estado:** Ejecutado y verificado en local el 2026-12-28, con un cambio de alcance: la API sigue revisando tipos en Jest (sección 2). Publicado en `29859850` (2026-12-29). Corrida 52454198990: 13,1 min, en rojo por una prueba ajena que falla a medianoche; G6.5 pendiente de la corrida de su arreglo.
 
 **Goal:** bajar el CI de unos 15–16 minutos a unos 13 sin quitar ninguna prueba ni ninguna exigencia.
 
@@ -255,8 +255,8 @@ En `durationReport`: `byShard.push({ shard: results?.shard, ms: Number(results?.
 - [x] `pnpm test:tooling`: 481 pruebas, 479 en verde y 2 omitidas (antes 477, 475 y 2).
 - [x] `sr-qa`: partes 1 y 3 de R4.1 en local, en verde (sección 2). La 2 solo pierde `crm-seguimiento`, que crea su propia empresa, y no se corrió.
 - [x] `test-change-reviewer`: ninguna spec puede faltar o repetirse sin rojo; ninguna expectativa se aflojó. Sus correcciones están aplicadas.
-- [ ] Publicar solo con orden del titular y vigilar la corrida del SHA. G6.5 síncrono (ADR-107 D3).
-- [ ] Medición en `INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md` §3.1.
+- [x] Publicar solo con orden del titular y vigilar la corrida del SHA. G6.5 síncrono (ADR-107 D3).
+- [x] Medición en `INFORME-TRANSVERSAL-TIEMPOS-ENTREGA-v1.0.md` §3.1.
 
 ## 5. Criterios de aceptación
 

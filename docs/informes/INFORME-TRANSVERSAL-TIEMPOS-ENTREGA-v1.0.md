@@ -65,6 +65,17 @@ Integración fijaba entonces el tiempo total. `6d2b0b34` la partió en dos y se 
 
 El plan calculaba 13–14 min. Integración ya no marca el total: lo marcan, según la corrida, las unitarias del portal (9,9–16 min), E2E portal parte 2 (12,4–15,1) y R4.1 parte 1 (13,7–15,5).
 
+`29859850` equilibró esos tres ([plan](../plans/2026-12-28-ci-unitarias-y-partes-e2e.md)). Corrida 52454198990, con las mismas pruebas:
+
+| Minutos | Antes: 52422072932 (`fa2dcbea`) | 52454198990 (`29859850`) |
+| --- | --- | --- |
+| Corrida completa | 16,2 | 13,1 |
+| Unitarias del portal | 16 | 8,3 |
+| E2E portal (parte más lenta) | 15,1 | 12,6 |
+| R4.1 (parte más lenta) | 13,7 | 10,2 |
+
+Terminó en rojo por una prueba anterior a este cambio: esperaba «Hoy» para un contacto de hace una hora y fallaba entre las 0:00 y la 1:00 de Colombia.
+
 ## 4. Política de commit y push
 
 | Acción | Sí, cuando… | No, cuando… |
