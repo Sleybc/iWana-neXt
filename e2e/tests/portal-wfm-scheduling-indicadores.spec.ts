@@ -1092,8 +1092,10 @@ test.describe('La dirección manda al volver a una pantalla', () => {
     const reads: URLSearchParams[] = [];
     page.on('request', (request) => {
       const url = new URL(request.url());
-      // `limit=1` son los conteos de pendientes, no la lista.
+      // `limit=1` son los conteos de pendientes, no la lista. El tablero también lee visitas y, con la
+      // CPU lenta, después de pintar las cifras: aquí solo cuentan las lecturas de la agenda.
       if (
+        new URL(page.url()).pathname !== DASHBOARD &&
         request.method() === 'GET' &&
         url.pathname.endsWith('/wfm/events') &&
         url.searchParams.get('limit') !== '1'

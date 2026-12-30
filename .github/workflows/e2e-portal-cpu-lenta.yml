@@ -15,7 +15,7 @@ jobs:
   portal:
     name: E2E portal, CPU ×4 más lenta (parte ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
-    # Sin medir: se recalibra con ceil(1,5 × máximo) tras 5 corridas.
+    # Primera corrida (52816550337): 20 min la parte más lenta. Se recalibra con ceil(1,5 × máximo) tras 5.
     timeout-minutes: 90
     strategy:
       fail-fast: false
