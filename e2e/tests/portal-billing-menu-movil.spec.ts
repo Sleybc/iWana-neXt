@@ -1371,8 +1371,12 @@ for (const { mode, use } of MODES) {
 
     test('«Abrir ficha» y «Ver facturas», con el foco de vuelta al «⋯»', async ({ page }) => {
       await setup(page);
-      // La pestaña nueva no hereda el simulador de la página: que tampoco salga a la red.
-      await page.context().route('**/api/v1/**', (route) => route.fulfill({ status: 401 }));
+      // La pestaña nueva no hereda el simulador de la página. Se responde en blanco: si cargara el
+      // portal, al cerrarla saldrían a la red las peticiones que aún esperan respuesta.
+      await page.context().route(
+        (url) => `${url.pathname}${url.search}` === fichaPath(1),
+        (route) => route.fulfill({ contentType: 'text/html', body: '' }),
+      );
       await openByClient(page);
       const card = cards(page, BY_CLIENT).first();
       await expect(more(card)).toHaveAccessibleName(`Más acciones de ${CLIENT_NAMES[0]}`);

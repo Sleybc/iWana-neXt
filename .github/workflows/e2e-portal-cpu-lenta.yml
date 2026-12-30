@@ -1,0 +1,95 @@
+name: E2E portal con CPU lenta (semanal)
+
+# ADR-122, dictamen de `sr-qa`: cada prueba simulada corre una vez por publicación, así que esta
+# pasada busca las carreras de tiempo que la repetición destapaba. No bloquea ninguna publicación:
+# solo corre los domingos a la 1:00 de Colombia o a mano. Sus rojos los revisa `sr-qa`.
+on:
+  schedule:
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portal:
+    name: E2E portal, CPU ×4 más lenta (parte ${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    # Sin medir: se recalibra con ceil(1,5 × máximo) tras 5 corridas.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    env:
+      CI: true
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive Node.js version
+        id: node-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^useNodeVersion:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' pnpm-workspace.yaml)"
+          [[ "$version" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid useNodeVersion: $version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.version }}
+
+      - name: Setup pnpm 10
+        uses: pnpm/action-setup@v3
+        with:
+          version: 10
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Solo el navegador: la imagen del runner ya trae sus librerías y apt ha llegado a tardar 17 min.
+      - name: Install Playwright browser
+        run: pnpm exec playwright install chromium
+
+      # El límite solo frena las páginas de Chromium; el build y el servidor van a velocidad normal.
+      - name: Run Portal E2E suite with throttled CPU
+        id: portal-e2e
+        shell: bash
+        env:
+          PREPUSH_CPU_THROTTLE: '4'
+          IWANA_PORTAL_E2E_TRACE: '1'
+          S3_ENDPOINT: http://127.0.0.1:9000
+          E2E_PORTAL_RESULTS_PATH: /tmp/e2e-portal-results/e2e-portal-results.json
+        run: |
+          set -euo pipefail
+          export NODE_OPTIONS="--require $GITHUB_WORKSPACE/scripts/lib/prepush-cpu-throttle.cjs"
+          node scripts/e2e-portal-shard.mjs run "${{ matrix.shard }}"
+
+      # Red simulada y sin secretos: el artefacto se puede publicar.
+      - name: Upload failure evidence
+        if: failure() && steps.portal-e2e.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-portal-cpu-lenta-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14

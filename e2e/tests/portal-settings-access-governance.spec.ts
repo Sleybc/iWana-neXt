@@ -221,7 +221,8 @@ async function bootstrapAccessGovernancePage(
     });
   });
 
-  await page.route('**/api/v1/users/user-admin', async (route) => {
+  // `/users/me` es el mismo usuario, visto por él mismo.
+  await page.route(/\/api\/v1\/users\/(?:me|user-admin)$/u, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

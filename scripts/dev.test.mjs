@@ -427,6 +427,7 @@ test('E7 mantiene Node derivado de useNodeVersion en imágenes y CI', () => {
   }
 
   const ci = assertWorkflowUsesWorkspaceNodeVersion('.github/workflows/ci.yml');
+  assertWorkflowUsesWorkspaceNodeVersion('.github/workflows/e2e-portal-cpu-lenta.yml');
   assertWorkflowUsesWorkspaceNodeVersion('.github/workflows/e2e-web-admin-smoke.yml');
   const productionImages = workflowJobBlock(ci, 'production-images');
   const productionCheckout = productionImages.indexOf('uses: actions/checkout@');
@@ -513,6 +514,11 @@ test('E2E portal reparte tantas partes como declara el manifiesto y las consolid
   assert.ok(job.includes(`matrix.shard }}/${portal.shards})`), 'el nombre debe rotular N partes');
   assert.match(job, /fail-fast: false/);
   assert.match(job, /e2e-portal-shard\.mjs run/);
+  assert.match(
+    job,
+    /if: \$\{\{ !cancelled\(\) && steps\.portal-e2e\.outcome != 'skipped' \}\}\n\s+run: node scripts\/e2e-portal-shard\.mjs unmocked \/tmp\/portal-e2e\.log\n/,
+    'una petición sin simular deja la parte en rojo',
+  );
   assert.doesNotMatch(job, /continue-on-error/);
   // El agregador lee estos nombres; `overwrite` permite re-ejecutar solo la parte fallida.
   assert.match(job, /E2E_PORTAL_RESULTS_PATH: \S+\/e2e-portal-results\.json\n/);
@@ -534,6 +540,19 @@ test('E2E portal reparte tantas partes como declara el manifiesto y las consolid
   assert.match(gate, /needs\.e2e-portal\.result/);
 });
 
+test('la pasada semanal con CPU lenta cubre todas las partes del portal', () => {
+  const weekly = readFileSync(
+    join(process.cwd(), '.github/workflows/e2e-portal-cpu-lenta.yml'),
+    'utf8',
+  );
+  const { portal } = JSON.parse(readFileSync(join(process.cwd(), 'e2e/r41-shards.json'), 'utf8'));
+  const shards = Array.from({ length: portal.shards }, (_, index) => index + 1).join(', ');
+  assert.ok(weekly.includes(`shard: [${shards}]`), 'la matriz debe cubrir las partes 1..N');
+  assert.ok(weekly.includes(`matrix.shard }}/${portal.shards})`));
+  assert.match(weekly, /PREPUSH_CPU_THROTTLE: '4'/);
+  assert.match(weekly, /--require \$GITHUB_WORKSPACE\/scripts\/lib\/prepush-cpu-throttle\.cjs/);
+});
+
 test('la integración de la API se reparte en las partes que consolida su agregador', () => {
   const ci = readFileSync(join(process.cwd(), '.github/workflows/ci.yml'), 'utf8');
   const job = workflowJobBlock(ci, 'integration');
@@ -550,8 +569,8 @@ test('la integración de la API se reparte en las partes que consolida su agrega
   // Cada paso que corre una sola vez pertenece a una parte que existe.
   const step = (name) => job.slice(job.indexOf(`- name: ${name}`)).split('\n      - ')[0];
   for (const [name, shard] of [
-    ['Unit tests — freno de ingreso con Redis real', 1],
-    ['Integration tests — migración 089', 1],
+    ['Unit tests — freno de ingreso con Redis real', 3],
+    ['Integration tests — migración 089', 3],
     ['Integration tests — API presupuestos de latencia', 2],
     ['Install Chromium headless shell', 2],
     ['Integration tests — worker', 2],

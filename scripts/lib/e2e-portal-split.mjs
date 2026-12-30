@@ -43,6 +43,15 @@ export function splitByDuration(tests, shards, seconds = {}) {
   return parts.map((part) => part.files.sort());
 }
 
+/** Peticiones que ninguna prueba simuló, según el log del portal: ruta sin parámetros → veces. */
+export function unmockedRequests(log) {
+  const found = new Map();
+  for (const [, path] of log.matchAll(/Failed to proxy https?:\/\/[^/\s]+([^\s?]*)/gu)) {
+    found.set(path, (found.get(path) ?? 0) + 1);
+  }
+  return found;
+}
+
 /** Unión de las partes = listado completo; mínimo de aprobadas; omitidas solo en specs de R4.1. */
 export function verifyPortalGate({ manifest, shardByFile }, inputs) {
   const { shards, passed: minimum } = portalConfig(manifest);

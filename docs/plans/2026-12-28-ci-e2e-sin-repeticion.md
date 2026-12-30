@@ -2,7 +2,7 @@
 
 > **For agentic workers:** implement this plan with `executing-plans`. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Estado:** Aprobado por el titular el 2026-12-28, junto con el [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md). Tareas 0 a 5 cerradas; queda la 6.
+**Estado:** Aprobado por el titular el 2026-12-28, junto con el [ADR-122](../adrs/ADR-122-Enmienda-ADR-069-Cada-Prueba-E2E-Una-Vez.md). Tareas 0 a 6 cerradas; falta la primera corrida de la pasada semanal.
 **Fecha:** 2026-12-28 · **Emitido por:** AI-EM-ARCH · **Ejecuta:** `plat-ops`, con revisión de `sr-qa` y `test-change-reviewer`
 
 **Goal:** bajar el CI de unos 35 a unos 17 minutos sin que ninguna prueba deje de correr.
@@ -391,9 +391,9 @@ test('E2E portal reparte tantas partes como declara el manifiesto y las consolid
 
 No bloquean el cambio, pero forman parte del dictamen. Fecha propuesta: 2027-01-15.
 
-- [ ] **Pasada semanal con CPU limitada.** Workflow programado que corre la suite simulada con `scripts/lib/prepush-cpu-throttle.cjs` (×4). Sustituye lo que la repetición aportaba: destapar carreras de tiempo. No bloquea publicaciones. `sr-qa` revisa sus rojos. Ejecuta `plat-ops`.
-- [ ] **Peticiones sin simular.** En 52330069681 hay 50 líneas `Failed to proxy`, de 32 pruebas en 6 specs: `settings-calendar`, `inventory-scm-federated`, `settings-access-governance`, `settings-organization-access`, `settings-wfm-organization-sites` y `billing-menu-movil`. Cerrar el comodín de cada una y dejar «E2E portal» en rojo ante cualquier `Failed to proxy`. Ejecuta `sr-qa`.
-- [ ] **Foco tardío en Programación.** `fe-platform` valora si lo que mostró `portal-wfm-scheduling:1485` afecta a una persona; hoy solo se ajustó la prueba (`75d1f0d1`).
+- [x] **Pasada semanal con CPU limitada.** `.github/workflows/e2e-portal-cpu-lenta.yml`, domingos 1:00 de Colombia y a mano. Falta su primera corrida. Encargo original: workflow programado que corre la suite simulada con `scripts/lib/prepush-cpu-throttle.cjs` (×4). Sustituye lo que la repetición aportaba: destapar carreras de tiempo. No bloquea publicaciones. `sr-qa` revisa sus rojos. Ejecuta `plat-ops`.
+- [x] **Peticiones sin simular.** Simuladas en las seis specs; `e2e-portal-shard.mjs unmocked` deja la parte en rojo si sale otra. En `billing-menu-movil` venían de cerrar la pestaña nueva con el portal cargando; ahora esa pestaña responde en blanco. Punto de partida: en 52330069681 hay 50 líneas `Failed to proxy`, de 32 pruebas en 6 specs: `settings-calendar`, `inventory-scm-federated`, `settings-access-governance`, `settings-organization-access`, `settings-wfm-organization-sites` y `billing-menu-movil`. Cerrar el comodín de cada una y dejar «E2E portal» en rojo ante cualquier `Failed to proxy`. Ejecuta `sr-qa`.
+- [x] **Foco tardío en Programación** (`portal-wfm-scheduling:1485`, prueba ajustada en `75d1f0d1`). Leído en el código, sin medir con personas: en la hora, el foco vuelve de inmediato y se repite tras un `setTimeout(0)`, imperceptible. En la fecha, `DatePicker` espera la animación de cierre: quien pulse Tab en ese instante vuelve al botón y debe repetir la tecla. No se pierde nada escrito; no se cambia la pieza.
 
 ## 5. Criterios de aceptación
 

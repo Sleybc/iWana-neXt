@@ -785,12 +785,12 @@ jobs:
             exit 1
           fi
 
-  # Spec 2026-11-09-plat-ops-ci-integracion-api-tiempo §11: dos partes. Las suites de la API se
+  # Spec 2026-11-09-plat-ops-ci-integracion-api-tiempo §11: tres partes. Las suites de la API se
   # reparten con `jest --shard`; los pasos que corren una vez llevan `if: matrix.shard == N`.
   # `integration-gate` une los resultados. Si cambia `shard`, cambian API_SHARDS
   # (scripts/integration-api-shards.mjs), el `--shard` y el nombre (dev.test.mjs).
   integration:
-    name: Integration (parte ${{ matrix.shard }}/2)
+    name: Integration (parte ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -800,7 +800,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     # Ephemeral CI DB only — passwords are disposable lab values, not production secrets.
     # GSEC-N1: POSTGRES_USER (bootstrap) ≠ DB_APP_USER / DB_MIGRATOR_USER / DB_USER.
@@ -901,7 +901,7 @@ jobs:
       # CLIENT PAUSE ALL, que detiene la instancia entera. Ningún otro paso usa Redis a
       # la vez. El JSON exige casos con Redis real y cero omitidos.
       - name: Unit tests — freno de ingreso con Redis real
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         timeout-minutes: 3
         shell: bash
         env:
@@ -1008,7 +1008,7 @@ jobs:
       # (it_089_a/b/c) usando DB_MIGRATOR_USER/PASSWORD, ya presentes en el env del job:
       # no requiere ninguna variable nueva. Gate rojo: sin continue-on-error.
       - name: Integration tests — migración 089 contra PostgreSQL real
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         shell: bash
         run: |
           set -o pipefail
@@ -1109,7 +1109,7 @@ jobs:
           IWANA_DB_INTEGRATION_AVAILABLE=true IWANA_K2_REENCRYPT_INTEGRATION=true E2E_TENANT_SLUG=test \
             pnpm --filter @iwana/api exec jest \
               --config jest.integration.config.js \
-              --shard="${{ matrix.shard }}/2" \
+              --shard="${{ matrix.shard }}/3" \
               --json \
               --outputFile="$report"
 
@@ -1700,7 +1700,9 @@ jobs:
   # Suite completa bloqueante (ADR-122), repartida en 4 partes por duración: un fallo
   # no cuarentenado, una omisión sin motivo o cualquier flaky falla la parte. El resumen publica
   # conteos, nunca reportes crudos; si falla, se sube test-results/ (red simulada) como
-  # evidencia. `e2e-portal-gate` verifica que la unión de las partes sea el listado completo.
+  # evidencia. Una petición a la API sin simular también falla la parte. Dos procesos por parte
+  # (e2e-portal-shard.mjs). `e2e-portal-gate` verifica que la unión de las partes sea el listado
+  # completo.
   # Si cambia `shard`, cambia también `portal.shards` en e2e/r41-shards.json (dev.test.mjs).
   e2e-portal:
     name: E2E portal (parte ${{ matrix.shard }}/4)
@@ -1792,6 +1794,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/e2e-portal-shard.mjs run "${{ matrix.shard }}" 2>&1 | tee /tmp/portal-e2e.log
+
+      # Sin API detrás, una petición que ninguna prueba simula termina en error y la prueba puede
+      # pasar igual. Corre también con pruebas en rojo: suele ser la causa.
+      - name: Reject unmocked API requests
+        if: ${{ !cancelled() && steps.portal-e2e.outcome != 'skipped' }}
+        run: node scripts/e2e-portal-shard.mjs unmocked /tmp/portal-e2e.log
 
       - name: Publish sanitized Portal E2E summary
         if: always()

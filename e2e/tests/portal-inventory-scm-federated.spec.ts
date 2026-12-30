@@ -154,6 +154,19 @@ async function mockInventoryApis(page: import('@playwright/test').Page) {
     });
   });
 
+  for (const pattern of ['**/api/v1/users?*', '**/api/v1/commercial/catalog?*']) {
+    await page.route(pattern, async (route) => {
+      await assertTenantHeader(route);
+      await route.fulfill({
+        json: { data: [], meta: { page: 1, limit: 100, total: 0, totalPages: 0 } },
+      });
+    });
+  }
+  await page.route('**/api/v1/wfm/agenda-settings', async (route) => {
+    await assertTenantHeader(route);
+    await route.fulfill({ json: { timezone: 'America/Bogota' } });
+  });
+
   await page.route('**/api/v1/inventory/**', async (route) => {
     const url = route.request().url();
     if (

@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 import { checkIntegrationSkips } from './integration-skips-gate.mjs';
 
-export const API_SHARDS = 2;
+export const API_SHARDS = 3;
 const RESULTS_FILE = 'integration-api-results.json';
 const ARTIFACT_PATTERN = /^integration-api-results-([1-9]\d*)$/u;
 
