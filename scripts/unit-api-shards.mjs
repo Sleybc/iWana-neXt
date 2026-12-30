@@ -31,8 +31,9 @@ export function checkSpecs(testResults, expected) {
   const ran = new Set(testResults.map((result) => result.name));
   return [
     ...expected.filter((spec) => !ran.has(spec)).map((spec) => `no corrió: ${spec}`),
+    // Jest llama `focused` a una suite en verde con alguna prueba omitida.
     ...testResults
-      .filter((result) => !['passed', 'skipped'].includes(result.status))
+      .filter((result) => !['passed', 'skipped', 'focused'].includes(result.status))
       .map((result) => `suite fallida: ${result.name}`),
   ];
 }

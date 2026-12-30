@@ -72,6 +72,11 @@ test('las partes unidas cumplen el umbral que ninguna cumple sola', () => {
   assert.match(output, new RegExp(`PASS \\(${SPECS.length} specs;.*statements 90 %`, 'u'));
 });
 
+test('acepta una suite en verde con pruebas omitidas', () => {
+  const { status, output } = gate((parts) => (parts[0].specs[0].status = 'focused'));
+  assert.equal(status, 0, output);
+});
+
 test('rechaza cobertura insuficiente o sin el archivo del umbral', () => {
   rejects((parts) => (parts[1].coverage = coverageOf(UTIL, [5])), /statements 50 % < 80 %/u);
   rejects((parts) => {

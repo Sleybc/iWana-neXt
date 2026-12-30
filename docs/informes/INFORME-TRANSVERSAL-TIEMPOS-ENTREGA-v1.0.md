@@ -80,6 +80,16 @@ La corrida 52511788666 (`f6ab3f34`), en verde, tardó 26,8 min: E2E portal parte
 
 **2026-12-30.** Corrida 52720457353 (`3612bfdd`): E2E portal con dos archivos a la vez por parte e integración en tres partes. 14,6 min, igual que la mediana previa (14,4 en 14 corridas): E2E portal bajó a 10,5, pero las unitarias de la API tardaron 14,3 y la integración 12,6. Las unitarias de la API pasan a dos partes; `unit-api-gate` une su cobertura y exige el umbral.
 
+| Minutos | 52720457353 (`3612bfdd`) | 52724656018 (`04c162c4`) |
+| --- | --- | --- |
+| Corrida completa | 14,6 | 11,9 |
+| Unitarias de la API (parte más lenta) | 14,3 | 8,4 |
+| Integración (parte más lenta) | 12,6 | 10,9 |
+| R4.1 (parte más lenta) | 10 | 11,4 |
+| E2E portal (parte más lenta) | 10,5 | 9,9 |
+
+La segunda terminó en rojo solo por `unit-api-gate`, que no reconocía el estado `focused` de Jest (suite en verde con pruebas omitidas); todas las pruebas pasaron. El límite pasa a ser R4.1, cuya preparación fija cuesta varios minutos por parte, y las imágenes de producción cuando cambia `package.json` (sin caché, unos 11).
+
 ## 4. Política de commit y push
 
 | Acción | Sí, cuando… | No, cuando… |
