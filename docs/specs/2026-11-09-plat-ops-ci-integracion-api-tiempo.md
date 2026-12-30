@@ -1,6 +1,6 @@
 # SPEC — Duración del paso «Integration tests — API (PostgreSQL real)» del CI
 
-**Versión:** 1.1 (§11, 2026-12-28)
+**Versión:** 1.2 (§11, 2026-12-30)
 **Estado:** Aprobado — G0 por el CTO el 2026-11-09 («G0, por el CTO»), transmitido por AI-EM-ARCH. Se aprueba lo pedido en §9: opción A con N = 4; reservas de §4.4 en orden (primero F, después N = 3), cada una solo si la medición en CI lo exige y con su propia medición; script nuevo `scripts/db/clone-integration-dbs.sh`. Condiciones de AI-EM-ARCH: el script solo invoca `apply-least-privilege.*` (con cambios de R7 sin commit) y se valida contra el árbol de trabajo; `ci.yml` se edita antes que R7; `timeout-minutes` se queda en 10 hasta el primer run verde (§6).
 **Fecha:** 2026-11-09
 **Modo activo:** Medición y diseño (AI-PLAT-OPS), sin cambios en el repositorio
@@ -272,3 +272,5 @@ Sin F, el cociente tiene mediana 4,24 y media 4,37; con F da 4,27. **Normalizado
 ## 11. Enmienda 2026-12-28 (v1.1): dos partes del job
 
 §3 descartó partir en jobs (opción E) porque cada parte repite la preparación, que se estimó en varios minutos. Medida en la corrida 52375766735 (`3ddf4538`) son **87 s**. Se combina **A con E**: el job `integration` corre en 2 partes (`jest --shard`), dentro de cada una A sigue igual (4 procesos, una base por proceso) y `integration-gate` une los resultados con las mismas exigencias. Aprobado por el titular el 2026-12-28; reparto, tareas y criterios en [el plan](../plans/2026-12-28-ci-integracion-dos-partes.md). Los `timeout-minutes` se recalibran tras 5 corridas por parte.
+
+**2026-12-30 (v1.2): tres partes.** Un runner lento tarda hasta el doble que otro con las mismas suites, y con dos partes eso llevó una a 15,5 min (52710224134). Con tres, la parte más cargada baja un 26 % (cálculo con las duraciones de esa corrida, normalizadas). En cuatro corridas (52720457353, 52724656018, 52726692501 y 52728580513) el paso de la API promedió 277, 442 y 383 s en las partes 1, 2 y 3; por eso el freno de ingreso y la 089 van en la 1, y latencia, Chromium y worker, en la 3. El límite pasa a ser `anonymize-titular`, que sola ocupa un proceso entre 3 y 7 min según el runner: aplica la cadena tenant completa en cada prueba.

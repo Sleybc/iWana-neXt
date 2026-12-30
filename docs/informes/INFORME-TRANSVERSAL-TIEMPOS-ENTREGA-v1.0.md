@@ -78,6 +78,20 @@ Terminó en rojo por una prueba anterior a este cambio: esperaba «Hoy» para un
 
 La corrida 52511788666 (`f6ab3f34`), en verde, tardó 26,8 min: E2E portal parte 4 pasó 17 instalando el navegador. El atasco fue `apt` (22,7 MB de paquetes de Ubuntu), no Chromium, que bajó en segundos; en 24 corridas pasó 2 veces de 143 (1.036 y 615 s; mediana, 23 s). Los trabajos E2E ya no usan `--with-deps`, como el paso de Chromium del worker. Si la imagen del runner dejara de traer alguna librería, Chromium no arrancaría: se repone la opción. G6.5 GO en la corrida 52519156597 (`c6bd89c0`): 13,1 min, el paso baja a 5–8 s y las 12 capturas de referencia coinciden.
 
+**2026-12-30.** Corrida 52720457353 (`3612bfdd`): E2E portal con dos archivos a la vez por parte e integración en tres partes. 14,6 min, igual que la mediana previa (14,4 en 14 corridas): E2E portal bajó a 10,5, pero las unitarias de la API tardaron 14,3 y la integración 12,6. Las unitarias de la API pasan a dos partes; `unit-api-gate` une su cobertura y exige el umbral.
+
+| Minutos | 52720457353 (`3612bfdd`) | 52724656018 (`04c162c4`) | 52726692501 (`e167ae77`) |
+| --- | --- | --- | --- |
+| Corrida completa | 14,6 | 12,3 | 10,8 |
+| Unitarias de la API (parte más lenta) | 14,3 | 8,4 | 8,5 |
+| Integración (parte más lenta) | 12,6 | 10,9 | 9,8 |
+| R4.1 (parte más lenta) | 10 | 11,4 | 10,1 |
+| E2E portal (parte más lenta) | 10,5 | 9,9 | 9,9 |
+
+La segunda terminó en rojo solo por `unit-api-gate`, que no reconocía el estado `focused` de Jest (suite en verde con pruebas omitidas); todas las pruebas pasaron. La tercera quedó en verde, con la misma cobertura unida que sin partir (47,39 % de sentencias). El límite pasa a ser R4.1, cuya preparación fija cuesta varios minutos por parte, y las imágenes de producción cuando cambia `package.json` (sin caché, unos 11).
+
+La corrida 52728580513 (`d0471f82`, solo documentación) tardó 13,9 min: la parte 1 de integración cayó en un runner lento (13,3) con todos los pasos que corren una vez. Se reparten entre las partes 1 y 3; con los tiempos de las cuatro corridas, la parte más lenta quedaría entre 9,4 y 11,5 min (cálculo).
+
 ## 4. Política de commit y push
 
 | Acción | Sí, cuando… | No, cuando… |

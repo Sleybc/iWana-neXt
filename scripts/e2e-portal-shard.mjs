@@ -4,6 +4,7 @@
  *
  *   node scripts/e2e-portal-shard.mjs run <parte>        lista la suite, corre su parte y
  *                                                        escribe E2E_PORTAL_RESULTS_PATH
+ *   node scripts/e2e-portal-shard.mjs unmocked <log>     falla si una petición salió sin simular
  *   node scripts/e2e-portal-shard.mjs gate <directorio>  verifica la unión de las partes
  *
  * <directorio> es donde `actions/download-artifact` deja un subdirectorio
@@ -16,7 +17,12 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 
 import { escapeWorkflowCommand } from './e2e-r41-gate.mjs';
-import { portalConfig, splitByDuration, verifyPortalGate } from './lib/e2e-portal-split.mjs';
+import {
+  portalConfig,
+  splitByDuration,
+  unmockedRequests,
+  verifyPortalGate,
+} from './lib/e2e-portal-split.mjs';
 import {
   collectReportTests,
   loadManifest,
@@ -25,6 +31,9 @@ import {
 } from './lib/e2e-r41-shards.mjs';
 
 const RESULTS_FILE = 'e2e-portal-results.json';
+// La red es simulada y cada archivo corre entero en un proceso: no comparten datos. R4.1 usa la
+// misma config contra la API real y sigue con uno.
+const WORKERS = 2;
 const ARTIFACT_PATTERN = /^e2e-portal-results-[1-9]\d*$/u;
 
 function playwright(args, reportPath, options) {
@@ -73,7 +82,12 @@ function run(rawShard) {
     const reportPath = process.env.PLAYWRIGHT_JSON_OUTPUT_NAME || join(temporary, 'report.json');
     rmSync(reportPath, { force: true });
     const result = playwright(
-      ['--reporter=list,json', '--retries=0', ...playwrightFileFilters(files)],
+      [
+        '--reporter=list,json',
+        '--retries=0',
+        `--workers=${WORKERS}`,
+        ...playwrightFileFilters(files),
+      ],
       reportPath,
       { stdio: 'inherit' },
     );
@@ -114,12 +128,25 @@ function gate(directory) {
   return 0;
 }
 
+function unmocked(logPath) {
+  if (!logPath) throw new Error('uso: e2e-portal-shard.mjs unmocked <log>');
+  const found = [...unmockedRequests(readFileSync(logPath, 'utf8'))];
+  if (found.length === 0) {
+    console.log('✅ Ninguna petición a la API salió sin simular');
+    return 0;
+  }
+  throw new Error(
+    `peticiones sin simular (page.route): ${found.map(([path, n]) => `${path} ×${n}`).join(', ')}`,
+  );
+}
+
+const COMMANDS = { run, unmocked, gate };
 const [command, argument] = process.argv.slice(2);
 try {
-  if (command !== 'run' && command !== 'gate') {
-    throw new Error('uso: e2e-portal-shard.mjs run <parte> | gate <directorio>');
+  if (!Object.hasOwn(COMMANDS, command ?? '')) {
+    throw new Error('uso: e2e-portal-shard.mjs run <parte> | unmocked <log> | gate <directorio>');
   }
-  process.exitCode = command === 'run' ? run(argument) : gate(argument);
+  process.exitCode = COMMANDS[command](argument);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   console.error(`::error title=E2E portal ${command}::${escapeWorkflowCommand(message)}`);

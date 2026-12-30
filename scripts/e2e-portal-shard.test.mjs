@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { portalConfig, splitByDuration, verifyPortalGate } from './lib/e2e-portal-split.mjs';
+import {
+  portalConfig,
+  splitByDuration,
+  unmockedRequests,
+  verifyPortalGate,
+} from './lib/e2e-portal-split.mjs';
 import { loadManifest } from './lib/e2e-r41-shards.mjs';
 
 const LIVE = 'portal-z-live.spec.ts';
@@ -48,6 +53,23 @@ test('una spec lenta pesa por sus segundos, no por su número de pruebas', () =>
     () => splitByDuration(ALL, 2, { 'portal-renombrada.spec.ts': 60 }),
     /no están en la suite: portal-renombrada\.spec\.ts/u,
   );
+});
+
+test('nombra cada petición sin simular una vez, sin sus parámetros', () => {
+  const log = [
+    '  ✓  1 [chromium] › e2e/tests/portal-a.spec.ts:1:1 › caso (1.0s)',
+    '[WebServer] Failed to proxy http://127.0.0.1:3000/api/v1/users?limit=100 Error: connect ECONNREFUSED',
+    '[WebServer] Failed to proxy http://127.0.0.1:3000/api/v1/users Error: connect ECONNREFUSED',
+    '[WebServer] Failed to proxy http://127.0.0.1:3000/api/v1/auth/me Error: connect ECONNREFUSED',
+  ].join('\n');
+  assert.deepEqual(
+    [...unmockedRequests(log)],
+    [
+      ['/api/v1/users', 2],
+      ['/api/v1/auth/me', 1],
+    ],
+  );
+  assert.equal(unmockedRequests('  1250 passed (5.0m)').size, 0);
 });
 
 test('la unión completa pasa', () => {

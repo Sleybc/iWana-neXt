@@ -36,12 +36,14 @@ const suite = (name) => ({
     status: SKIPPED.has(name) ? 'pending' : 'passed',
   })),
 });
-/** Dos partes correctas con las specs del repo; `edit` las altera. */
+/** Partes correctas con las specs del repo; `edit` las altera. */
 function gate(edit = (parts) => parts) {
-  const parts = edit([
-    { redisMarkers: 0, testResults: SPECS.filter((_, index) => index % 2 === 0).map(suite) },
-    { redisMarkers: 2, testResults: SPECS.filter((_, index) => index % 2 === 1).map(suite) },
-  ]);
+  const parts = edit(
+    Array.from({ length: API_SHARDS }, (_, part) => ({
+      redisMarkers: part === 1 ? 2 : 0,
+      testResults: SPECS.filter((_, index) => index % API_SHARDS === part).map(suite),
+    })),
+  );
   const root = mkdtempSync(path.join(tmpdir(), 'integration-api-'));
   try {
     parts.forEach((part, index) => {
@@ -62,7 +64,7 @@ const patch = (spec, change) => (parts) => {
   return parts;
 };
 
-test('dos partes que cubren todas las specs pasan', () => {
+test('las partes que cubren todas las specs pasan', () => {
   const { status, output } = gate();
   assert.equal(status, 0, output);
   assert.match(
@@ -72,7 +74,7 @@ test('dos partes que cubren todas las specs pasan', () => {
 });
 
 for (const [name, edit, message] of [
-  ['falta una parte', (parts) => parts.slice(0, 1), 'se esperaban las partes 1, 2 y hay: 1'],
+  ['falta una parte', (parts) => parts.slice(0, 2), 'se esperaban las partes 1, 2, 3 y hay: 1, 2'],
   ['no hay partes', () => [], 'hay: ninguna'],
   [
     'una suite no corrió en ninguna parte',
@@ -83,7 +85,7 @@ for (const [name, edit, message] of [
     `no declarada: ${SPECS[0]}`,
   ],
   [
-    'una suite corrió en las dos partes',
+    'una suite corrió en dos partes',
     (parts) => {
       parts[1].testResults.push(suite(SPECS[0]));
       return parts;
@@ -150,7 +152,7 @@ test('el reporte reducido no lleva mensajes de error y usa rutas del repo', () =
 
 test('las partes se identifican por número', () => {
   const part = (shard) => ({ shard, redisMarkers: 0, testResults: [] });
-  assert.equal(API_SHARDS, 2);
-  assert.deepEqual(mergeParts([part(2), part(1)]).testResults, []);
-  assert.throws(() => mergeParts([part(1), part(3)]), /hay: 1, 3/u);
+  assert.equal(API_SHARDS, 3);
+  assert.deepEqual(mergeParts([part(3), part(1), part(2)]).testResults, []);
+  assert.throws(() => mergeParts([part(1), part(2), part(4)]), /hay: 1, 2, 4/u);
 });

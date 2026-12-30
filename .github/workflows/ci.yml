@@ -470,18 +470,26 @@ jobs:
     runs-on: ubuntu-24.04
     # La pata más lenta es portal: «Unit tests (portal)» tarda 10-14 min y se canceló a los 15
     # (52112707214, 50649258891). Partirla si lo habitual supera unos 18 min; al partir, unir
-    # la cobertura antes de medir el umbral.
+    # la cobertura antes de medir el umbral, como hace `unit-api-gate` con la API.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         # `resto` se define por exclusión: un paquete nuevo con pruebas no se queda fuera.
         include:
-          - name: api
+          # La API va en partes (`UNIT_API_SHARDS`); su cobertura y su umbral los mide `unit-api-gate`.
+          - name: api 1/2
             filters: --filter=@iwana/api
             build: --filter=@iwana/api^...
-            coverage_app: api
+            api_part: 1
             tasks: 1
+            test_args: --shard=1/2 --coverageThreshold={} --coverageReporters=json --json --outputFile=/tmp/unit-api-report.json
+          - name: api 2/2
+            filters: --filter=@iwana/api
+            build: --filter=@iwana/api^...
+            api_part: 2
+            tasks: 1
+            test_args: --shard=2/2 --coverageThreshold={} --coverageReporters=json --json --outputFile=/tmp/unit-api-report.json
           - name: portal
             filters: --filter=@iwana/portal
             build: --filter=@iwana/portal^...
@@ -636,7 +644,8 @@ jobs:
       #  2. Cobertura vacía. Si `collectCoverageFrom` deja de emparejar archivos, jest
       #     mide 0/0, reporta «Unknown%» y CUALQUIER umbral pasa. No es hipotético: era
       #     el estado real de web y portal hasta el 2026-08-04. Por eso se exige
-      #     denominador > 0 en las tres apps que tienen umbral: cada pata verifica la suya.
+      #     denominador > 0 en las tres apps que tienen umbral: cada pata verifica la suya y
+      #     la de la API, `unit-api-gate`.
       #
       # Este paso NO reevalúa umbrales (eso ya lo hizo jest); verifica que la evaluación
       # ocurrió sobre datos reales, y publica las cifras en el resumen del run para que
@@ -646,6 +655,7 @@ jobs:
         env:
           COVERAGE_APP: ${{ matrix.coverage_app }}
           EXPECTED_TASKS: ${{ matrix.tasks }}
+          API_PART: ${{ matrix.api_part }}
         run: |
           set -euo pipefail
           LOG=/tmp/unit-coverage.log
@@ -666,10 +676,17 @@ jobs:
             exit 1
           fi
 
+          # Una parte sola no puede evaluar el umbral: lo hace `unit-api-gate` con las partes unidas.
+          if [[ -n "$API_PART" ]]; then
+            node scripts/unit-api-shards.mjs reduce /tmp/unit-api-report.json /tmp/unit-api-results/results.json
+            cp apps/api/coverage/coverage-final.json /tmp/unit-api-results/
+            exit 0
+          fi
+
           node -e '
             const fs = require("node:fs");
             const apps = [process.env.COVERAGE_APP];
-            if (!["api", "web", "portal"].includes(apps[0])) {
+            if (!["web", "portal"].includes(apps[0])) {
               console.error("::error title=Gate de cobertura::COVERAGE_APP ausente o desconocida.");
               process.exit(1);
             }
@@ -703,7 +720,7 @@ jobs:
                 ...rows,
                 "",
                 "Umbral vigente (trinquete en el suelo medido, la meta sigue siendo 80%):",
-                "web 36/29/32/37 · portal 55/47/49/57 · api path-specific 80/80/80/80.",
+                "web 36/29/32/37 · portal 55/47/49/57.",
                 "",
               ].join("\n"));
             }
@@ -711,6 +728,89 @@ jobs:
             if (failed) process.exit(1);
             console.log(`Cobertura medida con denominador real en ${apps[0]}; umbrales evaluados por jest.`);
           '
+
+      # Lo lee `unit-api-gate`: rutas, títulos y estados, más los contadores de cobertura.
+      - name: Upload API unit shard results
+        if: matrix.api_part
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-api-results-${{ matrix.api_part }}
+          path: /tmp/unit-api-results/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  # Rojo si una parte no terminó en verde o falta, si una spec no corrió o corrió dos veces, o si
+  # la cobertura unida no llega al `coverageThreshold` de apps/api/jest.config.js.
+  unit-api-gate:
+    name: Unit tests (api)
+    needs: [changes, unit]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive Node.js version
+        id: node-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^useNodeVersion:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' pnpm-workspace.yaml)"
+          [[ "$version" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid useNodeVersion: $version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.version }}
+
+      - name: Setup pnpm 10
+        uses: pnpm/action-setup@v3
+        with:
+          version: 10
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download API unit shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: unit-api-results-*
+          path: /tmp/unit-api-shards
+
+      - name: Verify API unit tests across shards
+        shell: bash
+        env:
+          SHARDS_RESULT: ${{ needs.unit.result }}
+        run: |
+          set -euo pipefail
+          # Sin artefactos la carpeta no existe: el gate debe decir qué partes faltan.
+          mkdir -p /tmp/unit-api-shards
+          status=0
+          node scripts/unit-api-shards.mjs gate /tmp/unit-api-shards || status=1
+          if [[ "$SHARDS_RESULT" != "success" ]]; then
+            echo "::error title=Unitarias API::Las patas de unitarias terminaron en '$SHARDS_RESULT', no en success."
+            status=1
+          fi
+          exit "$status"
 
   # Riesgo 39: las pruebas del portal con el navegador en otras zonas (`jest.tz-runner.js`),
   # en paralelo con la pata `portal` de `unit`, que las omite con `--sin-zonas`. Mismo `needs` e
@@ -785,12 +885,12 @@ jobs:
             exit 1
           fi
 
-  # Spec 2026-11-09-plat-ops-ci-integracion-api-tiempo §11: dos partes. Las suites de la API se
+  # Spec 2026-11-09-plat-ops-ci-integracion-api-tiempo §11: tres partes. Las suites de la API se
   # reparten con `jest --shard`; los pasos que corren una vez llevan `if: matrix.shard == N`.
   # `integration-gate` une los resultados. Si cambia `shard`, cambian API_SHARDS
   # (scripts/integration-api-shards.mjs), el `--shard` y el nombre (dev.test.mjs).
   integration:
-    name: Integration (parte ${{ matrix.shard }}/2)
+    name: Integration (parte ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -800,7 +900,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     # Ephemeral CI DB only — passwords are disposable lab values, not production secrets.
     # GSEC-N1: POSTGRES_USER (bootstrap) ≠ DB_APP_USER / DB_MIGRATOR_USER / DB_USER.
@@ -1109,7 +1209,7 @@ jobs:
           IWANA_DB_INTEGRATION_AVAILABLE=true IWANA_K2_REENCRYPT_INTEGRATION=true E2E_TENANT_SLUG=test \
             pnpm --filter @iwana/api exec jest \
               --config jest.integration.config.js \
-              --shard="${{ matrix.shard }}/2" \
+              --shard="${{ matrix.shard }}/3" \
               --json \
               --outputFile="$report"
 
@@ -1134,7 +1234,7 @@ jobs:
       # Presupuestos de latencia N1/N2/N3 (HLD §7) sin otras suites en paralelo.
       # Mismo umbral de 300 ms; solo cambia que nada compite por la CPU ni por la base.
       - name: Integration tests — API presupuestos de latencia (en serie)
-        if: matrix.shard == 2
+        if: matrix.shard == 3
         timeout-minutes: 6
         shell: bash
         run: |
@@ -1157,7 +1257,7 @@ jobs:
       # fija producción (apps/worker/Dockerfile). Sin --with-deps: el runner ya trae Chrome y sus
       # librerías, y apt sumaría más tiempo que la propia descarga.
       - name: Install Chromium headless shell (PDF del worker)
-        if: matrix.shard == 2
+        if: matrix.shard == 3
         timeout-minutes: 3
         run: pnpm --filter @iwana/worker exec playwright-core install --only-shell chromium
 
@@ -1167,7 +1267,7 @@ jobs:
       # pone el paso en rojo si una suite se omite entera sin estar en
       # apps/worker/integration-expected-skips.json. Un fallo de Jest corta el paso antes.
       - name: Integration tests — worker contra PostgreSQL y Redis reales
-        if: matrix.shard == 2
+        if: matrix.shard == 3
         timeout-minutes: 5
         shell: bash
         env:
@@ -1700,7 +1800,9 @@ jobs:
   # Suite completa bloqueante (ADR-122), repartida en 4 partes por duración: un fallo
   # no cuarentenado, una omisión sin motivo o cualquier flaky falla la parte. El resumen publica
   # conteos, nunca reportes crudos; si falla, se sube test-results/ (red simulada) como
-  # evidencia. `e2e-portal-gate` verifica que la unión de las partes sea el listado completo.
+  # evidencia. Una petición a la API sin simular también falla la parte. Dos procesos por parte
+  # (e2e-portal-shard.mjs). `e2e-portal-gate` verifica que la unión de las partes sea el listado
+  # completo.
   # Si cambia `shard`, cambia también `portal.shards` en e2e/r41-shards.json (dev.test.mjs).
   e2e-portal:
     name: E2E portal (parte ${{ matrix.shard }}/4)
@@ -1792,6 +1894,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/e2e-portal-shard.mjs run "${{ matrix.shard }}" 2>&1 | tee /tmp/portal-e2e.log
+
+      # Sin API detrás, una petición que ninguna prueba simula termina en error y la prueba puede
+      # pasar igual. Corre también con pruebas en rojo: suele ser la causa.
+      - name: Reject unmocked API requests
+        if: ${{ !cancelled() && steps.portal-e2e.outcome != 'skipped' }}
+        run: node scripts/e2e-portal-shard.mjs unmocked /tmp/portal-e2e.log
 
       - name: Publish sanitized Portal E2E summary
         if: always()

@@ -49,10 +49,16 @@ function TwoForms({ a, b }: { a: boolean; b: boolean }) {
   );
 }
 
-/** Deja correr los recorridos de historial pendientes, lleguen uno o varios. */
+/**
+ * Deja correr los recorridos de historial pendientes, lleguen uno o varios. jsdom encadena dos
+ * temporizadores por recorrido: con uno solo de 30 ms, una pausa del proceso lo vencía antes que al
+ * segundo y el `popstate` se colaba en el caso siguiente.
+ */
 async function settle() {
   await act(async () => {
-    await new Promise<void>((resolve) => setTimeout(resolve, 30));
+    for (let step = 0; step < 6; step += 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    }
   });
   runFrames();
 }

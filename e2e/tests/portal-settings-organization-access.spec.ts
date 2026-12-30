@@ -231,7 +231,8 @@ test.describe('Portal settings organization and access', () => {
       });
     });
 
-    await page.route('**/api/v1/users/user-admin', async (route) => {
+    // `/users/me` es el mismo usuario, visto por él mismo.
+    await page.route(/\/api\/v1\/users\/(?:me|user-admin)$/u, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -326,6 +327,25 @@ test.describe('Portal settings organization and access', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ data: [] }),
+      });
+    });
+
+    await page.route('**/api/v1/organization/contract-profile', async (route) => {
+      await route.fulfill({
+        json: {
+          data: {
+            legalName: null,
+            nit: null,
+            qualityAndCoverageUrl: null,
+            customerServiceChannels: [],
+            reconnectionFee: null,
+            annualIncreaseCapPercent: null,
+            equipmentIncidentReportChannel: null,
+            otherConditions: null,
+            updatedAt: null,
+          },
+          meta: { missingFields: [] },
+        },
       });
     });
 

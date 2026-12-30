@@ -289,7 +289,8 @@ async function setupCalendarMocks(page: Page) {
     });
   });
 
-  await page.route(`**/api/v1/users/${MOCK_USER_ID}`, async (route) => {
+  // `/users/me` es el mismo usuario, visto por él mismo.
+  await page.route(new RegExp(`/api/v1/users/(?:me|${MOCK_USER_ID})$`, 'u'), async (route) => {
     await assertTenantHeader(route);
     await route.fulfill({
       status: 200,

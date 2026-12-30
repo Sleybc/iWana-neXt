@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 import { checkIntegrationSkips } from './integration-skips-gate.mjs';
 
-export const API_SHARDS = 2;
+export const API_SHARDS = 3;
 const RESULTS_FILE = 'integration-api-results.json';
 const ARTIFACT_PATTERN = /^integration-api-results-([1-9]\d*)$/u;
 
@@ -47,9 +47,9 @@ export function reduceReport(report, redisMarkers, repositoryRoot = process.cwd(
 }
 
 /** Une las partes ({ shard, redisMarkers, testResults }): ni faltan, ni sobran, ni repiten specs. */
-export function mergeParts(parts) {
+export function mergeParts(parts, count = API_SHARDS) {
   const shards = parts.map((part) => part.shard).sort((a, b) => a - b);
-  const expected = Array.from({ length: API_SHARDS }, (_, index) => index + 1);
+  const expected = Array.from({ length: count }, (_, index) => index + 1);
   if (JSON.stringify(shards) !== JSON.stringify(expected)) {
     throw new Error(
       `se esperaban las partes ${expected.join(', ')} y hay: ${shards.join(', ') || 'ninguna'}`,

@@ -88,7 +88,8 @@ async function setupFieldOperationsMocks(page: Page) {
     });
   });
 
-  await page.route(`**/api/v1/users/${MOCK_USER_ID}`, async (route) => {
+  // `/users/me` es el mismo usuario, visto por él mismo.
+  await page.route(new RegExp(`/api/v1/users/(?:me|${MOCK_USER_ID})$`, 'u'), async (route) => {
     await assertTenantHeader(route);
     await route.fulfill({
       status: 200,
@@ -280,6 +281,16 @@ async function setupFieldOperationsMocks(page: Page) {
           meta: { nextCursor: null, total: 1 },
         },
       }),
+    });
+  });
+
+  await page.route('**/api/v1/organization/business-hours/**', async (route) => {
+    await assertTenantHeader(route);
+    const isSites = new URL(route.request().url()).pathname.endsWith('/sites');
+    await route.fulfill({
+      json: isSites
+        ? { data: [], meta: { page: 1, limit: 100, total: 0, totalPages: 0 } }
+        : { data: [] },
     });
   });
 
