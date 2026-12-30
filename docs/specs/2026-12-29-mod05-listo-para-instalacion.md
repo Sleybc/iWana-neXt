@@ -75,6 +75,26 @@ Sin rutas nuevas ni migración.
    `missingFields`. La falta de autorización conserva su 422 y su prioridad.
 5. El §2 se vuelve a comprobar dentro de la transacción que guarda la etapa, junto a la autorización.
 
+### 5.1 Programación también lo exige (aprobado por el dueño el 2026-12-30)
+
+Dar fecha a una visita de **instalación** ligada a una oportunidad comprueba en el servidor su etapa y
+el §2. Antes solo lo hacían las pantallas.
+
+| Etapa de la oportunidad                           | Resultado                                                                                   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| «Listo para instalación» o «Instalación agendada» | Exige el §2. La segunda cubre la visita adicional y el desfase del aviso que mueve la etapa |
+| «Cliente activo»                                  | No aplica: la venta ya cumplió el paso                                                      |
+| Las demás, incluida «Descartado»                  | Se rechaza                                                                                  |
+
+- **Dónde:** al crear la visita, al agendar una solicitud y al ligar una visita de instalación a otra
+  oportunidad. Vale el vínculo directo y el del origen comercial de la orden o de la solicitud.
+- **Dónde no:** crear o completar una solicitud sin fecha, mover de hora o persona, repetir un alta ya
+  guardada y volver a agendar la misma visita desde pendientes. Tampoco los demás tipos de trabajo.
+- **Rechazo:** 400 `INSTALLATION_REQUIREMENTS_NOT_MET` con `missingFields` y un mensaje que se puede
+  mostrar tal cual. Una oportunidad que no existe en la empresa da 404. No se guarda nada.
+- **Límite entre módulos:** Programación pregunta por un puerto de lectura de CRM; no lee sus tablas ni
+  repite la regla.
+
 ## 6. Qué no cambia
 
 - Las oportunidades que ya están en «Listo para instalación» o después no retroceden. La reactivación
@@ -85,17 +105,19 @@ Sin rutas nuevas ni migración.
 
 ## 7. Criterios de aceptación
 
-| Id   | Criterio                                                                                                                                  |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| CA-1 | Con el §2 cumplido y todo lo demás vacío, la ficha propone el paso y el servidor lo acepta con aviso, aunque el avance sea menor que 75 % |
-| CA-2 | Quitar cada requisito del §2, uno por uno, bloquea el paso y nombra ese requisito y ningún otro                                           |
-| CA-3 | Con «No viable» y lo demás completo, no se propone ni se permite; se lee el texto propio                                                  |
-| CA-4 | Con «Validación técnica requerida» se permite el paso y se lee el aviso del §3                                                            |
-| CA-5 | Persona jurídica o uso no residencial no pide estrato; uso residencial sí                                                                 |
-| CA-6 | En ninguna combinación de datos se propone el paso si el servidor lo rechaza                                                              |
-| CA-7 | Si un requisito se borra entre la comprobación y el guardado, la etapa no cambia y no se crea el suscriptor                               |
-| CA-8 | Desde la ficha y desde Programación se coordina la visita con la misma regla, y ningún texto visible menciona el 75 %                     |
-| CA-9 | Tras el paso, el suscriptor nuevo tiene dirección y documento reales, sin número provisional                                              |
+| Id    | Criterio                                                                                                                                  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| CA-1  | Con el §2 cumplido y todo lo demás vacío, la ficha propone el paso y el servidor lo acepta con aviso, aunque el avance sea menor que 75 % |
+| CA-2  | Quitar cada requisito del §2, uno por uno, bloquea el paso y nombra ese requisito y ningún otro                                           |
+| CA-3  | Con «No viable» y lo demás completo, no se propone ni se permite; se lee el texto propio                                                  |
+| CA-4  | Con «Validación técnica requerida» se permite el paso y se lee el aviso del §3                                                            |
+| CA-5  | Persona jurídica o uso no residencial no pide estrato; uso residencial sí                                                                 |
+| CA-6  | En ninguna combinación de datos se propone el paso si el servidor lo rechaza                                                              |
+| CA-7  | Si un requisito se borra entre la comprobación y el guardado, la etapa no cambia y no se crea el suscriptor                               |
+| CA-8  | Desde la ficha y desde Programación se coordina la visita con la misma regla, y ningún texto visible menciona el 75 %                     |
+| CA-9  | Tras el paso, el suscriptor nuevo tiene dirección y documento reales, sin número provisional                                              |
+| CA-10 | Una petición directa a Programación que incumple el §5.1 se rechaza, nombra lo que falta y no deja visita, orden ni solicitud agendada    |
+| CA-11 | Lo que el §5.1 excluye sigue funcionando igual                                                                                            |
 
 ## 8. Ejecución
 
@@ -104,5 +126,6 @@ Sin rutas nuevas ni migración.
 | 1     | API: función única, contrato y pruebas, con PostgreSQL real para CA-7 y CA-9                                              | `sr-backend`  |
 | 2     | Portal: siguiente paso, pendientes y visita; retirar `INSTALLATION_SCHEDULING_MIN_PROGRESS` en la ficha y en Programación | `fe-platform` |
 | 3     | E2E de CA-1, CA-3 y CA-8, y ajuste de los simulados que usan el 75 %                                                      | `sr-qa`       |
+| 4     | API de Programación (§5.1), con PostgreSQL real para CA-10 y CA-11                                                        | `sr-backend`  |
 
 API y portal se publican juntos: el portal nuevo lee `blockingRequirements`.

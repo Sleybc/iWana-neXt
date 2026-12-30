@@ -10,10 +10,13 @@ import {
   IContractStandingReadPort,
   type ProspectDiscardRow,
 } from '../../privacy/requests/ports/contract-standing-read.port';
+import type { ISubscriberLinkReadPort } from '../../privacy/requests/ports/subscriber-link-read.port';
 import { CrmTitularErasureParticipant } from './titular-erasure/crm-titular-erasure.participant';
 
 @Injectable()
-export class CrmContractStandingReadAdapter implements IContractStandingReadPort {
+export class CrmContractStandingReadAdapter
+  implements IContractStandingReadPort, ISubscriberLinkReadPort
+{
   constructor(
     @Inject(CrmTitularErasureParticipant)
     private readonly crm: Pick<CrmTitularErasureParticipant, 'findUnlinkedSubscribers'>,
@@ -123,6 +126,20 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
       ],
     )) as Array<{ reconciled: boolean }>;
     return rows[0]?.reconciled === true;
+  }
+
+  async findSubscriberIds(
+    partyIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<Map<string, string>> {
+    if (partyIds.length === 0) return new Map();
+    const rows = (await ctx.manager.query(
+      `SELECT DISTINCT ON (party_id) party_id::text AS party_id, id::text AS id
+         FROM subscribers WHERE party_id = ANY($1::uuid[]) AND tenant_id = $2
+        ORDER BY party_id, id`,
+      [partyIds, TenantContext.getOrThrow().tenantId],
+    )) as Array<{ party_id: string; id: string }>;
+    return new Map(rows.map((row) => [row.party_id, row.id]));
   }
 
   /**

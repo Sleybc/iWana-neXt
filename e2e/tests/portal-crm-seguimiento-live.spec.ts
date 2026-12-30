@@ -196,6 +196,46 @@ async function createExpediente(phone: string | null = PHONE) {
 const updateSection = (id: string, section: string, data: Dict) =>
   ok('PATCH', `/crm/expedientes/${id}/sections/${section}`, { data });
 
+/** Etapa y requisitos para coordinar una instalación (MOD05 §5.1). */
+async function makeReadyToInstall(id: string): Promise<void> {
+  await updateSection(id, 'identification', {
+    personType: 'PERSONA_NATURAL',
+    documentType: 'CC',
+    documentNumber: '1000000001',
+    firstName: 'Persona',
+    lastName: 'Sintética',
+  });
+  await updateSection(id, 'location', {
+    address: 'Calle sintética 1',
+    municipality: 'Bogotá',
+    department: 'Cundinamarca',
+    stratum: 3,
+  });
+  await ok('POST', `/crm/expedientes/${id}/consents`, {
+    consentType: 'TRATAMIENTO_DATOS',
+    status: 'ACCEPTED',
+    channel: 'TELEFONO',
+    legalTextVersion: `qa-${RUN_ID}`,
+  });
+  // La ficha consulta el plan de interés en el catálogo: tiene que existir.
+  const plan = await ok<{ id: string }>('POST', '/commercial/catalog/plans', {
+    name: `Plan seguimiento ${randomUUID().slice(0, 8)}`,
+    vatConcept: 'INTERNET_ACCESS',
+    technology: 'FTTH',
+    downloadSpeedMbps: 300,
+    uploadSpeedMbps: 100,
+    installationRule: 'ON_DEMAND',
+  });
+  // Viabilidad y etapa directas: el recorrido comercial no es parte de esta prueba.
+  await db!.query(
+    `UPDATE "${tenantSchema}".expediente_records
+        SET status = 'LISTO_PARA_INSTALACION', status_changed_at = now(),
+            interested_plan_id = $2, feasibility = 'VIABLE'
+      WHERE id = $1`,
+    [id, plan.id],
+  );
+}
+
 const createContact = (id: string, data: Dict) =>
   ok('POST', `/crm/expedientes/${id}/contact-attempts`, {
     channel: 'TELEFONO',
@@ -1033,6 +1073,7 @@ test.describe('MOD05 Seguimiento de la oportunidad contra Portal y API reales', 
   test('visita de instalación programada, reprogramada y cancelada', async ({ page }) => {
     await signIn(page, admin);
     const { id } = await createExpediente();
+    await makeReadyToInstall(id);
     const at = (days: number, time: string) => `${civilDay(days)}T${time}:00-05:00`;
     const schedule = async (title: string, days: number) => {
       const visit = await ok<{ id: string }>('POST', '/wfm/visit-requests', {

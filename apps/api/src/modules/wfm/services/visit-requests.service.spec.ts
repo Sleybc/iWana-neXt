@@ -26,6 +26,7 @@ import {
 } from '@iwana/shared';
 import { VISIT_REQUEST_MISSING_FILTER_VALUE } from '../dto';
 import { categoryKeys } from '../../access-control/tests/category-keys';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
 
 /** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
 const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
@@ -123,6 +124,7 @@ describe('VisitRequestsService', () => {
   let executionOrdersService: { createFromSchedulingWithManager: jest.Mock };
   let crmSubscriberReadPort: { findExpedienteId: jest.Mock };
   let auditService: { logWithin: jest.Mock };
+  const installationPort = { assertCanScheduleInstallation: jest.fn() };
   let sitePermissionScope: { evaluateSite: jest.Mock };
   let organizationSiteReadPort: { findReferenceById: jest.Mock };
 
@@ -131,6 +133,7 @@ describe('VisitRequestsService', () => {
     jest.setSystemTime(new Date('2026-06-01T08:00:00Z'));
 
     mockRunInTenantSchema.mockReset();
+    installationPort.assertCanScheduleInstallation.mockReset().mockResolvedValue(undefined);
     mockTenantContextGetOrThrow.mockReset();
     mockTenantContextGetOrThrow.mockReturnValue(TENANT_CONTEXT);
 
@@ -188,6 +191,10 @@ describe('VisitRequestsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VisitRequestsService,
+        {
+          provide: CrmInstallationSchedulingReadPort,
+          useValue: installationPort,
+        },
         { provide: DataSource, useValue: {} },
         { provide: WfmTenantSettingsReadPort, useValue: tenantService },
         { provide: OperatingWindowResolverService, useValue: operatingWindowResolver },
@@ -949,6 +956,112 @@ describe('VisitRequestsService', () => {
     );
   });
 
+  it.each([
+    [WfmWorkType.INSTALLATION, 1],
+    [WfmWorkType.SUPPORT, 0],
+  ])(
+    'MOD05 §5.1: agendar una solicitud %s consulta los requisitos %d veces y no escribe si se rechaza',
+    async (workType, calls) => {
+      const expedienteId = '550e8400-e29b-41d4-a716-446655440000';
+      const visitRequest = {
+        id: 'vr-install-rules',
+        tenantId: TENANT_CONTEXT.tenantId,
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        workType,
+        priority: WorkOrderPriority.NORMAL,
+        title: 'Visita sintética',
+        address: 'Cra 1 # 2-3',
+        municipality: 'Bogotá',
+        originContext: WorkOrderSourceContext.CRM,
+        originRef: expedienteId,
+      };
+      const manager = buildManager({
+        findOne: jest.fn().mockResolvedValue(visitRequest),
+        save: jest.fn().mockImplementation(async (_entity, entity) => ({ id: 'se', ...entity })),
+      });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+        callback({ manager }),
+      );
+      installationPort.assertCanScheduleInstallation.mockRejectedValue(new Error('sin requisitos'));
+      const actor = { sub: 'admin-001', role: UserRole.ADMIN } as never;
+
+      const result = service.scheduleVisitRequest(
+        visitRequest.id,
+        {
+          assignedUserId: '550e8400-e29b-41d4-a716-446655440000',
+          scheduledStartAt: '2026-06-01T14:00:00Z',
+          scheduledEndAt: '2026-06-01T15:00:00Z',
+          createWorkOrder: false,
+        },
+        actor,
+        permsOf(actor),
+      );
+
+      if (calls === 0) {
+        await result;
+      } else {
+        await expect(result).rejects.toThrow('sin requisitos');
+        expect(installationPort.assertCanScheduleInstallation).toHaveBeenCalledWith(
+          manager,
+          TENANT_CONTEXT.tenantId,
+          expedienteId,
+        );
+        expect(manager.create).not.toHaveBeenCalled();
+        expect(manager.save).not.toHaveBeenCalled();
+        expect(manager.update).not.toHaveBeenCalled();
+      }
+      expect(installationPort.assertCanScheduleInstallation).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it('MOD05 §5.1: con vínculo directo apto y origen comercial no apto rechaza y no escribe', async () => {
+    const eligible = '550e8400-e29b-41d4-a716-446655440001';
+    const notEligible = '550e8400-e29b-41d4-a716-446655440002';
+    const manager = buildManager({
+      findOne: jest.fn().mockResolvedValue({
+        id: 'vr-two-expedientes',
+        tenantId: TENANT_CONTEXT.tenantId,
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        workType: WfmWorkType.INSTALLATION,
+        priority: WorkOrderPriority.NORMAL,
+        title: 'Visita sintética',
+        address: 'Cra 1 # 2-3',
+        municipality: 'Bogotá',
+        expedienteId: eligible,
+        originContext: WorkOrderSourceContext.CRM,
+        originRef: notEligible,
+      }),
+    });
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+      callback({ manager }),
+    );
+    installationPort.assertCanScheduleInstallation.mockImplementation(async (_m, _t, id) => {
+      if (id === notEligible) throw new Error('sin requisitos');
+    });
+    const actor = { sub: 'admin-001', role: UserRole.ADMIN } as never;
+
+    await expect(
+      service.scheduleVisitRequest(
+        'vr-two-expedientes',
+        {
+          assignedUserId: '550e8400-e29b-41d4-a716-446655440000',
+          scheduledStartAt: '2026-06-01T14:00:00Z',
+          scheduledEndAt: '2026-06-01T15:00:00Z',
+          createWorkOrder: false,
+        },
+        actor,
+        permsOf(actor),
+      ),
+    ).rejects.toThrow('sin requisitos');
+
+    expect(
+      installationPort.assertCanScheduleInstallation.mock.calls.map((call) => call[2]),
+    ).toEqual([eligible, notEligible]);
+    expect(manager.create).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(manager.update).not.toHaveBeenCalled();
+  });
+
   it('no toma el ticket de Mesa de ayuda (originRef) como expediente al agendar', async () => {
     const ticketId = '86416cee-14f1-433b-9307-d9ab14bde1a6';
     const visitRequest = {
@@ -1357,6 +1470,8 @@ describe('VisitRequestsService', () => {
       ticketId: null,
       contractId: null,
       originContext: WorkOrderSourceContext.CRM,
+      originRef: '550e8400-e29b-41d4-a716-446655440000',
+      workType: WfmWorkType.INSTALLATION,
       slaDueAt: null,
     };
     const manager = buildManager({
@@ -1380,6 +1495,8 @@ describe('VisitRequestsService', () => {
       { id: 'vr-requires-ctx', tenantId: TENANT_CONTEXT.tenantId },
       expect.objectContaining({ status: VisitRequestStatus.REQUIRES_RESCHEDULE }),
     );
+    // Completar datos sin dar fecha no consulta los requisitos (MOD05 §5.1).
+    expect(installationPort.assertCanScheduleInstallation).not.toHaveBeenCalled();
   });
 
   it('PATCH parcial de contexto con la instancia del DTO no borra los campos no enviados (D11)', async () => {

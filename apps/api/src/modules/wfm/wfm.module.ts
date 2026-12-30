@@ -13,6 +13,7 @@ import {
 import { OrganizationModule } from '../organization/organization.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { ExpedienteDisplayNameReadModule } from '../crm/expedientes/expediente-display-name-read.module';
+import { InstallationSchedulingReadModule } from '../crm/expedientes/installation-scheduling-read.module';
 import { SubscribersModule } from '../crm/subscribers/subscribers.module';
 import { UsersModule } from '../users/users.module';
 import { ExecutionOrderSchedulingModule } from '../tasks/execution-order-scheduling.module';
@@ -54,6 +55,8 @@ import { AuditModule } from '../audit/audit.module';
     OrganizationModule,
     // Nombre del expediente por puerto de CRM (B-11): WFM no importa el servicio ni el módulo de expedientes.
     ExpedienteDisplayNameReadModule,
+    // Etapa y requisitos para coordinar una instalación: los decide CRM (spec MOD05 §5.1).
+    InstallationSchedulingReadModule,
     AuditModule,
     SubscribersModule,
     UsersModule,

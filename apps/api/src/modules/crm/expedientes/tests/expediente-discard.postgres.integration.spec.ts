@@ -62,6 +62,7 @@ import { CatalogItem } from '../../../commercial/entities/catalog-item.entity';
 import { WfmInstallationVisitReadModule } from '../../../wfm/wfm-installation-visit-read.module';
 import { WfmInstallationVisitReadPort } from '../../../wfm/ports/wfm-installation-visit-read.port';
 import { ScheduleConflictService } from '../../../wfm/services/schedule-conflict.service';
+import { InstallationSchedulingReadAdapter } from '../installation-scheduling-read.adapter';
 import { ScheduleEventsService } from '../../../wfm/services/schedule-events.service';
 import { WorkOrdersService } from '../../../wfm/services/work-orders.service';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../../tasks/ports/execution-order-scheduling.port';
@@ -465,6 +466,7 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
           deletedAt: null,
         }),
       } as never,
+      new InstallationSchedulingReadAdapter(),
     );
     visitEvents = new InstallationVisitEventsProcessor(
       {
@@ -1320,12 +1322,13 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
       'una oportunidad en %s no se mueve al agendar ni al cancelar',
       async (status) => {
         const { expedienteId } = await arrange();
-        await query('UPDATE expediente_records SET status = $2 WHERE id = $1', [
-          expedienteId,
-          status,
-        ]);
+        const move = () =>
+          query('UPDATE expediente_records SET status = $2 WHERE id = $1', [expedienteId, status]);
+        // Una oportunidad descartada ya no admite visitas nuevas (MOD05 §5.1): se descarta después.
+        const scheduleFirst = status === 'DESCARTADO' ? await schedule(expedienteId) : null;
+        await move();
         const before = await historyOf(expedienteId);
-        const event = await schedule(expedienteId);
+        const event = scheduleFirst ?? (await schedule(expedienteId));
         await expect(deliverLast(expedienteId)).resolves.toBe('NO_CHANGE');
         await cancelVisit(event.id);
         await expect(deliverLast(expedienteId)).resolves.toBe('NO_CHANGE');

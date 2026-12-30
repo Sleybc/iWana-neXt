@@ -88,9 +88,11 @@ export class BillingTitularErasureParticipant implements TitularErasureParticipa
     let changedDocuments = 0;
     let changedLines = 0;
     let changedPayments = 0;
+    const fileKeys: string[] = [];
     if (mode === 'apply') {
-      // PDF histórico de UISP (ADR-110 D5): trae datos del titular y no se puede redactar; se
-      // retira el objeto (solo del schema en curso, H6) y la clave queda en NULL abajo.
+      // PDF histórico de UISP (ADR-110 D5): trae datos del titular y no se puede redactar; la
+      // clave (solo del schema en curso, H6) queda en NULL abajo y se devuelve para borrarlo
+      // al final de la transacción.
       const pdfKeys = !hasPdf
         ? []
         : normalizeErasureRows<{ key: string; schema: string }>(
@@ -110,7 +112,7 @@ export class BillingTitularErasureParticipant implements TitularErasureParticipa
         if (!schema || !key.startsWith(`${schema}/`)) {
           throw new Error('Clave de PDF importado fuera del schema del tenant.');
         }
-        await this.storage!.deleteObject(key);
+        fileKeys.push(key);
       }
       const updatedDocuments = normalizeErasureRows<IdRow>(
         await qr.query(
@@ -223,6 +225,7 @@ export class BillingTitularErasureParticipant implements TitularErasureParticipa
         selected: documents,
         changed: changedDocuments,
         residual: documentResiduals,
+        ...(fileKeys.length > 0 ? { fileKeys } : {}),
       },
       {
         table: 'billing_document_lines',

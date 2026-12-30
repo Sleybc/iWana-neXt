@@ -54,6 +54,8 @@ export interface ProspectIdentity {
   subscribers: ProspectSubscriber[];
   /** Otras oportunidades con alguno de sus números. */
   otherExpedienteIds: string[];
+  /** Otras con un número que no se puede leer: no se sabe si son de la misma persona. */
+  illegibleExpedienteIds?: string[];
 }
 
 /** Su número puede llevar pegado el dígito de verificación; sin tipo, no se sabe. */
@@ -155,8 +157,14 @@ export abstract class IPersonalDataErasurePort {
     target: PersonalDataErasureTarget,
     ctx: { manager: EntityManager },
   ): Promise<PersonalDataErasurePlan>;
+  /**
+   * No borra archivos: devuelve sus claves. Quien llama las pasa a `removeFiles` como último acto
+   * antes del commit, después de sus escrituras y de la constancia.
+   */
   abstract anonymize(
     input: PersonalDataErasureTarget & { expedienteIds: string[]; actorId: string },
     ctx: { manager: EntityManager },
-  ): Promise<{ categories: ErasureCategory[]; changedRows: number }>;
+  ): Promise<{ categories: ErasureCategory[]; changedRows: number; fileKeys: string[] }>;
+  /** Borra del almacenamiento. No se deshace: dentro de la transacción, para revertir si falla. */
+  abstract removeFiles(fileKeys: string[]): Promise<void>;
 }

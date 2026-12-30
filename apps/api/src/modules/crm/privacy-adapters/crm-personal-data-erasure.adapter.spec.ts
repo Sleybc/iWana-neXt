@@ -1,4 +1,5 @@
 import { ConflictException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { TenantContext } from '@iwana/db';
 import { QueryFailedError, type EntityManager, type QueryRunner } from 'typeorm';
 import { CrmPersonalDataErasureAdapter } from './crm-personal-data-erasure.adapter';
 
@@ -220,6 +221,68 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
           participant() as never,
         ),
     ).toThrow('exige assurance, network y suppliers');
+  });
+
+  const inTenant = <T>(operation: () => Promise<T>): Promise<T> =>
+    TenantContext.run({ tenantId: 'tenant-1', tenantSlug: 'uno', schemaName: 't' }, operation);
+  const withStorage = (deleteObject: jest.Mock) =>
+    new CrmPersonalDataErasureAdapter(
+      participant() as never,
+      participant() as never,
+      participant() as never,
+      participant() as never,
+      participant() as never,
+      participant() as never,
+      participant() as never,
+      undefined,
+      participant() as never,
+      participant() as never,
+      participant() as never,
+      undefined,
+      { deleteObject } as never,
+    );
+
+  it('removeFiles borra cada clave, propaga el fallo y sin storage no da por borrado nada', async () => {
+    const deleteObject = jest.fn().mockResolvedValue(undefined);
+    await inTenant(() => withStorage(deleteObject).removeFiles(['t/a', 't/b']));
+    expect(deleteObject.mock.calls).toEqual([['t/a'], ['t/b']]);
+    // Dos puntos dentro de un nombre no son un segmento «..».
+    await inTenant(() => withStorage(deleteObject).removeFiles(['t/a..pdf']));
+    expect(deleteObject).toHaveBeenLastCalledWith('t/a..pdf');
+    const failing = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error('storage caído'));
+    await expect(
+      inTenant(() => withStorage(failing).removeFiles(['t/a', 't/b', 't/c'])),
+    ).rejects.toThrow('storage caído');
+    expect(loggerError).toHaveBeenCalledWith('Borrado de archivos incompleto: 1 de 3 borrados.');
+    await expect(inTenant(() => adapter.removeFiles(['t/a']))).rejects.toThrow(/requiere storage/u);
+    await expect(adapter.removeFiles([])).resolves.toBeUndefined();
+  });
+
+  it.each(['otro/b', 't/../otro/b', 't-otro/b'])(
+    'removeFiles con la clave %s no borra ninguna',
+    async (foreign) => {
+      const deleteObject = jest.fn();
+      await expect(
+        inTenant(() => withStorage(deleteObject).removeFiles(['t/a', foreign])),
+      ).rejects.toThrow(/fuera del schema/u);
+      expect(deleteObject).not.toHaveBeenCalled();
+    },
+  );
+
+  it('anonymize devuelve cada clave de los participantes una sola vez', async () => {
+    const result = (fileKeys: string[]) => [
+      { table: 't', category: 'FISCAL', selected: 1, changed: 1, residual: 0, fileKeys },
+    ];
+    crm.apply.mockResolvedValue(result(['t/a', 't/b', 't/a']));
+    party.apply.mockResolvedValue(result(['t/b', 't/c']));
+    const applied = await adapter.anonymize(
+      { ...target, expedienteIds: [], actorId: 'actor-1' },
+      { manager },
+    );
+    expect(applied.fileKeys).toEqual(['t/a', 't/b', 't/c']);
   });
 });
 

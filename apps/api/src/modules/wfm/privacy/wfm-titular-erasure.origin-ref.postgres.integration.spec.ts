@@ -409,6 +409,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
       audit,
       unused,
       unused,
+      {} as never,
     );
     executionOrders = new ExecutionOrdersService(
       dataSource,

@@ -20,6 +20,7 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import { categoryKeys } from '../../access-control/tests/category-keys';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
 
 /** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
 const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
@@ -171,6 +172,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VisitRequestsService,
+        { provide: CrmInstallationSchedulingReadPort, useValue: {} },
         { provide: DataSource, useValue: {} },
         { provide: WfmTenantSettingsReadPort, useValue: tenantService },
         { provide: OperatingWindowResolverService, useValue: operatingWindowResolver },

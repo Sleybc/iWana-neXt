@@ -5,9 +5,13 @@ import {
   addCalendarMonths,
   addColombiaBusinessDays,
   AuditAction,
+  RETENTION_EXPIRY_REASONS,
   type DocumentTypeParty,
+  type RetentionCaseErrorCode,
+  type RetentionDecisionReason,
+  type RetentionExpiryReason,
 } from '@iwana/shared';
-import { TenantContext } from '@iwana/db';
+import { summarizeErrorForLog, TenantContext } from '@iwana/db';
 import { bogotaCivilDate, toBogotaCivilDate } from '../ports/privacy-tenant-query';
 import { ConservationDutyService } from './conservation-duty.service';
 import { RetentionAuditPort } from './retention-audit.port';
@@ -57,36 +61,62 @@ const BLOCKING_SUPPRESSION_SQL = `${blockingSuppressionSql('r')} AND EXISTS (
   SELECT 1 FROM data_subject_requests legal
    WHERE ${blockingSuppressionSql('legal')} AND legal.legal_basis = 'DEBER_LEGAL_CONSERVACION')`;
 
-/** Otra sesión tenía tomada la fila más tiempo del que esta espera. */
-const isLockTimeout = (error: unknown): boolean =>
-  (error as { driverError?: { code?: unknown } } | null)?.driverError?.code === '55P03';
+/** Otra sesión está con los mismos registros: se reintenta, no es una falla del caso. */
+const isBusy = (error: unknown): boolean => {
+  const code = (error as { driverError?: { code?: unknown } } | null)?.driverError?.code;
+  if (code === '55P03' || code === '40P01') return true;
+  const response = (error as { response?: { code?: unknown } } | null)?.response;
+  return response?.code === 'PRIVACY_ERASURE_CANDIDATES_CHANGED';
+};
 
-/** Lista cerrada de motivos (conteos y ledger, sin PII). */
-export const RETENTION_EXPIRY_REASONS = [
+/** Sin constancia no se ejecuta: nunca se anota como motivo del caso. */
+export class RetentionAuditError extends Error {}
+
+const DUTY_REASONS: readonly RetentionExpiryReason[] = [
   'OPEN_CONTRACT',
   'CONTRACT_RETENTION',
   'FISCAL_RETENTION',
   'PQR_RETENTION',
-  'PROSPECT_UNRECONCILED',
-  'REQUEST_ACTIVE_HOLD',
-  'REQUEST_CHANGED',
-  'MARK_NOT_ACTIVE',
-  'MISSING_REQUEST_CLOSURE',
-  'MISSING_POLICY',
-  'PORT_UNAVAILABLE',
-  'UNRECONCILED_SCOPE',
-  'ACTIVE_ACCOUNT',
-  'SUPPLIER_LINKED',
-  'TOO_MANY_CANDIDATES',
+];
+/** El caso dejó de cumplir el plazo. */
+const NOT_DUE_REASONS: readonly RetentionExpiryReason[] = ['REQUEST_CHANGED', 'MARK_NOT_ACTIVE'];
+/** Falló la operación, no hay una duda que aclarar. */
+const FAILURE_REASONS: readonly RetentionExpiryReason[] = [
   'PARTICIPANT_ERROR',
   'RESIDUAL_MISMATCH',
-  'CLASSIFICATION_INVALID',
   'SCHEMA_INCOMPATIBLE',
-  'CONTRACT_UNRECONCILED',
-  'FISCAL_UNRECONCILED',
-] as const;
+  'PORT_UNAVAILABLE',
+];
 
-export type RetentionExpiryReason = (typeof RETENTION_EXPIRY_REASONS)[number];
+/** Datos que la constancia de una decisión agrega a la del acto. */
+type DecisionTrail = Record<string, unknown>;
+
+type CaseAttempt =
+  | { done: true; transferPending: boolean }
+  | { done: false; code: RetentionCaseErrorCode }
+  | { done: false; reason: RetentionExpiryReason };
+
+/** Lo decidido sobre un caso; se responde después de confirmar la transacción. */
+export type RetentionCaseDecision =
+  | { ok: true; transferClassificationPending: boolean }
+  | { ok: false; code: RetentionCaseErrorCode; reviewReason?: RetentionExpiryReason };
+
+interface CaseRow {
+  tipo: 'TITULAR' | 'REQUEST';
+  target_id: string;
+  request_id: string | null;
+  eligible_on: string;
+  estado: string;
+  reason_code: RetentionExpiryReason | null;
+}
+
+const CASE_OPERATION = {
+  TITULAR: 'RETENTION_EXPIRY_TITULAR',
+  PROSPECT: 'RETENTION_EXPIRY_PROSPECTO',
+  REQUEST: 'RETENTION_EXPIRY_SOLICITUD',
+} as const;
+
+export { RETENTION_EXPIRY_REASONS, type RetentionExpiryReason };
 
 /**
  * `classify` solo deja en el ledger quién espera una decisión; `apply` anonimiza y minimiza, y ningún
@@ -148,6 +178,10 @@ export interface RetentionExpiryVerification {
   supresionesPorRevisar: number;
   mediaPendiente: number;
   ultimaCorridaCompleta: string | null;
+  /** Última anotación de la tarea diaria entre lo que sigue listado. */
+  ultimaClasificacion: string | null;
+  /** Vencidos que no se pudieron evaluar porque otra sesión los estaba usando. */
+  noEvaluadosPorEstarEnUso: number;
   tenantConciliado: boolean;
 }
 
@@ -259,6 +293,7 @@ export class RetentionExpiryService {
     };
   }
 
+  /** `apply` exige antes una transacción por caso: un archivo borrado no vuelve si se revierte el lote. */
   async runTenantBatch(
     manager: EntityManager,
     input: {
@@ -329,6 +364,210 @@ export class RetentionExpiryService {
     return result;
   }
 
+  /**
+   * Decisión de una persona sobre un solo caso del registro, dentro de la transacción del llamador.
+   * Comparte la exclusión de la tarea diaria sin esperar: entre personas no se excluyen, solo por
+   * las filas. Un rechazo revierte los cambios de datos y deja la anotación y su constancia.
+   */
+  async decideCase(
+    manager: EntityManager,
+    input: { caseId: string; actorId: string; reason: RetentionDecisionReason },
+  ): Promise<RetentionCaseDecision> {
+    if (!this.auditPort) throw new RetentionAuditError('Sin puerto de auditoría');
+    const { caseId, actorId, reason } = input;
+    const trail: DecisionTrail = { caseId, reasonCode: reason };
+    let entityId = caseId;
+    let operation: string = 'RETENTION_EXPIRY';
+    const reject = async (
+      code: RetentionCaseErrorCode,
+      reviewReason?: RetentionExpiryReason,
+    ): Promise<RetentionCaseDecision> => {
+      await this.record(manager, actorId, entityId, {
+        operation,
+        ...trail,
+        result: code,
+        changedRows: 0,
+        ...(reviewReason ? { reviewReason } : {}),
+      });
+      return { ok: false, code, ...(reviewReason ? { reviewReason } : {}) };
+    };
+
+    await manager.query(`SET LOCAL lock_timeout = '1s'`);
+    const lockKey = TenantContext.getOrThrow().tenantId;
+    const lock = (await manager.query(
+      'SELECT pg_try_advisory_xact_lock_shared(hashtext($1)) AS taken',
+      [`hexp:${lockKey}`],
+    )) as Array<{ taken: boolean }>;
+    if (!lock[0]?.taken) return reject('RETENTION_REVIEW_RUNNING');
+
+    let row: CaseRow | undefined;
+    try {
+      row = await this.withSavepoint(manager, 'hexp_fila', async () => {
+        await this.lockPolicies(manager, 'SHARE');
+        const rows = (await manager.query(
+          `SELECT tipo, target_id::text AS target_id, request_id::text AS request_id,
+                  eligible_on::text AS eligible_on, estado, reason_code
+             FROM privacy_retention_expiry_runs
+            WHERE id = $1::uuid AND rules_version = $2 FOR UPDATE NOWAIT`,
+          [caseId, RETENTION_EXPIRY_RULES_VERSION],
+        )) as CaseRow[];
+        return rows[0];
+      });
+    } catch (error) {
+      if (!isBusy(error)) throw error;
+      return reject('RETENTION_CASE_IN_USE');
+    }
+    if (!row) return reject('RETENTION_CASE_NOT_FOUND');
+    const type = row.tipo === 'REQUEST' ? 'REQUEST' : row.request_id ? 'TITULAR' : 'PROSPECT';
+    entityId = row.target_id;
+    operation = CASE_OPERATION[type];
+    if (row.estado === 'COMPLETE') return reject('RETENTION_ALREADY_DONE');
+    if (row.estado !== 'PENDING' && row.estado !== 'FAILED')
+      return reject('RETENTION_REVIEW_REQUIRED', row.reason_code ?? undefined);
+    if (reason === 'DEFERRED_ERASURE' && type !== 'TITULAR')
+      return reject('RETENTION_REASON_NOT_ALLOWED');
+
+    await manager.query('SAVEPOINT hexp_caso');
+    let attempt: CaseAttempt;
+    try {
+      attempt = await this.attemptCase(manager, actorId, type, row, trail);
+    } catch (error) {
+      if (error instanceof RetentionAuditError) throw error;
+      this.logger.warn(`Intento sobre un caso vencido revertido: ${summarizeErrorForLog(error)}`);
+      attempt = isBusy(error)
+        ? { done: false, code: 'RETENTION_CASE_IN_USE' }
+        : { done: false, reason: this.toReasonCode(error) };
+    }
+    if (attempt.done) {
+      await manager.query('RELEASE SAVEPOINT hexp_caso');
+      return { ok: true, transferClassificationPending: attempt.transferPending };
+    }
+    await manager.query('ROLLBACK TO SAVEPOINT hexp_caso');
+    await manager.query('RELEASE SAVEPOINT hexp_caso');
+
+    const failure = 'reason' in attempt ? attempt.reason : null;
+    const code: RetentionCaseErrorCode =
+      'code' in attempt
+        ? attempt.code
+        : DUTY_REASONS.includes(attempt.reason)
+          ? 'RETENTION_DUTY_APPEARED'
+          : NOT_DUE_REASONS.includes(attempt.reason)
+            ? 'RETENTION_NOT_DUE'
+            : FAILURE_REASONS.includes(attempt.reason)
+              ? 'RETENTION_ATTEMPT_FAILED'
+              : 'RETENTION_REVIEW_REQUIRED';
+    if (code === 'RETENTION_DUTY_APPEARED' || code === 'RETENTION_NOT_DUE') {
+      await manager.query('DELETE FROM privacy_retention_expiry_runs WHERE id = $1::uuid', [
+        caseId,
+      ]);
+      return reject(code);
+    }
+    if (failure) {
+      await manager.query(
+        `UPDATE privacy_retention_expiry_runs
+            SET estado = 'FAILED', reason_code = $2, changed_rows = 0, completed_at = now()
+          WHERE id = $1::uuid`,
+        [caseId, failure],
+      );
+    }
+    return reject(code, failure ?? undefined);
+  }
+
+  private async attemptCase(
+    manager: EntityManager,
+    actorId: string,
+    type: 'TITULAR' | 'PROSPECT' | 'REQUEST',
+    row: CaseRow,
+    trail: DecisionTrail,
+  ): Promise<CaseAttempt> {
+    const today = bogotaCivilDate(new Date());
+    const complete = { ...trail, result: 'COMPLETE' };
+    const done = { done: true, transferPending: false } as const;
+    const notDue = { done: false, code: 'RETENTION_NOT_DUE' } as const;
+    if (type === 'TITULAR') {
+      const reason = await this.processTitular(
+        manager,
+        actorId,
+        { partyId: row.target_id, requestId: row.request_id!, eligibleOn: row.eligible_on },
+        complete,
+      );
+      return reason ? { done: false, reason } : done;
+    }
+    if (type === 'REQUEST') {
+      // Con la fila tomada: estado terminal y plazo se leen otra vez, con la misma selección.
+      await manager.query('SELECT 1 FROM data_subject_requests WHERE id = $1::uuid FOR UPDATE', [
+        row.target_id,
+      ]);
+      const { eligible } = await this.selectSolicitudes(manager, today, null, row.target_id);
+      const item = eligible[0];
+      if (!item) return notDue;
+      if (item.unreconciled) return { done: false, reason: item.unreconciled };
+      const reason = await this.processSolicitud(manager, actorId, item, today, {
+        ...complete,
+        changedRows: 1,
+      });
+      if (!reason) return done;
+      // Con un traslado sin clasificar se minimiza y además se informa la retención.
+      if (await this.isComplete(manager, 'REQUEST', row.target_id))
+        return { done: true, transferPending: true };
+      return { done: false, reason };
+    }
+    const stillDue = async (): Promise<DueProspect | undefined> =>
+      (await this.dueProspects(manager, today)).due.find(
+        (item) => item.expedienteId === row.target_id,
+      );
+    const item = await stillDue();
+    if (!item) return notDue;
+    const decisions = await this.decideProspects(manager, [item], today);
+    const { outcome } = decisions.get(item.expedienteId)!;
+    if (outcome === 'RETAIN') return { done: false, code: 'RETENTION_DUTY_APPEARED' };
+    if (outcome !== 'EXPIRE') return { done: false, reason: outcome };
+    const result = {
+      needsAttention: false,
+      prospectos: 0,
+      failed: 0,
+      reasons: {} as Partial<Record<RetentionExpiryReason, number>>,
+    };
+    const retained = await this.expireProspects(
+      manager,
+      actorId,
+      today,
+      [item],
+      decisions,
+      new Set(),
+      result,
+      complete,
+    );
+    if (result.prospectos === 1 && result.failed === 0 && retained.length === 0) return done;
+    if (!(await stillDue())) return notDue;
+    if (retained.length > 0) return { done: false, code: 'RETENTION_DUTY_APPEARED' };
+    const reason = Object.keys(result.reasons)[0] as RetentionExpiryReason | undefined;
+    return reason ? { done: false, reason } : { done: false, code: 'RETENTION_CASE_IN_USE' };
+  }
+
+  /** La constancia va en la transacción del acto; si falla, se revierte todo. */
+  private async record(
+    manager: EntityManager,
+    actorId: string,
+    entityId: string,
+    newValue: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await this.auditPort?.logWithin(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'RetentionExpiryRun',
+          entityId,
+          userId: actorId,
+          newValue,
+        },
+        manager,
+      );
+    } catch (error) {
+      throw new RetentionAuditError(error instanceof Error ? error.message : 'audit');
+    }
+  }
+
   async verifyTenant(manager: EntityManager, today?: string): Promise<RetentionExpiryVerification> {
     const civilToday = today ?? bogotaCivilDate(new Date());
     const titulares = await this.selectTitulares(manager, civilToday, null);
@@ -342,8 +581,15 @@ export class RetentionExpiryService {
       solicitudes: 0,
       total: 0,
     };
-    for (const item of pendientes)
-      if (!(await this.titularBlocker(manager, item))) esperanDecision.titulares += 1;
+    let enUso = 0;
+    for (const item of pendientes) {
+      try {
+        if (!(await this.titularBlocker(manager, item))) esperanDecision.titulares += 1;
+      } catch (error) {
+        if (!isBusy(error)) throw error;
+        enUso += 1;
+      }
+    }
     for (const item of solicitudes.eligible)
       if (!item.alreadyComplete && !(await this.requestBlocker(manager, item)))
         esperanDecision.solicitudes += 1;
@@ -366,9 +612,11 @@ export class RetentionExpiryService {
       [await this.blockedPartyIds(manager), RETENTION_EXPIRY_RULES_VERSION],
     )) as Array<{ total: number }>;
     const corridas = (await manager.query(
-      `SELECT max(completed_at)::text AS last FROM privacy_retention_expiry_runs
-        WHERE estado = 'COMPLETE'`,
-    )) as Array<{ last: string | null }>;
+      `SELECT max(completed_at) FILTER (WHERE estado = 'COMPLETE')::text AS last,
+              max(completed_at) FILTER (WHERE estado IN ('PENDING', 'ATTENTION_REQUIRED'))::text
+                AS classified
+         FROM privacy_retention_expiry_runs`,
+    )) as Array<{ last: string | null; classified: string | null }>;
     const counts = {
       vencidosSinProcesar: pendientes.length + prospectos.eligible.length,
       esperanDecision,
@@ -376,7 +624,8 @@ export class RetentionExpiryService {
         pendientes.length +
         prospectos.eligible.length +
         solicitudes.eligible.length -
-        esperanDecision.total,
+        esperanDecision.total -
+        enUso,
       antiguedadMasAntigua: this.oldestEligible([
         ...pendientes.map((item) => item.eligibleOn),
         ...prospectos.eligible.map((item) => item.eligibleOn),
@@ -389,10 +638,13 @@ export class RetentionExpiryService {
       supresionesPorRevisar: (await this.selectManualReviews(manager, civilToday)).length,
       mediaPendiente: 0,
       ultimaCorridaCompleta: corridas[0]?.last ?? null,
+      ultimaClasificacion: corridas[0]?.classified ?? null,
+      noEvaluadosPorEstarEnUso: enUso,
       tenantConciliado: false,
     };
     counts.tenantConciliado =
       counts.requierenRevision === 0 &&
+      counts.noEvaluadosPorEstarEnUso === 0 &&
       counts.solicitudesSinCierre === 0 &&
       counts.tareasClasificacionVencidas === 0 &&
       counts.titularesBloqueadosSinSolicitud === 0 &&
@@ -719,6 +971,7 @@ export class RetentionExpiryService {
         parties = await this.titularPartyPort.findByNumbers([...new Set(hmacs)], { manager });
       });
     } catch (error) {
+      if (isBusy(error)) throw error;
       const outcome = this.toReasonCode(error);
       for (const id of ids) decisions.set(id, { ...none, outcome });
       return decisions;
@@ -741,6 +994,7 @@ export class RetentionExpiryService {
         );
         if (!retained) return;
       } catch (error) {
+        if (isBusy(error)) throw error;
         found = this.toReasonCode(error);
       }
       if (group.length === 1) {
@@ -752,6 +1006,19 @@ export class RetentionExpiryService {
       await findPqr(group.slice(half));
     };
     await findPqr(ids);
+    // Una PQR en una oportunidad de número ilegible puede ser de la misma persona: es una duda.
+    let illegiblePqr: boolean | RetentionExpiryReason = false;
+    const illegibleOthers = identities.flatMap((identity) => identity.illegibleExpedienteIds ?? []);
+    if (illegibleOthers.length > 0) {
+      try {
+        illegiblePqr = await this.withSavepoint(manager, 'hexp_pqr', () =>
+          this.hasProspectDuty(manager, [...new Set(illegibleOthers)], today),
+        );
+      } catch (error) {
+        if (isBusy(error)) throw error;
+        illegiblePqr = this.toReasonCode(error);
+      }
+    }
     const now = new Date(`${today}T12:00:00-05:00`);
     const illegibleIds = new Set<string>();
     for (const { expedienteId, hasSubscriber } of pending) {
@@ -760,6 +1027,7 @@ export class RetentionExpiryService {
         unreadable = false,
         subscribers = [],
         otherExpedienteIds: expedienteIds = [],
+        illegibleExpedienteIds: illegibleExpedientes = [],
       } = identityOf.get(expedienteId) ?? {};
       const forms = documents.flatMap(({ hmacs, doubtful }) => [...hmacs, ...doubtful]);
       const owned: Array<{ partyId: string | null; document: TitularDocument }> = [];
@@ -802,8 +1070,13 @@ export class RetentionExpiryService {
             async () => (await this.duty.evaluate(manager, partyId, document, now, proven)).applies,
           );
         } catch (error) {
+          if (isBusy(error)) throw error;
           reason ??= this.toReasonCode(error);
         }
+      }
+      if (illegibleExpedientes.length > 0) {
+        if (illegiblePqr === true) doubt = true;
+        else if (illegiblePqr) reason ??= illegiblePqr;
       }
       decisions.set(expedienteId, {
         outcome: retained ? 'RETAIN' : (reason ?? (doubt ? 'UNRECONCILED_SCOPE' : 'EXPIRE')),
@@ -849,6 +1122,7 @@ export class RetentionExpiryService {
     manager: EntityManager,
     today: string,
     cursor: RetentionExpiryCursor | null,
+    onlyId: string | null = null,
   ): Promise<{
     scanned: number;
     sinCierre: number;
@@ -872,13 +1146,14 @@ export class RetentionExpiryService {
                  WHERE ${BLOCKING_SUPPRESSION_SQL})) AS retained
          FROM data_subject_requests r
         WHERE r.status IN ('RESUELTA', 'NO_PROCEDENTE', 'TRASLADADA', 'DESISTIDA')
-          AND r.minimized_at IS NULL
+          AND r.minimized_at IS NULL AND ($3::uuid IS NULL OR r.id = $3::uuid)
         ORDER BY COALESCE(r.closed_at, r.resolved_at), r.id`,
       [
         await this.blockedPartyIds(manager),
         (await this.awaitingReviews(manager)).flatMap(({ retained }) =>
           retained.map((row) => row.id),
         ),
+        onlyId,
       ],
     )) as Array<{
       id: string;
@@ -1013,7 +1288,7 @@ export class RetentionExpiryService {
             outcome.titulares += 1;
         } catch (error) {
           // Alguien lo está usando: queda como estaba hasta la próxima corrida.
-          if (!isLockTimeout(error)) throw error;
+          if (!isBusy(error)) throw error;
           outcome.needsAttention = true;
         }
         continue;
@@ -1158,6 +1433,7 @@ export class RetentionExpiryService {
       failed: number;
       reasons: Partial<Record<RetentionExpiryReason, number>>;
     },
+    trail?: DecisionTrail,
   ): Promise<string[]> {
     const locked: string[] = [];
     for (const item of items) {
@@ -1172,6 +1448,7 @@ export class RetentionExpiryService {
         if (taken) locked.push(expedienteId);
         else outcome.needsAttention = true;
       } catch (error) {
+        if (trail && isBusy(error)) throw error;
         await this.failProspect(manager, item, this.toReasonCode(error), outcome);
       }
     }
@@ -1206,7 +1483,8 @@ export class RetentionExpiryService {
           requestId: null,
           eligibleOn: item.eligibleOn,
         },
-        () => this.anonymizeProspect(manager, actorId, item),
+        () => this.anonymizeProspect(manager, actorId, item, trail),
+        Boolean(trail),
       );
       if (reason) {
         outcome.failed += 1;
@@ -1333,7 +1611,7 @@ export class RetentionExpiryService {
       const scope = await this.titularScope(manager, item, item.document, false);
       return typeof scope === 'string' ? scope : null;
     } catch (error) {
-      if (isLockTimeout(error)) throw error;
+      if (isBusy(error)) throw error;
       return this.toReasonCode(error);
     } finally {
       await manager.query('ROLLBACK TO SAVEPOINT hexp_alcance');
@@ -1402,6 +1680,7 @@ export class RetentionExpiryService {
     manager: EntityManager,
     actorId: string,
     item: { partyId: string; requestId: string; eligibleOn: string },
+    trail?: DecisionTrail,
   ): Promise<RetentionExpiryReason | null> {
     if (!this.erasurePort || !this.titularPartyPort)
       return this.fail(
@@ -1480,11 +1759,12 @@ export class RetentionExpiryService {
     const scope = await this.titularScope(manager, item, document, true);
     if (typeof scope === 'string')
       return this.fail(manager, 'TITULAR', item.partyId, item.requestId, item.eligibleOn, scope);
-    let changedRows = 0;
+    let applied: { changedRows: number; fileKeys: string[] };
     try {
-      const applied = await this.erasurePort.anonymize({ ...scope, actorId }, { manager });
-      changedRows = applied.changedRows;
+      applied = await this.erasurePort.anonymize({ ...scope, actorId }, { manager });
     } catch (error) {
+      if (isBusy(error)) throw error;
+      this.logger.warn(`Anonimización revertida: ${summarizeErrorForLog(error)}`);
       return this.fail(
         manager,
         'TITULAR',
@@ -1494,6 +1774,7 @@ export class RetentionExpiryService {
         this.toReasonCode(error),
       );
     }
+    const { changedRows, fileKeys } = applied;
     await this.closeBlockedMark(manager, item.partyId, item.requestId, actorId);
     await this.writeLedger(
       manager,
@@ -1504,16 +1785,13 @@ export class RetentionExpiryService {
       'COMPLETE',
       changedRows,
     );
-    await this.auditPort?.logWithin(
-      {
-        action: AuditAction.UPDATE,
-        entityType: 'RetentionExpiryRun',
-        entityId: item.partyId,
-        userId: actorId,
-        newValue: { operation: 'RETENTION_EXPIRY_TITULAR', requestId: item.requestId, changedRows },
-      },
-      manager,
-    );
+    await this.record(manager, actorId, item.partyId, {
+      operation: 'RETENTION_EXPIRY_TITULAR',
+      requestId: item.requestId,
+      changedRows,
+      ...trail,
+    });
+    await this.erasurePort.removeFiles(fileKeys);
     return null;
   }
 
@@ -1565,6 +1843,7 @@ export class RetentionExpiryService {
     manager: EntityManager,
     actorId: string,
     item: DueProspect,
+    trail?: DecisionTrail,
   ): Promise<RetentionExpiryReason | null> {
     // P3: el UUID solo alimenta la marca anonymized_request_id del expediente
     // (diseño vigente del adaptador); el ledger guarda request_id NULL.
@@ -1585,14 +1864,15 @@ export class RetentionExpiryService {
         item.eligibleOn,
         'UNRECONCILED_SCOPE',
       );
-    let changedRows = 0;
+    let applied: { changedRows: number; fileKeys: string[] };
     try {
-      const applied = await this.erasurePort!.anonymize(
+      applied = await this.erasurePort!.anonymize(
         { ...target, expedienteIds: [item.expedienteId], actorId },
         { manager },
       );
-      changedRows = applied.changedRows;
     } catch (error) {
+      if (isBusy(error)) throw error;
+      this.logger.warn(`Anonimización revertida: ${summarizeErrorForLog(error)}`);
       return this.fail(
         manager,
         'TITULAR',
@@ -1602,6 +1882,7 @@ export class RetentionExpiryService {
         this.toReasonCode(error),
       );
     }
+    const { changedRows, fileKeys } = applied;
     await this.writeLedger(
       manager,
       'TITULAR',
@@ -1611,16 +1892,12 @@ export class RetentionExpiryService {
       'COMPLETE',
       changedRows,
     );
-    await this.auditPort?.logWithin(
-      {
-        action: AuditAction.UPDATE,
-        entityType: 'RetentionExpiryRun',
-        entityId: item.expedienteId,
-        userId: actorId,
-        newValue: { operation: 'RETENTION_EXPIRY_PROSPECTO', changedRows },
-      },
-      manager,
-    );
+    await this.record(manager, actorId, item.expedienteId, {
+      operation: 'RETENTION_EXPIRY_PROSPECTO',
+      changedRows,
+      ...trail,
+    });
+    await this.erasurePort!.removeFiles(fileKeys);
     return null;
   }
 
@@ -1629,6 +1906,7 @@ export class RetentionExpiryService {
     actorId: string,
     item: { requestId: string; anchor: string | null; eligibleOn: string },
     today: string,
+    trail?: DecisionTrail,
   ): Promise<RetentionExpiryReason | null> {
     const locked = (await manager.query(
       `SELECT id::text AS id, status AS status, party_id::text AS party_id,
@@ -1722,16 +2000,11 @@ export class RetentionExpiryService {
       'COMPLETE',
       1,
     );
-    await this.auditPort?.logWithin(
-      {
-        action: AuditAction.UPDATE,
-        entityType: 'RetentionExpiryRun',
-        entityId: item.requestId,
-        userId: actorId,
-        newValue: { operation: 'RETENTION_EXPIRY_SOLICITUD', transferKind: kind },
-      },
-      manager,
-    );
+    await this.record(manager, actorId, item.requestId, {
+      operation: 'RETENTION_EXPIRY_SOLICITUD',
+      transferKind: kind,
+      ...trail,
+    });
     return kind === 'UNCLASSIFIED' ? 'REQUEST_ACTIVE_HOLD' : null;
   }
 
@@ -1848,10 +2121,14 @@ export class RetentionExpiryService {
       eligibleOn: string;
     },
     operation: () => Promise<RetentionExpiryReason | null>,
+    human = false,
   ): Promise<RetentionExpiryReason | null> {
     try {
       return await this.withSavepoint(manager, name, operation);
     } catch (error) {
+      // En la decisión de una persona no son motivos del caso: los responde `decideCase`.
+      if (human && (isBusy(error) || error instanceof RetentionAuditError)) throw error;
+      this.logger.warn(`Caso revertido: ${summarizeErrorForLog(error)}`);
       const reason = this.toReasonCode(error);
       const terminal = reason === 'PARTICIPANT_ERROR' || reason === 'RESIDUAL_MISMATCH';
       // B2-R2: el throw revierte el objetivo, pero el acto queda registrado
@@ -1905,13 +2182,14 @@ export class RetentionExpiryService {
     await manager.query(
       `INSERT INTO privacy_retention_expiry_runs
          (tipo, target_id, request_id, eligible_on, rules_version, estado, changed_rows, completed_at, reason_code)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $6 = 'PENDING' THEN NULL ELSE now() END, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
        ON CONFLICT (tipo, target_id, rules_version) DO UPDATE SET
          estado = EXCLUDED.estado, changed_rows = EXCLUDED.changed_rows,
          completed_at = EXCLUDED.completed_at, eligible_on = EXCLUDED.eligible_on,
          request_id = COALESCE(EXCLUDED.request_id, privacy_retention_expiry_runs.request_id),
           reason_code = EXCLUDED.reason_code
-       WHERE privacy_retention_expiry_runs.estado <> 'COMPLETE'`,
+       WHERE privacy_retention_expiry_runs.estado <> 'COMPLETE'
+         AND (privacy_retention_expiry_runs.estado <> 'FAILED' OR EXCLUDED.estado = 'COMPLETE')`,
       [
         tipo,
         targetId,
@@ -1991,10 +2269,13 @@ export class RetentionExpiryService {
   }
 
   /** Una vez por lote y antes de seleccionar: lo que se seleccione después ve el plazo confirmado. */
-  private async lockPolicies(manager: EntityManager): Promise<void> {
+  private async lockPolicies(
+    manager: EntityManager,
+    strength: 'UPDATE' | 'SHARE' = 'UPDATE',
+  ): Promise<void> {
     await manager.query(
       `SELECT category FROM retention_policies WHERE category = ANY($1)
-        ORDER BY category FOR UPDATE`,
+        ORDER BY category FOR ${strength}`,
       [
         [
           'IDENTIFICACION_DIRECCION_CONTRATO_SUSCRIPTOR',

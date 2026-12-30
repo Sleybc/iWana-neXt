@@ -129,6 +129,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // existentes de plantillas, solo `added`.
     // Migración 253: `me/effective-permissions` admite además a `WAREHOUSE`; sin ella el portal no
     // carga sus permisos.
+    // Datos vencidos: la lista (`privacy.read`) y la decisión por caso (`privacy.manage`), solo
+    // `added`.
     const admittedDebtDifferences = new Set([
       'route GET /access-control/me/effective-permissions :: @Roles',
       'route GET /tasks/execution-order-templates/in-use :: added',
@@ -154,6 +156,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route GET /wfm/visit-requests :: allowed[SALES] gained',
       'route GET /wfm/visit-requests :: scope',
       'route PATCH /crm/expedientes/:id/next-contact :: added',
+      'route GET /privacy/retention-expiry :: added',
+      'route POST /privacy/retention-expiry/:id/anonymize :: added',
     ]);
     expect(
       fixture.admittedDifferences.filter(

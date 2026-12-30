@@ -106,6 +106,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     lockScope: jest.fn(),
     plan: jest.fn(),
     anonymize: jest.fn(),
+    removeFiles: jest.fn(),
   };
   const billingStandingPort = {
     lastFiscalDocumentAt: jest.fn(),
@@ -850,6 +851,7 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
     erasurePort.anonymize.mockResolvedValue({
       categories: ['IDENTIFICACION'],
       changedRows: 2,
+      fileKeys: ['t/a'],
     });
 
     await service.transition(
@@ -881,6 +883,10 @@ describe('PrivacyRequestsService — cobertura de operaciones', () => {
         }),
       }),
       manager,
+    );
+    expect(erasurePort.removeFiles).toHaveBeenCalledWith(['t/a']);
+    expect(erasurePort.removeFiles.mock.invocationCallOrder[0]).toBeGreaterThan(
+      auditService.logWithin.mock.invocationCallOrder[0]!,
     );
     expect(auditService.log).not.toHaveBeenCalled();
   });

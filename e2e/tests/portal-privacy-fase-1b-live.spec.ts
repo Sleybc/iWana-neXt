@@ -743,8 +743,9 @@ async function createVisitAndOrder(
       originContext: 'CRM',
       originRef: fixture.id,
       originLabel: `${FIXTURE_PREFIX} ${session.tag}`,
-      workType: 'INSTALLATION',
-      title: `Instalación sintética ${session.tag}`,
+      // Un prospecto no admite visita de instalación (MOD05 §5.1); la anonimización es la misma.
+      workType: 'TECHNICAL_VISIT',
+      title: `Visita técnica sintética ${session.tag}`,
       description: 'Trabajo sintético de verificación de anonimización.',
       address: fixture.address,
       municipality: 'Bogotá',

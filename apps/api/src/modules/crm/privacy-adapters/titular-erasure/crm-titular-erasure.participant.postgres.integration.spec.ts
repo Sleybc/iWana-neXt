@@ -295,7 +295,9 @@ describeWithDb('B1c — supresión CRM sobre migraciones tenant reales', () => {
       changed: 2,
       residual: 0,
     });
-    expect(storage.deleteObject.mock.calls.map(([key]) => key).sort()).toEqual([
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+    const fileKeys = applied.find((r) => r.table === 'subscriber_documents')?.fileKeys ?? [];
+    expect([...fileKeys].sort()).toEqual([
       `${schemaName}/subscribers/own-1.enc`,
       `${schemaName}/subscribers/own-2.enc`,
     ]);

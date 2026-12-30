@@ -27,6 +27,7 @@ import { PlatformAuditService } from '../../../audit/platform-audit.service';
 import { WfmInstallationVisitReadModule } from '../../../wfm/wfm-installation-visit-read.module';
 import { WfmInstallationVisitReadPort } from '../../../wfm/ports/wfm-installation-visit-read.port';
 import { ScheduleConflictService } from '../../../wfm/services/schedule-conflict.service';
+import { InstallationSchedulingReadAdapter } from '../installation-scheduling-read.adapter';
 import { ScheduleEventsService } from '../../../wfm/services/schedule-events.service';
 import { WorkOrdersService } from '../../../wfm/services/work-orders.service';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../../tasks/ports/execution-order-scheduling.port';
@@ -229,6 +230,7 @@ describeWithDb('Seguimiento de la oportunidad — PostgreSQL real', () => {
           deletedAt: null,
         }),
       } as never,
+      new InstallationSchedulingReadAdapter(),
     );
   }, 300_000);
 
@@ -407,6 +409,26 @@ describeWithDb('Seguimiento de la oportunidad — PostgreSQL real', () => {
       };
     };
     const first = window(3);
+    // Coordinar la instalación exige etapa y requisitos (MOD05 §5.1). La autorización de apoyo se
+    // retira después de crear la visita: el historial de autorizaciones de abajo es otro.
+    await query(
+      `UPDATE expediente_records
+          SET status = 'LISTO_PARA_INSTALACION', person_type = 'NATURAL', document_type = 'CC',
+              document_number_encrypted = 'valor-sintetico',
+              phone_primary_encrypted = 'valor-sintetico', address = 'Dirección sintética',
+              municipality = 'Municipio sintético', stratum = 3, interested_plan_id = $2,
+              feasibility = 'VIABLE'
+        WHERE id = $1`,
+      [id, randomUUID()],
+    );
+    const [readiness] = await query<Array<{ id: string }>>(
+      `INSERT INTO consent_records
+         (tenant_id, expediente_id, prospect_id, consent_type, status, accepted, channel,
+          obtained_at, legal_text_version)
+       VALUES ($1, $2, $2, 'TRATAMIENTO_DATOS', 'ACEPTADO', true, 'WEB', now(), 'privacy-v1')
+       RETURNING id::text AS id`,
+      [tenantA.tenantId, id],
+    );
     const event = await inTenant(() =>
       scheduleEvents.create(
         {
@@ -419,6 +441,7 @@ describeWithDb('Seguimiento de la oportunidad — PostgreSQL real', () => {
         dispatcher,
       ),
     );
+    await query('DELETE FROM consent_records WHERE id = $1', [readiness!.id]);
     const second = window(6);
     await inTenant(async () => {
       const current = await scheduleEvents.getById(event.id, dispatcher, []);

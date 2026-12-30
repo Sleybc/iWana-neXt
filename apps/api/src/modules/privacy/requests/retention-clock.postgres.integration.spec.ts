@@ -88,6 +88,7 @@ describeWithDb('Retención del suscriptor (O-1) en PostgreSQL real', () => {
     }),
     plan: jest.fn(),
     anonymize: jest.fn(),
+    removeFiles: jest.fn(),
   };
   const mediaService = { findOne: jest.fn(), getPrivacyEvidenceSignedUrl: jest.fn() };
   const effectivePermissionsService = { getEffectivePermissionsForUser: jest.fn() };

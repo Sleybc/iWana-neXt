@@ -543,6 +543,7 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   'privacy/purposes/purposes.controller.ts',
   'privacy/requests/requests.controller.ts',
   'privacy/retention/retention.controller.ts',
+  'privacy/retention/retention-expiry-cases.controller.ts',
   // Ola 3 (ADR-120): inventario, compras, facturación y contrato del operador.
   'inventory/inventory.controller.ts',
   'inventory/purchasing.controller.ts',

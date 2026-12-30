@@ -26,6 +26,7 @@ import { ScheduleRecommendationsService } from '../services/schedule-recommendat
 import { VisitRequestsService } from '../services/visit-requests.service';
 import { NonRealizationCausesService } from '../services/non-realization-causes.service';
 import { NonRealizationSlaService } from '../services/non-realization-sla.service';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
 
 type TenantCtx = { tenantId: string; schemaName: string };
 
@@ -186,6 +187,7 @@ describe('WfmController tenant isolation', () => {
           },
         },
         ScheduleEventsService,
+        { provide: CrmInstallationSchedulingReadPort, useValue: {} },
         { provide: UsersService, useValue: {} },
         { provide: AuditService, useValue: { logWithin: jest.fn() } },
         {

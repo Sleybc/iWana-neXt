@@ -73,12 +73,14 @@ import {
 } from './parked-visit';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { lockScheduleAssignee } from './schedule-assignee-lock';
+import { assertInstallationExpedientes } from './assert-installation-expedientes';
 import { assertSchedulableAssignee, isSchedulableAssignee } from './schedulable-assignee';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { reassignOpenWorkOrder, WorkOrdersService } from './work-orders.service';
 import { seesAllDispatch, type WfmActorPermissions } from './wfm-actor-permissions';
 import { CrmExpedienteDisplayNameReadPort } from '../../crm/ports/crm-expediente-display-name-read.port';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
 import { OrganizationSiteReadPort } from '../../organization/ports/organization-site-read.port';
 import { EffectivePermissionScopePort } from '../../access-control/ports/effective-permission-scope.port';
 import { AuditService } from '../../audit/audit.service';
@@ -195,6 +197,8 @@ export class VisitRequestsService {
     private readonly sitePermissionScope: EffectivePermissionScopePort,
     @Inject(OrganizationSiteReadPort)
     private readonly organizationSiteReadPort: OrganizationSiteReadPort,
+    @Inject(CrmInstallationSchedulingReadPort)
+    private readonly installationSchedulingPort: CrmInstallationSchedulingReadPort,
     @Optional()
     @Inject(EXECUTION_ORDER_SCHEDULING_PORT)
     private readonly executionOrdersService?: ExecutionOrderSchedulingPort,
@@ -1045,6 +1049,15 @@ export class VisitRequestsService {
           )
         : null;
       if (!savedEvent) {
+        // Se va a crear una visita: la oportunidad debe poder instalarse. Antes de cerrar la anterior.
+        if (visitRequest.workType === WfmWorkType.INSTALLATION) {
+          await assertInstallationExpedientes(
+            this.installationSchedulingPort,
+            qr.manager,
+            tenantId,
+            [resolvedExpedienteId, originExpedienteId(visitRequest)],
+          );
+        }
         // Con su orden anulada, cancelada o no ejecutada, la visita anterior se cierra y se crea otra.
         await this.cancelParkedVisit(
           qr.manager,

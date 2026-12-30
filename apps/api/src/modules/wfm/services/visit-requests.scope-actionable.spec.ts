@@ -24,6 +24,7 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import { categoryKeys } from '../../access-control/tests/category-keys';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
 
 /** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
 const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
@@ -174,6 +175,7 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VisitRequestsService,
+        { provide: CrmInstallationSchedulingReadPort, useValue: {} },
         { provide: DataSource, useValue: {} },
         { provide: WfmTenantSettingsReadPort, useValue: tenantService },
         {

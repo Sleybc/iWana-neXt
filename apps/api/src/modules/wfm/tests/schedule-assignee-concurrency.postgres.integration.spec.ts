@@ -311,6 +311,7 @@ describeWithDb('WFM — sin dobles reservas por concurrencia (PostgreSQL real)',
       audit,
       none,
       none,
+      {} as never,
       executionOrders,
     );
     scheduleEvents = new ScheduleEventsService(
@@ -323,6 +324,7 @@ describeWithDb('WFM — sin dobles reservas por concurrencia (PostgreSQL real)',
       audit,
       executionOrders,
       eligible,
+      {} as never,
     );
   }, 180_000);
 

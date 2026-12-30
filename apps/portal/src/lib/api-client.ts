@@ -267,6 +267,13 @@ import {
   dataAuthorizationViewSchema,
   dataSubjectRequestDetailSchema,
   retentionPolicySchema,
+  anonymizeRetentionCaseSchema,
+  retentionCaseListSchema,
+  retentionCaseResultSchema,
+  type AnonymizeRetentionCase,
+  type ListRetentionCasesQuery,
+  type RetentionCaseList,
+  type RetentionCaseResult,
   type CreateSlaPolicyInput,
   type RetentionPolicy,
   type SlaPolicy,
@@ -11599,6 +11606,26 @@ export const privacyApi = {
     }),
   getInventory: async (): Promise<PrivacyInventory> =>
     privacyInventorySchema.parse(await request<unknown>('/privacy/inventory')),
+
+  listRetentionCases: async (params: ListRetentionCasesQuery): Promise<RetentionCaseList> => {
+    const query = new URLSearchParams({ section: params.section });
+    if (params.type) query.set('type', params.type);
+    query.set('page', String(params.page));
+    query.set('limit', String(params.limit));
+    return retentionCaseListSchema.parse(
+      await request<unknown>(`/privacy/retention-expiry?${query.toString()}`),
+    );
+  },
+  anonymizeRetentionCase: async (
+    id: string,
+    payload: AnonymizeRetentionCase,
+  ): Promise<RetentionCaseResult> =>
+    retentionCaseResultSchema.parse(
+      await request<unknown>(`/privacy/retention-expiry/${id}/anonymize`, {
+        method: 'POST',
+        body: JSON.stringify(anonymizeRetentionCaseSchema.parse(payload)),
+      }),
+    ),
 
   uploadEvidence: async (file: File): Promise<PrivacyEvidenceResponse> => {
     const body = new FormData();

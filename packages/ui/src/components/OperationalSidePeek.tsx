@@ -18,6 +18,7 @@ import { useLayerStack } from '../lib/layer-stack';
 import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
 import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
+import { useKeyboardScroll } from '../hooks/use-keyboard-scroll';
 import { tabbableIn } from '../lib/focus-trap';
 import { PortalContainerProvider } from '../lib/portal-container';
 
@@ -74,6 +75,7 @@ export function OperationalSidePeek({
     panelRef.current = node;
     setPanelNode(node);
   }, []);
+  const [bodyRef, bodyNeedsFocus] = useKeyboardScroll();
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
@@ -223,7 +225,15 @@ export function OperationalSidePeek({
             </Button>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div
+          ref={bodyRef}
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto px-5 py-4',
+            bodyNeedsFocus &&
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
+          )}
+          {...(bodyNeedsFocus ? { tabIndex: 0, role: 'region', 'aria-labelledby': titleId } : {})}
+        >
           <PortalContainerProvider value={panelNode}>
             <TouchedFieldsContext.Provider value={markTouched}>
               {children}

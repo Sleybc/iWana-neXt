@@ -30,6 +30,7 @@ import {
   RequestLegalBasis,
   RequestRight,
   RequestStatus,
+  RequestSummary,
   RequestTaskKind,
   RequesterKind,
   ResponseChannel,
@@ -85,6 +86,7 @@ import {
   civilDateAtBogotaNoon,
   isWithinBusinessDeadline,
   nextRequestStatus,
+  requestTransitionAllowed,
   RequestAction,
 } from './requests-domain';
 import { IContractStandingReadPort } from './ports/contract-standing-read.port';
@@ -466,7 +468,7 @@ export class PrivacyRequestsService {
   }
 
   async list(query: ListDataSubjectRequestsQuery): Promise<{
-    data: Array<RequestPublicDto & { isOverdue: boolean }>;
+    data: RequestSummary[];
     meta: { nextCursor: string | null; total: number; limit: number };
   }> {
     const today = bogotaCivilDate(new Date());
@@ -535,16 +537,27 @@ export class PrivacyRequestsService {
       const transferByRequest = new Map(
         transferEvents.map((event) => [event.request_id, stringValue(event.occurred_at)]),
       );
-      const data = items.map((row) => {
+      // Proyección explícita: el listado no expone lo que solo se lee en el detalle.
+      const data = items.map((row): RequestSummary => {
         const request = toPublicRequest(row);
         const effectiveDueAt = request.extendedUntil ?? request.dueAt;
-        request.transferredLate = transferredLateFor(
-          request.transferDueAt,
-          transferByRequest.get(request.id) ?? null,
-        );
         return {
-          ...request,
+          id: request.id,
+          kind: request.kind,
+          right: request.right,
+          purpose: request.purpose,
+          status: request.status,
+          receivedAt: request.receivedAt,
+          dueAt: request.dueAt,
+          extendedUntil: request.extendedUntil,
           isOverdue: OPEN_STATUSES.includes(request.status) && effectiveDueAt < today,
+          transferDueAt: request.transferDueAt,
+          transferredLate: transferredLateFor(
+            request.transferDueAt,
+            transferByRequest.get(request.id) ?? null,
+          ),
+          erasedAt: request.erasedAt,
+          erasureCategories: request.erasureCategories,
         };
       });
       return {
@@ -656,7 +669,7 @@ export class PrivacyRequestsService {
     const detail = await withPrivacyTenant(this.dataSource, async (manager) => {
       const requesterProjection = canViewRequester
         ? `, requester_name_encrypted, requester_document_type,
-             requester_document_encrypted, requester_contact_encrypted`
+             requester_document_encrypted, requester_contact_encrypted, minimized_at`
         : '';
       const rows = (await manager.query(
         `SELECT id, party_id, requester_kind, kind, "right", purpose, status, received_at,
@@ -690,14 +703,24 @@ export class PrivacyRequestsService {
         request.transferDueAt,
         transferEvent ? stringValue(transferEvent['occurred_at']) : null,
       );
-      const requester = canViewRequester
-        ? {
-            name: this.decryptField(row['requester_name_encrypted']),
-            documentType: row['requester_document_type'] as DocumentTypeParty,
-            document: this.decryptField(row['requester_document_encrypted']),
-            contact: this.decryptField(row['requester_contact_encrypted']),
-          }
-        : null;
+      // Al minimizar se borran los cuatro a la vez; cualquier otro hueco sigue siendo un error.
+      const minimized =
+        Boolean(row['minimized_at']) &&
+        [
+          row['requester_name_encrypted'],
+          row['requester_document_type'],
+          row['requester_document_encrypted'],
+          row['requester_contact_encrypted'],
+        ].every((value) => value === null);
+      const requester =
+        canViewRequester && !minimized
+          ? {
+              name: this.decryptField(row['requester_name_encrypted']),
+              documentType: row['requester_document_type'] as DocumentTypeParty,
+              document: this.decryptField(row['requester_document_encrypted']),
+              contact: this.decryptField(row['requester_contact_encrypted']),
+            }
+          : null;
       return {
         request: {
           ...request,
@@ -983,6 +1006,12 @@ export class PrivacyRequestsService {
       const current = rows[0];
       if (!current) throw new NotFoundException('No se encontró la solicitud indicada.');
       const currentStatus = current['status'] as RequestStatus;
+      if (!requestTransitionAllowed(currentStatus, action)) {
+        throw new ConflictException({
+          code: 'PRIVACY_REQUEST_INVALID_TRANSITION',
+          message: 'La solicitud no admite esta acción en su estado actual.',
+        });
+      }
       const nextStatus = nextRequestStatus(currentStatus, action);
       const kind = current['kind'] as RequestKind;
       const right = current['right'] as RequestRight;
@@ -1388,6 +1417,8 @@ export class PrivacyRequestsService {
       },
       manager,
     );
+    // Último acto: después de él ya no hay nada que pueda revertir las filas.
+    await port.removeFiles(result.fileKeys);
   }
 
   async completeTask(

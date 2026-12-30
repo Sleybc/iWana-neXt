@@ -74,6 +74,7 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
     }),
     plan: jest.fn(),
     anonymize: jest.fn(),
+    removeFiles: jest.fn(),
   };
   const auditService = {
     log: jest.fn().mockResolvedValue(undefined),

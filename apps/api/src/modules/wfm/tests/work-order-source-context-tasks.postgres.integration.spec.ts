@@ -105,6 +105,7 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
       new AuditService(dataSource, {} as never),
       {} as never,
       {} as never,
+      {} as never,
     );
   }, 180_000);
 

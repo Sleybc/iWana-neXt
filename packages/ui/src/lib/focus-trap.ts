@@ -11,6 +11,8 @@ export function tabbableIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (element) =>
       element.tabIndex >= 0 &&
+      // Cubre lo que desactiva un `<fieldset disabled>`, que el selector no ve.
+      !element.matches(':disabled') &&
       !element.closest('[hidden], [inert]') &&
       // jsdom no trae `checkVisibility`: allí solo cuentan `hidden` e `inert`.
       (typeof element.checkVisibility !== 'function' || element.checkVisibility()),

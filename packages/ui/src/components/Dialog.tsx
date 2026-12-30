@@ -11,6 +11,7 @@ import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
 import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
 import { tabbableIn } from '../lib/focus-trap';
+import { useKeyboardScroll } from '../hooks/use-keyboard-scroll';
 import { PortalContainerProvider } from '../lib/portal-container';
 
 interface DialogContextValue {
@@ -446,26 +447,7 @@ export function DialogBody({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
   const context = React.useContext(DialogContentContext);
-  const ref = React.useRef<HTMLDivElement | null>(null);
-  const [scrollable, setScrollable] = React.useState(false);
-
-  React.useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const measure = () => {
-      const needsFocus =
-        node.scrollHeight > node.clientHeight &&
-        !node.querySelector(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        );
-      setScrollable(needsFocus);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [children]);
+  const [ref, scrollable] = useKeyboardScroll();
 
   return (
     <div

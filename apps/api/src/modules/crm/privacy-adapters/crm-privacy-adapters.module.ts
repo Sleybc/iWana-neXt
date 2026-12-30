@@ -11,6 +11,7 @@ import { CrmContractImpersonationAdapter } from './crm-contract-impersonation.ad
 import { CrmContractStandingReadAdapter } from './crm-contract-standing-read.adapter';
 import { IContractImpersonationPort } from '../../privacy/ports/contract-impersonation.port';
 import { IContractStandingReadPort } from '../../privacy/requests/ports/contract-standing-read.port';
+import { ISubscriberLinkReadPort } from '../../privacy/requests/ports/subscriber-link-read.port';
 import { AuditModule } from '../../audit/audit.module';
 import { PartiesPrivacyModule } from '../../parties/privacy/parties-privacy.module';
 import { UsersPrivacyModule } from '../../users/privacy/users-privacy.module';
@@ -47,11 +48,13 @@ import { TasksPrivacyModule } from '../../tasks/privacy/tasks-privacy.module';
     { provide: IContractImpersonationPort, useExisting: CrmContractImpersonationAdapter },
     { provide: IContractStandingReadPort, useExisting: CrmContractStandingReadAdapter },
     { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
+    { provide: ISubscriberLinkReadPort, useExisting: CrmContractStandingReadAdapter },
   ],
   exports: [
     IContractImpersonationPort,
     IContractStandingReadPort,
     IPersonalDataErasurePort,
+    ISubscriberLinkReadPort,
     CrmPersonalDataErasureAdapter,
     CrmTitularErasureParticipant,
   ],

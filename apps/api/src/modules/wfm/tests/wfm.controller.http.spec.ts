@@ -925,6 +925,7 @@ describe('WfmController HTTP', () => {
               .fn()
               .mockResolvedValue({ status: 'ACTIVE', role: 'TECHNICIAN', deletedAt: null }),
           } as never,
+          {} as never,
         );
         scheduleEventsServiceMock.reschedule.mockImplementation((...args: unknown[]) =>
           TenantContext.run(tenantContext, () =>
