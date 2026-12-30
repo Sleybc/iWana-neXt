@@ -217,6 +217,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
     contender: () => Promise<T>,
     change: string,
     params: unknown[],
+    sessions = 1,
   ): Promise<T> {
     const runner = dataSource.createQueryRunner();
     await runner.connect();
@@ -224,7 +225,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
     try {
       await runner.query(`SELECT 1 FROM ${qSchema()}.users WHERE id = $1 FOR UPDATE`, [id]);
       const pending = contender();
-      await untilBlocked();
+      await untilBlocked(sessions);
       await runner.query(change, params);
       await runner.commitTransaction();
       return await pending;
@@ -656,7 +657,15 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
     it('ingreso y desactivación simultáneos con el mismo código: uno solo', async () => {
       const id = await seedUser({ mfa_enabled: true, mfa_secret: encrypted() });
       sameStep(10);
-      const results = await Promise.all([login(id, OLD, '123456'), disableMfa(id, OLD)]);
+      // Ambas esperan la fila: si la desactivación terminara antes de que el ingreso lea al usuario,
+      // este entraría sin MFA y sin usar el código, que es correcto pero no es la carrera.
+      const results = await whileLocked(
+        id,
+        () => Promise.all([login(id, OLD, '123456'), disableMfa(id, OLD)]),
+        'SELECT 1',
+        [],
+        2,
+      );
 
       expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
     });
