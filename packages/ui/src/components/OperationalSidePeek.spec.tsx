@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act, createRef } from 'react';
+import { act, createRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { OperationalSidePeek } from './OperationalSidePeek';
@@ -108,5 +108,115 @@ describe('OperationalSidePeek titleRef (v2.39, D)', () => {
   it('sin titleRef el h2 no es enfocable', () => {
     peek();
     expect(document.querySelector('h2')?.hasAttribute('tabindex')).toBe(false);
+  });
+});
+
+describe('OperationalSidePeek: cuerpo desplazable con teclado (WCAG 2.1.1)', () => {
+  // jsdom no maqueta: el desborde se simula sobre el prototipo y ResizeObserver se dispara a mano.
+  let overflow = true;
+  let notifyResize: () => void = () => undefined;
+  const originalResizeObserver = globalThis.ResizeObserver;
+
+  beforeEach(() => {
+    overflow = true;
+    jest
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockImplementation(() => (overflow ? 500 : 100));
+    jest.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => 100);
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        notifyResize = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    globalThis.ResizeObserver = originalResizeObserver;
+  });
+
+  const render = (children: React.ReactNode, footer?: React.ReactNode) =>
+    act(() =>
+      root.render(
+        <OperationalSidePeek open onOpenChange={() => undefined} title="Ficha" footer={footer}>
+          {children}
+        </OperationalSidePeek>,
+      ),
+    );
+  const body = () => document.querySelector('[role="dialog"] .overflow-y-auto') as HTMLDivElement;
+  const tab = (shiftKey = false) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => void document.activeElement?.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+
+  it('si desborda sin nada alcanzable, se enfoca, es región con el nombre del título y tiene foco visible', () => {
+    render(<p>Datos eliminados</p>);
+    expect(body().getAttribute('tabindex')).toBe('0');
+    expect(body().getAttribute('role')).toBe('region');
+    expect(body().getAttribute('aria-labelledby')).toBe(document.querySelector('h2')?.id);
+    expect(body().className).toContain('focus-visible:ring-focus');
+  });
+
+  it('con un control dentro o sin desborde no añade una parada de Tab', () => {
+    render(<button type="button">Acción</button>);
+    expect(body().hasAttribute('tabindex')).toBe(false);
+    overflow = false;
+    render(<p>Corto</p>);
+    expect(body().hasAttribute('tabindex')).toBe(false);
+    expect(body().hasAttribute('role')).toBe(false);
+  });
+
+  it('reacciona a los cambios de tamaño', () => {
+    overflow = false;
+    render(<p>Datos</p>);
+    overflow = true;
+    act(() => notifyResize());
+    expect(body().getAttribute('tabindex')).toBe('0');
+  });
+
+  it('reacciona al contenido que cambia sin re-renderizar el panel', async () => {
+    let load: (node: React.ReactNode) => void = () => undefined;
+    function Async() {
+      const [node, setNode] = useState<React.ReactNode>(<button type="button">Cargando</button>);
+      load = setNode;
+      return <>{node}</>;
+    }
+    render(<Async />);
+    expect(body().hasAttribute('tabindex')).toBe(false);
+    await act(async () => load(<p>Datos eliminados</p>));
+    expect(body().getAttribute('tabindex')).toBe('0');
+    await act(async () => load(<a href="/detalle">Detalle</a>));
+    expect(body().hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('no cambia el foco inicial: sigue en la × aunque el cuerpo sea enfocable', () => {
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    render(<p>Datos</p>);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Cerrar');
+  });
+
+  it('la trampa de Tab incluye el cuerpo en los dos sentidos', () => {
+    render(<p>Datos</p>);
+    const close = document.querySelector<HTMLButtonElement>('button[aria-label="Cerrar"]')!;
+    // Sin pie el cuerpo es el último: Tab vuelve a la × y Shift+Tab desde la × llega al cuerpo.
+    act(() => body().focus());
+    expect(tab()).toBe(true);
+    expect(document.activeElement).toBe(close);
+    expect(tab(true)).toBe(true);
+    expect(document.activeElement).toBe(body());
+    // Desde la × hacia delante avanza el navegador: no es el último, no se intercepta.
+    act(() => close.focus());
+    expect(tab()).toBe(false);
   });
 });

@@ -74,6 +74,8 @@ export function OperationalSidePeek({
     panelRef.current = node;
     setPanelNode(node);
   }, []);
+  const [bodyNode, setBodyNode] = useState<HTMLDivElement | null>(null);
+  const [bodyNeedsFocus, setBodyNeedsFocus] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
@@ -89,6 +91,31 @@ export function OperationalSidePeek({
     () => (panelRef.current ? tabbableIn(panelRef.current) : ([] as HTMLElement[])),
     [],
   );
+
+  // WCAG 2.1.1: un cuerpo que desborda sin nada alcanzable con Tab se vuelve enfocable (patrón de
+  // `DialogBody`). El contenido puede llegar sin re-renderizar el panel, de ahí el MutationObserver.
+  // `tabbableIn` mira solo descendientes: el propio cuerpo no cuenta.
+  useEffect(() => {
+    if (!bodyNode) return;
+    const measure = () =>
+      setBodyNeedsFocus(
+        bodyNode.scrollHeight > bodyNode.clientHeight && tabbableIn(bodyNode).length === 0,
+      );
+    measure();
+    const mutations = new MutationObserver(measure);
+    mutations.observe(bodyNode, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    resize?.observe(bodyNode);
+    return () => {
+      mutations.disconnect();
+      resize?.disconnect();
+    };
+  }, [bodyNode]);
 
   const requestClose = useCallback(async () => {
     if (busy) return;
@@ -223,7 +250,15 @@ export function OperationalSidePeek({
             </Button>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div
+          ref={setBodyNode}
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto px-5 py-4',
+            bodyNeedsFocus &&
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
+          )}
+          {...(bodyNeedsFocus ? { tabIndex: 0, role: 'region', 'aria-labelledby': titleId } : {})}
+        >
           <PortalContainerProvider value={panelNode}>
             <TouchedFieldsContext.Provider value={markTouched}>
               {children}

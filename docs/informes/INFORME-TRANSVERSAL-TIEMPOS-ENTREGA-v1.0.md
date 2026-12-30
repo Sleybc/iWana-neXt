@@ -76,7 +76,7 @@ El plan calculaba 13–14 min. Integración ya no marca el total: lo marcan, seg
 
 Terminó en rojo por una prueba anterior a este cambio: esperaba «Hoy» para un contacto de hace una hora y fallaba entre las 0:00 y la 1:00 de Colombia. Corregida en `0151c843`; la corrida 52462608784 (`7298981d`) quedó en verde en 21,4 min. De ellos, 7,4 son la descarga del código (`Checkout`) en las unitarias de la API, que suele tardar segundos; el siguiente trabajo más lento tardó 14 min (E2E portal, parte 3).
 
-La corrida 52511788666 (`f6ab3f34`), en verde, tardó 26,8 min: E2E portal parte 4 pasó 17 instalando el navegador. El atasco fue `apt` (22,7 MB de paquetes de Ubuntu), no Chromium, que bajó en segundos; en 24 corridas pasó 2 veces de 143 (1.036 y 615 s; mediana, 23 s). Los trabajos E2E ya no usan `--with-deps`, como el paso de Chromium del worker. Si la imagen del runner dejara de traer alguna librería, Chromium no arrancaría: se repone la opción.
+La corrida 52511788666 (`f6ab3f34`), en verde, tardó 26,8 min: E2E portal parte 4 pasó 17 instalando el navegador. El atasco fue `apt` (22,7 MB de paquetes de Ubuntu), no Chromium, que bajó en segundos; en 24 corridas pasó 2 veces de 143 (1.036 y 615 s; mediana, 23 s). Los trabajos E2E ya no usan `--with-deps`, como el paso de Chromium del worker. Si la imagen del runner dejara de traer alguna librería, Chromium no arrancaría: se repone la opción. G6.5 GO en la corrida 52519156597 (`c6bd89c0`): 13,1 min, el paso baja a 5–8 s y las 12 capturas de referencia coinciden.
 
 ## 4. Política de commit y push
 

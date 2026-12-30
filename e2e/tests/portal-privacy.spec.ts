@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { RetentionCase, Subscriber360Response } from '@iwana/shared';
 import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
@@ -901,6 +902,40 @@ test('el enlace a una solicitud la abre también al volver a Privacidad', async 
   await link.click();
   await expect(page).toHaveURL(/requestId=/);
   await expect(detail).toBeVisible();
+});
+
+test('a 375 px, un detalle sin controles se desplaza con teclado', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await seedSession(page);
+  await setupMocks(page);
+  const detail = makeDetail();
+  Object.assign(detail.request, {
+    status: 'RESUELTA',
+    identityStatus: 'VERIFICADA',
+    resolvedAt: '2026-10-20T14:00:00.000Z',
+    erasedAt: '2026-10-20T14:00:00.000Z',
+    erasureCategories: [],
+  });
+  // Ruta posterior a `setupMocks`: gana sobre la genérica.
+  await page.route(`**/api/v1/privacy/requests/${REQUEST_ID}`, (route) =>
+    json(route, { data: detail }),
+  );
+  await page.goto(`/dashboard/privacy?requestId=${REQUEST_ID}`);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('region', { name: 'Supresión ejecutada' })).toBeVisible();
+
+  const body = dialog.getByRole('region', { name: 'Detalle de solicitud' });
+  await expect(body).toHaveAttribute('tabindex', '0');
+  const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(axe.violations.map((violation) => violation.id)).not.toContain(
+    'scrollable-region-focusable',
+  );
+
+  await expect(dialog.getByRole('button', { name: /^Cerrar/ })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(body).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
 });
 
 test('«Radicar solicitud» a medio llenar pregunta antes de salir', async ({ page }) => {
