@@ -1195,6 +1195,66 @@ test.describe('tarjetas de facturación: estados', () => {
     await expect(page.getByRole('button', { name: 'Registrar pago' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Aplicar saldo a favor' })).toHaveCount(0);
   });
+
+  test('política en solo lectura: el panel se desplaza con teclado a 375 px', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await setup(page, structuredClone(DEBTOR));
+    // Rutas posteriores a `setup`: ganan sobre las genéricas.
+    await page.route(`**/api/v1/crm/subscribers/${SUBSCRIBER_ID}/360`, (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            subscriber: subscriber(false),
+            contacts: [],
+            contracts: [{ id: CONTRACT_ID, alias: 'Servicio principal', billingCycleDay: 15 }],
+            quotes: [],
+            habeasData: [],
+            arcoRequests: [],
+            privacyMarks: [],
+            expedienteSummary: null,
+            timelineSeed: [],
+          },
+        },
+      }),
+    );
+    await page.route(`**/api/v1/billing/contracts/${CONTRACT_ID}/policy`, (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            contractId: CONTRACT_ID,
+            periodTiming: null,
+            generationLeadDays: null,
+            paymentTermDays: null,
+            graceDays: null,
+            cutoffEnabled: null,
+            firstPeriodMode: null,
+            billingStartDate: null,
+            updatedBy: null,
+            updatedAt: null,
+          },
+        },
+      }),
+    );
+    // Sin los valores de la empresa la pantalla solo avisa; no hacen falta para este caso.
+    await page.route('**/api/v1/billing/policy', (route) =>
+      route.fulfill({ status: 500, json: { message: 'Fallo sintético' } }),
+    );
+    await page.goto(`${FICHA}?tab=facturacion`);
+    await page.getByRole('button', { name: 'Ver política' }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Plazo para pagar (días)')).toBeDisabled();
+    const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+    expect(axe.violations.map((violation) => violation.id)).not.toContain(
+      'scrollable-region-focusable',
+    );
+    const body = dialog.getByRole('region', { name: 'Política de facturación' });
+    await expect(dialog.getByRole('button', { name: /^Cerrar/ })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(body).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  });
 });
 
 // --- 4. Medidas -----------------------------------------------------------------------------

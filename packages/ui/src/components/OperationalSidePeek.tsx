@@ -18,6 +18,7 @@ import { useLayerStack } from '../lib/layer-stack';
 import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
 import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
+import { useKeyboardScroll } from '../hooks/use-keyboard-scroll';
 import { tabbableIn } from '../lib/focus-trap';
 import { PortalContainerProvider } from '../lib/portal-container';
 
@@ -74,8 +75,7 @@ export function OperationalSidePeek({
     panelRef.current = node;
     setPanelNode(node);
   }, []);
-  const [bodyNode, setBodyNode] = useState<HTMLDivElement | null>(null);
-  const [bodyNeedsFocus, setBodyNeedsFocus] = useState(false);
+  const [bodyRef, bodyNeedsFocus] = useKeyboardScroll();
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
@@ -91,31 +91,6 @@ export function OperationalSidePeek({
     () => (panelRef.current ? tabbableIn(panelRef.current) : ([] as HTMLElement[])),
     [],
   );
-
-  // WCAG 2.1.1: un cuerpo que desborda sin nada alcanzable con Tab se vuelve enfocable (patrón de
-  // `DialogBody`). El contenido puede llegar sin re-renderizar el panel, de ahí el MutationObserver.
-  // `tabbableIn` mira solo descendientes: el propio cuerpo no cuenta.
-  useEffect(() => {
-    if (!bodyNode) return;
-    const measure = () =>
-      setBodyNeedsFocus(
-        bodyNode.scrollHeight > bodyNode.clientHeight && tabbableIn(bodyNode).length === 0,
-      );
-    measure();
-    const mutations = new MutationObserver(measure);
-    mutations.observe(bodyNode, {
-      attributes: true,
-      characterData: true,
-      childList: true,
-      subtree: true,
-    });
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    resize?.observe(bodyNode);
-    return () => {
-      mutations.disconnect();
-      resize?.disconnect();
-    };
-  }, [bodyNode]);
 
   const requestClose = useCallback(async () => {
     if (busy) return;
@@ -251,7 +226,7 @@ export function OperationalSidePeek({
           </div>
         </div>
         <div
-          ref={setBodyNode}
+          ref={bodyRef}
           className={cn(
             'min-h-0 flex-1 overflow-y-auto px-5 py-4',
             bodyNeedsFocus &&

@@ -174,6 +174,18 @@ describe('OperationalSidePeek: cuerpo desplazable con teclado (WCAG 2.1.1)', () 
     expect(body().hasAttribute('role')).toBe(false);
   });
 
+  it('los controles de un `<fieldset disabled>` no cuentan; los de uno habilitado sí', async () => {
+    const form = (disabled: boolean) => (
+      <fieldset disabled={disabled}>
+        <input aria-label="Plazo" />
+      </fieldset>
+    );
+    render(form(true));
+    expect(body().getAttribute('tabindex')).toBe('0');
+    await act(async () => void render(form(false)));
+    expect(body().hasAttribute('tabindex')).toBe(false);
+  });
+
   it('reacciona a los cambios de tamaño', () => {
     overflow = false;
     render(<p>Datos</p>);

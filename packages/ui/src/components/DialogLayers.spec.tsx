@@ -257,6 +257,94 @@ describe('Dialog estructurado (§3.16)', () => {
     scroll.mockRestore();
   });
 
+  describe('el cuerpo desplazable mide lo que Tab alcanza (WCAG 2.1.1)', () => {
+    beforeEach(() => {
+      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+      jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    });
+
+    const reading = (children: React.ReactNode, busy = false) => (
+      <Dialog defaultOpen>
+        <DialogContent size="lg" busy={busy}>
+          <DialogHeader>
+            <DialogTitle>Lectura</DialogTitle>
+          </DialogHeader>
+          <DialogBody>{children}</DialogBody>
+        </DialogContent>
+      </Dialog>
+    );
+    const body = () => document.querySelector('[role="dialog"] .overflow-y-auto') as HTMLElement;
+
+    it('vuelve a medir cuando un hijo cambia su contenido por su cuenta', async () => {
+      let load: (node: React.ReactNode) => void = () => undefined;
+      function Async() {
+        const [node, setNode] = useState<React.ReactNode>(<button>Cargando</button>);
+        load = setNode;
+        return <>{node}</>;
+      }
+      render(reading(<Async />));
+      expect(body().hasAttribute('tabindex')).toBe(false);
+      await act(async () => load(<p>Texto largo</p>));
+      expect(body().getAttribute('tabindex')).toBe('0');
+    });
+
+    it('no cuenta controles `hidden` ni `inert`', () => {
+      render(
+        reading(
+          <>
+            <button hidden>Oculto</button>
+            <div ref={(node) => node?.setAttribute('inert', '')}>
+              <button>Inerte</button>
+            </div>
+          </>,
+        ),
+      );
+      expect(body().getAttribute('tabindex')).toBe('0');
+    });
+
+    it('no cuenta los de un `<fieldset disabled>`', () => {
+      render(
+        reading(
+          <fieldset disabled>
+            <input aria-label="Nombre" />
+          </fieldset>,
+        ),
+      );
+      expect(body().getAttribute('tabindex')).toBe('0');
+    });
+
+    it('un fieldset habilitado no añade parada de Tab', () => {
+      render(
+        reading(
+          <fieldset>
+            <input aria-label="Nombre" />
+          </fieldset>,
+        ),
+      );
+      expect(body().hasAttribute('tabindex')).toBe(false);
+    });
+
+    it('con `busy` el cuerpo inerte no cambia su `tabindex` y vuelve a medir al terminar', async () => {
+      const content = <input aria-label="Nombre" />;
+      function Harness({ busy }: { busy: boolean }) {
+        return reading(content, busy);
+      }
+      render(<Harness busy={false} />);
+      const seen: string[] = [];
+      const watcher = new MutationObserver((records) =>
+        records.forEach((record) => seen.push(record.attributeName ?? '')),
+      );
+      watcher.observe(body(), { attributes: true, attributeFilter: ['tabindex', 'role'] });
+      await act(async () => root.render(<Harness busy />));
+      expect(body().hasAttribute('inert')).toBe(true);
+      expect(body().hasAttribute('tabindex')).toBe(false);
+      await act(async () => root.render(<Harness busy={false} />));
+      expect(seen).toEqual([]);
+      watcher.disconnect();
+      expect(body().hasAttribute('tabindex')).toBe(false);
+    });
+  });
+
   // Modo heredado retirado (ola 6a): sin `size` el diálogo es `sm` estructurado, con ×.
   it('sin size es sm estructurado: sin relleno propio y con × en la cabecera', () => {
     render(

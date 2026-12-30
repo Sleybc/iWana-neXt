@@ -287,7 +287,7 @@ El primer recorrido contra la API real encontró que el diálogo conservaba el m
 
 **Publicación:** `dd4ce973`, G6.5 ✅ 2026-12-30 (CI 52743154249 y E2E Web Admin Smoke 52743154409, todos los jobs en `success`). En el estable desde ese día a las 06:50: CA-11 93/93, sin migraciones y unos 22 s sin servicio.
 
-**No verificado:** volumen real, fallo a mitad de varios archivos en un almacenamiento real, recorrido con teclado completo y la pantalla con sesión iniciada en el estable. **Corregido después:** el área desplazable de `OperationalSidePeek` recibe foco cuando desborda y no tiene controles (axe, a 375 px); `DialogBody` podría fallar si su contenido cambia solo, sin reproducir.
+**No verificado:** volumen real, fallo a mitad de varios archivos en un almacenamiento real, recorrido con teclado completo y la pantalla con sesión iniciada en el estable. **Corregido después:** el área desplazable de `OperationalSidePeek` y el de `DialogBody` reciben foco cuando desbordan y no tienen controles utilizables, tampoco dentro de un `fieldset` desactivado (axe, a 375 px).
 
 ### Gates
 
