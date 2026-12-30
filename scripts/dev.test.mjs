@@ -34,6 +34,7 @@ import {
   waitForCompilation,
 } from './dev.mjs';
 import { API_SHARDS } from './integration-api-shards.mjs';
+import { UNIT_API_SHARDS } from './unit-api-shards.mjs';
 
 test('runOptionalStep avisa y continúa si el paso falla fuera del apagado', async () => {
   const warnings = [];
@@ -566,17 +567,17 @@ test('la integración de la API se reparte en las partes que consolida su agrega
   // Los comentarios del job nombran ambas opciones para explicar por qué no se usan.
   assert.doesNotMatch(job.replace(/^\s*#.*$/gmu, ''), /continue-on-error|passWithNoTests/);
   assert.match(job, /name: integration-api-results-\$\{\{ matrix\.shard \}\}\n/);
-  // Cada paso que corre una sola vez pertenece a una parte que existe.
+  // Los pasos que corren una sola vez van en la 1, la que menos suites recibe de `jest --shard`.
   const step = (name) => job.slice(job.indexOf(`- name: ${name}`)).split('\n      - ')[0];
-  for (const [name, shard] of [
-    ['Unit tests — freno de ingreso con Redis real', 3],
-    ['Integration tests — migración 089', 3],
-    ['Integration tests — API presupuestos de latencia', 2],
-    ['Install Chromium headless shell', 2],
-    ['Integration tests — worker', 2],
+  for (const name of [
+    'Unit tests — freno de ingreso con Redis real',
+    'Integration tests — migración 089',
+    'Integration tests — API presupuestos de latencia',
+    'Install Chromium headless shell',
+    'Integration tests — worker',
   ]) {
     assert.ok(job.includes(`- name: ${name}`), `falta el paso «${name}»`);
-    assert.ok(step(name).includes(`if: matrix.shard == ${shard}\n`), `«${name}» va en la ${shard}`);
+    assert.ok(step(name).includes('if: matrix.shard == 1\n'), `«${name}» va en la 1`);
   }
   assert.equal(job.match(/^ {8}if:/gm).length, 5, 'ningún otro paso se condiciona');
   assert.match(step('Integration tests — API (PostgreSQL real)'), /--outputFile="\$report"\n/);
@@ -601,6 +602,33 @@ test('la integración de la API se reparte en las partes que consolida su agrega
     /if \[\[ "\$SHARDS_RESULT" != "success" \]\]; then\n[^\n]*\n\s*status=1\n\s*fi\n\s*exit "\$status"\n/,
   );
   assert.match(gate, /needs\.integration\.result/);
+});
+
+test('las unitarias de la API se reparten en las partes que une su agregador', () => {
+  const ci = readFileSync(join(process.cwd(), '.github/workflows/ci.yml'), 'utf8');
+  const unit = workflowJobBlock(ci, 'unit');
+  for (let part = 1; part <= UNIT_API_SHARDS; part += 1) {
+    assert.ok(unit.includes(`api_part: ${part}\n`), `falta la parte ${part}`);
+    assert.ok(unit.includes(`test_args: --shard=${part}/${UNIT_API_SHARDS} `));
+  }
+  assert.equal(unit.match(/api_part: \d/g).length, UNIT_API_SHARDS);
+  // Solo la API renuncia a su umbral en la pata: lo exige el agregador sobre la unión.
+  assert.equal(unit.match(/--coverageThreshold=\{\}/g).length, UNIT_API_SHARDS);
+  assert.match(unit, /name: unit-api-results-\$\{\{ matrix\.api_part \}\}\n/);
+
+  const gate = workflowJobBlock(ci, 'unit-api-gate');
+  assert.match(gate, /needs: \[changes, unit\]/);
+  assert.match(
+    gate,
+    /if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.docs_only != 'true' \}\}/,
+  );
+  assert.doesNotMatch(gate.replace(/^\s*#.*$/gmu, ''), /continue-on-error|\|\| true|^ {8}if:/m);
+  assert.match(gate, /unit-api-shards\.mjs gate \/tmp\/unit-api-shards \|\| status=1\n/);
+  assert.match(
+    gate,
+    /if \[\[ "\$SHARDS_RESULT" != "success" \]\]; then\n[^\n]*\n\s*status=1\n\s*fi\n\s*exit "\$status"\n/,
+  );
+  assert.match(gate, /needs\.unit\.result/);
 });
 
 test('las pruebas de zona del portal que CI omite en `unit` corren en su propio job', () => {

@@ -78,6 +78,8 @@ Terminó en rojo por una prueba anterior a este cambio: esperaba «Hoy» para un
 
 La corrida 52511788666 (`f6ab3f34`), en verde, tardó 26,8 min: E2E portal parte 4 pasó 17 instalando el navegador. El atasco fue `apt` (22,7 MB de paquetes de Ubuntu), no Chromium, que bajó en segundos; en 24 corridas pasó 2 veces de 143 (1.036 y 615 s; mediana, 23 s). Los trabajos E2E ya no usan `--with-deps`, como el paso de Chromium del worker. Si la imagen del runner dejara de traer alguna librería, Chromium no arrancaría: se repone la opción.
 
+**2026-12-30.** Corrida 52720457353 (`3612bfdd`): E2E portal con dos archivos a la vez por parte e integración en tres partes. 14,6 min, igual que la mediana previa (14,4 en 14 corridas): E2E portal bajó a 10,5, pero las unitarias de la API tardaron 14,3 y la integración 12,6. Las unitarias de la API pasan a dos partes; `unit-api-gate` une su cobertura y exige el umbral.
+
 ## 4. Política de commit y push
 
 | Acción | Sí, cuando… | No, cuando… |
