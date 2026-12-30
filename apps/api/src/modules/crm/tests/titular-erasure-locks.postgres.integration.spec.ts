@@ -506,6 +506,16 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
     );
   }, 180_000);
 
+  // El motor recorre todas las fichas bloqueadas: las de los casos anteriores lo harían cada vez más lento.
+  beforeEach(() =>
+    q(
+      `INSERT INTO ${s}.party_privacy_marks (party_id, mark, event, actor_id, occurred_at)
+       SELECT DISTINCT party_id, mark, 'CLOSE', $1::uuid, clock_timestamp()
+         FROM ${s}.party_privacy_marks WHERE mark = 'DATOS_BLOQUEADOS' AND event = 'OPEN'`,
+      [actorId],
+    ),
+  );
+
   afterAll(async () => {
     if (!dataSource?.isInitialized) return;
     if (!/^tenant_erasure_locks_itx[0-9a-z]{8}[a-f0-9]{8}$/u.test(schemaName)) {
