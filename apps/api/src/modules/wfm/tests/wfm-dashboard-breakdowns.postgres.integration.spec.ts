@@ -231,6 +231,7 @@ describeWithDb('Resumen de agenda: desgloses (PostgreSQL real)', () => {
         none,
         undefined,
         none,
+        {} as never,
       );
       const openStatuses = [S.DRAFT, S.SCHEDULED, S.RESCHEDULED, S.EN_ROUTE, S.IN_PROGRESS];
       let listed = 0;
@@ -333,6 +334,7 @@ describeWithDb('Resumen de agenda: desgloses (PostgreSQL real)', () => {
       none,
       none,
       none,
+      {} as never,
     );
     const list = (
       page: number,

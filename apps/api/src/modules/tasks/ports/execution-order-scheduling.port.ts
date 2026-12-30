@@ -57,7 +57,7 @@ export interface ExecutionOrderSchedulingPort {
     tenantId: string,
     input: LinkExecutionOrderToScheduleInput,
     actor: JwtPayload,
-  ): Promise<{ id: string; status: string }>;
+  ): Promise<{ id: string; status: string; originContext: string; originRefId: string | null }>;
 
   /** Propaga una reprogramación de MOD09 a la OT ya vinculada. */
   rescheduleFromSchedulingWithManager(

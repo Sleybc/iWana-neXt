@@ -1835,7 +1835,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     tenantId: string,
     input: LinkExecutionOrderToScheduleInput,
     actor: JwtPayload,
-  ): Promise<{ id: string; status: string }> {
+  ): Promise<{ id: string; status: string; originContext: string; originRefId: string | null }> {
     const order = await manager.findOne(ExecutionOrder, {
       where: { id: input.executionOrderId, tenantId },
       lock: { mode: 'pessimistic_write' },
@@ -1934,7 +1934,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       windowEndAt: order.plannedWindowEndAt.toISOString(),
     });
 
-    return { id: saved.id, status: saved.status };
+    return {
+      id: saved.id,
+      status: saved.status,
+      originContext: order.originContext,
+      originRefId: order.originRefId ?? null,
+    };
   }
 
   /** Propaga la ventana de MOD09 a una OT sin permitir cambiar su evento dueño. */

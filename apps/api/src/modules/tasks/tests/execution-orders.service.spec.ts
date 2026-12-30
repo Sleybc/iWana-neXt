@@ -200,6 +200,8 @@ describe('ExecutionOrdersService', () => {
       const order = {
         id: input.executionOrderId,
         tenantId,
+        originContext: 'CRM',
+        originRefId: 'ref-sintetica',
         scheduleEventId: null,
         organizationSiteId: input.organizationSiteId,
         assignedTechnicianId: null,
@@ -225,7 +227,12 @@ describe('ExecutionOrdersService', () => {
         actor,
       );
 
-      expect(result).toEqual({ id: input.executionOrderId, status: ExecutionOrderStatus.ASSIGNED });
+      expect(result).toEqual({
+        id: input.executionOrderId,
+        status: ExecutionOrderStatus.ASSIGNED,
+        originContext: 'CRM',
+        originRefId: 'ref-sintetica',
+      });
       expect(manager.findOne).toHaveBeenCalledWith(expect.any(Function), {
         where: { id: input.executionOrderId, tenantId },
         lock: { mode: 'pessimistic_write' },
@@ -329,6 +336,7 @@ describe('ExecutionOrdersService', () => {
         const order = {
           id: input.executionOrderId,
           tenantId,
+          originContext: 'MANUAL',
           scheduleEventId: null,
           organizationSiteId: input.organizationSiteId,
           assignedTechnicianId: input.assignedTechnicianId,
@@ -354,7 +362,12 @@ describe('ExecutionOrdersService', () => {
           actor,
         );
 
-        expect(result).toEqual({ id: input.executionOrderId, status });
+        expect(result).toEqual({
+          id: input.executionOrderId,
+          status,
+          originContext: 'MANUAL',
+          originRefId: null,
+        });
         expect(order.scheduleEventId).toBe(input.scheduleEventId);
         expect(savedOf(manager, ExecutionOrder)).toHaveLength(1);
         expect(savedOf(manager, ExecutionOrderOutboxEvent)).toHaveLength(1);

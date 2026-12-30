@@ -438,6 +438,7 @@ describeWithDb('ADR-120 ola 8 — D7.4, SR8-04 y D-7 (PostgreSQL real)', () => {
       new AuditService(dataSource, {} as never),
       {} as never,
       {} as never,
+      {} as never,
     );
     const actor = {
       sub: users.salesSiteA!,

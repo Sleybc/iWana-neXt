@@ -10,6 +10,7 @@ export {
 } from './execution-policy-read.port';
 export { CrmActorReadPort, type CrmActorSnapshot } from './crm-actor-read.port';
 export { CrmExpedienteDisplayNameReadPort } from './crm-expediente-display-name-read.port';
+export { CrmInstallationSchedulingReadPort } from './crm-installation-scheduling-read.port';
 export { CrmQuoteReadPort, type CrmQuoteSnapshot } from './crm-quote-read.port';
 export {
   CrmAttributionReadPort,

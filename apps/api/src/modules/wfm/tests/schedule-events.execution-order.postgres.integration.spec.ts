@@ -28,6 +28,14 @@ import {
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrderReliabilityService } from '../../tasks/services/execution-order-reliability.service';
 import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
+import { InstallationSchedulingReadAdapter } from '../../crm/expedientes/installation-scheduling-read.adapter';
+import { ConsentRecord } from '../../crm/expedientes/entities/consent-record-v2.entity';
+import { ExpedienteRecord } from '../../crm/expedientes/entities/expediente-record.entity';
+import { ContactAttempt } from '../../crm/expedientes/entities/contact-attempt.entity';
+import { CoverageCheck } from '../../crm/expedientes/entities/coverage-check.entity';
+import { StatusChange } from '../../crm/expedientes/entities/status-change.entity';
+import { SalesAttribution } from '../../crm/attributions/entities/sales-attribution.entity';
+import { OperationalResponsibilityHistory } from '../../crm/responsibilities/entities/operational-responsibility-history.entity';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { AuditService } from '../../audit/audit.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
@@ -53,6 +61,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
   let migration135AppliedBySuite = false;
   const createdOrderIds: string[] = [];
   const createdEventIds: string[] = [];
+  const createdExpedienteIds: string[] = [];
 
   const tenantContext = () => ({ tenantId, schemaName, tenantSlug: integrationTenantSlug! });
 
@@ -156,6 +165,13 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
         ExecutionOrderIdempotencyRecord,
         ExecutionOrderAuditIntent,
         ExecutionOrderOutboxEvent,
+        ExpedienteRecord,
+        ConsentRecord,
+        ContactAttempt,
+        CoverageCheck,
+        StatusChange,
+        SalesAttribution,
+        OperationalResponsibilityHistory,
       ],
       migrations: [],
       logging: false,
@@ -208,7 +224,10 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
     scheduleEvents = new ScheduleEventsService(
       dataSource,
       { getTimezone: async () => 'UTC' } as never,
-      {} as never,
+      {
+        resolve: async () => ({ status: 'OPEN', startTime: '00:00', endTime: '23:59' }),
+        resolveWithManager: async () => ({ status: 'OPEN', startTime: '00:00', endTime: '23:59' }),
+      } as never,
       new ScheduleConflictService(dataSource),
       {} as never,
       { findExpedienteId: jest.fn().mockResolvedValue(null) } as never,
@@ -221,6 +240,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
           deletedAt: null,
         }),
       } as never,
+      new InstallationSchedulingReadAdapter(),
     );
   });
 
@@ -235,6 +255,11 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
           );
           await qr.query('DELETE FROM schedule_events WHERE id = ANY($1::uuid[])', [
             createdEventIds,
+          ]);
+        }
+        if (createdExpedienteIds.length > 0) {
+          await qr.query('DELETE FROM expediente_records WHERE id = ANY($1::uuid[])', [
+            createdExpedienteIds,
           ]);
         }
         if (createdOrderIds.length > 0) {
@@ -254,6 +279,76 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
       }),
     );
     await dataSource.destroy();
+  });
+
+  it('MOD05 §5.1: ligar la orden de una oportunidad que no puede instalarse no deja evento ni toca la orden', async () => {
+    const siteId = randomUUID();
+    const expedienteId = randomUUID();
+    createdExpedienteIds.push(expedienteId);
+    await TenantContext.run(tenantContext(), () =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.query(
+          `INSERT INTO expediente_records (id, tenant_id, full_name, created_by)
+           VALUES ($1, $2, 'Persona sintética', $3)`,
+          [expedienteId, tenantId, actor.sub],
+        ),
+      ),
+    );
+    const dispatch = (originContext: WorkOrderSourceContext, originRefId: string) =>
+      TenantContext.run(tenantContext(), () =>
+        executionOrders.dispatchFromCoordination(
+          {
+            ...buildDispatch(siteId, originRefId),
+            originContext,
+            workType: WfmWorkType.INSTALLATION,
+          },
+          actor,
+        ),
+      );
+    const link = (orderId: string, daysAhead: number) => {
+      const window = futureWindow(daysAhead);
+      return TenantContext.run(tenantContext(), () =>
+        scheduleEvents.create(
+          {
+            type: WfmWorkType.INSTALLATION,
+            title: 'Instalación sintética',
+            scheduledStartAt: window.start,
+            scheduledEndAt: window.end,
+            assignedUserId: randomUUID(),
+            organizationSiteId: siteId,
+            executionOrderId: orderId,
+          },
+          actor,
+        ),
+      );
+    };
+    const outboxOf = async (orderId: string) =>
+      TenantContext.run(tenantContext(), () =>
+        runInTenantSchema(dataSource, schemaName, (qr) =>
+          qr.query(
+            'SELECT id FROM execution_order_outbox_events WHERE aggregate_id = $1 ORDER BY id',
+            [orderId],
+          ),
+        ),
+      );
+
+    const crmOrder = await dispatch(WorkOrderSourceContext.CRM, expedienteId);
+    createdOrderIds.push(crmOrder.id);
+    const before = await readOrder(crmOrder.id);
+    const outboxBefore = await outboxOf(crmOrder.id);
+
+    await expect(link(crmOrder.id, 11)).rejects.toMatchObject({
+      response: { code: 'INSTALLATION_REQUIREMENTS_NOT_MET' },
+    });
+    expect(await readOrder(crmOrder.id)).toEqual(before);
+    expect(await outboxOf(crmOrder.id)).toEqual(outboxBefore);
+    expect(await countEventsForOrder(crmOrder.id)).toBe(0);
+
+    const manualOrder = await dispatch(WorkOrderSourceContext.MANUAL, `E3-${randomUUID()}`);
+    createdOrderIds.push(manualOrder.id);
+    const event = await link(manualOrder.id, 12);
+    createdEventIds.push(event.id);
+    expect(event.executionOrderId).toBe(manualOrder.id);
   });
 
   it('CA-09/10/11: niega por conflicto y luego vincula, reagenda y propaga cancelación', async () => {

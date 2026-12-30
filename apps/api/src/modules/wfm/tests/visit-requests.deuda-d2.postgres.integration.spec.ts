@@ -176,6 +176,7 @@ describeWithDb('WFM deuda D2 — alcance de sede, sede nula y auditoría (Postgr
       audit,
       { evaluateSite } as never,
       sitePort as never,
+      {} as never,
     );
     scheduleEvents = new ScheduleEventsService(
       dataSource,
@@ -193,6 +194,7 @@ describeWithDb('WFM deuda D2 — alcance de sede, sede nula y auditoría (Postgr
           deletedAt: null,
         }),
       } as never,
+      {} as never,
     );
   }, 180_000);
 

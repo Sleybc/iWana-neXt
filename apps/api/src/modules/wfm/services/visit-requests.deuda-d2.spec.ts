@@ -106,6 +106,7 @@ describe('Deuda ADR-120 D2: solicitudes de visita (B-06, B-08, B-11, B-14)', () 
       audit as never,
       siteScope as never,
       sites as never,
+      {} as never,
     );
   });
 

@@ -138,6 +138,7 @@ describeWithDb('Filtro de visitas atrasadas contra el tablero (PostgreSQL real)'
       unused,
       undefined,
       unused,
+      {} as never,
     );
     const page = await inTenant(() =>
       service.list(query as never, { sub: own } as JwtPayload, permissions),

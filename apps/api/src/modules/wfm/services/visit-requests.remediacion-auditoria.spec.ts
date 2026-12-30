@@ -27,6 +27,7 @@ import {
 } from '@iwana/shared';
 import type { AttemptDecisionType, ScheduleVisitRequestInput } from '../dto';
 import { categoryKeys } from '../../access-control/tests/category-keys';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
 
 /** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
 const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
@@ -149,6 +150,7 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VisitRequestsService,
+        { provide: CrmInstallationSchedulingReadPort, useValue: {} },
         { provide: DataSource, useValue: {} },
         {
           provide: WfmTenantSettingsReadPort,

@@ -79,6 +79,9 @@ import {
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { AuditService } from '../../audit/audit.service';
 import { UsersService } from '../../users/users.service';
+import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
+import { originExpedienteId } from '../privacy/visit-request-titular-link';
+import { assertInstallationExpedientes } from './assert-installation-expedientes';
 
 /** Estados terminales — no se puede editar ni transicionar desde aqui. */
 const TERMINAL_STATUSES: ScheduleEventStatus[] = [
@@ -175,6 +178,8 @@ export class ScheduleEventsService {
     private readonly executionOrdersService: ExecutionOrderSchedulingPort | undefined,
     // Persona elegible al crear, editar o reagendar con otro responsable (mismas reglas que al agendar).
     private readonly usersService: UsersService,
+    @Inject(CrmInstallationSchedulingReadPort)
+    private readonly installationSchedulingPort: CrmInstallationSchedulingReadPort,
   ) {}
 
   /** Inyectado lazy para evitar dependencia circular — se setea desde WfmModule */
@@ -437,6 +442,24 @@ export class ScheduleEventsService {
         return existingExecutionOrderEvent;
       }
 
+      // Vínculo directo y origen comercial de la orden, si nombran oportunidades distintas ambas.
+      const installationExpedientes =
+        validated.type === WfmWorkType.INSTALLATION
+          ? await assertInstallationExpedientes(
+              this.installationSchedulingPort,
+              qr.manager,
+              tenantId,
+              [
+                validated.expedienteId,
+                validated.workOrder &&
+                  originExpedienteId({
+                    originContext: validated.workOrder.sourceContext,
+                    originRef: validated.workOrder.sourceRef ?? null,
+                  }),
+              ],
+            )
+          : null;
+
       const event = qr.manager.create(ScheduleEvent, {
         tenantId,
         type: validated.type,
@@ -491,6 +514,22 @@ export class ScheduleEventsService {
           },
           actor,
         );
+
+        // El origen de una orden existente solo se conoce al ligarla; el rechazo revierte todo.
+        if (installationExpedientes) {
+          await assertInstallationExpedientes(
+            this.installationSchedulingPort,
+            qr.manager,
+            tenantId,
+            [
+              originExpedienteId({
+                originContext: executionOrder.originContext,
+                originRef: executionOrder.originRefId,
+              }),
+            ],
+            installationExpedientes,
+          );
+        }
 
         savedEvent.executionOrderId = executionOrder.id;
         savedEvent.updatedBy = actor.sub;
@@ -703,6 +742,20 @@ export class ScheduleEventsService {
             'La persona asignada ya tiene un evento activo en ese rango horario',
           );
         }
+      }
+
+      // Solo al ligar la instalación a otra oportunidad; mover hora o persona no la vuelve a juzgar.
+      const nextExpedienteId = nullableUuid(validated.expedienteId);
+      if (
+        event.type === WfmWorkType.INSTALLATION &&
+        nextExpedienteId &&
+        nextExpedienteId.toLowerCase() !== event.expedienteId?.toLowerCase()
+      ) {
+        await this.installationSchedulingPort.assertCanScheduleInstallation(
+          qr.manager,
+          tenantId,
+          nextExpedienteId,
+        );
       }
 
       const updates: Partial<ScheduleEvent> = {

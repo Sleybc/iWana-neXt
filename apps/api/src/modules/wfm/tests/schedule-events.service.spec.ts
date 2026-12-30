@@ -75,6 +75,7 @@ describe('ScheduleEventsService', () => {
   };
   let mockCrmSubscriberReadPort: { findExpedienteId: jest.Mock };
   let mockAuditService: { logWithin: jest.Mock };
+  const installationPort = { assertCanScheduleInstallation: jest.fn() };
 
   const adminActor = {
     sub: 'admin-001',
@@ -171,6 +172,7 @@ describe('ScheduleEventsService', () => {
       findExpedienteId: jest.fn().mockResolvedValue(null),
     };
     mockAuditService = { logWithin: jest.fn().mockResolvedValue(undefined) };
+    installationPort.assertCanScheduleInstallation.mockReset().mockResolvedValue(undefined);
 
     mockUsersService.findAccountStateWithManager.mockReset();
     mockUsersService.findAccountStateWithManager.mockResolvedValue({
@@ -188,6 +190,7 @@ describe('ScheduleEventsService', () => {
       mockAuditService as unknown as AuditService,
       mockExecutionOrdersService,
       mockUsersService as never,
+      installationPort,
     );
   });
 
@@ -457,6 +460,8 @@ describe('ScheduleEventsService', () => {
       expect(manager.create).not.toHaveBeenCalled();
       expect(manager.save).not.toHaveBeenCalled();
       expect(mockExecutionOrdersService.linkFromSchedulingWithManager).not.toHaveBeenCalled();
+      // Repetir un alta ya guardada no vuelve a juzgar la oportunidad (MOD05 §5.1).
+      expect(installationPort.assertCanScheduleInstallation).not.toHaveBeenCalled();
     });
 
     it('should throw BadRequestException for event duration < 15 minutes', async () => {
@@ -574,6 +579,168 @@ describe('ScheduleEventsService', () => {
       const result = await service.create(inputWithSite, adminActor as any);
 
       expect(result.organizationSiteId).toBe('99999999-9999-4999-8999-999999999999');
+    });
+  });
+
+  describe('requisitos de instalación (MOD05 §5.1)', () => {
+    const expedienteId = 'abcdef33-3333-4333-8333-abcdefabcdef';
+    const origin = (sourceContext: string, sourceRef: string) => ({
+      workOrder: { type: 'INSTALLATION', sourceContext, sourceRef, summary: 'Orden sintética' },
+    });
+    const run = (manager: Record<string, jest.Mock>) =>
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({ manager } as any),
+      );
+    const managerMock = (event: unknown = null) => ({
+      query: jest.fn().mockResolvedValue(undefined),
+      findOne: jest.fn().mockResolvedValue(event),
+      create: jest.fn(),
+      save: jest.fn(),
+      update: jest.fn(),
+    });
+
+    beforeEach(() => {
+      installationPort.assertCanScheduleInstallation.mockRejectedValue(new Error('sin requisitos'));
+    });
+
+    it.each([
+      ['el vínculo directo', { expedienteId }],
+      ['el origen comercial de la orden', origin('CRM', expedienteId.toUpperCase())],
+    ])('crear una instalación consulta por %s antes de escribir', async (_label, link) => {
+      const manager = managerMock();
+      run(manager);
+
+      await expect(
+        service.create({ ...validCreateInput, ...link } as never, adminActor as any),
+      ).rejects.toThrow('sin requisitos');
+
+      expect(installationPort.assertCanScheduleInstallation).toHaveBeenCalledWith(
+        manager,
+        'tenant-001',
+        expedienteId,
+      );
+      expect(manager.create).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['otro tipo de trabajo', { type: 'SUPPORT', expedienteId }],
+      ['un origen que no es comercial', origin('ASSURANCE', expedienteId)],
+      ['una referencia comercial que no es un identificador', origin('CRM', 'EXP-SINTETICO')],
+    ])('crear con %s no consulta los requisitos', async (_label, link) => {
+      const manager = managerMock();
+      manager.create.mockImplementation(() => {
+        throw new Error('llegó a escribir');
+      });
+      run(manager);
+
+      await expect(
+        service.create({ ...validCreateInput, ...link } as never, adminActor as any),
+      ).rejects.toThrow('llegó a escribir');
+      expect(installationPort.assertCanScheduleInstallation).not.toHaveBeenCalled();
+    });
+
+    it('con vínculo directo apto y origen comercial no apto rechaza y no escribe', async () => {
+      const eligible = '44444444-4444-4444-8444-444444444444';
+      installationPort.assertCanScheduleInstallation.mockImplementation(async (_m, _t, id) => {
+        if (id !== eligible) throw new Error('sin requisitos');
+      });
+      const manager = managerMock();
+      run(manager);
+
+      await expect(
+        service.create(
+          { ...validCreateInput, expedienteId: eligible, ...origin('CRM', expedienteId) } as never,
+          adminActor as any,
+        ),
+      ).rejects.toThrow('sin requisitos');
+
+      expect(
+        installationPort.assertCanScheduleInstallation.mock.calls.map((call) => call[2]),
+      ).toEqual([eligible, expedienteId]);
+      expect(manager.create).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    const otherExpedienteId = '44444444-4444-4444-8444-444444444444';
+    it.each([
+      ['de origen comercial', 'CRM', undefined, [expedienteId]],
+      ['de otra oportunidad', 'CRM', otherExpedienteId, [otherExpedienteId, expedienteId]],
+      ['de la misma oportunidad', 'CRM', expedienteId, [expedienteId]],
+      ['manual', 'MANUAL', undefined, []],
+    ])(
+      'ligar una orden existente %s consulta las oportunidades que corresponden',
+      async (_label, originContext, requested, checked) => {
+        // Solo rechaza la de la orden: la de la petición pasa y la orden llega a ligarse.
+        installationPort.assertCanScheduleInstallation.mockImplementation(async (_m, _t, id) => {
+          if (id === expedienteId) throw new Error('sin requisitos');
+        });
+        mockExecutionOrdersService.linkFromSchedulingWithManager.mockResolvedValue({
+          id: 'eo-linked',
+          status: 'ASSIGNED',
+          originContext,
+          originRefId: expedienteId.toUpperCase(),
+        });
+        const manager = managerMock();
+        manager.create.mockReturnValue({ id: 'evt-new', type: 'INSTALLATION' });
+        manager.save.mockImplementation(async (_entity, value) => value);
+        run(manager);
+
+        const result = service.create(
+          {
+            ...validCreateInput,
+            executionOrderId: '88888888-8888-4888-8888-888888888888',
+            ...(requested ? { expedienteId: requested } : {}),
+          } as never,
+          adminActor as any,
+        );
+
+        if (checked.includes(expedienteId)) await expect(result).rejects.toThrow('sin requisitos');
+        else await expect(result).resolves.toMatchObject({ executionOrderId: 'eo-linked' });
+        expect(
+          installationPort.assertCanScheduleInstallation.mock.calls.map((call) => call[2]),
+        ).toEqual(checked);
+      },
+    );
+
+    const stored = {
+      id: 'evt-install',
+      tenantId: 'tenant-001',
+      type: 'INSTALLATION',
+      status: ScheduleEventStatus.SCHEDULED,
+      expedienteId,
+      assignedUserId: validCreateInput.assignedUserId,
+      organizationSiteId: null,
+      executionOrderId: null,
+    };
+
+    it('ligar la visita a otra oportunidad consulta antes de escribir', async () => {
+      const other = '44444444-4444-4444-8444-444444444444';
+      const manager = managerMock(stored);
+      run(manager);
+
+      await expect(
+        service.update(stored.id, { expedienteId: other }, adminActor as any),
+      ).rejects.toThrow('sin requisitos');
+
+      expect(installationPort.assertCanScheduleInstallation).toHaveBeenCalledWith(
+        manager,
+        'tenant-001',
+        other,
+      );
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['la misma oportunidad', { expedienteId: expedienteId.toUpperCase() }],
+      ['sin oportunidad', { expedienteId: null }],
+      ['otro dato', { title: 'Otro título' }],
+    ])('editar con %s no consulta los requisitos', async (_label, change) => {
+      run(managerMock(stored));
+
+      await service.update(stored.id, change, adminActor as any);
+
+      expect(installationPort.assertCanScheduleInstallation).not.toHaveBeenCalled();
     });
   });
 

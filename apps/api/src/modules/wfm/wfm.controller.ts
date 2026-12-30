@@ -107,6 +107,9 @@ import {
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 
+const INSTALL_REJECTION =
+  'INSTALLATION_REQUIREMENTS_NOT_MET: visita de instalación de una oportunidad que no está en una etapa que lo permita o a la que le faltan requisitos (`missingFields` y `message`).';
+
 @ApiTags('wfm')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, PermissionsGuard)
@@ -384,6 +387,8 @@ export class WfmController {
       'Acepta READY_TO_SCHEDULE y REQUIRES_RESCHEDULE. Con retryCount >= 3 exige attemptDecision FORCE_RESCHEDULE|CLOSE_CASE (ADR-077 D4).',
   })
   @ApiResponse({ status: 201, description: 'Solicitud agendada' })
+  @ApiResponse({ status: 400, description: 'Datos inválidos o ' + INSTALL_REJECTION })
+  @ApiResponse({ status: 404, description: 'La solicitud o la oportunidad no existe.' })
   async scheduleVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ScheduleVisitRequestDto,
@@ -482,7 +487,11 @@ export class WfmController {
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)
   @ApiOperation({ summary: 'Crear evento de agenda con Work Order embebida opcional' })
   @ApiResponse({ status: 201, description: 'Evento creado' })
-  @ApiResponse({ status: 400, description: 'Conflicto de agenda o datos invalidos' })
+  @ApiResponse({
+    status: 400,
+    description: 'Conflicto de agenda, datos invalidos o ' + INSTALL_REJECTION,
+  })
+  @ApiResponse({ status: 404, description: 'La oportunidad no existe.' })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async createEvent(
@@ -615,8 +624,11 @@ export class WfmController {
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({
     status: 400,
-    description: 'Datos inválidos, SCHEDULE_ASSIGNEE_NOT_ELIGIBLE o ventana de instalación.',
+    description:
+      'Datos inválidos, SCHEDULE_ASSIGNEE_NOT_ELIGIBLE, ventana de instalación o, al ligar otra oportunidad, ' +
+      INSTALL_REJECTION,
   })
+  @ApiResponse({ status: 404, description: 'La visita o la oportunidad no existe.' })
   @ApiResponse({
     status: 409,
     description:

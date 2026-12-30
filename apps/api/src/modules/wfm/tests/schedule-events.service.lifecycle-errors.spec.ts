@@ -136,6 +136,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       { logWithin: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       withEoPort ? (eoPort as unknown as ExecutionOrderSchedulingPort) : undefined,
       eligibleUsers as unknown as UsersService,
+      {} as never,
     );
 
   beforeEach(() => {

@@ -108,6 +108,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       audit as unknown as AuditService,
       undefined,
       users as never,
+      {} as never,
     );
   });
 
@@ -717,6 +718,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
         audit as unknown as AuditService,
         undefined,
         users as never,
+        {} as never,
       );
       return { connections, getRawOne, getTimezone, target };
     }

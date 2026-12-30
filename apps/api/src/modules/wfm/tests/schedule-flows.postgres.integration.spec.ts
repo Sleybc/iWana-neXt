@@ -363,6 +363,8 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       undefined,
       assignment,
     );
+    // Estas pruebas usan oportunidades mínimas; la regla de CRM se prueba en el pool y en CRM.
+    const installationRules = { assertCanScheduleInstallation: async () => undefined } as never;
     visitRequests = new VisitRequestsService(
       dataSource,
       tenantSettings,
@@ -375,6 +377,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       audit,
       none,
       none,
+      installationRules,
       executionOrders,
     );
     ticketVisits = new FieldServiceWorkAdapter(audit, executionOrders);
@@ -388,6 +391,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       audit,
       executionOrders,
       users,
+      installationRules,
     );
   }, 180_000);
 

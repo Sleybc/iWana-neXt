@@ -147,6 +147,7 @@ describe('ScheduleEventsService.reschedule (contrato congelado reschedule-visit)
       audit as unknown as AuditService,
       eoPort as unknown as ExecutionOrderSchedulingPort,
       users as unknown as UsersService,
+      {} as never,
     );
   });
 
@@ -705,6 +706,7 @@ describe('ScheduleEventsService.listReschedules', () => {
       {} as AuditService,
       undefined,
       {} as UsersService,
+      {} as never,
     );
   });
 

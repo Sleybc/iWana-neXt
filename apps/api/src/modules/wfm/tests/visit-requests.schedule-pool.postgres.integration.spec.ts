@@ -21,6 +21,7 @@ import {
   OrganizationSiteBusinessHour,
   WorkOrder,
   WorkOrderTask,
+  runInTenantSchema,
 } from '@iwana/db';
 import {
   AccessPermissionKey,
@@ -30,6 +31,10 @@ import {
   WfmWorkType,
   WorkOrderPriority,
   WorkOrderSourceContext,
+  ConsentStatus,
+  ConsentType,
+  ExpedienteStatus,
+  TechnicalViabilityResult,
 } from '@iwana/shared';
 import { AuditService } from '../../audit/audit.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -50,6 +55,7 @@ import {
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 import { SiteBusinessHoursReadAdapter } from '../../organization/ports/site-business-hours-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { InstallationSchedulingReadAdapter } from '../../crm/expedientes/installation-scheduling-read.adapter';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
@@ -76,6 +82,16 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
   let scheduleEvents: ScheduleEventsService;
   let recommendations: ScheduleRecommendationsService;
   const people = Array.from({ length: SIMULTANEOUS }, () => randomUUID());
+  // Las pruebas de conexiones usan una oportunidad mínima: la regla real se enciende solo abajo.
+  const realRules = new InstallationSchedulingReadAdapter();
+  let applyInstallationRules = false;
+  const installationPort = {
+    assertCanScheduleInstallation: async (
+      ...args: Parameters<InstallationSchedulingReadAdapter['assertCanScheduleInstallation']>
+    ) => {
+      if (applyInstallationRules) await realRules.assertCanScheduleInstallation(...args);
+    },
+  };
   const inactivePerson = randomUUID();
   const deletedPerson = randomUUID();
   const expedienteId = randomUUID();
@@ -352,6 +368,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       audit,
       none,
       none,
+      installationPort,
       executionOrders,
     );
     recommendations = new ScheduleRecommendationsService(dataSource, tenantSettings, windows);
@@ -365,6 +382,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       audit,
       executionOrders,
       users,
+      installationPort,
     );
   }, 180_000);
 
@@ -666,5 +684,280 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
     const result = await inTenant(() => recommendations.recommend(request));
     expect(result.length).toBeGreaterThan(0);
     expect(request).toMatchObject({ latitude: 4.60971, longitude: -74.08175 });
+  });
+
+  describe('etapa y requisitos para coordinar una instalación (MOD05 CA-10 y CA-11)', () => {
+    beforeAll(() => {
+      applyInstallationRules = true;
+    });
+    afterAll(() => {
+      applyInstallationRules = false;
+    });
+
+    let day = 1;
+    const window = () => {
+      const date = new Date(Date.UTC(2098, 2, day++)).toISOString().slice(0, 10);
+      return { scheduledStartAt: `${date}T15:00:00Z`, scheduledEndAt: `${date}T16:00:00Z` };
+    };
+
+    /** Oportunidad que cumple §2, con los cambios que pida cada caso. */
+    const opportunity = async (overrides: Record<string, unknown> = {}, consent = true) => {
+      const id = randomUUID();
+      await inTenant(() =>
+        runInTenantSchema(dataSource, schemaName, async (qr) => {
+          await qr.manager.save(
+            ExpedienteRecord,
+            Object.assign(new ExpedienteRecord(), {
+              id,
+              tenantId,
+              createdBy: actor.sub,
+              source: 'INSTALLATION_RULES_INTEGRATION',
+              status: ExpedienteStatus.LISTO_PARA_INSTALACION,
+              statusChangedAt: new Date(),
+              personType: 'NATURAL',
+              customerSegment: 'RESIDENTIAL',
+              fullName: 'Persona sintética',
+              documentType: 'CC',
+              documentNumberEncrypted: 'valor-sintetico',
+              phonePrimaryEncrypted: 'valor-sintetico',
+              address: 'Dirección sintética',
+              municipality: 'Soacha',
+              stratum: 3,
+              interestedPlanId: randomUUID(),
+              feasibility: TechnicalViabilityResult.VIABLE,
+              ...overrides,
+            }),
+          );
+          if (!consent) return;
+          await qr.manager.save(
+            ConsentRecord,
+            Object.assign(new ConsentRecord(), {
+              tenantId,
+              expedienteId: id,
+              consentType: ConsentType.TRATAMIENTO_DATOS,
+              status: ConsentStatus.ACEPTADO,
+              channel: 'WEB',
+              obtainedAt: new Date(),
+              legalTextVersion: 'v1',
+              createdBy: actor.sub,
+            }),
+          );
+        }),
+      );
+      return id;
+    };
+
+    const createInstallation = (link: Record<string, unknown>, type = WfmWorkType.INSTALLATION) =>
+      inTenant(() =>
+        scheduleEvents.create(
+          {
+            type,
+            title: 'Visita sintética',
+            ...window(),
+            assignedUserId: people[0]!,
+            ...link,
+          } as never,
+          actor,
+        ),
+      );
+    const crmOrder = (expedienteId: string) => ({
+      workOrder: {
+        type: 'INSTALLATION',
+        priority: WorkOrderPriority.NORMAL,
+        sourceContext: WorkOrderSourceContext.CRM,
+        sourceRef: expedienteId,
+        summary: 'Orden sintética',
+      },
+    });
+    const scheduleRequest = (id: string) =>
+      inTenant(() =>
+        visitRequests.scheduleVisitRequest(
+          id,
+          { assignedUserId: people[0]!, ...window() },
+          actor,
+          permissions,
+        ),
+      );
+    const writes = async () => ({
+      events: await countRows('schedule_events'),
+      workOrders: await countRows('work_orders'),
+      executionOrders: await countRows('execution_orders'),
+    });
+    const requestStatus = async (id: string) =>
+      (await dataSource.query(`SELECT status FROM ${q('visit_requests')} WHERE id = $1`, [id]))[0]
+        .status as string;
+
+    it.each([
+      [
+        'etapa anterior',
+        { status: ExpedienteStatus.PRECALIFICADO },
+        'Para coordinar la visita, la oportunidad debe pasar a Listo para instalación.',
+        [],
+      ],
+      [
+        'un requisito faltante',
+        { interestedPlanId: null },
+        'Para coordinar la visita falta: plan de interés.',
+        ['Interés del cliente: Plan de interés'],
+      ],
+      [
+        'viabilidad «No viable»',
+        { feasibility: TechnicalViabilityResult.NOT_VIABLE },
+        'La viabilidad técnica es «No viable». Corrige la evaluación o descarta la oportunidad.',
+        ['Viabilidad técnica: La viabilidad técnica es «No viable»'],
+      ],
+    ])(
+      'CA-10: con %s rechaza y no deja visita, orden ni solicitud agendada',
+      async (_label, overrides, message, missingFields) => {
+        const id = await opportunity(overrides);
+        const requestId = await insertVisitRequest(id);
+        const before = await writes();
+        const rejection = {
+          response: { code: 'INSTALLATION_REQUIREMENTS_NOT_MET', message, missingFields },
+          status: 400,
+        };
+
+        await expect(createInstallation({ expedienteId: id })).rejects.toMatchObject(rejection);
+        await expect(createInstallation(crmOrder(id))).rejects.toMatchObject(rejection);
+        await expect(scheduleRequest(requestId)).rejects.toMatchObject(rejection);
+        const linked = await createInstallation({ expedienteId: await opportunity() });
+        await expect(
+          inTenant(() => scheduleEvents.update(linked.id, { expedienteId: id }, actor)),
+        ).rejects.toMatchObject(rejection);
+
+        const after = await writes();
+        // Solo la visita válida (con su orden) creada para probar el cambio de oportunidad.
+        expect(after).toEqual({
+          ...before,
+          events: before.events + 1,
+          executionOrders: before.executionOrders + 1,
+        });
+        expect(await requestStatus(requestId)).toBe(VisitRequestStatus.READY_TO_SCHEDULE);
+        await expect(
+          dataSource.query(`SELECT expediente_id FROM ${q('schedule_events')} WHERE id = $1`, [
+            linked.id,
+          ]),
+        ).resolves.toEqual([{ expediente_id: linked.expedienteId }]);
+      },
+    );
+
+    const rejected = { response: { code: 'INSTALLATION_REQUIREMENTS_NOT_MET' } };
+
+    it('CA-10: sin autorización propia rechaza aunque otra oportunidad la tenga', async () => {
+      await opportunity();
+      const id = await opportunity({}, false);
+
+      await expect(createInstallation({ expedienteId: id })).rejects.toMatchObject({
+        response: { missingFields: ['Autorizaciones: Autorización de tratamiento de datos'] },
+      });
+    });
+
+    it('CA-10: el vínculo solo por el origen comercial de la solicitud también se juzga', async () => {
+      const id = await opportunity({ interestedPlanId: null });
+      const requestId = await insertVisitRequest(null);
+      await dataSource.query(`UPDATE ${q('visit_requests')} SET origin_ref = $2 WHERE id = $1`, [
+        requestId,
+        id.toUpperCase(),
+      ]);
+
+      await expect(scheduleRequest(requestId)).rejects.toMatchObject(rejected);
+      expect(await requestStatus(requestId)).toBe(VisitRequestStatus.READY_TO_SCHEDULE);
+    });
+
+    it.each([
+      ['anulada', `is_annulled = true, status = 'CANCELLED'`],
+      ['cancelada', `status = 'CANCELLED'`],
+      ['no ejecutada', `status = 'NOT_EXECUTED'`],
+    ])(
+      'CA-10: con la orden anterior %s, reagendar sin requisitos no toca la visita ni su orden',
+      async (_label, closeOrder) => {
+        const id = await opportunity();
+        const requestId = await insertVisitRequest(id);
+        const eventId = (await scheduleRequest(requestId)).scheduleEventId!;
+        await inTenant(() => scheduleEvents.moveToPending(eventId, { intent: 'REPROGRAM' }, actor));
+        await dataSource.query(
+          `UPDATE ${q('execution_orders')} SET ${closeOrder} WHERE visit_request_id = $1`,
+          [requestId],
+        );
+        await dataSource.query(
+          `UPDATE ${q('expediente_records')} SET interested_plan_id = NULL WHERE id = $1`,
+          [id],
+        );
+        const snapshot = async () => ({
+          counts: await writes(),
+          rows: await Promise.all(
+            [
+              [`${q('visit_requests')} WHERE id = $1`, requestId],
+              [`${q('schedule_events')} WHERE id = $1`, eventId],
+              [`${q('execution_orders')} WHERE visit_request_id = $1`, requestId],
+              [
+                `${q('work_orders')} WHERE id IN
+                   (SELECT work_order_id FROM ${q('schedule_events')} WHERE id = $1)`,
+                eventId,
+              ],
+            ].map(([from, key]) => dataSource.query(`SELECT * FROM ${from}`, [key])),
+          ),
+        });
+        const before = await snapshot();
+
+        await expect(scheduleRequest(requestId)).rejects.toMatchObject(rejected);
+        expect(await snapshot()).toEqual(before);
+      },
+    );
+
+    it('CA-10: una oportunidad inexistente o borrada responde 404', async () => {
+      const deleted = await opportunity({ deletedAt: new Date() });
+      const linked = await createInstallation({ expedienteId: await opportunity() });
+      for (const id of [randomUUID(), deleted]) {
+        const requestId = await insertVisitRequest(id);
+        for (const attempt of [
+          () => createInstallation({ expedienteId: id }),
+          () => scheduleRequest(requestId),
+          () => inTenant(() => scheduleEvents.update(linked.id, { expedienteId: id }, actor)),
+        ]) {
+          await expect(attempt()).rejects.toMatchObject({ status: 404 });
+        }
+      }
+    });
+
+    it('CA-11: cliente activo, instalación agendada y otros tipos de trabajo siguen pasando', async () => {
+      const active = await opportunity({
+        status: ExpedienteStatus.CLIENTE_ACTIVO,
+        interestedPlanId: null,
+      });
+      const scheduled = await opportunity({ status: ExpedienteStatus.INSTALACION_AGENDADA });
+      const early = await opportunity({ status: ExpedienteStatus.PRECALIFICADO });
+
+      await expect(createInstallation({ expedienteId: active })).resolves.toBeDefined();
+      await expect(createInstallation({ expedienteId: scheduled })).resolves.toBeDefined();
+      await expect(
+        createInstallation({ expedienteId: early }, WfmWorkType.SUPPORT),
+      ).resolves.toBeDefined();
+    });
+
+    it('CA-11: repetir, editar, mover, reprogramar y volver a agendar no vuelven a juzgar', async () => {
+      const id = await opportunity();
+      const requestId = await insertVisitRequest(id);
+      const scheduled = await scheduleRequest(requestId);
+      const eventId = scheduled.scheduleEventId!;
+      // La oportunidad deja de cumplir después de tener la visita.
+      await dataSource.query(
+        `UPDATE ${q('expediente_records')} SET status = 'PRECALIFICADO', interested_plan_id = NULL
+          WHERE id = $1`,
+        [id],
+      );
+
+      await expect(scheduleRequest(requestId)).resolves.toMatchObject({
+        scheduleEventId: eventId,
+      });
+      await expect(
+        inTenant(() => scheduleEvents.update(eventId, { expedienteId: id, ...window() }, actor)),
+      ).resolves.toBeDefined();
+      await expect(rescheduleEvent(eventId, 20)).resolves.toBeDefined();
+      await inTenant(() => scheduleEvents.moveToPending(eventId, { intent: 'REPROGRAM' }, actor));
+      await expect(scheduleRequest(requestId)).resolves.toMatchObject({
+        scheduleEventId: eventId,
+      });
+    });
   });
 });
