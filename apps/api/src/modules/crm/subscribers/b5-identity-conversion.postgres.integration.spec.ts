@@ -126,6 +126,8 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
       phonePrimaryEncrypted: encryptAes256Gcm('3000000000', encryptionKey),
       address: 'Dirección sintética de prueba',
       municipality: 'Municipio de prueba',
+      interestedPlanId: randomUUID(),
+      feasibility: 'VIABLE',
       source: 'B5_INTEGRATION',
       createdBy: actorId,
       ...overrides,

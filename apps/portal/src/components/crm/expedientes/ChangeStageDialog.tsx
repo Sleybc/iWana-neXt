@@ -22,6 +22,7 @@ import {
 } from '@iwana/shared';
 import type { ExpedienteStatus, InstallationReadinessSummary } from '@/lib/api-client';
 import { getDefaultTransitionTarget } from './expediente-overview';
+import { describeInstallationBlock } from './expediente-scheduling';
 import { getStatusMeta, INSTALLATION_STATUSES } from './expediente-ui';
 import { DiscardBlockedAlert } from './DiscardBlockedAlert';
 
@@ -171,7 +172,14 @@ export function ChangeStageDialog({
           {selected === 'LISTO_PARA_INSTALACION' && readiness ? (
             <Alert variant="neutral" live="off">
               <AlertTitle as="p">{readiness.title}</AlertTitle>
-              <AlertDescription>{readiness.message}</AlertDescription>
+              <AlertDescription>
+                {readiness.blockingRequirements?.length
+                  ? describeInstallationBlock(
+                      'pasar a Listo para instalación',
+                      readiness.blockingRequirements,
+                    )
+                  : readiness.message}
+              </AlertDescription>
             </Alert>
           ) : null}
         </DialogBody>

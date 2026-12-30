@@ -83,6 +83,7 @@ import {
 } from './document-support-projection';
 import { ExpedienteDetailBootstrapResponseDto } from './dto/expediente-detail-bootstrap.dto';
 import { parseExpedienteListView } from './expediente-list-view';
+import { invalidStatusTransition } from './installation-requirements';
 import { CreateExpedienteDto, CreateExpedienteSchema } from './dto/create-expediente.dto';
 import {
   ExpedienteSection,
@@ -423,6 +424,11 @@ export class ExpedientesController {
   @SkipAudit()
   @ApiOperation({ summary: 'Transición de estado del pipeline' })
   @ApiResponse({
+    status: 400,
+    description:
+      'INVALID_STATUS_TRANSITION con `missingFields`. Para LISTO_PARA_INSTALACION trae solo los requisitos del paso (`installationReadiness.blockingRequirements`); se vuelve a comprobar al guardar.',
+  })
+  @ApiResponse({
     status: 409,
     description:
       'EXPEDIENTE_DISCARD_VISIT_ACTIVE: no se descarta con una visita de instalación vigente; primero se cancela en Programación. EXPEDIENTE_INSTALLATION_VISIT_REQUIRED: pasar a INSTALACION_AGENDADA exige una visita de instalación vigente en Programación. EXPEDIENTE_CHANGED: la oportunidad cambió mientras se procesaba. EXPEDIENTE_STAGE_CLOSED: descartada solo sale con la reactivación; cliente activo solo pasa a DESCARTADO.',
@@ -461,15 +467,7 @@ export class ExpedientesController {
       if (dto.targetStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
         await this.expedienteService.assertDataAuthorization(id);
       }
-      const missingFields = validation.missingFields ?? [];
-      throw new BadRequestException({
-        code: 'INVALID_STATUS_TRANSITION',
-        message:
-          missingFields.length > 0
-            ? `La transición solicitada no está permitida para el expediente. Faltantes: ${missingFields.join(', ')}.`
-            : 'La transición solicitada no está permitida para el expediente.',
-        missingFields,
-      });
+      throw invalidStatusTransition(validation.missingFields ?? []);
     }
 
     const data = reduceDocumentSupportsToStatus(

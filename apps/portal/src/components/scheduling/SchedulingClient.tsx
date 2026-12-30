@@ -41,10 +41,6 @@ import { ApiError, assuranceApi, crmApi, tasksApi, wfmApi } from '@/lib/api-clie
 import { collectListPages } from '@/lib/list-meta';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
-import {
-  INSTALLATION_SCHEDULING_MIN_PROGRESS,
-  canScheduleInstallation,
-} from '@/components/crm/expedientes/expediente-scheduling';
 import { AgendaZoneGate, AgendaZoneLabel, useAgendaTimeZone } from './agenda-zone';
 import { mapSchedulingError } from './scheduling-errors';
 import { buildNewVisitHref } from './new-visit-link';

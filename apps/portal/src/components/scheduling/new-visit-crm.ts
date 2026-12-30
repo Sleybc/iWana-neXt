@@ -7,8 +7,8 @@
 import { WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import { assuranceApi, crmApi, wfmApi } from '@/lib/api-client';
 import {
-  INSTALLATION_SCHEDULING_MIN_PROGRESS,
   canScheduleInstallation,
+  getInstallationBlockedMessage,
 } from '@/components/crm/expedientes/expediente-scheduling';
 import { mapSchedulingError } from './scheduling-errors';
 import { syncExpedienteAfterScheduleEvent } from './scheduling-expediente-sync';
@@ -16,7 +16,7 @@ import { isScheduleEventTerminalStatus } from './scheduling-ui';
 import type { VisitCreateInitial } from './visit-create-schema';
 
 export const INVALID_EXPEDIENTE_MESSAGE =
-  'El identificador del expediente no es válido para abrir el agendamiento.';
+  'El identificador de la oportunidad no es válido para abrir el agendamiento.';
 
 export interface InstallationContext {
   expedienteId: string;
@@ -56,7 +56,7 @@ function buildInstallationInitial(response: ExpedienteResponse): VisitCreateInit
     workOrderType: WfmWorkType.INSTALLATION,
     workOrderSourceContext: WorkOrderSourceContext.CRM,
     workOrderSourceRef: data.id,
-    workOrderSummary: `Instalación asociada al expediente ${name}`.slice(0, 200),
+    workOrderSummary: `Instalación asociada a la oportunidad de ${name}`.slice(0, 200),
     workOrderNotes,
   };
 }
@@ -70,23 +70,20 @@ export async function verifyInstallationExpediente(
 ): Promise<InstallationCheck> {
   try {
     const response = await crmApi.getExpediente(expedienteId);
+    const readiness =
+      response.completeness?.installationReadiness ?? response.installationReadiness;
     const canSchedule = canScheduleInstallation({
       status: response.data.status,
-      overallProgress:
-        response.completeness?.overall ??
-        response.data.completenessOverall ??
-        response.data.pipelineProgress ??
-        0,
-      canTransition:
-        response.completeness?.installationReadiness?.canTransition ??
-        response.installationReadiness?.canTransition ??
-        false,
+      canTransition: readiness?.canTransition ?? false,
     });
 
     if (!canSchedule) {
       return {
         ok: false,
-        message: `El expediente aún no está habilitado para agendar instalación. Debe estar en Listo para instalación y alcanzar al menos el ${INSTALLATION_SCHEDULING_MIN_PROGRESS}% de avance.`,
+        message: getInstallationBlockedMessage(
+          response.data.status,
+          readiness?.blockingRequirements,
+        ),
       };
     }
 
@@ -102,7 +99,7 @@ export async function verifyInstallationExpediente(
       return {
         ok: false,
         message:
-          'Este expediente ya tiene una visita activa en Programación. Revisa la visita existente antes de crear una nueva.',
+          'Esta oportunidad ya tiene una visita activa en Programación. Revisa la visita existente antes de crear una nueva.',
         activeEventId: activeEvent.id,
       };
     }
@@ -179,13 +176,13 @@ export async function linkInstallationAfterCreate(
       transitionExpedienteStatus: crmApi.transitionExpedienteStatus,
     });
     return {
-      feedbackSuffix: synced ? ' El expediente quedó marcado como instalación agendada.' : '',
+      feedbackSuffix: synced ? ' La oportunidad quedó marcada como instalación agendada.' : '',
       warning: null,
     };
   } catch (transitionError) {
     return {
       feedbackSuffix: '',
-      warning: `La tarea se creó, pero no fue posible actualizar el expediente automáticamente. ${mapSchedulingError(transitionError)}`,
+      warning: `La tarea se creó, pero no fue posible actualizar la oportunidad automáticamente. ${mapSchedulingError(transitionError)}`,
     };
   }
 }

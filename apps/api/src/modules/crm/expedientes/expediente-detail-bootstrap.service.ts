@@ -95,6 +95,7 @@ const PRESENCE_ALIASES = {
   hasDepartment: 'bootstrap_has_department',
   hasPostalCode: 'bootstrap_has_postal_code',
   hasStratum: 'bootstrap_has_stratum',
+  hasInvalidStratum: 'bootstrap_has_invalid_stratum',
   hasNeighborhood: 'bootstrap_has_neighborhood',
   hasLatitude: 'bootstrap_has_latitude',
   hasLongitude: 'bootstrap_has_longitude',
@@ -268,6 +269,10 @@ export class ExpedienteDetailBootstrapService {
           PRESENCE_ALIASES.hasStratum,
         )
         .addSelect(
+          'CASE WHEN expediente.stratum NOT BETWEEN 1 AND 6 THEN TRUE ELSE FALSE END',
+          PRESENCE_ALIASES.hasInvalidStratum,
+        )
+        .addSelect(
           "CASE WHEN NULLIF(BTRIM(expediente.neighborhood), '') IS NOT NULL THEN TRUE ELSE FALSE END",
           PRESENCE_ALIASES.hasNeighborhood,
         )
@@ -382,6 +387,7 @@ export class ExpedienteDetailBootstrapService {
               hasDepartment: this.readPresenceFlag(row, PRESENCE_ALIASES.hasDepartment),
               hasPostalCode: this.readPresenceFlag(row, PRESENCE_ALIASES.hasPostalCode),
               hasStratum: this.readPresenceFlag(row, PRESENCE_ALIASES.hasStratum),
+              hasInvalidStratum: this.readPresenceFlag(row, PRESENCE_ALIASES.hasInvalidStratum),
               hasNeighborhood: this.readPresenceFlag(row, PRESENCE_ALIASES.hasNeighborhood),
               hasLatitude: this.readPresenceFlag(row, PRESENCE_ALIASES.hasLatitude),
               hasLongitude: this.readPresenceFlag(row, PRESENCE_ALIASES.hasLongitude),
@@ -569,6 +575,7 @@ export class ExpedienteDetailBootstrapService {
       source: expediente.source,
       acquisitionChannel: expediente.acquisitionChannel,
       interestedPlanId: expediente.interestedPlanId,
+      feasibility: expediente.feasibility,
       additionalProductIds: expediente.additionalProductIds,
       additionalServiceIds: expediente.additionalServiceIds ?? [],
     };

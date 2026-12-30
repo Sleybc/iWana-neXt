@@ -444,8 +444,29 @@ async function setupMocks(page: import('@playwright/test').Page) {
               installationReadiness: {
                 status: 'NOT_READY',
                 canTransition: false,
-                title: 'No listo para instalación',
-                message: 'Completa la información técnica pendiente.',
+                title: 'Faltan datos para pasar a Listo para instalación',
+                message:
+                  'Para pasar a Listo para instalación falta: Estrato, Resultado de viabilidad, Autorización de tratamiento de datos.',
+                blockingRequirements: [
+                  {
+                    sectionKey: 'address',
+                    sectionLabel: 'Dirección',
+                    fieldKey: 'stratum',
+                    fieldLabel: 'Estrato',
+                  },
+                  {
+                    sectionKey: 'technicalFeasibility',
+                    sectionLabel: 'Viabilidad técnica',
+                    fieldKey: 'feasibility',
+                    fieldLabel: 'Resultado de viabilidad',
+                  },
+                  {
+                    sectionKey: 'legalCompliance',
+                    sectionLabel: 'Autorizaciones',
+                    fieldKey: 'dataTreatment',
+                    fieldLabel: 'Autorización de tratamiento de datos',
+                  },
+                ],
               },
               missingRequirements: [],
             },

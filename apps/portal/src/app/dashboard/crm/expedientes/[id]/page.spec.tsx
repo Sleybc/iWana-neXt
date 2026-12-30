@@ -400,6 +400,7 @@ function buildExpedienteBootstrapResponse(
         source: 'WEB',
         acquisitionChannel: 'WEB',
         interestedPlanId: null,
+        feasibility: null,
         additionalProductIds: [],
         additionalServiceIds: [],
         ...expedienteOverrides,
@@ -2222,6 +2223,43 @@ describe('ExpedienteDetailPage', () => {
     expect(screen.getByRole('button', { name: 'Completar datos' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Agendar ahora' })).not.toBeInTheDocument();
     expect(createCrmVisitRequestAndRouteMock).not.toHaveBeenCalled();
+  });
+
+  it('en «Listo» con requisitos los nombra, abre su sección y el diálogo los repite', async () => {
+    const completeness = {
+      ...buildExpedienteResponse().completeness,
+      installationReadiness: {
+        status: 'NOT_READY',
+        canTransition: false,
+        title: 'Faltan datos para pasar a Listo para instalación',
+        message: 'Para pasar a Listo para instalación falta: Dirección principal.',
+        blockingRequirements: [
+          {
+            sectionKey: 'address',
+            sectionLabel: 'Dirección',
+            fieldKey: 'address',
+            fieldLabel: 'Dirección principal',
+          },
+        ],
+      },
+    };
+    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+      buildExpedienteBootstrapResponse({ completeness }, { status: 'EN_COTIZACION' }),
+    );
+    render(<ExpedienteDetailPage />);
+
+    expect(
+      await screen.findByText('Para pasar a Listo para instalación falta: dirección principal.'),
+    ).toBeInTheDocument();
+    await openStageDialog();
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'Para pasar a Listo para instalación falta: dirección principal.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Aplicar cambio' }),
+    ).toBeDisabled();
   });
 
   describe('«Instalación agendada» elegida a mano sin ticket ni orden vinculados', () => {

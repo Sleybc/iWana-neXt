@@ -329,7 +329,7 @@ describe('StatusTransitionService', () => {
     expect(result).toEqual({ valid: true });
   });
 
-  it('bloquea LISTO_PARA_INSTALACION cuando la completitud general es menor a 75%', async () => {
+  it('bloquea LISTO_PARA_INSTALACION y devuelve solo los requisitos del paso', async () => {
     mockExpediente(buildExpediente());
     completenessCalculatorMock.calculate.mockResolvedValue({
       commercial: 40,
@@ -343,6 +343,14 @@ describe('StatusTransitionService', () => {
         canTransition: false,
         title: 'Información insuficiente para continuar a instalación',
         message: 'Completa más información.',
+        blockingRequirements: [
+          {
+            sectionKey: 'customerInterest',
+            sectionLabel: 'Interés del cliente',
+            fieldKey: 'interestedPlanId',
+            fieldLabel: 'Plan de interés',
+          },
+        ],
       },
       missingRequirements: [
         {
@@ -350,6 +358,12 @@ describe('StatusTransitionService', () => {
           sectionLabel: 'Interés del cliente',
           fieldKey: 'interestedPlanId',
           fieldLabel: 'Plan de interés',
+        },
+        {
+          sectionKey: 'documentSupport',
+          sectionLabel: 'Soportes documentales',
+          fieldKey: 'utility_bill',
+          fieldLabel: 'Recibo de servicio público',
         },
       ],
     });
@@ -374,7 +388,7 @@ describe('StatusTransitionService', () => {
     });
   });
 
-  it('permite LISTO_PARA_INSTALACION con advertencia cuando supera el 75% y quedan faltantes', async () => {
+  it('permite LISTO_PARA_INSTALACION con advertencia cuando cumple los requisitos y quedan faltantes', async () => {
     mockExpediente(buildExpediente());
     completenessCalculatorMock.calculate.mockResolvedValue({
       commercial: 90,

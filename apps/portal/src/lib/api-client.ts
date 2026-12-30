@@ -6297,6 +6297,7 @@ export interface ExpedienteDetailSummary {
   anonymizedRequestId: string | null;
   previousStatus: ExpedienteStatus | null;
   statusChangedAt: string;
+  feasibility: TechnicalViabilityResult | null;
   createdAt: string;
   updatedAt: string;
   fullName: string;
@@ -6673,6 +6674,8 @@ export interface InstallationReadinessSummary {
   canTransition: boolean;
   title: string;
   message: string;
+  /** Lo único que impide pasar a «Listo para instalación»; vacía equivale a `canTransition`. */
+  blockingRequirements: CompletenessMissingRequirement[];
 }
 
 export interface TransitionWarning {

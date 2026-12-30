@@ -266,14 +266,6 @@ async function createCompleteExpedienteWithoutConsent(): Promise<{ id: string; f
   const suffix = randomUUID().replace(/-/gu, '').slice(0, 8);
   const fullName = `Persona sintética ${suffix}`;
 
-  await expectJson<{ id: string }>(api!, '/privacy/legal-texts', 'POST', 201, {
-    headers,
-    data: {
-      type: 'AUTORIZACION',
-      version: `g3-${RUN_ID}`,
-      content: 'Texto de autorización sintético para prueba E2E.',
-    },
-  });
   const created = await expectJson<{ id: string }>(api!, '/crm/expedientes', 'POST', 201, {
     headers,
     data: {
@@ -327,8 +319,7 @@ async function createCompleteExpedienteWithoutConsent(): Promise<{ id: string; f
   await updateSection('legal_consent', {
     identityVerified: 'VERIFIED',
   });
-  // Sin autorización, «Autorizaciones» queda incompleta: con los dos soportes el avance sigue sobre
-  // el 75 % y «Cambiar etapa» deja enviar, así que el único bloqueo es el consentimiento.
+  // Con los demás requisitos del paso cumplidos, el único bloqueo es el consentimiento.
   for (const documentKey of ['identity_document', 'utility_bill']) {
     const upload = await api!.post(
       `${API_PREFIX}/crm/expedientes/${created.id}/document-supports/${documentKey}/upload`,
@@ -347,6 +338,78 @@ async function createCompleteExpedienteWithoutConsent(): Promise<{ id: string; f
   }
 
   return { id: created.id, fullName };
+}
+
+/** Solo lo que exige el paso (spec MOD05 2026-12-29, §2), sin dirección ni autorización. */
+async function createStepOnlyExpediente(): Promise<{ id: string; documentNumber: string }> {
+  const headers = apiHeaders(
+    requiredEnv(tenantAdminToken, 'sesión sintética de tenant'),
+    TENANT_SLUG,
+  );
+  const suffix = randomUUID().replace(/-/gu, '').slice(0, 8);
+  const documentNumber = syntheticCcDocument();
+  const created = await expectJson<{ id: string }>(api!, '/crm/expedientes', 'POST', 201, {
+    headers,
+    data: {
+      fullName: `Persona sintética ${suffix}`,
+      acquisitionChannel: 'WEB',
+      customerSegment: 'RESIDENTIAL',
+    },
+  });
+  const sections: Array<[string, Record<string, unknown>]> = [
+    [
+      'identification',
+      {
+        personType: 'PERSONA_NATURAL',
+        documentType: 'CC',
+        documentNumber,
+        firstName: 'Persona',
+        lastName: `Sintética ${suffix}`,
+      },
+    ],
+    ['contact', { phonePrimary: '3005550104' }],
+    ['location', { municipality: 'Bogotá', stratum: 2 }],
+    ['commercial_interest', { interestedPlanId: `fixture-plan-${suffix}` }],
+    [
+      'technical_feasibility',
+      // «Por validar en sitio» exige tecnologías, certeza, fuente y observación.
+      {
+        feasibility: 'VALIDATION_REQUIRED',
+        candidateTechnologies: ['FIBER'],
+        technicalConfidence: 'LOW',
+        evaluationSource: 'TECHNICAL_SITE_VISIT',
+        technicalObservations: 'Observación técnica sintética',
+      },
+    ],
+  ];
+  for (const [section, data] of sections) {
+    await expectJson<{ id: string }>(
+      api!,
+      `/crm/expedientes/${created.id}/sections/${section}`,
+      'PATCH',
+      200,
+      { headers, data: { data } },
+    );
+  }
+  return { id: created.id, documentNumber };
+}
+
+async function acceptDataTreatment(expedienteId: string) {
+  return expectJson<{ consentType: string; status: string; channel: string }>(
+    api!,
+    `/crm/expedientes/${expedienteId}/consents`,
+    'POST',
+    201,
+    {
+      headers: apiHeaders(requiredEnv(tenantAdminToken, 'sesión sintética de tenant'), TENANT_SLUG),
+      data: {
+        consentType: 'TRATAMIENTO_DATOS',
+        status: 'ACEPTADO',
+        channel: 'TELEFONO',
+        evidenceRef: `g3-evidence-${RUN_ID}`,
+      },
+    },
+  );
 }
 
 async function assertNoInternalCodeOrPlaceholder(page: Page): Promise<void> {
@@ -392,6 +455,17 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     expect(dbName).toMatch(/^(dbiw|test|iwana_it_[a-z0-9_]+)$/u);
     try {
       await createDisposableTenant();
+      await expectJson<{ id: string }>(api!, '/privacy/legal-texts', 'POST', 201, {
+        headers: apiHeaders(
+          requiredEnv(tenantAdminToken, 'sesión sintética de tenant'),
+          TENANT_SLUG,
+        ),
+        data: {
+          type: 'AUTORIZACION',
+          version: `g3-${RUN_ID}`,
+          content: 'Texto de autorización sintético para prueba E2E.',
+        },
+      });
     } catch (error) {
       await rethrowAfterCleanup(error, deactivateTenantAndVerify);
     }
@@ -423,21 +497,25 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     await page.getByRole('button', { name: 'Cambiar etapa' }).click();
     await page.getByLabel('Nueva etapa').click();
     await page.getByRole('option', { name: 'Listo para instalación', exact: true }).click();
-    const r8ResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url().includes(`/crm/expedientes/${expediente.id}/status`) &&
-        response.request().method() === 'PATCH',
-    );
-    // Deshabilitado, el clic esperaría hasta el límite de la prueba.
-    await expect(page.getByRole('button', { name: 'Aplicar cambio' })).toBeEnabled();
-    await page.getByRole('button', { name: 'Aplicar cambio' }).click();
-    const r8Response = await r8ResponsePromise;
+    // Spec MOD05 2026-12-29, §2: la autorización es requisito del paso; el diálogo lo dice y no
+    // deja enviar. El servidor conserva su 422, con prioridad sobre los faltantes (§5.4).
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Cambiar etapa' })
+        .getByText(
+          'Para pasar a Listo para instalación falta: autorización de tratamiento de datos.',
+        ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aplicar cambio' })).toBeDisabled();
+    const r8Response = await api!.patch(`${API_PREFIX}/crm/expedientes/${expediente.id}/status`, {
+      headers,
+      data: { targetStatus: 'LISTO_PARA_INSTALACION' },
+    });
     expect(r8Response.status()).toBe(422);
     expect((await r8Response.json()) as { code?: string; message?: string }).toMatchObject({
       code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
       message: REQUIRED_R8_MESSAGE,
     });
-    await expect(page.getByText(REQUIRED_R8_MESSAGE, { exact: true })).toBeVisible();
     const unchanged = await expectJson<{ status: string }>(
       api!,
       `/crm/expedientes/${expediente.id}`,
@@ -478,21 +556,7 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
       await salesContext.close();
     }
 
-    const consent = await expectJson<{ consentType: string; status: string; channel: string }>(
-      api!,
-      `/crm/expedientes/${expediente.id}/consents`,
-      'POST',
-      201,
-      {
-        headers,
-        data: {
-          consentType: 'TRATAMIENTO_DATOS',
-          status: 'ACEPTADO',
-          channel: 'TELEFONO',
-          evidenceRef: `g3-evidence-${RUN_ID}`,
-        },
-      },
-    );
+    const consent = await acceptDataTreatment(expediente.id);
     expect(consent).toMatchObject({
       consentType: 'TRATAMIENTO_DATOS',
       status: 'ACEPTADO',
@@ -524,6 +588,80 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
       .toBeNull();
     const resolvedBootstrap = await getBootstrap();
     expect(resolvedBootstrap.subscriberSummary?.id).toBeTruthy();
+    await assertNoInternalCodeOrPlaceholder(page);
+  });
+
+  test('CA-1/CA-9: sin dirección no pasa; con solo lo exigido pasa y el suscriptor nace con dirección y documento reales', async ({
+    page,
+  }) => {
+    const headers = apiHeaders(
+      requiredEnv(tenantAdminToken, 'sesión sintética de tenant'),
+      TENANT_SLUG,
+    );
+    const address = 'Vereda sintética, finca de prueba 7';
+    await loginInPortal(page);
+    const expediente = await createStepOnlyExpediente();
+    await acceptDataTreatment(expediente.id);
+    // Las etapas previas piden dirección; «En cotización» solo el plan.
+    await expectJson<{ id: string }>(
+      api!,
+      `/crm/expedientes/${expediente.id}/status`,
+      'PATCH',
+      200,
+      { headers, data: { targetStatus: 'EN_COTIZACION' } },
+    );
+
+    const rejected = await api!.patch(`${API_PREFIX}/crm/expedientes/${expediente.id}/status`, {
+      headers,
+      data: { targetStatus: 'LISTO_PARA_INSTALACION' },
+    });
+    expect(rejected.status()).toBe(400);
+    expect(await rejected.json()).toMatchObject({
+      code: 'INVALID_STATUS_TRANSITION',
+      missingFields: ['Dirección: Dirección principal'],
+    });
+
+    await page.goto(`/dashboard/crm/expedientes/${expediente.id}`);
+    await expect(
+      page.getByText('Para pasar a Listo para instalación falta: dirección principal.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Completar datos' }).click();
+    const location = page.locator('[data-expediente-section="location"]');
+    await location.getByRole('button', { name: 'Editar Dirección' }).click();
+    await location.getByRole('textbox', { name: 'Dirección', exact: true }).fill(address);
+    await location.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(location.getByText(address)).toBeVisible();
+
+    // CA-1: cumple el paso con el avance por debajo del 75 %.
+    const { completeness } = await expectJson<{
+      completeness: { overall: number; installationReadiness: { canTransition: boolean } };
+    }>(api!, `/crm/expedientes/${expediente.id}/bootstrap`, 'GET', 200, { headers });
+    expect(completeness.overall).toBeLessThan(75);
+    expect(completeness.installationReadiness.canTransition).toBe(true);
+
+    await page.getByRole('tab', { name: 'Vista general' }).click();
+    await expect(page.getByText('La viabilidad está por validar en sitio.')).toBeVisible();
+    await page.getByRole('button', { name: 'Pasar a Listo para instalación' }).click();
+    await expect(page.getByText('La etapa cambió a Listo para instalación.').first()).toBeVisible();
+
+    const getSubscriberId = async () =>
+      (
+        await expectJson<{ subscriberSummary: { id: string } | null }>(
+          api!,
+          `/crm/expedientes/${expediente.id}/bootstrap`,
+          'GET',
+          200,
+          { headers },
+        )
+      ).subscriberSummary?.id ?? null;
+    await expect.poll(getSubscriberId, { timeout: 30_000 }).not.toBeNull();
+    const detail = await expectJson<{
+      subscriber: { address: string | null; documentNumber: string | null };
+    }>(api!, `/crm/subscribers/${await getSubscriberId()}/360`, 'GET', 200, { headers });
+    expect(detail.subscriber.address).toBe(address);
+    expect(detail.subscriber.documentNumber).toBe(expediente.documentNumber);
     await assertNoInternalCodeOrPlaceholder(page);
   });
 });

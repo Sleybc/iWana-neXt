@@ -149,7 +149,7 @@ describe('PipelineRecommendationService', () => {
     expect(result.recommendationReason).toContain('ubicación');
   });
 
-  it('propone los hitos de instalación según los vínculos y el avance funcional', async () => {
+  it('propone los hitos de instalación según los vínculos y los requisitos del paso', async () => {
     const pendingTicket = await service.getRecommendationFromContext(
       buildExpediente({
         status: ExpedienteStatus.NUEVO_POTENCIAL,
@@ -165,30 +165,24 @@ describe('PipelineRecommendationService', () => {
       }),
     );
 
-    const atThreshold = await service.getRecommendationFromContext(
-      buildExpediente({ status: ExpedienteStatus.NUEVO_POTENCIAL }),
+    const ready = await service.getRecommendationFromContext(
+      buildExpediente({ status: ExpedienteStatus.EN_COTIZACION }),
       buildCompleteness({
-        sectionCompleteness: [
-          {
-            key: 'identification',
-            label: 'Identificación',
-            percentage: 75,
-            completedFields: 3,
-            totalFields: 4,
-            missingFields: [],
-          },
-          {
-            key: 'documentSupport',
-            label: 'Soportes',
-            percentage: 0,
-            completedFields: 0,
-            totalFields: 1,
-            missingFields: [],
-          },
-        ],
+        installationReadiness: {
+          status: 'READY_WITH_PENDING',
+          canTransition: true,
+          title: 'Listo',
+          message: 'Ya cumple.',
+          blockingRequirements: [],
+        },
       }),
     );
-    expect(atThreshold.suggestedStatus).toBe(ExpedienteStatus.LISTO_PARA_INSTALACION);
+    expect(ready).toEqual(
+      expect.objectContaining({
+        suggestedStatus: ExpedienteStatus.LISTO_PARA_INSTALACION,
+        blockingRequirements: [],
+      }),
+    );
   });
 
   it('desde LISTO_PARA_INSTALACION sugiere como máximo INSTALACION_AGENDADA', async () => {
@@ -341,6 +335,7 @@ function buildCompleteness(overrides: Partial<CompletenessResult> = {}): Complet
       canTransition: false,
       title: 'No listo para instalación',
       message: 'Faltan requisitos funcionales.',
+      blockingRequirements: [],
     },
     missingRequirements: [],
     ...overrides,

@@ -391,6 +391,7 @@ describe('ExpedientesController', () => {
         id: 'exp-1',
         tenantId: 'tenant-1',
         fullName: 'Identidad sintética',
+        feasibility: 'VALIDATION_REQUIRED',
         anonymizedAt: null,
         anonymizedRequestId: null,
         privacyMarks: [],
@@ -421,6 +422,7 @@ describe('ExpedientesController', () => {
       anonymizedAt: null,
       anonymizedRequestId: null,
       fullName: null,
+      feasibility: null,
     });
     expect(result.data).toMatchObject({
       completeness: null,

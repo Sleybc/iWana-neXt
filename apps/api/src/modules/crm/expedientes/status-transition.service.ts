@@ -8,6 +8,7 @@ import { assertManualStageChangeAllowed } from './assert-manual-stage-change';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { type MissingRequirement } from './expediente-section-completeness.types';
 import { ExpedienteRecord } from './entities/expediente-record.entity';
+import { formatMissingFields } from './installation-requirements';
 
 /**
  * Interfaz para resultado de validación de transición
@@ -131,8 +132,8 @@ export class StatusTransitionService {
       return {
         valid: false,
         errorMessage: completeness.installationReadiness.message,
-        missingFields: this.formatMissingFields(completeness.missingRequirements),
-        missingRequirements: completeness.missingRequirements,
+        missingFields: formatMissingFields(completeness.installationReadiness.blockingRequirements),
+        missingRequirements: completeness.installationReadiness.blockingRequirements,
       };
     }
 
@@ -192,7 +193,7 @@ export class StatusTransitionService {
         valid: false,
         missingFields: [
           'Completitud funcional = 100% en las 6 secciones (excluye soportes documentales)',
-          ...this.formatMissingFields(functionalMissing),
+          ...formatMissingFields(functionalMissing),
         ],
         missingRequirements: functionalMissing,
       };
@@ -213,11 +214,5 @@ export class StatusTransitionService {
     }
 
     return { valid: true };
-  }
-
-  private formatMissingFields(missingRequirements: MissingRequirement[]): string[] {
-    return missingRequirements.map(
-      (requirement) => `${requirement.sectionLabel}: ${requirement.fieldLabel}`,
-    );
   }
 }

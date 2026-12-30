@@ -5,7 +5,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConsentStatus, ConsentType, ExpedienteStatus } from '@iwana/shared';
+import { encryptAes256Gcm, parseEncryptionKeyHex } from '../../../../common/crypto/aes-gcm.util';
 import { CompletenessCalculator } from '../completeness-calculator.service';
+import { INSTALLATION_STAGE_SYSTEM_ACTOR } from '../crm-system-actor';
 import { ConsentRecord } from '../entities/consent-record-v2.entity';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
 import { ExpedienteSectionCompletenessService } from '../expediente-section-completeness.service';
@@ -34,8 +36,11 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
     obtainedAt: new Date('2026-12-01T00:00:00Z'),
     revokedAt: null,
   };
-  // Sin datos cifrados: identificación, dirección, viabilidad, interés y soportes bastan.
+  const encrypted = (value: string) =>
+    encryptAes256Gcm(value, parseEncryptionKeyHex('0123456789abcdef'.repeat(4)));
   const enoughProgress = {
+    documentNumberEncrypted: encrypted('1000000001'),
+    phonePrimaryEncrypted: encrypted('3000000001'),
     fullName: 'Oportunidad sintética',
     personType: 'PERSONA_NATURAL',
     documentType: 'CC',
@@ -60,7 +65,11 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
     },
   };
 
-  function setup(data: Record<string, unknown>, consents: unknown[]) {
+  function setup(
+    data: Record<string, unknown>,
+    consents: unknown[],
+    lockedData: () => Record<string, unknown> = () => ({}),
+  ) {
     const expediente = {
       id: 'exp-1',
       status: ExpedienteStatus.EN_COTIZACION,
@@ -69,7 +78,10 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
     } as unknown as ExpedienteRecord;
     const save = jest.fn(async (_entity: unknown, value: unknown) => value);
     const manager = {
-      findOne: async () => ({ ...expediente }),
+      findOne: async (_entity: unknown, options?: { lock?: unknown }) => ({
+        ...expediente,
+        ...(options?.lock ? lockedData() : {}),
+      }),
       find: async (entity: unknown) => (entity === ConsentRecord ? consents : []),
       create: (_entity: unknown, value: unknown) => value,
       save,
@@ -105,11 +117,11 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
     const advance = (targetStatus = ExpedienteStatus.LISTO_PARA_INSTALACION) =>
       controller.transitionStatus('exp-1', { targetStatus }, { sub: 'user-1' } as never);
 
-    return { advance, save };
+    return { advance, save, service };
   }
 
   it.each([
-    ['y sin avance suficiente', {}],
+    ['y sin los requisitos', {}],
     ['aunque el resto de datos alcance', enoughProgress],
   ])('sin autorización %s responde 422 y no guarda', async (_caso, data) => {
     const { advance, save } = setup(data, []);
@@ -148,7 +160,7 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
     });
   });
 
-  it('con autorización y avance insuficiente conserva el rechazo del pipeline', async () => {
+  it('con autorización y sin los requisitos conserva el rechazo del pipeline', async () => {
     const { advance, save } = setup({}, [authorization]);
 
     await expect(advance()).rejects.toMatchObject({
@@ -158,7 +170,7 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('con autorización y avance suficiente pasa', async () => {
+  it('con autorización y los requisitos pasa', async () => {
     const { advance, save } = setup(enoughProgress, [authorization]);
 
     await expect(advance()).resolves.toEqual(
@@ -166,6 +178,48 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
         installationReadiness: expect.objectContaining({ canTransition: true }),
       }),
     );
+    expect(save).toHaveBeenCalledWith(
+      ExpedienteRecord,
+      expect.objectContaining({ status: ExpedienteStatus.LISTO_PARA_INSTALACION }),
+    );
+  });
+
+  it('si un requisito falta al guardar responde 400 y no cambia la etapa (CA-7)', async () => {
+    let removed = false;
+    const { advance, save } = setup(enoughProgress, [authorization], () =>
+      removed ? { address: null } : {},
+    );
+    const validate = StatusTransitionService.prototype.validateTransition;
+    const spy = jest
+      .spyOn(StatusTransitionService.prototype, 'validateTransition')
+      .mockImplementation(async function (this: StatusTransitionService, id, target) {
+        const result = await validate.call(this, id, target);
+        removed = true;
+        return result;
+      });
+
+    await expect(advance()).rejects.toMatchObject({
+      constructor: BadRequestException,
+      response: {
+        code: 'INVALID_STATUS_TRANSITION',
+        missingFields: ['Dirección: Dirección principal'],
+      },
+    });
+    expect(save).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('el retroceso automático por la visita no exige los requisitos del paso', async () => {
+    const { save, service } = setup({ status: ExpedienteStatus.INSTALACION_AGENDADA }, [
+      authorization,
+    ]);
+
+    await service.transitionStatus(
+      'exp-1',
+      { targetStatus: ExpedienteStatus.LISTO_PARA_INSTALACION, reason: 'Visita cancelada.' },
+      INSTALLATION_STAGE_SYSTEM_ACTOR,
+    );
+
     expect(save).toHaveBeenCalledWith(
       ExpedienteRecord,
       expect.objectContaining({ status: ExpedienteStatus.LISTO_PARA_INSTALACION }),

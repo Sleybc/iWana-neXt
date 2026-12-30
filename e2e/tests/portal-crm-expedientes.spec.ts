@@ -282,12 +282,27 @@ async function setupCrmMocks(
           canTransition: true,
           title: 'Listo para instalación',
           message: 'La instalación puede coordinarse.',
+          blockingRequirements: [],
         }
       : {
           status: 'NOT_READY',
           canTransition: false,
-          title: 'No listo para instalación',
-          message: 'Completa la información técnica pendiente.',
+          title: 'Faltan datos para pasar a Listo para instalación',
+          message: 'Para pasar a Listo para instalación falta: Estrato, Resultado de viabilidad.',
+          blockingRequirements: [
+            {
+              sectionKey: 'address',
+              sectionLabel: 'Dirección',
+              fieldKey: 'stratum',
+              fieldLabel: 'Estrato',
+            },
+            {
+              sectionKey: 'technicalFeasibility',
+              sectionLabel: 'Viabilidad técnica',
+              fieldKey: 'feasibility',
+              fieldLabel: 'Resultado de viabilidad',
+            },
+          ],
         };
 
     return {
@@ -468,7 +483,11 @@ async function setupCrmMocks(
           data: { ...installationReadyExpediente, status: body.targetStatus },
           completeness: { overall: 80 },
           sectionCompleteness: [],
-          installationReadiness: { status: 'READY_COMPLETE', canTransition: true },
+          installationReadiness: {
+            status: 'READY_COMPLETE',
+            canTransition: true,
+            blockingRequirements: [],
+          },
           missingRequirements: [],
           pipelineRecommendation: null,
           transitionWarning: null,
@@ -1419,6 +1438,7 @@ async function setupCrmMocks(
                   canTransition: true,
                   title: 'Listo para instalación',
                   message: 'La instalación puede coordinarse.',
+                  blockingRequirements: [],
                 }
               : undefined,
             missingRequirements: [],

@@ -1,5 +1,5 @@
 import { ApiError } from '@/lib/api-client';
-import { getSafeCrmErrorMessage } from './crm-error-message';
+import { formatMissingFieldsMessage, getSafeCrmErrorMessage } from './crm-error-message';
 
 describe('getSafeCrmErrorMessage — protección de datos', () => {
   it.each([
@@ -13,5 +13,14 @@ describe('getSafeCrmErrorMessage — protección de datos', () => {
     ],
   ])('no deja el mensaje genérico para %s', (code, message) => {
     expect(getSafeCrmErrorMessage(new ApiError(409, code, 'x'), 'genérico')).toBe(message);
+  });
+});
+
+describe('formatMissingFieldsMessage', () => {
+  const missing = ['A', 'B', 'C', 'D'];
+
+  it('recorta a tres salvo que se pida el detalle completo', () => {
+    expect(formatMissingFieldsMessage(missing)).toContain('Faltantes: A, B, C y 1 más.');
+    expect(formatMissingFieldsMessage(missing, missing.length)).toContain('Faltantes: A, B, C, D.');
   });
 });

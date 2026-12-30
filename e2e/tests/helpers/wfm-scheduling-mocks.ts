@@ -1479,14 +1479,17 @@ export async function setupSchedulingMocks(
         body: JSON.stringify({
           data: crmExpediente,
           completeness: {
-            overall: 82,
+            // Avance bajo a propósito: solo los requisitos del paso deciden (spec 2026-12-29).
+            overall: 55,
             installationReadiness: {
               canTransition: true,
+              blockingRequirements: [],
             },
           },
           sectionCompleteness: [],
           installationReadiness: {
             canTransition: true,
+            blockingRequirements: [],
           },
           missingRequirements: [],
           pipelineRecommendation: null,
@@ -1553,9 +1556,9 @@ export async function setupSchedulingMocks(
             ...crmExpediente,
             status: 'INSTALACION_AGENDADA',
           },
-          completeness: { overall: 82 },
+          completeness: { overall: 55 },
           sectionCompleteness: [],
-          installationReadiness: { canTransition: true },
+          installationReadiness: { canTransition: true, blockingRequirements: [] },
           missingRequirements: [],
           pipelineRecommendation: null,
           transitionWarning: null,

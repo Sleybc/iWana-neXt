@@ -56,7 +56,7 @@ NUEVO_POTENCIAL → PRECALIFICADO (requiere: documento, nombre, contacto, direcc
 PRECALIFICADO → VALIDANDO_COBERTURA (requiere: coordenadas o dirección completa)
 VALIDANDO_COBERTURA → EN_COTIZACION (requiere: cobertura viable)
 VALIDANDO_COBERTURA → DESCARTADO (cobertura no viable)
-EN_COTIZACION → LISTO_PARA_INSTALACION (requiere: completitud general >= 75%; si es < 100%, avanza con advertencia de faltantes)
+EN_COTIZACION → LISTO_PARA_INSTALACION (requiere: lista de requisitos de la enmienda 2026-12-29; lo demás solo avisa)
 EN_COTIZACION → DESCARTADO (cliente rechaza)
 LISTO_PARA_INSTALACION → INSTALACION_AGENDADA (requiere: ticketId, workOrderId)
 INSTALACION_AGENDADA → CLIENTE_ACTIVO (requiere: completitud general = 100% en 7 secciones + checklist)
@@ -116,9 +116,17 @@ La complejidad por segmento se maneja con **reglas de aprobación dentro de EN_C
 La aprobacion del CTO sobre el pipeline de 8 estados queda extendida al correctivo operativo documentado en `docs/specs/2026-05-05-crm-pipeline-completeness-read-model-design.md`, que fija adicionalmente:
 
 1. completitud general por 7 secciones oficiales;
-2. umbral >= 75% para habilitar `EN_COTIZACION -> LISTO_PARA_INSTALACION`;
+2. umbral >= 75% para habilitar `EN_COTIZACION -> LISTO_PARA_INSTALACION` (sustituido por la enmienda 2026-12-29);
 3. requisito de 100% general para cierre completo antes de `CLIENTE_ACTIVO`;
 4. uso de ports/read models para eliminar lecturas cross-module dentro de CRM.
+
+## Enmienda 2026-12-29
+
+Aprobada por el dueño. `EN_COTIZACION -> LISTO_PARA_INSTALACION` deja de depender del 75 % de
+completitud general y exige los requisitos del §2 de `docs/specs/2026-12-29-mod05-listo-para-instalacion.md`.
+El promedio permitía avanzar sin dirección y con viabilidad «No viable», y rechazaba pasos que la
+propia ficha sugería. El porcentaje queda como información. Los estados y las demás transiciones no
+cambian.
 
 ## Plan de migración
 

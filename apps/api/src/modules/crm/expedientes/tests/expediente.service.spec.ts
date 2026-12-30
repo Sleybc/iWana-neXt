@@ -2731,6 +2731,14 @@ describe('ExpedienteService', () => {
     const expediente = buildExpediente({
       id: 'exp-ready-only',
       status: ExpedienteStatus.EN_COTIZACION,
+      personType: 'PERSONA_JURIDICA',
+      documentType: 'NIT',
+      documentNumberEncrypted: encryptTestValue('900123456'),
+      phonePrimaryEncrypted: encryptTestValue('3001112233'),
+      address: 'Dirección sintética',
+      municipality: 'Municipio sintético',
+      interestedPlanId: 'plan-sintetico',
+      feasibility: 'VIABLE',
     });
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>

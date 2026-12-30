@@ -228,13 +228,11 @@ export default function ExpedienteDetailPage() {
     hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION);
   const canOpenSubscriber =
     permissionsStatus === 'ready' && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
-  const overallProgress = completeness?.overall ?? 0;
   const installationReadiness = completeness?.installationReadiness ?? null;
   const canCoordinateInstallationVisit = Boolean(
     expediente &&
     canScheduleInstallation({
       status: expediente.status,
-      overallProgress,
       canTransition: installationReadiness?.canTransition ?? false,
     }),
   );
@@ -666,7 +664,15 @@ export default function ExpedienteDetailPage() {
             return failure ? error(failure) : null;
           }
         }
-        if (missing.length > 0) return error(formatMissingFieldsMessage(missing));
+        // El paso a «Listo» nombra todos sus requisitos, sin recortar la lista.
+        if (missing.length > 0) {
+          return error(
+            formatMissingFieldsMessage(
+              missing,
+              targetStatus === 'LISTO_PARA_INSTALACION' ? missing.length : undefined,
+            ),
+          );
+        }
       }
       return error(getSafeCrmErrorMessage(err, 'No fue posible cambiar la etapa.'));
     }
@@ -822,6 +828,7 @@ export default function ExpedienteDetailPage() {
   const canManageConsents = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE);
   const nextStep = getNextStep({
     ...pendingInput,
+    feasibility: expediente.feasibility ?? null,
     pendingRows,
     visit: visit.state,
     canCoordinate: canCoordinateInstallationVisit,
@@ -834,7 +841,9 @@ export default function ExpedienteDetailPage() {
   const handleNextStep = (action: NextStepAction) => {
     switch (action.kind) {
       case 'complete-data': {
-        const target = pendingRows[0]?.target;
+        const target = action.section
+          ? { kind: 'section' as const, section: action.section }
+          : pendingRows[0]?.target;
         if (target?.kind === 'authorizations') setAuthorizationsOpen(true);
         else if (target?.kind === 'subscriber') router.push(target.href);
         else openSection(target?.kind === 'section' ? target.section : null);

@@ -68,7 +68,7 @@ sequenceDiagram
 
 | ID | Regla | Fuente de verdad |
 | --- | --- | --- |
-| RF-CRM-INST-01 | `Agendar instalacion` solo esta disponible si el expediente esta en `LISTO_PARA_INSTALACION`, readiness permite transicion y avance >= 75%. | Portal + backend de transicion |
+| RF-CRM-INST-01 | `Agendar instalacion` solo esta disponible si el expediente esta en `LISTO_PARA_INSTALACION`, readiness permite transicion (requisitos de `2026-12-29-mod05-listo-para-instalacion.md`, sin umbral de avance). | Portal + backend de transicion |
 | RF-CRM-INST-02 | Desde `INSTALACION_AGENDADA` no se permite volver a `LISTO_PARA_INSTALACION` por selector ni API. | `StatusTransitionService` |
 | RF-CRM-INST-03 | `INSTALACION_AGENDADA` requiere `ticketId` y `workOrderId` no vacios en `ExpedienteRecord`. | `StatusTransitionService` |
 | RF-CRM-INST-04 | Al entrar a `INSTALACION_AGENDADA`, CRM crea/reutiliza un subscriber `PROSPECT` idempotente por `expedienteId`. | `SubscriberCreationService` |

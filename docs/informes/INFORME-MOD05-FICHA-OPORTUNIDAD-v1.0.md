@@ -1,6 +1,6 @@
 # INFORME — MOD05 Ficha de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Estado:** Las tres pestañas desplegadas en el estable (`560946c8`); Seguimiento sin push ni G6.5 · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Actualizado:** 2026-12-29 · **Estado:** Las tres pestañas publicadas y desplegadas en el estable; la regla de «Listo para instalación», construida y sin publicar · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec de Vista general](../specs/2026-12-22-mod05-ficha-oportunidad-vista-general.md) · [spec de Gestión](../specs/2026-12-23-mod05-ficha-oportunidad-gestion.md), aprobada por el dueño el 2026-12-23 · [spec de Seguimiento](../specs/2026-12-24-mod05-ficha-oportunidad-seguimiento.md), aprobada el 2026-12-24
 
 ## 1. Entregado
@@ -20,6 +20,8 @@ Vista general y Gestión no traen migraciones ni endpoints.
 **Registrar y retirar autorizaciones** (commit `fix(crm)` siguiente, 2026-12-24; [spec de Gestión](../specs/2026-12-23-mod05-ficha-oportunidad-gestion.md) §5): se puede volver a autorizar tras un rechazo o un pendiente; solo se revoca la aceptación vigente; con suscriptor, el retiro se remite a Cumplimiento (409), también al registrar un rechazo o un pendiente; el alta no admite «revocado». Sin migración. Evidencia: comercial y control de acceso 2.824 unitarias; integración comercial con PostgreSQL real 385 pasan y 6 omitidas (`contract-signature`); supresión de textos 10 de 10; portal, oportunidades 422. Sin el arreglo fallan 18 unitarias y 5 de integración. Seguridad: aprobado; retiro y conversión simultáneos se serializan.
 
 **Autorización del titular al convertir y reactivar** (commit `fix(crm)` siguiente, 2026-12-24; misma spec, §5): convertir, calificar un suscriptor en LEAD ligado a la oportunidad o reactivar uno cancelado exige el tratamiento vigente del titular en Cumplimiento (422 `SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED`, con `reason`). A igual fecha gana el retiro, y un cerrojo por titular serializa retiro y conversión. Sin migración. Evidencia: comercial y privacidad 2.529 unitarias; PostgreSQL real 498 pasan y 6 omitidas; portal, oportunidades 520. Seguridad: aprobado con una condición, ya cerrada.
+
+**Requisitos de «Listo para instalación»** (2026-12-29, sin publicar; [spec](../specs/2026-12-29-mod05-listo-para-instalacion.md), aprobada por el dueño). Una lista de requisitos sustituye al 75 % de avance en la API, la ficha y Programación; la API la comprueba también sobre la fila bloqueada. «Validación técnica requerida» permite avanzar con aviso y «No viable» bloquea. Sin migración. API y portal se publican juntos: con una API anterior no aparece el aviso de validar en sitio. Las oportunidades del estable (2, conteo agregado) no quedan bloqueadas. Evidencia: sobre `7159c3cf` más este cambio, API 12.643 unitarias pasan y 11 omitidas (freno de ingreso con Redis real, que corre el CI); portal 8.654 pasan y 1 omitida, ajena; integración del módulo comercial con PostgreSQL real 449 de 449; E2E con API real 3 de 3 y simulados de ficha y tarea-visita 84 de 84. Antes de los últimos ajustes de texto pasaron otros 9 archivos E2E con API real y 5 simulados. Revisión de pruebas ajustadas: ninguna oculta una regresión.
 
 ## 2. Evidencia de Gestión
 
@@ -77,4 +79,4 @@ Límites del historial: una hora de visita editada sin «reagendar» no deja reg
 - Conteo en el estable (2026-12-24, agregado y de solo lectura, hecho **después** de desplegar `560946c8`): 2 oportunidades y 4 suscriptores. Ninguna oportunidad pierde la autorización; ningún retiro quedó sin llegar ni tapado; ningún cancelado sin autorización. En 2 titulares el último hecho viene de «Contacto operativo», y ambos tienen además su «Tratamiento de datos» vigente.
 - Mapa real sin comprobar.
 - No se comprobó si otros E2E que guardan y recargan de inmediato tienen la misma carrera.
-- Sin la autorización de tratamiento ni soportes, el avance llega como máximo al 71 % y «Listo para instalación» pide 75 %.
+- Requisitos de «Listo para instalación»: no se revisó si la API de Programación exige etapa o requisitos al crear una visita; la ficha y el portal sí. El retroceso automático de una visita cancelada no los exige, salvo la autorización, como antes.

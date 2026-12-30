@@ -95,7 +95,8 @@ Los enlaces de «Pendientes» llevan a su tarjeta; los de cumplimiento legal, a 
    social en jurídica). El resto es opcional: ausente o vacío conserva lo guardado, nunca lo borra.
    Lo enviado se valida como hoy. La sección acepta `identityVerified` (`VERIFIED` |
    `NOT_VERIFIED`); otro valor es 400. Se conserva la regla S-13 del documento restringido.
-2. **Avance.** Siguen siendo siete secciones y el umbral del 75 %. Las claves de sección no cambian.
+2. **Avance.** Siguen siendo siete secciones. El umbral del 75 % se retiró el 2026-12-29
+   ([regla vigente](2026-12-29-mod05-listo-para-instalacion.md)). Las claves de sección no cambian.
    - `identification` suma `identityVerified`, cumplido solo con `VERIFIED` (sin distinguir
      mayúsculas).
    - `address` suma `coordinates`; `technicalFeasibility` lo pierde.

@@ -17,7 +17,7 @@
 
 > Nota de gobernanza: este PRD documenta la version vigente del modulo CRM. Las versiones v1.0 (CRM clasico) y v1.1 (lifecycle leads/prospects) fueron reemplazadas por el rediseno de Expediente Unico Progresivo aprobado en Sprint 02. Los documentos historicos no fueron preservados en disco; las decisiones se mantienen trazables via INFORME-MOD05-DEFINICION-v1.0.md y el addendum de cierre Sprint 02 emitido el 2026-03-26.
 >
-> **Nota correctiva 2026-05-05:** este PRD se alinea con `docs/adrs/ADR-026-Pipeline-CRM-8-Estados.md` y `docs/specs/2026-05-05-crm-pipeline-completeness-read-model-design.md`. El pipeline oficial queda en 8 estados, la completitud general pasa a medirse por 7 secciones oficiales, la transicion a instalacion se habilita desde 75% con advertencia de faltantes, y CRM debe consumir actores/cotizaciones via ports o read models en vez de lecturas directas cross-module.
+> **Nota correctiva 2026-05-05:** este PRD se alinea con `docs/adrs/ADR-026-Pipeline-CRM-8-Estados.md` y `docs/specs/2026-05-05-crm-pipeline-completeness-read-model-design.md`. El pipeline oficial queda en 8 estados, la completitud general pasa a medirse por 7 secciones oficiales, la transicion a instalacion exige los requisitos del §7.1 (enmienda 2026-12-29) y advierte de lo demas que falte, y CRM debe consumir actores/cotizaciones via ports o read models en vez de lecturas directas cross-module.
 
 ---
 
@@ -182,7 +182,7 @@ El modelo Expediente Unico Progresivo unifica en un solo registro toda la inform
 | PRECALIFICADO          | Tipo documento, numero documento, telefono o email, direccion, municipio      |
 | VALIDANDO_COBERTURA    | Coordenadas (lat/lng) O direccion+municipio                                   |
 | EN_COTIZACION          | Plan de interes seleccionado                                                  |
-| LISTO_PARA_INSTALACION | Completitud general >= 75%; si es < 100%, avanza con advertencia de faltantes |
+| LISTO_PARA_INSTALACION | Requisitos del §7.1; lo demás que falte solo avisa |
 | INSTALACION_AGENDADA   | Ticket vinculado, orden de trabajo vinculada                                  |
 | CLIENTE_ACTIVO         | Completitud general = 100% en 7 secciones + checklist completo                |
 | DESCARTADO             | Siempre permitido                                                             |
@@ -263,8 +263,8 @@ Reglas:
 
 ### 7.1 Readiness para instalacion
 
-1. Si la completitud general es menor a 75%, la transicion `EN_COTIZACION -> LISTO_PARA_INSTALACION` se bloquea.
-2. Si la completitud general es mayor o igual a 75% y menor a 100%, la transicion se permite con advertencia estructurada de faltantes.
+1. La transicion `EN_COTIZACION -> LISTO_PARA_INSTALACION` exige los requisitos del §2 de `docs/specs/2026-12-29-mod05-listo-para-instalacion.md` (ADR-026, enmienda 2026-12-29); el porcentaje no la decide.
+2. Con los requisitos cumplidos y completitud general menor a 100%, la transicion se permite con advertencia estructurada de faltantes.
 3. Si la completitud general es 100%, la transicion se permite sin advertencias pendientes.
 
 ---

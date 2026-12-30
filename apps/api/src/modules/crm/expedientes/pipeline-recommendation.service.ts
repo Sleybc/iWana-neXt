@@ -84,12 +84,9 @@ export class PipelineRecommendationService {
       (r) => r.sectionKey !== 'documentSupport',
     );
 
-    // Porcentaje funcional sin contar la sección de soportes documentales
-    const functionalOverall = this.calculateFunctionalOverall(completeness);
-
     const suggestedStatus = this.calculateSuggestedStatus(
       expediente,
-      functionalOverall,
+      completeness.installationReadiness.canTransition,
       sensitiveFieldPresence,
     );
 
@@ -97,7 +94,6 @@ export class PipelineRecommendationService {
       expediente,
       suggestedStatus,
       functionalMissing,
-      functionalOverall,
     );
 
     const canAdvance =
@@ -114,28 +110,12 @@ export class PipelineRecommendationService {
   }
 
   /**
-   * Calcula el porcentaje funcional excluyendo la sección de soportes documentales.
-   * Esto evita que expedientes válidos (ej: vivienda nueva sin recibo) queden bloqueados.
-   */
-  private calculateFunctionalOverall(completeness: CompletenessResult): number {
-    const functionalSections = completeness.sectionCompleteness.filter(
-      (s) => s.key !== 'documentSupport',
-    );
-
-    if (functionalSections.length === 0) return 0;
-
-    return Math.round(
-      functionalSections.reduce((sum, s) => sum + s.percentage, 0) / functionalSections.length,
-    );
-  }
-
-  /**
    * Calcula el estado sugerido más alto alcanzable según los hitos del expediente.
    * Orden de evaluación: de mayor a menor en el pipeline.
    */
   private calculateSuggestedStatus(
     expediente: ExpedienteRecord,
-    functionalOverall: number,
+    canTransitionToInstallation: boolean,
     sensitiveFieldPresence?: ExpedienteSensitiveFieldPresence,
   ): SuggestableStatus {
     // Hito máximo, INSTALACION_AGENDADA: ticket y orden de trabajo vinculados
@@ -143,8 +123,8 @@ export class PipelineRecommendationService {
       return ExpedienteStatus.INSTALACION_AGENDADA;
     }
 
-    // Hito LISTO_PARA_INSTALACION: avance funcional >= 75%
-    if (functionalOverall >= 75) {
+    // Hito LISTO_PARA_INSTALACION: la misma regla con la que el servidor permite el paso.
+    if (canTransitionToInstallation) {
       return ExpedienteStatus.LISTO_PARA_INSTALACION;
     }
 
@@ -186,7 +166,6 @@ export class PipelineRecommendationService {
     expediente: ExpedienteRecord,
     suggestedStatus: SuggestableStatus,
     functionalMissing: MissingRequirement[],
-    functionalOverall: number,
   ): { reason: string; blocking: MissingRequirement[] } {
     const REASON_MAP: Record<SuggestableStatus, string> = {
       [ExpedienteStatus.NUEVO_POTENCIAL]: 'La oportunidad tiene datos mínimos registrados.',
@@ -195,8 +174,7 @@ export class PipelineRecommendationService {
         'La ubicación está disponible para verificar cobertura.',
       [ExpedienteStatus.EN_COTIZACION]:
         'El plan de interés fue seleccionado. La oportunidad puede avanzar a cotización.',
-      [ExpedienteStatus.LISTO_PARA_INSTALACION]:
-        'Las secciones principales del expediente están completas. Puede avanzar a instalación.',
+      [ExpedienteStatus.LISTO_PARA_INSTALACION]: 'Ya cumple para pasar a Listo para instalación.',
       [ExpedienteStatus.INSTALACION_AGENDADA]:
         'El ticket y la orden de trabajo están vinculados. La instalación puede ser agendada.',
       [ExpedienteStatus.DESCARTADO]: 'El expediente fue descartado.',
@@ -207,7 +185,6 @@ export class PipelineRecommendationService {
       expediente,
       suggestedStatus,
       functionalMissing,
-      functionalOverall,
     );
 
     return {
@@ -224,7 +201,6 @@ export class PipelineRecommendationService {
     expediente: ExpedienteRecord,
     suggestedStatus: SuggestableStatus,
     functionalMissing: MissingRequirement[],
-    functionalOverall: number,
   ): MissingRequirement[] {
     switch (suggestedStatus) {
       case ExpedienteStatus.PRECALIFICADO:
@@ -237,11 +213,6 @@ export class PipelineRecommendationService {
 
       case ExpedienteStatus.EN_COTIZACION:
         return functionalMissing.filter((r) => r.sectionKey === 'customerInterest');
-
-      case ExpedienteStatus.LISTO_PARA_INSTALACION:
-        // Si functionalOverall < 75, mostrar todos los faltantes funcionales como pendientes
-        if (functionalOverall < 75) return functionalMissing;
-        return [];
 
       case ExpedienteStatus.INSTALACION_AGENDADA: {
         const missing: MissingRequirement[] = [];

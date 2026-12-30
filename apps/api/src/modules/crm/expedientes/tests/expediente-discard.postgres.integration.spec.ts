@@ -39,7 +39,11 @@ import {
   WorkOrderPriority,
   WorkOrderSourceContext,
 } from '@iwana/shared';
-import { encryptAes256Gcm, parseEncryptionKeyHex } from '../../../../common/crypto/aes-gcm.util';
+import {
+  decryptAes256Gcm,
+  encryptAes256Gcm,
+  parseEncryptionKeyHex,
+} from '../../../../common/crypto/aes-gcm.util';
 import { AuditService } from '../../../audit/audit.service';
 import { PlatformAuditService } from '../../../audit/platform-audit.service';
 import { DataAuthorizationEntity } from '../../../privacy/entities/data-authorization.entity';
@@ -82,7 +86,9 @@ import { ConsentRecord } from '../entities/consent-record-v2.entity';
 import { CoverageCheck } from '../entities/coverage-check.entity';
 import { StatusChange } from '../entities/status-change.entity';
 import { CrmConversionFailure } from '../entities/crm-conversion-failure.entity';
+import { CompletenessCalculator } from '../completeness-calculator.service';
 import { CrmActorReadAdapter } from '../crm-actor-read.adapter';
+import { ExpedienteSectionCompletenessService } from '../expediente-section-completeness.service';
 import { ExpedienteService } from '../expediente.service';
 import { StatusTransitionService } from '../status-transition.service';
 import {
@@ -140,13 +146,8 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
     );
   const discard = (id: string) => transition(id, ExpedienteStatus.DESCARTADO, discarderId);
 
-  /**
-   * Oportunidad con prospecto y contrato automático en borrador, en «Instalación agendada» o, sin
-   * `scheduled`, en «Listo para instalación».
-   */
-  async function arrange(
-    scheduled = true,
-  ): Promise<{ expedienteId: string; subscriberId: string }> {
+  /** Oportunidad en «En cotización» con los requisitos para pasar a «Listo para instalación». */
+  async function createQuoted(documentNumber?: string): Promise<ExpedienteRecord> {
     const expediente = Object.assign(new ExpedienteRecord(), {
       id: randomUUID(),
       tenantId,
@@ -160,11 +161,13 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
       personType: 'PERSONA_NATURAL',
       stratum: 2,
       documentNumberEncrypted: encryptAes256Gcm(
-        `79${randomUUID().replace(/\D/g, '').slice(0, 6).padEnd(6, '0')}`,
+        documentNumber ?? `79${randomUUID().replace(/\D/g, '').slice(0, 6).padEnd(6, '0')}`,
         encryptionKey,
       ),
       address: 'Dirección sintética de integración',
       municipality: 'Municipio sintético',
+      phonePrimaryEncrypted: encryptAes256Gcm('3000000001', encryptionKey),
+      feasibility: 'VIABLE',
       interestedPlanId: planId,
       source: 'DESCARTE_INTEGRATION',
       createdBy: actorId,
@@ -191,6 +194,17 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
         }),
       );
     });
+    return expediente;
+  }
+
+  /**
+   * Oportunidad con prospecto y contrato automático en borrador, en «Instalación agendada» o, sin
+   * `scheduled`, en «Listo para instalación».
+   */
+  async function arrange(
+    scheduled = true,
+  ): Promise<{ expedienteId: string; subscriberId: string }> {
+    const expediente = await createQuoted();
     await transition(expediente.id, ExpedienteStatus.LISTO_PARA_INSTALACION);
     const [subscriber] = await query<Array<{ id: string }>>(
       'SELECT id::text AS id FROM subscribers WHERE expediente_id = $1',
@@ -478,6 +492,54 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
       await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [tenantId]);
     }
     await moduleRef?.close();
+  });
+
+  it('CA-7: un requisito borrado tras validar no cambia la etapa ni crea el suscriptor', async () => {
+    const { id } = await createQuoted();
+    const validator = new StatusTransitionService(
+      dataSource,
+      new CompletenessCalculator(dataSource, new ExpedienteSectionCompletenessService(), {
+        findByExpedienteId: async () => [],
+      } as never),
+      {} as never,
+    );
+    await expect(
+      inTenant(() => validator.validateTransition(id, ExpedienteStatus.LISTO_PARA_INSTALACION)),
+    ).resolves.toMatchObject({ valid: true });
+    await query(`UPDATE expediente_records SET address = NULL WHERE id = $1`, [id]);
+
+    await expect(transition(id, ExpedienteStatus.LISTO_PARA_INSTALACION)).rejects.toMatchObject({
+      status: 400,
+      response: {
+        code: 'INVALID_STATUS_TRANSITION',
+        missingFields: ['Dirección: Dirección principal'],
+      },
+    });
+
+    await expect(
+      query('SELECT status::text AS status FROM expediente_records WHERE id = $1', [id]),
+    ).resolves.toEqual([{ status: ExpedienteStatus.EN_COTIZACION }]);
+    await expect(
+      query('SELECT id FROM subscribers WHERE expediente_id = $1', [id]),
+    ).resolves.toEqual([]);
+  });
+
+  it('CA-9: el suscriptor nuevo queda con la dirección y el documento de la oportunidad', async () => {
+    const documentNumber = '7900000009';
+    const { id } = await createQuoted(documentNumber);
+
+    await transition(id, ExpedienteStatus.LISTO_PARA_INSTALACION);
+
+    const [row] = await query<Array<{ address: string; city: string; document: string }>>(
+      `SELECT s.address, s.city, p.document_number AS document
+         FROM subscribers s JOIN party p ON p.id = s.party_id WHERE s.expediente_id = $1`,
+      [id],
+    );
+    expect(row).toMatchObject({
+      address: 'Dirección sintética de integración',
+      city: 'Municipio sintético',
+    });
+    expect(decryptAes256Gcm(row!.document, encryptionKey)).toBe(documentNumber);
   });
 
   it('6.7: volver a autorizar el tratamiento quita el bloqueo que dejó la revocación', async () => {

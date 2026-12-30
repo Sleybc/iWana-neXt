@@ -7,6 +7,11 @@ import type {
   InstallationReadinessSummary,
 } from '@/lib/api-client';
 import type { AuthorizationItem, Authorizations } from './useExpedienteAuthorizations';
+import {
+  describeInstallationBlock,
+  inSentence,
+  NOT_VIABLE_FIELD_KEY,
+} from './expediente-scheduling';
 import { getStatusMeta } from './expediente-ui';
 import { buildSubscriberPendingRows } from './SubscriberPendingList';
 import type { SectionId } from './sections/types';
@@ -85,6 +90,8 @@ export interface PendingRow {
   level: PendingLevel;
   text: string;
   target: PendingTarget;
+  /** El dato está, pero hay que corregirlo: la acción es «Revisar», no «Completar». */
+  review?: true;
   /** Posición dentro del rótulo: el orden de secciones de la spec. */
   order: number;
   /** Claves de los datos agrupados en la fila; las insignias de «Gestión» las cuentan. */
@@ -102,14 +109,12 @@ const SECTION_BY_KEY: Record<string, ExpedienteSectionTarget> = {
 };
 const SECTION_ORDER = Object.keys(SECTION_BY_KEY);
 const AUTHORIZATION_ORDER = -1;
+// El requisito «Teléfono o correo» no es un campo: se completa en cualquiera de estos dos.
+const PHONE_OR_EMAIL_FIELDS = ['phonePrimaryEncrypted', 'emailPrimaryEncrypted'];
+const DATA_TREATMENT_ID = 'legalCompliance.dataTreatment';
+const requirementId = (item: CompletenessMissingRequirement) =>
+  `${item.sectionKey}.${item.fieldKey}`;
 const SUBSCRIBER_ORDER = SECTION_ORDER.length + 1;
-
-// «Teléfono primario» va en medio de la frase; una sigla como «NIT» conserva sus mayúsculas.
-function inSentence(label: string): string {
-  return /^\p{Lu}\p{Ll}/u.test(label)
-    ? label.charAt(0).toLocaleLowerCase('es-CO') + label.slice(1)
-    : label;
-}
 
 export interface PendingInput {
   status: ExpedienteStatus;
@@ -145,19 +150,26 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
   const beforeReady = PRE_INSTALLATION.includes(status);
   const installing = status === 'LISTO_PARA_INSTALACION' || status === 'INSTALACION_AGENDADA';
   const proposed = getProposedStage(status, input.suggestedStatus);
-  const readinessBlocks =
-    input.readiness?.canTransition === false &&
-    (proposed === 'LISTO_PARA_INSTALACION' || status === 'LISTO_PARA_INSTALACION');
+  // En estas dos etapas solo bloquean los requisitos del paso (spec MOD05 2026-12-29, §4).
+  const required =
+    status === 'EN_COTIZACION' || status === 'LISTO_PARA_INSTALACION'
+      ? input.readiness?.blockingRequirements
+      : undefined;
   const rows: PendingRow[] = [];
 
   // Secciones de la oportunidad: un dato una sola vez, agrupado por rótulo y sección.
-  const blocking = new Set(
-    input.blockingRequirements.map((item) => `${item.sectionKey}.${item.fieldKey}`),
-  );
+  const blocking = new Set((required ?? input.blockingRequirements).map(requirementId));
   const seen = new Set<string>();
   const groups = new Map<
     string,
-    { level: PendingLevel; key: string; label: string; fields: string[]; fieldKeys: string[] }
+    {
+      level: PendingLevel;
+      key: string;
+      label: string;
+      notViable: boolean;
+      fields: string[];
+      fieldKeys: string[];
+    }
   >();
   // La fila de la autorización de tratamiento ya lo dice: no se repite como dato de sección.
   const treatmentListed =
@@ -165,32 +177,44 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
       ? isTreatmentMissing(authorizations, false)
       : input.dataConsentRevoked && !subscriber;
   for (const item of [
+    ...(required ?? []),
     ...input.missingRequirements,
     ...input.blockingRequirements,
     ...input.informationalRequirements,
   ]) {
-    const id = `${item.sectionKey}.${item.fieldKey}`;
+    const id = requirementId(item);
     const fieldId = `${id}.${item.fieldLabel}`;
     // `operational` (ticket y orden) lo resuelve la visita.
     if (item.sectionKey === 'operational' || seen.has(fieldId)) continue;
-    if (id === 'legalCompliance.dataTreatment' && treatmentListed) continue;
+    if (id === DATA_TREATMENT_ID && treatmentListed) continue;
+    // «Falta teléfono o correo» ya los nombra a los dos.
+    if (
+      item.sectionKey === 'contact' &&
+      PHONE_OR_EMAIL_FIELDS.includes(item.fieldKey) &&
+      blocking.has('contact.phoneOrEmail')
+    ) {
+      continue;
+    }
     seen.add(fieldId);
 
     let level: PendingLevel = 'recommended';
     if (item.sectionKey !== 'documentSupport') {
-      if (blocking.has(id) || readinessBlocks) level = 'blocks';
-      else if (beforeReady && !proposed) level = 'complete';
+      if (blocking.has(id)) level = 'blocks';
+      else if (!required && beforeReady && !proposed) level = 'complete';
     }
-    const groupKey = `${level}:${item.sectionKey}`;
+    const notViable = item.fieldKey === NOT_VIABLE_FIELD_KEY;
+    const groupKey = `${level}:${item.sectionKey}${notViable ? ':not-viable' : ''}`;
     const group = groups.get(groupKey) ?? {
       level,
       key: item.sectionKey,
       label: item.sectionLabel,
+      notViable,
       fields: [],
       fieldKeys: [],
     };
-    group.fields.push(inSentence(item.fieldLabel));
-    group.fieldKeys.push(item.fieldKey);
+    group.fields.push(notViable ? item.fieldLabel : inSentence(item.fieldLabel));
+    if (item.fieldKey === 'phoneOrEmail') group.fieldKeys.push(...PHONE_OR_EMAIL_FIELDS);
+    else if (!notViable) group.fieldKeys.push(item.fieldKey);
     groups.set(groupKey, group);
   }
   for (const [groupKey, group] of groups) {
@@ -200,10 +224,11 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
     rows.push({
       key: groupKey,
       level: group.level,
-      text: `${group.label}: falta ${group.fields.join(', ')}`,
+      text: group.notViable ? group.fields[0]! : `${group.label}: falta ${group.fields.join(', ')}`,
       target: reachable ? { kind: 'section', section, name: group.label } : { kind: 'none' },
       order: index < 0 ? SECTION_ORDER.length : index,
       fields: group.fieldKeys,
+      ...(group.notViable ? { review: true as const } : {}),
     });
   }
 
@@ -227,8 +252,9 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
     for (const item of authorizations.items) {
       if (item.status === 'valid') continue;
       let level: PendingLevel = 'recommended';
-      if (item.purpose === 'DATA_TREATMENT') level = beforeReady ? 'blocks' : 'activation';
-      else if (item.purpose === 'CONTRACTUAL') level = 'complete';
+      if (item.purpose === 'DATA_TREATMENT') {
+        level = beforeReady || blocking.has(DATA_TREATMENT_ID) ? 'blocks' : 'activation';
+      } else if (item.purpose === 'CONTRACTUAL') level = 'complete';
       authorizationRow(item.purpose, item.label, item.status === 'revoked', level);
     }
   } else if (input.dataConsentRevoked && !subscriber) {
@@ -288,7 +314,7 @@ export type VisitState =
   | { state: 'ready'; fieldWork: CrmInstallationFieldWork; technician: string | null };
 
 export type NextStepAction =
-  | { kind: 'complete-data'; label: string }
+  | { kind: 'complete-data'; label: string; section?: ExpedienteSectionTarget }
   | { kind: 'authorizations'; label: string }
   | { kind: 'transition'; label: string; target: ExpedienteStatus }
   | { kind: 'schedule-now' | 'send-to-pending'; label: string }
@@ -303,6 +329,8 @@ export interface NextStep {
 }
 
 export interface NextStepInput extends PendingInput {
+  /** Resultado de viabilidad de la oportunidad. */
+  feasibility: string | null;
   pendingRows: PendingRow[];
   visit: VisitState;
   canCoordinate: boolean;
@@ -342,6 +370,64 @@ function formatVisitDate(value: string | null, timeZone: string | undefined) {
   };
 }
 
+const SITE_VALIDATION_NOTICE = 'La viabilidad está por validar en sitio.';
+
+/** Solo el aviso: el resto de lo que dice la preparación ya está en el paso y en «Pendientes». */
+function siteValidationLines(feasibility: string | null): string[] {
+  return feasibility === 'VALIDATION_REQUIRED' ? [SITE_VALIDATION_NOTICE] : [];
+}
+
+/** No cumple para `purpose`: nombra lo que falta y ofrece completarlo. */
+function getBlockedStep(
+  input: NextStepInput,
+  completeData: NextStepAction & { kind: 'complete-data' },
+  purpose: string,
+): NextStep {
+  const blockers = input.readiness?.blockingRequirements ?? [];
+  const data = blockers.filter((item) => requirementId(item) !== DATA_TREATMENT_ID);
+  const treatmentMissing =
+    data.length < blockers.length ||
+    isTreatmentMissing(input.authorizations, input.dataConsentRevoked && !input.subscriber);
+
+  if (treatmentMissing && data.length === 0) {
+    return {
+      lines: [`Registra la autorización de tratamiento de datos para ${purpose}.`],
+      primary: {
+        kind: 'authorizations',
+        // La autorización de un suscriptor no se registra desde la oportunidad.
+        label:
+          input.canManageConsents && !input.subscriber
+            ? 'Registrar autorización'
+            : 'Ver autorizaciones',
+      },
+    };
+  }
+  const first = data[0];
+  if (!first) return { lines: [input.readiness!.title], primary: completeData };
+
+  const treatment = treatmentMissing
+    ? [
+        {
+          sectionKey: 'legalCompliance',
+          sectionLabel: 'Autorizaciones',
+          fieldKey: 'dataTreatment',
+          fieldLabel: 'Autorización de tratamiento de datos',
+        },
+      ]
+    : [];
+  const section = SECTION_BY_KEY[first.sectionKey];
+  return {
+    lines: [describeInstallationBlock(purpose, [...data, ...treatment])],
+    primary: {
+      ...completeData,
+      ...(first.fieldKey === NOT_VIABLE_FIELD_KEY && input.canManage
+        ? { label: 'Revisar viabilidad' }
+        : {}),
+      ...(section ? { section } : {}),
+    },
+  };
+}
+
 /** `null`: no hay tarjeta (el paso es el aviso E4 o los datos están bloqueados). */
 export function getNextStep(input: NextStepInput): NextStep | null {
   const { status, subscriber, canTransition } = input;
@@ -353,8 +439,8 @@ export function getNextStep(input: NextStepInput): NextStep | null {
     };
   }
 
-  const completeData: NextStepAction = {
-    kind: 'complete-data',
+  const completeData = {
+    kind: 'complete-data' as const,
     label: input.canManage ? 'Completar datos' : 'Ver datos',
   };
   const withPermissionNote = (step: NextStep): NextStep =>
@@ -362,40 +448,29 @@ export function getNextStep(input: NextStepInput): NextStep | null {
 
   if (PRE_INSTALLATION.includes(status)) {
     const proposed = getProposedStage(status, input.suggestedStatus);
-    if (proposed === 'LISTO_PARA_INSTALACION' && input.readiness?.canTransition === false) {
-      return withPermissionNote({ lines: [input.readiness.title], primary: completeData });
-    }
+    // En cotización manda la preparación, no la sugerencia.
+    const aimsReady =
+      proposed === 'LISTO_PARA_INSTALACION' ||
+      (status === 'EN_COTIZACION' && input.readiness !== null);
     if (
-      proposed === 'LISTO_PARA_INSTALACION' &&
-      isTreatmentMissing(input.authorizations, input.dataConsentRevoked && !subscriber)
+      aimsReady &&
+      (input.readiness?.canTransition === false ||
+        isTreatmentMissing(input.authorizations, input.dataConsentRevoked && !subscriber))
     ) {
-      return withPermissionNote({
-        lines: [
-          'Registra la autorización de tratamiento de datos para pasar a Listo para instalación.',
-        ],
-        primary: {
-          kind: 'authorizations',
-          // La autorización de un suscriptor no se registra desde la oportunidad.
-          label:
-            input.canManageConsents && !subscriber
-              ? 'Registrar autorización'
-              : 'Ver autorizaciones',
-        },
-      });
+      return withPermissionNote(
+        getBlockedStep(input, completeData, 'pasar a Listo para instalación'),
+      );
     }
-    if (proposed) {
-      const label = getStatusMeta(proposed).label;
+    const target = aimsReady ? 'LISTO_PARA_INSTALACION' : proposed;
+    if (target) {
+      const label = getStatusMeta(target).label;
       return withPermissionNote({
         lines: [
           `Ya cumple para pasar a ${label}.`,
-          ...(proposed === 'LISTO_PARA_INSTALACION' && input.readiness
-            ? [input.readiness.title]
-            : []),
+          ...(aimsReady && input.readiness ? siteValidationLines(input.feasibility) : []),
         ],
         ...(canTransition
-          ? {
-              primary: { kind: 'transition' as const, label: `Pasar a ${label}`, target: proposed },
-            }
+          ? { primary: { kind: 'transition' as const, label: `Pasar a ${label}`, target } }
           : {}),
       });
     }
@@ -446,7 +521,10 @@ export function getNextStep(input: NextStepInput): NextStep | null {
   return withPermissionNote(step);
 }
 
-function getInstallationStep(input: NextStepInput, completeData: NextStepAction): NextStep {
+function getInstallationStep(
+  input: NextStepInput,
+  completeData: NextStepAction & { kind: 'complete-data' },
+): NextStep {
   const ready = input.status === 'LISTO_PARA_INSTALACION';
   const { visit } = input;
 
@@ -474,12 +552,15 @@ function getInstallationStep(input: NextStepInput, completeData: NextStepAction)
       };
     }
     if (!input.canCoordinate) {
+      if (input.readiness?.blockingRequirements?.length) {
+        return getBlockedStep(input, completeData, 'coordinar la visita');
+      }
       return { lines: ['Completa los datos antes de coordinar la visita.'], primary: completeData };
     }
     return {
       lines: [
         'Coordina la visita de instalación.',
-        ...(input.readiness ? [input.readiness.title] : []),
+        ...(input.readiness ? siteValidationLines(input.feasibility) : []),
       ],
       primary: { kind: 'schedule-now', label: 'Agendar ahora' },
       secondary: { kind: 'send-to-pending', label: 'Enviar a pendientes' },

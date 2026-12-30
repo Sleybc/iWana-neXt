@@ -43,12 +43,14 @@ const NOT_READY = {
   canTransition: false,
   title: 'No listo para instalación',
   message: 'Completa viabilidad técnica.',
+  blockingRequirements: [] as CompletenessMissingRequirement[],
 };
 const READY = {
   status: 'READY_COMPLETE' as const,
   canTransition: true,
   title: 'Listo para instalación',
   message: 'Puede avanzar.',
+  blockingRequirements: [] as CompletenessMissingRequirement[],
 };
 
 const PROSPECT = {
@@ -99,6 +101,7 @@ const pending = (overrides: Partial<PendingInput> = {}): PendingInput => ({
 const step = (overrides: Partial<NextStepInput> = {}) => {
   const input: NextStepInput = {
     ...pending(),
+    feasibility: null,
     pendingRows: [],
     visit: visit(),
     canCoordinate: true,
@@ -141,9 +144,9 @@ describe('«Siguiente paso» antes de «Listo para instalación»', () => {
     });
   });
 
-  it('con propuesta «Listo»: cumple, el título de la preparación y «Pasar a»', () => {
+  it('con propuesta «Listo»: cumple y «Pasar a», sin el título de la preparación', () => {
     expect(step({ ...toReady, readiness: READY })).toEqual({
-      lines: ['Ya cumple para pasar a Listo para instalación.', READY.title],
+      lines: ['Ya cumple para pasar a Listo para instalación.'],
       primary: {
         kind: 'transition',
         label: 'Pasar a Listo para instalación',
@@ -152,7 +155,7 @@ describe('«Siguiente paso» antes de «Listo para instalación»', () => {
     });
   });
 
-  it('con otra propuesta no añade el título de la preparación', () => {
+  it('con otra propuesta solo dice que cumple', () => {
     expect(
       step({ status: 'NUEVO_POTENCIAL', suggestedStatus: 'PRECALIFICADO', readiness: READY })
         ?.lines,
@@ -193,6 +196,129 @@ describe('«Siguiente paso» antes de «Listo para instalación»', () => {
   );
 });
 
+describe('«Siguiente paso» con los requisitos del paso', () => {
+  const need = (sectionKey: string, fieldKey: string, fieldLabel: string) =>
+    missing(sectionKey, sectionKey, fieldKey, fieldLabel);
+  const ADDRESS = need('address', 'address', 'Dirección principal');
+  const STRATUM = need('address', 'stratum', 'Estrato');
+  const TREATMENT = need(
+    'legalCompliance',
+    'dataTreatment',
+    'Autorización de tratamiento de datos',
+  );
+  const NOT_VIABLE = need(
+    'technicalFeasibility',
+    'feasibilityNotViable',
+    'La viabilidad técnica es «No viable»',
+  );
+  const blockedBy = (
+    status: ExpedienteStatus,
+    blockingRequirements: CompletenessMissingRequirement[],
+    overrides: Partial<NextStepInput> = {},
+  ) =>
+    step({
+      status,
+      readiness: { ...NOT_READY, blockingRequirements },
+      canCoordinate: false,
+      ...overrides,
+    });
+
+  it.each([
+    ['personType', 'identification', 'Tipo de persona', 'identification'],
+    ['fullName', 'identification', 'Nombre completo o razón social', 'identification'],
+    ['documentType', 'identification', 'Tipo de documento', 'identification'],
+    ['documentNumberEncrypted', 'identification', 'Documento', 'identification'],
+    ['phoneOrEmail', 'contact', 'Teléfono o correo', 'contact'],
+    ['address', 'address', 'Dirección principal', 'location'],
+    ['municipality', 'address', 'Municipio', 'location'],
+    ['stratum', 'address', 'Estrato', 'location'],
+    ['interestedPlanId', 'customerInterest', 'Plan de interés', 'commercial_interest'],
+    ['feasibility', 'technicalFeasibility', 'Resultado de viabilidad', 'technical_feasibility'],
+  ])('en cotización nombra %s y abre su sección', (fieldKey, sectionKey, label, section) => {
+    expect(blockedBy('EN_COTIZACION', [need(sectionKey, fieldKey, label)])).toEqual({
+      lines: [
+        `Para pasar a Listo para instalación falta: ${label.charAt(0).toLowerCase()}${label.slice(1)}.`,
+      ],
+      primary: { ...COMPLETE, section },
+    });
+  });
+
+  it('varios datos y la autorización se nombran juntos', () => {
+    expect(blockedBy('EN_COTIZACION', [ADDRESS, STRATUM, TREATMENT])?.lines).toEqual([
+      'Para pasar a Listo para instalación falta: dirección principal, estrato y autorización de tratamiento de datos.',
+    ]);
+  });
+
+  it('si solo falta la autorización, el botón lleva a registrarla', () => {
+    expect(blockedBy('EN_COTIZACION', [TREATMENT])).toEqual({
+      lines: [
+        'Registra la autorización de tratamiento de datos para pasar a Listo para instalación.',
+      ],
+      primary: { kind: 'authorizations', label: 'Registrar autorización' },
+    });
+  });
+
+  it('con «No viable» usa su texto y lleva a revisar la viabilidad', () => {
+    expect(blockedBy('EN_COTIZACION', [NOT_VIABLE])).toEqual({
+      lines: [
+        'La viabilidad técnica es «No viable». Corrige la evaluación o descarta la oportunidad.',
+      ],
+      primary: {
+        kind: 'complete-data',
+        label: 'Revisar viabilidad',
+        section: 'technical_feasibility',
+      },
+    });
+  });
+
+  it('cumplido propone el paso aunque la sugerencia sea otra, con el aviso de viabilidad en sitio', () => {
+    const result = step({
+      status: 'EN_COTIZACION',
+      suggestedStatus: 'INSTALACION_AGENDADA',
+      feasibility: 'VALIDATION_REQUIRED',
+      readiness: {
+        ...READY,
+        message:
+          'Ya cumple para pasar a Listo para instalación. La viabilidad está por validar en sitio.',
+      },
+    });
+    expect(result?.lines).toEqual([
+      'Ya cumple para pasar a Listo para instalación.',
+      'La viabilidad está por validar en sitio.',
+    ]);
+    expect(result?.primary).toMatchObject({ target: 'LISTO_PARA_INSTALACION' });
+  });
+
+  it('en «Listo» sin cumplir dice qué falta para coordinar', () => {
+    expect(blockedBy('LISTO_PARA_INSTALACION', [ADDRESS])).toEqual({
+      lines: ['Para coordinar la visita falta: dirección principal.'],
+      primary: { ...COMPLETE, section: 'location' },
+    });
+  });
+
+  const NOTICE = 'La viabilidad está por validar en sitio.';
+
+  it.each([
+    ['VALIDATION_REQUIRED', 'Puede avanzar.', true],
+    // El texto de la API no decide.
+    ['VIABLE', NOTICE, false],
+    [null, NOTICE, false],
+  ])('en «Listo» con viabilidad %s y mensaje «%s» avisa: %s', (feasibility, message, shown) => {
+    const lines = step({
+      status: 'LISTO_PARA_INSTALACION',
+      readiness: { ...READY, message },
+      feasibility,
+    })?.lines;
+    expect(lines?.includes(NOTICE)).toBe(shown);
+  });
+
+  it('en etapas anteriores los requisitos no cambian el siguiente paso', () => {
+    expect(blockedBy('VALIDANDO_COBERTURA', [ADDRESS], { pendingRows: ONE_ROW })?.lines).toEqual([
+      'Revisa la viabilidad técnica y elige el plan de interés.',
+    ]);
+  });
+});
+
 describe('«Siguiente paso» desde «Listo para instalación»', () => {
   const ready = { status: 'LISTO_PARA_INSTALACION', readiness: READY } as const;
   const scheduled = { status: 'INSTALACION_AGENDADA' } as const;
@@ -206,7 +332,7 @@ describe('«Siguiente paso» desde «Listo para instalación»', () => {
 
   it('se puede coordinar: «Agendar ahora» y «Enviar a pendientes»', () => {
     expect(step(ready)).toEqual({
-      lines: ['Coordina la visita de instalación.', READY.title],
+      lines: ['Coordina la visita de instalación.'],
       primary: { kind: 'schedule-now', label: 'Agendar ahora' },
       secondary: { kind: 'send-to-pending', label: 'Enviar a pendientes' },
     });
@@ -421,18 +547,100 @@ describe('«Pendientes»', () => {
     ]);
   });
 
-  it.each([
-    ['con propuesta «Listo»', 'EN_COTIZACION', 'LISTO_PARA_INSTALACION'],
-    ['en «Listo»', 'LISTO_PARA_INSTALACION', null],
-  ] as const)('sin poder avanzar %s todo bloquea salvo soportes', (_label, status, suggested) => {
+  const ADDRESS = missing('address', 'Dirección', 'address', 'Dirección principal');
+  const PHONE_OR_EMAIL = missing('contact', 'Contacto', 'phoneOrEmail', 'Teléfono o correo');
+  const NOT_VIABLE = missing(
+    'technicalFeasibility',
+    'Viabilidad técnica',
+    'feasibilityNotViable',
+    'La viabilidad técnica es «No viable»',
+  );
+  const blockedBy = (...blockingRequirements: CompletenessMissingRequirement[]) => ({
+    ...NOT_READY,
+    blockingRequirements,
+  });
+
+  it.each(['EN_COTIZACION', 'LISTO_PARA_INSTALACION'] as const)(
+    'en %s solo bloquean los requisitos del paso; el resto es recomendado',
+    (status) => {
+      expect(
+        texts({
+          status,
+          readiness: blockedBy(ADDRESS),
+          blockingRequirements: [PHONE],
+          missingRequirements: [ADDRESS, PHONE, COPY],
+        }),
+      ).toEqual([
+        'blocks|Dirección: falta dirección principal',
+        'recommended|Contacto: falta teléfono primario',
+        'recommended|Soportes documentales: falta copia del documento',
+      ]);
+    },
+  );
+
+  it('«Teléfono o correo» no repite los dos campos y conserva sus claves para enfocarlos', () => {
+    const rows = getPendingRows(
+      pending({
+        status: 'EN_COTIZACION',
+        readiness: blockedBy(PHONE_OR_EMAIL),
+        missingRequirements: [
+          missing('contact', 'Contacto', 'phonePrimaryEncrypted', 'Teléfono principal'),
+          missing('contact', 'Contacto', 'emailPrimaryEncrypted', 'Correo principal'),
+        ],
+      }),
+    );
+    expect(rows.map((row) => [row.level, row.text, row.fields, row.target.kind])).toEqual([
+      [
+        'blocks',
+        'Contacto: falta teléfono o correo',
+        ['phonePrimaryEncrypted', 'emailPrimaryEncrypted'],
+        'section',
+      ],
+    ]);
+  });
+
+  it('«No viable» se lee sin «falta» y lleva a viabilidad', () => {
+    const [row] = getPendingRows(
+      pending({ status: 'EN_COTIZACION', readiness: blockedBy(NOT_VIABLE) }),
+    );
+    expect(row).toMatchObject({
+      level: 'blocks',
+      text: 'La viabilidad técnica es «No viable»',
+      review: true,
+      fields: [],
+      target: { kind: 'section', section: 'technical_feasibility' },
+    });
+  });
+
+  it('en «Listo» la autorización que es requisito del paso bloquea', () => {
+    const treatment = missing(
+      'legalCompliance',
+      'Autorizaciones',
+      'dataTreatment',
+      'Autorización de tratamiento de datos',
+    );
     expect(
       texts({
-        status,
-        suggestedStatus: suggested,
-        readiness: NOT_READY,
-        missingRequirements: [PHONE, COPY],
-      }).map((row) => row.split('|')[0]),
-    ).toEqual(['blocks', 'recommended']);
+        status: 'LISTO_PARA_INSTALACION',
+        readiness: blockedBy(treatment),
+        authorizations: authorizations([
+          authorization('DATA_TREATMENT', 'Tratamiento de datos', 'missing'),
+        ]),
+      }),
+    ).toEqual(['blocks|Autorizaciones: falta tratamiento de datos']);
+  });
+
+  it('en etapas anteriores los requisitos del paso no cambian lo que se ve', () => {
+    expect(
+      texts({
+        status: 'VALIDANDO_COBERTURA',
+        readiness: blockedBy(ADDRESS),
+        missingRequirements: [ADDRESS, PHONE],
+      }),
+    ).toEqual([
+      'complete|Dirección: falta dirección principal',
+      'complete|Contacto: falta teléfono primario',
+    ]);
   });
 
   it('ordena dentro del rótulo como las secciones y conserva las siglas', () => {

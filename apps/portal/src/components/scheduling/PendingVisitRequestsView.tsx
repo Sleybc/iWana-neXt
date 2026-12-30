@@ -28,7 +28,7 @@ import { usePermissions } from '@/components/access-control/permissions-context'
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useSessionUser } from '@/components/auth/use-session-user';
 import {
-  INSTALLATION_SCHEDULING_MIN_PROGRESS,
+  getInstallationBlockedMessage,
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
 import {
@@ -689,22 +689,16 @@ function PendingVisitRequestsContent() {
 
     try {
       const response = await crmApi.getExpediente(expedienteId);
+      const readiness =
+        response.completeness?.installationReadiness ?? response.installationReadiness;
       const canSchedule = canScheduleInstallation({
         status: response.data.status,
-        overallProgress:
-          response.completeness?.overall ??
-          response.data.completenessOverall ??
-          response.data.pipelineProgress ??
-          0,
-        canTransition:
-          response.completeness?.installationReadiness?.canTransition ??
-          response.installationReadiness?.canTransition ??
-          false,
+        canTransition: readiness?.canTransition ?? false,
       });
 
       if (!canSchedule) {
         setInfoMessage(
-          `La oportunidad aún no está habilitada para agendar instalación. Debe estar en Listo para instalación y alcanzar al menos el ${INSTALLATION_SCHEDULING_MIN_PROGRESS}% de avance.`,
+          getInstallationBlockedMessage(response.data.status, readiness?.blockingRequirements),
         );
         return;
       }

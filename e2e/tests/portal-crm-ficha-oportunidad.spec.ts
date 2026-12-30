@@ -16,6 +16,15 @@ const EVIDENCE_DIR = process.env.E2E_FICHA_EVIDENCE_DIR;
 /** Reloj de «Seguimiento» (mediodía en Bogotá), común a los datos y al navegador. */
 const FOLLOW_UP_NOW = new Date('2026-08-12T17:00:00.000Z');
 
+const PLAN = {
+  id: 'plan-e2e',
+  name: 'Hogar 200',
+  technology: 'Fibra óptica',
+  downloadSpeedMbps: 200,
+  uploadSpeedMbps: 100,
+  isActive: true,
+};
+
 interface Scenario {
   status: 'LISTO_PARA_INSTALACION' | 'INSTALACION_AGENDADA';
   withNotice?: boolean;
@@ -52,7 +61,9 @@ async function mockFicha(page: Page, { status, withNotice }: Scenario) {
       hasLocation: true,
       source: 'Manual',
       acquisitionChannel: 'REFERRAL',
-      interestedPlanId: null,
+      // En estas etapas el paso ya se cumplió: la oportunidad tiene plan.
+      interestedPlanId: 'plan-e2e',
+      feasibility: 'VIABLE',
       additionalProductIds: [],
       additionalServiceIds: [],
     },
@@ -82,7 +93,9 @@ async function mockFicha(page: Page, { status, withNotice }: Scenario) {
         status: 'READY_WITH_PENDING',
         canTransition: true,
         title: 'Puedes continuar a instalación con información pendiente',
-        message: 'Completa los faltantes para evitar reprocesos.',
+        message:
+          'Ya cumple para pasar a Listo para instalación. Completa los datos pendientes para evitar reprocesos en la instalación.',
+        blockingRequirements: [],
       },
       missingRequirements: [
         {
@@ -216,6 +229,9 @@ async function mockFicha(page: Page, { status, withNotice }: Scenario) {
       return route.fulfill(
         json([{ id: 'tech-ficha-e2e', firstName: 'Técnico', lastName: 'Sintético' }]),
       );
+    }
+    if (path.endsWith('/commercial/catalog/plan-e2e')) {
+      return route.fulfill(json(PLAN));
     }
     return route.fulfill({
       status: 404,
@@ -459,16 +475,16 @@ const CASES: Record<GestionCase, Fields> = {
 /** [sección, rótulo, clave del faltante, campo de la ficha]. */
 const REQUIRED: [string, string, string, string][] = [
   ['identification', 'Tipo de documento', 'documentType', 'documentType'],
-  ['identification', 'Número de documento', 'documentNumberEncrypted', 'documentNumber'],
+  ['identification', 'Documento', 'documentNumberEncrypted', 'documentNumber'],
   ['identification', 'Identidad verificada', 'identityVerified', 'identityVerified'],
-  ['address', 'Dirección', 'address', 'address'],
+  ['address', 'Dirección principal', 'address', 'address'],
   ['address', 'Municipio', 'municipality', 'municipality'],
   ['address', 'Código postal', 'postalCode', 'postalCode'],
   ['address', 'Coordenadas', 'coordinates', 'latitude'],
   ['contact', 'Teléfono principal', 'phonePrimaryEncrypted', 'phonePrimary'],
   ['contact', 'Correo principal', 'emailPrimaryEncrypted', 'emailPrimary'],
   ['contact', 'Contacto alternativo', 'altContactName', 'altContactName'],
-  ['technicalFeasibility', 'Resultado', 'feasibility', 'feasibility'],
+  ['technicalFeasibility', 'Resultado de viabilidad', 'feasibility', 'feasibility'],
   ['customerInterest', 'Plan de interés', 'interestedPlanId', 'interestedPlanId'],
 ];
 const SECTION_LABELS: Record<string, string> = {
@@ -481,11 +497,37 @@ const SECTION_LABELS: Record<string, string> = {
   documentSupport: 'Soportes documentales',
 };
 
+/** Requisitos del paso (spec MOD05 2026-12-29, §2): [sección, clave, rótulo, cumplido]. */
+const STEP_REQUIREMENTS: [string, string, string, (record: Fields) => unknown][] = [
+  ['identification', 'personType', 'Tipo de persona', (r) => r.personType],
+  ['identification', 'fullName', 'Nombre completo o razón social', (r) => r.fullName],
+  ['identification', 'documentType', 'Tipo de documento', (r) => r.documentType],
+  ['identification', 'documentNumberEncrypted', 'Documento', (r) => r.documentNumber],
+  ['contact', 'phoneOrEmail', 'Teléfono o correo', (r) => r.phonePrimary || r.emailPrimary],
+  ['address', 'address', 'Dirección principal', (r) => r.address],
+  ['address', 'municipality', 'Municipio', (r) => r.municipality],
+  [
+    'address',
+    'stratum',
+    'Estrato',
+    (r) =>
+      r.stratum ||
+      r.personType === 'PERSONA_JURIDICA' ||
+      (r.customerSegment && r.customerSegment !== 'RESIDENTIAL'),
+  ],
+  ['customerInterest', 'interestedPlanId', 'Plan de interés', (r) => r.interestedPlanId],
+  ['technicalFeasibility', 'feasibility', 'Resultado de viabilidad', (r) => r.feasibility],
+];
+
 interface GestionOptions {
   data?: GestionCase;
   overrides?: Fields;
   permissions?: readonly string[];
   theme?: 'light' | 'dark';
+  /** Autorización de tratamiento vigente; por defecto la traen los casos completos. */
+  consented?: boolean;
+  /** «Avance por sección» con las siete secciones; por defecto llega vacío. */
+  sections?: boolean;
   /** «Seguimiento»: líneas del historial y resumen de contactos. */
   events?: Fields[];
   contactSummary?: Fields | null;
@@ -499,7 +541,8 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
   const complete = data === 'completa' || data === 'juridica';
   const state = {
     record,
-    consented: complete,
+    consented: options.consented ?? complete,
+    stageChanges: [] as Fields[],
     patches: [] as { section: string; data: Fields }[],
     events: [...(options.events ?? [])],
     contactSummary:
@@ -547,24 +590,84 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
     }
     return rows;
   };
+  const stepBlockers = () => {
+    const rows = STEP_REQUIREMENTS.filter(([, , , met]) => !met(record)).map(
+      ([sectionKey, fieldKey, fieldLabel]) => ({
+        sectionKey,
+        sectionLabel: SECTION_LABELS[sectionKey]!,
+        fieldKey,
+        fieldLabel,
+      }),
+    );
+    if (record.feasibility === 'NOT_VIABLE') {
+      rows.push({
+        sectionKey: 'technicalFeasibility',
+        sectionLabel: SECTION_LABELS.technicalFeasibility!,
+        fieldKey: 'feasibilityNotViable',
+        fieldLabel: 'La viabilidad técnica es «No viable»',
+      });
+    }
+    if (!state.consented) {
+      rows.push({
+        sectionKey: 'legalCompliance',
+        sectionLabel: SECTION_LABELS.legalCompliance!,
+        fieldKey: 'dataTreatment',
+        fieldLabel: 'Autorización de tratamiento de datos',
+      });
+    }
+    return rows;
+  };
+  const installationReadiness = () => {
+    const blockingRequirements = stepBlockers();
+    if (blockingRequirements.length > 0) {
+      return {
+        status: 'NOT_READY',
+        canTransition: false,
+        title: 'Faltan datos para pasar a Listo para instalación',
+        message: `Para pasar a Listo para instalación falta: ${blockingRequirements
+          .map((item) => item.fieldLabel)
+          .join(', ')}.`,
+        blockingRequirements,
+      };
+    }
+    return {
+      status: 'READY_WITH_PENDING',
+      canTransition: true,
+      title: 'Puedes continuar a instalación con información pendiente',
+      message: [
+        'Ya cumple para pasar a Listo para instalación.',
+        ...(record.feasibility === 'VALIDATION_REQUIRED'
+          ? ['La viabilidad está por validar en sitio.']
+          : []),
+      ].join(' '),
+      blockingRequirements,
+    };
+  };
   const completeness = () => ({
     commercial: 60,
     legal: 50,
     technical: 40,
     operational: 30,
     overall: 55,
-    sectionCompleteness: [],
-    installationReadiness: {
-      status: 'NOT_READY',
-      canTransition: false,
-      title: 'Faltan datos para instalar',
-      message: 'Completa los datos pendientes.',
-    },
+    sectionCompleteness: options.sections
+      ? Object.entries(SECTION_LABELS).map(([key, label]) => ({
+          key,
+          label,
+          percentage: missing().some((item) => item.sectionKey === key) ? 50 : 100,
+          completedFields: 1,
+          totalFields: 2,
+          missingFields: [],
+        }))
+      : [],
+    installationReadiness: installationReadiness(),
     missingRequirements: missing(),
   });
   const recommendation = () => ({
     currentStatus: record.status,
-    suggestedStatus: null,
+    suggestedStatus:
+      record.status === 'EN_COTIZACION' && stepBlockers().length === 0
+        ? 'LISTO_PARA_INSTALACION'
+        : null,
     recommendationReason: '',
     blockingRequirements: missing().filter((item) =>
       ['phonePrimaryEncrypted', 'documentNumberEncrypted'].includes(item.fieldKey),
@@ -630,7 +733,11 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
       return route.fulfill(
         json({
           data: {
-            expediente: { ...record, hasLocation: Boolean(record.latitude) },
+            expediente: {
+              feasibility: null,
+              ...record,
+              hasLocation: Boolean(record.latitude),
+            },
             completeness: completeness(),
             pipelineRecommendation: recommendation(),
             operationalMetadata: {
@@ -688,6 +795,12 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
         nextContactAt: (sent.nextContactAt as string | null | undefined) ?? null,
       };
       return route.fulfill(json({ data: {} }, 201));
+    }
+    if (path.endsWith(`${base}/status`) && request.method() === 'PATCH') {
+      const sent = request.postDataJSON() as Fields;
+      state.stageChanges.push(sent);
+      record.status = sent.targetStatus;
+      return route.fulfill(json({ data: record }));
     }
     const section = path.split(`${base}/sections/`)[1];
     if (section && request.method() === 'PATCH') {
@@ -787,16 +900,7 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
       );
     }
     if (path.endsWith('/commercial/catalog/plan-e2e')) {
-      return route.fulfill(
-        json({
-          id: 'plan-e2e',
-          name: 'Hogar 200',
-          technology: 'Fibra óptica',
-          downloadSpeedMbps: 200,
-          uploadSpeedMbps: 100,
-          isActive: true,
-        }),
-      );
+      return route.fulfill(json(PLAN));
     }
     return route.fulfill(json({ code: 'E2E_UNMOCKED' }, 404));
   });
@@ -1134,6 +1238,115 @@ test.describe('Ficha de oportunidad: «Gestión»', () => {
       expect(await horizontalOverflow(page)).toEqual({ page: 0, clipped: 0 });
       await screenshot(page, `1440-${name}`, true);
     }
+  });
+});
+
+/**
+ * Requisitos para «Listo para instalación» (spec 2026-12-29, CA-1, CA-3 y CA-8) con red simulada.
+ * El avance simulado es del 55 %: ningún porcentaje decide el paso.
+ */
+
+/** Solo lo que pide el §2; el resto de la ficha, vacío. */
+const STEP_DATA: Fields = {
+  documentType: 'CC',
+  documentNumber: '1000000001',
+  phonePrimary: '3000000001',
+  address: 'Calle de prueba 1 # 2-3',
+  municipality: 'EL_COLEGIO',
+  stratum: 3,
+  customerSegment: 'RESIDENTIAL',
+  interestedPlanId: 'plan-e2e',
+  feasibility: 'VIABLE',
+};
+
+const openStep = (page: Page, overrides: Fields) =>
+  mockGestion(page, {
+    data: 'nueva',
+    consented: true,
+    sections: true,
+    overrides: { status: 'EN_COTIZACION', ...STEP_DATA, ...overrides },
+  });
+
+const nextStepCard = (page: Page) => panel(page, 'Siguiente paso');
+
+test.describe('Ficha de oportunidad: requisitos para «Listo para instalación»', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('CA-1/CA-4: con lo exigido y avance bajo propone el paso, avisa y pasa', async ({
+    page,
+  }) => {
+    const state = await openStep(page, { feasibility: 'VALIDATION_REQUIRED' });
+    const step = nextStepCard(page);
+
+    await expect(step.getByText('Ya cumple para pasar a Listo para instalación.')).toBeVisible();
+    await expect(step.getByText('La viabilidad está por validar en sitio.')).toBeVisible();
+    await expect(panel(page, 'Pendientes').getByText('Bloquea avanzar')).toHaveCount(0);
+    expect(await seriousViolations(page)).toEqual([]);
+    await screenshot(page, 'b-cumple-validacion-en-sitio');
+
+    await step.getByRole('button', { name: 'Pasar a Listo para instalación' }).click();
+    await expect(page.getByText('La etapa cambió a Listo para instalación.').first()).toBeVisible();
+    expect(state.stageChanges).toEqual([{ targetStatus: 'LISTO_PARA_INSTALACION' }]);
+  });
+
+  test('sin dirección ni estrato los nombra, y «Completar datos» abre Dirección', async ({
+    page,
+  }) => {
+    await openStep(page, { address: null, stratum: null });
+    const step = nextStepCard(page);
+
+    await expect(
+      step.getByText('Para pasar a Listo para instalación falta: dirección principal y estrato.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Pasar a/u })).toHaveCount(0);
+    expect(await seriousViolations(page)).toEqual([]);
+    // El dato exigido sale una sola vez en «Pendientes».
+    await expect(
+      panel(page, 'Pendientes').getByText('Dirección: falta dirección principal, estrato', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await screenshot(page, 'a-falta-direccion-estrato');
+
+    await step.getByRole('button', { name: 'Completar datos' }).click();
+    await expect(card(page, 'location').getByRole('heading', { level: 2 })).toBeFocused();
+  });
+
+  test('CA-3: con «No viable» no propone ni permite el paso y dice por qué', async ({ page }) => {
+    const state = await openStep(page, { feasibility: 'NOT_VIABLE' });
+    const step = nextStepCard(page);
+
+    await expect(
+      step.getByText(
+        'La viabilidad técnica es «No viable». Corrige la evaluación o descarta la oportunidad.',
+      ),
+    ).toBeVisible();
+    await expect(step.getByRole('button', { name: 'Revisar viabilidad' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Pasar a/u })).toHaveCount(0);
+    expect(await seriousViolations(page)).toEqual([]);
+    await screenshot(page, 'c-no-viable');
+
+    await page.getByRole('button', { name: 'Cambiar etapa' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Cambiar etapa' });
+    await expect(dialog.getByRole('button', { name: 'Aplicar cambio' })).toBeDisabled();
+    expect(state.stageChanges).toEqual([]);
+  });
+
+  test('CA-8: en «Listo» coordina la visita sin mínimo de avance', async ({ page }) => {
+    await openStep(page, { status: 'LISTO_PARA_INSTALACION' });
+
+    await expect(page.getByRole('button', { name: 'Agendar ahora' })).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText(/75\s?%/u);
+  });
+
+  test('CA-8: en «Listo» sin dirección no coordina y dice qué falta', async ({ page }) => {
+    await openStep(page, { status: 'LISTO_PARA_INSTALACION', address: null });
+
+    await expect(
+      nextStepCard(page).getByText('Para coordinar la visita falta: dirección principal.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Agendar ahora' })).toHaveCount(0);
+    await expect(page.getByRole('main')).not.toContainText(/75\s?%/u);
   });
 });
 

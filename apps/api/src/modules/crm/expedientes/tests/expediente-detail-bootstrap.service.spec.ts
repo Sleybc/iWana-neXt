@@ -110,7 +110,7 @@ describe('ExpedienteDetailBootstrapService', () => {
   });
 
   it('boundary: construye el bootstrap en el tenant/schema del contexto activo', async () => {
-    const expediente = buildExpediente();
+    const expediente = { ...buildExpediente(), feasibility: 'VALIDATION_REQUIRED' };
     Object.assign(expediente, {
       additionalProductIds: ['product-1'],
       additionalServiceIds: ['service-1'],
@@ -219,6 +219,10 @@ describe('ExpedienteDetailBootstrapService', () => {
       'CASE WHEN expediente.stratum BETWEEN 1 AND 6 THEN TRUE ELSE FALSE END',
       'bootstrap_has_stratum',
     );
+    expect(projectionQuery.addSelect).toHaveBeenCalledWith(
+      'CASE WHEN expediente.stratum NOT BETWEEN 1 AND 6 THEN TRUE ELSE FALSE END',
+      'bootstrap_has_invalid_stratum',
+    );
     expect(metadataFind).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -267,6 +271,7 @@ describe('ExpedienteDetailBootstrapService', () => {
         hasLocation: true,
       }),
     );
+    expect(result.expediente.feasibility).toBe('VALIDATION_REQUIRED');
     expect(result.expediente).not.toHaveProperty('contactAttempts');
     expect(result.expediente).not.toHaveProperty('consents');
     expect(result.expediente).not.toHaveProperty('coverageChecks');
@@ -748,6 +753,7 @@ function buildCompleteness(): CompletenessResult {
       canTransition: false,
       title: 'No listo para instalación',
       message: 'Faltan datos operativos.',
+      blockingRequirements: [],
     },
     missingRequirements: [],
   };

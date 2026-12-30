@@ -72,6 +72,28 @@ describe('PendingPanel', () => {
     expect(screen.getByText('Sección 5: falta dato').closest('details')).toBeNull();
   });
 
+  it('con un solo pendiente oculto lo dice en singular', () => {
+    renderPanel({ rows: [1, 2, 3, 4, 5, 6].map(sectionRow) });
+    expect(screen.getByText('Ver 1 pendiente más')).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, 'Revisar Viabilidad técnica'],
+    [false, 'Ver Viabilidad técnica'],
+  ])('una fila que se revisa (gestiona=%s) se llama «%s»', (canManage, name) => {
+    renderPanel({
+      canManage,
+      rows: [
+        {
+          ...sectionRow(1),
+          review: true,
+          target: { kind: 'section', section: 'technical_feasibility', name: 'Viabilidad técnica' },
+        },
+      ],
+    });
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  });
+
   it('las filas del suscriptor sin acceso van como texto, con la petición al pie', () => {
     renderPanel({
       canOpenSubscriber: false,

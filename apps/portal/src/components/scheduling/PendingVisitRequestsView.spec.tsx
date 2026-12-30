@@ -361,6 +361,36 @@ describe('PendingVisitRequestsView', () => {
     );
   });
 
+  it('una oportunidad sin los requisitos no crea la solicitud y dice qué falta', async () => {
+    searchParamsMock = new URLSearchParams({
+      expedienteId: '550e8400-e29b-41d4-a716-446655440111',
+    });
+    crmApi.getExpediente.mockResolvedValue({
+      data: { id: '550e8400-e29b-41d4-a716-446655440111', status: 'LISTO_PARA_INSTALACION' },
+      completeness: {
+        overall: 100,
+        installationReadiness: {
+          canTransition: false,
+          blockingRequirements: [
+            {
+              sectionKey: 'address',
+              sectionLabel: 'Dirección',
+              fieldKey: 'municipality',
+              fieldLabel: 'Municipio',
+            },
+          ],
+        },
+      },
+    });
+
+    render(<PendingVisitRequestsView />);
+
+    expect(
+      await screen.findByText('Para coordinar la visita falta: municipio.'),
+    ).toBeInTheDocument();
+    expect(wfmApi.visitRequests.create).not.toHaveBeenCalled();
+  });
+
   it('B4: el modo de solo origen CRM sale de no tener `dispatch.read`, no del tipo de usuario', async () => {
     useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
     wfmPermissionsTestState.override = new Set([

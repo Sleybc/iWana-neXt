@@ -45,9 +45,9 @@ export function readMissingFields(error: unknown): string[] {
     : [];
 }
 
-export function formatMissingFieldsMessage(missing: string[]): string {
-  const preview = missing.slice(0, 3).join(', ');
-  const extra = missing.length > 3 ? ` y ${missing.length - 3} más` : '';
+export function formatMissingFieldsMessage(missing: string[], limit = 3): string {
+  const preview = missing.slice(0, limit).join(', ');
+  const extra = missing.length > limit ? ` y ${missing.length - limit} más` : '';
   return `No es posible avanzar al estado seleccionado. Faltantes: ${preview}${extra}.`;
 }
 

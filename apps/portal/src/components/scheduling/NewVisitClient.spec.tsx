@@ -619,7 +619,7 @@ describe('NewVisitClient', () => {
 
       expect(
         await screen.findByText(
-          'El identificador del expediente no es válido para abrir el agendamiento.',
+          'El identificador de la oportunidad no es válido para abrir el agendamiento.',
         ),
       ).toBeInTheDocument();
       expect(crmApiMock.getExpediente).not.toHaveBeenCalled();
@@ -630,13 +630,54 @@ describe('NewVisitClient', () => {
       );
     });
 
+    it('en «Listo» sin cumplir nombra lo que falta y no menciona el avance', async () => {
+      crmApiMock.getExpediente.mockResolvedValue({
+        ...buildExpediente('LISTO_PARA_INSTALACION'),
+        completeness: {
+          overall: 100,
+          installationReadiness: {
+            canTransition: false,
+            blockingRequirements: [
+              {
+                sectionKey: 'address',
+                sectionLabel: 'Dirección',
+                fieldKey: 'address',
+                fieldLabel: 'Dirección principal',
+              },
+            ],
+          },
+        },
+      });
+      setup(CRM_LINK);
+
+      expect(
+        await screen.findByText('Para coordinar la visita falta: dirección principal.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/%|avance/u)).not.toBeInTheDocument();
+      expect(assuranceApiMock.tickets.findOrCreateInstallation).not.toHaveBeenCalled();
+    });
+
+    it('con un avance bajo y los requisitos cumplidos sí abre el formulario', async () => {
+      crmApiMock.getExpediente.mockResolvedValue({
+        ...buildExpediente('LISTO_PARA_INSTALACION'),
+        completeness: {
+          overall: 40,
+          installationReadiness: { canTransition: true, blockingRequirements: [] },
+        },
+      });
+      assuranceApiMock.tickets.findOrCreateInstallation.mockResolvedValue({
+        ticket: { id: 'TK-1' },
+      });
+      setup(CRM_LINK);
+
+      expect(await screen.findByRole('heading', { name: 'Tarea' })).toBeInTheDocument();
+    });
+
     it('con un expediente que aún no está listo avisa, sin formulario ni ticket', async () => {
       crmApiMock.getExpediente.mockResolvedValue(buildExpediente('EN_REVISION'));
       setup(CRM_LINK);
 
-      const notice = await screen.findByText(
-        /El expediente aún no está habilitado para agendar instalación/,
-      );
+      const notice = await screen.findByText(/debe pasar a Listo para instalación/);
       expect(notice).toBeInTheDocument();
       expect(assuranceApiMock.tickets.findOrCreateInstallation).not.toHaveBeenCalled();
       expect(screen.queryByRole('heading', { name: 'Tarea' })).not.toBeInTheDocument();
@@ -651,7 +692,7 @@ describe('NewVisitClient', () => {
       setup(CRM_LINK);
 
       expect(
-        await screen.findByText(/Este expediente ya tiene una visita activa en Programación/),
+        await screen.findByText(/Esta oportunidad ya tiene una visita activa en Programación/),
       ).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Ver visita' })).toHaveAttribute(
         'href',
@@ -692,7 +733,7 @@ describe('NewVisitClient', () => {
         'true',
       );
       expect(field('Resumen de la orden')).toHaveValue(
-        'Instalación asociada al expediente Cliente sintético',
+        'Instalación asociada a la oportunidad de Cliente sintético',
       );
       expect(screen.getByLabelText('Dirección')).toHaveValue('Calle 1 # 2 - 3');
       // Nunca el correo ni el documento del cliente.
@@ -763,7 +804,7 @@ describe('NewVisitClient', () => {
         expect.objectContaining({ targetStatus: 'INSTALACION_AGENDADA' }),
       );
       expect(
-        screen.getByText(/El expediente quedó marcado como instalación agendada\./),
+        screen.getByText(/La oportunidad quedó marcada como instalación agendada\./),
       ).toBeInTheDocument();
       await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(`${AGENDA}?eventId=evt-new`));
     });
@@ -781,7 +822,7 @@ describe('NewVisitClient', () => {
 
       expect(
         await screen.findByText(
-          'La tarea se creó, pero no fue posible actualizar el expediente automáticamente. Sin servicio',
+          'La tarea se creó, pero no fue posible actualizar la oportunidad automáticamente. Sin servicio',
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Ir a la agenda' })).toHaveAttribute(

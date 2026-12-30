@@ -129,6 +129,11 @@ import {
   IDENTITY_VERIFICATION_VALUES,
   isActiveAcceptance,
 } from './data-authorization';
+import {
+  evaluateInstallationRequirements,
+  formatMissingFields,
+  invalidStatusTransition,
+} from './installation-requirements';
 import { SubscribersService } from '../subscribers/subscribers.service';
 import { evaluateSubscriberFiscalCompleteness } from '../subscribers/subscriber-fiscal-completeness.service';
 import { hasRealContact } from '../subscribers/subscriber-contact.util';
@@ -1255,7 +1260,10 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
   }
 
   /** 422 si la oportunidad no tiene autorización de tratamiento vigente. */
-  async assertDataAuthorization(expedienteId: string, manager?: EntityManager): Promise<void> {
+  async assertDataAuthorization(
+    expedienteId: string,
+    manager?: EntityManager,
+  ): Promise<ConsentRecord[]> {
     const find = (source: EntityManager) =>
       source.find(ConsentRecord, {
         where: { expedienteId },
@@ -1274,6 +1282,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
           'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.',
       });
     }
+    return consents;
   }
 
   /**
@@ -1369,10 +1378,17 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       ) {
         return true;
       }
-      if (toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
-        await this.assertDataAuthorization(id, qr.manager);
-      }
+      const consents =
+        toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION
+          ? await this.assertDataAuthorization(id, qr.manager)
+          : null;
       if (current.status !== fromStatus) throw expedienteChangedConflict();
+      // Un requisito pudo borrarse tras `validateTransition`: se repite sobre la fila bloqueada.
+      // El retroceso automático por la visita no lo aplica (spec MOD05 2026-12-29, §6).
+      if (consents && !systemActor) {
+        const missing = evaluateInstallationRequirements(current, consents);
+        if (missing.length > 0) throw invalidStatusTransition(formatMissingFields(missing));
+      }
       current.previousStatus = fromStatus;
       current.status = toStatus;
       current.statusChangedAt = now;

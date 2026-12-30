@@ -325,8 +325,8 @@ Calcula completitud sobre 7 secciones oficiales:
 Reglas:
 
 - la completitud general es el promedio uniforme de las 7 secciones;
-- `EN_COTIZACION -> LISTO_PARA_INSTALACION` se habilita desde 75%;
-- si el expediente esta entre 75% y 99%, el servicio devuelve faltantes estructurados;
+- `EN_COTIZACION -> LISTO_PARA_INSTALACION` exige los requisitos de `docs/specs/2026-12-29-mod05-listo-para-instalacion.md`, sin umbral;
+- si cumple los requisitos y no llega al 100%, el servicio devuelve faltantes estructurados;
 - `CLIENTE_ACTIVO` requiere 100% general y checklist.
 
 `CompletenessCalculator` puede mantenerse como wrapper de compatibilidad para campos persistidos, pero deja de ser la fuente primaria de verdad para la decision operativa.

@@ -687,11 +687,28 @@ test.describe('Nueva visita', () => {
     await expect(page).toHaveURL(/\/dashboard\/scheduling\/agenda\/new$/u);
   });
 
-  test('CA-TR-14: con expedienteId verifica CRM una vez; un bloqueo muestra la alerta sin formulario y con «Volver a la agenda»', async ({
+  test('CA-TR-14: con expedienteId verifica CRM una vez; un bloqueo muestra la alerta sin formulario, dice qué falta y ofrece «Volver a la agenda»', async ({
     page,
   }) => {
     await openAgenda(page, { enableCrmInstallationFlow: true });
-    // El expediente aún no está listo: la verificación bloquea.
+    // La oportunidad aún no está lista y le faltan datos: la verificación bloquea y los nombra.
+    const readiness = {
+      canTransition: false,
+      blockingRequirements: [
+        {
+          sectionKey: 'address',
+          sectionLabel: 'Dirección',
+          fieldKey: 'address',
+          fieldLabel: 'Dirección principal',
+        },
+        {
+          sectionKey: 'address',
+          sectionLabel: 'Dirección',
+          fieldKey: 'stratum',
+          fieldLabel: 'Estrato',
+        },
+      ],
+    };
     await page.route(`**/api/v1/crm/expedientes/${CRM_EXPEDIENTE_ID}`, (route) =>
       route.request().method() === 'GET'
         ? route.fulfill(
@@ -703,8 +720,8 @@ test.describe('Nueva visita', () => {
                 pipelineProgress: 10,
                 completenessOverall: 10,
               },
-              completeness: { overall: 10, installationReadiness: { canTransition: false } },
-              installationReadiness: { canTransition: false },
+              completeness: { overall: 10, installationReadiness: readiness },
+              installationReadiness: readiness,
             }),
           )
         : route.fallback(),
@@ -716,8 +733,12 @@ test.describe('Nueva visita', () => {
     const alert = page.getByRole('status').filter({ hasText: 'No se puede agendar esta visita' });
     await expect(alert).toBeVisible();
     await expect(alert).toContainText(
-      'El expediente aún no está habilitado para agendar instalación',
+      'Para coordinar la visita, la oportunidad debe pasar a Listo para instalación. Falta: dirección principal y estrato.',
     );
+    // CA-8 (spec MOD05 2026-12-29): ningún porcentaje en el aviso.
+    await expect(alert).not.toContainText('%');
+    expect(await axeViolations(page), 'axe').toEqual([]);
+    await capture(page, 'd-aviso-programacion');
     await expect(page.getByRole('button', { name: /Crear tarea/u })).toHaveCount(0);
     await expect(page.getByLabel('Título')).toHaveCount(0);
     // El foco va al bloque de la alerta (§5.5).
@@ -745,7 +766,7 @@ test.describe('Nueva visita', () => {
       `/dashboard/scheduling/agenda/new?type=INSTALLATION&expedienteId=${CRM_EXPEDIENTE_ID}`,
     );
     await expect(
-      page.getByText('Este expediente ya tiene una visita activa en Programación'),
+      page.getByText('Esta oportunidad ya tiene una visita activa en Programación'),
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Ver visita' })).toHaveAttribute(
       'href',
@@ -757,11 +778,12 @@ test.describe('Nueva visita', () => {
       '/dashboard/scheduling/agenda/new?type=INSTALLATION&expedienteId=no-es-un-uuid',
     );
     await expect(
-      page.getByText('El identificador del expediente no es válido para abrir el agendamiento.'),
+      page.getByText('El identificador de la oportunidad no es válido para abrir el agendamiento.'),
     ).toBeVisible();
     await expect(page.getByLabel('Título')).toHaveCount(0);
   });
 
+  // CA-8 (spec MOD05 2026-12-29): el simulado va con 55 % de avance, así que no hay mínimo.
   test('CA-TR-14: la verificación de CRM corre una sola vez por carga y el formulario llega prellenado', async ({
     page,
   }) => {
@@ -804,7 +826,7 @@ test.describe('Nueva visita', () => {
     const warning = page.getByRole('status').filter({ hasText: 'La visita se creó con un aviso' });
     await expect(warning).toBeVisible();
     await expect(warning).toContainText(
-      'La tarea se creó, pero no fue posible actualizar el expediente automáticamente.',
+      'La tarea se creó, pero no fue posible actualizar la oportunidad automáticamente.',
     );
     await expect(page).toHaveURL(/\/agenda\/new/u);
     await expect(page.locator('div[tabindex="-1"]').filter({ has: warning })).toBeFocused();

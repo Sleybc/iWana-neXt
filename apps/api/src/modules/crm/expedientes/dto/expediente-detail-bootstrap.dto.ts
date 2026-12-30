@@ -29,6 +29,8 @@ export interface ExpedienteDetailProjection {
   source: string;
   acquisitionChannel: string;
   interestedPlanId: string | null;
+  /** Resultado de viabilidad; el portal avisa cuando queda por validar en sitio. */
+  feasibility: string | null;
   additionalProductIds: string[] | null;
   additionalServiceIds: string[];
 }
@@ -146,6 +148,13 @@ export class InstallationReadinessSummaryDto implements InstallationReadinessSum
 
   @ApiProperty({ type: String })
   message!: string;
+
+  @ApiProperty({
+    type: [MissingRequirementDto],
+    description:
+      'Lo que impide pasar a «Listo para instalación»; vacía equivale a `canTransition` verdadero.',
+  })
+  blockingRequirements!: MissingRequirementDto[];
 }
 
 export class CompletenessResultDto implements CompletenessResult {
@@ -253,6 +262,9 @@ export class ExpedienteDetailProjectionDto {
 
   @ApiProperty({ type: String, nullable: true })
   interestedPlanId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  feasibility!: string | null;
 
   @ApiProperty({ type: [String], nullable: true })
   additionalProductIds!: string[] | null;

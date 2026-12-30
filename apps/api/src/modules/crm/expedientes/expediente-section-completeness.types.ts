@@ -31,6 +31,8 @@ export interface ExpedienteSensitiveFieldPresence {
   hasDepartment?: boolean;
   hasPostalCode?: boolean;
   hasStratum?: boolean;
+  /** Hay un estrato guardado fuera de 1–6 (no es lo mismo que no tenerlo). */
+  hasInvalidStratum?: boolean;
   hasNeighborhood?: boolean;
   hasLatitude?: boolean;
   hasLongitude?: boolean;
@@ -53,6 +55,8 @@ export interface InstallationReadinessSummary {
   canTransition: boolean;
   title: string;
   message: string;
+  /** Lo que impide pasar a «Listo para instalación»; `canTransition` es que esté vacía. */
+  blockingRequirements: MissingRequirement[];
 }
 
 export interface SectionCompletenessSummary {

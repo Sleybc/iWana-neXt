@@ -5,6 +5,7 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditLog, dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import { ConsentStatus, ConsentType, ExpedienteStatus } from '@iwana/shared';
+import { encryptAes256Gcm, parseEncryptionKeyHex } from '../../../../common/crypto/aes-gcm.util';
 import { ExpedienteDetailBootstrapService } from '../expediente-detail-bootstrap.service';
 import { ExpedienteService } from '../expediente.service';
 import { CompletenessCalculator } from '../completeness-calculator.service';
@@ -34,6 +35,8 @@ describeWithDb('G1 autorización y fallo de conversión contra PostgreSQL real',
     ),
     get: jest.fn(() => undefined),
   } as unknown as ConfigService;
+
+  const encryptionKey = parseEncryptionKeyHex(syntheticAesKey);
 
   let dataSource: DataSource;
   let tenantDataSource: DataSource | undefined;
@@ -95,6 +98,13 @@ describeWithDb('G1 autorización y fallo de conversión contra PostgreSQL real',
       lastName: 'Sintética',
       documentType: 'CC',
       personType: 'PERSONA_NATURAL',
+      documentNumberEncrypted: encryptAes256Gcm('7900000001', encryptionKey),
+      phonePrimaryEncrypted: encryptAes256Gcm('3000000001', encryptionKey),
+      address: 'Dirección sintética G1',
+      municipality: 'Municipio sintético',
+      stratum: 2,
+      interestedPlanId: randomUUID(),
+      feasibility: 'VIABLE',
       source: 'G1_INTEGRATION',
       createdBy: actorId,
     });

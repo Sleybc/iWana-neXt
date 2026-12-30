@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { TechnicalViabilityResult } from '@iwana/shared';
 import { CoverageCheck } from './entities/coverage-check.entity';
 import { ConsentRecord } from './entities/consent-record-v2.entity';
 import { ExpedienteRecord } from './entities/expediente-record.entity';
@@ -10,11 +11,13 @@ import {
 import { hasCurrentDataAuthorization, isIdentityVerified } from './data-authorization';
 import {
   INSTALLATION_READINESS_STATUS,
+  type InstallationReadinessSummary,
   type MissingRequirement,
   type ExpedienteSensitiveFieldPresence,
   type SectionCompletenessItem,
   type SectionCompletenessSummary,
 } from './expediente-section-completeness.types';
+import { evaluateInstallationRequirements } from './installation-requirements';
 import { isExpedienteStratumRequired, isValidStratum } from './stratum';
 
 interface SectionRequirement {
@@ -55,7 +58,8 @@ export class ExpedienteSectionCompletenessService {
       sections,
       overallPercentage,
       installationReadiness: this.buildInstallationReadiness(
-        overallPercentage,
+        expediente,
+        evaluateInstallationRequirements(expediente, consents, sensitiveFieldPresence),
         missingRequirements,
       ),
       missingRequirements,
@@ -303,35 +307,60 @@ export class ExpedienteSectionCompletenessService {
   }
 
   private buildInstallationReadiness(
-    overallPercentage: number,
+    expediente: ExpedienteRecord,
+    blockingRequirements: MissingRequirement[],
     missingRequirements: MissingRequirement[],
-  ) {
-    if (overallPercentage < 75) {
+  ): InstallationReadinessSummary {
+    if (blockingRequirements.length > 0) {
       return {
         status: INSTALLATION_READINESS_STATUS.NOT_READY,
         canTransition: false,
-        title: 'Información insuficiente para continuar a instalación',
-        message:
-          'La oportunidad aún no supera el 75% de avance general. Completa los pendientes críticos antes de avanzar.',
+        title: 'Faltan datos para pasar a Listo para instalación',
+        message: this.buildBlockedMessage(blockingRequirements),
+        blockingRequirements,
       };
     }
 
-    if (overallPercentage >= 100 && missingRequirements.length === 0) {
+    const pendingSiteValidation =
+      expediente.feasibility === TechnicalViabilityResult.VALIDATION_REQUIRED;
+
+    if (missingRequirements.length === 0 && !pendingSiteValidation) {
       return {
         status: INSTALLATION_READINESS_STATUS.READY_COMPLETE,
         canTransition: true,
         title: 'Oportunidad completa para instalación',
-        message: 'La oportunidad tiene el 100% de avance general y puede avanzar sin pendientes.',
+        message: 'La oportunidad tiene todos los datos y puede avanzar sin pendientes.',
+        blockingRequirements,
       };
+    }
+
+    const notices = ['Ya cumple para pasar a Listo para instalación.'];
+    if (pendingSiteValidation) notices.push('La viabilidad está por validar en sitio.');
+    if (missingRequirements.length > 0) {
+      notices.push('Completa los datos pendientes para evitar reprocesos en la instalación.');
     }
 
     return {
       status: INSTALLATION_READINESS_STATUS.READY_WITH_PENDING,
       canTransition: true,
       title: 'Puedes continuar a instalación con información pendiente',
-      message:
-        'La oportunidad ya supera el 75% de avance general. Aún faltan datos por cerrar en algunas secciones. Recomendamos completarlos lo antes posible para evitar reprocesos en instalación.',
+      message: notices.join(' '),
+      blockingRequirements,
     };
+  }
+
+  /** «No viable» no es un dato que falte: va como frase propia, delante de los faltantes. */
+  private buildBlockedMessage(blockingRequirements: MissingRequirement[]): string {
+    const missing = blockingRequirements
+      .filter((requirement) => requirement.fieldKey !== 'feasibilityNotViable')
+      .map((requirement) => requirement.fieldLabel)
+      .join(', ');
+    if (!blockingRequirements.some((item) => item.fieldKey === 'feasibilityNotViable')) {
+      return `Para pasar a Listo para instalación falta: ${missing}.`;
+    }
+    const notViable =
+      'La viabilidad técnica es «No viable». Corrige la evaluación o descarta la oportunidad.';
+    return missing ? `${notViable} Además falta: ${missing}.` : notViable;
   }
 
   private hasText(value: string | null | undefined): boolean {

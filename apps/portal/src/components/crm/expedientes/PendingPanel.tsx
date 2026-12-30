@@ -59,7 +59,15 @@ export function PendingPanel({
     const { target } = row;
     let content: ReactNode;
     if (target.kind === 'section' || target.kind === 'authorizations') {
-      const action = target.kind === 'authorizations' ? 'Revisar' : canManage ? 'Completar' : 'Ver';
+      // «No viable» no se completa: se revisa la evaluación.
+      const action =
+        target.kind === 'authorizations'
+          ? 'Revisar'
+          : !canManage
+            ? 'Ver'
+            : row.review
+              ? 'Revisar'
+              : 'Completar';
       content = (
         <ListRow
           size="lg"
@@ -120,7 +128,10 @@ export function PendingPanel({
       )}
       {hidden.length > 0 ? (
         <div className="mt-2">
-          <Disclosure variant="plain" summary={`Ver ${hidden.length} pendientes más`}>
+          <Disclosure
+            variant="plain"
+            summary={`Ver ${hidden.length} ${hidden.length === 1 ? 'pendiente' : 'pendientes'} más`}
+          >
             <ul className="divide-y divide-line-subtle">{hidden.map(renderRow)}</ul>
           </Disclosure>
         </div>
