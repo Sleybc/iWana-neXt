@@ -114,7 +114,7 @@ describe('BillingTitularErasureParticipant', () => {
     expect(query.mock.calls[6]?.[1]).toEqual([tenantId, [subscriberId]]);
   });
 
-  it('IMPORTADO: retira el PDF histórico del storage y deja external_pdf_key en NULL', async () => {
+  it('IMPORTADO: devuelve la clave del PDF sin borrarlo y deja external_pdf_key en NULL', async () => {
     const storage = { deleteObject: jest.fn().mockResolvedValue(undefined) };
     participant = new BillingTitularErasureParticipant(storage as never);
     query
@@ -132,9 +132,8 @@ describe('BillingTitularErasureParticipant', () => {
       .mockResolvedValueOnce([{ count: 0 }]);
     const result = await participant.apply(createScope(), qrOf(query), 'apply');
     expect(result[0]).toMatchObject({ table: 'billing_documents', changed: 1, residual: 0 });
-    expect(storage.deleteObject).toHaveBeenCalledWith(
-      'tenant_x/billing-imported/uisp_invoice_1.pdf',
-    );
+    expect(result[0]?.fileKeys).toEqual(['tenant_x/billing-imported/uisp_invoice_1.pdf']);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
     const update = String(query.mock.calls[4]?.[0]);
     expect(update).toContain('external_pdf_key = NULL');
     expect(update).toContain("'IMPORTADO'");

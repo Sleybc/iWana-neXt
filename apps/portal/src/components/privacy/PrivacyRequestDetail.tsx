@@ -735,6 +735,11 @@ export function PrivacyRequestDetail({
                   </>
                 ) : null}
               </DescriptionList>
+              {canViewSensitive && !current.requester ? (
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Los datos personales de esta solicitud se eliminaron.
+                </p>
+              ) : null}
               {canViewSensitive ? (
                 current.hasRequesterEvidence ? (
                   <Button variant="secondary" disabled={busy} onClick={() => void openEvidence()}>

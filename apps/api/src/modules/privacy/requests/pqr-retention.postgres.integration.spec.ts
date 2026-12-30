@@ -193,6 +193,7 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
         .fn()
         .mockResolvedValue({ candidateExpedienteIds: [expedienteId], blockers: [], counts: {} }),
       anonymize: jest.fn().mockResolvedValue({ categories: [], changedRows: 0 }),
+      removeFiles: jest.fn(),
       prospectIdentities: jest.fn(),
       tryLockProspect: jest.fn(),
     };

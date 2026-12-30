@@ -47,6 +47,8 @@ export interface TitularErasureTableResult {
   selected: number;
   changed: number;
   residual: number;
+  /** Archivos que quedaron sin fila: se borran con `removeFiles` al final de la transacción. */
+  fileKeys?: string[];
 }
 
 export interface TitularErasureParticipant {

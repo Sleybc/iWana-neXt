@@ -13,10 +13,11 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { STORAGE_PORT, type StoragePort } from '@iwana/storage';
 import type { ErasureBlocker, ErasureCategory } from '@iwana/shared';
 import { ExpedienteStatus } from '@iwana/shared';
 import { QueryFailedError, type EntityManager, type QueryRunner } from 'typeorm';
-import { summarizeErrorForLog } from '@iwana/db';
+import { summarizeErrorForLog, TenantContext } from '@iwana/db';
 import {
   IPersonalDataErasurePort,
   type PersonalDataErasurePlan,
@@ -113,6 +114,9 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     @Optional()
     @Inject(MigrationTitularErasureParticipant)
     migration?: MigrationTitularErasureParticipant,
+    @Optional()
+    @Inject(STORAGE_PORT)
+    private readonly storage?: StoragePort,
   ) {
     super();
     // Sin valores por defecto: un cableado olvidado fallaba en silencio con
@@ -259,7 +263,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
   async anonymize(
     input: PersonalDataErasureTarget & { expedienteIds: string[]; actorId: string },
     ctx: { manager: EntityManager },
-  ): Promise<{ categories: ErasureCategory[]; changedRows: number }> {
+  ): Promise<{ categories: ErasureCategory[]; changedRows: number; fileKeys: string[] }> {
     this.assertBillingParticipantRegistered();
     const qr = this.requireTransaction(ctx.manager);
     await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
@@ -309,7 +313,40 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     return {
       categories: [...categories],
       changedRows: [...changedByTable.values()].reduce((sum, changed) => sum + changed, 0),
+      fileKeys: this.fileKeysOf(applied),
     };
+  }
+
+  async removeFiles(fileKeys: string[]): Promise<void> {
+    if (fileKeys.length === 0) return;
+    if (!this.storage) {
+      throw new Error('La supresión requiere storage para retirar los soportes del titular.');
+    }
+    // Antes del primer borrado: una sola clave ajena no deja borrar ninguna.
+    const { schemaName } = TenantContext.getOrThrow();
+    if (
+      fileKeys.some((key) => !key.startsWith(`${schemaName}/`) || key.split('/').includes('..'))
+    ) {
+      throw new Error('Clave de archivo fuera del schema del tenant.');
+    }
+    // atajo: un archivo borrado no vuelve; si falla el borrado de otro o el commit, sus filas
+    // regresan sin él (repetir es seguro). Subir a una cola de borrado si llega a ocurrir.
+    let deleted = 0;
+    try {
+      for (const key of fileKeys) {
+        await this.storage.deleteObject(key);
+        deleted += 1;
+      }
+    } catch (error) {
+      this.logger.error(
+        `Borrado de archivos incompleto: ${deleted} de ${fileKeys.length} borrados.`,
+      );
+      throw error;
+    }
+  }
+
+  private fileKeysOf(results: TitularErasureTableResult[]): string[] {
+    return [...new Set(results.flatMap((result) => result.fileKeys ?? []))];
   }
 
   /**
@@ -321,7 +358,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     qr: QueryRunner,
     mode: 'dry-run' | 'apply',
     remediation = false,
-  ): Promise<TitularErasureTableResult[]> {
+  ): Promise<{ results: TitularErasureTableResult[]; fileKeys: string[] }> {
     this.assertBillingParticipantRegistered();
     await this.resolveParticipants(scope, qr);
     if (mode === 'apply') {
@@ -335,7 +372,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     for (const { participant } of this.participants) {
       results.push(...(await participant.apply(scope, qr, mode)));
     }
-    return results;
+    return { results, fileKeys: this.fileKeysOf(results) };
   }
 
   /**

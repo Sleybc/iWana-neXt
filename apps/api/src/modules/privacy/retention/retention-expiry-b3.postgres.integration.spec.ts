@@ -1042,10 +1042,15 @@ describeWithDb('RetentionExpiry B3 — canarios, reloj, carreras y job (sr-qa)',
       `SELECT COUNT(*)::int AS n FROM "${schemaName}".privacy_retention_expiry_runs`,
     )) as Array<{ n: number }>;
     expect(runsAfter).toEqual(runsBefore);
-    const kept = (await q(`SELECT first_name FROM "${schemaName}".subscribers WHERE id = $1`, [
-      item.subscriberId,
-    ])) as Array<{ first_name: string | null }>;
-    expect(kept[0]?.first_name).toBe('Nombre sintético');
+    // Testigo: el mismo titular sí queda anotado con un payload válido.
+    await processor.process({
+      name: 'privacy-retention-expiry-tenant',
+      data: { version: 1, tenantId, runId: randomUUID() },
+    } as never);
+    expect(await ledgerFor('TITULAR', item.partyId)).toMatchObject([{ estado: 'PENDING' }]);
+    await q(`DELETE FROM "${schemaName}".privacy_retention_expiry_runs WHERE target_id = $1`, [
+      item.partyId,
+    ]);
     await closeMark(item.partyId, item.requestId);
   });
 

@@ -6,6 +6,11 @@ import {
   legalTextFormatSchema,
   legalTextTypeSchema,
   RETENTION_MAX_YEARS,
+  RETENTION_CASE_STATUSES,
+  RETENTION_CASE_TYPES,
+  RETENTION_DAILY_REVIEW_STATES,
+  RETENTION_DECISION_REASONS,
+  RETENTION_EXPIRY_REASONS,
 } from '@iwana/shared';
 
 const uuid: SchemaObject = { type: 'string', format: 'uuid' };
@@ -399,5 +404,77 @@ export const privacyInventoryResponseSchema = dataEnvelopeSchema(
       databases: { type: 'array', items: privacyInventoryDatabase },
     },
     ['generatedAt', 'databases'],
+  ),
+);
+
+const integer: SchemaObject = { type: 'integer' };
+
+const retentionCase = objectSchema(
+  {
+    id: uuid,
+    type: { type: 'string', enum: [...RETENTION_CASE_TYPES] },
+    targetId: uuid,
+    requestId: nullableUuid,
+    subscriberId: nullableUuid,
+    eligibleOn: { type: 'string', format: 'date' },
+    listedAt: timestamp,
+    status: { type: 'string', enum: [...RETENTION_CASE_STATUSES] },
+    reviewReason: { type: 'string', enum: [...RETENTION_EXPIRY_REASONS], nullable: true },
+    transferUnclassified: { type: 'boolean' },
+  },
+  [
+    'id',
+    'type',
+    'targetId',
+    'requestId',
+    'subscriberId',
+    'eligibleOn',
+    'listedAt',
+    'status',
+    'reviewReason',
+    'transferUnclassified',
+  ],
+);
+
+export const retentionCaseListResponseSchema = dataEnvelopeSchema(
+  objectSchema(
+    {
+      items: { type: 'array', items: retentionCase },
+      page: integer,
+      limit: integer,
+      total: integer,
+      counts: objectSchema({ pending: integer, review: integer, unclassifiedTransfers: integer }, [
+        'pending',
+        'review',
+        'unclassifiedTransfers',
+      ]),
+      dailyReview: objectSchema(
+        {
+          state: { type: 'string', enum: [...RETENTION_DAILY_REVIEW_STATES] },
+          lastRunAt: { type: 'string', format: 'date-time', nullable: true },
+        },
+        ['state', 'lastRunAt'],
+      ),
+    },
+    ['items', 'page', 'limit', 'total', 'counts', 'dailyReview'],
+  ),
+);
+
+export const anonymizeRetentionCaseRequestSchema = objectSchema(
+  {
+    reason: { type: 'string', enum: [...RETENTION_DECISION_REASONS] },
+    confirm: { type: 'boolean', enum: [true] },
+  },
+  ['reason', 'confirm'],
+);
+
+export const retentionCaseResultResponseSchema = dataEnvelopeSchema(
+  objectSchema(
+    {
+      id: uuid,
+      status: { type: 'string', enum: ['COMPLETE'] },
+      transferClassificationPending: { type: 'boolean' },
+    },
+    ['id', 'status', 'transferClassificationPending'],
   ),
 );

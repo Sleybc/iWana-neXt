@@ -88,6 +88,8 @@ function printHelp(): void {
       '  --verify-only: solo lectura, siempre revierte; informa si el tenant quedó conciliado.\n' +
       '    esperanDecision: vencidos que solo esperan la decisión de una persona; no es un fallo.\n' +
       '    requierenRevision: vencidos dudosos o sin conciliar.\n' +
+      '    noEvaluadosPorEstarEnUso: otra sesión los tenía tomados; vuelve a ejecutar.\n' +
+      '    ultimaClasificacion: última anotación de la tarea diaria en lo que sigue listado.\n' +
       '  Ningún modo anonimiza ni minimiza: decide una persona.\n' +
       '  La salida es JSON con conteos, sin datos personales.\n' +
       '  Salida: 0 sin fallos; 1 error o tenant no conciliado (--verify-only).\n',

@@ -50,6 +50,7 @@ import type {
   RequestSummary,
 } from '@iwana/shared';
 import { FreshOnNavigation } from '@/components/shared/FreshOnNavigation';
+import { ExpiredDataSurface } from './ExpiredDataSurface';
 import { PrivacyRequestDetail } from './PrivacyRequestDetail';
 import { RequestForm } from './RequestForm';
 import { LegalTextContent } from './LegalTextContent';
@@ -68,7 +69,7 @@ import {
 /** Supresiones negadas por un contrato que ya terminó: las decide una persona. */
 const REVIEW_TASK = 'REVISAR_SUPRESION_NEGADA';
 
-type Surface = 'requests' | 'legal' | 'incidents' | 'inventory';
+type Surface = 'requests' | 'expired' | 'legal' | 'incidents' | 'inventory';
 
 const LEGAL_TEXT_TYPE_ORDER: LegalTextType[] = [
   'POLITICA_TRATAMIENTO',
@@ -173,13 +174,16 @@ function LegalTextRow({
 }
 const surfaceLabels: Record<Surface, string> = {
   requests: 'Solicitudes',
+  expired: 'Datos vencidos',
   legal: 'Textos legales',
   incidents: 'Incidentes',
   inventory: 'Inventario de bases',
 };
 
 function readSurface(value: string | null): Surface {
-  return value === 'legal' || value === 'incidents' || value === 'inventory' ? value : 'requests';
+  return value === 'expired' || value === 'legal' || value === 'incidents' || value === 'inventory'
+    ? value
+    : 'requests';
 }
 
 function readRequestKind(value: string | null): RequestKind | '' {
@@ -1211,6 +1215,7 @@ export function PrivacyWorkspace() {
         ? (Object.entries(surfaceLabels) as Array<[Surface, string]>)
         : [
             ['requests', 'Solicitudes'] as [Surface, string],
+            ['expired', 'Datos vencidos'] as [Surface, string],
             ['legal', 'Textos legales'] as [Surface, string],
           ],
     [canManage],
@@ -1218,6 +1223,9 @@ export function PrivacyWorkspace() {
 
   const setSurface = (next: Surface) => {
     const query = new URLSearchParams(search.toString());
+    // «Datos vencidos» reutiliza `page`: al entrar o salir no se arrastra la posición de la otra lista.
+    if (next === 'expired' || surface === 'expired')
+      for (const key of ['section', 'type', 'page', 'cursor']) query.delete(key);
     if (next === 'requests') query.delete('view');
     else query.set('view', next);
     router.replace(`${pathname}${query.size ? `?${query}` : ''}`, { scroll: false });
@@ -1262,6 +1270,11 @@ export function PrivacyWorkspace() {
           {surface === 'requests' ? (
             <FreshOnNavigation>
               <RequestsSurface canManage={canManage} canViewSensitive={canViewSensitive} />
+            </FreshOnNavigation>
+          ) : null}
+          {surface === 'expired' ? (
+            <FreshOnNavigation>
+              <ExpiredDataSurface canManage={canManage} />
             </FreshOnNavigation>
           ) : null}
           {surface === 'legal' ? <LegalTextsSurface canManage={canManage} /> : null}

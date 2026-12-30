@@ -447,6 +447,15 @@ describeWithDb('Vencimiento de prospectos según lo que haya con su número (Pos
       await expectReach(id, 'VENCE');
     });
 
+    it('suscriptor identificado con cédula, sin ficha ni contrato: lo conserva su PQR', async () => {
+      const number = newDocument();
+      const id = await insertProspect({ number });
+      await insertPqr(await insertSubscriber(null, { number }));
+      await expectReach(id, 'SE CONSERVA');
+      await q(`DELETE FROM {s}.support_tickets`);
+      await expectReach(id, 'VENCE');
+    });
+
     describe('suscriptor cuya ficha tiene otro número', () => {
       it.each<[string, (subscriberId: string) => Promise<unknown>]>([
         ['contrato abierto', (id) => insertContract(id, 'ACTIVE')],
@@ -532,6 +541,14 @@ describeWithDb('Vencimiento de prospectos según lo que haya con su número (Pos
         const id = await insertProspect({ number });
         await arrange(number);
         await expectReach(id, 'SE CONSERVA');
+        await q('DELETE FROM {s}.support_tickets');
+        await expectReach(id, 'VENCE');
+      });
+
+      it('sin responder en una con número ilegible lo deja en revisión', async () => {
+        const id = await insertProspect({ number: newDocument() });
+        await insertOther({ number: illegible });
+        await expectReach(id, 'UNRECONCILED_SCOPE');
         await q('DELETE FROM {s}.support_tickets');
         await expectReach(id, 'VENCE');
       });

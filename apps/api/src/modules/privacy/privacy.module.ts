@@ -45,6 +45,8 @@ import { PRIVACY_DUE_ALERTS_QUEUE } from './alerts/privacy-due-alerts.constants'
 import { ConservationDutyService } from './retention/conservation-duty.service';
 import { RetentionExpiryService } from './retention/retention-expiry.service';
 import { RetentionExpiryProcessor } from './retention/retention-expiry.processor';
+import { RetentionExpiryCasesController } from './retention/retention-expiry-cases.controller';
+import { RetentionExpiryCasesService } from './retention/retention-expiry-cases.service';
 import { RETENTION_EXPIRY_QUEUE } from './retention/retention-expiry.constants';
 import { RetentionAuditPort } from './retention/retention-audit.port';
 import { AuditService } from '../audit/audit.service';
@@ -80,6 +82,7 @@ import { IPrivacyPurposeReadPort } from './ports/privacy-purpose-read.port';
     PurposesController,
     MarksController,
     RetentionController,
+    RetentionExpiryCasesController,
     IncidentsController,
     PrivacyInventoryController,
     PrivacyRequestsController,
@@ -117,6 +120,7 @@ import { IPrivacyPurposeReadPort } from './ports/privacy-purpose-read.port';
       useExisting: AuditService,
     },
     RetentionExpiryProcessor,
+    RetentionExpiryCasesService,
     IncidentsService,
     PrivacyInventoryService,
     PrivacyRequestsService,

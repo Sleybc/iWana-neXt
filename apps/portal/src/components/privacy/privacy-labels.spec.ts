@@ -1,11 +1,22 @@
+import { RETENTION_EXPIRY_REASONS } from '@iwana/shared';
 import {
   calculateBusinessDeadline,
+  getRetentionReviewReasonLabel,
   getDueLabel,
   getPurposeLabel,
   MARK_LABELS,
+  RETENTION_REVIEW_REASON_LABELS,
 } from './privacy-labels';
 
 describe('privacy-labels', () => {
+  it('CA-05: los 21 motivos de revisión tienen etiqueta propia', () => {
+    expect(RETENTION_EXPIRY_REASONS).toHaveLength(21);
+    const labels = RETENTION_EXPIRY_REASONS.map(getRetentionReviewReasonLabel);
+    expect(Object.keys(RETENTION_REVIEW_REASON_LABELS)).toEqual([...RETENTION_EXPIRY_REASONS]);
+    expect(labels).not.toContain('Motivo por identificar');
+    expect(getRetentionReviewReasonLabel('CODIGO_NUEVO')).toBe('Motivo por identificar');
+  });
+
   it('calcula vencimientos con días hábiles colombianos y Semana Santa', () => {
     expect(calculateBusinessDeadline('2026-04-01', 1)).toBe('2026-04-06');
     expect(calculateBusinessDeadline('2026-04-01', 2)).toBe('2026-04-07');

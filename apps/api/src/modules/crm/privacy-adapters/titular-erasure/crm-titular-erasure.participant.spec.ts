@@ -430,7 +430,7 @@ describe('CrmTitularErasureParticipant — soportes documentales (ADR-110 D13)',
     return { qr: { query } as unknown as QueryRunner, queries };
   }
 
-  it('apply borra las filas y luego los archivos del storage, sin residuo', async () => {
+  it('apply borra las filas y devuelve las claves sin borrar archivos, sin residuo', async () => {
     const storage = { deleteObject: jest.fn().mockResolvedValue(undefined) };
     const participant = new CrmTitularErasureParticipant(new ConfigService({}), storage as never);
     const { qr, queries } = documentsRunner(['t/sub/a.enc', 't/sub/b.enc', 't/sub/a.enc']);
@@ -438,11 +438,9 @@ describe('CrmTitularErasureParticipant — soportes documentales (ADR-110 D13)',
       selected: 3,
       changed: 3,
       residual: 0,
+      fileKeys: ['t/sub/a.enc', 't/sub/b.enc', 't/sub/a.enc'],
     });
-    expect(storage.deleteObject.mock.calls.map(([key]) => key).sort()).toEqual([
-      't/sub/a.enc',
-      't/sub/b.enc',
-    ]);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
     expect(queries[0]).toMatch(/FOR UPDATE/u);
   });
 
@@ -470,14 +468,6 @@ describe('CrmTitularErasureParticipant — soportes documentales (ADR-110 D13)',
     await expect(
       erase(participant)(documentsRunner(['k1']).qr, new Map(), [SUBSCRIBER_ID], 'apply'),
     ).resolves.toEqual({ selected: 0, changed: 0, residual: 0 });
-  });
-
-  it('un fallo de storage propaga el error para que la transacción revierta', async () => {
-    const storage = { deleteObject: jest.fn().mockRejectedValue(new Error('storage caído')) };
-    const participant = new CrmTitularErasureParticipant(new ConfigService({}), storage as never);
-    await expect(
-      erase(participant)(documentsRunner(['t/k1']).qr, DOC_COLUMNS, [SUBSCRIBER_ID], 'apply'),
-    ).rejects.toThrow('storage caído');
   });
 
   it('H6: una clave fuera del schema del tenant aborta sin tocar el storage', async () => {

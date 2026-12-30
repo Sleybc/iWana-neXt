@@ -80,6 +80,7 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 0 })),
+      removeFiles: jest.fn(),
     },
     marks: { partyIdsWithActiveMark: jest.fn(async () => []) },
     audit: { logWithin: jest.fn(async () => undefined) },
@@ -140,6 +141,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 0 })),
+      removeFiles: jest.fn(),
     };
     const service = serviceWith({
       erasure,
@@ -176,7 +178,12 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
-      anonymize: jest.fn(async () => ({ categories: ['IDENTIFICACION'], changedRows: 1 })),
+      anonymize: jest.fn(async () => ({
+        categories: ['IDENTIFICACION'],
+        changedRows: 1,
+        fileKeys: ['t/a'],
+      })),
+      removeFiles: jest.fn(),
     };
     const audit = { logWithin: jest.fn(async () => undefined) };
     const service = serviceWith({
@@ -208,6 +215,10 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     expect(erasure.anonymize).toHaveBeenCalledTimes(1);
     expect(first.writes.some((sql) => sql.includes('privacy_retention_expiry_runs'))).toBe(true);
     expect(audit.logWithin).toHaveBeenCalled();
+    expect(erasure.removeFiles).toHaveBeenCalledWith(['t/a']);
+    expect(erasure.removeFiles.mock.invocationCallOrder[0]).toBeGreaterThan(
+      audit.logWithin.mock.invocationCallOrder[0]!,
+    );
     expect(result.status).toBe('COMPLETE');
 
     // Reintento con el acto ya completado en la misma versión: no-op.
@@ -246,6 +257,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(),
       anonymize: jest.fn(),
+      removeFiles: jest.fn(),
     };
     const service = serviceWith({
       duty,
@@ -493,6 +505,7 @@ describe('RetentionExpiryService prospectos vía puerto CRM (H-EXP B2-R3 B1)', (
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
       anonymize: jest.fn(async () => ({ categories: [], changedRows: 1 })),
+      removeFiles: jest.fn(),
     };
     const pqr = { read: jest.fn(async () => ({ hasUnanswered: false, lastResponseAt: null })) };
     const service = serviceWith({ standing, erasure, pqr });

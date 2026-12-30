@@ -12,6 +12,10 @@ import {
   type RequestStatus,
   type RequesterKind,
   type ResponseChannel,
+  type RetentionCaseErrorCode,
+  type RetentionCaseType,
+  type RetentionDecisionReason,
+  type RetentionExpiryReason,
   type RequestSummary,
   DocumentTypeParty,
 } from '@iwana/shared';
@@ -144,6 +148,81 @@ export const LEGAL_TEXT_TYPE_LABELS: Record<LegalTextType, string> = {
   AUTORIZACION: 'Autorización para el uso de datos',
   CONTRATO_SERVICIO: 'Contrato de servicio',
 };
+
+export const RETENTION_CASE_TYPE_LABELS: Record<RetentionCaseType, string> = {
+  TITULAR: 'Titular',
+  PROSPECT: 'Oportunidad descartada',
+  REQUEST: 'Solicitud cerrada',
+};
+
+export const RETENTION_DECISION_REASON_LABELS: Record<RetentionDecisionReason, string> = {
+  RETENTION_PERIOD_ENDED: 'Se cumplió el plazo y no hay otra razón para conservarlos',
+  DEFERRED_ERASURE: 'Completa una eliminación que se había aplazado',
+};
+
+export const RETENTION_REVIEW_REASON_LABELS: Record<RetentionExpiryReason, string> = {
+  OPEN_CONTRACT: 'Tiene un contrato abierto',
+  CONTRACT_RETENTION: 'El contrato aún está en plazo de conservación',
+  FISCAL_RETENTION: 'Hay documentos contables en plazo de conservación',
+  PQR_RETENTION: 'Tiene una PQR pendiente o en plazo de conservación',
+  PROSPECT_UNRECONCILED: 'La oportunidad no tiene una fecha de descarte verificable',
+  REQUEST_ACTIVE_HOLD: 'Hay otra solicitud o una tarea sin cerrar',
+  REQUEST_CHANGED: 'La solicitud cambió desde la revisión',
+  MARK_NOT_ACTIVE: 'Los datos ya no están restringidos',
+  MISSING_REQUEST_CLOSURE: 'La solicitud no tiene fecha de cierre',
+  MISSING_POLICY: 'Falta definir un periodo de conservación',
+  PORT_UNAVAILABLE: 'No se pudo consultar otra parte del sistema',
+  UNRECONCILED_SCOPE: 'No se pudo confirmar que todos los datos sean de la misma persona',
+  ACTIVE_ACCOUNT: 'La persona tiene una cuenta de usuario activa',
+  SUPPLIER_LINKED: 'La persona también es proveedor',
+  TOO_MANY_CANDIDATES: 'Hay demasiadas oportunidades relacionadas',
+  PARTICIPANT_ERROR: 'Ocurrió un error al revisar el caso',
+  RESIDUAL_MISMATCH: 'La comprobación encontró datos sin eliminar; no se aplicaron cambios',
+  CLASSIFICATION_INVALID: 'La clasificación del traslado no es válida',
+  SCHEMA_INCOMPATIBLE: 'Hay una actualización del sistema pendiente',
+  CONTRACT_UNRECONCILED: 'Un contrato terminado no tiene fecha de terminación válida',
+  FISCAL_UNRECONCILED: 'Un documento contable no tiene fecha de emisión válida',
+};
+
+export function getRetentionReviewReasonLabel(reason: string | null | undefined): string {
+  return (
+    (reason && RETENTION_REVIEW_REASON_LABELS[reason as RetentionExpiryReason]) ||
+    'Motivo por identificar'
+  );
+}
+
+/** Texto por código: el mensaje del servidor nunca se pinta. */
+const RETENTION_ERROR_MESSAGES: Record<
+  Exclude<RetentionCaseErrorCode, 'RETENTION_REVIEW_REQUIRED'>,
+  string
+> = {
+  RETENTION_REASON_NOT_ALLOWED: 'Ese motivo no aplica a este caso. Elige otro.',
+  RETENTION_CASE_NOT_FOUND: 'Este caso ya no está en la lista. No se cambió ningún dato.',
+  RETENTION_ALREADY_DONE: 'Otra persona ya resolvió este caso.',
+  RETENTION_DUTY_APPEARED:
+    'Ahora hay un deber de conservación vigente. No se borró nada. El caso salió de la lista.',
+  RETENTION_NOT_DUE: 'El caso cambió y ya no cumple el plazo. No se borró nada.',
+  RETENTION_CASE_IN_USE: 'Otra persona está usando estos registros. Inténtalo en unos minutos.',
+  RETENTION_REVIEW_RUNNING: 'La revisión diaria está en ejecución. Inténtalo en unos minutos.',
+  RETENTION_ATTEMPT_FAILED:
+    'No se completó la operación y el caso quedó en «En revisión». Es posible que algún archivo adjunto ya se haya eliminado. Vuelve a intentarlo.',
+  RETENTION_AUDIT_UNAVAILABLE:
+    'No fue posible dejar constancia de la acción, así que no se ejecutó.',
+};
+
+export function getRetentionErrorMessage(
+  status: number | undefined,
+  code: string | undefined,
+  reviewReason?: string | null,
+): string {
+  if (code === 'RETENTION_REVIEW_REQUIRED')
+    return `Apareció una duda. No se borró nada. El caso pasó a «En revisión»: ${getRetentionReviewReasonLabel(reviewReason)}.`;
+  const known = RETENTION_ERROR_MESSAGES[code as keyof typeof RETENTION_ERROR_MESSAGES];
+  if (known) return known;
+  if (status === 403) return 'No tienes permiso para realizar esta acción.';
+  if (status === 400) return 'Revisa el motivo y la confirmación.';
+  return 'No fue posible completar la acción. Inténtalo de nuevo.';
+}
 
 export function getLabel<T extends string>(
   items: ReadonlyArray<{ value: T; label: string }>,

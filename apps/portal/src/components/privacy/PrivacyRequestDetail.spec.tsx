@@ -522,6 +522,45 @@ describe('PrivacyRequestDetail · supresión', () => {
       expect(getErasurePreviewMock).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [true, true],
+      [false, false],
+    ])(
+      'datos de quien solicita eliminados (puede verlos: %s)',
+      async (canViewSensitive, showsErased) => {
+        getRequestMock.mockResolvedValueOnce({
+          ...requestDetail,
+          request: {
+            ...requestDetail.request,
+            status: 'RESUELTA',
+            partyId: null,
+            responseText: null,
+            responseChannel: null,
+            suspendedContractIds: [],
+            hasRequesterEvidence: false,
+            requester: null,
+          },
+        });
+        renderDetail({ canViewSensitive });
+
+        const identity = await screen.findByRole('region', {
+          name: 'Identidad de quien solicita',
+        });
+        expect(
+          Boolean(
+            within(identity).queryByText('Los datos personales de esta solicitud se eliminaron.'),
+          ),
+        ).toBe(showsErased);
+        expect(
+          Boolean(
+            within(identity).queryByText('Tu usuario no puede ver los datos de quien solicita.'),
+          ),
+        ).toBe(!showsErased);
+        expect(within(identity).queryByText('Nombre')).not.toBeInTheDocument();
+        expect(screen.queryByText('Respuesta registrada')).not.toBeInTheDocument();
+      },
+    );
+
     it('sin la clave, una solicitud que no es de supresión se sigue pudiendo responder', async () => {
       getRequestMock.mockResolvedValueOnce({
         ...requestDetail,

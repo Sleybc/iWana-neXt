@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppDataSource, isValidSchemaName, runInTenantSchema, TenantContext } from '@iwana/db';
+import type { StoragePort } from '@iwana/storage';
 import type { DataSource, QueryRunner } from 'typeorm';
 import type { DocumentTypeParty } from '@iwana/shared';
 import {
@@ -1432,7 +1433,12 @@ async function anonymizeTitularInTransaction(
     throw new AnonymizeTitularCliError(CONSERVATION_DUTY_MESSAGE);
   }
   if (mode === 'dry-run' && !remediation) await adapter.assertNotSupplier(scope, queryRunner);
-  const participantResults = await adapter.applyScope(scope, queryRunner, mode, remediation);
+  const { results: participantResults, fileKeys } = await adapter.applyScope(
+    scope,
+    queryRunner,
+    mode,
+    remediation,
+  );
   for (const result of participantResults) {
     if (result.selected > 0 && result.table === 'visit_requests') {
       report.totals.visitRequests = result.selected;
@@ -1483,6 +1489,7 @@ async function anonymizeTitularInTransaction(
       'La verificación posterior encontró campos o evidencia sin anonimizar; se revirtió la transacción.',
     );
   }
+  await adapter.removeFiles(fileKeys);
   return report;
 }
 
@@ -1545,20 +1552,25 @@ export interface AnonymizedTenantVerificationReport {
   findings: AnonymizedTenantVerificationFinding[];
 }
 
-export function createErasureAdapter(config: ConfigService): CrmPersonalDataErasureAdapter {
+/** Sin almacenamiento, un titular con archivos no se anonimiza: el CLI no lo conecta. */
+export function createErasureAdapter(
+  config: ConfigService,
+  storage?: StoragePort,
+): CrmPersonalDataErasureAdapter {
   return new CrmPersonalDataErasureAdapter(
-    new CrmTitularErasureParticipant(config),
+    new CrmTitularErasureParticipant(config, storage),
     new PartyTitularErasureParticipant(config),
     new UserAccountErasureParticipant(config),
     new WfmTitularErasureParticipant(config),
     new ExecutionOrderTitularErasureParticipant(config),
     new OperationalTaskTitularErasureParticipant(config),
     new MediaTitularErasureParticipant(),
-    new BillingTitularErasureParticipant(),
+    new BillingTitularErasureParticipant(storage),
     new AssuranceTitularErasureParticipant(config),
     new NetworkTitularErasureParticipant(config),
     new SupplierProfileReadAdapter(),
     new MigrationTitularErasureParticipant(config),
+    storage,
   );
 }
 
@@ -1701,7 +1713,7 @@ async function verifyAnonymizedTenantInTransaction(
     scope.subscriberIds = subscriberIds;
     scope.userIds = [...new Set([...scope.userIds, ...userIds])];
     scope.cryptoKeys = keys;
-    const results = await adapter.applyScope(scope, queryRunner, 'dry-run');
+    const { results } = await adapter.applyScope(scope, queryRunner, 'dry-run');
     const tables = results
       .filter((result) => result.residual > 0)
       .map((result) => ({ table: result.table, residualFields: result.residual }));

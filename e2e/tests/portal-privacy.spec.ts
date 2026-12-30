@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import type { Subscriber360Response } from '@iwana/shared';
+import type { RetentionCase, Subscriber360Response } from '@iwana/shared';
 import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { descriptionValue } from './helpers/description-item';
 import { seedPortalSession } from './helpers/portal-session';
@@ -255,6 +255,27 @@ async function seedSession(page: Page) {
   await seedPortalSession(page, { token: MOCK_TOKEN, tenantSlug: TENANT });
 }
 
+function retentionCase(
+  digit: string,
+  type: RetentionCase['type'],
+  overrides: Partial<RetentionCase> = {},
+): RetentionCase {
+  const uuid = (tail: string) => `${digit.repeat(8)}-1111-4111-8111-1111111111${tail}`;
+  return {
+    id: uuid('01'),
+    type,
+    targetId: uuid('02'),
+    requestId: type === 'PROSPECT' ? null : uuid(type === 'REQUEST' ? '02' : '03'),
+    subscriberId: null,
+    eligibleOn: '2026-10-01',
+    listedAt: '2026-10-02T15:00:00.000Z',
+    status: 'PENDING',
+    reviewReason: null,
+    transferUnclassified: false,
+    ...overrides,
+  };
+}
+
 async function setupMocks(
   page: Page,
   options: {
@@ -264,6 +285,10 @@ async function setupMocks(
     privacyMarks?: Subscriber360Response['privacyMarks'];
     /** La ficha llega anonimizada: su cabecera enlaza a la solicitud. */
     anonymized?: boolean;
+    /** Casos de «Datos vencidos»; la lista se filtra y pagina como la API. */
+    retentionCases?: RetentionCase[];
+    /** Respuesta de rechazo al decidir un caso, por identificador. */
+    retentionRejections?: Record<string, { status: number; body: Record<string, unknown> }>;
   } = {},
 ) {
   let detail = makeDetail();
@@ -281,6 +306,8 @@ async function setupMocks(
     { purpose: 'DATOS_BIOMETRICOS', enabled: true },
   ];
   let createdLegalText: Record<string, unknown> | null = null;
+  let retentionCases = [...(options.retentionCases ?? [])];
+  const retentionDecisions: Array<{ id: string; body: unknown }> = [];
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -383,6 +410,53 @@ async function setupMocks(
     if (pathname.includes('/audit-logs') && method === 'GET')
       return json(route, { data: [], meta: { nextCursor: null, total: 0 } });
 
+    if (pathname.endsWith('/privacy/retention-expiry') && method === 'GET') {
+      const params = new URL(request.url()).searchParams;
+      const pageNumber = Number(params.get('page') ?? '1');
+      const limit = Number(params.get('limit') ?? '20');
+      const inReview = (item: RetentionCase) => item.status !== 'PENDING';
+      const rows = retentionCases.filter(
+        (item) =>
+          inReview(item) === (params.get('section') === 'review') &&
+          (!params.get('type') || item.type === params.get('type')),
+      );
+      return json(route, {
+        data: {
+          items: rows.slice((pageNumber - 1) * limit, pageNumber * limit),
+          page: pageNumber,
+          limit,
+          total: rows.length,
+          counts: {
+            pending: retentionCases.filter((item) => !inReview(item)).length,
+            review: retentionCases.filter(inReview).length,
+            unclassifiedTransfers: retentionCases.filter((item) => item.transferUnclassified)
+              .length,
+          },
+          dailyReview: { state: 'IDLE', lastRunAt: '2026-10-14T10:00:00.000Z' },
+        },
+      });
+    }
+    const decision = /\/privacy\/retention-expiry\/([^/]+)\/anonymize$/.exec(pathname);
+    if (decision && method === 'POST') {
+      const id = decision[1]!;
+      retentionDecisions.push({ id, body: request.postDataJSON() });
+      const item = retentionCases.find((row) => row.id === id)!;
+      const rejection = options.retentionRejections?.[id];
+      if (rejection) {
+        // Igual que el servidor: el deber retira la fila y la duda la pasa a «En revisión».
+        if (rejection.body.code === 'RETENTION_DUTY_APPEARED') {
+          retentionCases = retentionCases.filter((row) => row.id !== id);
+        } else if (rejection.body.code === 'RETENTION_REVIEW_REQUIRED') {
+          item.status = 'FAILED';
+          item.reviewReason = rejection.body.reviewReason as RetentionCase['reviewReason'];
+        }
+        return json(route, rejection.body, rejection.status);
+      }
+      retentionCases = retentionCases.filter((row) => row.id !== id);
+      return json(route, {
+        data: { id, status: 'COMPLETE', transferClassificationPending: item.transferUnclassified },
+      });
+    }
     if (pathname.endsWith('/privacy/requests') && method === 'GET') {
       const rows = submittedPayload ? [makeSummary(requestKind)] : [];
       return json(route, { data: rows, meta: { nextCursor: null, total: rows.length, limit: 20 } });
@@ -498,6 +572,7 @@ async function setupMocks(
     didVerify: () => verified,
     getRejectedPayload: () => rejectedPayload,
     getCreatedLegalText: () => createdLegalText,
+    getRetentionDecisions: () => retentionDecisions,
   };
 }
 
@@ -849,4 +924,226 @@ test('«Radicar solicitud» a medio llenar pregunta antes de salir', async ({ pa
   await expect(name).toHaveCount(0);
   await page.getByRole('button', { name: 'Radicar solicitud' }).click();
   await expect(name).toHaveValue('');
+});
+
+/** Activa el control con teclado: lo enfoca y pulsa la tecla. */
+async function press(page: Page, control: Locator, key: 'Enter' | 'Space') {
+  await control.focus();
+  await page.keyboard.press(key);
+}
+
+test.describe('Privacidad · Datos vencidos', () => {
+  test('CA-04: la sección, el tipo y la página quedan en la URL', async ({ page }) => {
+    await seedSession(page);
+    const titulares = Array.from({ length: 21 }, (_, index) =>
+      retentionCase('1', 'TITULAR', {
+        id: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
+      }),
+    );
+    await setupMocks(page, {
+      retentionCases: [
+        ...titulares,
+        retentionCase('2', 'PROSPECT', {
+          status: 'ATTENTION_REQUIRED',
+          reviewReason: 'PQR_RETENTION',
+        }),
+      ],
+    });
+    await page.goto('/dashboard/privacy');
+    await page.getByRole('tab', { name: 'Datos vencidos' }).click();
+    await expect(page).toHaveURL(/view=expired/);
+    await expect(page.getByRole('radio', { name: 'Por decidir (21)' })).toBeChecked();
+
+    await page.getByRole('button', { name: 'Página siguiente' }).click();
+    await expect(page).toHaveURL(/page=2/);
+    await page.getByRole('combobox', { name: 'Tipo', exact: true }).click();
+    await page.getByRole('option', { name: 'Titulares', exact: true }).click();
+    await expect(page).toHaveURL(/type=TITULAR/);
+    await expect(page).not.toHaveURL(/page=/);
+
+    await page.getByRole('radio', { name: 'En revisión (1)' }).click();
+    await expect(page).toHaveURL(/section=review/);
+    await expect(page.getByText('No hay casos de este tipo')).toBeVisible();
+    await page.getByRole('button', { name: 'Quitar filtro' }).click();
+    await expect(page).not.toHaveURL(/type=/);
+    await page.reload();
+
+    const table = page.getByRole('table', { name: 'Datos vencidos: en revisión' });
+    await expect(table.getByRole('columnheader')).toHaveText([
+      'Tipo',
+      'Referencia',
+      'En la lista desde',
+      'Motivo de revisión',
+      'Acciones',
+    ]);
+    await expect(
+      table.getByText('Tiene una PQR pendiente o en plazo de conservación'),
+    ).toBeVisible();
+    await expect(table.getByRole('link', { name: 'Abrir oportunidad 22222222' })).toHaveAttribute(
+      'href',
+      '/dashboard/crm/expedientes/22222222-1111-4111-8111-111111111102',
+    );
+  });
+
+  test('CA-07 y CA-19: listar, confirmar y ver desaparecer la fila solo con teclado', async ({
+    page,
+  }) => {
+    await seedSession(page);
+    const mocks = await setupMocks(page, {
+      retentionCases: [retentionCase('1', 'TITULAR'), retentionCase('2', 'PROSPECT')],
+    });
+    await page.goto('/dashboard/privacy?view=expired');
+    const action = page.getByRole('button', { name: 'Anonimizar titular 11111111' });
+    await expectTouchTarget(action, 'acción de fila');
+
+    await press(page, action, 'Enter');
+    const dialog = page.getByRole('alertdialog', { name: '¿Anonimizar este titular?' });
+    const cancel = dialog.getByRole('button', { name: 'Cancelar' });
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(action).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(cancel).toBeFocused();
+    const confirm = dialog.getByRole('button', { name: 'Anonimizar titular' });
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByText('Elige un motivo.')).toBeVisible();
+    const reason = dialog.getByRole('radio', { name: /Se cumplió el plazo/ });
+    await expect(reason).toBeFocused();
+    expect(mocks.getRetentionDecisions()).toHaveLength(0);
+
+    await page.keyboard.press('Space');
+    await expect(reason).toBeChecked();
+    await page.keyboard.press('ArrowDown');
+    await expect(
+      dialog.getByRole('radio', { name: 'Completa una eliminación que se había aplazado' }),
+    ).toBeChecked();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Tab');
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Titular anonimizado')).toBeVisible();
+    await expect(action).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Anonimizar oportunidad 22222222' }),
+    ).toBeFocused();
+    expect(mocks.getRetentionDecisions()).toEqual([
+      {
+        id: '11111111-1111-4111-8111-111111111101',
+        body: { reason: 'DEFERRED_ERASURE', confirm: true },
+      },
+    ]);
+  });
+
+  for (const exit of ['Cancelar', 'Escape'] as const) {
+    test(`reabrir la misma fila tras ${exit} empieza vacío y no envía`, async ({ page }) => {
+      await seedSession(page);
+      const mocks = await setupMocks(page, { retentionCases: [retentionCase('1', 'TITULAR')] });
+      await page.goto('/dashboard/privacy?view=expired');
+      const action = page.getByRole('button', { name: 'Anonimizar titular 11111111' });
+      const dialog = page.getByRole('alertdialog');
+      const reason = dialog.getByRole('radio', { name: /Se cumplió el plazo/ });
+      const checkbox = dialog.getByRole('checkbox', { name: 'Entiendo que no se puede deshacer' });
+
+      await action.click();
+      await reason.check();
+      await checkbox.check();
+      if (exit === 'Escape') await page.keyboard.press('Escape');
+      else await dialog.getByRole('button', { name: 'Cancelar' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(action).toBeFocused();
+
+      await action.click();
+      await expect(reason).not.toBeChecked();
+      await expect(checkbox).not.toBeChecked();
+      await dialog.getByRole('button', { name: 'Anonimizar titular' }).click();
+      await expect(dialog.getByText('Elige un motivo.')).toBeVisible();
+      expect(mocks.getRetentionDecisions()).toHaveLength(0);
+    });
+  }
+
+  test('CA-10: un deber retira la fila y una duda la pasa a revisión', async ({ page }) => {
+    await seedSession(page);
+    const duty = retentionCase('1', 'TITULAR');
+    const doubt = retentionCase('2', 'PROSPECT');
+    await setupMocks(page, {
+      retentionCases: [duty, doubt],
+      retentionRejections: {
+        [duty.id]: {
+          status: 409,
+          body: { code: 'RETENTION_DUTY_APPEARED', message: 'detalle del servidor' },
+        },
+        [doubt.id]: {
+          status: 409,
+          body: {
+            code: 'RETENTION_REVIEW_REQUIRED',
+            reviewReason: 'SUPPLIER_LINKED',
+            message: 'detalle del servidor',
+          },
+        },
+      },
+    });
+    await page.goto('/dashboard/privacy?view=expired');
+
+    const decide = async (button: string, confirmLabel: string, message: RegExp) => {
+      await page.getByRole('button', { name: button }).click();
+      const dialog = page.getByRole('alertdialog');
+      await dialog.getByRole('radio', { name: /Se cumplió el plazo/ }).check();
+      await dialog.getByRole('checkbox', { name: 'Entiendo que no se puede deshacer' }).check();
+      await dialog.getByRole('button', { name: confirmLabel }).click();
+      await expect(dialog.getByRole('alert')).toContainText(message);
+      await expect(page.getByText('detalle del servidor')).toHaveCount(0);
+      const done = dialog.getByRole('button', { name: 'Entendido' });
+      await expect(done).toBeFocused();
+      await done.click();
+      await expect(dialog).toHaveCount(0);
+    };
+
+    await decide(
+      'Anonimizar titular 11111111',
+      'Anonimizar titular',
+      /deber de conservación vigente/,
+    );
+    await expect(page.getByRole('radio', { name: 'Por decidir (1)' })).toBeChecked();
+    await decide(
+      'Anonimizar oportunidad 22222222',
+      'Anonimizar oportunidad',
+      /pasó a «En revisión»: La persona también es proveedor\./,
+    );
+    await expect(page.getByText(/^No hay datos por decidir\./)).toBeVisible();
+    await page.getByRole('radio', { name: 'En revisión (1)' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Reintentar oportunidad 22222222' }),
+    ).toBeVisible();
+  });
+
+  test('CA-15: el traslado sin clasificar se avisa antes y al terminar', async ({ page }) => {
+    await seedSession(page);
+    await setupMocks(page, {
+      retentionCases: [retentionCase('3', 'REQUEST', { transferUnclassified: true })],
+    });
+    await page.goto('/dashboard/privacy?view=expired');
+    await expect(page.getByText(/^1 solicitud tiene un traslado sin clasificar\./)).toBeVisible();
+    await expect(page.getByRole('table').getByText('Traslado sin clasificar')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Eliminar datos de la solicitud 33333333' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(
+      dialog.getByText(/^El destino del traslado no está clasificado: se conservará/),
+    ).toBeVisible();
+    await dialog.getByRole('radio', { name: /Se cumplió el plazo/ }).check();
+    await dialog.getByRole('checkbox', { name: 'Entiendo que no se puede deshacer' }).check();
+    await dialog.getByRole('button', { name: 'Eliminar datos' }).click();
+    await expect(
+      page.getByText('Datos eliminados. Falta clasificar el destino del traslado.'),
+    ).toBeVisible();
+  });
 });

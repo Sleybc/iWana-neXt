@@ -4,6 +4,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
+import { STORAGE_PORT } from '@iwana/storage';
 import { DataSource } from 'typeorm';
 import { PrivacyModule } from './privacy.module';
 import { BillingPrivacyModule } from '../billing/privacy/billing-privacy.module';
@@ -14,6 +15,7 @@ import { PermissionsGuard } from '../access-control/guards/permissions.guard';
 import { PrivacyRequestsService } from './requests/requests.service';
 import { RetentionExpiryService } from './retention/retention-expiry.service';
 import { CrmPrivacyAdaptersModule } from '../crm/privacy-adapters/crm-privacy-adapters.module';
+import { CrmPersonalDataErasureAdapter } from '../crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { PRIVACY_DUE_ALERTS_QUEUE } from './alerts/privacy-due-alerts.constants';
 import { RETENTION_EXPIRY_QUEUE } from './retention/retention-expiry.constants';
 import { EVIDENCE_ANALYSIS_QUEUE } from '../media/evidence-asset.provider';
@@ -82,7 +84,7 @@ describe('PrivacyModule composition', () => {
     expect(imports).toHaveLength(10);
     expect(imports).toContain(BillingPrivacyModule);
     expect(imports).toContain(PartiesPrivacyModule);
-    expect(controllers).toHaveLength(9);
+    expect(controllers).toHaveLength(10);
     expect(controllers).toContain(PurposesController);
     expect(providers).toContain(PrivacyRequestsService);
     expect(exports).toContain(CrmPrivacyAdaptersModule);
@@ -116,6 +118,11 @@ describe('PrivacyModule composition', () => {
         titularPartyPort: expect.any(TitularPartyReadAdapter) as unknown,
       });
     }
+    // Sin almacenamiento, un titular con archivos no se podría anonimizar.
+    expect(moduleRef.get<object>(CrmPersonalDataErasureAdapter, { strict: false })).toHaveProperty(
+      'storage',
+      moduleRef.get(STORAGE_PORT, { strict: false }),
+    );
     await moduleRef.close();
   });
 

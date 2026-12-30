@@ -241,7 +241,7 @@ El dueño decidió que el sistema no borre datos por su cuenta ([ADR-094](../adr
 
 **Retiene más tiempo que antes.** Es una decisión de producto, sin criterio jurídico propio: conviene validarla con asesoría legal, sobre todo el tiempo máximo para decidir. Los 3 años tras la respuesta son la regla de ADR-104, aplicada aquí por criterio técnico.
 
-**Segunda parte, sin empezar:** lista de vencidos y acción por caso en Privacidad, con `privacy.manage`. Hasta entonces lo vencido se conserva; un titular bloqueado se puede tratar con el Anexo A del runbook.
+**Segunda parte:** lista y acción por caso, en la sección siguiente.
 
 **Pruebas:** rojas antes y verdes después, con PostgreSQL y Redis reales: un vencido de cada grupo por el procesador, contrato y alta simultáneos, y PQR simultánea. `retention-expiry-mode.arch.spec.ts` falla si un proceso vuelve a anonimizar por lote.
 
@@ -255,6 +255,37 @@ El dueño decidió que el sistema no borre datos por su cuenta ([ADR-094](../adr
 **Costo con 1.000 prospectos:** vista previa 2,4 s y tarea completa 4,4 s; en el peor caso, 21,6 y 28,2 s. Sin índice ni migración.
 
 **Al desplegar:** volver a una versión anterior reactiva la anonimización automática (runbook §A.4).
+
+**Publicación:** `39fd1b24`, G6.5 ✅ 2026-12-30 (CI 52710224134 y E2E Web Admin Smoke 52710224131, todos los jobs en `success`). En el estable desde ese día: CA-11 93/93, sin migraciones y unos 20 s sin servicio.
+
+### Datos vencidos: decisión por caso (2026-12-30)
+
+Pestaña «Datos vencidos» en Privacidad ([spec](../specs/2026-12-30-privacy-datos-vencidos-spec.md); motor en el HLD §6.9). Lista lo vencido y permite anonimizar o eliminar **un caso a la vez**, con motivo codificado y confirmación. Consultar pide `privacy.read` y decidir, `privacy.manage`. Sin migración, permiso ni dependencia nueva.
+
+- **Al confirmar se vuelve a decidir** con las filas tomadas: un deber, una duda o un cambio dan 409 y no se borra nada. Sin constancia no se ejecuta.
+- **Archivos adjuntos:** se borran como último paso antes de confirmar, también al resolver una solicitud. Antes se borraban a mitad del proceso y un fallo posterior no los recuperaba.
+- **Un intento fallido** queda en «En revisión»; la tarea diaria no lo modifica y se puede reintentar.
+- **PQR en otra oportunidad con número ilegible:** deja la oportunidad en revisión.
+
+**Corregido de paso, anterior a esta entrega:** la lista de Solicitudes no cargaba si había alguna (la API enviaba campos que el portal rechaza; ahora solo los del resumen), y el detalle de una solicitud ya minimizada, o una acción que su estado no admite, daban 500.
+
+| Comprobación, sobre `39fd1b24` más este cambio | Resultado (línea base) |
+| --- | --- |
+| Unitarias de api, suites/pruebas | 812/12.666 y 11 omitidas (811/12.648 y 11) |
+| Unitarias de portal | 609/8.696 y 1 omitida (608/8.654 y 1) |
+| Unitarias de shared | 87/1.166 (igual) |
+| Integración | 66/994 y 5 omitidas (63/953 y 5; ahora suma `billing/privacy`) |
+| E2E `portal-privacy`, con respuestas simuladas | 17/17 (11) |
+| Recorrido en navegador contra API, PostgreSQL, Redis y MinIO desechables | 23/23 |
+| Typecheck y ESLint de api, portal y shared | Sin errores |
+| `sec-eng` | GO, tras un NO-GO por el orden del borrado de archivos |
+| `test-change-reviewer` | Sin regresiones ocultas; pruebas reforzadas |
+
+El primer recorrido contra la API real encontró que el diálogo conservaba el motivo y la confirmación al reabrirlo. Corregido y con prueba.
+
+**Límites:** un archivo borrado no se recupera si después falla la confirmación o el borrado de otro (`// atajo:` en `removeFiles`; cerrarlo pide una cola de borrado). El estado de la última revisión diaria se lee de la cola y puede faltar.
+
+**No verificado:** volumen real, fallo a mitad de varios archivos en un almacenamiento real, recorrido con teclado completo y CI. **Pendiente:** el área desplazable de `OperationalSidePeek` no recibe foco cuando el detalle no tiene controles (axe, a 375 px).
 
 ### Gates
 

@@ -642,6 +642,7 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
     const numbered = identities.filter(({ documents }) => documents.length > 0);
     if (numbered.length === 0) return identities;
     const subscribers = await this.readSubscribers(qr, keys, { linked: true });
+    const illegibleExpedientes = expedientes.filter((expediente) => expediente.unreadable);
     const illegible = subscribers.filter((subscriber) => subscriber.unreadable);
     const byHmac = new Map<string, typeof subscribers>();
     for (const subscriber of subscribers)
@@ -652,6 +653,10 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
         hmacs.flatMap((hmac) => expedientesOf.get(hmac)!),
       );
       identity.otherExpedienteIds = [...new Set(same)].filter((id) => id !== identity.expedienteId);
+      const illegibleExpedienteIds = illegibleExpedientes
+        .map(({ expedienteId }) => expedienteId)
+        .filter((id) => id !== identity.expedienteId && !identity.otherExpedienteIds.includes(id));
+      Object.assign(identity, { illegibleExpedienteIds });
       const forms = identity.documents.flatMap(({ hmacs, doubtful }) => [...hmacs, ...doubtful]);
       const candidates = new Set([
         ...illegible,
@@ -1193,17 +1198,15 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
   }
 
   /**
-   * Borra las filas de `subscriber_documents` del titular y sus objetos en storage. Los
-   * objetos se borran tras el DELETE y dentro de la transacción: un fallo de storage aborta
-   * la supresión (las filas vuelven) y el reintento es idempotente; un rollback posterior
-   * deja filas sin archivo, nunca archivos sin control.
+   * Borra las filas de `subscriber_documents` del titular y devuelve las claves de sus
+   * archivos; no borra los archivos: eso es el último acto de quien confirma la transacción.
    */
   private async eraseSubscriberDocuments(
     qr: QueryRunner,
     columns: Map<string, TenantColumn>,
     subscriberIds: string[],
     mode: 'dry-run' | 'apply',
-  ): Promise<{ selected: number; changed: number; residual: number }> {
+  ): Promise<{ selected: number; changed: number; residual: number; fileKeys?: string[] }> {
     if (
       subscriberIds.length === 0 ||
       !tableExists(columns, 'subscriber_documents') ||
@@ -1238,11 +1241,9 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
       schema: string;
     }>;
     const schema = schemaRows[0]?.schema ?? '';
-    for (const key of new Set(deleted.map((row) => row.storage_key))) {
-      if (!schema || !key.startsWith(`${schema}/`)) {
-        throw new Error('Clave de soporte fuera del schema del tenant.');
-      }
-      await this.storage.deleteObject(key);
+    const fileKeys = deleted.map((row) => row.storage_key);
+    if (!schema || fileKeys.some((key) => !key.startsWith(`${schema}/`))) {
+      throw new Error('Clave de soporte fuera del schema del tenant.');
     }
     const residual = normalizeErasureRows<{ storage_key: string }>(
       await qr.query(
@@ -1250,7 +1251,12 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
         [subscriberIds],
       ),
     );
-    return { selected: selected.length, changed: deleted.length, residual: residual.length };
+    return {
+      selected: selected.length,
+      changed: deleted.length,
+      residual: residual.length,
+      fileKeys,
+    };
   }
 
   private async eraseContractBackup(
