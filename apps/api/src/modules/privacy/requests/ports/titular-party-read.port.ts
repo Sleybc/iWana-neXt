@@ -8,6 +8,13 @@ export interface TitularPartyMatch {
   sameType: boolean;
 }
 
+export interface PartyNumber {
+  id: string;
+  type: DocumentTypeParty;
+  /** Nulo si la ficha tiene un número que no se puede leer: puede ser de cualquiera. */
+  hmac: string | null;
+}
+
 /** Puerto de Privacy para localizar la ficha del titular en Parties. */
 export abstract class ITitularPartyReadPort {
   /**
@@ -19,4 +26,10 @@ export abstract class ITitularPartyReadPort {
     documentHmac: string,
     ctx: { manager: EntityManager; lock: boolean },
   ): Promise<TitularPartyMatch[]>;
+
+  /** Fichas sin anonimizar, en cualquier estado, con alguno de esos números o con uno ilegible. */
+  abstract findByNumbers(
+    documentHmacs: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<PartyNumber[]>;
 }

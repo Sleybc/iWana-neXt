@@ -21,6 +21,7 @@ import {
   IPersonalDataErasurePort,
   type PersonalDataErasurePlan,
   type PersonalDataErasureTarget,
+  type ProspectIdentity,
   type TitularDocument,
   type TitularPartyDocument,
 } from '../../privacy/ports/personal-data-erasure.port';
@@ -189,6 +190,39 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     }
   }
 
+  prospectIdentities(
+    expedienteIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<ProspectIdentity[]> {
+    return this.crm.prospectIdentities(ctx.manager, expedienteIds);
+  }
+
+  async tryLockProspect(
+    scope: Parameters<IPersonalDataErasurePort['tryLockProspect']>[0],
+    ctx: { manager: EntityManager },
+  ): Promise<boolean> {
+    const qr = this.requireTransaction(ctx.manager);
+    const own = {
+      partyIds: scope.partyIds,
+      documentHmac: null,
+      expedienteIds: scope.expedienteIds,
+      subscriberIds: scope.subscriberIds,
+    };
+    await qr.query('SAVEPOINT prospect_lock');
+    const locked = await this.crm.findScopeIds(qr, own, 'SKIP LOCKED');
+    const taken =
+      (await this.party.tryLockDocuments(qr, scope.documents)) &&
+      this.sameSet(
+        await this.party.findScopeIds(qr, scope.partyIds, null, 'SKIP LOCKED'),
+        scope.partyIds,
+      ) &&
+      // Falta lo que otra sesión tiene y lo que apareció mientras tanto.
+      this.sameSet(locked, await this.crm.findScopeIds(qr, own, false));
+    if (!taken) await qr.query('ROLLBACK TO SAVEPOINT prospect_lock');
+    await qr.query('RELEASE SAVEPOINT prospect_lock');
+    return taken;
+  }
+
   async plan(
     target: PersonalDataErasureTarget,
     ctx: { manager: EntityManager },
@@ -307,7 +341,8 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
   /**
    * Alcance explícito de prospecto (H-EXP B2-R2, D-EXP-2): toma solo el
    * expediente indicado y lo revalida en la transacción con `FOR UPDATE`
-   * (DESCARTADO, sin suscriptor enlazado, sin contrato). Nunca amplía por
+   * (DESCARTADO, sin suscriptor enlazado, sin contrato). Lo que haya con su
+   * número en otras filas lo decide el motor. Nunca amplía por
    * HMAC: el HMAC, si viene, se ignora. Si algo falla, blocker y ningún
    * cambio; los demás participantes reciben el mismo alcance vacío fuera
    * del expediente y no escriben fuera de él.
@@ -336,8 +371,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       !row ||
       row.status !== ExpedienteStatus.DESCARTADO ||
       row.has_subscriber ||
-      row.has_contract ||
-      (await this.crm.hasUnlinkedSubscriber(qr, expedienteId))
+      row.has_contract
     ) {
       blockers.push('UNRECONCILED_TITULAR');
     }

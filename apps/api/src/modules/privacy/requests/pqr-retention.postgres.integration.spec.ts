@@ -193,6 +193,8 @@ describeWithDb('B7 — supresión CRM sobre migraciones tenant reales', () => {
         .fn()
         .mockResolvedValue({ candidateExpedienteIds: [expedienteId], blockers: [], counts: {} }),
       anonymize: jest.fn().mockResolvedValue({ categories: [], changedRows: 0 }),
+      prospectIdentities: jest.fn(),
+      tryLockProspect: jest.fn(),
     };
     const config = new ConfigService({
       MFA_ENCRYPTION_KEY: key,

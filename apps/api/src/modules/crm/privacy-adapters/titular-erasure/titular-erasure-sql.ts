@@ -57,6 +57,14 @@ export function hmacForErasure(value: string, key: Buffer): string {
   return hmacPii(value, key);
 }
 
+/** `SKIP LOCKED`: toma lo que esté libre, sin esperar. */
+export function lockClause(
+  mode: 'UPDATE' | 'NO KEY UPDATE',
+  lock: boolean | 'SKIP LOCKED',
+): string {
+  return lock ? `FOR ${mode}${lock === true ? '' : ` ${lock}`}` : '';
+}
+
 export function quoteErasureIdentifier(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`;
 }

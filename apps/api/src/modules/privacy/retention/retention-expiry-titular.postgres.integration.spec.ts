@@ -84,7 +84,9 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
       TenantContext.run({ tenantId, schemaName, tenantSlug }, () => operation(queryRunner.manager)),
     );
   const runBatch = (today = FISCAL_VENCIDO) =>
-    inTenant((manager) => service.runTenantBatch(manager, { actorId, runId: randomUUID(), today }));
+    inTenant((manager) =>
+      service.runTenantBatch(manager, { mode: 'apply', actorId, runId: randomUUID(), today }),
+    );
   const verify = (today = FISCAL_VENCIDO) =>
     inTenant((manager) => service.verifyTenant(manager, today));
 
@@ -446,6 +448,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
     const item = await inTenant(async (manager) => {
       const blocked = await makeTitular();
       await service.runTenantBatch(manager, {
+        mode: 'apply',
         actorId,
         runId: randomUUID(),
         today: FISCAL_VENCIDO,
@@ -728,6 +731,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
     for (let batch = 0; batch < 2; batch += 1) {
       const result: RetentionExpiryBatchResult = await inTenant((manager) =>
         service.runTenantBatch(manager, {
+          mode: 'apply',
           actorId,
           runId: randomUUID(),
           today: FISCAL_VENCIDO,
@@ -935,7 +939,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
       ['con puntos', 'document_number_encrypted', '1.', null],
       ['en el NIT', 'fiscal_document_encrypted', '', 'nit'],
     ])(
-      'un prospecto con su número %s queda pendiente mientras exista',
+      'un prospecto con su número %s se conserva mientras tenga contrato',
       async (_caso, column, prefix, nit) => {
         const document = newDocument();
         const number = `${prefix}${document}`;
@@ -953,7 +957,9 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
              document_number_hmac = $3 WHERE id = $1`,
           [control, encryptAes256Gcm(`9${document}`, encryptionKey), hmac(`9${document}`)],
         );
-        const { subscriberId } = await insertUnlinked(number.replace(/\D/gu, ''));
+        const { subscriberId, contractId } = await insertUnlinked(number.replace(/\D/gu, ''), {
+          contractStatus: 'ACTIVE',
+        });
         if (nit) {
           await q(
             `UPDATE ${s}.subscribers SET person_type = 'JURIDICA', business_name = 'Sintética',
@@ -966,10 +972,10 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
         expect(await expedienteName(prospect)).toBe('Expediente sintético');
         expect(await expedienteName(control)).toBe('ANONIMIZADO');
 
-        await q(`UPDATE ${s}.subscribers SET party_id = $2 WHERE id = $1`, [
-          subscriberId,
-          await insertParty(),
-        ]);
+        await q(
+          `UPDATE ${s}.contracts SET status = 'TERMINATED', terminated_at = '2010-06-01' WHERE id = $1`,
+          [contractId],
+        );
         await runBatch();
         expect(await expedienteName(prospect)).toBe('ANONIMIZADO');
       },

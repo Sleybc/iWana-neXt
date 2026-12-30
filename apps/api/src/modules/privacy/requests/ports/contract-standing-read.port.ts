@@ -1,18 +1,27 @@
 import type { EntityManager } from 'typeorm';
-import type { TitularDocument } from '../../ports/personal-data-erasure.port';
+import type { TitularDocument, UnlinkedSubscriber } from '../../ports/personal-data-erasure.port';
 
 export interface ProspectDiscardRow {
   expedienteId: string;
   /** Instante del descarte solo si el estado es DESCARTADO; nunca se inventa. */
   discardedAt: string | null;
   hasContract: boolean;
+  /** Algún suscriptor lo enlaza, con contrato o sin él. */
+  hasSubscriber: boolean;
 }
 
 export abstract class IContractStandingReadPort {
-  /** Suma los suscriptores sin ficha que se prueba que son de quien tiene ese documento. */
+  /**
+   * Suma los suscriptores sin ficha que se prueba que son de quien tiene ese documento. `unlinked`
+   * son los que ya se buscaron, con ficha o sin ella: leerlos otra vez por persona es costoso.
+   */
   abstract standing(
     partyId: string | null,
-    ctx: { manager: EntityManager; document: TitularDocument | null },
+    ctx: {
+      manager: EntityManager;
+      document: TitularDocument | null;
+      unlinked?: UnlinkedSubscriber[];
+    },
   ): Promise<{
     subscriberIds: string[];
     contractIds: string[];

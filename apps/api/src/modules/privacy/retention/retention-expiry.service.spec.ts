@@ -26,12 +26,19 @@ function managerStub(rows: Record<string, unknown[]> = {}): EntityManager & {
         ...(row as object),
       }));
     if (sql.includes('party_privacy_marks')) return rows['marks'] ?? [];
+    if (/^\s*DELETE/iu.test(sql)) return [[], 0];
     if (sql.includes('privacy_retention_expiry_runs')) return rows['runs'] ?? [];
     if (sql.includes('expediente_records')) return rows['prospectos'] ?? [];
     return [];
   });
   return { query, writes } as unknown as EntityManager & { writes: string[] };
 }
+
+/** Prospectos sin número y sin nadie que los esté usando. */
+const prospectLocks = {
+  prospectIdentities: jest.fn(async () => []),
+  tryLockProspect: jest.fn(async () => true),
+};
 
 function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpiryService {
   const duty = {
@@ -68,6 +75,7 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
       listProspectDiscard: jest.fn(async () => []),
     },
     erasure: {
+      ...prospectLocks,
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
@@ -83,7 +91,10 @@ function serviceWith(overrides: Record<string, unknown> = {}): RetentionExpirySe
     deps.erasure as never,
     deps.audit as never,
     (deps.pqr ?? undefined) as never,
-    { findByDocument: jest.fn(async () => []) },
+    {
+      findByDocument: jest.fn(async () => []),
+      findByNumbers: jest.fn(async () => []),
+    },
   );
 }
 
@@ -147,6 +158,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       ],
     });
     const result = await service.runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       dryRun: true,
@@ -188,6 +200,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     };
     const first = managerStub(rows);
     const result = await service.runTenantBatch(first, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
@@ -211,6 +224,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
     });
     erasure.anonymize.mockClear();
     const retry = await service.runTenantBatch(second, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
@@ -252,6 +266,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       marks: [{ event: 'OPEN' }],
     });
     const result = await service.runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
@@ -279,6 +294,7 @@ describe('RetentionExpiryService.runTenantBatch (H-EXP B1/B2)', () => {
       })),
     });
     const result = await service.runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       dryRun: true,
@@ -322,6 +338,7 @@ describe('RetentionExpiryService fronteras de lote (CA-EXP-13)', () => {
     });
     return (limit: number, cursor: RetentionExpiryCursor | null) =>
       service.runTenantBatch(manager, {
+        mode: 'apply',
         actorId: '33333333-3333-4333-8333-333333333333',
         runId: '44444444-4444-4444-8444-444444444444',
         dryRun: true,
@@ -359,6 +376,7 @@ describe('RetentionExpiryService fronteras de lote (CA-EXP-13)', () => {
       })),
     });
     const result = await serviceWith().runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       dryRun: true,
@@ -470,6 +488,7 @@ describe('RetentionExpiryService prospectos vía puerto CRM (H-EXP B2-R3 B1)', (
       ]),
     };
     const erasure = {
+      ...prospectLocks,
       titularDocument: jest.fn(async () => ({ type: null, hmac: null })),
       lockScope: jest.fn(async () => undefined),
       plan: jest.fn(async () => ({ candidateExpedienteIds: [], blockers: [], counts: {} })),
@@ -478,12 +497,15 @@ describe('RetentionExpiryService prospectos vía puerto CRM (H-EXP B2-R3 B1)', (
     const pqr = { read: jest.fn(async () => ({ hasUnanswered: false, lastResponseAt: null })) };
     const service = serviceWith({ standing, erasure, pqr });
     const result = await service.runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
     });
     expect(result.counts.prospectos).toBe(1);
-    const ledger = writes.find((write) => write.sql.includes('privacy_retention_expiry_runs'));
+    const ledger = writes.find((write) =>
+      write.sql.includes('INSERT INTO privacy_retention_expiry_runs'),
+    );
     expect(ledger).toBeDefined();
     // params: tipo, target_id, request_id, eligible_on, rules_version, estado, changed_rows, reason
     expect(ledger?.params[2]).toBeNull();
@@ -506,7 +528,8 @@ describe('RetentionExpiryService.verifyTenant (H-EXP B1)', () => {
     });
     const verification = await service.verifyTenant(manager, '2026-11-08');
     expect(verification.solicitudesVencidasSinMinimizar).toBe(1);
-    expect(verification.tenantConciliado).toBe(false);
+    expect(verification.esperanDecision).toMatchObject({ solicitudes: 1, total: 1 });
+    expect(verification.tenantConciliado).toBe(true);
     expect(manager.writes).toEqual([]);
   });
 });
@@ -583,13 +606,16 @@ describe('RetentionExpiryService B4-R2 (M-2, B-3, B-5)', () => {
       { expedienteId: expediente, reasonCode: 'PROSPECT_UNRECONCILED' },
     ]);
     const result = await service.runTenantBatch(prospectManager(writes), {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
     });
     expect(result.status).toBe('ATTENTION_REQUIRED');
     expect(result.reasonCounts).toEqual({ PROSPECT_UNRECONCILED: 1 });
-    const ledger = writes.find((write) => write.sql.includes('privacy_retention_expiry_runs'));
+    const ledger = writes.find((write) =>
+      write.sql.includes('INSERT INTO privacy_retention_expiry_runs'),
+    );
     // params: tipo, target_id, request_id, eligible_on, rules_version, estado, changed_rows, reason
     expect(ledger?.params).toEqual([
       'TITULAR',
@@ -637,13 +663,16 @@ describe('RetentionExpiryService B4-R2 (M-2, B-3, B-5)', () => {
       }),
     } as unknown as EntityManager;
     const result = await service.runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
     });
     expect(result.status).toBe('ATTENTION_REQUIRED');
     expect(result.reasonCounts).toEqual({ MISSING_REQUEST_CLOSURE: 1 });
-    const ledger = writes.find((write) => write.sql.includes('privacy_retention_expiry_runs'));
+    const ledger = writes.find((write) =>
+      write.sql.includes('INSERT INTO privacy_retention_expiry_runs'),
+    );
     expect(ledger?.params).toEqual([
       'REQUEST',
       request,
@@ -671,6 +700,7 @@ describe('RetentionExpiryService B4-R2 (M-2, B-3, B-5)', () => {
       ],
     });
     const result = await serviceWith().runTenantBatch(manager, {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
@@ -751,13 +781,16 @@ describe('RetentionExpiryService B5 (P3 selección de prospectos)', () => {
     ]);
     const writes: Array<{ sql: string; params: unknown[] }> = [];
     const result = await service.runTenantBatch(prospectManager(writes), {
+      mode: 'apply',
       actorId: '33333333-3333-4333-8333-333333333333',
       runId: '44444444-4444-4444-8444-444444444444',
       today: '2026-11-08',
     });
     expect(result.status).toBe('ATTENTION_REQUIRED');
     expect(result.reasonCounts).toEqual({ PORT_UNAVAILABLE: 1 });
-    const ledger = writes.find((write) => write.sql.includes('privacy_retention_expiry_runs'));
+    const ledger = writes.find((write) =>
+      write.sql.includes('INSERT INTO privacy_retention_expiry_runs'),
+    );
     // params: tipo, target_id, request_id, eligible_on, rules_version, estado, changed_rows, reason
     // eligible_on sale del descarte (2020-01-15 + 2 años de la política); el
     // código no conciliado viene del deber PQR, no de la fecha.

@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm';
-import type { DocumentTypeParty, ErasureBlocker, ErasureCategory } from '@iwana/shared';
+import { DocumentTypeParty, type ErasureBlocker, type ErasureCategory } from '@iwana/shared';
 
 /** Documento de una persona; `type` nulo si no se conoce. */
 export interface TitularDocument {
@@ -18,6 +18,64 @@ export interface TitularPartyDocument extends TitularDocument {
  */
 export function isTitularNumberReconciled(own: TitularDocument, party: TitularDocument): boolean {
   return !own.hmac || own.hmac === party.hmac;
+}
+
+/** Un número de documento como puede estar guardado en otra fila. */
+export interface ProspectDocument {
+  type: DocumentTypeParty | null;
+  hmacs: string[];
+  /** Con el dígito de verificación de un NIT calculado o quitado. */
+  doubtful: string[];
+}
+
+export interface UnlinkedSubscriber {
+  id: string;
+  expedienteId: string | null;
+  /** Falso si no se sabe si es la misma persona. */
+  proven: boolean;
+}
+
+/** Suscriptor que tiene, o puede tener, el número de un prospecto. */
+export interface ProspectSubscriber extends UnlinkedSubscriber {
+  /** Su ficha puede tener otro número: al suscriptor se le puede cambiar el documento aparte. */
+  partyId: string | null;
+  /** Huella de su número tal como se escribió. */
+  hmac: string | null;
+  /** Solo se le parece porque su número no se puede leer. */
+  unreadable: boolean;
+}
+
+export interface ProspectIdentity {
+  expedienteId: string;
+  /** Vacío si el prospecto no dejó ningún número. */
+  documents: ProspectDocument[];
+  /** Tiene un número que no se puede leer. */
+  unreadable: boolean;
+  subscribers: ProspectSubscriber[];
+  /** Otras oportunidades con alguno de sus números. */
+  otherExpedienteIds: string[];
+}
+
+/** Su número puede llevar pegado el dígito de verificación; sin tipo, no se sabe. */
+const WITH_DIGIT = [DocumentTypeParty.NIT, DocumentTypeParty.RUT, null];
+
+/**
+ * ¿Es del prospecto una fila con ese número? Null si es otro número. No lo prueban otro tipo de
+ * documento o ninguno, ni un dígito de verificación de diferencia.
+ */
+export function matchProspectDocument(
+  documents: ProspectDocument[],
+  other: { type: DocumentTypeParty | null; hmacs: string[] },
+): { proven: boolean; document: TitularDocument } | null {
+  let doubt: TitularDocument | null = null;
+  for (const { type, hmacs, doubtful } of documents) {
+    const hmac = other.hmacs.find((item) => hmacs.includes(item));
+    if (hmac && type && type === other.type) return { proven: true, document: { type, hmac } };
+    const mayHaveDigit = WITH_DIGIT.includes(type) || WITH_DIGIT.includes(other.type);
+    const possible = hmac ?? (mayHaveDigit && other.hmacs.find((item) => doubtful.includes(item)));
+    if (possible) doubt ??= { type, hmac: possible };
+  }
+  return doubt && { proven: false, document: doubt };
 }
 
 export interface PersonalDataErasureTarget {
@@ -69,6 +127,25 @@ export abstract class IPersonalDataErasurePort {
     target: PersonalDataErasureTarget & { expedienteIds?: string[] },
     ctx: { manager: EntityManager },
   ): Promise<void>;
+  /** Con qué se reconoce a cada prospecto en las fichas y los suscriptores; omite a los anonimizados. */
+  abstract prospectIdentities(
+    expedienteIds: string[],
+    ctx: { manager: EntityManager },
+  ): Promise<ProspectIdentity[]>;
+  /**
+   * Toma hasta el commit al prospecto, sus otras oportunidades y lo que haya con su número, en el orden de `lockScope`, y
+   * reserva sus documentos frente a un alta. Nunca espera: falso, y sin tomar nada, si otra sesión
+   * tiene algo. Así un lote acumula los de muchas personas sin cruzarse con quien espera por él.
+   */
+  abstract tryLockProspect(
+    scope: {
+      expedienteIds: string[];
+      partyIds: string[];
+      subscriberIds: string[];
+      documents: TitularDocument[];
+    },
+    ctx: { manager: EntityManager },
+  ): Promise<boolean>;
   /** Documento de la ficha del titular. */
   abstract titularDocument(
     partyId: string,

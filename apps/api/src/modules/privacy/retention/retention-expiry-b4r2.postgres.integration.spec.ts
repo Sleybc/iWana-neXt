@@ -72,6 +72,7 @@ describeWithDb('RetentionExpiry B4-R2 — M-1, M-2, B-1, B-3 y B-5 en PostgreSQL
     return runInTenantSchema(ds, schemaName, (queryRunner) =>
       inTenant(() =>
         expiry.runTenantBatch(queryRunner.manager, {
+          mode: 'apply',
           actorId,
           runId: randomUUID(),
           today: TODAY,

@@ -37,7 +37,7 @@ import { ephemeralSchemaName } from '../../../../../../packages/database/test/ep
 /**
  * H-EXP B5 contra PostgreSQL real: P3 de §1.10 del plan — un prospecto que la
  * selección no concilia deja fila ATTENTION_REQUIRED con su reason_code, igual
- * que en processProspecto. Solo usa códigos ya cubiertos por el CHECK de la
+ * que en anonymizeProspect. Solo usa códigos ya cubiertos por el CHECK de la
  * 179 (MISSING_POLICY), sin cambiar la migración. Schema efímero propio para
  * no alterar los conteos globales de B3 ni B4-R2. Sin PII.
  */
@@ -74,6 +74,7 @@ describeWithDb(
       return runInTenantSchema(ds, schemaName, (queryRunner) =>
         inTenant(() =>
           expiry.runTenantBatch(queryRunner.manager, {
+            mode: 'apply',
             actorId,
             runId: randomUUID(),
             today: TODAY,
@@ -240,7 +241,7 @@ describeWithDb(
     it('B5-P3: prospecto sin política PQR_SOPORTES deja ATTENTION_REQUIRED MISSING_POLICY y no toca datos', async () => {
       // PQR respondida hace 6 meses: con la política presente el prospecto se
       // retiene por PQR_SOPORTES; sin ella la selección no concilia y falla
-      // cerrado con código saneado (CHECK de la 179), igual que processProspecto.
+      // cerrado con código saneado (CHECK de la 179), igual que anonymizeProspect.
       const expediente = await insertDiscardedProspect('2023-01-10T12:00:00Z');
       await insertAnsweredProspectPqr(expediente, '2026-05-08T12:00:00Z');
       await q(`DELETE FROM ${s}.retention_policies WHERE category = 'PQR_SOPORTES'`, []);

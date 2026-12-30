@@ -72,6 +72,7 @@ describeWithDb('RetentionExpiryService en PostgreSQL real (H-EXP B1/B2)', () => 
     return runInTenantSchema(dataSource, schemaName, (queryRunner) =>
       inTenant(() =>
         expiry.runTenantBatch(queryRunner.manager, {
+          mode: 'apply',
           actorId,
           runId: randomUUID(),
           dryRun,

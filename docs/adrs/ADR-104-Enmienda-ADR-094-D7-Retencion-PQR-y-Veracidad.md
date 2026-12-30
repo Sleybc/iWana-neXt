@@ -1,9 +1,10 @@
 # ADR-104: Retención de PQR y veracidad de los datos anonimizados (enmienda de ADR-094 D7)
 
-**Versión:** 1.1
+**Versión:** 1.2
 **Estado:** Aprobado
 **Aprobado por:** CTO, 2026-11-07: §6 puntos 1 a 3, con bloqueo total por PQR (A1 descartada por ahora). Seguimiento del mismo día: punto 4 cerrado por confirmación del responsable de que el abogado ya firmó ([acta](../legal/ACTA-PRIVACY-RETENCION-IWANA-2026-11-07.md)); punto 5 atendido con la [spec H-EXP v1.0](../specs/2026-11-07-privacy-h-exp-retencion-spec.md), pendiente de revisión e implementación. No cambia E1–E3
 **Enmienda 1.1:** aprobada por el CTO el 2026-12-28. En E2, la solicitud de supresión negada se conserva hasta anonimizar a su titular. **Sin criterio jurídico propio**: se apoya en el texto del Decreto 1377, arts. 9 y 11 (§7)
+**Enmienda 1.2:** aprobada por el dueño el 2026-12-29. En E2, la minimización la decide una persona (ADR-094 D7, enmienda 1.4). ⚠ Es una decisión de producto, **sin criterio jurídico propio**
 **Fecha:** 2026-11-07
 **Autor:** AI-EM-ARCH
 **Modo activo:** Architect
@@ -50,6 +51,8 @@ Al vencer, la solicitud se reduce a radicado, tipo, fechas, resultado y canal de
 - **Por qué:** es lo único que enlaza la marca con la persona y sus expedientes. Si se minimiza antes, el titular no se anonimiza nunca, y su derecho a la supresión queda sin cumplir.
 - **Límite:** termina al anonimizar al titular, cuando vence su último deber de conservación. Si su alcance está sin conciliar, dura hasta que una persona lo resuelva. No alcanza a otras solicitudes.
 - **Fundamento:** Decreto 1377 de 2013, art. 11. El dato se conserva mientras lo exija la finalidad, que aquí es ejecutar la supresión aplazada por el art. 9; cumplida, se suprime.
+
+**La minimización la decide una persona (enmienda 1.2).** A los 5 años la solicitud cerrada pasa a decisión, no se minimiza sola. Lo que se conserva y lo que se elimina al minimizar no cambia. Rige lo dicho en [ADR-094](ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md) D7, enmienda 1.4, con el mismo riesgo ⚠.
 
 ### E3. Veracidad: ninguna marca sobre un hecho regulado
 

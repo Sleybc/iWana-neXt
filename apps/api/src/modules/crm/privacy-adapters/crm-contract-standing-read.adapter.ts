@@ -2,7 +2,10 @@ import { TenantContext } from '@iwana/db';
 import { Inject, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ExpedienteStatus } from '@iwana/shared';
-import type { TitularDocument } from '../../privacy/ports/personal-data-erasure.port';
+import type {
+  TitularDocument,
+  UnlinkedSubscriber,
+} from '../../privacy/ports/personal-data-erasure.port';
 import {
   IContractStandingReadPort,
   type ProspectDiscardRow,
@@ -18,7 +21,11 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
 
   async standing(
     partyId: string | null,
-    ctx: { manager: EntityManager; document: TitularDocument | null },
+    ctx: {
+      manager: EntityManager;
+      document: TitularDocument | null;
+      unlinked?: UnlinkedSubscriber[];
+    },
   ): Promise<{
     subscriberIds: string[];
     contractIds: string[];
@@ -35,7 +42,8 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
     const { document } = ctx;
     // Sin tipo no se prueba la identidad de ninguno.
     if (document?.type) {
-      const unlinked = await this.crm.findUnlinkedSubscribers(ctx.manager, document);
+      const unlinked =
+        ctx.unlinked ?? (await this.crm.findUnlinkedSubscribers(ctx.manager, document));
       for (const { id, expedienteId, proven } of unlinked)
         if (proven) subscribers.push({ id, expediente_id: expedienteId });
     }
@@ -141,7 +149,10 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
                 SELECT 1 FROM subscribers s
                 JOIN contracts c ON c.subscriber_id = s.id AND c.deleted_at IS NULL
                 WHERE s.expediente_id = e.id AND s.tenant_id = e.tenant_id
-              ) AS has_contract
+              ) AS has_contract,
+              EXISTS (
+                SELECT 1 FROM subscribers s WHERE s.expediente_id = e.id
+              ) AS has_subscriber
          FROM expediente_records e
         WHERE e.id = ANY($1::uuid[]) AND e.tenant_id = $2
         ORDER BY e.id`,
@@ -150,11 +161,13 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
       expediente_id: string;
       discarded_at: Date | string | null;
       has_contract: boolean;
+      has_subscriber: boolean;
     }>;
     return rows.map((row) => ({
       expedienteId: row.expediente_id,
       discardedAt: row.discarded_at ? new Date(row.discarded_at).toISOString() : null,
       hasContract: row.has_contract === true,
+      hasSubscriber: row.has_subscriber === true,
     }));
   }
 
@@ -167,7 +180,10 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
                 SELECT 1 FROM subscribers s
                 JOIN contracts c ON c.subscriber_id = s.id AND c.deleted_at IS NULL
                 WHERE s.expediente_id = e.id AND s.tenant_id = e.tenant_id
-              ) AS has_contract
+              ) AS has_contract,
+              EXISTS (
+                SELECT 1 FROM subscribers s WHERE s.expediente_id = e.id
+              ) AS has_subscriber
          FROM expediente_records e
         WHERE e.status = $2 AND e.tenant_id = $1
         ORDER BY e.status_changed_at, e.id`,
@@ -176,11 +192,13 @@ export class CrmContractStandingReadAdapter implements IContractStandingReadPort
       expediente_id: string;
       discarded_at: Date | string | null;
       has_contract: boolean;
+      has_subscriber: boolean;
     }>;
     return rows.map((row) => ({
       expedienteId: row.expediente_id,
       discardedAt: row.discarded_at ? new Date(row.discarded_at).toISOString() : null,
       hasContract: row.has_contract === true,
+      hasSubscriber: row.has_subscriber === true,
     }));
   }
 }

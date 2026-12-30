@@ -39,6 +39,7 @@ import { PartyPrivacyMarkEntity } from '../../privacy/entities/party-privacy-mar
 import { LegalTextsService } from '../../privacy/legal-texts/legal-texts.service';
 import { PrivacyMarksAdapter } from '../../privacy/marks/privacy-marks.adapter';
 import { PrivacyRequestsService } from '../../privacy/requests/requests.service';
+import { assertTitularWritable } from '../subscribers/guards/assert-titular-writable';
 import { ConservationDutyService } from '../../privacy/retention/conservation-duty.service';
 import { RetentionExpiryService } from '../../privacy/retention/retention-expiry.service';
 import { SalesAttribution } from '../attributions/entities/sales-attribution.entity';
@@ -90,6 +91,7 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
   let dataSource: DataSource;
   let requests: PrivacyRequestsService;
   let engine: RetentionExpiryService;
+  let erasure: ReturnType<typeof createErasureAdapter>;
   let conversion: SubscriberCreationService;
   let partyWrite: PartyWriteAdapter;
   let roles: PartyRoleService;
@@ -308,7 +310,9 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
     );
   const runEngine = () =>
     runInTenantSchema(dataSource, schemaName, (qr) =>
-      inTenant(() => engine.runTenantBatch(qr.manager, { actorId, runId: randomUUID() })),
+      inTenant(() =>
+        engine.runTenantBatch(qr.manager, { mode: 'apply', actorId, runId: randomUUID() }),
+      ),
     );
   const engineReason = async (partyId: string) =>
     (
@@ -413,11 +417,11 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
       PII_HASH_KEY: keyHex,
     });
     const audit = new AuditService(dataSource, { log: jest.fn() } as never);
-    const erasure = createErasureAdapter(config);
+    erasure = createErasureAdapter(config);
     const standing = new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(config));
     const billing = new BillingStandingReadAdapter();
     const pqr = new PqrRetentionReadAdapter();
-    const titularParties = new TitularPartyReadAdapter();
+    const titularParties = new TitularPartyReadAdapter(config);
     const marks = new PrivacyMarksAdapter(dataSource);
     const authorizations = new PrivacyAuthorizationAdapter(dataSource);
     requests = new PrivacyRequestsService(
@@ -517,21 +521,49 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
 
   const newDocument = () => String(randomInt(100_000_000, 999_999_999));
 
+  const ensureParty = (document: string, runner: QueryRunner) =>
+    inTenant(() =>
+      partyWrite.ensurePartyWithRole(
+        {
+          partyType: PartyType.NATURAL,
+          documentType: CC,
+          documentNumber: document,
+          displayName: 'Persona ficticia',
+        },
+        PartyRoleType.CUSTOMER,
+        { manager: runner.manager, actorUserId: actorId },
+      ),
+    );
+  const createContract = (subscriberId: string) =>
+    inTenant(() =>
+      contracts.create(
+        { subscriberId, planId: randomUUID(), expectedMonthlyPrice: 0 } as never,
+        actorId,
+      ),
+    );
+  const authorize = (partyId: string) =>
+    q(
+      `INSERT INTO ${s}.data_authorizations
+         (party_id, purpose, kind, granted, channel, legal_text_id, captured_by, captured_at)
+       VALUES ($1, 'TRATAMIENTO_CONTRACTUAL', 'GRANT', true, 'PRESENCIAL', $2, $3, now())`,
+      [partyId, legalTextId, actorId],
+    );
+  /** Alta de contrato detenida con el suscriptor tomado; devuelve su pid. */
+  function pauseContract() {
+    let resume = () => undefined as void;
+    const paused = new Promise<void>((done) => (resume = done));
+    const pid = new Promise<number>((done) => {
+      duringContract = async (manager) => {
+        const [row] = (await manager.query('SELECT pg_backend_pid() AS pid')) as [{ pid: number }];
+        done(row.pid);
+        await paused;
+      };
+    });
+    return { pid, resume };
+  }
+
   describe('rechazo por deber legal frente a un alta', () => {
     const VIGENTE = '2024-01-10T12:00:00Z';
-    const ensureParty = (document: string, runner: QueryRunner) =>
-      inTenant(() =>
-        partyWrite.ensurePartyWithRole(
-          {
-            partyType: PartyType.NATURAL,
-            documentType: CC,
-            documentNumber: document,
-            displayName: 'Persona ficticia',
-          },
-          PartyRoleType.CUSTOMER,
-          { manager: runner.manager, actorUserId: actorId },
-        ),
-      );
 
     it('si gana el alta, el rechazo espera y decide con el contrato que ella dejó', async () => {
       const document = newDocument();
@@ -588,13 +620,6 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
       }
     });
 
-    const createContract = (subscriberId: string) =>
-      inTenant(() =>
-        contracts.create(
-          { subscriberId, planId: randomUUID(), expectedMonthlyPrice: 0 } as never,
-          actorId,
-        ),
-      );
     const contractsOf = async (subscriberId: string) =>
       (
         await q<{ status: string }>(
@@ -607,28 +632,13 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
       const document = newDocument();
       const partyId = await insertParty(document);
       const subscriberId = await insertSubscriber(partyId, 'TERMINATED', VIGENTE);
-      await q(
-        `INSERT INTO ${s}.data_authorizations
-           (party_id, purpose, kind, granted, channel, legal_text_id, captured_by, captured_at)
-         VALUES ($1, 'TRATAMIENTO_CONTRACTUAL', 'GRANT', true, 'PRESENCIAL', $2, $3, now())`,
-        [partyId, legalTextId, actorId],
-      );
+      await authorize(partyId);
       return { partyId, subscriberId, id: await openSuppression(partyId, document) };
     }
 
     it('si gana un contrato nuevo del suscriptor, el rechazo espera y decide con él', async () => {
       const { partyId, subscriberId, id } = await arrangeCustomer();
-      let resume = () => undefined as void;
-      const paused = new Promise<void>((done) => (resume = done));
-      const contractPid = new Promise<number>((done) => {
-        duringContract = async (manager) => {
-          const [{ pid }] = (await manager.query('SELECT pg_backend_pid() AS pid')) as [
-            { pid: number },
-          ];
-          done(pid);
-          await paused;
-        };
-      });
+      const { pid: contractPid, resume } = pauseContract();
       try {
         const contract = settle(createContract(subscriberId));
         const pid = await Promise.race([
@@ -818,6 +828,271 @@ describeWithDb('Cerrojos de la supresión del titular en PostgreSQL real', () =>
         expect(await erased('expediente_records', expedienteId)).toBe(true);
       } finally {
         await gate.release();
+      }
+    });
+  });
+
+  describe('vencimiento de un prospecto con cambios simultáneos', () => {
+    async function insertProspect(document: string, discardedAt = '2020-01-10') {
+      const id = await insertOpportunity(document);
+      await q(
+        `UPDATE ${s}.expediente_records SET status = 'DESCARTADO', status_changed_at = $2 WHERE id = $1`,
+        [id, discardedAt],
+      );
+      return id;
+    }
+    const outcomeOf = async (id: string) => ({
+      erased: await erased('expediente_records', id),
+      ledger: (await engineReason(id))?.estado,
+    });
+    const KEPT = { erased: false, ledger: undefined };
+    const ERASED = { erased: true, ledger: 'COMPLETE' };
+    /** Prospecto que ya fue cliente: su contrato y sus plazos vencieron. */
+    async function formerCustomer(partyDocument?: string) {
+      const document = newDocument();
+      const partyId = await insertParty(partyDocument ?? document);
+      const subscriberId = await insertSubscriber(
+        partyId,
+        'TERMINATED',
+        VENCIDO,
+        undefined,
+        document,
+      );
+      await authorize(partyId);
+      return { partyId, subscriberId, expedienteId: await insertProspect(document) };
+    }
+    /** Detiene al motor con todo tomado y sin confirmar. */
+    async function pauseEngine() {
+      let release = () => undefined as void;
+      const paused = new Promise<void>((done) => (release = done));
+      const anonymize = erasure.anonymize.bind(erasure);
+      const taken = new Promise<number>((done) => {
+        const spy = jest.spyOn(erasure, 'anonymize').mockImplementation(async (input, ctx) => {
+          spy.mockRestore();
+          const applied = await anonymize(input, ctx);
+          const [row] = (await ctx.manager.query('SELECT pg_backend_pid() AS pid')) as [
+            { pid: number },
+          ];
+          done(row.pid);
+          await paused;
+          return applied;
+        });
+      });
+      const running = settle(runEngine());
+      return { running, pid: await taken, release };
+    }
+
+    it.each([
+      ['', async () => formerCustomer()],
+      [' de un cliente cuya ficha tiene otro número', async () => formerCustomer(newDocument())],
+      [
+        ' de otro suscriptor de esa ficha',
+        async () => {
+          const customer = await formerCustomer(newDocument());
+          const subscriberId = await insertSubscriber(customer.partyId, 'TERMINATED', VENCIDO);
+          return { ...customer, subscriberId };
+        },
+      ],
+    ])('un contrato en curso%s no se espera y el prospecto se conserva', async (_name, arrange) => {
+      const { subscriberId, expedienteId } = await arrange();
+      const { pid, resume } = pauseContract();
+      try {
+        const contract = settle(createContract(subscriberId));
+        await Promise.race([pid, contract.then(({ error }) => Promise.reject(error))]);
+        const { status } = await runEngine();
+        expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+        expect(status).toBe('ATTENTION_REQUIRED');
+        resume();
+        expect((await contract).error).toBeUndefined();
+        await runEngine();
+        expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+      } finally {
+        resume();
+        duringContract = async () => undefined;
+      }
+    });
+
+    describe('PQR en otra oportunidad con su número', () => {
+      /** Lo que hace el alta de un ticket: toma la oportunidad y lo guarda. */
+      const insertPqr = async (expedienteId: string, { runner }: { runner: QueryRunner }) => {
+        await assertTitularWritable([{ type: 'EXPEDIENTE', id: expedienteId }], runner);
+        await runner.query(
+          `INSERT INTO ${s}.support_tickets
+             (tenant_id, ticket_number, type, subject, requester_type, subject_type, subject_ref_id,
+              created_by_user_id)
+           VALUES ($1, $2, 'PQR', 'Asunto ficticio', 'EXTERNAL', 'EXPEDIENTE', $3, $4)`,
+          [tenantId, `PQR-${expedienteId.slice(0, 8)}`, expedienteId, actorId],
+        );
+      };
+      const twoOpportunities = async () => {
+        const document = newDocument();
+        return [await insertProspect(document), await insertOpportunity(document)] as const;
+      };
+
+      it('en curso no se espera y el prospecto se conserva', async () => {
+        const [expedienteId, otherId] = await twoOpportunities();
+        const ticket = await hold('SELECT 1');
+        try {
+          await insertPqr(otherId, ticket);
+          await runEngine();
+          expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+          await ticket.release();
+          await runEngine();
+          expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+        } finally {
+          await ticket.release();
+        }
+      });
+
+      it('posterior espera a que termine el vencimiento', async () => {
+        const [expedienteId, otherId] = await twoOpportunities();
+        const engineRun = await pauseEngine();
+        const ticket = await hold('SELECT 1');
+        try {
+          const pqr = settle(insertPqr(otherId, ticket));
+          await waitBlockedBy(engineRun.pid);
+          await engineRun.release();
+          expect((await engineRun.running).error).toBeUndefined();
+          expect((await pqr).error).toBeUndefined();
+          expect(await outcomeOf(expedienteId)).toEqual(ERASED);
+        } finally {
+          await engineRun.release();
+          await ticket.release();
+        }
+      });
+
+      it('entre la selección y el proceso lo conserva, sin dejar fila', async () => {
+        const [expedienteId, otherId] = await twoOpportunities();
+        const lock = erasure.tryLockProspect.bind(erasure);
+        const spy = jest.spyOn(erasure, 'tryLockProspect').mockImplementation(async (...args) => {
+          spy.mockRestore();
+          const ticket = await hold('SELECT 1');
+          await insertPqr(otherId, ticket);
+          await ticket.release();
+          return lock(...args);
+        });
+        try {
+          expect((await runEngine()).counts.prospectos).toBe(0);
+          expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+    });
+
+    it('un contrato posterior espera a que termine el vencimiento', async () => {
+      const { subscriberId, expedienteId } = await formerCustomer();
+      const engineRun = await pauseEngine();
+      try {
+        const contract = settle(createContract(subscriberId));
+        await waitBlockedBy(engineRun.pid);
+        await engineRun.release();
+        expect((await engineRun.running).error).toBeUndefined();
+        expect((await contract).error).toBeUndefined();
+        expect(await outcomeOf(expedienteId)).toEqual(ERASED);
+      } finally {
+        await engineRun.release();
+      }
+    });
+
+    it('un alta en curso no se espera y el prospecto se conserva', async () => {
+      const document = newDocument();
+      const expedienteId = await insertProspect(document);
+      const signUp = await hold('SELECT 1');
+      try {
+        const { partyId } = (await ensureParty(document, signUp.runner)) as { partyId: string };
+        await insertSubscriber(partyId, 'DRAFT', null, signUp.runner);
+        await runEngine();
+        expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+        await signUp.release();
+        await runEngine();
+        expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+      } finally {
+        await signUp.release();
+      }
+    });
+
+    it('un alta posterior espera a que termine el vencimiento', async () => {
+      const document = newDocument();
+      const expedienteId = await insertProspect(document);
+      const engineRun = await pauseEngine();
+      const signUp = await hold('SELECT 1');
+      try {
+        const party = settle(ensureParty(document, signUp.runner));
+        await waitBlockedBy(engineRun.pid);
+        await engineRun.release();
+        expect((await engineRun.running).error).toBeUndefined();
+        expect((await party).error).toBeUndefined();
+        expect(await outcomeOf(expedienteId)).toEqual(ERASED);
+      } finally {
+        await engineRun.release();
+        await signUp.release();
+      }
+    });
+
+    it.each(['con ficha', 'sin ficha'])(
+      'un cliente %s que aparece entre la selección y el proceso lo conserva, sin dejar fila',
+      async (kind) => {
+        const document = newDocument();
+        const expedienteId = await insertProspect(document);
+        const lock = erasure.tryLockProspect.bind(erasure);
+        const spy = jest
+          .spyOn(erasure, 'tryLockProspect')
+          .mockImplementationOnce(async (...args) => {
+            await insertSubscriber(
+              kind === 'con ficha' ? await insertParty(document) : null,
+              'DRAFT',
+              null,
+              undefined,
+              document,
+            );
+            return lock(...args);
+          });
+        try {
+          expect((await runEngine()).counts.prospectos).toBe(0);
+          expect(await outcomeOf(expedienteId)).toEqual(KEPT);
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
+
+    it('un fallo al tomar a uno queda registrado y no detiene a los demás', async () => {
+      const failedId = await insertProspect(newDocument(), '2019-01-10');
+      const nextId = await insertProspect(newDocument(), '2020-01-10');
+      const spy = jest
+        .spyOn(erasure, 'tryLockProspect')
+        .mockImplementationOnce(async (_scope, { manager }) => {
+          await manager.query('SELECT 1 / 0');
+          return true;
+        });
+      try {
+        await runEngine();
+        expect(await outcomeOf(failedId)).toEqual({ erased: false, ledger: 'FAILED' });
+        expect(await outcomeOf(nextId)).toEqual(ERASED);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('un alta que toma a dos personas no se interbloquea con un lote que las tiene', async () => {
+      const [first, second] = [newDocument(), newDocument()];
+      const firstId = await insertProspect(first, '2019-01-10');
+      const secondId = await insertProspect(second, '2020-01-10');
+      const signUp = await hold('SELECT 1');
+      try {
+        // El alta de una empresa toma a la persona jurídica y después a su representante.
+        await ensureParty(second, signUp.runner);
+        const engineRun = await pauseEngine();
+        const representative = settle(ensureParty(first, signUp.runner));
+        await waitBlockedBy(engineRun.pid);
+        await engineRun.release();
+        expect((await engineRun.running).error).toBeUndefined();
+        expect((await representative).error).toBeUndefined();
+        expect(await outcomeOf(firstId)).toEqual(ERASED);
+        expect(await outcomeOf(secondId)).toEqual(KEPT);
+      } finally {
+        await signUp.release();
       }
     });
   });

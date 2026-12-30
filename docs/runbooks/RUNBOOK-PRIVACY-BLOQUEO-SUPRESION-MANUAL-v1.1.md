@@ -1,6 +1,6 @@
 # Runbook — Privacidad: bloqueo y supresión manuales (puente hasta la Fase 1b)
 
-**Versión:** 1.1 (reemplaza a [v1.0](RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL-v1.0.md)) · **Fecha:** 2026-11-09 · **Autor:** AI-DOCS
+**Versión:** 1.1 (reemplaza a [v1.0](RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL-v1.0.md)) · **Fecha:** 2026-11-09 · **Actualizado:** 2026-12-29 (§A.4: nada se anonimiza solo) · **Autor:** AI-DOCS
 **Estado:** En revisión. Vigente al aprobarse; es **precondición de G7** del módulo `privacy`. Lo revisa `sec-eng`; el Anexo A lo entrega `data-eng` antes de G7.
 **Cambio respecto a v1.0:** §A.4 (H-EXP Fase 1 ya construida): tratamiento de los UUID técnicos del preview y paso de G7 con pgAudit para el ledger y la 179.
 **Decisión que lo origina:** D-1B (CTO, 2026-10-15). La Fase 1b, que automatiza el bloqueo y la anonimización, va **después** de producción, y mientras tanto rige este procedimiento manual con SLA.
@@ -8,7 +8,7 @@
 
 - [ADR-094 §D7](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md) (retención, bloqueo y supresión);
 - [HLD-PRIVACY-HABEAS-DATA-v1.6](../hlds/HLD-PRIVACY-HABEAS-DATA-v1.6.md) §6.9 (motor de vencimiento H-EXP);
-- [spec H-EXP v1.1](../specs/2026-11-07-privacy-h-exp-retencion-spec.md) §7;
+- [spec H-EXP v1.2](../specs/2026-11-07-privacy-h-exp-retencion-spec.md) §7;
 - [re-auditoría MOD05](../informes/INFORME-MOD05-SUBSCRIBERS-REAUDITORIA-v1.0.md) §5 y §6;
 - [rollback y restore](RUNBOOK-RELEASE-ROLLBACK-v1.0.md).
 
@@ -81,7 +81,7 @@ El Oficial abre un renglón en el **registro de casos** (§7). Solo registra el 
 
 ### 4.5 Fin del bloqueo
 
-Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), sin que el titular tenga que volver a pedirlo. Desde H-EXP Fase 1, el vencimiento lo detecta el motor de §A.4; el paso manual queda como respaldo.
+Al vencer la retención, el caso pasa al **Procedimiento B** (anonimización), sin que el titular tenga que volver a pedirlo. El vencimiento lo detecta el sistema (§A.4) y lo decide una persona: nada se anonimiza solo.
 
 ### 4.6 Supresión negada por un contrato que ya terminó
 
@@ -205,7 +205,7 @@ Sin PII.
 ## 9. Salida del runbook (al entrar la Fase 1b)
 
 1. Las marcas `DATOS_BLOQUEADOS` ya existen. Con la Fase 1b el sistema aplica el bloqueo técnico a todas, una vez corregido el defecto de §4.2.
-2. Las anonimizaciones pendientes pasan al flujo automático.
+2. Las anonimizaciones pendientes aparecen como vencidas (§A.4) y las decide una persona.
 3. El registro de casos se archiva como evidencia.
 4. Este runbook queda **Superado**.
 
@@ -379,20 +379,21 @@ En el ticket se guardan únicamente tenant, UUID interno de solicitud, aprobaci�
 
 ### A.4 Vencimiento de retención (`privacy:expire-retention`, H-EXP)
 
-Barre por tenant, en este orden, los titulares con `DATOS_BLOQUEADOS` cuyo deber de conservación venció, los prospectos descartados sin contrato y las solicitudes terminales cuyo paquete toca minimizar (spec H-EXP v1.1, D-EXP-1 a D-EXP-3). Usa la misma evaluación que la API.
+**Ningún modo anonimiza ni minimiza: decide una persona** (ADR-094 enmienda 1.4, ADR-104 enmienda 1.2). La tarea diaria de las 04:00 deja cada vencido en `privacy_retention_expiry_runs`: `PENDING` si espera decisión, `ATTENTION_REQUIRED` si requiere revisión. La lista y la acción por caso en el portal llegan en la entrega siguiente. Hasta entonces lo vencido se conserva; para un titular bloqueado, el Anexo A sigue siendo la vía manual, con aprobación en el ticket.
+
+Clasifica por tenant, en este orden, los titulares con `DATOS_BLOQUEADOS` cuyo deber de conservación venció, los prospectos descartados sin contrato ni deber vigente de la misma persona y las solicitudes terminales cuyo paquete toca minimizar (spec H-EXP v1.2, D-EXP-1 a D-EXP-3). Usa la misma evaluación que la API.
 
 Requiere el paquete compilado (`pnpm --filter @iwana/api build`), igual que A.2.
 
 ```powershell
 pnpm --filter @iwana/api privacy:expire-retention --tenant <uuid-o-slug>                 # dry-run
-pnpm --filter @iwana/api privacy:expire-retention --tenant <uuid-o-slug> --apply
 pnpm --filter @iwana/api privacy:expire-retention --tenant <uuid-o-slug> --verify-only
 ```
 
 **Dry-run (por defecto).** Siempre revierte y no escribe dominio ni ledger. La salida JSON separa:
 
-- `eligible`: titulares, prospectos y solicitudes que `--apply` procesaría.
-- `unreconciled`: objetivos que `--apply` dejará en `ATTENTION_REQUIRED`, cada uno con su `reasonCode`. No se anonimizan ni se minimizan.
+- `eligible`: titulares, prospectos y solicitudes vencidos que esperan la decisión de una persona.
+- `unreconciled`: vencidos que requieren revisión antes de decidir, cada uno con su `reasonCode`.
 
 Solo lleva UUID internos y códigos, sin valores personales.
 
@@ -419,33 +420,37 @@ Solo lleva UUID internos y códigos, sin valores personales.
 | El número de la solicitud no es el de la ficha, o las solicitudes del titular traen números distintos | Comprobar cuál es el correcto, como en §5.1 |
 | La ficha ya se anonimizó con el Anexo A y todas las solicitudes son de terceros | No queda nada que anonimizar, pero la marca sigue abierta y el motor lo repite. Escalar (§6): hoy no hay forma de cerrarla desde el sistema |
 | Es un prospecto cuyo expediente ya no está descartado, o tiene suscriptor, contrato o cuenta activa | Revisar el expediente en CRM |
+| Es un prospecto cuyo número aparece en una ficha o un suscriptor con otro tipo de documento, sin tipo, o con un NIT o RUT que solo difiere en el dígito de verificación | Comprobar si es la misma persona, como en §5.1, y corregir el tipo o el número equivocado. Si son personas distintas y los datos están bien, escalar (§6) |
+| Muchos prospectos a la vez | Suele ser una sola ficha o suscriptor con el número ilegible: puede ser de cualquiera. Corregir ese número; el registro da los identificadores de los suscriptores sin ficha |
 
-El dry-run muestra el segundo y el tercer caso como `eligible`: esa comprobación solo corre con `--apply`.
+El dry-run los muestra en `unreconciled` y la tarea diaria los deja en `ATTENTION_REQUIRED`.
 
 El reloj nunca se inventa: un dato ausente no equivale a un plazo cero. Un contrato abierto o un deber de conservación vigente (contractual, fiscal o PQR) conservan por sí mismos. En esos casos el titular no aparece como no conciliado, y la incidencia reaparece cuando ese deber termina. Por la API pasa lo mismo: el 409 `CONTRACT_UNRECONCILED` o `FISCAL_UNRECONCILED` solo responde cuando nada más justifica conservar. Un prospecto con una PQR respondida hace menos de 3 años, o sin respuesta, se conserva por `PQR_SOPORTES` (ADR-104).
 
-**`--apply`.** Recorre en lotes de 100 todo lo vencido: un objetivo en `ATTENTION_REQUIRED` no detiene los lotes siguientes. `final` describe solo el último lote; el resultado de la corrida es el código de salida. Cada objetivo deja su fila en `privacy_retention_expiry_runs` con `estado` y `reason_code`.
+**Prospectos conservados.** Un prospecto descartado se conserva mientras la misma persona tenga un contrato abierto o un plazo vigente en cualquier ficha o suscriptor, o una PQR de otra oportunidad con su mismo número, aunque hayan pasado los 24 meses. No aparece en `eligible` ni en `unreconciled`, y vence cuando termina ese deber.
 
-**`--verify-only`.** Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve. Si `supresionesPorRevisar` es mayor que 0, aplicar §4.6; el dry-run las lista en `revisionManual`.
+**`--apply` se retiró** el 2026-12-29: responde un error y sale con código 1 sin conectarse.
+
+**Volver a una versión anterior reactiva la anonimización automática**, también de lo que está en `PENDING`. Antes de revertir la API, pausar la cola `privacy-retention-expiry`. No desplegar alrededor de las 04:00 de Bogotá.
+
+**`--verify-only`.** `esperanDecision` cuenta, por grupo, lo que solo espera a una persona: no es un fallo. `requierenRevision` cuenta lo dudoso y sí impide conciliar. `ultimaCorridaCompleta` solo cuenta anonimizaciones y minimizaciones ejecutadas: no sirve para saber si la tarea diaria corre; eso se ve en el registro `[retention-expiry]` de la API. Si `titularesBloqueadosSinSolicitud` es mayor que 0, hay titulares bloqueados que el barrido no puede anonimizar, porque no tienen una supresión negada utilizable o su anonimización ya consta como terminada. Lo concilia el Oficial de privacidad; volver a correr no lo resuelve. Si `supresionesPorRevisar` es mayor que 0, aplicar §4.6; el dry-run las lista en `revisionManual`.
 
 **Códigos de salida:**
 
 | Código | Modo | Significado | Acción |
 | --- | --- | --- | --- |
-| `0` | `--apply` | Todo lote en `COMPLETE` y ningún objetivo en `ATTENTION_REQUIRED` ni `FAILED` | Registrar conteos en el ticket |
-| `0` | dry-run | Previsualización emitida (aunque `unreconciled` no esté vacío) | Revisar `unreconciled` antes de `--apply` |
+| `0` | dry-run | Previsualización emitida (aunque `unreconciled` no esté vacío) | Revisar `unreconciled` |
 | `0` | `--verify-only` | Tenant conciliado | Registrar conteos en el ticket |
-| `1` | cualquiera | Error de ejecución (conexión, tenant, argumentos); en `--verify-only`, tenant no conciliado | Revisar el mensaje saneado; en `--verify-only`, leer los contadores |
-| `2` | `--apply` | Algún lote dejó objetivos en `ATTENTION_REQUIRED` o `FAILED` | Leer `reasonCounts`, conciliar según la tabla anterior y volver a correr |
+| `1` | cualquiera | Error de ejecución (conexión, tenant, argumentos); en `--verify-only`, tenant no conciliado | Revisar el mensaje saneado y, si alguien estaba usando los datos de un titular, repetir; en `--verify-only`, leer los contadores |
 
-Un `2` no revierte lo ya completado: cada objetivo va en su propio `SAVEPOINT` y el ledger hace idempotente el reintento. Para listar lo pendiente sin valores personales:
+Para listar lo pendiente sin valores personales:
 
 ```sql
 BEGIN;
 SELECT format('SET LOCAL search_path TO %I', :'tenant_schema') \gexec
 SELECT tipo, estado, reason_code, count(*)::int AS objetivos
   FROM privacy_retention_expiry_runs
- WHERE estado IN ('ATTENTION_REQUIRED', 'FAILED')
+ WHERE estado <> 'COMPLETE'
  GROUP BY tipo, estado, reason_code
  ORDER BY tipo, estado, reason_code;
 ROLLBACK;

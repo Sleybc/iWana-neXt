@@ -6,11 +6,15 @@ import {
   anonymizeConfiguredTable,
   columnOf,
   loadErasureKeys,
+  lockClause,
   markAnonymizedRows,
   readTenantColumns,
   type FieldRule,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
-import type { TitularPartyDocument } from '../../privacy/ports/personal-data-erasure.port';
+import type {
+  TitularDocument,
+  TitularPartyDocument,
+} from '../../privacy/ports/personal-data-erasure.port';
 import {
   erasurePartyIds,
   type TitularErasureParticipant,
@@ -78,14 +82,24 @@ export class PartyTitularErasureParticipant implements TitularErasureParticipant
     qr: QueryRunner,
     partyIds: string[],
     documentHmac: string | null,
-    lock: boolean,
+    lock: boolean | 'SKIP LOCKED',
   ): Promise<string[]> {
     const rows = (await qr.query(
       `SELECT id::text AS id FROM party WHERE id = ANY($1::uuid[]) OR document_number_hmac = $2
-        ORDER BY id ${lock ? 'FOR NO KEY UPDATE' : ''}`,
+        ORDER BY id ${lockClause('NO KEY UPDATE', lock)}`,
       [partyIds, documentHmac],
     )) as Array<{ id: string }>;
     return rows.map((row) => row.id);
+  }
+
+  /** Reserva sin esperar los documentos que un alta en curso puede estar usando: su misma clave. */
+  async tryLockDocuments(qr: QueryRunner, documents: TitularDocument[]): Promise<boolean> {
+    const rows = (await qr.query(
+      `SELECT pg_try_advisory_xact_lock(hashtextextended(document, 0)) AS taken
+         FROM unnest($1::text[]) AS documents(document)`,
+      [documents.map(({ type, hmac }) => `party:${type}:${hmac}`)],
+    )) as Array<{ taken: boolean }>;
+    return rows.every((row) => row.taken);
   }
 
   /** Alguna ficha es proveedor, aunque no tenga perfil: el rol sin terminar. */

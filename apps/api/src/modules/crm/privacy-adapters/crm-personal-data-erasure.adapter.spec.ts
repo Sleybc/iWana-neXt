@@ -255,7 +255,6 @@ describe('CrmPersonalDataErasureAdapter — alcance explícito de prospecto (H-E
       ...participant(),
       findSubscriberIds: jest.fn().mockResolvedValue([]),
       findExpedientesByDocument: jest.fn(),
-      hasUnlinkedSubscriber: jest.fn().mockResolvedValue(false),
     };
     const localUsers = {
       ...participant(),

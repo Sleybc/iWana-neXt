@@ -1,8 +1,8 @@
 # HLD — `privacy` · Protección de datos personales (Habeas Data)
 
 **Versión:** 1.6 (reemplaza a [v1.5](HLD-PRIVACY-HABEAS-DATA-v1.5.md))
-**Estado:** Aprobado. Recoge decisiones ya aprobadas por el CTO: G0 del barrido de texto libre (2026-11-07, D-BT-11), [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md) (2026-11-07), G0 de H-EXP Fase 1 (2026-11-07, spec §10 puntos 1 a 4, con [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md)) y su G6/G6.5 (2026-11-08)
-**Fecha:** 2026-11-09
+**Estado:** Aprobado. Recoge decisiones ya aprobadas por el CTO: G0 del barrido de texto libre (2026-11-07, D-BT-11), [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md) (2026-11-07), G0 de H-EXP Fase 1 (2026-11-07, spec §10 puntos 1 a 4, con [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md)) y su G6/G6.5 (2026-11-08). Decisión del dueño del 2026-12-29: el vencimiento lo decide una persona (ADR-094 enmienda 1.4, ADR-104 enmienda 1.2)
+**Fecha:** 2026-11-09 · **Actualizado:** 2026-12-29 (§6.7 y §6.9)
 **Modo activo:** Architect
 **Autor:** AI-DOCS
 **Decisión de referencia:** [ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md) (Aprobado). Decisiones del CTO de la Fase 1b: D-1B-1 a D-1B-7 ([plan v1.6](../plans/2026-10-16-privacy-fase-1b-bloqueo-anonimizacion.md) §1, v1.1 y v1.2).
@@ -15,7 +15,7 @@
 - Denuncia del operador (Sentencia C-413 de 2025): [spec](../specs/2026-11-03-privacy-suplantacion-denuncia-operador-spec.md), [plan](../plans/2026-11-03-privacy-denuncia-operador-orquestacion.md), [cierre](../informes/INFORME-PRIVACY-DENUNCIA-OPERADOR-CIERRE-v1.0.md). Consulta jurídica abierta: [v1.1](../informes/INFORME-CONSULTA-JURIDICA-PROTECCION-DATOS-v1.1.md).
 
 - Barrido de texto libre y retención de PQR: [spec v1.2](../specs/2026-11-03-privacy-barrido-texto-libre-supresion-spec.md), [plan v1.3](../plans/2026-11-03-privacy-barrido-texto-libre-orquestacion.md), [cierre](../informes/INFORME-PRIVACY-BARRIDO-TEXTO-LIBRE-CIERRE-v1.0.md).
-- H-EXP Fase 1 (anonimizar al vencer la retención): [spec v1.1](../specs/2026-11-07-privacy-h-exp-retencion-spec.md), [plan](../plans/2026-11-07-privacy-h-exp-fase-1-orquestacion.md), [cierre](../informes/INFORME-PRIVACY-H-EXP-FASE-1-CIERRE-v1.0.md).
+- H-EXP Fase 1 (anonimizar al vencer la retención): [spec v1.2](../specs/2026-11-07-privacy-h-exp-retencion-spec.md), [plan](../plans/2026-11-07-privacy-h-exp-fase-1-orquestacion.md), [cierre](../informes/INFORME-PRIVACY-H-EXP-FASE-1-CIERRE-v1.0.md).
 
 **ADRs aplicables:** 030 (Party como identidad), 058 (cifrado de PII), 065 (paginación), 067 (proyección PII), 093 (IVA), 094 y 104 (enmienda de 094 D7), 105 (jobs de dominio en la API).
 **Número de módulo:** pendiente del CTO (roadmap). El nombre técnico es `privacy`.
@@ -23,7 +23,7 @@
 > Describe lo **construido** en `main` hasta `b48b2ba7` (2026-11-08), no lo planeado. Lo pendiente está en §10.
 
 **Cambios respecto a v1.5 (H-EXP Fase 1):**
-- el vencimiento de la retención deja de ser manual: motor transaccional en `privacy/retention/` que anonimiza titulares con `DATOS_BLOQUEADOS`, prospectos descartados y minimiza solicitudes terminales (§6.9);
+- el sistema detecta solo lo que vence, y una persona decide cada caso (ADR-094, enmienda 1.4): motor en `privacy/retention/` que clasifica titulares con `DATOS_BLOQUEADOS`, prospectos descartados y solicitudes terminales (§6.9);
 - relojes con fecha civil de Bogotá y fallo cerrado ante dato ausente (D-EXP-1); `ConservationDutyService` extraído de `requests.service.ts` y compartido por API, job y CLI;
 - ledger `privacy_retention_expiry_runs` como garantía de idempotencia y job diario procesado en la propia API (ADR-105), más CLI `privacy:expire-retention` con dry-run por defecto;
 - migración tenant 179 (§5): ledger, `closed_at`/clasificación de traslado/marcas de minimización, reglas R1–R4 y guardas `BEFORE TRUNCATE`;
@@ -96,7 +96,8 @@ El **titular** es el `Party` (ADR-030). `subscriberId` y `expedienteId` son cont
 | `IPrivacyMarksReadPort` (`activeMarks(partyIds)` por lote; `partyIdsWithActiveMark(mark)`) | `privacy` | `privacy` | CRM: 360°, listados, búsqueda y guardas de mutación |
 | `IPrivacyRequestsReadPort` (`RequestSummary`, `dueCounts`) | `privacy/requests` | `privacy/requests` | CRM (360°), alertas |
 | `IContractImpersonationPort` (`suspendForImpersonation`, con `manager`) | `privacy` | **CRM** (`crm/privacy-adapters`) | Solicitudes de suplantación |
-| `IContractStandingReadPort` (`openContractIds`, `lastTerminatedAt`, `unreconciledContractClock` obligatorio; `standing(partyId, { manager, document })`; `listProspectDiscard` y `findProspectDiscard` abstractos) | `privacy/requests` | **CRM** | Deber de conservación y motor de vencimiento. `lastTerminatedAt` = `max(terminated_at)` de los contratos `TERMINATED` y `ARCHIVED` no borrados (O-1). `unreconciledContractClock` es `true` si algún contrato terminal no tiene fecha. La revalidación del prospecto bloquea su fila con `FOR UPDATE` |
+| `IContractStandingReadPort` (`openContractIds`, `lastTerminatedAt`, `unreconciledContractClock` obligatorio; `standing(partyId, { manager, document, unlinked? })`; `listProspectDiscard` y `findProspectDiscard` abstractos) | `privacy/requests` | **CRM** | Deber de conservación y motor de vencimiento. `lastTerminatedAt` = `max(terminated_at)` de los contratos `TERMINATED` y `ARCHIVED` no borrados (O-1). `unreconciledContractClock` es `true` si algún contrato terminal no tiene fecha. La revalidación del prospecto bloquea su fila con `FOR UPDATE` |
+| `ITitularPartyReadPort` (`findByDocument`, `findByNumbers`, `withoutNumber`) | `privacy/requests` | **Parties** | Localiza las fichas del titular y las del prospecto por número, sin que CRM ni Privacy lean `party` |
 | `IBillingStandingReadPort` (`lastFiscalDocumentAt`, `hasUnreconciledFiscalClock`, ambos abstractos) | `privacy/requests` | **Billing** | Reloj fiscal de 10 años desde `issue_date`; un documento `EMITIDO` o `ANULADO` sin fecha falla cerrado con `FISCAL_UNRECONCILED` |
 | `IPqrRetentionReadPort` | `privacy/requests` | **Assurance** (`PqrRetentionReadAdapter`) | Reloj `PQR_SOPORTES` (ADR-104), también para prospectos |
 | `IPersonalDataErasurePort` (`plan`, `anonymize`, con `ctx: { manager }`) | `privacy` | **CRM** (`CrmPersonalDataErasureAdapter`) | `resolve` de SUPRIMIR, su vista previa y el motor de vencimiento |
@@ -120,7 +121,7 @@ El **titular** es el `Party` (ADR-030). `subscriberId` y `expedienteId` son cont
 | `inventory/privacy/` | Lectura de `supplier_profiles`, compras no canceladas y solicitudes de compra abiertas para el bloqueante `SUPPLIER_PROFILE_LINKED` |
 | `crm/{subscribers,contracts,expedientes}/guards/` | Guardas de mutación sobre titulares bloqueados (decorador más guard de Nest) |
 | `apps/api/src/cli/anonymize-titular.ts` | Vía de emergencia: usa los mismos participantes (R13) y conserva `--confirm-unmatched` |
-| `apps/api/src/cli/expire-retention.ts` | CLI del vencimiento (`privacy:expire-retention`, §6.9): dry-run por defecto, `--apply` y `--verify-only` excluyentes |
+| `apps/api/src/cli/expire-retention.ts` | CLI del vencimiento (`privacy:expire-retention`, §6.9): dry-run por defecto y `--verify-only`; ninguno anonimiza |
 
 **Fuera del módulo:**
 - **Contratos:** `@iwana/shared` (`schemas/privacy/**`, `subscriber.schema.ts`, `contract.schema.ts`, `AccessPermissionKey.CRM_BLOCKED_DATA_READ`).
@@ -235,12 +236,19 @@ flowchart LR
      - **Fuera de CRM (barrido, D-BT-7):** `assurance` y `network` consultan el puerto de lectura de CRM, que bloquea las filas del titular en la misma transacción. Crear o editar un ticket, añadir un comentario, vincular una OT, pedir trabajo de campo o regularizar un aprovisionamiento sobre un titular suprimido responde 409 `PRIVACY_TITULAR_ANONYMIZED`. Cerrar un ticket sigue permitido: sus notas de cierre quedan en claro y `--verify-only` las delata.
 8. **Traslado (R11):** `transferDueAt` es la radicación más 2 días hábiles, calculado en la lectura. `transferredLate` se deriva del evento de traslado y no bloquea la transición.
 9. **Vencimiento de la retención — H-EXP Fase 1 (D-EXP-1 a D-EXP-3)**
-   - **Relojes:** `today` en fecha civil de Bogotá (`bogotaCivilDate`, años calendario con regla de fin de mes), vencimiento inclusivo (`expiresOn <= today`). Categorías: contrato abierto (nunca elegible), identificación/contrato (5 años desde `lastTerminatedAt`), `FACTURACION_SOPORTES_CONTABLES` (10 años por puerto Billing), `PQR_SOPORTES` (3 años desde notificación o respuesta; toda PQR o recurso definitivo pendiente impide empezar el reloj), prospecto descartado (24 meses desde descarte verificable), `SOLICITUDES_TITULAR` (5 años desde cierre terminal; una supresión negada, además, hasta anonimizar a su titular: ADR-104 E2, enmienda 1.1) y `AUTORIZACIONES_EVIDENCIA` (ancla finita, Fase 2). Rige el mayor plazo.
-   - **Fallo cerrado:** dato ausente, categoría faltante, puerto no disponible, alcance sin conciliar o esquema incompatible producen tarea operativa (`ATTENTION_REQUIRED` con `reasonCode`: `CONTRACT_UNRECONCILED`, `FISCAL_UNRECONCILED`, `PROSPECT_UNRECONCILED`, `MISSING_REQUEST_CLOSURE`), nunca plazo cero. Un contrato abierto o un deber vigente conservan por sí mismos, sin marcar incidencia.
+   - **Relojes:** `today` en fecha civil de Bogotá (`bogotaCivilDate`, años calendario con regla de fin de mes), vencimiento inclusivo (`expiresOn <= today`). Categorías: contrato abierto (nunca elegible), identificación/contrato (5 años desde `lastTerminatedAt`), `FACTURACION_SOPORTES_CONTABLES` (10 años por puerto Billing), `PQR_SOPORTES` (3 años desde notificación o respuesta; toda PQR o recurso definitivo pendiente impide empezar el reloj), prospecto descartado (24 meses desde descarte verificable, y nunca antes de que termine un deber vigente de la misma persona), `SOLICITUDES_TITULAR` (5 años desde cierre terminal; una supresión negada, además, hasta anonimizar a su titular: ADR-104 E2, enmienda 1.1) y `AUTORIZACIONES_EVIDENCIA` (ancla finita, Fase 2). Rige el mayor plazo.
+   - **Prospecto descartado:** una sola decisión sirve a la vista previa, los conteos, `--verify-only` y el proceso. Busca sus números, NIT fiscal incluido, en todas las fichas (también borradas o fusionadas) y en los suscriptores, con ficha o sin ella:
+     - contrato abierto o plazo vigente (contractual, fiscal o PQR) de la misma persona: se conserva, sin fila de atención;
+     - identidad dudosa (otro tipo de documento, sin tipo, número ilegible, NIT o RUT que solo difiere en el dígito de verificación): `UNRECONCILED_SCOPE`;
+     - una PQR de otra oportunidad con su mismo número también lo conserva, aunque nunca haya sido cliente;
+     - sin deber ni dudas, o sin número de documento: vence y pasa a decisión. Al ejecutarla solo se anonimiza su expediente.
+     - **Concurrencia al anonimizar:** toma suscriptores → expedientes → documento → fichas sin esperar, y vuelve a decidir con todo tomado. Lo que otra sesión esté usando queda sin tratar.
+   - **Decide una persona (ADR-094 enmienda 1.4, ADR-104 enmienda 1.2):** `runTenantBatch` exige un modo. `classify`, el único que usa producción, solo escribe el ledger (`PENDING` para lo que espera decisión, `ATTENTION_REQUIRED` para lo dudoso) y abre las revisiones manuales; retira la anotación de lo que ya no está vencido o tiene un deber. `apply` anonimiza y minimiza, y no lo llama ningún proceso: `retention-expiry-mode.arch.spec.ts` lo impide. La acción por caso es la entrega siguiente; hasta entonces lo vencido se conserva.
+   - **Fallo cerrado:** dato ausente, categoría faltante, puerto no disponible, alcance sin conciliar o esquema incompatible producen tarea operativa (`ATTENTION_REQUIRED` con `reasonCode`: `CONTRACT_UNRECONCILED`, `FISCAL_UNRECONCILED`, `PROSPECT_UNRECONCILED`, `UNRECONCILED_SCOPE`, `MISSING_REQUEST_CLOSURE`), nunca plazo cero. Un contrato abierto o un deber vigente conservan por sí mismos, sin marcar incidencia.
    - **Revisión manual (D-EXP-2):** una supresión negada solo por `DEBER_CONTRACTUAL`, sin contrato abierto ni plazo vigente en ninguna ficha del titular, recibe la tarea `REVISAR_SUPRESION_NEGADA` y se conserva hasta completarla. La bandeja la filtra (`pendingTask`) y el aviso diario la cuenta. Nunca se anonimiza sola.
    - **Ledger:** `privacy_retention_expiry_runs` (tipo, objetivo, elegibilidad, versión de reglas, estado, conteos, `reason_code`). Unicidad por tipo, objetivo y versión; efecto no-op ante reintento; transacción por objetivo con `SAVEPOINT`. Lotes de 100 con cursor persistido y orden `(eligible_on, id)`; exclusión mutua por tenant.
-   - **Job (ADR-105):** cola `privacy-retention-expiry`, productor en `onApplicationBootstrap` (diario 04:00 Bogotá, uno por tenant ACTIVE), `@Processor` con concurrencia 1 que llama a `runTenantBatch` en el mismo proceso. Payload Zod estricto `{ version, tenantId, runId }`: sin schema, slug, titular, HMAC, fecha ni secretos. El job no elige objetivo: el servicio revalida todos los deberes en cada transacción.
-   - **CLI:** `privacy:expire-retention --tenant <uuid|slug>`; dry-run por defecto (separa `eligible` de `unreconciled`); `--apply` y `--verify-only` excluyentes. `--apply` sale con código distinto de 0 si queda algo en `ATTENTION_REQUIRED` o `FAILED`.
+   - **Job (ADR-105):** cola `privacy-retention-expiry`, productor en `onApplicationBootstrap` (diario 04:00 Bogotá, uno por tenant ACTIVE), `@Processor` con concurrencia 1 que llama a `runTenantBatch` en el mismo proceso. Payload Zod estricto `{ version, tenantId, runId }`: sin schema, slug, titular, HMAC, fecha ni secretos. El job no elige objetivo y solo clasifica: no cambia ningún dato de dominio.
+   - **CLI:** `privacy:expire-retention --tenant <uuid|slug>`; dry-run por defecto (separa `eligible` de `unreconciled`) y `--verify-only`, que informa aparte lo que espera decisión (`esperanDecision`) sin tratarlo como fallo. `--apply` se retiró.
    - **Minimización de solicitudes:** tras 5 años efectivos conserva radicado, tipo, fechas, resultado y canal; limpia a `NULL` identidad cifrada, HMAC, evidencia, textos de respuesta y notas libres. `transferred_to` solo conserva código institucional y nombre público; legado `UNCLASSIFIED` crea tarea con SLA de 5 días hábiles y bloquea la conciliación si vence.
 
 ## 7. Seguridad y PII
@@ -260,7 +268,7 @@ flowchart LR
 
 - Todas las tablas están en el schema del tenant (`runInTenantSchema`), y la supresión corre en la transacción de `withPrivacyTenant`. El job resuelve el schema desde `public.tenants` por ID y exige estado ACTIVE.
 - **Requisito por empresa:** publicar el texto `AUTORIZACION`. Sin él, la captura responde 422 `PRIVACY_LEGAL_TEXT_NOT_PUBLISHED`.
-- **Vía de emergencia:** el [runbook manual](../runbooks/RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL-v1.1.md) con el CLI, para más de 500 expedientes o un participante no disponible. El vencimiento programado lo ejecuta el job diario; el CLI `privacy:expire-retention` es la vía operativa y de recuperación.
+- **Vía de emergencia:** el [runbook manual](../runbooks/RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL-v1.1.md) con el CLI, para más de 500 expedientes o un participante no disponible. El job diario solo clasifica lo vencido; el CLI `privacy:expire-retention` lo consulta.
 - **Asignación:** el administrador del ISP asigna el perfil «Facturación y cobro».
 - **Métrica:** `privacy_due_alerts_no_recipients_total`, por ahora solo en logs (P2). El vencimiento expone por tenant: pendientes vencidos, fallos por código, antigüedad del más antiguo, tareas vencidas, Media pendiente y última corrida completa.
 

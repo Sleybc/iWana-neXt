@@ -10,13 +10,20 @@ import {
   type ErasureCategory,
 } from '@iwana/shared';
 import { decryptAes256Gcm, looksLikeEncryptedAesGcm } from '../../../../common/crypto/aes-gcm.util';
-import type { TitularDocument } from '../../../privacy/ports/personal-data-erasure.port';
+import {
+  matchProspectDocument,
+  type ProspectIdentity,
+  type ProspectSubscriber,
+  type TitularDocument,
+  type UnlinkedSubscriber,
+} from '../../../privacy/ports/personal-data-erasure.port';
 import {
   ANONYMIZED,
   anonymizeConfiguredTable,
   columnOf,
   hmacForErasure,
   loadErasureKeys,
+  lockClause,
   markAnonymizedRows,
   normalizeErasureRows,
   quoteErasureIdentifier,
@@ -67,7 +74,12 @@ function storedDocument(
   hmac: string | null,
   value: string | null,
   keys: ErasureKeys,
-  options: { verificationDigit?: string | null; againstNit?: boolean } = {},
+  options: {
+    verificationDigit?: string | null;
+    againstNit?: boolean;
+    /** Contra un NIT o un RUT, cualquier tipo de documento. */
+    anyType?: boolean;
+  } = {},
 ): StoredDocument {
   const hmacs = hmac ? [hmac] : [];
   let number = value ?? '';
@@ -92,6 +104,7 @@ function storedDocument(
   // El NIT de una persona natural es su cédula más el dígito; entre dos cédulas no hay dígito.
   const mayDifferInDigit =
     type === DocumentTypeParty.NIT ||
+    options.anyType ||
     (options.againstNit && (!type || type === DocumentTypeParty.CC));
   const doubtful = mayDifferInDigit ? nitDigitVariants(base.replace(/\D/gu, '')) : [];
   return { type, hmacs: [...hmacs, ...hash(forms)], doubtful: hash(doubtful), unreadable: false };
@@ -106,13 +119,6 @@ function nitDigitVariants(nit: string): string[] {
     `${nit}${calculateNitVerificationDigit(nit)}`,
     ...(calculateNitVerificationDigit(base) === nit.slice(-1) ? [base] : []),
   ];
-}
-
-export interface UnlinkedSubscriber {
-  id: string;
-  expedienteId: string | null;
-  /** Falso si no se sabe si es la misma persona. */
-  proven: boolean;
 }
 
 /**
@@ -579,82 +585,148 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
   ): Promise<UnlinkedSubscriber[]> {
     const { type, hmac } = document;
     if (!hmac) return [];
-    return this.unlinkedSubscribers(qr, [hmac], keys ?? loadErasureKeys(this.config), type);
+    const rows = await this.readSubscribers(qr, keys ?? loadErasureKeys(this.config), {
+      againstNit: type === DocumentTypeParty.NIT,
+    });
+    return rows.flatMap(({ id, expedienteId, documents, unreadable }) => {
+      const matching = documents.filter(({ hmacs }) => hmacs.includes(hmac));
+      if (
+        matching.length === 0 &&
+        !unreadable &&
+        !documents.some(({ doubtful }) => doubtful.includes(hmac))
+      )
+        return [];
+      const proven = matching.some((own) => type !== null && own.type === type);
+      return [{ id, expedienteId, proven }];
+    });
   }
 
-  /** ¿Hay un suscriptor sin ficha y sin anonimizar con el número del expediente? */
-  async hasUnlinkedSubscriber(qr: QueryRunner, expedienteId: string): Promise<boolean> {
+  /**
+   * Lee y descifra una sola vez las oportunidades y los suscriptores para todos los prospectos. Tengan
+   * ficha o no: la suya puede llevar otro número. No basta la huella en SQL: es la del número tal como
+   * se escribió.
+   */
+  async prospectIdentities(
+    qr: Pick<EntityManager, 'query'>,
+    expedienteIds: string[],
+  ): Promise<ProspectIdentity[]> {
     const keys = loadErasureKeys(this.config);
-    const [row] = (await qr.query(
-      `SELECT document_type AS type, document_number_hmac AS hmac,
+    const rows = (await qr.query(
+      `SELECT id::text AS id, document_type AS type, document_number_hmac AS hmac,
               document_number_encrypted AS number,
               COALESCE(fiscal_document_encrypted, fiscal_document) AS fiscal
-         FROM expediente_records WHERE id = $1::uuid`,
-      [expedienteId],
-    )) as Array<Record<'type' | 'hmac' | 'number' | 'fiscal', string | null>>;
-    if (!row) return false;
-    const documents = [
-      storedDocument(row.type ? partyDocumentType(row.type) : null, row.hmac, row.number, keys),
-      storedDocument(DocumentTypeParty.NIT, null, row.fiscal, keys),
-    ];
-    const hmacs = documents.flatMap((document) => document.hmacs);
-    const unreadable = documents.some((document) => document.unreadable);
-    if (hmacs.length === 0 && !unreadable) return false;
-    return (await this.unlinkedSubscribers(qr, unreadable ? null : hmacs, keys)).length > 0;
+         FROM expediente_records
+        WHERE tenant_id = $1 AND anonymized_at IS NULL ORDER BY id`,
+      [TenantContext.getOrThrow().tenantId],
+    )) as Array<{ id: string } & Record<'type' | 'hmac' | 'number' | 'fiscal', string | null>>;
+    const expedientes = rows.map((row) => {
+      const type = row.type ? partyDocumentType(row.type) : null;
+      const documents = [
+        storedDocument(type, row.hmac, row.number, keys, { anyType: true }),
+        storedDocument(DocumentTypeParty.NIT, null, row.fiscal, keys),
+      ];
+      return {
+        expedienteId: row.id,
+        documents: documents.filter(({ hmacs }) => hmacs.length > 0),
+        unreadable: documents.some((document) => document.unreadable),
+        subscribers: [] as ProspectSubscriber[],
+        otherExpedienteIds: [] as string[],
+      };
+    });
+    const expedientesOf = new Map<string, string[]>();
+    for (const { expedienteId, documents } of expedientes)
+      for (const hmac of new Set(documents.flatMap(({ hmacs }) => hmacs)))
+        expedientesOf.set(hmac, [...(expedientesOf.get(hmac) ?? []), expedienteId]);
+    const wanted = new Set(expedienteIds);
+    const identities = expedientes.filter(({ expedienteId }) => wanted.has(expedienteId));
+    const numbered = identities.filter(({ documents }) => documents.length > 0);
+    if (numbered.length === 0) return identities;
+    const subscribers = await this.readSubscribers(qr, keys, { linked: true });
+    const illegible = subscribers.filter((subscriber) => subscriber.unreadable);
+    const byHmac = new Map<string, typeof subscribers>();
+    for (const subscriber of subscribers)
+      for (const hmac of new Set(subscriber.documents.flatMap(({ hmacs }) => hmacs)))
+        byHmac.set(hmac, [...(byHmac.get(hmac) ?? []), subscriber]);
+    for (const identity of numbered) {
+      const same = identity.documents.flatMap(({ hmacs }) =>
+        hmacs.flatMap((hmac) => expedientesOf.get(hmac)!),
+      );
+      identity.otherExpedienteIds = [...new Set(same)].filter((id) => id !== identity.expedienteId);
+      const forms = identity.documents.flatMap(({ hmacs, doubtful }) => [...hmacs, ...doubtful]);
+      const candidates = new Set([
+        ...illegible,
+        ...forms.flatMap((form) => byHmac.get(form) ?? []),
+      ]);
+      for (const { id, partyId, expedienteId, hmac, documents, unreadable } of candidates) {
+        const matches = documents.map((own) => matchProspectDocument(identity.documents, own));
+        const matched = matches.some((match) => match);
+        if (unreadable || matched)
+          identity.subscribers.push({
+            id,
+            partyId,
+            expedienteId,
+            hmac,
+            proven: matches.some((match) => match?.proven),
+            unreadable: !matched,
+          });
+      }
+    }
+    return identities;
   }
 
-  /** `hmacs` nulo: no se sabe el número y ninguno se puede descartar. */
-  private async unlinkedSubscribers(
+  /** Sin anonimizar y sin ficha; con `linked`, también los que la tienen, y avisa quien los usa. */
+  private async readSubscribers(
     qr: Pick<EntityManager, 'query'>,
-    hmacs: string[] | null,
     keys: ErasureKeys,
-    type: DocumentTypeParty | null = null,
-  ): Promise<UnlinkedSubscriber[]> {
+    { linked = false, againstNit = false },
+  ): Promise<
+    Array<{
+      id: string;
+      partyId: string | null;
+      expedienteId: string | null;
+      hmac: string | null;
+      documents: StoredDocument[];
+      unreadable: boolean;
+    }>
+  > {
     // El número no viaja como parámetro: se compara aquí.
     const rows = (await qr.query(
-      `SELECT id::text AS id, expediente_id::text AS expediente_id, document_type AS type,
+      `SELECT id::text AS id, party_id::text AS party_id, expediente_id::text AS expediente_id,
+              document_type AS type,
               document_number_hmac AS hmac, document_number_encrypted AS number, nit,
               nit_verification_digit AS nit_digit
          FROM subscribers
-        WHERE party_id IS NULL AND anonymized_at IS NULL AND tenant_id = $1
+        WHERE ${linked ? '' : 'party_id IS NULL AND '}anonymized_at IS NULL AND tenant_id = $1
         ORDER BY id`,
       [TenantContext.getOrThrow().tenantId],
     )) as Array<
       { id: string } & Record<
-        'expediente_id' | 'type' | 'hmac' | 'number' | 'nit' | 'nit_digit',
+        'party_id' | 'expediente_id' | 'type' | 'hmac' | 'number' | 'nit' | 'nit_digit',
         string | null
       >
     >;
-    const unreadable: string[] = [];
-    const matches = rows.flatMap((row) => {
+    const subscribers = rows.map((row) => {
       const documents = [
-        storedDocument(subscriberDocumentType(row), row.hmac, row.number, keys, {
-          againstNit: type === DocumentTypeParty.NIT,
-        }),
+        storedDocument(subscriberDocumentType(row), row.hmac, row.number, keys, { againstNit }),
         storedDocument(DocumentTypeParty.NIT, null, row.nit, keys, {
           verificationDigit: row.nit_digit,
         }),
       ];
-      const illegible = documents.some((document) => document.unreadable);
-      if (illegible) unreadable.push(row.id);
-      const matching = documents.filter(
-        (document) => !hmacs || document.hmacs.some((hmac) => hmacs.includes(hmac)),
-      );
-      if (
-        matching.length === 0 &&
-        !illegible &&
-        !documents.some(({ doubtful }) => doubtful.some((hmac) => hmacs?.includes(hmac)))
-      ) {
-        return [];
-      }
-      const proven = matching.some((document) => type !== null && document.type === type);
-      return [{ id: row.id, expedienteId: row.expediente_id, proven }];
+      return {
+        id: row.id,
+        partyId: row.party_id,
+        expedienteId: row.expediente_id,
+        hmac: row.hmac,
+        documents,
+        unreadable: documents.some((document) => document.unreadable),
+      };
     });
+    const unreadable = subscribers.flatMap((row) => (row.unreadable && !linked ? [row.id] : []));
     if (unreadable.length > 0)
       this.logger.warn(
         `${unreadable.length} suscriptor(es) sin ficha con un número de documento ilegible: revísalos antes de suprimir. Identificadores (máximo 20): ${unreadable.slice(0, 20).join(', ')}.`,
       );
-    return matches;
+    return subscribers;
   }
 
   /**
@@ -663,15 +735,25 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
    */
   async findScopeIds(
     qr: QueryRunner,
-    scope: { partyIds: string[]; documentHmac: string | null; expedienteIds: string[] },
-    lock: boolean,
+    scope: {
+      partyIds: string[];
+      documentHmac: string | null;
+      expedienteIds: string[];
+      subscriberIds?: string[];
+    },
+    lock: boolean | 'SKIP LOCKED',
   ): Promise<string[]> {
-    const subscriberIds = await this.findScopeSubscriberIds(qr, scope.partyIds, [], lock);
+    const subscriberIds = await this.findScopeSubscriberIds(
+      qr,
+      scope.partyIds,
+      scope.subscriberIds ?? [],
+      lock,
+    );
     const expedientes = (await qr.query(
       `SELECT id::text AS id FROM expediente_records
         WHERE document_number_hmac = $1 OR id = ANY($2::uuid[])
            OR id IN (SELECT expediente_id FROM subscribers WHERE party_id = ANY($3::uuid[]))
-        ORDER BY id ${lock ? 'FOR UPDATE' : ''}`,
+        ORDER BY id ${lockClause('UPDATE', lock)}`,
       [scope.documentHmac, scope.expedienteIds, scope.partyIds],
     )) as Array<{ id: string }>;
     return [...subscriberIds, ...expedientes.map((row) => row.id)];
@@ -682,11 +764,11 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
     qr: QueryRunner,
     partyIds: string[],
     subscriberIds: string[],
-    lock: boolean,
+    lock: boolean | 'SKIP LOCKED',
   ): Promise<string[]> {
     const rows = (await qr.query(
       `SELECT id::text AS id FROM subscribers
-        WHERE party_id = ANY($1::uuid[]) OR id = ANY($2::uuid[]) ORDER BY id ${lock ? 'FOR UPDATE' : ''}`,
+        WHERE party_id = ANY($1::uuid[]) OR id = ANY($2::uuid[]) ORDER BY id ${lockClause('UPDATE', lock)}`,
       [partyIds, subscriberIds],
     )) as Array<{ id: string }>;
     return rows.map((row) => row.id);

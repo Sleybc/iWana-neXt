@@ -176,7 +176,14 @@ describeWithServices('RetentionExpiryProcessor — cola real sobre PostgreSQL y 
     processor = new RetentionExpiryProcessor(dataSource, queue, service);
   }, 180_000);
 
-  afterEach(() => queue?.obliterate({ force: true }));
+  // Nada se minimiza: las vencidas de un caso seguirían pendientes en el siguiente.
+  afterEach(async () => {
+    await queue?.obliterate({ force: true });
+    await dataSource?.query(
+      `DELETE FROM ${s}.data_subject_request_tasks; DELETE FROM ${s}.data_subject_requests;
+       DELETE FROM ${s}.privacy_retention_expiry_runs`,
+    );
+  });
 
   afterAll(async () => {
     await queue?.close();
@@ -235,7 +242,7 @@ describeWithServices('RetentionExpiryProcessor — cola real sobre PostgreSQL y 
     }
   }
 
-  it('CA-EXP-13: 205 solicitudes vencidas terminan en tres lotes sin saltar ninguna', async () => {
+  it('CA-EXP-13: 205 solicitudes vencidas quedan clasificadas en tres lotes sin saltar ninguna', async () => {
     await insertExpiredRequests(205, '2019-06-01T12:00:00Z');
     await runQueue();
 
@@ -243,9 +250,9 @@ describeWithServices('RetentionExpiryProcessor — cola real sobre PostgreSQL y 
       `SELECT (SELECT COUNT(*)::int FROM ${s}.data_subject_requests
                   WHERE minimized_at IS NOT NULL) AS minimizadas,
                 (SELECT COUNT(*)::int FROM ${s}.privacy_retention_expiry_runs
-                  WHERE tipo = 'REQUEST' AND estado = 'COMPLETE') AS completas`,
-    )) as Array<{ minimizadas: number; completas: number }>;
-    expect(totals).toEqual({ minimizadas: 205, completas: 205 });
+                  WHERE tipo = 'REQUEST' AND estado = 'PENDING') AS pendientes`,
+    )) as Array<{ minimizadas: number; pendientes: number }>;
+    expect(totals).toEqual({ minimizadas: 0, pendientes: 205 });
     expect(await queue!.getJobCounts()).toMatchObject({
       active: 0,
       waiting: 0,
@@ -261,7 +268,9 @@ describeWithServices('RetentionExpiryProcessor — cola real sobre PostgreSQL y 
       ),
     );
     expect(verification).toMatchObject({
-      solicitudesVencidasSinMinimizar: 0,
+      solicitudesVencidasSinMinimizar: 205,
+      esperanDecision: { titulares: 0, prospectos: 0, solicitudes: 205, total: 205 },
+      requierenRevision: 0,
       tenantConciliado: true,
     });
   });
@@ -278,15 +287,15 @@ describeWithServices('RetentionExpiryProcessor — cola real sobre PostgreSQL y 
 
     const [totals] = (await dataSource.query(
       `SELECT (SELECT COUNT(*)::int FROM ${s}.data_subject_requests
-                WHERE id = ANY($1::uuid[]) AND minimized_at IS NOT NULL) AS minimizadas,
-              (SELECT COUNT(*)::int FROM ${s}.data_subject_requests
-                WHERE id = ANY($2::uuid[]) AND minimized_at IS NOT NULL) AS retenidas_minimizadas,
+                WHERE minimized_at IS NOT NULL) AS minimizadas,
+              (SELECT COUNT(*)::int FROM ${s}.privacy_retention_expiry_runs
+                WHERE target_id = ANY($1::uuid[]) AND estado = 'PENDING') AS pendientes,
               (SELECT COUNT(*)::int FROM ${s}.privacy_retention_expiry_runs
                 WHERE target_id = ANY($2::uuid[]) AND estado = 'ATTENTION_REQUIRED'
                   AND reason_code = 'REQUEST_ACTIVE_HOLD') AS retenidas`,
       [expired, held],
     )) as Array<Record<string, number>>;
-    expect(totals).toEqual({ minimizadas: 5, retenidas_minimizadas: 0, retenidas: 100 });
+    expect(totals).toEqual({ minimizadas: 0, pendientes: 5, retenidas: 100 });
     expect(await queue!.getJobCounts()).toMatchObject({
       active: 0,
       waiting: 0,

@@ -89,8 +89,9 @@ describeWithDb('RetentionExpiry B3 — canarios, reloj, carreras y job (sr-qa)',
         expiry.runTenantBatch(
           queryRunner.manager,
           opts.limit === undefined && opts.cursor === undefined && opts.dryRun === undefined
-            ? { actorId, runId: opts.runId ?? randomUUID(), today }
+            ? { mode: 'apply', actorId, runId: opts.runId ?? randomUUID(), today }
             : {
+                mode: 'apply',
                 actorId,
                 runId: opts.runId ?? randomUUID(),
                 today,

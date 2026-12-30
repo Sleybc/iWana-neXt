@@ -459,7 +459,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
       const visitId = await createVisitByApi(titular.id);
 
       await inSchema((qr) =>
-        retention.runTenantBatch(qr.manager, { actorId, runId: randomUUID() }),
+        retention.runTenantBatch(qr.manager, { mode: 'apply', actorId, runId: randomUUID() }),
       );
 
       expect(
@@ -875,7 +875,9 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
     const before = await auditRows();
     expect(before.length).toBeGreaterThan(0);
 
-    await inSchema((qr) => retention.runTenantBatch(qr.manager, { actorId, runId: randomUUID() }));
+    await inSchema((qr) =>
+      retention.runTenantBatch(qr.manager, { mode: 'apply', actorId, runId: randomUUID() }),
+    );
 
     const after = await auditRows();
     const known = new Set(before.map((row) => row.id));

@@ -4,7 +4,7 @@ import { addCalendarMonths } from '@iwana/shared';
 import { bogotaCivilDate, toBogotaCivilDate } from '../ports/privacy-tenant-query';
 
 export { toBogotaCivilDate };
-import type { TitularDocument } from '../ports/personal-data-erasure.port';
+import type { TitularDocument, UnlinkedSubscriber } from '../ports/personal-data-erasure.port';
 import { hasPqrConservationDuty } from '../requests/pqr-retention';
 import { IBillingStandingReadPort } from '../requests/ports/billing-standing-read.port';
 import { IContractStandingReadPort } from '../requests/ports/contract-standing-read.port';
@@ -61,6 +61,7 @@ export class ConservationDutyService {
     partyId: string | null,
     document: TitularDocument | null,
     now: Date = new Date(),
+    unlinked?: UnlinkedSubscriber[],
   ): Promise<ConservationDutyEvaluation> {
     const evaluatedOn = bogotaCivilDate(now);
     const empty = {
@@ -74,7 +75,11 @@ export class ConservationDutyService {
       clocks: { contract: null, fiscal: null },
     };
     if (!partyId && !document?.hmac) return empty;
-    const standing = await this.standingPort.standing(partyId, { manager, document });
+    const standing = await this.standingPort.standing(partyId, {
+      manager,
+      document,
+      ...(unlinked ? { unlinked } : {}),
+    });
     const openContract = standing.openContractIds.length > 0;
     if (!this.billingStandingPort) throw new Error('Billing standing port is not registered');
     const fiscalDate = await this.billingStandingPort.lastFiscalDocumentAt(standing.subscriberIds, {

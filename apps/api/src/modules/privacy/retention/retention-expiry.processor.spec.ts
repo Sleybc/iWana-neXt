@@ -20,7 +20,14 @@ function processorWith(overrides: Record<string, unknown> = {}): {
     add: jest.fn(async () => undefined),
     removeRepeatable: jest.fn(async () => true),
   };
-  const service = { runTenantBatch: jest.fn(async () => ({ status: 'COMPLETE' })) };
+  const service = {
+    runTenantBatch: jest.fn(async () => ({
+      status: 'COMPLETE',
+      nextCursor: null,
+      counts: {},
+      reasonCounts: {},
+    })),
+  };
   const queryRunner = {
     connect: jest.fn(async () => undefined),
     startTransaction: jest.fn(async () => undefined),
@@ -116,7 +123,7 @@ describe('RetentionExpiryProcessor (H-EXP B2, ADR-105)', () => {
     service.runTenantBatch.mockResolvedValueOnce({
       status: 'ATTENTION_REQUIRED',
       nextCursor,
-      counts: { titulares: 0, prospectos: 0, solicitudes: 100, failed: 0 },
+      counts: { titulares: 0, prospectos: 0, solicitudes: 99, failed: 1 },
       reasonCounts: { REQUEST_ACTIVE_HOLD: 1 },
     });
     await processor.process({
@@ -126,12 +133,27 @@ describe('RetentionExpiryProcessor (H-EXP B2, ADR-105)', () => {
     expect(queue.add).toHaveBeenCalledTimes(enqueued);
     expect(log.mock.calls).toEqual([
       [
-        `[retention-expiry] Lote procesado: tenantId=${TENANT} runId=${RUN} status=ATTENTION_REQUIRED ` +
-          'counts={"titulares":0,"prospectos":0,"solicitudes":100,"failed":0} ' +
-          'reasonCounts={"REQUEST_ACTIVE_HOLD":1}',
+        `[retention-expiry] Lote clasificado: tenantId=${TENANT} runId=${RUN} status=ATTENTION_REQUIRED ` +
+          'pendientes de decisión={"titulares":0,"prospectos":0,"solicitudes":99} ' +
+          'requieren revisión=1 motivos={"REQUEST_ACTIVE_HOLD":1}',
       ],
     ]);
     log.mockRestore();
+  });
+
+  it('solo clasifica', async () => {
+    const { processor, dataSource, service } = processorWith();
+    dataSource.query.mockResolvedValueOnce([
+      { id: TENANT, slug: 'demo', schema_name: 'tenant_demo', status: 'ACTIVE', deleted_at: null },
+    ]);
+    await processor.process({
+      name: 'privacy-retention-expiry-tenant',
+      data: { version: 1, tenantId: TENANT, runId: RUN },
+    } as never);
+    expect(service.runTenantBatch).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ mode: 'classify', runId: RUN }),
+    );
   });
 
   it('programa el barrido diario a las 04:00 de Bogotá al arrancar', async () => {

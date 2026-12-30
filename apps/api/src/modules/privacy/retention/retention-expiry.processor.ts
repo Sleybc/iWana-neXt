@@ -58,9 +58,9 @@ export function makeRetentionExpiryTenantJobId(tenantId: string, date: string): 
 /**
  * Vencimiento de retención procesado en la API (H-EXP B2, ADR-105).
  *
- * El job no elige titular ni solicitud: el servicio selecciona candidatos y
- * revalida todos los deberes dentro de la transacción de cada uno. Quien
- * escriba en Redis solo puede adelantar una corrida. Concurrencia 1 y lotes
+ * El job no elige titular ni solicitud y solo clasifica: anota quién espera
+ * la decisión de una persona, sin anonimizar ni minimizar. Quien escriba en
+ * Redis solo puede adelantar una corrida. Concurrencia 1 y lotes
  * de 100 para no competir con las peticiones HTTP.
  */
 @Injectable()
@@ -152,14 +152,17 @@ export class RetentionExpiryProcessor extends WorkerHost implements OnApplicatio
         { tenantId: tenant.tenantId, schemaName: tenant.schemaName, tenantSlug: tenant.tenantSlug },
         () =>
           this.expiryService.runTenantBatch(queryRunner.manager, {
+            mode: 'classify',
             actorId: RETENTION_EXPIRY_SYSTEM_ACTOR,
             runId: payload.runId,
           }),
       ),
     );
+    const { failed, ...pending } = result.counts;
     this.logger.log(
-      `[retention-expiry] Lote procesado: tenantId=${tenant.tenantId} runId=${payload.runId} status=${result.status} ` +
-        `counts=${JSON.stringify(result.counts)} reasonCounts=${JSON.stringify(result.reasonCounts)}`,
+      `[retention-expiry] Lote clasificado: tenantId=${tenant.tenantId} runId=${payload.runId} status=${result.status} ` +
+        `pendientes de decisión=${JSON.stringify(pending)} requieren revisión=${failed} ` +
+        `motivos=${JSON.stringify(result.reasonCounts)}`,
     );
     // Decide el cursor, no el estado: un lote con retenidas no detiene la corrida.
     if (result.nextCursor) {

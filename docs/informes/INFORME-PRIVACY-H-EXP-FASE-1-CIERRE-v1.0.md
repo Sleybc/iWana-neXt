@@ -3,10 +3,12 @@
 **Versión:** 1.0
 **Fecha:** 2026-11-09 · **Actualizado:** 2026-12-29 (§8)
 **Autor:** AI-DOCS (B5)
-**Estado:** Construcción de la Fase 1 cerrada: G6 y G6.5 GO. **G7 sigue bloqueado** (§5): el job aún no está habilitado ni demostrado en operación
-**Spec:** [2026-11-07-privacy-h-exp-retencion-spec.md](../specs/2026-11-07-privacy-h-exp-retencion-spec.md) v1.1 · **Plan:** [orquestación](../plans/2026-11-07-privacy-h-exp-fase-1-orquestacion.md) v1.0 · **ADRs:** [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md), [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md) · **HLD:** [Privacy v1.6](../hlds/HLD-PRIVACY-HABEAS-DATA-v1.6.md)
+**Estado:** Construcción de la Fase 1 cerrada: G6 y G6.5 GO. **G7 sigue bloqueado** (§5): la tarea diaria solo clasifica (§8) y falta demostrarla en operación
+**Spec:** [2026-11-07-privacy-h-exp-retencion-spec.md](../specs/2026-11-07-privacy-h-exp-retencion-spec.md) v1.2 · **Plan:** [orquestación](../plans/2026-11-07-privacy-h-exp-fase-1-orquestacion.md) v1.0 · **ADRs:** [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md), [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md) · **HLD:** [Privacy v1.6](../hlds/HLD-PRIVACY-HABEAS-DATA-v1.6.md)
 
 ## 1. Resultado
+
+> **Desde el 2026-12-29 nada se anonimiza ni se minimiza solo: decide una persona** (§8, «Decide una persona»). Lo que sigue describe el cierre original de la fase.
 
 Un titular con `DATOS_BLOQUEADOS` cuyo deber de conservación vence se anonimiza sin radicar otra solicitud y sin reescribir la resolución `NO_PROCEDENTE` histórica. Los prospectos descartados sin contrato vencen a los 24 meses con reloj propio (`PQR_SOPORTES`, 3 años desde la respuesta, ADR-104). Las solicitudes terminales se minimizan a metadatos a los 5 años, con `closed_at` explícito y backfill determinista para `TRASLADADA`/`DESISTIDA`. Cada objetivo deja su fila en el ledger `privacy_retention_expiry_runs` (migración tenant 179), que es la garantía de idempotencia. El barrido lo ejecuta un job diario procesado en la propia API (ADR-105, opción B) y el mismo motor expone el CLI `privacy:expire-retention` con dry-run por defecto. CA-EXP-01 a 09 y 12 a 16 demostrados; CA-EXP-10 y 11 quedan para la Fase 2.
 
@@ -188,7 +190,7 @@ El deber de conservación solo contaba los suscriptores enlazados a la ficha: co
 | Mismo tipo y número, sin deber | Se detiene: sus datos quedarían fuera (`UNRECONCILED_TITULAR`) |
 | Otro tipo o sin tipo, NIT que solo difiere en el dígito de verificación, o número ilegible | Se detiene hasta que una persona lo revise (`TITULAR_DOCUMENT_REVIEW`; el vencimiento lo deja pendiente) |
 
-Un prospecto descartado tampoco se anonimiza si hay uno con su número. La aplicación ya no crea suscriptores sin ficha: son datos antiguos o cargados por fuera. Contarlos antes de desplegar (runbook §5.1).
+Para un prospecto descartado rige la regla posterior de «Decide una persona». La aplicación ya no crea suscriptores sin ficha: son datos antiguos o cargados por fuera. Contarlos antes de desplegar (runbook §5.1).
 
 **Carga medida con 5.000:** vista previa 0,6 s y resolver 1,3 s (primera versión del arreglo); 40 titulares en el vencimiento, de 32 a 47 s.
 
@@ -229,6 +231,31 @@ Con el permiso de Terceros se puede quitar solo ese rol ([ADR-094](../adrs/ADR-0
 
 **Pruebas:** rojas antes y verdes después, con PostgreSQL real. Junto con el cambio de tickets: api 809/12.617 y 11 omitidas, integración 61/861 y 5 omitidas. Hay una prueba unitaria menos: dos comprobaban el registro de auditoría anterior, que ahora cubre la integración, y se agregó una en Inventario. `sec-eng`: GO.
 
+### Decide una persona, y prospectos con deber vigente (2026-12-29)
+
+El dueño decidió que el sistema no borre datos por su cuenta ([ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md) enmienda 1.4 y [ADR-104](../adrs/ADR-104-Enmienda-ADR-094-D7-Retencion-PQR-y-Veracidad.md) enmienda 1.2). Se entrega en dos partes; esta es la primera:
+
+- **La tarea diaria solo clasifica:** lo vencido queda `PENDING` y lo dudoso en `ATTENTION_REQUIRED`, en los tres grupos. No cambia datos de dominio.
+- **`privacy:expire-retention` pierde `--apply`.** `--verify-only` informa aparte lo que espera decisión.
+- **Prospectos:** una sola decisión para vista previa, conteos y tarea. Se conserva mientras la misma persona tenga un deber vigente en cualquier ficha, suscriptor u otra oportunidad con PQR (abierta, o respondida hace menos de 3 años); con dudas de identidad queda para revisión; sin nada de eso, vence a los 24 meses. Detalle en el HLD §6.9.
+
+**Retiene más tiempo que antes.** Es una decisión de producto, sin criterio jurídico propio: conviene validarla con asesoría legal, sobre todo el tiempo máximo para decidir. Los 3 años tras la respuesta son la regla de ADR-104, aplicada aquí por criterio técnico.
+
+**Segunda parte, sin empezar:** lista de vencidos y acción por caso en Privacidad, con `privacy.manage`. Hasta entonces lo vencido se conserva; un titular bloqueado se puede tratar con el Anexo A del runbook.
+
+**Pruebas:** rojas antes y verdes después, con PostgreSQL y Redis reales: un vencido de cada grupo por el procesador, contrato y alta simultáneos, y PQR simultánea. `retention-expiry-mode.arch.spec.ts` falla si un proceso vuelve a anonimizar por lote.
+
+| Comprobación, sobre `550f55ad` más este cambio | Resultado |
+| --- | --- |
+| Unitarias de api, suites/pruebas | 811/12.648 y 11 omitidas. Sin este cambio, 810/12.643 (calculado con las suites tocadas) |
+| Integración de los mismos módulos | 63/953 y 5 omitidas (`reencrypt-aes.pii`, por su propia condición). En `7159c3cf`, 61/861 y 5 |
+| Typecheck de api y worker, y ESLint de api | Sin errores; 6 avisos previos |
+| `sec-eng` | GO, tras dos NO-GO por contratos que no se veían |
+
+**Costo con 1.000 prospectos:** vista previa 2,4 s y tarea completa 4,4 s; en el peor caso, 21,6 y 28,2 s. Sin índice ni migración.
+
+**Al desplegar:** volver a una versión anterior reactiva la anonimización automática (runbook §A.4).
+
 ### Gates
 
 | Gate sobre el código final | Resultado (línea base) |
@@ -248,17 +275,21 @@ Con el permiso de Terceros se puede quitar solo ese rol ([ADR-094](../adrs/ADR-0
 | Severidad (`sec-eng`) | Defecto | Corrección propuesta |
 | --- | --- | --- |
 | Media, reproducido | No hay forma de enlazar un suscriptor antiguo a su ficha. Sin deber vigente, la supresión solo se puede rechazar con «Otro motivo», y el bloqueo marca la ficha, no al suscriptor | Herramienta para enlazarlo |
-| Media, reproducido; sin clasificar por `sec-eng` | Un prospecto descartado se anonimiza aunque una ficha con su mismo número tenga un contrato abierto | Evaluar también las fichas con su número |
 | Baja, leído en el código | Una compra que se registra a la vez que se quita el rol y se suprime a la persona puede quedar a nombre de una ficha anonimizada | Que Compras reserve la ficha al registrar |
 | Baja, leído en el código | El portal no tiene botón para quitar el rol | Agregarlo en Terceros |
+| Sin clasificar | Los datos de proveedores no tienen plazo de conservación definido: con perfil o compras no canceladas no se pueden suprimir, tampoco pasados 10 años | Definir el plazo con una fuente legal oficial y enmendar ADR-094 D7 antes de programarlo |
+| Baja, leído en el código | `--verify-only` no indica si la tarea diaria corre, y falla entero si alguien usa los datos de un titular en ese momento | Informar la última clasificación y contar aparte lo que está en uso (segunda parte) |
+| Baja, leído en el código | La tarea para clasificar el destino de un traslado ya no se crea en la corrida diaria | Avisarlo en la pantalla de la segunda parte |
+| Baja, leído en el código | Una PQR en otra oportunidad con número ilegible no deja en revisión al prospecto | Tratarla como duda (segunda parte) |
+| Baja, reproducido | Las fichas fusionadas no se siguen hasta la vigente al decidir sobre un prospecto. Ningún código fusiona fichas hoy | Seguir el enlace antes de que exista la fusión |
+| Sin medir | Un número ilegible puede dejar en revisión a varios prospectos | Contarlos antes de desplegar y corregirlos |
 | Baja, reproducido | Dos fichas repetidas y bloqueadas, el motor en marcha y una supresión nueva de ambas pueden interbloquearse. PostgreSQL cancela una, sin borrar a medias | Soltar los cerrojos del titular que el motor no pudo tratar |
-| Baja, reproducido | La revocación contractual se resuelve sin aviso si el suscriptor con contrato abierto es dudoso (otro tipo o número ilegible). No borra datos | Pedir la misma revisión |
+| Baja, reproducido | La revocación contractual no pide revisión cuando el documento del suscriptor no se pudo conciliar. No borra datos | Pedir la misma revisión |
 | Baja, reproducido | El vencimiento descifra todos los suscriptores sin ficha varias veces por titular, y repite el aviso de número ilegible por cada uno | Leerlos una vez por corrida y releerlos antes de borrar |
 | Baja, reproducido | Rechazar dos veces la misma solicitud responde 500 en vez de 409 | Encargo aparte |
-| Baja, leído en el código | Un prospecto descartado con NIT y dígito pegado no se compara con un suscriptor sin ficha con la cédula base | Comparar también esa variante |
-| Baja, reproducido | Un suscriptor sin ficha insertado por SQL durante el borrado no lo detiene | No cargar datos mientras se suprime |
+| Baja, reproducido | Una carga de datos por fuera de la aplicación durante una supresión no se detecta | No cargar datos mientras se suprime |
 | Media, por medir | Las fichas sin número cifrado no se pueden suprimir, revocar ni rechazar por deber legal si lo pide el titular | Contarlas antes de desplegar (runbook §5.1) y correr `backfill:party-pii` |
-| Baja, reproducido | El aviso al radicar permite probar, con `privacy.manage`, si un número es el de una ficha. En una suplantación con un contrato que no es suyo, el acierto responde 422 sin quedar auditado | Auditar también ese fallo |
+| Baja, reproducido | Un rechazo al validar el documento al radicar no queda auditado | Auditarlo y uniformar la respuesta |
 | Baja, leído en el código | El aviso lee la ficha sin cerrojo, y no salta si la ficha no tiene número o solo difiere el tipo. La supresión y la revocación comprueban el número al resolver | Ninguna por ahora |
 | Baja, reproducido | Si la ficha se anonimizó con el CLI y solo hay solicitudes de terceros, la marca queda abierta y el motor la reporta en cada corrida | Cerrarla cuando la ficha ya está anonimizada |
 | Baja, leído en el código | El vencimiento automático no anonimiza fichas repetidas: quedan en `UNRECONCILED_SCOPE` | Nueva solicitud de supresión al terminar el deber |

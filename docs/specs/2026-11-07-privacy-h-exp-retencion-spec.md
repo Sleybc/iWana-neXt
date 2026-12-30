@@ -1,6 +1,7 @@
 # Spec — Privacy · H-EXP · Anonimización al vencer la retención
 
-**Versión:** 1.1  
+**Versión:** 1.2  
+**Cambio v1.1 → v1.2 (2026-12-29):** decisión del dueño, «que decida una persona». Ningún proceso anonimiza ni minimiza por vencimiento: la tarea diaria solo clasifica y el CLI pierde `--apply` (ADR-094 enmienda 1.4, ADR-104 enmienda 1.2). Donde esta spec dice que el barrido anonimiza o minimiza, se entiende «deja pendiente de decisión»; la revalidación, los bloqueos y la verificación aplican al ejecutar cada caso, en la entrega siguiente.  
 **Cambio v1.0 → v1.1 (2026-11-07):** decisión del CTO de procesar el job en la API (opción B, ADR-105); §6 reescrita sin ruta interna ni token de workload. H-EXP se divide en dos fases (§8): la Fase 1 cierra el bloqueo de G7; la Fase 2 (autorizaciones y borrado físico en Media) va antes del primer vencimiento posible de una autorización.  
 **Fecha:** 2026-11-07  
 **Estado:** Aprobada. G0 del CTO el 2026-11-07: §10, puntos 1 a 4, con ADR-105. Sin implementación ni G7  
@@ -66,7 +67,7 @@ El mismo fallo cerrado aplica si un expediente con su documento está enlazado a
 
 **Negada por un contrato vigente (2026-12-29, decisión del dueño).** Una supresión negada solo por `DEBER_CONTRACTUAL` nunca se anonimiza sola. Cuando ya no hay contrato abierto ni plazo vigente en ninguna ficha con el mismo tipo y número, el barrido crea la tarea `REVISAR_SUPRESION_NEGADA` (5 días hábiles, una por titular, en su negativa más reciente) y una persona decide y deja la nota. Un contrato o una factura sin fecha válida también se revisa a mano. Una marca abierta sin ninguna negativa por `DEBER_LEGAL_CONSERVACION` tampoco anonimiza: pasa a revisión.
 
-La expiración de prospectos y la minimización de solicitudes son fases explícitas del mismo barrido; no dependen de que exista una marca ni una solicitud de supresión, salvo la supresión negada de un titular bloqueado, que espera a que se anonimice (D-EXP-3). El descarte debe estar demostrado y no haber contratos o deberes sobrevenidos. No incluir prospectos activos por antigüedad.
+La expiración de prospectos y la minimización de solicitudes son fases explícitas del mismo barrido; no dependen de que exista una marca ni una solicitud de supresión, salvo la supresión negada de un titular bloqueado, que espera a que se anonimice (D-EXP-3). El descarte debe estar demostrado y no haber contratos o deberes sobrevenidos. No incluir prospectos activos por antigüedad. Un prospecto no vence mientras la misma persona tenga un deber vigente en cualquier ficha, suscriptor u otra oportunidad; con dudas de identidad, `UNRECONCILED_SCOPE` (ADR-094, enmienda 1.4).
 
 ## 4. Minimización del paquete de solicitudes y evidencia
 
@@ -124,7 +125,7 @@ El consumidor resuelve `schema_name` desde `public.tenants` por ID, exige estado
 
 ## 7. Operación y verificación
 
-CLI nuevo `apps/api/src/cli/expire-retention.ts`, registrado como `privacy:expire-retention`: `--tenant <uuid|slug>` obligatorio, dry-run por defecto, `--apply` y `--verify-only` excluyentes. Resuelve tenant desde registro y usa el mismo motor. No acepta esquema, fecha arbitraria ni flag para ignorar deberes. La ejecución desatendida es el job de §6, en la API; el CLI no sustituye su prueba de programación y recuperación.
+CLI nuevo `apps/api/src/cli/expire-retention.ts`, registrado como `privacy:expire-retention`: `--tenant <uuid|slug>` obligatorio, dry-run por defecto y `--verify-only` (`--apply` se retiró en v1.2). Resuelve tenant desde registro y usa el mismo motor. No acepta esquema, fecha arbitraria ni flag para ignorar deberes. La ejecución desatendida es el job de §6, en la API; el CLI no sustituye su prueba de programación y recuperación.
 
 Conservar `anonymize-titular --verify-only` para las reglas ya implementadas. H-EXP añade verificación específica de solicitudes, autorizaciones, Media, tareas vencidas y candidatos vencidos sin procesar: el cero del CLI antiguo no prueba H-EXP. La salida por tenant distingue `scanned=0` de «se verificaron candidatos»: un entorno sin candidatos no demuestra el caso positivo.
 
