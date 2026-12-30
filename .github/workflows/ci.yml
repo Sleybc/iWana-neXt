@@ -1234,7 +1234,7 @@ jobs:
       # Presupuestos de latencia N1/N2/N3 (HLD §7) sin otras suites en paralelo.
       # Mismo umbral de 300 ms; solo cambia que nada compite por la CPU ni por la base.
       - name: Integration tests — API presupuestos de latencia (en serie)
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         timeout-minutes: 6
         shell: bash
         run: |
@@ -1257,7 +1257,7 @@ jobs:
       # fija producción (apps/worker/Dockerfile). Sin --with-deps: el runner ya trae Chrome y sus
       # librerías, y apt sumaría más tiempo que la propia descarga.
       - name: Install Chromium headless shell (PDF del worker)
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         timeout-minutes: 3
         run: pnpm --filter @iwana/worker exec playwright-core install --only-shell chromium
 
@@ -1267,7 +1267,7 @@ jobs:
       # pone el paso en rojo si una suite se omite entera sin estar en
       # apps/worker/integration-expected-skips.json. Un fallo de Jest corta el paso antes.
       - name: Integration tests — worker contra PostgreSQL y Redis reales
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         timeout-minutes: 5
         shell: bash
         env:

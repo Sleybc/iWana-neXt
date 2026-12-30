@@ -90,6 +90,8 @@ La corrida 52511788666 (`f6ab3f34`), en verde, tardó 26,8 min: E2E portal parte
 
 La segunda terminó en rojo solo por `unit-api-gate`, que no reconocía el estado `focused` de Jest (suite en verde con pruebas omitidas); todas las pruebas pasaron. La tercera quedó en verde, con la misma cobertura unida que sin partir (47,39 % de sentencias). El límite pasa a ser R4.1, cuya preparación fija cuesta varios minutos por parte, y las imágenes de producción cuando cambia `package.json` (sin caché, unos 11).
 
+La corrida 52728580513 (`d0471f82`, solo documentación) tardó 13,9 min: la parte 1 de integración cayó en un runner lento (13,3) con todos los pasos que corren una vez. Se reparten entre las partes 1 y 3; con los tiempos de las cuatro corridas, la parte más lenta quedaría entre 9,4 y 11,5 min (cálculo).
+
 ## 4. Política de commit y push
 
 | Acción | Sí, cuando… | No, cuando… |

@@ -567,17 +567,17 @@ test('la integración de la API se reparte en las partes que consolida su agrega
   // Los comentarios del job nombran ambas opciones para explicar por qué no se usan.
   assert.doesNotMatch(job.replace(/^\s*#.*$/gmu, ''), /continue-on-error|passWithNoTests/);
   assert.match(job, /name: integration-api-results-\$\{\{ matrix\.shard \}\}\n/);
-  // Los pasos que corren una sola vez van en la 1, la que menos suites recibe de `jest --shard`.
+  // Los pasos que corren una sola vez evitan la 2, la que más suites largas recibe de `jest --shard`.
   const step = (name) => job.slice(job.indexOf(`- name: ${name}`)).split('\n      - ')[0];
-  for (const name of [
-    'Unit tests — freno de ingreso con Redis real',
-    'Integration tests — migración 089',
-    'Integration tests — API presupuestos de latencia',
-    'Install Chromium headless shell',
-    'Integration tests — worker',
+  for (const [name, shard] of [
+    ['Unit tests — freno de ingreso con Redis real', 1],
+    ['Integration tests — migración 089', 1],
+    ['Integration tests — API presupuestos de latencia', 3],
+    ['Install Chromium headless shell', 3],
+    ['Integration tests — worker', 3],
   ]) {
     assert.ok(job.includes(`- name: ${name}`), `falta el paso «${name}»`);
-    assert.ok(step(name).includes('if: matrix.shard == 1\n'), `«${name}» va en la 1`);
+    assert.ok(step(name).includes(`if: matrix.shard == ${shard}\n`), `«${name}» va en la ${shard}`);
   }
   assert.equal(job.match(/^ {8}if:/gm).length, 5, 'ningún otro paso se condiciona');
   assert.match(step('Integration tests — API (PostgreSQL real)'), /--outputFile="\$report"\n/);
