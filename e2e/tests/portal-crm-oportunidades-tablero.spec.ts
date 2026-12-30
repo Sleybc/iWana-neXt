@@ -1033,7 +1033,7 @@ for (const env of ENVIRONMENTS) {
       await expect(
         page.locator('[aria-label="Reparto de Abiertas"] [aria-pressed="true"]'),
       ).toHaveCount(0);
-      expect(queryOf(page)).toEqual({ view: null, status: null });
+      await expect.poll(() => queryOf(page)).toEqual({ view: null, status: null });
       await expectList(page, 'Abiertas', 5, env.mobile);
       await page.getByRole('button', { name: 'Cerrar aviso' }).click();
       await expect(page.getByText('Oportunidad creada', { exact: true })).toHaveCount(0);
@@ -1765,7 +1765,7 @@ test.describe('Tablero de oportunidades · tarjetas y etapas que filtran (§3.24
 
     await expect(page.getByText('«Empresa Demo SAS» quedó en «Nuevo», en Abiertas.')).toBeVisible();
     expect(mocks.created).toHaveLength(1);
-    expect(queryOf(page)).toEqual({ view: null, status: null });
+    await expect.poll(() => queryOf(page)).toEqual({ view: null, status: null });
     await expect(cardButton(page, 'Abiertas')).toHaveAttribute('aria-pressed', 'true');
     await expect(cardButton(page, 'Abiertas')).toHaveAccessibleName(/^Abiertas\s*11\s/);
     await expect(cardButton(page, 'Total')).toHaveAccessibleName(/^Total\s*18\s/);

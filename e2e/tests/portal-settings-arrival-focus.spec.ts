@@ -35,8 +35,20 @@ test('foco de llegada: no se mueve en la primera carga y va al título al navega
       : route.fulfill({ status: 404, json: { code: 'E2E_UNMOCKED' } });
   });
 
-  // `networkidle`: ninguna evaluación antes de que la pantalla monte, por la misma razón.
-  await page.goto('/dashboard/settings/rules?tab=tax-simulator', { waitUntil: 'networkidle' });
+  // Ninguna evaluación antes de que la pantalla monte, por la misma razón: la propia página avisa por
+  // consola cuando React ya tomó el título y quedó sin trabajo pendiente.
+  await page.addInitScript(() => {
+    const check = () => {
+      const title = document.querySelector('h1');
+      const mounted = title && Object.keys(title).some((key) => key.startsWith('__reactFiber'));
+      if (mounted) requestIdleCallback(() => console.info('pantalla montada'));
+      else setTimeout(check, 50);
+    };
+    check();
+  });
+  const mounted = page.waitForEvent('console', (message) => message.text() === 'pantalla montada');
+  await page.goto('/dashboard/settings/rules?tab=tax-simulator');
+  await mounted;
   const title = page.getByRole('heading', { level: 1 });
   await expect(title).toBeVisible();
   await expect(title).not.toBeFocused();

@@ -51,7 +51,8 @@ const PORTAL_ORIGIN = portalOrigin();
 export default defineConfig({
   testDir: './tests',
   testMatch: /portal-.*\.spec\.ts/,
-  timeout: 30_000,
+  // Con la CPU frenada, el límite por prueba crece igual; el de cada `expect` no, para cazar carreras.
+  timeout: 30_000 * (Number(process.env.PREPUSH_CPU_THROTTLE) || 1),
   expect: {
     timeout: 10_000,
   },
