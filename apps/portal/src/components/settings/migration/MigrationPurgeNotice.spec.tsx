@@ -7,11 +7,12 @@ import { ApiError, migrationApi } from '@/lib/api-client';
 import { MigrationPurgeNotice } from './MigrationPurgeNotice';
 
 const mockAllowed = { current: true };
+const mockPermissions = {
+  hasPermission: (key: AccessPermissionKey) =>
+    mockAllowed.current && key === AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
+};
 jest.mock('@/components/access-control/permissions-context', () => ({
-  usePermissions: () => ({
-    hasPermission: (key: AccessPermissionKey) =>
-      mockAllowed.current && key === AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE,
-  }),
+  usePermissions: () => mockPermissions,
 }));
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
