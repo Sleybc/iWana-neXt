@@ -10,7 +10,8 @@ export interface SettingsSearchMatch {
 /** Sirven para buscar, pero nunca se escriben en pantalla (spec §4). */
 const INTERNAL_SYNONYMS = new Set(['2fa', 'mfa']);
 
-const normalize = (text: string) =>
+/** Sin tildes, mayúsculas ni espacios de más. */
+export const normalize = (text: string) =>
   text
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')

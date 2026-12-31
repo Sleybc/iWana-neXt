@@ -100,6 +100,7 @@ import {
 } from './mod00-settings-labels';
 import { mergeKeys, rebaseForm, SectionChangedAlert, useSectionConflict } from './section-conflict';
 import { invalidateSettingsSource } from './settings-cache';
+import { normalize as normalizeSearchText } from './settings-search';
 import { SettingsReadOnlyNotice } from './SettingsReadOnlyNotice';
 
 const profileFormSchema = z.object({
@@ -401,6 +402,34 @@ function ProfileRowActions({
   );
 }
 
+function ProfileAccessAction({
+  profile,
+  canWrite,
+  onOpen,
+}: {
+  profile: AccessProfileView;
+  canWrite: boolean;
+  onOpen: (profile: AccessProfileView) => void;
+}) {
+  const label = canWrite
+    ? ACCESS_SETTINGS_COPY.changeAccessAction
+    : ACCESS_SETTINGS_COPY.viewAccessAction;
+
+  return (
+    <Button
+      type="button"
+      variant="link"
+      size="lg"
+      // A dos columnas la tabla no tiene holgura: el rótulo se parte antes que desplazarla.
+      className="text-left whitespace-normal"
+      aria-label={`${label} de ${profile.name}`}
+      onClick={() => onOpen(profile)}
+    >
+      {label}
+    </Button>
+  );
+}
+
 export function AccessControlSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
   const [catalog, setCatalog] = useState<AccessPermissionsCatalog | null>(null);
@@ -424,6 +453,11 @@ export function AccessControlSettingsClient() {
   const [profilePendingDeletion, setProfilePendingDeletion] = useState<AccessProfileView | null>(
     null,
   );
+  // Perfil que se quiere abrir con cambios sin guardar en el actual; espera la confirmación.
+  const [profilePendingOpen, setProfilePendingOpen] = useState<{
+    profile: AccessProfileView;
+    focusPanel: boolean;
+  } | null>(null);
   const [activePermissionModule, setActivePermissionModule] = useState<string | null>(null);
   const [permissionSearch, setPermissionSearch] = useState('');
   const [draftMfaRequiredAll, setDraftMfaRequiredAll] = useState(false);
@@ -436,6 +470,7 @@ export function AccessControlSettingsClient() {
   const creationDraftRef = useRef<CreationDraftState | null>(null);
   const selectedProfileIdRef = useRef<string | null>(null);
   const profilesRef = useRef<AccessProfileView[]>([]);
+  const permissionsPanelRef = useRef<HTMLDivElement>(null);
   const permissionsTitleRef = useRef<HTMLHeadingElement>(null);
   // Tras «Cargar la versión actual»: la sección abierta y la finalidad escrita no se pierden.
   const keepModuleRef = useRef(false);
@@ -804,21 +839,32 @@ export function AccessControlSettingsClient() {
     [activePermissionModule, permissionModules],
   );
 
-  const filteredActivePermissions = useMemo(() => {
-    if (!activePermissionModuleConfig) {
-      return [] as AccessPermissionCatalogEntry[];
-    }
+  const normalizedSearch = normalizeSearchText(permissionSearch);
 
-    const normalizedSearch = permissionSearch.trim().toLocaleLowerCase('es');
-
+  // Con texto se busca en todas las secciones, por acceso o por nombre de sección; sin texto, la elegida.
+  const visiblePermissionGroups = useMemo(() => {
     if (!normalizedSearch) {
-      return activePermissionModuleConfig.permissions;
+      return activePermissionModuleConfig ? [activePermissionModuleConfig] : [];
     }
 
-    return activePermissionModuleConfig.permissions.filter((permission) =>
-      permission.description.toLocaleLowerCase('es').includes(normalizedSearch),
-    );
-  }, [activePermissionModuleConfig, permissionSearch]);
+    return permissionModules
+      .map(({ moduleKey, permissions }) => ({
+        moduleKey,
+        permissions: permissions.filter((permission) =>
+          normalizeSearchText(
+            `${getAccessModuleLabel(moduleKey)} ${permission.description}`,
+          ).includes(normalizedSearch),
+        ),
+      }))
+      .filter((group) => group.permissions.length > 0);
+  }, [activePermissionModuleConfig, normalizedSearch, permissionModules]);
+  const visiblePermissionCount = visiblePermissionGroups.reduce(
+    (total, group) => total + group.permissions.length,
+    0,
+  );
+  const searchablePermissionCount = normalizedSearch
+    ? assignablePermissionEntries.length
+    : (activePermissionModuleConfig?.permissions.length ?? 0);
 
   const systemTemplates = useMemo(() => profiles.filter((profile) => profile.isSystem), [profiles]);
 
@@ -952,11 +998,37 @@ export function AccessControlSettingsClient() {
     }
   }, [draftMfaRequiredAll, tenantSettings]);
 
-  function selectProfile(profile: AccessProfileView) {
-    setCreationDraft(null);
-    setIsDialogOpen(false);
-    setSelectedProfileId(profile.id);
-    setDraftPermissionKeys(profile.permissions);
+  function openProfile(profile: AccessProfileView, focusPanel: boolean) {
+    setProfilePendingOpen(null);
+    // Volver a abrir el perfil ya abierto no descarta lo marcado sin guardar.
+    if (creationDraft || profile.id !== selectedProfileId) {
+      setCreationDraft(null);
+      setIsDialogOpen(false);
+      setSelectedProfileId(profile.id);
+      setDraftPermissionKeys(profile.permissions);
+    }
+    if (!focusPanel) return;
+    // En el siguiente cuadro: la confirmación ya devolvió el foco y la página ya tiene su alto.
+    window.requestAnimationFrame(() => {
+      permissionsPanelRef.current?.scrollIntoView({ block: 'nearest' });
+      permissionsTitleRef.current?.focus({ preventScroll: true });
+    });
+  }
+
+  function requestProfile(profile: AccessProfileView, focusPanel = false) {
+    // No usa `guarded` de `useLeaveGuard`: su condición incluye la política de autenticación, que
+    // no se pierde aquí, y al confirmar dejaría de protegerla.
+    const losesChanges =
+      creationDraft !== null ||
+      (selectedProfile !== null &&
+        profile.id !== selectedProfile.id &&
+        (hasPermissionChanges ||
+          (getValues('purpose').trim() || null) !== (selectedProfile.purpose ?? null)));
+    if (losesChanges) {
+      setProfilePendingOpen({ profile, focusPanel });
+      return;
+    }
+    openProfile(profile, focusPanel);
   }
 
   function cancelCreationDraft() {
@@ -1313,6 +1385,8 @@ export function AccessControlSettingsClient() {
         permissionKeys,
         expectedPermissionKeys: selectedProfile.permissions,
       });
+      // Guardar no cambia la sección elegida ni borra la búsqueda.
+      if (selectedProfileIdRef.current === updated.id) keepModuleRef.current = true;
       setProfiles((current) =>
         current.map((profile) => (profile.id === updated.id ? updated : profile)),
       );
@@ -1566,7 +1640,7 @@ export function AccessControlSettingsClient() {
                               size="lg"
                               aria-label={`Gestionar accesos de ${profile.name}`}
                               aria-pressed={isSelected}
-                              onClick={() => selectProfile(profile)}
+                              onClick={() => requestProfile(profile)}
                             >
                               {profile.name}
                             </Button>
@@ -1587,6 +1661,11 @@ export function AccessControlSettingsClient() {
                                 {profile.isActive ? 'Activo' : 'Inactivo'}
                               </Badge>
                               {isSelected ? <Badge variant="lime">En edición</Badge> : null}
+                              <ProfileAccessAction
+                                profile={profile}
+                                canWrite={canWrite}
+                                onOpen={(target) => requestProfile(target, true)}
+                              />
                             </>
                           }
                           fields={[
@@ -1632,7 +1711,7 @@ export function AccessControlSettingsClient() {
                                 size="lg"
                                 aria-label={`Gestionar accesos de ${profile.name}`}
                                 aria-pressed={isSelected}
-                                onClick={() => selectProfile(profile)}
+                                onClick={() => requestProfile(profile)}
                               >
                                 {profile.name}
                               </Button>
@@ -1646,9 +1725,16 @@ export function AccessControlSettingsClient() {
                               </Badge>
                             </TableCell>
                             <TableCell>
-                              <Badge variant="primary">
-                                {formatAccessCount(profile.permissions.length)}
-                              </Badge>
+                              <div className="flex flex-col items-start">
+                                <Badge variant="primary">
+                                  {formatAccessCount(profile.permissions.length)}
+                                </Badge>
+                                <ProfileAccessAction
+                                  profile={profile}
+                                  canWrite={canWrite}
+                                  onOpen={(target) => requestProfile(target, true)}
+                                />
+                              </div>
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap items-center gap-2">
@@ -1766,6 +1852,8 @@ export function AccessControlSettingsClient() {
 
         <div className="space-y-4">
           <Panel
+            ref={permissionsPanelRef}
+            className="scroll-mt-20"
             titleRef={permissionsTitleRef}
             density={!profileForPermissions ? 'compact' : 'default'}
             title={creationDraft ? 'Accesos del nuevo perfil' : 'Accesos del perfil'}
@@ -1887,23 +1975,35 @@ export function AccessControlSettingsClient() {
                     <div
                       id={`access-permission-panel-${activePermissionModuleConfig.moduleKey}`}
                       role="group"
-                      aria-label={getAccessModuleLabel(activePermissionModuleConfig.moduleKey)}
+                      aria-label={
+                        normalizedSearch
+                          ? ACCESS_SETTINGS_COPY.searchResultsLabel
+                          : getAccessModuleLabel(activePermissionModuleConfig.moduleKey)
+                      }
                       className="space-y-3"
                     >
                       <Card variant="soft" density="compact">
                         <CardContent className="flex flex-col gap-3 @xl/settings:flex-row @xl/settings:items-center @xl/settings:justify-between">
                           <div>
                             <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                              Ajusta solo los accesos de la sección{' '}
-                              <span className="font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                                {getAccessModuleLabel(activePermissionModuleConfig.moduleKey)}
-                              </span>
-                              .
+                              {normalizedSearch ? (
+                                ACCESS_SETTINGS_COPY.searchScopeDescription
+                              ) : (
+                                <>
+                                  Ajusta solo los accesos de la sección{' '}
+                                  <span className="font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                    {getAccessModuleLabel(activePermissionModuleConfig.moduleKey)}
+                                  </span>
+                                  .
+                                </>
+                              )}
                             </p>
-                            <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                              {filteredActivePermissions.length} de{' '}
-                              {activePermissionModuleConfig.permissions.length}{' '}
-                              {activePermissionModuleConfig.permissions.length === 1
+                            <p
+                              role="status"
+                              className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                            >
+                              {visiblePermissionCount} de {searchablePermissionCount}{' '}
+                              {searchablePermissionCount === 1
                                 ? 'acceso visible'
                                 : 'accesos visibles'}
                             </p>
@@ -1914,63 +2014,74 @@ export function AccessControlSettingsClient() {
                             <Input
                               size="lg"
                               id="permission-search"
-                              aria-label="Buscar accesos en esta sección"
+                              aria-label={ACCESS_SETTINGS_COPY.searchLabel}
                               value={permissionSearch}
                               onChange={(event) => setPermissionSearch(event.target.value)}
-                              placeholder="Buscar accesos en esta sección"
+                              placeholder={ACCESS_SETTINGS_COPY.searchLabel}
                             />
                           </div>
                         </CardContent>
                       </Card>
 
-                      {filteredActivePermissions.length > 0 ? (
-                        <Card variant="outline" padding="none">
-                          <ul className="divide-y divide-line-subtle">
-                            {filteredActivePermissions.map((permission) => {
-                              // Un perfil limitado a una sede no admite las claves solo de empresa: si ya
-                              // la trae, la casilla sirve únicamente para quitarla; si no, no se marca.
-                              const companyOnlyScoped =
-                                profileForPermissions?.scopeSiteId != null &&
-                                isCompanyWideOnlyPermissionKey(permission.permissionKey);
-                              const isChecked = draftPermissionKeys.includes(
-                                permission.permissionKey,
-                              );
-                              const hint = companyOnlyScoped
-                                ? ACCESS_SETTINGS_COPY.companyOnlyPermissionHint
-                                : permission.personalData
-                                  ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
-                                  : undefined;
-                              const checkboxId = `access-permission-${permission.id}`;
+                      {visiblePermissionGroups.length > 0 ? (
+                        visiblePermissionGroups.map((group) => (
+                          <div key={group.moduleKey} className="space-y-2">
+                            {normalizedSearch ? (
+                              <h3 className="text-xs font-semibold text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {getAccessModuleLabel(group.moduleKey)}
+                              </h3>
+                            ) : null}
+                            <Card variant="outline" padding="none">
+                              <ul className="divide-y divide-line-subtle">
+                                {group.permissions.map((permission) => {
+                                  // Un perfil limitado a una sede no admite las claves solo de empresa: si ya
+                                  // la trae, la casilla sirve únicamente para quitarla; si no, no se marca.
+                                  const companyOnlyScoped =
+                                    profileForPermissions?.scopeSiteId != null &&
+                                    isCompanyWideOnlyPermissionKey(permission.permissionKey);
+                                  const isChecked = draftPermissionKeys.includes(
+                                    permission.permissionKey,
+                                  );
+                                  const hint = companyOnlyScoped
+                                    ? ACCESS_SETTINGS_COPY.companyOnlyPermissionHint
+                                    : permission.personalData
+                                      ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
+                                      : undefined;
+                                  const checkboxId = `access-permission-${permission.id}`;
 
-                              return (
-                                <li key={permission.id} className="px-3 py-2">
-                                  <Checkbox
-                                    size="lg"
-                                    id={checkboxId}
-                                    label={permission.description}
-                                    checked={isChecked}
-                                    disabled={!canWrite || (companyOnlyScoped && !isChecked)}
-                                    onChange={() => togglePermission(permission.permissionKey)}
-                                    {...(hint ? { 'aria-describedby': `${checkboxId}-hint` } : {})}
-                                  />
-                                  {hint ? (
-                                    <p
-                                      id={`${checkboxId}-hint`}
-                                      className="pl-8 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400 pointer-coarse:pl-11"
-                                    >
-                                      {hint}
-                                    </p>
-                                  ) : null}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </Card>
+                                  return (
+                                    <li key={permission.id} className="px-3 py-2">
+                                      <Checkbox
+                                        size="lg"
+                                        id={checkboxId}
+                                        label={permission.description}
+                                        checked={isChecked}
+                                        disabled={!canWrite || (companyOnlyScoped && !isChecked)}
+                                        onChange={() => togglePermission(permission.permissionKey)}
+                                        {...(hint
+                                          ? { 'aria-describedby': `${checkboxId}-hint` }
+                                          : {})}
+                                      />
+                                      {hint ? (
+                                        <p
+                                          id={`${checkboxId}-hint`}
+                                          className="pl-8 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400 pointer-coarse:pl-11"
+                                        >
+                                          {hint}
+                                        </p>
+                                      ) : null}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </Card>
+                          </div>
+                        ))
                       ) : (
                         <EmptyState
                           variant="embedded"
                           title={ACCESS_SETTINGS_COPY.searchEmptyTitle}
-                          message="Ajusta el texto de búsqueda o cambia de sección para seguir editando accesos."
+                          message={ACCESS_SETTINGS_COPY.searchEmptyDescription}
                           action={
                             <Button
                               type="button"
@@ -2215,6 +2326,31 @@ export function AccessControlSettingsClient() {
           </DialogContent>
         </Dialog>
       ) : null}
+
+      <ConfirmDialog
+        open={profilePendingOpen !== null}
+        onOpenChange={(open) => {
+          if (!open) setProfilePendingOpen(null);
+        }}
+        title={
+          profilePendingOpen
+            ? ACCESS_SETTINGS_COPY.discardDialogTitle(profilePendingOpen.profile.name)
+            : ''
+        }
+        description={
+          creationDraft
+            ? ACCESS_SETTINGS_COPY.discardDraftDescription
+            : ACCESS_SETTINGS_COPY.discardChangesDescription(selectedProfile?.name ?? '')
+        }
+        confirmLabel={ACCESS_SETTINGS_COPY.discardConfirmAction}
+        cancelLabel={ACCESS_SETTINGS_COPY.keepEditingAction}
+        tone="softDestructive"
+        onConfirm={() => {
+          if (profilePendingOpen) {
+            openProfile(profilePendingOpen.profile, profilePendingOpen.focusPanel);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={profilePendingDeletion !== null}

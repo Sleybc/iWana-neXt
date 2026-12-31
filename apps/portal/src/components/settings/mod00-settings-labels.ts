@@ -236,7 +236,14 @@ export const ACCESS_SETTINGS_COPY = {
   backToListAction: 'Volver a la lista',
   saveChangesAction: 'Guardar cambios',
   saveDraftAction: 'Guardar perfil',
-  searchEmptyTitle: 'No encontramos accesos en esta sección',
+  changeAccessAction: 'Cambiar accesos',
+  viewAccessAction: 'Ver accesos',
+  searchLabel: 'Buscar en todos los accesos',
+  searchScopeDescription: 'Resultados de todas las secciones.',
+  searchResultsLabel: 'Resultados de la búsqueda',
+  searchEmptyTitle: 'No encontramos accesos con esa búsqueda',
+  searchEmptyDescription:
+    'Buscamos en todas las secciones. Prueba con otra palabra o con el nombre de una sección.',
   clearSearchAction: 'Limpiar búsqueda',
   permissionFallback: 'Acceso sin descripción',
   keepProfileActiveLabel: 'Mantener perfil activo',
@@ -247,6 +254,12 @@ export const ACCESS_SETTINGS_COPY = {
   loadProfilesError: 'No pudimos cargar los perfiles de acceso. Intenta nuevamente.',
   saveProfileError: 'No pudimos guardar los cambios. Intenta nuevamente.',
   deleteProfileError: 'No pudimos eliminar el perfil. Intenta nuevamente.',
+  discardDialogTitle: (name: string) => `¿Abrir «${name}» sin guardar?`,
+  discardChangesDescription: (name: string) =>
+    `Los cambios de «${name}» que no has guardado se perderán.`,
+  discardDraftDescription: 'El perfil nuevo que estás preparando se perderá.',
+  discardConfirmAction: 'Abrir sin guardar',
+  keepEditingAction: 'Seguir editando',
   deleteDialogTitle: (name: string) => `¿Eliminar el perfil «${name}»?`,
   deleteDialogDescription:
     'Las personas que lo tengan asignado dejarán de usarlo. Esta acción no se puede deshacer.',
@@ -267,7 +280,7 @@ export const ACCESS_SETTINGS_COPY = {
     'No hay accesos para mostrar en este perfil. Consulta con soporte si esperabas ver opciones aquí.',
   noProfileSelectedDescription: 'Elige un perfil de la lista para revisar o cambiar sus accesos.',
   editProfileDescription:
-    'Modifica el nombre, la descripción, el tipo de usuario y la finalidad de este perfil.',
+    'Modifica el nombre, la descripción, el tipo de usuario y la finalidad de este perfil. Los accesos se cambian con «Cambiar accesos», en la lista de perfiles.',
   createProfileDescription:
     'Crea un perfil de acceso para organizar lo que cada equipo puede ver o usar.',
   draftFieldsTitle: 'Datos del nuevo perfil',

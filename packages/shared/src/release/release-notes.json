@@ -1,5 +1,7 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "En Perfiles de acceso, cada perfil tiene «Cambiar accesos» y el buscador encuentra permisos en todas las secciones. Si abres otro perfil sin guardar, el sistema te avisa antes de descartar los cambios."
+  ],
   "releases": [
     {
       "version": "0.2.2",

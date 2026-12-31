@@ -1179,6 +1179,12 @@ describe('AccessControlSettingsClient', () => {
         'Solo se concede a toda la empresa: un perfil limitado a una sede no puede incluirlo.',
       ),
     ).toBeInTheDocument();
+    // Desde los resultados de la búsqueda rige lo mismo.
+    fireEvent.change(screen.getByLabelText('Buscar en todos los accesos'), {
+      target: { value: 'despacho' },
+    });
+    expect(screen.getByRole('group', { name: 'Resultados de la búsqueda' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ver el despacho de campo/)).toBeDisabled();
 
     fireEvent.click(
       (
@@ -1275,17 +1281,17 @@ describe('AccessControlSettingsClient', () => {
 
     expect(screen.getByText('Ver sedes de la organización')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Buscar accesos en esta sección'), {
+    fireEvent.change(screen.getByLabelText('Buscar en todos los accesos'), {
       target: { value: 'sedes' },
     });
 
     expect(screen.getByText('Ver sedes de la organización')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Buscar accesos en esta sección'), {
-      target: { value: 'centro' },
+    fireEvent.change(screen.getByLabelText('Buscar en todos los accesos'), {
+      target: { value: 'factura' },
     });
 
-    expect(screen.getByText('No encontramos accesos en esta sección')).toBeInTheDocument();
+    expect(screen.getByText('No encontramos accesos con esa búsqueda')).toBeInTheDocument();
 
     await user.click(sectionSelect);
     await user.click(await screen.findByRole('option', { name: 'Configuración' }));
@@ -1307,7 +1313,7 @@ describe('AccessControlSettingsClient', () => {
     const sectionSelect = await screen.findByRole('combobox', { name: 'Sección de accesos' });
     await user.click(sectionSelect);
     await user.click(await screen.findByRole('option', { name: 'Configuración' }));
-    const search = screen.getByLabelText('Buscar accesos en esta sección');
+    const search = screen.getByLabelText('Buscar en todos los accesos');
     fireEvent.change(search, { target: { value: 'centro' } });
 
     const access = screen.getByLabelText('Ver centro de Configuración');
@@ -1932,12 +1938,12 @@ describe('AccessControlSettingsClient', () => {
         await screen.findAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })
       )[0]!,
     );
-    fireEvent.change(await screen.findByLabelText('Buscar accesos en esta sección'), {
-      target: { value: 'centro' },
+    fireEvent.change(await screen.findByLabelText('Buscar en todos los accesos'), {
+      target: { value: 'factura' },
     });
 
-    expect(await screen.findByText('No encontramos accesos en esta sección')).toBeInTheDocument();
-    const searchEmpty = screen.getByText('No encontramos accesos en esta sección');
+    expect(await screen.findByText('No encontramos accesos con esa búsqueda')).toBeInTheDocument();
+    const searchEmpty = screen.getByText('No encontramos accesos con esa búsqueda');
     expect(searchEmpty.closest('.bg-iwana-surface-soft')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
 
@@ -2796,7 +2802,7 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.click(profileLinks[0]!);
 
     expect(await screen.findByRole('combobox', { name: 'Sección de accesos' })).toHaveClass('h-11');
-    const search = await screen.findByLabelText('Buscar accesos en esta sección');
+    const search = await screen.findByLabelText('Buscar en todos los accesos');
     expect(search).toHaveClass('h-11');
     const checkboxes = document.querySelectorAll<HTMLInputElement>(
       'input[type="checkbox"][id^="access-permission-"]',
@@ -2807,7 +2813,7 @@ describe('AccessControlSettingsClient', () => {
       expect(box).toHaveClass('size-5');
     });
 
-    fireEvent.change(search, { target: { value: 'centro' } });
+    fireEvent.change(search, { target: { value: 'factura' } });
     expect(await screen.findByRole('button', { name: 'Limpiar búsqueda' })).toHaveClass(
       'min-h-11',
       'min-w-11',
@@ -2866,6 +2872,274 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.click(within(toolbar).getByRole('button', { name: /Limpiar/ }));
 
     expect(tryToLeave()).toBeInTheDocument();
+  });
+
+  describe('acción «Cambiar accesos»', () => {
+    it('abre el perfil y lleva el foco al título del panel, desde la tabla y la lista móvil', async () => {
+      renderAsAdmin();
+      const actions = await screen.findAllByRole('button', {
+        name: 'Cambiar accesos de Perfil Organización',
+      });
+      expect(actions).toHaveLength(2);
+
+      for (const action of actions) {
+        expect(action).toHaveTextContent('Cambiar accesos');
+        expect(action).toHaveClass('min-h-11');
+        fireEvent.click(
+          screen.getAllByRole('button', { name: 'Gestionar accesos de Perfil NOC lectura' })[0]!,
+        );
+        expect(await screen.findByLabelText('Ver centro de Configuración')).toBeChecked();
+
+        fireEvent.click(action);
+
+        await waitFor(() =>
+          expect(screen.getByRole('heading', { name: 'Accesos del perfil' })).toHaveFocus(),
+        );
+        expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+        expect(screen.getByLabelText('Ver sedes de la organización')).toBeChecked();
+      }
+    });
+
+    it('sin permiso de escritura dice «Ver accesos»', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PERMISSIONS_READ,
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+      );
+      renderAsAdmin();
+
+      const action = (
+        await screen.findAllByRole('button', { name: 'Ver accesos de Perfil Organización' })
+      )[0]!;
+      expect(action).toHaveTextContent('Ver accesos');
+      expect(screen.queryByRole('button', { name: /^Cambiar accesos/ })).not.toBeInTheDocument();
+      fireEvent.click(action);
+      expect(await screen.findByLabelText('Ver sedes de la organización')).toBeDisabled();
+    });
+
+    it.each(['Cambiar accesos', 'Gestionar accesos'])(
+      '«%s» del perfil abierto conserva lo marcado sin guardar y el aviso de salida',
+      async (action) => {
+        renderAsAdmin();
+        const access = await screen.findByLabelText('Ver centro de Configuración');
+        fireEvent.click(access);
+        expect(access).not.toBeChecked();
+
+        fireEvent.click(
+          screen.getAllByRole('button', { name: `${action} de Perfil NOC lectura` })[0]!,
+        );
+
+        expect(access).not.toBeChecked();
+        expect(tryToLeave()).toBeInTheDocument();
+      },
+    );
+
+    it('«Editar perfil» dice cómo se cambian los accesos', async () => {
+      renderAsAdmin();
+      fireEvent.click(
+        (await screen.findAllByRole('button', { name: 'Editar perfil Perfil NOC lectura' }))[0]!,
+      );
+      expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(/«Cambiar accesos»/);
+    });
+  });
+
+  describe('abrir otro perfil con cambios sin guardar', () => {
+    const OTHER = 'Perfil Organización';
+    const ask = `¿Abrir «${OTHER}» sin guardar?`;
+    const panelTitle = () => screen.getByRole('heading', { name: 'Accesos del perfil' });
+    const trigger = (verb: string) =>
+      screen.getAllByRole('button', { name: `${verb} de ${OTHER}` })[0]!;
+
+    async function markAccess() {
+      renderAsAdmin();
+      fireEvent.click(await screen.findByLabelText('Ver centro de Configuración'));
+    }
+    async function writePurpose() {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+        accessControlApi: { listPermissions: jest.Mock };
+      };
+      accessControlApi.listPermissions.mockResolvedValue({
+        ...permissionsCatalog,
+        permissions: permissionsCatalog.permissions.map((entry) => ({
+          ...entry,
+          personalData: entry.permissionKey === AccessPermissionKey.SETTINGS_READ,
+        })),
+      });
+      renderAsAdmin();
+      fireEvent.change(await screen.findByLabelText(/Finalidad del uso de datos personales/), {
+        target: { value: 'Atender consultas de los clientes.' },
+      });
+    }
+    async function startDraft() {
+      renderAsAdmin();
+      const peek = await openCreationPeek();
+      fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+      fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'A medias' } });
+    }
+
+    it.each([
+      ['accesos marcados', markAccess, 'Gestionar accesos'],
+      ['accesos marcados', markAccess, 'Cambiar accesos'],
+      ['la finalidad escrita', writePurpose, 'Cambiar accesos'],
+      ['un perfil nuevo', startDraft, 'Cambiar accesos'],
+    ])('con %s, «Abrir sin guardar» abre el otro (%#)', async (_case, change, verb) => {
+      await change();
+      fireEvent.click(trigger(verb));
+      const dialog = within(await screen.findByRole('alertdialog', { name: ask }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Abrir sin guardar' }));
+
+      expect(await screen.findByLabelText('Ver sedes de la organización')).toBeChecked();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.queryByText('Nuevo perfil en preparación')).not.toBeInTheDocument();
+      expect(tryToLeave()).not.toBeInTheDocument();
+      const target = verb === 'Cambiar accesos' ? panelTitle() : trigger(verb);
+      await waitFor(() => expect(target).toHaveFocus());
+    });
+
+    it.each([
+      [
+        'accesos marcados',
+        markAccess,
+        () => expect(screen.getByLabelText('Ver centro de Configuración')).not.toBeChecked(),
+      ],
+      [
+        'la finalidad escrita',
+        writePurpose,
+        () =>
+          expect(screen.getByLabelText(/Finalidad del uso de datos personales/)).toHaveValue(
+            'Atender consultas de los clientes.',
+          ),
+      ],
+      [
+        'un perfil nuevo',
+        startDraft,
+        () => expect(screen.getByLabelText('Nombre')).toHaveValue('A medias'),
+      ],
+    ])(
+      'con %s, «Seguir editando» deja todo y el foco como estaban',
+      async (_case, change, kept) => {
+        await change();
+        const origin = trigger('Cambiar accesos');
+        fireEvent.click(origin);
+        const dialog = within(await screen.findByRole('alertdialog', { name: ask }));
+        fireEvent.click(dialog.getByRole('button', { name: 'Seguir editando' }));
+
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+        kept();
+        expect(trigger('Gestionar accesos')).toHaveAttribute('aria-pressed', 'false');
+        // Un cuadro después sigue ahí: cancelar no lleva al panel.
+        await act(
+          () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())),
+        );
+        expect(origin).toHaveFocus();
+      },
+    );
+
+    it('sin cambios, o solo con la política sin guardar, abre sin preguntar y conserva la política', async () => {
+      renderAsAdmin();
+      const policy = await screen.findByLabelText('Activar verificación en dos pasos obligatoria');
+      await waitFor(() => expect(policy).toBeEnabled());
+      fireEvent.click(trigger('Cambiar accesos'));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(await screen.findByLabelText('Ver sedes de la organización')).toBeChecked();
+
+      fireEvent.click(policy);
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Cambiar accesos de Perfil NOC lectura' })[0]!,
+      );
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(await screen.findByLabelText('Ver centro de Configuración')).toBeChecked();
+      expect(policy).toBeChecked();
+      expect(tryToLeave()).toBeInTheDocument();
+    });
+  });
+
+  describe('búsqueda en todos los accesos', () => {
+    async function search(value: string) {
+      fireEvent.change(await screen.findByLabelText('Buscar en todos los accesos'), {
+        target: { value },
+      });
+      return within(screen.getByRole('group', { name: 'Resultados de la búsqueda' }));
+    }
+
+    it('encuentra en otra sección sin tildes ni mayúsculas, bajo el nombre de su sección', async () => {
+      renderAsAdmin();
+      const results = await search('ORDENES');
+
+      expect(results.getByRole('heading', { name: 'Operaciones de campo' })).toBeInTheDocument();
+      expect(results.getByLabelText('Ejecutar órdenes de trabajo asignadas')).toBeInTheDocument();
+      expect(results.queryByLabelText('Ver centro de Configuración')).not.toBeInTheDocument();
+      // 3 asignables: la clave solo de administrador no se ofrece ni se cuenta.
+      expect(results.getByText('1 de 3 accesos visibles')).toBeInTheDocument();
+    });
+
+    it('agrupa coincidencias de varias secciones y encuentra por nombre de sección', async () => {
+      renderAsAdmin();
+      let results = await search('ver');
+      expect(results.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+        'Configuración',
+        'Sedes y horarios',
+      ]);
+
+      results = await search('horarios');
+      expect(results.getByLabelText('Ver sedes de la organización')).toBeInTheDocument();
+      expect(results.getAllByRole('checkbox')).toHaveLength(1);
+    });
+
+    it('no encuentra claves solo de administrador y el vacío habla de todas las secciones', async () => {
+      renderAsAdmin();
+      const results = await search('administrar perfiles');
+
+      expect(results.getByText('No encontramos accesos con esa búsqueda')).toBeInTheDocument();
+      expect(results.getByText(ACCESS_SETTINGS_COPY.searchEmptyDescription)).toBeInTheDocument();
+      expect(results.getByText('0 de 3 accesos visibles')).toBeInTheDocument();
+    });
+
+    it('marca desde los resultados, guarda y al limpiar vuelve a la sección elegida', async () => {
+      const { accessControlApi } = jest.requireMock('@/lib/api-client') as {
+        accessControlApi: { replaceProfilePermissions: jest.Mock };
+      };
+      const permissionKeys = [
+        AccessPermissionKey.SETTINGS_READ,
+        AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE,
+      ];
+      // `wfm` va antes en el orden de secciones: con un acceso en cada una, sería la preferida.
+      accessControlApi.replaceProfilePermissions.mockResolvedValue({
+        ...profiles[2],
+        permissions: permissionKeys,
+      });
+      renderAsAdmin();
+      const results = await search('ordenes');
+      fireEvent.click(results.getByLabelText('Ejecutar órdenes de trabajo asignadas'));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+      expect(
+        await screen.findByText('Accesos del perfil actualizados correctamente.'),
+      ).toBeInTheDocument();
+      expect(accessControlApi.replaceProfilePermissions).toHaveBeenCalledWith('profile-1', {
+        permissionKeys,
+        expectedPermissionKeys: [AccessPermissionKey.SETTINGS_READ],
+      });
+      const input = screen.getByLabelText('Buscar en todos los accesos');
+      expect(input).toHaveValue('ordenes');
+      expect(results.getByLabelText('Ejecutar órdenes de trabajo asignadas')).toBeChecked();
+
+      fireEvent.change(input, { target: { value: '' } });
+
+      expect(screen.getByRole('group', { name: 'Configuración' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Ver centro de Configuración')).toBeChecked();
+      expect(screen.getByText('1 de 1 acceso visible')).toBeInTheDocument();
+    });
+
+    it('sin permiso de escritura los resultados no se pueden marcar', async () => {
+      grantPermissions(
+        AccessPermissionKey.ACCESS_PERMISSIONS_READ,
+        AccessPermissionKey.ACCESS_PROFILES_READ,
+      );
+      renderAsAdmin();
+      const results = await search('ordenes');
+      expect(results.getByLabelText('Ejecutar órdenes de trabajo asignadas')).toBeDisabled();
+    });
   });
 
   it('con la política cambiada pide confirmación antes de salir', async () => {
@@ -2987,6 +3261,8 @@ describe('AccessControlSettingsClient, edición simultánea de permisos', () => 
     fireEvent.click(
       screen.getAllByRole('button', { name: 'Gestionar accesos de Perfil Organización' })[0]!,
     );
+    // El guardado sigue en curso: lo marcado aún no está guardado y se confirma.
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir sin guardar' }));
     await act(async () => reject(conflict()));
 
     expect(
