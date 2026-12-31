@@ -77,6 +77,20 @@ let cutoffDay = 15;
 let periodStart = '';
 let agendaDate = '';
 
+/**
+ * Corte vigente o siguiente (ADR-102 D5): la agenda solo muestra periodos generados hasta la fecha
+ * consultada, así que un corte ya pasado deja fuera el periodo que se acaba de generar.
+ */
+function nextCutoffDate(today: string, cutoffDay: number): string {
+  const [year, month] = today.split('-').map(Number) as [number, number];
+  const cutoffIn = (m: number) => {
+    const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+    return new Date(Date.UTC(year, m - 1, Math.min(cutoffDay, lastDay))).toISOString().slice(0, 10);
+  };
+  const current = cutoffIn(month);
+  return today <= current ? current : cutoffIn(month + 1);
+}
+
 function bogotaToday(): string {
   return new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'America/Bogota',
@@ -271,7 +285,7 @@ async function createDisposableTenant(): Promise<void> {
   cycleDay = viable[0]!.cycleDay;
   cutoffDay = viable[0]!.cutoffDay;
   periodStart = `${today.slice(0, 8)}${String(cycleDay).padStart(2, '0')}`;
-  agendaDate = `${today.slice(0, 8)}${String(cutoffDay).padStart(2, '0')}`;
+  agendaDate = nextCutoffDate(today, cutoffDay);
 }
 
 /**
