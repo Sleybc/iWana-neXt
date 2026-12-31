@@ -2,6 +2,15 @@
 
 Generado por `pnpm release` desde packages/shared/src/release/release-notes.json; no editar a mano.
 
+## v0.2.2 — 2026-12-31
+
+- En Importaciones, el sistema avisa una semana antes de eliminar los archivos de un lote. Puedes eliminarlos antes o aplazar su borrado hasta 90 días desde que creaste el lote.
+- Inventario tiene Unidades móviles: cada cuadrilla tiene un responsable y sus auxiliares, y ves qué lleva, quiénes la integran y qué entregas faltan por confirmar.
+- Cada técnico confirma desde su celular, en Mi unidad, lo que recibe su cuadrilla, o reporta una diferencia. El material se puede usar mientras confirma.
+- Para cambiar a los integrantes de una cuadrilla se cuenta lo que tiene y todos confirman. Si falta algo, el sistema solicita la baja a nombre de quienes la integraban.
+- Una baja en una unidad móvil guarda la fecha y quiénes la integraban ese día, y la decide una persona ajena.
+- Quien integra o apoya una unidad móvil ya no ajusta sus existencias, cierra sus conteos ni registra ventas, traslados o devoluciones de lo que tiene: lo hace otra persona. El consumo en órdenes de trabajo no cambia.
+
 ## v0.2.1 — 2026-12-27
 
 - Configuración tiene un inicio nuevo, con un buscador y avisos de lo que falta por completar.
