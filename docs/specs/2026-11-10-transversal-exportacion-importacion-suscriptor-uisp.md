@@ -1,6 +1,6 @@
 # Spec — Transversal · Exportación del suscriptor e importación desde UISP
 
-**Versión:** 1.3 (2026-12-31, §3.4 revertir sin archivos; 1.2 del 2026-12-30, §3.4 avisos, borrado manual y aplazamiento de los archivos del lote; 1.1 del 2026-11-12, decisiones D1–D5 del usuario)
+**Versión:** 1.4 (2026-12-31, §3.4 volver a importar a un suprimido; 1.3 del 2026-12-31, §3.4 revertir sin archivos; 1.2 del 2026-12-30, §3.4 avisos, borrado manual y aplazamiento de los archivos del lote; 1.1 del 2026-11-12, decisiones D1–D5 del usuario)
 **Estado:** G0 aprobado por el usuario el 2026-11-12 («Apruebo el G0»); arquitectura en [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md). Insumo para enmendar el PRD maestro (S13, `RF-MIG-*`) y para un ADR de migración y portabilidad
 **Fecha:** 2026-11-10
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -109,6 +109,7 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 | Motivos | Lista cerrada, para no guardar datos personales en texto libre: `REVISION_PENDIENTE` «Falta revisar lo importado», `AUTORES_PENDIENTES` «Falta actualizar autores», `RECLAMO_EN_CURSO` «Hay un reclamo en curso», `OTRO` «Otro motivo» |
 | Ya purgado | Ambas acciones: `409 MIGRATION_BATCH_PURGED` |
 | Titular suprimido | La supresión de un titular adelanta la purga del lote; ese lote no se puede aplazar ni volver a promover: `409 MIGRATION_BATCH_ERASURE_PENDING`. La supresión alcanza todos los lotes donde aparezca, también el registro mínimo de los ya purgados. Si la promoción falló a medias, la salida es revertir |
+| Volver a importar a un suprimido | Si el documento coincide con la huella de una solicitud de supresión ya cumplida, presentada por el propio titular, su `SUSCRIPTOR` se rechaza con `TITULAR_ANONIMIZADO` y lo suyo con `DEPENDE_DE_TITULAR_RECHAZADO`, al simular y de nuevo al promover (ADR-110 D11 v1.8). No se ofrece equivalencia. Sus filas intermedias no guardan datos personales; el ZIP cifrado sigue la retención del lote, que ya no se puede aplazar (`409 MIGRATION_BATCH_ERASURE_PENDING`). No genera pendientes ni observaciones. Vale igual para un anonimizado reconocido por su `external_id`. Sin documento en UISP no se puede reconocer |
 | Lote ocupado | Si otra operación retiene el lote más de lo previsto, ambas acciones responden `409 MIGRATION_BATCH_BUSY`, reintentable |
 | Revertir sin archivos | Retira lo mismo que con archivos: la purga conserva el registro mínimo de los titulares creados o complementados (ADR-110 D10 v1.7), que la reversión borra al terminar. Un lote purgado con una versión anterior a esta regla no lo tiene |
 | Bloqueos de la reversión | Con o sin archivos, responde `409 MIGRATION_REVERT_BLOCKED` también con `PRIVACIDAD_EN_TRAMITE` (solicitud abierta o marca vigente, incluidos los datos bloqueados, de un titular del que el lote trajo algo) y con `DATO_COMPLETADO_MODIFICADO` si se editó un contacto agregado por el lote |
@@ -127,6 +128,7 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 | CA-5 | Un titular anonimizado no se exporta; un estrato importado no fija IVA sin evidencia |
 | CA-6 | Integración contra Postgres real para la promoción y la reversión por lote |
 | CA-7 | Un lote a 7 días o menos de su borrado se avisa en Inicio, lista e informe; aplazarlo quita el aviso y lo conserva en la purga siguiente; borrarlo a mano conserva el informe y lo importado |
+| CA-8 | Tras suprimir a un titular importado, volver a subir su ZIP no crea suscriptor, tercero, contratos, facturas ni tickets, dice el motivo y no impide promover a los demás del lote |
 
 ## 5. Decisiones (usuario, 2026-11-12)
 

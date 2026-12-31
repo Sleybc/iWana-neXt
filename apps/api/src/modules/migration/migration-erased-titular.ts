@@ -23,3 +23,20 @@ export async function hasErasedTitular(
   )) as Array<{ total: number }>;
   return (rows[0]?.total ?? 0) < (parsed.data.entidades.SUSCRIPTOR?.leidos ?? 0);
 }
+
+/**
+ * Lote que volvió a traer a un titular ya suprimido: su ZIP lo contiene, así que su borrado no se
+ * aplaza. No impide promover a los demás.
+ */
+export async function hasRejectedErasedTitular(
+  qr: QueryRunner,
+  tenantId: string,
+  batchId: string,
+): Promise<boolean> {
+  const rows = (await qr.query(
+    `SELECT 1 FROM migration_staging_records
+      WHERE batch_id = $1 AND tenant_id = $2 AND rejection_reason = 'TITULAR_ANONIMIZADO' LIMIT 1`,
+    [batchId, tenantId],
+  )) as unknown[];
+  return rows.length > 0;
+}

@@ -43,6 +43,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * H-1 B2 (spec 2026-11-07-privacy-h1-guc-supresion, D-H1-1 y D-H1-2) sobre la
@@ -354,6 +355,7 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         {

@@ -135,6 +135,7 @@ async function harness(opts: {
     lookup: jest.fn().mockResolvedValue({
       existingHmacs: new Set(),
       anonymizedExternalIds: new Set(),
+      suppressedHmacs: new Set(),
       importedExternalIds: new Set(),
       subscriberIdByHmac: new Map(),
       restrictedSubscriberIds: new Set(),

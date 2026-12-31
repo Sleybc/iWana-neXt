@@ -475,9 +475,12 @@ describeDb('Importación UISP — tareas y actividad por API sobre PostgreSQL re
       audit as never,
       { activeMarks: jest.fn().mockResolvedValue({}) } as never,
     );
-    const titularLookup = new CrmMigrationTitularLookupAdapter({
-      activeMarks: jest.fn().mockResolvedValue({}),
-    } as never);
+    const titularLookup = new CrmMigrationTitularLookupAdapter(
+      {
+        activeMarks: jest.fn().mockResolvedValue({}),
+      } as never,
+      { titularSuppressionRequests: async () => [] } as never,
+    );
     batches = new MigrationBatchesService(
       ds,
       storage as never,

@@ -45,6 +45,7 @@ import {
   MIGRATION_SETTINGS_HREF,
   MIGRATION_TICKET_ATTACHMENT_SKIP_LABELS,
   availablePostponeDays,
+  hasSuppressedPerson,
   externalClientLabel,
   endWithPeriod,
   formatMigrationDate,
@@ -578,8 +579,14 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
   // Borrar a mano: solo un lote importado, con archivos y sin proceso en curso (spec §3.4).
   const canPurgeNow = canReconcile && !purged;
   // Sin días que quepan bajo el tope no se ofrece aplazar (spec §3.4 «Tope»).
-  const canPostpone = !purged && availablePostponeDays(report).length > 0;
-  const postponeExhausted = canPostpone ? '' : ' Ya no se puede aplazar más el borrado.';
+  // Ni con una persona suprimida en el lote: el API respondería 409.
+  const suppressed = hasSuppressedPerson(report);
+  const canPostpone = !purged && !suppressed && availablePostponeDays(report).length > 0;
+  const postponeBlocked = suppressed
+    ? ' El lote incluye a una persona cuyos datos se suprimieron: no se puede aplazar el borrado.'
+    : canPostpone
+      ? ''
+      : ' Ya no se puede aplazar más el borrado.';
   const progress = progressMessage(report);
 
   return (
@@ -670,13 +677,13 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
                   <AlertTitle>{purgeDeadlineSentence(report.purgeAfter)}</AlertTitle>
                   <AlertDescription>
                     {purgeLossSentence(report.status)}
-                    {postponeExhausted}
+                    {postponeBlocked}
                   </AlertDescription>
                 </Alert>
               ) : (
                 <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {purgeDeadlineSentence(report.purgeAfter)}
-                  {postponeExhausted}
+                  {postponeBlocked}
                 </p>
               )}
               <div className="flex flex-wrap gap-2">

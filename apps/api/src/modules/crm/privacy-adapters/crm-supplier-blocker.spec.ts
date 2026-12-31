@@ -30,7 +30,7 @@ describe('B3 — bloqueo de proveedor', () => {
       participant(),
       participant(),
       supplier,
-      undefined,
+      participant(),
       undefined,
       participant(),
     ]) as CrmPersonalDataErasureAdapter;

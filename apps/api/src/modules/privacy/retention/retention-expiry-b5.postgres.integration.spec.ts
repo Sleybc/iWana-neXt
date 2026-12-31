@@ -34,6 +34,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * H-EXP B5 contra PostgreSQL real: P3 de §1.10 del plan — un prospecto que la
@@ -205,6 +206,7 @@ describeWithDb(
           NetworkTitularErasureParticipant,
           SupplierProfileReadAdapter,
           InventoryTitularErasureParticipant,
+          MigrationTitularErasureParticipant,
           CrmPersonalDataErasureAdapter,
           { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
           ConservationDutyService,

@@ -20,6 +20,7 @@ import { UserAccountErasureParticipant } from '../../users/privacy/user-account-
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
 import { MediaTitularErasureParticipant } from './media-titular-erasure.participant';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -104,7 +105,7 @@ describeWithDb('Media erasure por el adaptador API — evidencia de autorizació
       new AssuranceTitularErasureParticipant(config),
       new NetworkTitularErasureParticipant(config),
       new SupplierProfileReadAdapter(),
-      undefined,
+      new MigrationTitularErasureParticipant(config),
       undefined,
       new InventoryTitularErasureParticipant(config),
     );

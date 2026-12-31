@@ -35,6 +35,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * H-EXP B1/B2 contra PostgreSQL real: motor con adaptadores reales sobre la
@@ -154,6 +155,7 @@ describeWithDb('RetentionExpiryService en PostgreSQL real (H-EXP B1/B2)', () => 
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         ConservationDutyService,

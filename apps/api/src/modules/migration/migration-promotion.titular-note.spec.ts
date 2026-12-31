@@ -48,6 +48,7 @@ function build(raw: Record<string, unknown>, complement: boolean) {
     lookup: jest.fn().mockResolvedValue({
       subscriberIdByHmac: new Map([[hmac, subscriberId]]),
       existingHmacs: new Set<string>(),
+      suppressedHmacs: new Set<string>(),
     }),
   };
   const workOrders = workOrderImportPortDouble();

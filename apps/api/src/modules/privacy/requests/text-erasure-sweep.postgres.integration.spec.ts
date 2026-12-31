@@ -75,6 +75,7 @@ import {
   verifyAnonymizedTenant,
 } from '../../../cli/anonymize-titular';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * B4 — barrido de texto libre como integración normal (D-BT-10/12/13, CA-BT-01 a 14).
@@ -315,6 +316,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         {

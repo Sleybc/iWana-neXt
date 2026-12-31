@@ -42,6 +42,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * Vencimiento por titular contra PostgreSQL real: retención de la supresión negada mientras el
@@ -355,6 +356,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         ConservationDutyService,

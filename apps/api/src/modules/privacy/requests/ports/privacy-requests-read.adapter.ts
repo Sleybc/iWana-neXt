@@ -2,13 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   addColombiaBusinessDays,
+  type DocumentTypeParty,
   type ErasureCategory,
   type RequestStatus,
   type RequestSummary,
 } from '@iwana/shared';
 import { DataSource, type EntityManager } from 'typeorm';
 import { bogotaCivilDate, withPrivacyTenant } from '../../ports/privacy-tenant-query';
-import { IPrivacyRequestsReadPort } from './privacy-requests-read.port';
+import {
+  IPrivacyRequestsReadPort,
+  type TitularSuppressionRequest,
+} from './privacy-requests-read.port';
 
 type SummaryRow = {
   id: string;
@@ -89,6 +93,28 @@ export class PrivacyRequestsReadAdapter implements IPrivacyRequestsReadPort {
         };
       });
     });
+  }
+
+  async titularSuppressionRequests(
+    documentHmacs: string[],
+    ctx: { manager: EntityManager; lock?: boolean },
+  ): Promise<TitularSuppressionRequest[]> {
+    if (documentHmacs.length === 0) return [];
+    // `NO KEY UPDATE`: choca con la resolución, el vencimiento y el CLI, no con las claves foráneas.
+    const rows = (await ctx.manager.query(
+      `SELECT id::text AS id, party_id::text AS "partyId",
+              requester_document_hmac AS "documentHmac",
+              requester_document_type AS "documentType", erased_at IS NOT NULL AS erased,
+              (status = 'NO_PROCEDENTE' AND identity_verified_at IS NOT NULL AND COALESCE(
+                 legal_basis IN ('DEBER_LEGAL_CONSERVACION', 'DEBER_CONTRACTUAL'), false)
+              ) AS "deniedForRetention"
+         FROM data_subject_requests
+        WHERE requester_document_hmac = ANY($1::varchar[])
+          AND requester_kind = 'TITULAR' AND "right" = 'SUPRIMIR'
+        ORDER BY id${ctx.lock ? ' FOR NO KEY UPDATE' : ''}`,
+      [documentHmacs],
+    )) as TitularSuppressionRequest[];
+    return rows;
   }
 
   async partyIdsWithRequestNotIn(

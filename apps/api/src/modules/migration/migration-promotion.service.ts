@@ -64,7 +64,10 @@ import {
   type MigrationReadContext,
   type MigrationWriteContext,
 } from './ports/migration-import.ports';
-import { MigrationTitularLookupPort } from './ports/migration-titular-lookup.port';
+import {
+  MigrationTitularLookupPort,
+  type MigrationTitularLookupResult,
+} from './ports/migration-titular-lookup.port';
 import { MigrationUserDirectoryPort } from './ports/migration-user-directory.port';
 import { packageEntries } from './uisp/uisp-parser';
 import { importedText, titularPersonFields } from './uisp/uisp-titular-required';
@@ -105,6 +108,8 @@ import {
   ticketAttachmentPlan,
   type UispTicketAttachmentPlan,
 } from './uisp/uisp-ticket-attachments';
+import { redactedPayload } from './uisp/uisp-simulation';
+import { suppressionCandidate } from './uisp/uisp-suppression-candidates';
 import { SafeZipError, readZipEntries } from './zip/safe-zip-reader';
 
 export const MIGRATION_PROMOTE_ATTEMPTS = 3;
@@ -385,6 +390,10 @@ export class MigrationPromotionService {
       let continued: boolean;
       try {
         continued = await runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
+          // Antes de tomar el lote, en el mismo orden que la supresión (solicitud → titular →
+          // lote): la que esté en curso se espera aquí sin retener nada que ella necesite, y la
+          // que empiece después espera a este commit.
+          await this.titularFacts(qr, tenant.tenantId, group.subscriber, true);
           const state = (await qr.query(
             `SELECT status, purged_at FROM migration_batches
               WHERE id = $1 AND tenant_id = $2 FOR SHARE`,
@@ -974,6 +983,9 @@ export class MigrationPromotionService {
       for (const row of group.rows) {
         if (row.status === 'VALIDO') await this.reject(qr, row, 'DEPENDE_DE_TITULAR_RECHAZADO');
       }
+      if (error.reason === 'TITULAR_ANONIMIZADO') {
+        await this.redact(qr, [group.subscriber, ...group.rows]);
+      }
       return;
     }
     await qr.query('RELEASE SAVEPOINT migration_titular');
@@ -1256,6 +1268,16 @@ export class MigrationPromotionService {
     row: StagedRow,
     mappings: MappingIndex,
   ): Promise<string> {
+    const derived = row.payload.derived;
+    const documentNumber =
+      typeof derived['documentNumber'] === 'string' ? derived['documentNumber'] : null;
+    // Entre la simulación y la promoción pudo suprimirse (D11 v1.8) o darse de alta. Las
+    // solicitudes ya están tomadas: va antes de crear o complementar.
+    const known = await this.titularFacts(qr, ctx.tenantId, row, false);
+    if (known?.facts.suppressedHmacs.has(known.hmac)) {
+      throw new TitularRejected('TITULAR_ANONIMIZADO');
+    }
+    const existingDocument = (known?.facts.existingHmacs.size ?? 0) > 0;
     const read = { manager: qr.manager, tenantId: ctx.tenantId };
     const existing = (await this.crm.findSubscribers(read, [row.external_id])).get(row.external_id);
     if (existing?.anonymized) throw new TitularRejected('TITULAR_ANONIMIZADO');
@@ -1283,21 +1305,10 @@ export class MigrationPromotionService {
       return existing.id;
     }
     if (row.status !== 'VALIDO') throw new TitularRejected('DATOS_INVALIDOS');
-    const derived = row.payload.derived;
     const raw = row.payload.raw ?? {};
     const complementId = complementTarget(row);
     if (complementId) return this.promoteComplement(qr, ctx, row, mappings, complementId);
-    const documentNumber =
-      typeof derived['documentNumber'] === 'string' ? derived['documentNumber'] : null;
-    if (documentNumber) {
-      // Entre la simulación y la promoción pudo darse de alta el mismo titular (D11).
-      const facts = await this.titularLookup.lookup(qr, {
-        tenantId: ctx.tenantId,
-        documentHmacs: [this.crypto.documentHmac(documentNumber)],
-        externalIds: [],
-      });
-      if (facts.existingHmacs.size > 0) throw new TitularRejected('TITULAR_EXISTENTE');
-    }
+    if (existingDocument) throw new TitularRejected('TITULAR_EXISTENTE');
     const tagRefs = Array.isArray(derived['tagRefs']) ? (derived['tagRefs'] as string[]) : [];
     for (const tag of tagRefs) {
       if (!this.mapped(mappings, 'ETIQUETA', tag))
@@ -1347,6 +1358,33 @@ export class MigrationPromotionService {
     return created.subscriberId;
   }
 
+  /** Lo que CRM y Privacidad saben del documento del titular; `null` si no trae documento. */
+  private async titularFacts(
+    qr: QueryRunner,
+    tenantId: string,
+    row: StagedRow,
+    lockSuppressions: boolean,
+  ): Promise<{ hmac: string; facts: MigrationTitularLookupResult } | null> {
+    const derived = row.payload.derived;
+    const documentNumber = derived['documentNumber'];
+    if (typeof documentNumber !== 'string' || !documentNumber) return null;
+    const hmacOf = (document: string) => this.crypto.documentHmac(document);
+    const hmac = hmacOf(documentNumber);
+    const facts = await this.titularLookup.lookup(qr, {
+      tenantId,
+      documentHmacs: [hmac],
+      externalIds: [],
+      suppressionCandidates: [
+        suppressionCandidate(
+          { documentType: derived['documentType'] === 'NIT' ? 'NIT' : 'CC', documentNumber },
+          hmacOf,
+        ),
+      ],
+      lockSuppressions,
+    });
+    return { hmac, facts };
+  }
+
   /**
    * Titular de UISP que complementa un suscriptor existente (spec 2026-11-15 §2.3–§2.4). Dentro
    * del savepoint del titular revalida C2.1–C2.4 (puede haber cambiado desde la simulación),
@@ -1379,6 +1417,8 @@ export class MigrationPromotionService {
       tenantId: ctx.tenantId,
       documentHmacs: [hmac],
       externalIds: [],
+      // La supresión ya se cotejó en `promoteSubscriber`, con la solicitud tomada.
+      suppressionCandidates: [],
     });
     if (facts.subscriberIdByHmac.get(hmac) !== subscriberId) {
       throw new TitularRejected('TITULAR_EXISTENTE');
@@ -1625,6 +1665,18 @@ export class MigrationPromotionService {
         WHERE id = $1 AND status = 'VALIDO'`,
       [row.id, reason],
     );
+  }
+
+  /** El suprimido rechazado y sus dependientes no dejan datos en las intermedias. */
+  private async redact(qr: QueryRunner, rows: StagedRow[]): Promise<void> {
+    for (const row of rows) {
+      await qr.query(
+        `UPDATE migration_staging_records
+            SET payload_encrypted = $2, updated_at = now()
+          WHERE id = $1 AND status = 'RECHAZADO'`,
+        [row.id, this.crypto.encryptPayload(redactedPayload({ ...row.payload }))],
+      );
+    }
   }
 
   private mapped(

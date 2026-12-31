@@ -25,6 +25,7 @@ import {
 } from './migration-titular-disclosure';
 import type { MigrationTenantScope } from './migration-batches.service';
 import { MigrationTitularLookupPort } from './ports/migration-titular-lookup.port';
+import { suppressionCandidate } from './uisp/uisp-suppression-candidates';
 import { externalIdOf } from './uisp/uisp-simulation';
 
 interface MappingRow {
@@ -204,24 +205,26 @@ export class MigrationMappingsService {
   ): Promise<MigrationMapping> {
     const actorId = actor.id;
     return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
-      const [current] = (await qr.query(
-        `SELECT ${COLUMNS} FROM migration_mappings WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-        [id, scope.tenantId],
-      )) as MappingRow[];
-      if (!current) throw notFound();
-      assertTarget(current.kind, input.action, input.targetRef ?? null);
-      const titular = current.kind === 'TITULAR';
+      const select = `SELECT ${COLUMNS} FROM migration_mappings WHERE id = $1 AND tenant_id = $2`;
+      const [found] = (await qr.query(select, [id, scope.tenantId])) as MappingRow[];
+      if (!found) throw notFound();
+      assertTarget(found.kind, input.action, input.targetRef ?? null);
+      const titular = found.kind === 'TITULAR';
       if (titular) {
-        // atajo: el contador se consume dentro de la transacción (FOR UPDATE de la fila); una
-        // espera de Redis la alarga hasta 200 ms, el tope del limitador.
+        // atajo: el contador se consume dentro de la transacción; una espera de Redis la alarga
+        // hasta 200 ms, el tope del limitador.
         this.disclosure.requireLookup(canLookup);
         await this.disclosure.consumeOrThrow(scope, actorId);
-        await this.assertTitularTarget(
-          qr,
-          scope.tenantId,
-          current.external_value,
-          input.targetRef!,
-        );
+        // Antes del bloqueo de la fila: toma las solicitudes de supresión en el mismo orden que
+        // la supresión, que después borra esta equivalencia. `external_value` no cambia.
+        await this.assertTitularTarget(qr, scope.tenantId, found.external_value, input.targetRef!);
+      }
+      const [current] = (await qr.query(`${select} FOR UPDATE`, [
+        id,
+        scope.tenantId,
+      ])) as MappingRow[];
+      if (!current) throw notFound();
+      if (titular) {
         await this.disclosure.audit(qr.manager, scope, actor, 'migration.mappings', [
           input.targetRef!,
         ]);
@@ -309,8 +312,22 @@ export class MigrationMappingsService {
       tenantId,
       documentHmacs: [hmac],
       externalIds: [],
+      suppressionCandidates: [
+        suppressionCandidate(
+          {
+            documentType: payload.derived?.['documentType'] === 'NIT' ? 'NIT' : 'CC',
+            documentNumber,
+          },
+          (document) => this.crypto.documentHmac(document),
+        ),
+      ],
+      // Solo para solicitudes del propio titular: la que esté en curso se espera, y la que empiece
+      // después borra lo que aquí se guarde. La de un representante no se reconoce por documento.
+      lockSuppressions: true,
     });
-    if (facts.subscriberIdByHmac.get(hmac) !== targetRef) throw titularTargetInvalid();
+    if (facts.suppressedHmacs.has(hmac) || facts.subscriberIdByHmac.get(hmac) !== targetRef) {
+      throw titularTargetInvalid();
+    }
     const target = await this.titularLookup.titularTarget(qr, tenantId, targetRef);
     if (
       !target ||

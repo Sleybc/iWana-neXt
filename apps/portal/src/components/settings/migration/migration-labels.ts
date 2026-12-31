@@ -7,6 +7,7 @@ import {
   MigrationRevertBlockerSchema,
   SUBSCRIBER_NOTE_BODY_MAX_LENGTH,
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
+  type MigrationBatchReport,
   type MigrationBatchStatus,
   type MigrationBatchSummary,
   type MigrationCandidateWithheldReason,
@@ -136,7 +137,7 @@ export const MIGRATION_ENTITY_LABELS: Record<MigrationEntity, string> = {
 export const MIGRATION_REJECTION_REASON_LABELS: Record<MigrationRejectionReason, string> = {
   DATOS_INVALIDOS: 'Datos con formato no válido',
   TITULAR_EXISTENTE: 'El suscriptor ya existe en iWana',
-  TITULAR_ANONIMIZADO: 'El suscriptor fue anonimizado en iWana',
+  TITULAR_ANONIMIZADO: 'Sus datos se suprimieron en iWana y no se vuelve a importar',
   DEPENDE_DE_TITULAR_RECHAZADO: 'Su suscriptor no se pudo importar',
   PLAN_SIN_EQUIVALENCIA: 'Plan sin equivalencia',
   METODO_PAGO_SIN_EQUIVALENCIA: 'Método de pago sin equivalencia',
@@ -306,8 +307,9 @@ const ERROR_MESSAGES: Record<MigrationErrorCode, string> = {
   MIGRATION_BATCH_NOT_DELETABLE: 'Revierte el lote antes de eliminarlo.',
   MIGRATION_BATCH_FILES_NOT_PURGEABLE:
     'No se pueden borrar los archivos de este lote. Si ya está promovido o conciliado, contacta a soporte.',
+  // Texto de «Promover»; al aplazar se usa `ERASURE_POSTPONE_MESSAGE`.
   MIGRATION_BATCH_ERASURE_PENDING:
-    'Este lote tiene datos de un titular suprimido: no se puede promover ni aplazar su borrado.',
+    'El lote incluye a una persona cuyos datos se suprimieron. No se puede promover.',
   MIGRATION_BATCH_POSTPONE_LIMIT: `No se puede aplazar tanto: el borrado no puede pasar de ${MIGRATION_PURGE_MAX_DAYS} días desde que se creó el lote.`,
   MIGRATION_BATCH_BUSY:
     'Hay otra operación en curso sobre este lote. Intenta de nuevo en un momento.',
@@ -321,6 +323,19 @@ const ERROR_MESSAGES: Record<MigrationErrorCode, string> = {
   MIGRATION_UISP_USER_NOT_FOUND: 'Ese usuario de UISP ya no está en la lista.',
   MIGRATION_UISP_USER_ALREADY_RESOLVED: 'Ese usuario de UISP ya se revisó.',
 };
+
+/** El mismo 409 al aplazar: también llega en lotes que sí se pueden promover. */
+export const ERASURE_POSTPONE_MESSAGE =
+  'El lote incluye a una persona cuyos datos se suprimieron. No se puede aplazar el borrado de sus archivos.';
+
+/** Con ese rechazo, al simular o al promover, el API no deja aplazar el borrado del lote. */
+export function hasSuppressedPerson(
+  report: Pick<MigrationBatchReport, 'rejections' | 'promotion'>,
+): boolean {
+  return [report.rejections, report.promotion?.rechazados].some(
+    (rejections) => (rejections?.SUSCRIPTOR?.TITULAR_ANONIMIZADO ?? 0) > 0,
+  );
+}
 
 /** El título de siempre habla de movimientos posteriores: no vale si el bloqueo es de privacidad. */
 function privacyBlockedTitle(error: unknown): string | null {

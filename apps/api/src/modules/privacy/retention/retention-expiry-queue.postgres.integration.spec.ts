@@ -51,6 +51,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * Vencimiento de retención con PostgreSQL y Redis reales: BullMQ valida el `jobId` y hereda las
@@ -143,6 +144,7 @@ describeWithServices('RetentionExpiryProcessor — cola real sobre PostgreSQL y 
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         ConservationDutyService,

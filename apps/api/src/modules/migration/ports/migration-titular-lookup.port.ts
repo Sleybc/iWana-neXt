@@ -8,9 +8,22 @@ export interface MigrationTitularLookupInput {
   documentHmacs: string[];
   /** `external_id` `uisp:client:<id>` del lote. */
   externalIds: string[];
+  /** Documentos a cotejar contra las supresiones cumplidas (ADR-110 D11 v1.8). */
+  suppressionCandidates: MigrationSuppressionCandidate[];
+  /** Quien va a crear o completar al titular: espera a la supresión en curso y la frena. */
+  lockSuppressions?: boolean;
+}
+
+export interface MigrationSuppressionCandidate {
+  documentHmac: string;
+  documentType: 'CC' | 'NIT';
+  /** HMAC del mismo número con o sin dígito de verificación. */
+  variantHmacs: string[];
 }
 
 export interface MigrationTitularLookupResult {
+  /** `documentHmac` de candidatos cuyo titular pidió la supresión y esta se cumplió. */
+  suppressedHmacs: Set<string>;
   /** HMAC que ya corresponde a un titular vigente (suscriptor o expediente). */
   existingHmacs: Set<string>;
   /** `external_id` de suscriptores anonimizados. */

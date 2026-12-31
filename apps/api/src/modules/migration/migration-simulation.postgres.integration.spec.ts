@@ -148,9 +148,12 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
     });
 
     // Sin aviso de SR-13 (Redis): el adaptador real lo omite.
-    const titularLookup = new CrmMigrationTitularLookupAdapter({
-      activeMarks: jest.fn().mockResolvedValue({}),
-    } as never);
+    const titularLookup = new CrmMigrationTitularLookupAdapter(
+      {
+        activeMarks: jest.fn().mockResolvedValue({}),
+      } as never,
+      { titularSuppressionRequests: async () => [] } as never,
+    );
     // SR2-07: el contador de búsquedas por identificador es de Redis; aquí siempre admite.
     const disclosure = new MigrationTitularDisclosure(
       { consume: jest.fn().mockResolvedValue({ allowed: true }) } as never,
@@ -255,10 +258,11 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
     });
     expect(report.counts.entidades.SUSCRIPTOR).toEqual({ leidos: 3, validos: 1, rechazados: 2 });
     expect(report.rejections.SUSCRIPTOR).toEqual({ TITULAR_EXISTENTE: 1, TITULAR_ANONIMIZADO: 1 });
-    // Plan 502 sin equivalencia en los 3 clientes; los demás contratos de 9002/9003 dependen.
+    // Plan 502 sin equivalencia en 9001 y en el titular existente; los demás contratos de este
+    // dependen. Los del anonimizado solo dependen: su plan no pide equivalencia (D11 v1.8).
     expect(report.rejections.CONTRATO).toEqual({
-      PLAN_SIN_EQUIVALENCIA: 3,
-      DEPENDE_DE_TITULAR_RECHAZADO: 2,
+      PLAN_SIN_EQUIVALENCIA: 2,
+      DEPENDE_DE_TITULAR_RECHAZADO: 3,
     });
     expect(report.rejections.DOCUMENTO_COBRO).toEqual({ DEPENDE_DE_TITULAR_RECHAZADO: 6 });
     expect(report.counts.entidades.DOCUMENTO_COBRO).toEqual({
@@ -266,16 +270,17 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
       validos: 3,
       rechazados: 6,
     });
-    expect(report.counts.tareasSinFuente).toBe(9);
+    // El anonimizado no suma observaciones ni pendientes: nada pide actuar sobre él (D11 v1.8).
+    expect(report.counts.tareasSinFuente).toBe(6);
     expect(report.counts.observaciones).toMatchObject({
-      TAREAS_SIN_FUENTE: 3,
-      ESTRATO_PENDIENTE_EVIDENCIA: 3,
-      FACTURA_SIN_PDF: 3,
+      TAREAS_SIN_FUENTE: 2,
+      ESTRATO_PENDIENTE_EVIDENCIA: 2,
+      FACTURA_SIN_PDF: 2,
     });
     // 9002 coincide por documento con un suscriptor: pendiente TITULAR sin etiqueta (spec
     // 2026-11-15 §2.2). El informe no revela el candidato (SR2-07): sale por `pending-mappings`.
     expect(report.counts.pendientesEquivalencia).toEqual([
-      { kind: 'PLAN', externalValue: '502', externalLabel: 'Plan sintético 502', occurrences: 3 },
+      { kind: 'PLAN', externalValue: '502', externalLabel: 'Plan sintético 502', occurrences: 2 },
       { kind: 'TITULAR', externalValue: '9002', externalLabel: null, occurrences: 1 },
     ]);
     await expect(batches.pendingMappings(scope, summary.id, lookupActor, true)).resolves.toEqual([
@@ -537,14 +542,18 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
               ($1, $2, 'BORRADOR', NULL, '2022-01-01', NULL)`,
       [tenantId, candidate],
     );
-    const lookup = new CrmMigrationTitularLookupAdapter({
-      activeMarks: jest.fn().mockResolvedValue({ [restrictedParty]: ['DATOS_BLOQUEADOS'] }),
-    } as never);
+    const lookup = new CrmMigrationTitularLookupAdapter(
+      {
+        activeMarks: jest.fn().mockResolvedValue({ [restrictedParty]: ['DATOS_BLOQUEADOS'] }),
+      } as never,
+      { titularSuppressionRequests: async () => [] } as never,
+    );
     const facts = await runInTenantSchema(ds, schemaName, (qr) =>
       lookup.lookup(qr, {
         tenantId,
         documentHmacs: [crypto.documentHmac('1000000301'), crypto.documentHmac('1000000302')],
         externalIds: [],
+        suppressionCandidates: [],
       }),
     );
     expect(facts.subscriberIdByHmac.get(crypto.documentHmac('1000000301'))).toBe(candidate);

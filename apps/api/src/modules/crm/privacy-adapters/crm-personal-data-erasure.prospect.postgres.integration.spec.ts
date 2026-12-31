@@ -7,6 +7,7 @@ import { TenantContext, resolveMigrationDbCredentials } from '@iwana/db';
 import { runInTenantSchema } from '@iwana/db';
 import { CrmContractStandingReadAdapter } from './crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from './crm-personal-data-erasure.adapter';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 import { CrmTitularErasureParticipant } from './titular-erasure/crm-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../../parties/privacy/party-titular-erasure.participant';
 import { UserAccountErasureParticipant } from '../../users/privacy/user-account-erasure.participant';
@@ -133,6 +134,7 @@ describeWithDb('CrmPersonalDataErasureAdapter — prospecto explícito (H-EXP B2
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
       ],
     }).compile();

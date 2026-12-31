@@ -53,6 +53,7 @@ import {
   createTenantDataSource,
 } from '../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../modules/migration/privacy/migration-titular-erasure.participant';
 
 const databaseName = (process.env['DB_NAME'] ?? '').trim();
 const databaseHost = process.env['DB_HOST']?.trim() || undefined;
@@ -646,6 +647,7 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         {

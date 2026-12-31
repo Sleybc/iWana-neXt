@@ -53,7 +53,9 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
       if (sql.includes('FROM migration_staging_records')) {
         return options.staged ? [{ payload_encrypted: 'cifrado' }] : [];
       }
-      if (sql.includes('FOR UPDATE')) return options.current ? [options.current] : [];
+      if (sql.includes('FROM migration_mappings WHERE id = $1')) {
+        return options.current ? [options.current] : [];
+      }
       if (sql.startsWith('INSERT') || sql.trimStart().startsWith('INSERT')) {
         return [mappingRow({ external_label: params[3], target_ref: params[5] })];
       }
@@ -73,6 +75,7 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
       restricted: false,
     });
     lookup = jest.fn(async () => ({
+      suppressedHmacs: new Set<string>(),
       subscriberIdByHmac: new Map(resolvesTo ? [['HMAC-22', resolvesTo]] : []),
     }));
     limiter.consume.mockResolvedValue({ allowed: true });
@@ -107,6 +110,15 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
     expect(qr.query.mock.calls.some(([sql]) => /INSERT|UPDATE migration/u.test(sql))).toBe(false);
   }
 
+  it('422 si el titular del documento pidió la supresión y se cumplió (D11 v1.8)', async () => {
+    queries({ staged: true });
+    lookup.mockResolvedValueOnce({
+      suppressedHmacs: new Set(['HMAC-22']),
+      subscriberIdByHmac: new Map([['HMAC-22', CANDIDATE]]),
+    });
+    await expect422(create());
+  });
+
   it('acepta el suscriptor al que resuelve el documento del lote; fuerza external_label null', async () => {
     queries({ staged: true });
     const mapping = await create('Nombre que no debe guardarse');
@@ -122,6 +134,8 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
       tenantId: TENANT,
       documentHmacs: ['HMAC-22'],
       externalIds: [],
+      suppressionCandidates: [expect.objectContaining({ documentHmac: 'HMAC-22' })],
+      lockSuppressions: true,
     });
     expect(titularTarget).toHaveBeenCalledWith(qr, TENANT, CANDIDATE);
   });
@@ -256,6 +270,16 @@ describe('MigrationMappingsService — equivalencia TITULAR (spec 2026-11-15 §2
     );
     expect(updated.externalLabel).toBeNull();
     expect(titularTarget).toHaveBeenCalledWith(qr, TENANT, CANDIDATE);
+    // La fila se bloquea, y después de la solicitud de supresión: el orden de la supresión.
+    const rowLock = qr.query.mock.calls.findIndex(
+      ([sql]) =>
+        String(sql).includes('FROM migration_mappings') && String(sql).includes('FOR UPDATE'),
+    );
+    expect(rowLock).toBeGreaterThanOrEqual(0);
+    expect(lookup).toHaveBeenCalledWith(qr, expect.objectContaining({ lockSuppressions: true }));
+    expect(lookup.mock.invocationCallOrder[0]!).toBeLessThan(
+      qr.query.mock.invocationCallOrder[rowLock]!,
+    );
   });
 
   it('update de TITULAR responde 422 si el destino no es válido', async () => {

@@ -26,7 +26,7 @@ import {
 } from './migration.constants';
 import { batchBusy, deleteBatchObjects } from './migration-batch-objects';
 import { MigrationCrypto } from './migration-crypto';
-import { hasErasedTitular } from './migration-erased-titular';
+import { hasErasedTitular, hasRejectedErasedTitular } from './migration-erased-titular';
 import type { ResolvedTenant } from './migration-simulation.service';
 
 type LockedBatch = BatchRow & { source_object_key: string | null };
@@ -145,7 +145,10 @@ export class MigrationPurgeService {
           message: 'No se pueden leer los datos del lote: el borrado de sus archivos no se aplaza.',
         });
       }
-      if (await hasErasedTitular(qr, scope.tenantId, batchId, batch.counts)) {
+      if (
+        (await hasErasedTitular(qr, scope.tenantId, batchId, batch.counts)) ||
+        (await hasRejectedErasedTitular(qr, scope.tenantId, batchId))
+      ) {
         throw new ConflictException({
           code: 'MIGRATION_BATCH_ERASURE_PENDING',
           message:

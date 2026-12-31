@@ -124,9 +124,9 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     super();
     // Sin valores por defecto: un cableado olvidado fallaba en silencio con
     // participantes creados con un ConfigService vacío. Falla cerrado aquí.
-    if (!assurance || !network || !suppliers || !inventory) {
+    if (!assurance || !network || !suppliers || !migration || !inventory) {
       throw new Error(
-        'CrmPersonalDataErasureAdapter exige assurance, network, suppliers e inventory; registra sus módulos.',
+        'CrmPersonalDataErasureAdapter exige assurance, network, suppliers, migration e inventory; registra sus módulos.',
       );
     }
     this.assurance = assurance;
@@ -143,7 +143,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       { name: 'network', participant: network },
       { name: 'media', participant: media },
       ...(billing ? [{ name: 'billing', participant: billing }] : []),
-      ...(migration ? [{ name: 'migration', participant: migration }] : []),
+      { name: 'migration', participant: migration },
       { name: 'inventory', participant: inventory },
     ];
   }

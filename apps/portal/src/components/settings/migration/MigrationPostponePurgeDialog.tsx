@@ -21,6 +21,7 @@ import {
 } from '@iwana/shared';
 import { ApiError, migrationApi } from '@/lib/api-client';
 import {
+  ERASURE_POSTPONE_MESSAGE,
   MIGRATION_PURGE_REASON_LABELS,
   availablePostponeDays,
   formatPurgeDay,
@@ -86,7 +87,13 @@ export function MigrationPostponePurgeDialog({
       onPostponed(await migrationApi.postponePurge(batch.id, payload.data));
     } catch (postponeError) {
       setError(
-        migrationErrorMessage(postponeError, 'No pudimos aplazar el borrado. Intenta de nuevo.'),
+        postponeError instanceof ApiError &&
+          postponeError.code === 'MIGRATION_BATCH_ERASURE_PENDING'
+          ? ERASURE_POSTPONE_MESSAGE
+          : migrationErrorMessage(
+              postponeError,
+              'No pudimos aplazar el borrado. Intenta de nuevo.',
+            ),
       );
       if (postponeError instanceof ApiError && postponeError.status === 409) onConflict();
     } finally {

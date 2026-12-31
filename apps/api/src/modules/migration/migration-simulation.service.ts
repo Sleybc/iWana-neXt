@@ -18,6 +18,7 @@ import {
 import { MigrationBillingImportPort } from './ports/migration-import.ports';
 import { MigrationTitularLookupPort } from './ports/migration-titular-lookup.port';
 import { parseUispPackage, type ParseUispResult } from './uisp/uisp-parser';
+import { suppressionCandidate } from './uisp/uisp-suppression-candidates';
 import { UispApiReadsService } from './uisp-api/uisp-api-reads.service';
 import {
   normalizeActivityEntry,
@@ -31,6 +32,7 @@ import { collectApiReadTargets } from './uisp/uisp-job-mapping';
 import {
   buildMappingIndex,
   collectTitularKeys,
+  extractTitularFacts,
   simulateBatch,
   type SimulationResult,
   type StagedRecord,
@@ -350,6 +352,16 @@ export class MigrationSimulationService {
       tenantId: tenant.tenantId,
       documentHmacs: keys.documents.map((document) => this.crypto.documentHmac(document)),
       externalIds: keys.externalIds,
+      suppressionCandidates: packages.flatMap((result) => {
+        if (!result.ok) return [];
+        const { documentType, documentNumber } = extractTitularFacts(result.value.client);
+        if (!documentNumber) return [];
+        return [
+          suppressionCandidate({ documentType, documentNumber }, (document) =>
+            this.crypto.documentHmac(document),
+          ),
+        ];
+      }),
     });
     // Equivalencias `TITULAR` (spec 2026-11-15 §2.1): id de cliente UISP → suscriptor.
     const titularLinks = new Map(

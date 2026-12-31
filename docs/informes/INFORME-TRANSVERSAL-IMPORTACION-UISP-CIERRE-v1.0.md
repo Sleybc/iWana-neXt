@@ -58,7 +58,6 @@ Cambio de alcance por seguridad: la supresión de un titular llega ahora a todos
 
 | Deuda o riesgo | Gravedad |
 |---|---|
-| Volver a subir el ZIP de un titular suprimido lo crea de nuevo (previo) | Media |
 | Un lote que se está simulando durante una supresión no se alcanza | Baja |
 | Al borrar una empresa de pruebas sus archivos quedaron en el almacenamiento; sin investigar | Por valorar |
 | El borrado diario real no se disparó en el E2E, solo en integración | Baja |
@@ -96,6 +95,9 @@ Revertir un lote purgado retira ya lo mismo que con archivos: la purga conserva 
 | Omitida en el portal | 1, previa |
 | Cobertura del portal | 86,47 % líneas, 80,73 % ramas |
 | Seguridad · boundaries | GO · sin violaciones |
+| E2E con API real (`-uisp-live` y `-usuarios-live`) | 5 de 5; CA-7 borra los archivos y después revierte desde el portal |
+| G6.5 de `a107e066` | GO, corrida 52992912551 (23/23) |
+| Estable | `a107e066` desde el 2026-12-31, sin migraciones, 21,8 s de corte, CA-11 93/93. Sin probar allí con sesión real |
 
 | Deuda o riesgo | Gravedad |
 |---|---|
@@ -104,3 +106,31 @@ Revertir un lote purgado retira ya lo mismo que con archivos: la purga conserva 
 | Una reversión simultánea con una supresión o una cortesía puede abortarse; no deja estado parcial y se reintenta | Baja |
 | Volver a guardar un contacto con el mismo valor cuenta como edición y bloquea | Baja |
 | Los lotes purgados con una versión anterior no conservan el registro. En el estable: 2 lotes, 0 purgados al 2026-12-31 | Baja |
+
+## 8. No volver a crear a un titular suprimido (2026-12-31)
+
+Volver a subir su ZIP ya no lo crea: se reconoce por la huella del documento que conserva su solicitud. Causa: el rechazo previo buscaba el `external_id`, que la supresión borra. Regla: ADR-110 D11 v1.8, ADR-094 §D7 v1.5 y spec §3.4 y CA-8. Sin migración. En el estable, al 2026-12-31: 0 suscriptores anonimizados y 0 solicitudes.
+
+| Hallazgo de las revisiones | Resultado |
+|---|---|
+| Promover y suprimir a la vez podía abortar la supresión | Corregido: ambas toman la solicitud antes que el lote |
+| La equivalencia `TITULAR` y las referencias en el informe del lote sobrevivían a la supresión (previo) | Corregido |
+| El ZIP con un suprimido se podía aplazar | Corregido: `409 MIGRATION_BATCH_ERASURE_PENDING` |
+| Rotar `PII_HASH_KEY` sin recalcular la huella apagaría el rechazo | Añadido al runbook de rotación |
+
+| Comprobación | Resultado |
+|---|---|
+| Suites completas: shared · api · portal | 89 / 1185 · 817 / 12752 · 617 / 8830, 0 fallan |
+| Integración Postgres de los módulos tocados | 84 suites / 1144, 0 fallan; las omitidas pasan con Redis desechable |
+| Concurrencia con conexiones reales | Supresión y promoción cruzadas, sin interbloqueo ni recreación |
+| Seguridad · boundaries · pruebas ajustadas | GO en segunda pasada · sin violaciones · sin regresiones |
+| Sin verificar | Recorrido en navegador de este caso |
+
+| Deuda o riesgo aceptado | Gravedad |
+|---|---|
+| No detecta: solicitud de un representante, prospecto anonimizado sin solicitud, solicitud minimizada o cliente sin documento en UISP | Por dictamen |
+| Mismo número con otro tipo de documento se rechaza; la salida es el alta manual | Baja |
+| Quien importa clientes puede deducir del motivo que la persona pidió la supresión | Baja |
+| Revertir y suprimir a la vez puede abortar una de las dos; sin estado parcial, se repite (previo) | Baja |
+| Un lote simulado mientras se confirma la supresión conserva datos cifrados hasta promover o purgar, y la referencia del pendiente queda en `counts` (previo) | Baja |
+| Un titular sin ficha que solo está en un lote simulado no limpia sus intermedias al suprimir; al promover se rechaza (previo) | Baja |

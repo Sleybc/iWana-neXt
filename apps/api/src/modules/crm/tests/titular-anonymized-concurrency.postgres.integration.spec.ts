@@ -80,6 +80,7 @@ import {
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { PreventAnonymizedCrmMutations1690000000000 } from '../../../../../../packages/database/src/migrations/tenant/169_prevent_anonymized_crm_mutations';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 const describeWithDb =
   process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true' ? describe : describe.skip;
@@ -598,7 +599,7 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
       new AssuranceTitularErasureParticipant(config),
       new NetworkTitularErasureParticipant(config),
       new SupplierProfileReadAdapter(),
-      undefined,
+      new MigrationTitularErasureParticipant(config),
       undefined,
       new InventoryTitularErasureParticipant(config),
     );

@@ -37,6 +37,7 @@ function context(overrides: Partial<SimulationContext> = {}): SimulationContext 
     hmacOf,
     existingHmacs: new Set(),
     anonymizedExternalIds: new Set(),
+    suppressedHmacs: new Set(),
     importedExternalIds: new Set(),
     ...overrides,
   };

@@ -47,7 +47,9 @@ import { titularPersonFields } from './uisp-titular-required';
  *   está enlazado a otro cliente → `TITULAR_VINCULADO_A_OTRO_CLIENTE` (spec 2026-11-15 §2.2).
  * - En complemento, facturas con fecha civil ≥ la primera factura propia del suscriptor →
  *   observación `CRUCE_CON_FACTURACION_IWANA`.
- * - `external_id` de un titular anonimizado → `TITULAR_ANONIMIZADO`.
+ * - `external_id` de un titular anonimizado, o documento de quien pidió la supresión y esta se
+ *   cumplió → `TITULAR_ANONIMIZADO`, antes que cualquier otro motivo. Sus intermedias van sin
+ *   datos y no generan pendientes, observaciones ni colas (ADR-110 D11 v1.8).
  * - Estrato → entra pendiente de evidencia; no fija IVA (ADR-093).
  * - Tickets: tareas referenciadas que no viajan en `jobs.json` se cuentan.
  * - Los registros de un titular rechazado se rechazan con `DEPENDE_DE_TITULAR_RECHAZADO`
@@ -59,6 +61,8 @@ export interface TitularLookupFacts {
   existingHmacs: ReadonlySet<string>;
   anonymizedExternalIds: ReadonlySet<string>;
   importedExternalIds: ReadonlySet<string>;
+  /** HMAC de titulares con una supresión cumplida. */
+  suppressedHmacs: ReadonlySet<string>;
   /** HMAC → id del suscriptor vigente que coincide (no expedientes). */
   subscriberIdByHmac?: ReadonlyMap<string, string>;
   /** Suscriptores con datos bloqueados por privacidad (`DATOS_BLOQUEADOS`). */
@@ -252,6 +256,18 @@ function observePaymentCovers(acc: SimulationAccumulator, record: Record<string,
   }
 }
 
+/** Carga de un suprimido: solo lo que la promoción necesita para agrupar, sin datos suyos. */
+export function redactedPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const source = payload['source'] as { fileIndex?: number } | undefined;
+  const derived = payload['derived'] as { clientExternalId?: unknown } | null | undefined;
+  const owner = derived?.clientExternalId;
+  return {
+    source: { fileIndex: source?.fileIndex },
+    raw: null,
+    derived: owner === undefined ? {} : { clientExternalId: owner },
+  };
+}
+
 class SimulationAccumulator {
   readonly records: StagedRecord[] = [];
   readonly counts: MigrationBatchCounts;
@@ -261,6 +277,8 @@ class SimulationAccumulator {
   /** Ola D: tareas abiertas y entradas de actividad por API (solo con lecturas por API). */
   private openTasks = 0;
   private activityEntries = 0;
+  /** El paquete en curso es de un suprimido: nada suyo se guarda ni pide una acción. */
+  suppressed = false;
 
   constructor(
     filesReceived: number,
@@ -284,6 +302,7 @@ class SimulationAccumulator {
   }
 
   observe(observation: MigrationObservation, amount = 1): void {
+    if (this.suppressed) return;
     this.counts.observaciones[observation] = (this.counts.observaciones[observation] ?? 0) + amount;
   }
 
@@ -294,6 +313,7 @@ class SimulationAccumulator {
     candidateRef?: string,
     titularSummary?: MigrationPendingValue['titularSummary'],
   ): void {
+    if (this.suppressed) return;
     const key = `${kind}\u0000${value}`;
     const current = this.pending.get(key);
     if (current) {
@@ -358,6 +378,11 @@ class SimulationAccumulator {
       return;
     }
     this.seen.add(key);
+    if (this.suppressed) {
+      // Un motivo propio (plan, método…) pediría asignar una equivalencia que no sirve.
+      if (entity !== 'SUSCRIPTOR') reason = 'DEPENDE_DE_TITULAR_RECHAZADO';
+      payload = redactedPayload(payload);
+    }
     if (reason) {
       counts.rechazados += 1;
       this.bumpRejection(entity, reason);
@@ -450,6 +475,7 @@ function simulatePackage(
     return;
   }
   acc.counts.archivos.leidos += 1;
+  acc.suppressed = false;
   const source = { fileIndex };
 
   // ── Titular ──
@@ -459,8 +485,12 @@ function simulatePackage(
   let complementSubscriberId: string | null = null;
   const alreadyImported = ctx.importedExternalIds.has(clientExternalId);
   const documentHmac = facts.documentNumber ? ctx.hmacOf(facts.documentNumber) : null;
-  if (ctx.anonymizedExternalIds.has(clientExternalId)) {
+  if (
+    ctx.anonymizedExternalIds.has(clientExternalId) ||
+    (documentHmac && ctx.suppressedHmacs.has(documentHmac))
+  ) {
     titularReason = 'TITULAR_ANONIMIZADO';
+    acc.suppressed = true;
   } else if (documentHmac && ctx.existingHmacs.has(documentHmac) && !alreadyImported) {
     const resolution = resolveExistingTitular(ctx, clientId, clientExternalId, documentHmac);
     titularReason = resolution.reason;
@@ -651,7 +681,7 @@ function simulatePackage(
       if (read) jobs.push({ id: String(jobId), read });
       else missingJobs += 1;
     }
-    if (missingJobs > 0) {
+    if (missingJobs > 0 && !acc.suppressed) {
       acc.observe('TAREAS_SIN_FUENTE');
       acc.counts.tareasSinFuente += missingJobs;
     }

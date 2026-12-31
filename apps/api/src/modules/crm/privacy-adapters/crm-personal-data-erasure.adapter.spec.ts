@@ -79,7 +79,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       participant() as never,
       participant() as never,
       suppliers as never,
-      undefined,
+      participant() as never,
       undefined,
       participant() as never,
     );
@@ -149,7 +149,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       participant() as never,
       participant() as never,
       participant() as never,
-      undefined,
+      participant() as never,
       undefined,
       participant() as never,
     );
@@ -226,7 +226,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
           participant() as never,
           participant() as never,
         ),
-    ).toThrow('exige assurance, network, suppliers e inventory');
+    ).toThrow('exige assurance, network, suppliers, migration e inventory');
   });
 
   it('falla cerrado si solo falta el participante de Inventario', () => {
@@ -244,8 +244,31 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
           participant() as never,
           participant() as never,
           participant() as never,
+          participant() as never,
         ),
-    ).toThrow('exige assurance, network, suppliers e inventory');
+    ).toThrow('exige assurance, network, suppliers, migration e inventory');
+  });
+
+  it('falla cerrado si solo falta el participante de importación', () => {
+    expect(
+      () =>
+        new CrmPersonalDataErasureAdapter(
+          crm as never,
+          participant() as never,
+          users as never,
+          wfm as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          undefined,
+          {} as never,
+          participant() as never,
+        ),
+    ).toThrow('exige assurance, network, suppliers, migration e inventory');
   });
 
   const inTenant = <T>(operation: () => Promise<T>): Promise<T> =>
@@ -263,7 +286,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       participant() as never,
       participant() as never,
       participant() as never,
-      undefined,
+      participant() as never,
       { deleteObject } as never,
       participant() as never,
     );
@@ -366,7 +389,7 @@ describe('CrmPersonalDataErasureAdapter — alcance explícito de prospecto (H-E
       participant() as never,
       participant() as never,
       localSuppliers as never,
-      undefined,
+      participant() as never,
       undefined,
       participant() as never,
     );

@@ -55,6 +55,7 @@ import { VisitRequestsService } from '../services/visit-requests.service';
 import { readTenantColumns } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
 import { originExpedienteId, visitRequestOriginPredicate } from './visit-request-titular-link';
 import { WfmTitularErasureParticipant } from './wfm-titular-erasure.participant';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * Una solicitud creada por API puede declarar a su titular solo en `origin_ref` (el expediente en
@@ -378,6 +379,7 @@ describeWithDb('Supresión de visitas ligadas al titular solo por su origen (Pos
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         CrmContractStandingReadAdapter,
         BillingStandingReadAdapter,

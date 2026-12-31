@@ -4078,8 +4078,8 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   {
     t: 'migration_batches',
     c: 'counts',
-    k: 'EXCLUIDA',
-    d: 'CODIGO: conteos por entidad, jsonb objeto sin PII (ADR-110 D1)',
+    k: 'CUBIERTA',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (quita los pendientes TITULAR de la persona: número de cliente de UISP e id de su suscriptor; el resto son conteos por entidad sin PII)',
   },
   {
     t: 'migration_batches',
@@ -4138,14 +4138,14 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   {
     t: 'migration_mappings',
     c: 'external_value',
-    k: 'EXCLUIDA',
-    d: 'CATALOGO: valor de catálogo del sistema de origen (plan, método, ciclo, etiqueta, número de usuario de UISP), sin vínculo con un titular',
+    k: 'CUBIERTA',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra las equivalencias TITULAR de la persona: aquí va su número de cliente de UISP; los demás tipos son valores de catálogo del origen)',
   },
   {
     t: 'migration_mappings',
     c: 'external_label',
     k: 'EXCLUIDA',
-    d: 'CATALOGO: nombre del catálogo del sistema de origen, sin vínculo con un titular',
+    d: 'CATALOGO: nombre del catálogo del sistema de origen; una equivalencia TITULAR nunca guarda etiqueta',
   },
   {
     t: 'migration_mappings',
@@ -4156,8 +4156,8 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   {
     t: 'migration_mappings',
     c: 'target_ref',
-    k: 'EXCLUIDA',
-    d: 'CATALOGO: referencia al catálogo de iWana',
+    k: 'CUBIERTA',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra las equivalencias TITULAR de la persona: aquí va el id de su suscriptor; los demás tipos son referencias de catálogo o de usuario)',
   },
   {
     t: 'subscriber_tags',
@@ -4259,8 +4259,8 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   {
     t: 'migration_batches',
     c: 'reconciliation',
-    k: 'EXCLUIDA',
-    d: 'CODIGO: conciliación con ids de suscriptor y montos, sin nombres ni documentos (ADR-110 D6)',
+    k: 'CUBIERTA',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (quita las diferencias de la persona: id de suscriptor, external_id y montos; quedan los totales)',
   },
   {
     t: 'migration_staging_records',

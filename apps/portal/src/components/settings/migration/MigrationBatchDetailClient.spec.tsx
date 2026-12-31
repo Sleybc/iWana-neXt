@@ -100,6 +100,27 @@ describe('MigrationBatchDetailClient', () => {
     expect(screen.getByText('Simulado')).toBeInTheDocument();
   });
 
+  it('un suscriptor suprimido se explica sin códigos ni equivalencias por asignar', async () => {
+    getSpy.mockResolvedValue(
+      report({
+        rejections: {
+          SUSCRIPTOR: { TITULAR_ANONIMIZADO: 1 },
+          DOCUMENTO_COBRO: { DEPENDE_DE_TITULAR_RECHAZADO: 2 },
+        },
+      }),
+    );
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      await screen.findByText('Sus datos se suprimieron en iWana y no se vuelve a importar: 1'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Su suscriptor no se pudo importar: 2')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Todos los valores del lote tienen equivalencia.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Hay valores sin equivalencia')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/TITULAR_ANONIMIZADO/);
+  });
+
   it('el informe muestra los titulares complementados y el cruce con la facturación', async () => {
     const base = report();
     getSpy.mockResolvedValue(
@@ -973,9 +994,63 @@ describe('MigrationBatchDetailClient · retención de los archivos', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Aplazar borrado' }));
     expect(
       await within(dialog).findByText(
-        'Este lote tiene datos de un titular suprimido: no se puede promover ni aplazar su borrado.',
+        'El lote incluye a una persona cuyos datos se suprimieron. No se puede aplazar el borrado de sus archivos.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('al promover, el 409 por supresión habla solo de promover', async () => {
+    jest
+      .spyOn(migrationApi, 'promote')
+      .mockRejectedValue(new ApiError(409, 'MIGRATION_BATCH_ERASURE_PENDING', 'x'));
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Promover' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Promover' }),
+    );
+    expect(
+      await screen.findByText(
+        'El lote incluye a una persona cuyos datos se suprimieron. No se puede promover.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  const suppressedRejection = { SUSCRIPTOR: { TITULAR_ANONIMIZADO: 1 } };
+
+  it.each([
+    ['al simular', { rejections: suppressedRejection }],
+    [
+      'al promover',
+      {
+        status: 'PROMOVIDO' as const,
+        promotion: {
+          procesamiento: 'COMPLETADO' as const,
+          promovidos: {},
+          rechazados: suppressedRejection,
+        },
+      },
+    ],
+  ])('con una persona suprimida %s no ofrece aplazar y lo explica', async (_case, overrides) => {
+    getSpy.mockResolvedValue(
+      report({
+        createdAt: inDays(-27),
+        purgeAfter: inDays(3),
+        ...(overrides as Partial<MigrationBatchReport>),
+      }),
+    );
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      await screen.findByText(
+        /incluye a una persona cuyos datos se suprimieron: no se puede aplazar el borrado\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplazar borrado' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ya no se puede aplazar más/)).not.toBeInTheDocument();
+    // En un lote simulado, promover a los demás sigue disponible.
+    expect(screen.queryAllByRole('button', { name: 'Promover' })).toHaveLength(
+      'status' in overrides ? 0 : 1,
+    );
   });
 
   it('Borrar archivos ahora confirma, borra, relee el informe y avisa', async () => {

@@ -107,7 +107,7 @@ En local, si un `.env` no versionado aún contiene 64 ceros, no desplegar ese pl
 
 `PII_HASH_KEY` **no** se rota con el procedimiento AES de §2. Es una clave distinta a propósito (ADR-078 (propuesto) D-A): rotar cifrado no debe forzar recalcular hashes, y viceversa.
 
-**Consecuencia aceptada (D-D):** rotar `PII_HASH_KEY` exige **backfill completo** de todas las columnas `*_hmac` (users, subscribers, expediente_records, platform_users) recalculando HMAC con la clave nueva a partir del plaintext (email en claro / ciphertext descifrado). No hay columna de versión de clave en este corte — eso requeriría ADR propio.
+**Consecuencia aceptada (D-D):** rotar `PII_HASH_KEY` exige **backfill completo** de todas las columnas `*_hmac` (users, subscribers, expediente_records, platform_users) recalculando HMAC con la clave nueva a partir del plaintext (email en claro / ciphertext descifrado). Incluye `data_subject_requests.requester_document_hmac` (se recalcula desde el documento cifrado, si la solicitud no está minimizada): sin él, la importación vuelve a crear a un titular suprimido (ADR-110 D11). Los HMAC de `migration_staging_records.promotion_meta` no se pueden recalcular: revierte antes los lotes complementados que haga falta. No hay columna de versión de clave en este corte — eso requeriría ADR propio.
 
 Procedimiento operativo resumido:
 

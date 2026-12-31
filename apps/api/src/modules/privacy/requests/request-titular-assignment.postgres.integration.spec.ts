@@ -47,6 +47,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
 
 /**
  * `POST /privacy/requests/:id/titular` contra PostgreSQL real, con el guard de permisos, los
@@ -397,6 +398,7 @@ describeWithDb('Asignar la ficha del titular a una solicitud abierta en PostgreS
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
         InventoryTitularErasureParticipant,
+        MigrationTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
       ],
     }).compile();

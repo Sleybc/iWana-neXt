@@ -1,12 +1,13 @@
 # ADR-094: Modelo de protección de datos personales (Habeas Data) para iWana neXt
 
-**Versión:** 1.4
+**Versión:** 1.5
 **Estado:** Aprobado
 **Aprobado por:** CTO — 2026-10-14, sin cambios de contenido. Con la aprobación se adopta la **retención de prospectos sin contrato en 24 meses** (§D7, §7.2). El número de módulo de `privacy` queda pendiente del roadmap. Los puntos ⚠ siguen pendientes de dictamen jurídico y **bloquean producción**, no la construcción
 **Enmienda 1.1:** aprobada por el CTO el 2026-11-08. Añade a §D7 la retención del expediente de vinculación y la renuncia al cobro por ISP. Se basa en el criterio jurídico contrastado en [INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0](../informes/INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0.md) §8. Ese texto **no tiene firma de abogado registrada**: el CTO asume el criterio, y la firma sigue pendiente para `docs/legal/`
 **Enmienda 1.2:** aprobada por el dueño el 2026-12-24. En §D2, «Contacto operativo» deja de otorgar o retirar `TRATAMIENTO_CONTRACTUAL`. ⚠ Es una decisión de producto, **sin criterio jurídico**: ver §7, punto 3
 **Enmienda 1.3:** aprobada por el dueño el 2026-12-29. En §D7, sobre una ficha bloqueada se admite quitar el rol de proveedor vigente. ⚠ Es una decisión de producto, **sin criterio jurídico propio**
 **Enmienda 1.4:** aprobada por el dueño el 2026-12-29. En §D7, la anonimización por vencimiento la decide una persona, y un prospecto se conserva mientras la misma persona tenga un deber vigente. ⚠ Es una decisión de producto, **sin criterio jurídico propio**: ver §7, punto 3
+**Enmienda 1.5:** aprobada por el dueño el 2026-12-31 («Sí, constrúyelo»). En §D7, la huella que conserva la solicitud sirve para no volver a crear a un titular suprimido. ⚠ Es una decisión de producto, **sin criterio jurídico propio**: ver §7, punto 3
 **Fecha:** 2026-10-14
 **Modo activo:** Architect + Product Architect
 **Autor:** AI-EM-ARCH
@@ -209,6 +210,8 @@ Catálogo `retention_policies`, sembrado y editable solo para **alargar** los pl
 
 **Prospecto con deber vigente (enmienda 1.4).** Los 24 meses son un mínimo. Un prospecto descartado no pasa a decisión mientras la misma persona tenga un contrato abierto o un plazo contractual, fiscal o de PQR vigente, también por una PQR de otra oportunidad con su mismo documento (ADR-104). Si no se sabe si es la misma persona, queda para revisión.
 
+**No volver a crear a un suprimido (enmienda 1.5).** El HMAC del documento que la solicitud conserva como prueba se compara, solo para rechazar, cuando una importación trae a la misma persona. No se guarda ningún dato nuevo ni se alarga el plazo de la solicitud: al minimizarla, la protección termina. Solo cuenta la solicitud que presentó el propio titular y cuyos datos ya se suprimieron. No alcanza a quien pidió la supresión por medio de otra persona, a un prospecto anonimizado sin solicitud ni a un registro importado sin documento. El alta manual con una autorización nueva sigue permitida.
+
 ⚠ **Riesgo (enmienda 1.4):** los datos pueden conservarse más allá de su plazo si nadie decide. El art. 11 del Decreto 1377 de 2013 limita el tratamiento al tiempo razonable y necesario, y pide suprimir cuando se cumple la finalidad. El tiempo máximo para decidir y qué ocurre al cumplirse requieren dictamen jurídico (§7, punto 3).
 
 Copias de seguridad: anonimizar no reescribe backups. Su rotación debe ser menor o igual que el plazo más corto ⚠ (`plat-ops`).
@@ -276,7 +279,8 @@ Copias de seguridad: anonimizar no reescribe backups. Su rotación debe ser meno
    - el contrato de transmisión iWana–ISP;
    - la rotación de backups;
    - enmienda 1.2: el valor de las aceptaciones de «Contacto operativo» ya usadas como autorización, qué hacer con las filas que dejaron en `data_authorizations`, y si rechazar esa preferencia obliga a algo frente a los avisos del servicio;
-   - enmienda 1.4: el tiempo máximo para decidir sobre un dato vencido y qué ocurre al cumplirse, y si procede conservar a un prospecto por el deber que tiene la misma persona en otro registro.
+   - enmienda 1.4: el tiempo máximo para decidir sobre un dato vencido y qué ocurre al cumplirse, y si procede conservar a un prospecto por el deber que tiene la misma persona en otro registro;
+   - enmienda 1.5: si la huella conservada como prueba puede usarse para impedir que se vuelva a crear a la persona, y qué hacer cuando la solicitud la presentó otra persona.
 
    **Ninguno bloquea la aprobación; sí bloquean producción.**
 

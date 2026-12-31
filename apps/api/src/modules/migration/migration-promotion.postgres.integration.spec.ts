@@ -10,9 +10,12 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  MigrationBatchCountsSchema,
   MigrationBatchReportSchema,
   MigrationReconciliationReportSchema,
   MigrationRevertResultSchema,
+  DocumentTypeParty,
+  type CreateDataSubjectRequest,
   type MigrationPromoteJob,
 } from '@iwana/shared';
 import { AssuranceMigrationImportAdapter } from '../assurance/migration-adapters/assurance-migration-import.adapter';
@@ -36,7 +39,15 @@ import { PartyContact } from '../parties/entities/party-contact.entity';
 import { PartyRole } from '../parties/entities/party-role.entity';
 import { TasksMigrationReferencesAdapter } from '../tasks/migration-adapters/tasks-migration-references.adapter';
 import { WfmMigrationWorkOrderImportAdapter } from '../wfm/migration-adapters/wfm-migration-work-order-import.adapter';
+import { CrmContractStandingReadAdapter } from '../crm/privacy-adapters/crm-contract-standing-read.adapter';
+import { BillingStandingReadAdapter } from '../billing/privacy/billing-standing-read.adapter';
+import { PqrRetentionReadAdapter } from '../assurance/privacy/pqr-retention-read.adapter';
+import { TitularPartyReadAdapter } from '../parties/privacy/titular-party-read.adapter';
+import { PrivacyRequestsService } from '../privacy/requests/requests.service';
+import { suppressionCandidate } from './uisp/uisp-suppression-candidates';
 import { MigrationBatchesService } from './migration-batches.service';
+import { MigrationMappingsService } from './migration-mappings.service';
+import { MigrationTitularDisclosure } from './migration-titular-disclosure';
 import { createErasureAdapter } from '../../cli/anonymize-titular';
 import { MigrationCrypto } from './migration-crypto';
 import { hasErasedTitular } from './migration-erased-titular';
@@ -99,7 +110,10 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       if (name === 'promote-batch') promoteJobs.push(payload);
     }),
   };
-  const audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
+  const audit = {
+    log: jest.fn().mockResolvedValue(undefined),
+    logWithin: jest.fn().mockResolvedValue(undefined),
+  };
   const config = new ConfigService({
     PII_ENCRYPTION_KEY: '9a'.repeat(32),
     MFA_ENCRYPTION_KEY: '8b'.repeat(32),
@@ -279,9 +293,12 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
         activeMarks: jest.fn().mockResolvedValue({}),
       } as never,
     );
-    const titularLookup = new CrmMigrationTitularLookupAdapter({
-      activeMarks: jest.fn().mockResolvedValue({}),
-    } as never);
+    const titularLookup = new CrmMigrationTitularLookupAdapter(
+      {
+        activeMarks: jest.fn().mockResolvedValue({}),
+      } as never,
+      new PrivacyRequestsReadAdapter(ds),
+    );
     batches = new MigrationBatchesService(
       ds,
       storage as never,
@@ -2015,6 +2032,8 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
         expect(results).toMatchObject([
           { table: 'migration_staging_records', selected: 1, changed: 1, residual: 0 },
           { table: 'migration_batches', selected: 0, changed: 0, residual: 0 },
+          // La equivalencia `TITULAR` que lo complementó se borra con él (D11 v1.8).
+          { table: 'migration_mappings', selected: 1, changed: 1, residual: 0 },
         ]);
         expect(warn).not.toHaveBeenCalled();
       } finally {
@@ -2376,6 +2395,700 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
         loading.mockRestore();
         promoting.mockRestore();
       }
+    });
+  });
+
+  describe('ADR-110 D11 v1.8 (CA-8): volver a subir a un suprimido', () => {
+    const hashKey = resolvePiiHashKey(config);
+    const inTenant = <T>(operation: () => Promise<T>) =>
+      TenantContext.run({ tenantId, schemaName, tenantSlug: tenantSlug! }, operation);
+    let requests: PrivacyRequestsService;
+
+    beforeAll(() => {
+      requests = new PrivacyRequestsService(
+        ds,
+        config,
+        audit as never,
+        {} as never,
+        new CrmContractStandingReadAdapter(new CrmTitularErasureParticipant(config)),
+        {} as never,
+        { getEffectivePermissionsForUser: jest.fn().mockResolvedValue([]) } as never,
+        createErasureAdapter(config, storage as never),
+        new BillingStandingReadAdapter(),
+        new PqrRetentionReadAdapter(),
+        undefined,
+        new TitularPartyReadAdapter(),
+      );
+    });
+
+    const openRequest = (
+      document: string,
+      extra: Partial<CreateDataSubjectRequest> = {},
+    ): Promise<string> =>
+      inTenant(async () => {
+        const created = await requests.create(
+          {
+            kind: 'CONSULTA',
+            right: 'SUPRIMIR',
+            requesterKind: 'TITULAR',
+            requesterName: 'Solicitante sintético',
+            requesterDocumentType: DocumentTypeParty.CC,
+            requesterDocument: document,
+            requesterContact: 'solicitante@example.invalid',
+            identityVerificationMethod: 'DOCUMENTO_PRESENCIAL',
+            ...extra,
+          },
+          actorId,
+        );
+        return created.request.id;
+      });
+
+    const rowsFor = async (document: string) => {
+      const [row] = await sql<Record<string, number>>(
+        `SELECT
+           (SELECT COUNT(*) FROM subscribers WHERE document_number_hmac = $1)::int AS subscribers,
+           (SELECT COUNT(*) FROM party WHERE document_number_hmac = $1)::int AS parties`,
+        [hmacPii(document, hashKey)],
+      );
+      return row!;
+    };
+
+    const erase = (requestId: string) =>
+      inTenant(async () => {
+        const preview = await requests.erasurePreview(requestId);
+        expect(preview.blockers).toEqual([]);
+        return requests.transition(
+          requestId,
+          'resolve',
+          {
+            responseText: 'Respuesta sintética.',
+            responseChannel: 'EMAIL',
+            erasure: {
+              confirm: true,
+              expedienteIds: preview.candidateExpedienteIds,
+              additionalPartyIds: preview.additionalPartyIds,
+            },
+          },
+          actorId,
+        );
+      });
+
+    const completeRequest = async (document: string, partyId: string) => {
+      const requestId = await openRequest(document, { partyId });
+      await inTenant(() => requests.transition(requestId, 'complete', {}, actorId));
+      return requestId;
+    };
+
+    /** Titular ya importado, sin deber de conservación: todo terminado hace más de diez años. */
+    async function promotedPerson(client: number, methods: string[] = []) {
+      const batchId = await simulatedBatch([client], methods);
+      await promoteNow(batchId);
+      const [subscriber] = await sql<{ id: string; party_id: string }>(
+        `SELECT id::text, party_id::text FROM subscribers WHERE external_id = $1`,
+        [`uisp:client:${client}`],
+      );
+      await sql(
+        `UPDATE contracts SET status = 'TERMINATED', terminated_at = '2010-01-01'
+          WHERE subscriber_id = $1`,
+        [subscriber!.id],
+      );
+      await sql(`UPDATE billing_documents SET issue_date = '2010-01-01' WHERE subscriber_id = $1`, [
+        subscriber!.id,
+      ]);
+      return { batchId, subscriberId: subscriber!.id, partyId: subscriber!.party_id };
+    }
+
+    const titularMapping = (value: string, target: string) =>
+      sql(
+        `INSERT INTO migration_mappings
+           (tenant_id, source_system, kind, external_value, action, target_ref, created_by)
+         VALUES ($1, 'UISP', 'TITULAR', $2, 'EQUIVALE', $3, $4)`,
+        [tenantId, value, target, actorId],
+      );
+    const mappingValues = async (values: string[]) =>
+      (
+        await sql<{ external_value: string }>(
+          `SELECT external_value FROM migration_mappings
+            WHERE tenant_id = $1 AND kind = 'TITULAR' AND external_value = ANY($2::varchar[])`,
+          [tenantId, values],
+        )
+      ).map((row) => row.external_value);
+
+    /** Intermedias del cliente en el lote: la suya y las que dependen de ella. */
+    async function stagedOf(batchId: string, client: number) {
+      const rows = await sql<{
+        id: string;
+        external_id: string;
+        entity: string;
+        status: string;
+        rejection_reason: string | null;
+        payload_encrypted: string;
+      }>(
+        `SELECT id::text, external_id, entity, status, rejection_reason, payload_encrypted
+           FROM migration_staging_records WHERE batch_id = $1`,
+        [batchId],
+      );
+      return rows
+        .map((row) => ({
+          ...row,
+          payload: crypto.decryptPayload<{
+            raw: unknown;
+            derived: { clientExternalId?: string; documentNumber?: string };
+          }>(row.payload_encrypted),
+        }))
+        .filter(
+          (row) =>
+            row.external_id === `uisp:client:${client}` ||
+            row.payload.derived.clientExternalId === `uisp:client:${client}`,
+        );
+    }
+
+    /** Ninguna quedó aceptada ni conserva datos del origen. */
+    function expectRedacted(rows: Awaited<ReturnType<typeof stagedOf>>) {
+      expect(rows.length).toBeGreaterThan(1);
+      expect(rows.map((row) => row.status)).toEqual(rows.map(() => 'RECHAZADO'));
+      for (const row of rows) {
+        expect(row.payload.raw).toBeNull();
+        expect(row.payload.derived.documentNumber).toBeUndefined();
+        expect(row.payload_encrypted.length).toBeLessThan(400);
+      }
+    }
+
+    it('suprimido con el servicio real: se rechaza sin datos ni pendientes y el otro cliente entra', async () => {
+      const [erasedClient, otherClient] = [run * 10 + 201, run * 10 + 202];
+      const document = documentFor(201);
+      const person = await promotedPerson(erasedClient);
+      // La equivalencia de otra persona no es de este titular.
+      const bystander = String(run * 10 + 299);
+      await titularMapping(String(erasedClient), person.subscriberId);
+      await titularMapping(bystander, randomUUID());
+
+      await erase(await completeRequest(document, person.partyId));
+      // El estado real tras suprimir: sin `external_id` ni huellas, y sin su equivalencia.
+      const [erased] = await sql<{ external_id: string | null; hmac: string | null }>(
+        `SELECT external_id, document_number_hmac AS hmac FROM subscribers WHERE id = $1`,
+        [person.subscriberId],
+      );
+      expect(erased).toEqual({ external_id: null, hmac: null });
+      await expect(mappingValues([String(erasedClient), bystander])).resolves.toEqual([bystander]);
+
+      const second = await simulatedBatch([erasedClient, otherClient]);
+      const own = await stagedOf(second, erasedClient);
+      expectRedacted(own);
+      for (const row of own) {
+        expect(row.rejection_reason).toBe(
+          row.entity === 'SUSCRIPTOR' ? 'TITULAR_ANONIMIZADO' : 'DEPENDE_DE_TITULAR_RECHAZADO',
+        );
+      }
+
+      await promoteNow(second);
+      await expect(rowsFor(document)).resolves.toEqual({ subscribers: 0, parties: 0 });
+      await expect(rowsFor(documentFor(202))).resolves.toEqual({ subscribers: 1, parties: 1 });
+      const [created] = await sql<{ subscribers: number; own: number }>(
+        `SELECT COUNT(*)::int AS subscribers,
+                COUNT(*) FILTER (WHERE external_id = $2)::int AS own
+           FROM subscribers WHERE import_batch_id = $1`,
+        [second, `uisp:client:${erasedClient}`],
+      );
+      expect(created).toEqual({ subscribers: 1, own: 0 });
+      // Contratos, cobros, tickets y soportes del lote son solo los del otro cliente.
+      const single = await simulatedBatch([run * 10 + 203]);
+      await promoteNow(single);
+      expect(await countsFor(second)).toEqual(await countsFor(single));
+
+      // El ZIP del lote lo vuelve a traer: su borrado no se aplaza; el de un lote limpio sí.
+      const purge = new MigrationPurgeService(ds, storage as never, audit as never, crypto);
+      const postpone = (batchId: string) =>
+        inTenant(() => purge.postponePurge(scope(), batchId, { days: 7, reason: 'OTRO' }, actorId));
+      await expect(postpone(second)).rejects.toMatchObject({
+        response: { code: 'MIGRATION_BATCH_ERASURE_PENDING' },
+      });
+      await expect(postpone(single)).resolves.toMatchObject({ id: single });
+    });
+
+    it('vuelto a registrar a mano tras la supresión: reimportarlo se rechaza', async () => {
+      const client = run * 10 + 231;
+      const person = await promotedPerson(client);
+      await erase(await completeRequest(documentFor(231), person.partyId));
+      await sql(
+        `INSERT INTO subscribers
+           (tenant_id, person_type, customer_segment, vat_treatment, address, created_by,
+            document_type, document_number_encrypted, document_number_hmac, first_name, last_name,
+            stratum, status)
+         VALUES ($1, 'NATURAL', 'RESIDENTIAL', 'STANDARD', 'Sintética', $2, 'CC', 'sintetico', $3,
+                 'Titular', 'Sintético', 1, 'LEAD')`,
+        [tenantId, actorId, hmacPii(documentFor(231), hashKey)],
+      );
+
+      const again = await simulatedBatch([client]);
+
+      const [own] = (await stagedOf(again, client)).filter((row) => row.entity === 'SUSCRIPTOR');
+      expect(own!.rejection_reason).toBe('TITULAR_ANONIMIZADO');
+    });
+
+    it('la supresión quita a la persona de los informes de todos los lotes, también purgados', async () => {
+      const [client, twin] = [run * 10 + 241, run * 10 + 242];
+      // Sin equivalencia del método de pago: la conciliación la nombra con sus montos.
+      const person = await promotedPerson(client, [randomUUID()]);
+      // Otro cliente de UISP con su documento: queda pendiente de la equivalencia `TITULAR`.
+      // Solo un suscriptor sin enlace a otro cliente se ofrece: se suelta mientras se simula.
+      const link = (externalId: string | null) =>
+        sql(`UPDATE subscribers SET external_id = $2 WHERE id = $1`, [
+          person.subscriberId,
+          externalId,
+        ]);
+      await link(null);
+      const pending = await simulatedBatch([twin], [], { document: documentFor(241) });
+      await link(`uisp:client:${client}`);
+      await sql(`DELETE FROM migration_staging_records WHERE batch_id = $1`, [pending]);
+      await sql(`UPDATE migration_batches SET purged_at = now() WHERE id = $1`, [pending]);
+      const report = async (batchId: string) => {
+        const [row] = await sql<{ counts: unknown; reconciliation: unknown }>(
+          `SELECT counts, reconciliation FROM migration_batches WHERE id = $1`,
+          [batchId],
+        );
+        return {
+          counts: MigrationBatchCountsSchema.parse(row!.counts),
+          reconciliation:
+            row!.reconciliation === null
+              ? null
+              : MigrationReconciliationReportSchema.parse(row!.reconciliation),
+        };
+      };
+      const titulares = async (batchId: string) =>
+        (await report(batchId)).counts.pendientesEquivalencia.filter(
+          (item) => item.kind === 'TITULAR',
+        );
+      expect(await titulares(pending)).toEqual([
+        expect.objectContaining({
+          externalValue: String(twin),
+          candidateRef: person.subscriberId,
+        }),
+      ]);
+      // Las entradas de otra persona, en los mismos informes.
+      const otherPending = {
+        kind: 'TITULAR',
+        externalValue: '999999999',
+        externalLabel: null,
+        occurrences: 1,
+        candidateRef: randomUUID(),
+      };
+      const money = { uisp: '1.00', iwana: '0.00' };
+      const otherDifference = {
+        subscriberId: randomUUID(),
+        externalId: 'uisp:client:999999999',
+        facturado: money,
+        pagado: money,
+        saldo: money,
+      };
+      await sql(
+        `UPDATE migration_batches SET counts = jsonb_set(counts, '{pendientesEquivalencia}',
+           (counts->'pendientesEquivalencia') || $2::jsonb) WHERE id = $1`,
+        [pending, JSON.stringify([otherPending])],
+      );
+      await sql(
+        `UPDATE migration_batches SET reconciliation = jsonb_set(reconciliation, '{diferencias}',
+           (reconciliation->'diferencias') || $2::jsonb) WHERE id = $1`,
+        [person.batchId, JSON.stringify([otherDifference])],
+      );
+      const before = await report(person.batchId);
+      expect(before.reconciliation!.diferencias).toHaveLength(2);
+
+      await erase(await completeRequest(documentFor(241), person.partyId));
+
+      const after = await report(person.batchId);
+      expect(after.reconciliation).toEqual({
+        ...before.reconciliation,
+        diferencias: [otherDifference],
+      });
+      expect(after.counts.entidades).toEqual(before.counts.entidades);
+      expect(await titulares(pending)).toEqual([otherPending]);
+      // Sigue reconocible como lote con un titular suprimido.
+      await expect(
+        runInTenantSchema(ds, schemaName, (qr) =>
+          hasErasedTitular(qr, tenantId, person.batchId, after.counts),
+        ),
+      ).resolves.toBe(true);
+    });
+
+    /**
+     * Detiene la supresión real en el paso de la importación, antes de que toque lotes e informes
+     * o justo después: la transacción sigue abierta con sus bloqueos.
+     */
+    function pauseErasure(when: 'antes' | 'despues') {
+      let reached!: () => void;
+      let release!: () => void;
+      const paused = new Promise<void>((resolve) => (reached = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const original = MigrationTitularErasureParticipant.prototype.apply;
+      const spy = jest
+        .spyOn(MigrationTitularErasureParticipant.prototype, 'apply')
+        .mockImplementation(async function (this: MigrationTitularErasureParticipant, ...args) {
+          if (when === 'antes') {
+            reached();
+            await gate;
+          }
+          const result = await original.apply(this, args);
+          if (when === 'despues') {
+            reached();
+            await gate;
+          }
+          return result;
+        });
+      return { paused, release, restore: () => spy.mockRestore() };
+    }
+
+    /** La barrera compite con las operaciones: si una falla o termina antes, no se cuelga. */
+    const before = (barrier: Promise<unknown>, ...operations: Promise<unknown>[]) =>
+      Promise.race([
+        barrier,
+        ...operations.map((operation) =>
+          operation.then(() => {
+            throw new Error('Una operación terminó antes de llegar a la barrera.');
+          }),
+        ),
+      ]);
+
+    /** Suelta las barreras y espera lo pendiente (cierra sus transacciones) antes de restaurar. */
+    async function settle(
+      release: () => void,
+      pending: Promise<unknown>[],
+      ...restore: Array<() => void>
+    ) {
+      release();
+      await Promise.allSettled(pending);
+      restore.forEach((undo) => undo());
+    }
+
+    async function someoneWaitsForALock() {
+      // 600 × 50 ms: unos 30 s.
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const [row] = (await ds.query(
+          `SELECT COUNT(*)::int AS total FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        )) as Array<{ total: number }>;
+        if (row!.total > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error('Nadie llegó a esperar un bloqueo.');
+    }
+
+    /** La revalidación previa no corre: así la promoción llega con lo que se simuló antes. */
+    const skipRestage = () =>
+      jest.spyOn(simulation, 'restageForPromotion').mockResolvedValue(false);
+
+    it('supresión en curso y promoción: la supresión termina y el lote no lo recrea', async () => {
+      const [client, other] = [run * 10 + 251, run * 10 + 252];
+      // Simulado antes de que existiera: su intermedia quedó aceptada.
+      const stale = await simulatedBatch([client, other]);
+      const person = await promotedPerson(client);
+      const requestId = await completeRequest(documentFor(251), person.partyId);
+      const restage = skipRestage();
+      const pause = pauseErasure('antes');
+      const pending: Promise<unknown>[] = [];
+      try {
+        const erasing = erase(requestId);
+        pending.push(erasing);
+        await before(pause.paused, erasing);
+        const promoting = promoteNow(stale);
+        pending.push(promoting);
+        await before(someoneWaitsForALock(), erasing, promoting);
+        pause.release();
+        await Promise.all([erasing, promoting]);
+      } finally {
+        await settle(pause.release, pending, pause.restore, () => restage.mockRestore());
+      }
+      await expect(rowsFor(documentFor(251))).resolves.toEqual({ subscribers: 0, parties: 0 });
+      await expect(rowsFor(documentFor(252))).resolves.toEqual({ subscribers: 1, parties: 1 });
+      await expect(stagedOf(stale, client)).resolves.toEqual([]);
+    });
+
+    it('supresión en curso de quien solo es una ficha: la promoción la espera y no lo crea', async () => {
+      const [client, other] = [run * 10 + 253, run * 10 + 254];
+      const partyId = await runInTenantSchema(ds, schemaName, async (qr) => {
+        const writer = new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds));
+        const created = await writer.ensurePartyWithRole(
+          {
+            partyType: 'NATURAL' as never,
+            documentType: 'CC' as never,
+            documentNumber: documentFor(253),
+            displayName: 'Titular sintético',
+          },
+          'CUSTOMER' as never,
+          { manager: qr.manager, actorUserId: actorId },
+        );
+        return created.partyId;
+      });
+      const requestId = await completeRequest(documentFor(253), partyId);
+      const restage = skipRestage();
+      const pause = pauseErasure('despues');
+      const pending: Promise<unknown>[] = [];
+      let batchId: string;
+      try {
+        const erasing = erase(requestId);
+        pending.push(erasing);
+        await before(pause.paused, erasing);
+        // La supresión aún no confirma: la simulación lo acepta.
+        batchId = await simulatedBatch([client, other]);
+        const promoting = promoteNow(batchId);
+        pending.push(promoting);
+        await before(someoneWaitsForALock(), erasing, promoting);
+        pause.release();
+        await Promise.all([erasing, promoting]);
+      } finally {
+        await settle(pause.release, pending, pause.restore, () => restage.mockRestore());
+      }
+      await expect(rowsFor(documentFor(253))).resolves.toEqual({ subscribers: 0, parties: 0 });
+      await expect(rowsFor(documentFor(254))).resolves.toEqual({ subscribers: 1, parties: 1 });
+      const own = await stagedOf(batchId!, client);
+      expectRedacted(own);
+      expect(own.map((row) => row.rejection_reason)).toContain('TITULAR_ANONIMIZADO');
+    });
+
+    it('promoción en curso y supresión: la supresión espera, termina y no queda nada', async () => {
+      const [client, other] = [run * 10 + 255, run * 10 + 256];
+      const stale = await simulatedBatch([client, other]);
+      const person = await promotedPerson(client);
+      const requestId = await completeRequest(documentFor(255), person.partyId);
+      const internals = promotion as unknown as {
+        promoteTitular: (...args: unknown[]) => Promise<void>;
+      };
+      const original = internals.promoteTitular.bind(promotion);
+      let reached!: () => void;
+      let release!: () => void;
+      const paused = new Promise<void>((resolve) => (reached = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      // Dentro de la transacción del titular, con la solicitud y el lote ya tomados.
+      const holding = jest
+        .spyOn(internals, 'promoteTitular')
+        .mockImplementationOnce(async (...args) => {
+          reached();
+          await gate;
+          await original(...args);
+        });
+      const restage = skipRestage();
+      const pending: Promise<unknown>[] = [];
+      try {
+        const promoting = promoteNow(stale);
+        pending.push(promoting);
+        await before(paused, promoting);
+        const erasing = erase(requestId);
+        pending.push(erasing);
+        await before(someoneWaitsForALock(), promoting, erasing);
+        release();
+        await Promise.all([promoting, erasing]);
+      } finally {
+        await settle(
+          release,
+          pending,
+          () => holding.mockRestore(),
+          () => restage.mockRestore(),
+        );
+      }
+      await expect(rowsFor(documentFor(255))).resolves.toEqual({ subscribers: 0, parties: 0 });
+      await expect(stagedOf(stale, client)).resolves.toEqual([]);
+      await expect(stagedOf(person.batchId, client)).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['alta', 261],
+      ['edición', 263],
+    ] as const)(
+      '%s de la equivalencia TITULAR durante la supresión: no queda',
+      async (kind, at) => {
+        const client = run * 10 + at;
+        const person = await promotedPerson(client);
+        const mappings = new MigrationMappingsService(
+          ds,
+          audit as never,
+          new CrmMigrationTitularLookupAdapter(
+            { activeMarks: jest.fn().mockResolvedValue({}) } as never,
+            new PrivacyRequestsReadAdapter(ds),
+          ),
+          crypto,
+          new MigrationTitularDisclosure(
+            { consume: jest.fn().mockResolvedValue({ allowed: true }) } as never,
+            audit as never,
+            { recordLookup: jest.fn() } as never,
+          ),
+        );
+        const actor = { id: actorId, role: 'ADMIN' };
+        const input = { action: 'EQUIVALE' as const, targetRef: person.subscriberId };
+        const create = () =>
+          inTenant(() =>
+            mappings.create(
+              scope(),
+              { ...input, kind: 'TITULAR', externalValue: String(client) },
+              actor,
+              true,
+            ),
+          );
+        const existing = kind === 'edición' ? (await create()).id : null;
+        const requestId = await completeRequest(documentFor(at), person.partyId);
+        const pause = pauseErasure('despues');
+        const pending: Promise<unknown>[] = [];
+        try {
+          const erasing = erase(requestId);
+          pending.push(erasing);
+          await before(pause.paused, erasing);
+          const saving = (
+            existing
+              ? inTenant(() => mappings.update(scope(), existing, input, actor, true))
+              : create()
+          ).then(
+            () => 'guardada',
+            () => 'rechazada',
+          );
+          pending.push(saving);
+          await before(someoneWaitsForALock(), erasing, saving);
+          pause.release();
+          await erasing;
+          await expect(saving).resolves.toBe('rechazada');
+        } finally {
+          await settle(pause.release, pending, pause.restore);
+        }
+        await expect(mappingValues([String(client)])).resolves.toEqual([]);
+      },
+    );
+
+    it('suprimido entre simular y promover: no se crea y sus intermedias quedan sin datos', async () => {
+      const [erasedClient, otherClient] = [run * 10 + 211, run * 10 + 212];
+      const batchId = await simulatedBatch([erasedClient, otherClient]);
+      // La revalidación no corre si algo ya se promovió: aquí se salta para probar la promoción.
+      const restage = jest.spyOn(simulation, 'restageForPromotion').mockResolvedValue(false);
+      const requestId = await openRequest(documentFor(211));
+      await sql(
+        `UPDATE data_subject_requests
+            SET status = 'RESUELTA', resolved_at = now(), erased_at = now() WHERE id = $1`,
+        [requestId],
+      );
+      try {
+        await promoteNow(batchId);
+      } finally {
+        restage.mockRestore();
+      }
+      await expect(rowsFor(documentFor(211))).resolves.toEqual({ subscribers: 0, parties: 0 });
+      await expect(rowsFor(documentFor(212))).resolves.toEqual({ subscribers: 1, parties: 1 });
+      const own = await stagedOf(batchId, erasedClient);
+      expectRedacted(own);
+      expect(own.map((row) => row.rejection_reason)).toContain('TITULAR_ANONIMIZADO');
+    });
+
+    it('solo cuenta la supresión cumplida del propio titular', async () => {
+      const lookup = new CrmMigrationTitularLookupAdapter(
+        { activeMarks: jest.fn() } as never,
+        new PrivacyRequestsReadAdapter(ds),
+      );
+      const rollback = new Error('rollback');
+      // Todo en una transacción que se deshace: no depende de otras pruebas ni deja restos.
+      const scenario = runInTenantSchema(ds, schemaName, async (qr) => {
+        const suppressed = async (document: string) => {
+          const facts = await lookup.lookup(qr, {
+            tenantId,
+            documentHmacs: [],
+            externalIds: [],
+            suppressionCandidates: [
+              suppressionCandidate({ documentType: 'CC', documentNumber: document }, (value) =>
+                crypto.documentHmac(value),
+              ),
+            ],
+          });
+          return facts.suppressedHmacs.size === 1;
+        };
+        let next = 0;
+        /** Solicitud con su ficha y un suscriptor enlazado sin anonimizar. */
+        const seed = async (set: string, requesterKind = 'TITULAR') => {
+          const [id, partyId, subscriberId] = [randomUUID(), randomUUID(), randomUUID()];
+          const document = documentFor(270 + next++);
+          await qr.query(
+            `INSERT INTO party (id, party_type, document_type, document_number, display_name, status)
+             VALUES ($1, 'NATURAL', 'CC', $2, 'Sintético', 'ACTIVE')`,
+            [partyId, `sintetico-${partyId}`],
+          );
+          await qr.query(
+            `INSERT INTO subscribers
+               (id, tenant_id, party_id, person_type, customer_segment, vat_treatment, address,
+                created_by, document_type, document_number_encrypted, first_name, last_name,
+                stratum, status)
+             VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'STANDARD', 'Sintética', $4, 'CC',
+                     'sintetico', 'Titular', 'Sintético', 1, 'LEAD')`,
+            [subscriberId, tenantId, partyId, actorId],
+          );
+          await qr.query(
+            `INSERT INTO data_subject_requests
+               (id, requester_kind, kind, "right", status, received_at, due_at, party_id,
+                requester_document_hmac, requester_document_type)
+             VALUES ($1, $2, 'CONSULTA', 'SUPRIMIR', 'RADICADA', now(), current_date, $3, $4, 'CC')`,
+            [id, requesterKind, partyId, crypto.documentHmac(document)],
+          );
+          await qr.query(`UPDATE data_subject_requests SET ${set} WHERE id = $1`, [id]);
+          const anonymize = (markedBy: string) =>
+            qr.query(
+              `UPDATE subscribers SET anonymized_at = now(), anonymized_request_id = $2
+                WHERE id = $1`,
+              [subscriberId, markedBy],
+            );
+          return { id, document, anonymize };
+        };
+        const verified = `identity_verified_at = now(), identity_verified_by = '${actorId}',
+                          identity_verification_method = 'DOCUMENTO_PRESENCIAL'`;
+        const resolved = `${verified}, status = 'RESUELTA', resolved_at = now()`;
+        const erased = `${resolved}, erased_at = now()`;
+        const denied = `status = 'NO_PROCEDENTE', resolved_at = now(),
+                        legal_basis = 'DEBER_LEGAL_CONSERVACION', ${verified}`;
+        const notLegitimated = `status = 'NO_PROCEDENTE', resolved_at = now(),
+                                legal_basis = 'SOLICITANTE_NO_LEGITIMADO'`;
+
+        await expect(suppressed((await seed(erased)).document)).resolves.toBe(true);
+        // En trámite, o resuelta dejando los datos solo bloqueados.
+        const open = await seed(`${verified}, status = 'EN_TRAMITE'`);
+        await expect(suppressed(open.document)).resolves.toBe(false);
+        await expect(suppressed((await seed(resolved)).document)).resolves.toBe(false);
+        // Negada por conservación: cuenta solo cuando su ficha se anonimiza después.
+        const retained = await seed(denied);
+        await expect(suppressed(retained.document)).resolves.toBe(false);
+        await retained.anonymize(randomUUID());
+        await expect(suppressed(retained.document)).resolves.toBe(true);
+        // Negada por otra causa, con identidad verificada o sin verificar.
+        for (const set of [notLegitimated, `${notLegitimated}, ${verified}`]) {
+          const other = await seed(set);
+          await other.anonymize(randomUUID());
+          await expect(suppressed(other.document)).resolves.toBe(false);
+        }
+        // La huella de un representante no es la del titular.
+        const representative = await seed(erased, 'REPRESENTANTE');
+        await expect(suppressed(representative.document)).resolves.toBe(false);
+        // Minimizada: coincidía y deja de hacerlo al perder la huella.
+        const minimized = await seed(erased);
+        await expect(suppressed(minimized.document)).resolves.toBe(true);
+        await qr.query(
+          `UPDATE data_subject_requests
+              SET requester_document_hmac = NULL, requester_document_encrypted = NULL,
+                  requester_document_type = NULL, requester_name_encrypted = NULL,
+                  requester_contact_encrypted = NULL, minimized_at = now(),
+                  retention_closed_at = now()
+            WHERE id = $1`,
+          [minimized.id],
+        );
+        await expect(suppressed(minimized.document)).resolves.toBe(false);
+        // Anonimizado por el CLI, sin `erased_at`: la marca lleva la solicitud.
+        const byCli = await seed(`${verified}, status = 'EN_TRAMITE'`);
+        await expect(suppressed(byCli.document)).resolves.toBe(false);
+        await byCli.anonymize(byCli.id);
+        await expect(suppressed(byCli.document)).resolves.toBe(true);
+        // Igual cuando lo anonimizado es su expediente.
+        const byFile = await seed(`${verified}, status = 'EN_TRAMITE'`);
+        await expect(suppressed(byFile.document)).resolves.toBe(false);
+        await qr.query(
+          `INSERT INTO expediente_records
+             (tenant_id, full_name, created_by, anonymized_at, anonymized_request_id)
+           VALUES ($1, 'Sintético', $2, now(), $3)`,
+          [tenantId, actorId, byFile.id],
+        );
+        await expect(suppressed(byFile.document)).resolves.toBe(true);
+        throw rollback;
+      });
+      await expect(scenario).rejects.toBe(rollback);
     });
   });
 
