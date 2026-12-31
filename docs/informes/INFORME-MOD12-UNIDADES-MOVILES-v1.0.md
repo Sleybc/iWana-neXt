@@ -1,7 +1,7 @@
 # INFORME — MOD12 Unidades móviles
 
 **Versión:** 1.0 · **Fecha:** 2026-12-31 · **Autor:** AI-EM-ARCH
-**Estado:** G6 GO. Publicación y despliegue autorizados por el dueño el 2026-12-31; G6.5 pendiente.
+**Estado:** Cerrada. G6 y G6.5 GO, versión 0.2.2 publicada e instalada en el entorno estable el 2026-12-31.
 **Decisión:** [ADR-123](../adrs/ADR-123-Unidades-Moviles-Responsable-Integrantes-y-Confirmaciones.md) · **Plan:** [2026-12-30](../plans/2026-12-30-mod12-unidades-moviles.md) · **Diseño:** [spec](../specs/2026-12-30-mod12-unidades-moviles-design.md)
 
 ## 1. Qué quedó construido
@@ -45,6 +45,10 @@ Decisiones del dueño del 2026-12-31: la ampliación de ADR-123 D11.
 | Cobertura de los diez servicios                       | Líneas entre 90,06 % y 100 %. `cycle-count` queda en 79,72 % de ramas; lo no cubierto es anterior |
 | Superficies, foto de rutas, OpenAPI y logs sin PII    | Cumplen                                                                                           |
 
+**G6.5:** `9b32065f`, run 52951809959, 23 de 23 jobs en verde en el intento 2. El primero falló en `portal-network-provisioning-live.spec.ts:1203`, ajeno a esta fase: leía una sola vez la activación comercial, que el worker completa después de marcar el servicio como activo. El dueño autorizó relanzarlo.
+
+**Despliegue:** de `230cc595` a `9b32065f`, 22 s de ventana, migración 255 aplicada, CA-11 93/93 y sin errores en los registros de las aplicaciones. Acta en la carpeta `iwana-release-9b32065f.8Bc7wK` del equipo. Pendiente del Administrador: el punto 2 de §4.
+
 ## 3. Revisiones independientes
 
 | Revisión                                   | Resultado                                                                                                 |
@@ -76,4 +80,4 @@ El E2E encontró que `pnpm --filter @iwana/api build` fallaba por un ayudante de
 - La baja no indica si el material llegó a la unidad sin una entrega confirmada; eso solo se ve en «Mi unidad».
 - Atajos: `created_at` es el inicio de la transacción, no la hora del bloqueo (`mobile-unit-confirmation.service.ts:299`, `write-off-responders.service.ts:488`).
 
-**Sin verificar:** lector de pantalla real; RA-11 (exige PowerShell) y RA-14 (exige autorización de una persona); CI.
+**Sin verificar:** lector de pantalla real; RA-11 (exige PowerShell) y RA-14 (exige autorización de una persona); los recorridos con sesión en el entorno estable.

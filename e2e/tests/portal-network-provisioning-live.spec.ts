@@ -50,6 +50,7 @@ type Provisioning = {
   controlMethod: string;
   controlParams: Dict;
   releaseReason?: string | null;
+  certificationEvidenceId?: string | null;
   commercialActivation?: { status?: string; detail?: string | null };
 };
 type OrderContext = {
@@ -1199,8 +1200,21 @@ test.describe('MOD13 · aprovisionamiento de red en tenant de prueba', () => {
     const activeOrder = await getOrder(closingPage, tech.token, currentMain.id);
     expect(activeOrder.status).toBe('COMPLETED');
     expect(activeOrder.result).toBe('EXECUTED');
-    const activeContext = await getOrderContext(closingPage, noc.token, currentMain.id);
-    expect(activeContext.provisioning?.commercialActivation?.status).toBe('DONE');
+    // El worker guarda ACTIVE con la activación comercial en PENDING y la completa después.
+    await expect
+      .poll(
+        async () => {
+          const context = await getOrderContext(closingPage, noc.token, currentMain.id);
+          const activation = context.provisioning?.commercialActivation;
+          return { status: activation?.status ?? null, detail: activation?.detail ?? null };
+        },
+        {
+          message: 'La activación comercial del servicio activo no llegó a DONE.',
+          timeout: 120_000,
+          intervals: [500, 1_000, 2_000, 4_000],
+        },
+      )
+      .toMatchObject({ status: 'DONE' });
     const activeSubscriber = await api<{ status: string }>(
       closingPage,
       admin.token,
