@@ -25,16 +25,32 @@ import {
   MIGRATION_UISP_USERS_PENDING_RETENTION_DAYS,
 } from './migration.constants';
 import { batchBusy, deleteBatchObjects } from './migration-batch-objects';
+import { MigrationCrypto } from './migration-crypto';
 import { hasErasedTitular } from './migration-erased-titular';
 import type { ResolvedTenant } from './migration-simulation.service';
 
 type LockedBatch = BatchRow & { source_object_key: string | null };
+
+/** Claves de `promotion_meta` que lee la reversión: lo único que sobrevive a la purga. */
+const REVERT_META_KEYS = [
+  'partyId',
+  'partyCreated',
+  'mode',
+  'subscriberId',
+  'linkedExternalId',
+  'filled',
+  'contactIds',
+];
 
 /**
  * Retención de los archivos del lote (ADR-110 v1.6 D10; spec 2026-11-10 §3.4): purga a 30 días,
  * borrado manual y aplazamiento. «Archivos» = ZIP cifrados e intermedias; el lote conserva
  * conteos y motivos (sin PII). Si el borrado de un objeto falla, el lote sigue pendiente y la
  * próxima corrida lo reintenta.
+ *
+ * De las intermedias solo quedan las filas de titular que la reversión necesita (party creado o
+ * complemento), vaciadas: carga cifrada sin datos y `promotion_meta` recortado a ids, campos y
+ * HMAC. Las borra la reversión, la supresión del titular o la eliminación del lote.
  */
 @Injectable()
 export class MigrationPurgeService {
@@ -44,6 +60,7 @@ export class MigrationPurgeService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
     private readonly auditService: AuditService,
+    private readonly crypto: MigrationCrypto,
   ) {}
 
   /**
@@ -231,9 +248,23 @@ export class MigrationPurgeService {
       });
       if (deleted === null) return null;
     }
+    const [kept] = (await qr.query(
+      `UPDATE migration_staging_records
+          SET payload_encrypted = $3,
+              promotion_meta = (SELECT jsonb_object_agg(meta.key, meta.value)
+                                  FROM jsonb_each(promotion_meta) AS meta
+                                 WHERE meta.key = ANY($4::text[])),
+              updated_at = now()
+        WHERE batch_id = $1 AND tenant_id = $2 AND entity = 'SUSCRIPTOR' AND status = 'PROMOVIDO'
+          AND ((promotion_meta->>'partyCreated')::boolean IS TRUE
+               OR promotion_meta->>'mode' = 'COMPLEMENTO')
+        RETURNING id`,
+      [batch.id, scope.tenantId, this.crypto.encryptPayload({ derived: {} }), REVERT_META_KEYS],
+    )) as [Array<{ id: string }>, number];
     const [, stagingRowsDeleted] = (await qr.query(
-      `DELETE FROM migration_staging_records WHERE batch_id = $1 AND tenant_id = $2`,
-      [batch.id, scope.tenantId],
+      `DELETE FROM migration_staging_records
+        WHERE batch_id = $1 AND tenant_id = $2 AND NOT (id = ANY($3::uuid[]))`,
+      [batch.id, scope.tenantId, kept.map((row) => row.id)],
     )) as [unknown[], number];
     const [[updated]] = (await qr.query(
       `UPDATE migration_batches
@@ -254,6 +285,7 @@ export class MigrationPurgeService {
           ...(actorId ? { action: 'BORRAR_ARCHIVOS' } : {}),
           purged: true,
           stagingRowsDeleted,
+          stagingRowsKept: kept.length,
         },
       },
       qr.manager,

@@ -280,6 +280,30 @@ export class PartyWriteAdapter extends IPartyWritePort {
         : 0;
   }
 
+  async countEditedContacts(
+    partyId: string,
+    contactIds: string[],
+    ctx: PartyWriteContext,
+  ): Promise<number> {
+    if (contactIds.length === 0) return 0;
+    // El tercero bloqueado primero: una edición simultánea espera o ya se ve aquí.
+    await ctx.manager.query(`SELECT 1 FROM party WHERE id = $1 FOR UPDATE`, [partyId]);
+    const rows = (await ctx.manager.query(
+      // Solo las escrituras por la entidad mueven `updated_at`; el recifrado de claves no.
+      `SELECT COUNT(*)::int AS total FROM party_contact
+        WHERE party_id = $1 AND id = ANY($2::uuid[]) AND updated_at > created_at`,
+      [partyId, contactIds],
+    )) as Array<{ total: number }>;
+    return rows[0]?.total ?? 0;
+  }
+
+  async lockParties(partyIds: string[], ctx: Pick<PartyWriteContext, 'manager'>): Promise<void> {
+    await ctx.manager.query(
+      `SELECT 1 FROM party WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+      [partyIds],
+    );
+  }
+
   async removeOrphanImportedParties(
     partyIds: string[],
     onlyRole: PartyRoleType,
@@ -317,7 +341,9 @@ export class PartyWriteAdapter extends IPartyWritePort {
         removed.push(id);
       } catch (error) {
         await manager.query('ROLLBACK TO SAVEPOINT party_orphan_removal');
-        if ((error as { code?: string }).code !== '23503') throw error;
+        // PostgreSQL 18 reporta `ON DELETE RESTRICT` como 23001; 23503 es el NO ACTION.
+        const code = (error as { code?: string }).code;
+        if (code !== '23503' && code !== '23001') throw error;
       }
     }
     return removed;

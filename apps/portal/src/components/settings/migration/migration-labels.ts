@@ -237,6 +237,7 @@ export const MIGRATION_REVERT_BLOCK_LABELS: Record<MigrationRevertBlockReason, s
   SOPORTE_POSTERIOR: 'Soportes cargados después de la importación',
   ETIQUETA_POSTERIOR: 'Etiquetas asignadas después de la importación',
   DATO_COMPLETADO_MODIFICADO: 'Un dato que completó el lote se editó después',
+  PRIVACIDAD_EN_TRAMITE: 'Clientes con un trámite de privacidad abierto o datos bloqueados',
 };
 
 /** Bloqueos de la reversión desde `details.blockers` del 409; vacío si no vienen o no validan. */
@@ -321,10 +322,19 @@ const ERROR_MESSAGES: Record<MigrationErrorCode, string> = {
   MIGRATION_UISP_USER_ALREADY_RESOLVED: 'Ese usuario de UISP ya se revisó.',
 };
 
+/** El título de siempre habla de movimientos posteriores: no vale si el bloqueo es de privacidad. */
+function privacyBlockedTitle(error: unknown): string | null {
+  const reasons = revertBlockersFromError(error).map((blocker) => blocker.motivo);
+  if (!reasons.includes('PRIVACIDAD_EN_TRAMITE')) return null;
+  return reasons.length === 1
+    ? 'Hay clientes del lote con un trámite de privacidad abierto o con sus datos bloqueados.'
+    : 'No se puede revertir este lote por los motivos que se indican.';
+}
+
 export function migrationErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
     const known = isMigrationErrorCode(error.code) ? ERROR_MESSAGES[error.code] : undefined;
-    if (known) return known;
+    if (known) return privacyBlockedTitle(error) ?? known;
     if (error.status === 403) return 'No tienes permiso para esta acción.';
     if (error.status === 429) return LOOKUP_RATE_LIMITED_MESSAGE;
     // `RATE_LIMIT_STORE_UNAVAILABLE`: el contador de búsquedas no responde.
@@ -452,14 +462,10 @@ export function purgeDeadlineSentence(purgeAfter: string): string {
 
 const PURGE_AUTHORS_LOSS = 'Después no podrás usar «Actualizar autores».';
 
-/** Sin los archivos, revertir no deshace lo completado ni quita todos los datos de lo creado. */
-const PURGE_REVERT_CAVEAT =
-  'Si después reviertes el lote, no se podrán quitar todos los datos de los clientes.';
-
 /** Qué deja de poder hacerse sin los archivos, según el estado del lote. */
 export function purgeLossSentence(status: MigrationBatchStatus): string {
   if (status === 'PROMOVIDO' || status === 'CONCILIADO') {
-    return `${PURGE_AUTHORS_LOSS} ${PURGE_REVERT_CAVEAT}`;
+    return PURGE_AUTHORS_LOSS;
   }
   if (status === 'REVERTIDO') return 'El informe del lote se conserva.';
   return 'Después no podrás promover el lote ni usar «Actualizar autores».';

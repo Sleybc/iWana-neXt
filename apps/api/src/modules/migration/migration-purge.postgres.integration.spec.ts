@@ -168,7 +168,9 @@ describeDb('Retención de los archivos del lote sobre PostgreSQL real', () => {
     }
     audit = new AuditService(ds, { log: jest.fn() } as never);
     logWithin = jest.spyOn(audit, 'logWithin');
-    purge = new MigrationPurgeService(ds, storage as never, audit);
+    purge = new MigrationPurgeService(ds, storage as never, audit, {
+      encryptPayload: () => 'vacio',
+    } as never);
     batches = new MigrationBatchesService(
       ds,
       storage as never,
@@ -234,7 +236,60 @@ describeDb('Retención de los archivos del lote sobre PostgreSQL real', () => {
     expect(await state(postponed)).toMatchObject({ purged: false, staged: 2, files: FILES });
     expect(await state(expired)).toMatchObject({ purged: true, staged: 0, files: 0 });
     expect(await auditRows(expired)).toEqual([
-      { user_id: null, old_value: null, new_value: { purged: true, stagingRowsDeleted: 2 } },
+      {
+        user_id: null,
+        old_value: null,
+        new_value: { purged: true, stagingRowsDeleted: 2, stagingRowsKept: 0 },
+      },
+    ]);
+  });
+
+  it('solo conserva, vaciadas, las filas de titular que la reversión usa', async () => {
+    const id = await seed(-1);
+    await sql(`DELETE FROM migration_staging_records WHERE batch_id = $1`, [id]);
+    const rows: Array<[string, string, string, Record<string, unknown>]> = [
+      ['uisp:client:11', 'SUSCRIPTOR', 'PROMOVIDO', { partyCreated: true, partyId: 'p', tags: 1 }],
+      ['uisp:client:12', 'SUSCRIPTOR', 'PROMOVIDO', { mode: 'COMPLEMENTO', differing: ['phone'] }],
+      ['uisp:client:13', 'SUSCRIPTOR', 'PROMOVIDO', { existing: true, partyCreated: false }],
+      ['uisp:client:14', 'SUSCRIPTOR', 'RECHAZADO', { fase: 'PROMOCION' }],
+      ['uisp:client:15', 'SUSCRIPTOR', 'REVERTIDO', { partyCreated: true }],
+      ['uisp:ticket:16', 'TICKET', 'PROMOVIDO', { mode: 'COMPLEMENTO' }],
+    ];
+    for (const [externalId, entity, status, meta] of rows) {
+      await sql(
+        `INSERT INTO migration_staging_records
+           (tenant_id, batch_id, entity, external_id, payload_encrypted, status, rejection_reason,
+            promoted_entity_id, promotion_meta)
+         VALUES ($1, $2, $3, $4, 'cifrado', $5::varchar,
+           CASE WHEN $5 = 'RECHAZADO' THEN 'PLAN_SIN_EQUIVALENCIA' END, gen_random_uuid(), $6::jsonb)`,
+        [scopeA.tenantId, id, entity, externalId, status, JSON.stringify(meta)],
+      );
+    }
+
+    await expect(purge.purgeTenant(scopeA)).resolves.toBe(1);
+
+    expect(
+      await sql(
+        `SELECT external_id, payload_encrypted, promotion_meta FROM migration_staging_records
+          WHERE batch_id = $1 ORDER BY external_id`,
+        [id],
+      ),
+    ).toEqual([
+      {
+        external_id: 'uisp:client:11',
+        payload_encrypted: 'vacio',
+        promotion_meta: { partyCreated: true, partyId: 'p' },
+      },
+      {
+        external_id: 'uisp:client:12',
+        payload_encrypted: 'vacio',
+        promotion_meta: { mode: 'COMPLEMENTO' },
+      },
+    ]);
+    expect(await auditRows(id)).toEqual([
+      expect.objectContaining({
+        new_value: { purged: true, stagingRowsDeleted: 4, stagingRowsKept: 2 },
+      }),
     ]);
   });
 
@@ -312,7 +367,12 @@ describeDb('Retención de los archivos del lote sobre PostgreSQL real', () => {
       {
         user_id: actorId,
         old_value: null,
-        new_value: { action: 'BORRAR_ARCHIVOS', purged: true, stagingRowsDeleted: 2 },
+        new_value: {
+          action: 'BORRAR_ARCHIVOS',
+          purged: true,
+          stagingRowsDeleted: 2,
+          stagingRowsKept: 0,
+        },
       },
     ]);
   });

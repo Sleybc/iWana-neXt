@@ -68,10 +68,6 @@ import { MIGRATION_POLL_INTERVAL_MS, useMigrationAccess } from './useMigrationAc
 
 type ConfirmKind = 'promote' | 'revert' | 'purge';
 
-/** Reversión de un lote que ya no tiene archivos: no puede prometer que se retira todo. */
-const REVERT_WITHOUT_FILES_DESCRIPTION =
-  'Se retira de iWana lo que trajo este lote, pero como sus archivos ya se eliminaron no se podrán quitar todos los datos de los clientes. Si algo creado después depende de él, la reversión se bloquea y te decimos qué es.';
-
 /** Promoción fallida: el lote quedó `CARGADO` y el worker marcó la promoción `FALLIDO`. */
 export function isPromotionFailed(report: MigrationBatchReport): boolean {
   return report.status === 'CARGADO' && report.promotion?.procesamiento === 'FALLIDO';
@@ -477,11 +473,19 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
       } else {
         const result = await migrationApi.revert(batchId);
         const attachments = result.adjuntosTicketsRetirados ?? 0;
-        setActionNotice(
-          attachments > 0
-            ? `Lote revertido. Lo que trajo ya no está en iWana. Adjuntos de tickets retirados: ${formatInt(attachments)}.`
-            : 'Lote revertido. Lo que trajo ya no está en iWana.',
-        );
+        const keptParties = result.tercerosConservados ?? 0;
+        const notice = ['Lote revertido. Lo que trajo ya no está en iWana.'];
+        if (attachments > 0) {
+          notice.push(`Adjuntos de tickets retirados: ${formatInt(attachments)}.`);
+        }
+        if (keptParties > 0) {
+          notice.push(
+            `Se conservó la ficha de ${formatInt(keptParties)} ${
+              keptParties === 1 ? 'persona' : 'personas'
+            } porque otros registros la necesitan.`,
+          );
+        }
+        setActionNotice(notice.join(' '));
       }
       await load();
     } catch (error) {
@@ -790,13 +794,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={confirm ? CONFIRM_COPY[confirm].title : ''}
-        description={
-          confirm === 'revert' && purged
-            ? REVERT_WITHOUT_FILES_DESCRIPTION
-            : confirm
-              ? CONFIRM_COPY[confirm].description
-              : ''
-        }
+        description={confirm ? CONFIRM_COPY[confirm].description : ''}
         note={confirm ? CONFIRM_COPY[confirm].note : undefined}
         confirmLabel={confirm ? CONFIRM_COPY[confirm].action : ''}
         tone={confirm === 'revert' || confirm === 'purge' ? 'destructive' : 'primary'}

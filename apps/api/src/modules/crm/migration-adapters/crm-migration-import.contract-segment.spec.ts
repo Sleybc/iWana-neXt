@@ -38,7 +38,13 @@ function setup(holderSegment: string | null | undefined) {
     installationFee: 0,
     snapshotAt: new Date('2026-01-01T00:00:00Z'),
   });
-  const adapter = new CrmMigrationImportAdapter(config, {} as never, { createSnapshot } as never);
+  const adapter = new CrmMigrationImportAdapter(
+    config,
+    {} as never,
+    { createSnapshot } as never,
+    { activeMarks: async () => ({}) } as never,
+    { partyIdsWithRequestNotIn: async () => [] } as never,
+  );
   const ctx = {
     manager: { query },
     tenantId: 'tenant-1',

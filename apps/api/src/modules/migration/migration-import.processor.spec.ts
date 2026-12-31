@@ -310,6 +310,7 @@ describe('MigrationPurgeService — guarda de clave', () => {
       { createQueryRunner: () => qr } as never,
       storage as never,
       { logWithin: jest.fn() } as never,
+      {} as never,
     );
     await expect(service.purgeTenant({ tenantId, schemaName: 'tenant_x' })).resolves.toBe(0);
     expect(storage.deleteObject).not.toHaveBeenCalled();

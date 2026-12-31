@@ -7,6 +7,7 @@ import {
   PartyType,
   type MigrationRevertBlocker,
   type MigrationRevertBlockReason,
+  type RequestStatus,
 } from '@iwana/shared';
 import {
   decryptAes256Gcm,
@@ -39,8 +40,18 @@ import {
   type MigrationWriteContext,
 } from '../../migration/ports/migration-import.ports';
 import { IPartyWritePort, PartyDataBlockedException } from '../../parties/ports/party-write.port';
+import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
+import { IPrivacyRequestsReadPort } from '../../privacy/requests/ports/privacy-requests-read.port';
 
 const ALT_PHONE_CIPHERTEXT_MAX = 100;
+/** Estados en los que una solicitud del titular ya no está en trámite. */
+const CLOSED_REQUEST_STATUSES: RequestStatus[] = [
+  'DESISTIDA',
+  'RESUELTA',
+  'NO_PROCEDENTE',
+  'TRASLADADA',
+];
+
 /** Dirección por defecto del alta importada: para el complemento cuenta como vacía. */
 const ADDRESS_PLACEHOLDER = 'Sin dirección registrada';
 
@@ -123,6 +134,8 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
     config: ConfigService,
     private readonly partyWritePort: IPartyWritePort,
     private readonly catalog: CommercialCatalogReadPort,
+    private readonly privacyMarks: IPrivacyMarksReadPort,
+    private readonly privacyRequests: IPrivacyRequestsReadPort,
   ) {
     super();
     const keys = loadPiiAesGcmKeyPair(config);
@@ -671,25 +684,82 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
     return reverted;
   }
 
-  /** Campos completados que alguien cambió después (HMAC actual distinto del escrito). */
+  /**
+   * Campos completados y contactos agregados que alguien cambió después. Las filas quedan
+   * bloqueadas hasta el fin de la reversión: primero todos los suscriptores y después sus
+   * terceros, el mismo orden con el que luego se escriben.
+   */
   private async modifiedComplementFields(
     ctx: MigrationReadContext,
     records: ComplementRecord[],
   ): Promise<number> {
     let modified = 0;
-    for (const record of records) {
-      if (record.filled.length === 0) continue;
+    const contacts: Array<{ partyId: string; contactIds: string[] }> = [];
+    const ordered = [...records].sort((a, b) => a.subscriberId.localeCompare(b.subscriberId));
+    for (const record of ordered) {
+      if (record.filled.length === 0 && record.contactIds.length === 0) continue;
       const rows = (await ctx.manager.query(
-        `SELECT ${COMPLEMENT_SELECT} FROM subscribers WHERE tenant_id = $1 AND id = $2`,
+        `SELECT party_id::text AS party_id, ${COMPLEMENT_SELECT} FROM subscribers
+          WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
         [ctx.tenantId, record.subscriberId],
-      )) as ComplementSnapshot[];
+      )) as Array<ComplementSnapshot & { party_id: string | null }>;
       const current = rows[0];
       for (const item of record.filled) {
         const now = current ? this.complementHmac(item.field, current[item.field] ?? null) : null;
         if (now !== item.hmac) modified += 1;
       }
+      if (current?.party_id && record.contactIds.length > 0) {
+        contacts.push({ partyId: current.party_id, contactIds: record.contactIds });
+      }
+    }
+    for (const { partyId, contactIds } of contacts.sort((a, b) =>
+      a.partyId.localeCompare(b.partyId),
+    )) {
+      modified += await this.partyWritePort.countEditedContacts(partyId, contactIds, {
+        manager: ctx.manager,
+      });
     }
     return modified;
+  }
+
+  /**
+   * Titulares con una marca vigente (cualquiera, también `DATOS_BLOQUEADOS` y
+   * `VICTIMA_FALSEDAD_PERSONAL`, sin fecha final) o una solicitud sin cerrar, entre TODO
+   * suscriptor del que la reversión borra algo: los recibidos y los dueños de lo que CRM borra.
+   * Suscriptores y luego terceros quedan bloqueados en orden estable antes de leer. La supresión
+   * no desenlaza `party_id`, así que un suprimido sigue llevando a su marca.
+   */
+  private async titularesInPrivacyProcess(
+    ctx: MigrationReadContext,
+    batchId: string,
+    subscriberIds: string[],
+  ): Promise<number> {
+    const rows = (await ctx.manager.query(
+      `SELECT party_id::text AS party_id FROM subscribers
+        WHERE tenant_id = $1 AND id IN (
+          SELECT unnest($3::uuid[])
+          UNION SELECT subscriber_id FROM contracts
+                 WHERE tenant_id = $1 AND import_batch_id = $2
+          UNION SELECT subscriber_id FROM subscriber_documents
+                 WHERE tenant_id = $1 AND import_batch_id = $2
+          UNION SELECT subscriber_id FROM subscriber_note WHERE import_batch_id = $2
+          UNION SELECT subscriber_id FROM subscriber_tag_assignments
+                 WHERE tenant_id = $1 AND import_batch_id = $2
+          UNION SELECT subscriber_id FROM crm_lifecycle_changes
+                 WHERE tenant_id = $1 AND source = 'IMPORTADO' AND batch_id = $2)
+        ORDER BY id
+          FOR UPDATE`,
+      [ctx.tenantId, batchId, [...new Set(subscriberIds)]],
+    )) as Array<{ party_id: string | null }>;
+    const partyIds = [...new Set(rows.flatMap((row) => (row.party_id ? [row.party_id] : [])))];
+    if (partyIds.length === 0) return 0;
+    const read = { manager: ctx.manager };
+    await this.partyWritePort.lockParties(partyIds, read);
+    const marks = await this.privacyMarks.activeMarks(partyIds, read);
+    const pending = new Set(
+      await this.privacyRequests.partyIdsWithRequestNotIn(partyIds, CLOSED_REQUEST_STATUSES, read),
+    );
+    return partyIds.filter((id) => (marks[id]?.length ?? 0) > 0 || pending.has(id)).length;
   }
 
   /**
@@ -746,10 +816,21 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
     batchId: string,
     ids: MigrationBatchEntityIds,
   ): Promise<MigrationRevertBlocker[]> {
-    const modified = blocker(
-      'DATO_COMPLETADO_MODIFICADO',
-      await this.modifiedComplementFields(ctx, ids.complements ?? []),
-    );
+    const complements = ids.complements ?? [];
+    const modified = [
+      ...blocker(
+        'PRIVACIDAD_EN_TRAMITE',
+        await this.titularesInPrivacyProcess(ctx, batchId, [
+          ...ids.subscriberIds,
+          ...complements.map((record) => record.subscriberId),
+          ...(ids.ownerSubscriberIds ?? []),
+        ]),
+      ),
+      ...blocker(
+        'DATO_COMPLETADO_MODIFICADO',
+        await this.modifiedComplementFields(ctx, complements),
+      ),
+    ];
     if (ids.subscriberIds.length === 0 && ids.contractIds.length === 0) return modified;
     const rows = (await ctx.manager.query(
       `SELECT
@@ -830,6 +911,7 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
       `DELETE FROM subscribers WHERE tenant_id = $1 AND import_batch_id = $2 RETURNING id`,
       [ctx.tenantId, ctx.batchId],
     );
+    let keptParties = 0;
     if (createdPartyIds.length > 0) {
       // CRM descarta los que sus propias tablas aún referencian; Parties retira el resto si
       // sus FK lo permiten (puerto, sin tocar tablas party*).
@@ -840,13 +922,15 @@ export class CrmMigrationImportAdapter extends MigrationCrmImportPort {
         [createdPartyIds],
       )) as Array<{ id: string | null }>;
       const used = new Set(stillUsed.map((row) => row.id));
-      await this.partyWritePort.removeOrphanImportedParties(
+      const removed = await this.partyWritePort.removeOrphanImportedParties(
         createdPartyIds.filter((id) => !used.has(id)),
         PartyRoleType.CUSTOMER,
         { manager: ctx.manager, actorUserId: ctx.actorId },
       );
+      keptParties = new Set(createdPartyIds).size - removed.length;
     }
     return {
+      keptParties,
       subscribers: affected(subscribers),
       contracts: affected(contracts),
       documents: storageKeys.length,

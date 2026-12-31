@@ -111,10 +111,20 @@ export abstract class IPartyWritePort {
     ctx: PartyWriteContext,
   ): Promise<number>;
 
+  /** De esos contactos, cuántos se editaron después de crearse. Bloquea la fila del tercero. */
+  abstract countEditedContacts(
+    partyId: string,
+    contactIds: string[],
+    ctx: PartyWriteContext,
+  ): Promise<number>;
+
+  /** Bloquea (FOR UPDATE, orden por id) las fichas hasta el fin de la transacción. */
+  abstract lockParties(partyIds: string[], ctx: Pick<PartyWriteContext, 'manager'>): Promise<void>;
+
   /**
    * Retira los party que creó una importación (ADR-110 D7) si quedaron huérfanos: sin rol
    * distinto de `onlyRole` y sin ninguna FK que los referencie (cada borrado va en su propio
-   * savepoint; un 23503 deja ese party intacto). Devuelve los ids retirados.
+   * savepoint; un 23503 o 23001 deja ese party intacto). Devuelve los ids retirados.
    */
   abstract removeOrphanImportedParties(
     partyIds: string[],

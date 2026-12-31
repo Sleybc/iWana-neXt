@@ -373,6 +373,7 @@ describe('MigrationBatchDetailClient', () => {
       retirados: { TICKET: 3 },
       etiquetasRetiradas: 0,
       adjuntosTicketsRetirados: 4,
+      tercerosConservados: 0,
     });
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
@@ -384,6 +385,56 @@ describe('MigrationBatchDetailClient', () => {
         'Lote revertido. Lo que trajo ya no está en iWana. Adjuntos de tickets retirados: 4.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [1, 'Se conservó la ficha de 1 persona porque otros registros la necesitan.'],
+    [2, 'Se conservó la ficha de 2 personas porque otros registros la necesitan.'],
+  ])('Revertir con %i ficha(s) conservada(s) lo dice en el aviso', async (kept, sentence) => {
+    getSpy.mockResolvedValue(report({ status: 'PROMOVIDO' }));
+    jest.spyOn(migrationApi, 'revert').mockResolvedValue({
+      id: BATCH_ID,
+      status: 'REVERTIDO',
+      retirados: {},
+      etiquetasRetiradas: 0,
+      adjuntosTicketsRetirados: 0,
+      tercerosConservados: kept,
+    });
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Revertir' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
+    await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
+    expect(
+      await screen.findByText(`Lote revertido. Lo que trajo ya no está en iWana. ${sentence}`),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      [{ motivo: 'PRIVACIDAD_EN_TRAMITE' as const, cantidad: 1 }],
+      'Hay clientes del lote con un trámite de privacidad abierto o con sus datos bloqueados.',
+    ],
+    [
+      [
+        { motivo: 'PRIVACIDAD_EN_TRAMITE' as const, cantidad: 1 },
+        { motivo: 'PAGO_POSTERIOR' as const, cantidad: 1 },
+      ],
+      'No se puede revertir este lote por los motivos que se indican.',
+    ],
+  ])('Revertir bloqueado por privacidad usa un título cierto (%#)', async (blockers, title) => {
+    getSpy.mockResolvedValue(report({ status: 'PROMOVIDO' }));
+    jest
+      .spyOn(migrationApi, 'revert')
+      .mockRejectedValue(new ApiError(409, 'MIGRATION_REVERT_BLOCKED', title, { blockers }));
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Revertir' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
+    await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(title)).toBeInTheDocument();
+    expect(alert).not.toHaveTextContent('movimientos posteriores');
   });
 
   it('el informe de promoción muestra los adjuntos de tickets y los no importados por motivo', async () => {
@@ -837,11 +888,7 @@ describe('MigrationBatchDetailClient · retención de los archivos', () => {
     expect(
       await screen.findByRole('heading', { name: /^Los archivos se eliminan a partir del / }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Después no podrás usar «Actualizar autores». Si después reviertes el lote, no se podrán quitar todos los datos de los clientes.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Después no podrás usar «Actualizar autores».')).toBeInTheDocument();
   });
 
   it('sin promover avisa que ya no se podrá promover y no ofrece borrar a mano', async () => {
@@ -850,7 +897,6 @@ describe('MigrationBatchDetailClient · retención de los archivos', () => {
     expect(
       await screen.findByText('Después no podrás promover el lote ni usar «Actualizar autores».'),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/reviertes el lote/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Aplazar borrado' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Borrar archivos ahora' })).not.toBeInTheDocument();
   });
@@ -943,9 +989,7 @@ describe('MigrationBatchDetailClient · retención de los archivos', () => {
     });
     expect(dialog).toHaveTextContent('Se conservan el informe y todo lo importado.');
     expect(dialog).toHaveTextContent('No se puede deshacer.');
-    expect(dialog).toHaveTextContent(
-      'Si después reviertes el lote, no se podrán quitar todos los datos de los clientes.',
-    );
+    expect(dialog).toHaveTextContent('Después no podrás usar «Actualizar autores».');
     expect(spy).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Borrar archivos ahora' }));
     await waitFor(() => expect(spy).toHaveBeenCalledWith(BATCH_ID));
@@ -958,22 +1002,22 @@ describe('MigrationBatchDetailClient · retención de los archivos', () => {
     expect(screen.queryByRole('button', { name: 'Aplazar borrado' })).not.toBeInTheDocument();
   });
 
-  it('Revertir avisa que sin archivos no se quitan todos los datos; con archivos no cambia', async () => {
+  it('Revertir confirma lo mismo con archivos o sin ellos', async () => {
+    const description =
+      'Se retira de iWana todo lo que trajo este lote. Si algo creado después depende de él, la reversión se bloquea y te decimos qué es.';
     getSpy.mockResolvedValue(promoted());
     const user = userEvent.setup();
     const withFiles = render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     await user.click(await screen.findByRole('button', { name: 'Revertir' }));
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
-      'Se retira de iWana todo lo que trajo este lote.',
-    );
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(description);
     withFiles.unmount();
 
     getSpy.mockResolvedValue(promoted({ purgedAt: inDays(-1) }));
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     await user.click(await screen.findByRole('button', { name: 'Revertir' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
-    expect(dialog).toHaveTextContent('no se podrán quitar todos los datos de los clientes.');
-    expect(dialog).not.toHaveTextContent('todo lo que trajo');
+    expect(await screen.findByRole('alertdialog', { name: 'Revertir el lote' })).toHaveTextContent(
+      description,
+    );
   });
 
   it('si el borrado se rechaza, muestra el motivo y relee el informe', async () => {

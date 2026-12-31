@@ -368,6 +368,26 @@ export class AssuranceMigrationImportAdapter extends MigrationSupportImportPort 
     }
   }
 
+  async batchSubscriberIds(ctx: MigrationReadContext, batchId: string): Promise<string[]> {
+    // Tickets del lote y los ajenos que recibieron enlaces o eventos suyos (se borran al revertir).
+    const rows = (await ctx.manager.query(
+      `SELECT DISTINCT ref.id
+         FROM support_tickets t
+        CROSS JOIN LATERAL (VALUES
+          (t.requester_type::text, t.requester_ref_id),
+          (t.subject_type::text, t.subject_ref_id)) AS ref (type, id)
+        WHERE t.tenant_id = $1 AND ref.type = 'SUBSCRIBER'
+          AND ref.id ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+          AND (t.import_batch_id = $2
+            OR EXISTS (SELECT 1 FROM ticket_work_order_links l
+                        WHERE l.ticket_id = t.id AND l.tenant_id = $1 AND l.import_batch_id = $2)
+            OR EXISTS (SELECT 1 FROM ticket_timeline_events e
+                        WHERE e.ticket_id = t.id AND e.tenant_id = $1 AND e.import_batch_id = $2))`,
+      [ctx.tenantId, batchId],
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
+  }
+
   async revertBlockers(
     ctx: MigrationReadContext,
     batchId: string,

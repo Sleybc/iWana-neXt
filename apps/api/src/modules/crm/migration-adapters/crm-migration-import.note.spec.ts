@@ -46,6 +46,7 @@ function setup() {
     ensurePartyWithRole: jest.fn().mockResolvedValue({ partyId, partyCreated: true }),
     addContactsIfAbsent: jest.fn().mockResolvedValue([]),
     removeContacts: jest.fn().mockResolvedValue(0),
+    lockParties: jest.fn().mockResolvedValue(undefined),
   };
   const calls: Array<{ sql: string; params: unknown[] }> = [];
   const fail = { on: '' };
@@ -72,7 +73,13 @@ function setup() {
     }
     return [[], 0];
   });
-  const adapter = new CrmMigrationImportAdapter(config, party as never, {} as never);
+  const adapter = new CrmMigrationImportAdapter(
+    config,
+    party as never,
+    {} as never,
+    { activeMarks: async () => ({}) } as never,
+    { partyIdsWithRequestNotIn: async () => [] } as never,
+  );
   const ctx = {
     manager: { query },
     tenantId: 'tenant-1',
@@ -266,7 +273,7 @@ describe('CrmMigrationImportAdapter — reversión del lote y bloqueo', () => {
       subscriberIds: [subscriberId],
       contractIds: [],
     });
-    const query = calls.find((call) => call.sql.includes('FROM subscriber_note'))!;
+    const query = calls.find((call) => call.sql.includes('AS documents'))!;
     expect(query.sql.replace(/\s+/gu, ' ')).toContain(
       'FROM subscriber_note WHERE subscriber_id = ANY($2::uuid[]) AND import_batch_id IS DISTINCT FROM $4',
     );

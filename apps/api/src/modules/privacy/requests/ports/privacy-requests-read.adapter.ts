@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { addColombiaBusinessDays, type ErasureCategory, type RequestSummary } from '@iwana/shared';
-import { DataSource } from 'typeorm';
+import {
+  addColombiaBusinessDays,
+  type ErasureCategory,
+  type RequestStatus,
+  type RequestSummary,
+} from '@iwana/shared';
+import { DataSource, type EntityManager } from 'typeorm';
 import { bogotaCivilDate, withPrivacyTenant } from '../../ports/privacy-tenant-query';
 import { IPrivacyRequestsReadPort } from './privacy-requests-read.port';
 
@@ -84,6 +89,19 @@ export class PrivacyRequestsReadAdapter implements IPrivacyRequestsReadPort {
         };
       });
     });
+  }
+
+  async partyIdsWithRequestNotIn(
+    partyIds: string[],
+    statuses: RequestStatus[],
+    ctx: { manager: EntityManager },
+  ): Promise<string[]> {
+    const rows = (await ctx.manager.query(
+      `SELECT DISTINCT party_id::text AS id FROM data_subject_requests
+        WHERE party_id = ANY($1::uuid[]) AND NOT (status::text = ANY($2::text[]))`,
+      [partyIds, statuses],
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
   }
 
   async dueCounts(today: string): Promise<{

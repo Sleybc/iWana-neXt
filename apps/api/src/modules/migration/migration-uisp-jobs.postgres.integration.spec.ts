@@ -464,6 +464,8 @@ describeDb('Importación UISP — tareas y actividad por API sobre PostgreSQL re
       config,
       new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds)),
       catalog as never,
+      { activeMarks: async () => ({}) } as never,
+      { partyIdsWithRequestNotIn: async () => [] } as never,
     );
     const billing = new BillingMigrationImportAdapter();
     const media = new TicketAttachmentMediaProvider(ds, storage as never, config, queue as never);

@@ -44,6 +44,12 @@ export interface MigrationBatchEntityIds {
    * (`work_order_id` sin FK), sin leer `work_orders` (M-2).
    */
   workOrderIds?: string[];
+  /**
+   * Dueños de los documentos de cobro, pagos y tickets del lote (aunque el lote no los haya
+   * creado). Los llena la reversión para que CRM mire su estado de privacidad antes de borrar.
+   * Las OT no tienen suscriptor: se llega a ellas por los tickets enlazados.
+   */
+  ownerSubscriberIds?: string[];
 }
 
 // ── Complemento de un titular existente (spec 2026-11-15 §2.3–§2.6) ─────────────────────
@@ -201,6 +207,8 @@ export interface ImportedSubscriberDocumentInput {
 }
 
 export interface CrmRevertResult {
+  /** Terceros creados por el lote que no se retiraron porque algo más los referencia. */
+  keptParties: number;
   subscribers: number;
   contracts: number;
   documents: number;
@@ -384,6 +392,9 @@ export interface BillingRevertResult {
 
 @Injectable()
 export abstract class MigrationBillingImportPort {
+  /** Suscriptores dueños de los documentos de cobro y pagos del lote. */
+  abstract batchSubscriberIds(ctx: MigrationReadContext, batchId: string): Promise<string[]>;
+
   abstract findDocuments(
     ctx: MigrationReadContext,
     externalIds: string[],
@@ -538,6 +549,9 @@ export interface ImportedWorkOrderLinkInput {
 
 @Injectable()
 export abstract class MigrationSupportImportPort {
+  /** Suscriptores dueños de los tickets que el lote creó o tocó. */
+  abstract batchSubscriberIds(ctx: MigrationReadContext, batchId: string): Promise<string[]>;
+
   abstract findTickets(
     ctx: MigrationReadContext,
     externalIds: string[],

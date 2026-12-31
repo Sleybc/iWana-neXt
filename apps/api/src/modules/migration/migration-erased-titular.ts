@@ -4,7 +4,8 @@ import { MigrationBatchCountsSchema } from '@iwana/shared';
 /**
  * Lote con un titular suprimido (H2): la supresión borra sus intermedias, así que faltan filas
  * `SUSCRIPTOR` frente a los leídos, que la simulación guarda una a una. Con `counts` ilegible no
- * se puede descartar y responde que sí. Se llama con la fila del lote bloqueada, y `counts` leído
+ * se puede descartar y responde que sí. Solo vale en lotes sin purgar (la purga también quita
+ * filas). Se llama con la fila del lote bloqueada, y `counts` leído
  * bajo ese bloqueo.
  */
 export async function hasErasedTitular(

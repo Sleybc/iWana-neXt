@@ -271,6 +271,18 @@ export class BillingMigrationImportAdapter extends MigrationBillingImportPort {
     return result;
   }
 
+  async batchSubscriberIds(ctx: MigrationReadContext, batchId: string): Promise<string[]> {
+    const rows = (await ctx.manager.query(
+      `SELECT subscriber_id::text AS id FROM billing_documents
+        WHERE tenant_id = $1 AND import_batch_id = $2
+       UNION
+       SELECT subscriber_id::text FROM billing_payments
+        WHERE tenant_id = $1 AND import_batch_id = $2`,
+      [ctx.tenantId, batchId],
+    )) as Array<{ id: string | null }>;
+    return rows.flatMap((row) => (row.id ? [row.id] : []));
+  }
+
   async revertBlockers(
     ctx: MigrationReadContext,
     batchId: string,

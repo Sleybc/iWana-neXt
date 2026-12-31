@@ -123,6 +123,8 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
       await new MigrationMappingKindTitular2100000000210().up(qr);
       // La purga diaria también retira las filas PENDIENTE de usuarios de UISP (tabla de la 211).
       await new MigrationUispUsers2110000000211().up(qr);
+      // La purga lee `promotion_meta` de las intermedias (199).
+      await qr.query(`ALTER TABLE migration_staging_records ADD COLUMN promotion_meta jsonb NULL`);
       // Columnas de promoción y conciliación del lote (199, bloque C) que lee el informe.
       await qr.query(`ALTER TABLE migration_batches
         ADD COLUMN promotion jsonb NULL, ADD COLUMN reconciliation jsonb NULL,
@@ -171,7 +173,7 @@ describeDb('Importación UISP — simulación sobre PostgreSQL real', () => {
       titularLookup,
       new BillingMigrationImportAdapter(),
     );
-    purge = new MigrationPurgeService(ds, storage as never, audit as never);
+    purge = new MigrationPurgeService(ds, storage as never, audit as never, crypto);
   });
 
   afterAll(async () => {

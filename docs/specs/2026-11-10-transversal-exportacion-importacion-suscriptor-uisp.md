@@ -1,6 +1,6 @@
 # Spec — Transversal · Exportación del suscriptor e importación desde UISP
 
-**Versión:** 1.2 (2026-12-30, §3.4 avisos, borrado manual y aplazamiento de los archivos del lote; 1.1 del 2026-11-12, decisiones D1–D5 del usuario)
+**Versión:** 1.3 (2026-12-31, §3.4 revertir sin archivos; 1.2 del 2026-12-30, §3.4 avisos, borrado manual y aplazamiento de los archivos del lote; 1.1 del 2026-11-12, decisiones D1–D5 del usuario)
 **Estado:** G0 aprobado por el usuario el 2026-11-12 («Apruebo el G0»); arquitectura en [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md). Insumo para enmendar el PRD maestro (S13, `RF-MIG-*`) y para un ADR de migración y portabilidad
 **Fecha:** 2026-11-10
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -94,9 +94,9 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 5. **Reversión** por `batch_id`.
 6. Ningún dato personal en logs ni en payloads de cola.
 
-### 3.4 Retención de los archivos del lote (ADR-110 D10 v1.6)
+### 3.4 Retención de los archivos del lote (ADR-110 D10)
 
-«Archivos» = ZIP cifrados e intermedias. Lo importado (suscriptor, facturas con PDF, pagos, tickets) y el informe del lote no se tocan. Permiso: `migration.clients.import.manage`. Sin migración: se reutiliza `migration_batches.purge_after`.
+«Archivos» = ZIP cifrados e intermedias, salvo el registro mínimo para revertir (fila «Revertir sin archivos»). Lo importado (suscriptor, facturas con PDF, pagos, tickets) y el informe del lote no se tocan. Permiso: `migration.clients.import.manage`. Sin migración: se reutiliza `migration_batches.purge_after`.
 
 | Regla | Detalle |
 |---|---|
@@ -108,9 +108,11 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 | Tope | La fecha nueva no puede pasar de 90 días desde la creación del lote (usuario, 2026-12-30; plazo operativo, no legal): `409 MIGRATION_BATCH_POSTPONE_LIMIT`. El portal solo ofrece los días que caben y dice la fecha máxima |
 | Motivos | Lista cerrada, para no guardar datos personales en texto libre: `REVISION_PENDIENTE` «Falta revisar lo importado», `AUTORES_PENDIENTES` «Falta actualizar autores», `RECLAMO_EN_CURSO` «Hay un reclamo en curso», `OTRO` «Otro motivo» |
 | Ya purgado | Ambas acciones: `409 MIGRATION_BATCH_PURGED` |
-| Titular suprimido | La supresión de un titular adelanta la purga del lote; ese lote no se puede aplazar ni volver a promover: `409 MIGRATION_BATCH_ERASURE_PENDING`. La supresión alcanza todos los lotes sin purgar donde aparezca. Si la promoción falló a medias, la salida es revertir |
+| Titular suprimido | La supresión de un titular adelanta la purga del lote; ese lote no se puede aplazar ni volver a promover: `409 MIGRATION_BATCH_ERASURE_PENDING`. La supresión alcanza todos los lotes donde aparezca, también el registro mínimo de los ya purgados. Si la promoción falló a medias, la salida es revertir |
 | Lote ocupado | Si otra operación retiene el lote más de lo previsto, ambas acciones responden `409 MIGRATION_BATCH_BUSY`, reintentable |
-| Revertir sin archivos | Sin intermedias, la reversión no deshace lo completado en titulares que ya existían ni quita los datos de la persona de los titulares que creó el lote; los avisos y la confirmación de borrado lo dicen. Deuda: que la reversión los quite también sin intermedias |
+| Revertir sin archivos | Retira lo mismo que con archivos: la purga conserva el registro mínimo de los titulares creados o complementados (ADR-110 D10 v1.7), que la reversión borra al terminar. Un lote purgado con una versión anterior a esta regla no lo tiene |
+| Bloqueos de la reversión | Con o sin archivos, responde `409 MIGRATION_REVERT_BLOCKED` también con `PRIVACIDAD_EN_TRAMITE` (solicitud abierta o marca vigente, incluidos los datos bloqueados, de un titular del que el lote trajo algo) y con `DATO_COMPLETADO_MODIFICADO` si se editó un contacto agregado por el lote |
+| Tercero con referencias | Si otra tabla exige conservar al tercero (por ejemplo, su autorización de datos), la reversión retira al suscriptor y conserva al tercero; la respuesta y la auditoría dicen cuántos |
 | Concurrencia | Aplazar y purgar el mismo lote se excluyen: un lote aplazado con éxito no pierde archivos en la corrida en curso |
 | Auditoría | En la misma transacción: actor, fecha anterior y nueva y motivo al aplazar; actor y filas borradas al borrar a mano; actor nulo en el automático |
 

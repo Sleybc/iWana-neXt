@@ -43,6 +43,7 @@ function build(
   const storage = { deleteObject: jest.fn() };
   const crm = {
     batchEntityIds: jest.fn().mockResolvedValue({ subscriberIds: [], contractIds: [] }),
+    batchSubscriberIds: jest.fn().mockResolvedValue([]),
     revertBlockers: jest.fn().mockResolvedValue([]),
     revertComplement: jest.fn(),
     revertBatch: jest.fn().mockResolvedValue({
@@ -54,6 +55,7 @@ function build(
     }),
   };
   const billing = {
+    batchSubscriberIds: jest.fn().mockResolvedValue([]),
     revertBlockers: jest.fn().mockResolvedValue([]),
     revertBatch: jest.fn().mockResolvedValue({
       documents: 0,
@@ -63,6 +65,7 @@ function build(
     }),
   };
   const support = {
+    batchSubscriberIds: jest.fn().mockResolvedValue([]),
     revertBlockers: jest.fn().mockResolvedValue([]),
     retireBatchAttachments: jest.fn(async () => {
       events.push('retire');

@@ -4109,7 +4109,7 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     t: 'migration_staging_records',
     c: 'payload_encrypted',
     k: 'CUBIERTA',
-    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra las intermedias del titular en todo lote sin purgar y adelanta la purga de esos lotes; ADR-110 D10)',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra las intermedias del titular en todo lote y adelanta la purga de los lotes sin purgar; ADR-110 D10)',
   },
   {
     t: 'migration_staging_records',
@@ -4265,8 +4265,8 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   {
     t: 'migration_staging_records',
     c: 'promotion_meta',
-    k: 'EXCLUIDA',
-    d: 'CODIGO: ids y contadores de lo promovido, sin PII; se purga con el lote (ADR-110 D10)',
+    k: 'CUBIERTA',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra la fila del titular; guarda ids, campos, contadores y HMAC seudonimizados de lo completado; la purga del lote la borra salvo, recortada, la de titulares con party creado o complemento, que también se borra al revertir; ADR-110 D10)',
   },
   // ── Usuarios del personal desde la API de UISP (migración 211, ADR-110 D15) ──
   {

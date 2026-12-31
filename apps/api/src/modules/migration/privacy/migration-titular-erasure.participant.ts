@@ -27,11 +27,13 @@ type OwnerRow = StagingRow & { external_id: string; known: boolean };
 
 /**
  * Supresión del titular en las intermedias de la importación (ADR-110 D10; hallazgo H2 de
- * sec-eng). Borra sus filas de `migration_staging_records` en todos los lotes sin purgar, también
- * donde se rechazó o aún no se promueve: la del suscriptor, reconocida por lo promovido, por su
- * `external_id` o por el HMAC de su documento (los dos últimos los publica CRM en `relatedIds`
- * antes de anularlos), y las de sus dependientes (`clientExternalId` dentro de la carga cifrada,
- * que se descifra solo para comparar). Además adelanta la purga de los lotes afectados
+ * sec-eng). Borra sus filas de `migration_staging_records` en todos los lotes, también en los ya
+ * purgados (solo conservan la fila vaciada que usa la reversión, reconocible por lo promovido o
+ * por su `external_id`) y donde se rechazó o aún no se promueve: la del suscriptor, reconocida
+ * por lo promovido, por su `external_id` o por el HMAC de su documento (los dos últimos los
+ * publica CRM en `relatedIds` antes de anularlos), y las de sus dependientes (`clientExternalId`
+ * dentro de la carga cifrada, que se descifra solo para comparar). Además adelanta la purga de los
+ * lotes afectados
  * (`purge_after` → ahora): el barrido diario borra sus ZIP cifrados en la siguiente corrida
  * (03:30 Bogotá). El ZIP no se borra aquí porque la supresión es transaccional y el borrado en
  * storage no se puede deshacer. Hasta entonces el ZIP conserva al titular; `hasErasedTitular`
@@ -171,7 +173,7 @@ export class MigrationTitularErasureParticipant implements TitularErasurePartici
     ];
   }
 
-  /** Filas `SUSCRIPTOR` del titular en cualquier lote sin purgar (purgar borra las intermedias). */
+  /** Filas `SUSCRIPTOR` del titular en cualquier lote, incluidas las que conservó la purga. */
   private async findOwners(
     qr: QueryRunner,
     tenantId: string,

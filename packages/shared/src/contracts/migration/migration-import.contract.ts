@@ -488,6 +488,8 @@ export const MIGRATION_REVERT_BLOCK_REASONS = [
   'ETIQUETA_POSTERIOR',
   /** Un dato que el lote completó en un titular existente se editó después. */
   'DATO_COMPLETADO_MODIFICADO',
+  /** Un titular del lote tiene una marca de privacidad abierta o una solicitud en trámite. */
+  'PRIVACIDAD_EN_TRAMITE',
 ] as const;
 export type MigrationRevertBlockReason = (typeof MIGRATION_REVERT_BLOCK_REASONS)[number];
 
@@ -505,6 +507,8 @@ export const MigrationRevertResultSchema = z
     etiquetasRetiradas: countSchema,
     /** Adjuntos de tickets retirados con su archivo; los resultados previos leen 0. */
     adjuntosTicketsRetirados: countSchema.default(0),
+    /** Fichas creadas por el lote que no se borraron porque otros registros las referencian. */
+    tercerosConservados: countSchema.default(0),
   })
   .strict();
 export type MigrationRevertResult = z.infer<typeof MigrationRevertResultSchema>;

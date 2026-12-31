@@ -58,18 +58,49 @@ Cambio de alcance por seguridad: la supresión de un titular llega ahora a todos
 
 | Deuda o riesgo | Gravedad |
 |---|---|
-| Revertir un lote sin archivos deja datos de la persona en Parties; la pantalla lo advierte | Media |
 | Volver a subir el ZIP de un titular suprimido lo crea de nuevo (previo) | Media |
 | Un lote que se está simulando durante una supresión no se alcanza | Baja |
 | Al borrar una empresa de pruebas sus archivos quedaron en el almacenamiento; sin investigar | Por valorar |
 | El borrado diario real no se disparó en el E2E, solo en integración | Baja |
 | `packages/storage` no tiene pruebas propias | Baja |
 
-Publicación (G6.5 pendiente: exige una corrida en verde del commit que se despliega):
+Publicación (G6.5 GO en `08165429`; en el estable con `9b32065f`, v0.2.2, desde el 2026-12-31):
 
 | Commit | Corrida de CI | Resultado |
 |---|---|---|
 | `cf974542` | 52892701075 | Rojo: `MigrationPurgeNotice.spec.tsx` devolvía un mock nuevo en cada llamada y lo detuvo la guarda de mocks estables. Corregido en `9b328ddc` |
 | `9b328ddc` | 52898583277 | Rojo: `portal-importacion-uisp-live` en R4.1 parte 1/3. Causa deducida del código y la captura, no reproducida en CI: la ficha del lote leía a la vez el informe y las equivalencias pendientes, y podía decir que no faltaba ninguna. Defecto anterior a esta entrega. Corregido leyendo los pendientes después del informe, con prueba unitaria del orden |
+| `3c1d3e2e` | 52915054784 | Rojo ajeno a esta entrega: `portal-billing-flow` en R4.1 parte 3/3 consultaba la agenda de un corte ya pasado, y el día 31 el periodo recién generado quedaba fuera. Corregido en `08165429` |
+| `08165429` | 52946146613 | Verde |
+| `9b32065f` | 52951809959 | Verde en el segundo intento; es el commit instalado. En el estable, las dos rutas nuevas están mapeadas. Sin probar allí con sesión: aviso, aplazamiento y borrado manual |
 
 `pnpm prepush` no corre las guardas estructurales del portal: antes de publicar cambios de pruebas del portal hay que pasar su suite completa.
+
+## 7. Revertir un lote sin archivos (2026-12-31)
+
+Revertir un lote purgado retira ya lo mismo que con archivos: la purga conserva un registro mínimo por titular creado o complementado, sin fecha final (usuario: «Sí, sin fecha fija»). Regla: ADR-110 D7 y D10 v1.7 y spec §3.4. Sin migración.
+
+| Hallazgo de las revisiones | Resultado |
+|---|---|
+| Un tercero con autorización de datos hacía fallar la reversión entera (previo) | Corregido: se conserva el tercero |
+| Revertir borraba un contacto del lote corregido a mano (previo) | Corregido: bloquea |
+| Una edición simultánea de un dato completado se perdía (previo) | Corregido: bloqueo de fila |
+| Revertir con un trámite de privacidad abierto | Bloquea con `PRIVACIDAD_EN_TRAMITE` |
+| Revertir borraba facturas de un titular ya suprimido o de otro lote (previo) | Corregido: también esos titulares pasan por el bloqueo de privacidad |
+
+| Comprobación | Resultado |
+|---|---|
+| Suites completas: shared · api · portal | 89 / 1185 · 814 / 12735 · 617 / 8826, 0 fallan |
+| Integración Postgres de los módulos tocados | 31 suites / 580, 0 fallan |
+| Omitidas por falta de Redis | Pasan con un Redis desechable |
+| Omitida en el portal | 1, previa |
+| Cobertura del portal | 86,47 % líneas, 80,73 % ramas |
+| Seguridad · boundaries | GO · sin violaciones |
+
+| Deuda o riesgo | Gravedad |
+|---|---|
+| Si la purga automática coincide con una promoción en curso, el lote queda `PROMOVIDO` incompleto y sin conciliar; revertir sí retira lo creado (previo) | Baja |
+| Una solicitud de privacidad radicada sin ficha asignada no bloquea la reversión | Baja |
+| Una reversión simultánea con una supresión o una cortesía puede abortarse; no deja estado parcial y se reintenta | Baja |
+| Volver a guardar un contacto con el mismo valor cuenta como edición y bloquea | Baja |
+| Los lotes purgados con una versión anterior no conservan el registro. En el estable: 2 lotes, 0 purgados al 2026-12-31 | Baja |

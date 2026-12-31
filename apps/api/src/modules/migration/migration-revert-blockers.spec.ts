@@ -5,7 +5,7 @@ import { BillingMigrationImportAdapter } from '../billing/migration-adapters/bil
 import { CrmMigrationImportAdapter } from '../crm/migration-adapters/crm-migration-import.adapter';
 
 /**
- * Los 9 motivos de bloqueo de la reversión (ADR-110 D7): cada adaptador traduce sus conteos a
+ * Los 10 motivos de bloqueo de la reversión (ADR-110 D7): cada adaptador traduce sus conteos a
  * motivos, sin filas en cero, y entre todos cubren el catálogo compartido completo. El SQL de
  * cada conteo lo ejercita la integración (D7 en migration-promotion.postgres.integration).
  */
@@ -30,7 +30,18 @@ describe('Reversión UISP — motivos de bloqueo por adaptador', () => {
     PII_HASH_KEY: '7c'.repeat(32),
     NODE_ENV: 'test',
   });
-  const crm = new CrmMigrationImportAdapter(config, {} as never, {} as never);
+  const crm = new CrmMigrationImportAdapter(
+    config,
+    { lockParties: async () => undefined } as never,
+    {} as never,
+    {
+      activeMarks: async (partyIds: string[]) =>
+        Object.fromEntries(
+          partyIds.map((id) => [id, id === 'en-tramite' ? ['RECLAMO_EN_TRAMITE'] : []]),
+        ),
+    } as never,
+    { partyIdsWithRequestNotIn: async () => [] } as never,
+  );
   const billing = new BillingMigrationImportAdapter();
   const support = new AssuranceMigrationImportAdapter({} as never);
 
@@ -71,13 +82,19 @@ describe('Reversión UISP — motivos de bloqueo por adaptador', () => {
     ]);
   });
 
-  it('conteos en cero no bloquean y entre los tres cubren los 9 motivos', async () => {
+  it('conteos en cero no bloquean y entre los tres cubren los 10 motivos', async () => {
     await expect(
       crm.revertBlockers(ctxReturning({ contracts: 0, documents: 0, tags: 0 }), batchId, ids),
     ).resolves.toEqual([]);
     const all: MigrationRevertBlocker[] = [
       ...(await crm.revertBlockers(
-        ctxReturning({ contracts: 1, documents: 1, tags: 1, email: 'otro' }),
+        ctxReturning({
+          contracts: 1,
+          documents: 1,
+          tags: 1,
+          email: 'otro',
+          party_id: 'en-tramite',
+        }),
         batchId,
         { ...ids, complements: [complement] },
       )),

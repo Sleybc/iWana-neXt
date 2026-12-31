@@ -79,7 +79,13 @@ function setup(current: Record<string, unknown>) {
     }
     return [[{ id: subscriberId }], 1];
   });
-  const adapter = new CrmMigrationImportAdapter(config, party as never, {} as never);
+  const adapter = new CrmMigrationImportAdapter(
+    config,
+    party as never,
+    {} as never,
+    { activeMarks: async () => ({}) } as never,
+    { partyIdsWithRequestNotIn: async () => [] } as never,
+  );
   const ctx = {
     manager: { query },
     tenantId: 't',

@@ -26,12 +26,23 @@ import {
 const REVERTIBLE = new Set(['CARGADO', 'PROMOVIDO', 'CONCILIADO']);
 
 const REVERT_BLOCKED_MESSAGE = 'Hay registros creados después que dependen de este lote.';
+const PRIVACY_BLOCKED_MESSAGE =
+  'Hay clientes del lote con un trámite de privacidad abierto o con sus datos bloqueados.';
+const MIXED_BLOCKED_MESSAGE = 'No se puede revertir este lote por los motivos que se indican.';
+
+/** Frase de cabecera del 409: cierta para los motivos que trae. */
+function blockedMessage(blockers: MigrationRevertBlocker[]): string {
+  if (!blockers.some(({ motivo }) => motivo === 'PRIVACIDAD_EN_TRAMITE')) {
+    return REVERT_BLOCKED_MESSAGE;
+  }
+  return blockers.length === 1 ? PRIVACY_BLOCKED_MESSAGE : MIXED_BLOCKED_MESSAGE;
+}
 
 /** Mensaje del 409 cuando hay adjuntos añadidos a mano en tickets importados (spec MOD09 §2.3). */
-function manualAttachmentsMessage(count: number): string {
+function manualAttachmentsMessage(count: number, prefix = REVERT_BLOCKED_MESSAGE): string {
   return count === 1
-    ? `${REVERT_BLOCKED_MESSAGE} Hay 1 adjunto añadido a mano en un ticket importado: quítalo antes de revertir el lote.`
-    : `${REVERT_BLOCKED_MESSAGE} Hay ${count} adjuntos añadidos a mano en tickets importados: quítalos antes de revertir el lote.`;
+    ? `${prefix} Hay 1 adjunto añadido a mano en un ticket importado: quítalo antes de revertir el lote.`
+    : `${prefix} Hay ${count} adjuntos añadidos a mano en tickets importados: quítalos antes de revertir el lote.`;
 }
 
 /** 23001: la FK RESTRICT de `ticket_comment_attachments` impidió borrar un comentario. */
@@ -58,6 +69,9 @@ function mergeBlockers(blockers: MigrationRevertBlocker[]): MigrationRevertBlock
  * Si algo lo bloquea responde 409 con los motivos y no toca nada.
  *
  * Los archivos (PDF importados y soportes) se borran del storage después del commit.
+ *
+ * Un lote purgado se revierte igual: la purga conserva vaciadas las filas de titular con lo que
+ * se lee aquí (`promotion_meta`), y la reversión las borra en la misma transacción.
  *
  * Adjuntos de tickets (spec MOD09 adjuntos §2.3): se retiran con sus activos antes de borrar los
  * comentarios (FK RESTRICT) y sus objetos se purgan después del commit. Un adjunto añadido a mano
@@ -115,10 +129,10 @@ export class MigrationRevertService {
       scope.schemaName,
       async (qr) => {
         const rows = (await qr.query(
-          `SELECT status, promotion FROM migration_batches
+          `SELECT status, promotion, purged_at FROM migration_batches
             WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
           [batchId, scope.tenantId],
-        )) as Array<{ status: string; promotion: unknown }>;
+        )) as Array<{ status: string; promotion: unknown; purged_at: unknown }>;
         const batch = rows[0];
         if (!batch) {
           throw new NotFoundException({
@@ -158,6 +172,11 @@ export class MigrationRevertService {
           batchId,
         });
         if (batchWorkOrderIds.length > 0) ids.workOrderIds = batchWorkOrderIds;
+        const owners = [
+          ...(await this.billing.batchSubscriberIds(read, batchId)),
+          ...(await this.support.batchSubscriberIds(read, batchId)),
+        ];
+        if (owners.length > 0) ids.ownerSubscriberIds = [...new Set(owners)];
         // Referencias posteriores a OT (ejecución) más las que apuntan a las OT importadas (ola D).
         const workOrders =
           (await this.workOrders.countReferences(read, ids)) +
@@ -184,8 +203,8 @@ export class MigrationRevertService {
             code: 'MIGRATION_REVERT_BLOCKED',
             message:
               attachments.manual > 0
-                ? manualAttachmentsMessage(attachments.manual)
-                : REVERT_BLOCKED_MESSAGE,
+                ? manualAttachmentsMessage(attachments.manual, blockedMessage(blockers))
+                : blockedMessage(blockers),
             details: { blockers },
           });
         }
@@ -230,6 +249,13 @@ export class MigrationRevertService {
             WHERE tenant_id = $1 AND batch_id = $2 AND status = 'PROMOVIDO'`,
           [scope.tenantId, batchId],
         );
+        // En un lote purgado solo quedaban las filas vaciadas para esta reversión.
+        if (batch.purged_at) {
+          await qr.query(
+            `DELETE FROM migration_staging_records WHERE tenant_id = $1 AND batch_id = $2`,
+            [scope.tenantId, batchId],
+          );
+        }
         await qr.query(
           `UPDATE migration_batches
               SET status = 'REVERTIDO', reverted_at = now(), reverted_by = $3, updated_at = now()
@@ -259,6 +285,7 @@ export class MigrationRevertService {
               retirados,
               aplicaciones: billing.allocations,
               historialSuspension: crm.suspensionRows,
+              tercerosConservados: crm.keptParties,
               etiquetas: tags.removed,
               adjuntosTickets: attachments.attachments,
             },
@@ -272,6 +299,7 @@ export class MigrationRevertService {
             retirados,
             etiquetasRetiradas: tags.removed,
             adjuntosTicketsRetirados: attachments.attachments,
+            tercerosConservados: crm.keptParties,
           },
           keys: [...billing.pdfKeys, ...crm.storageKeys],
           attachmentAssets: attachments.mediaAssetIds,

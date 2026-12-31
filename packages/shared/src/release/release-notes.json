@@ -1,6 +1,7 @@
 {
   "unreleased": [
-    "En Perfiles de acceso, cada perfil tiene «Cambiar accesos» y el buscador encuentra permisos en todas las secciones. Si abres otro perfil sin guardar, el sistema te avisa antes de descartar los cambios."
+    "En Perfiles de acceso, cada perfil tiene «Cambiar accesos» y el buscador encuentra permisos en todas las secciones. Si abres otro perfil sin guardar, el sistema te avisa antes de descartar los cambios.",
+    "En Importaciones, revertir un lote retira todo lo que trajo aunque sus archivos ya se hayan eliminado. Si un cliente del lote tiene un trámite de privacidad abierto, el sistema no lo revierte y te dice el motivo."
   ],
   "releases": [
     {

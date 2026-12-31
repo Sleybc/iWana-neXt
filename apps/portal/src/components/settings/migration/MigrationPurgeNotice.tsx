@@ -28,7 +28,7 @@ function severalDescription(purgeAfter: string): string {
     ? `El plazo más antiguo venció el ${day}. Esos archivos se eliminan en el próximo borrado diario.`
     : `Los primeros archivos se eliminan a partir del ${day}.`;
   // Los estados varían de un lote a otro (solo se lee el primero): la frase lo dice con su condición.
-  return `${deadline} Después no podrás usar «Actualizar autores» ni promover los lotes pendientes. Si después reviertes un lote ya promovido, no se podrán quitar todos los datos de los clientes.`;
+  return `${deadline} Después no podrás usar «Actualizar autores» ni promover los lotes pendientes.`;
 }
 
 /**

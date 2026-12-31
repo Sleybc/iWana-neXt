@@ -32,6 +32,7 @@ function harness(pendingDeleted: number) {
     { createQueryRunner: () => qr } as never,
     { deleteObject: jest.fn() } as never,
     audit as never,
+    {} as never,
   );
   return { service, calls, audit };
 }
@@ -138,6 +139,10 @@ function retentionHarness(locked: FakeBatch[], stagedTitulares = 0, realStorage?
       }
       if (sql.includes('SELECT id FROM migration_batches')) return locked.map(({ id }) => ({ id }));
       if (sql.includes('COUNT(*)')) return [{ total: stagedTitulares }];
+      if (sql.includes('UPDATE migration_staging_records')) {
+        writes.push(`conservadas:${String(params[0])}`);
+        return [[{ id: 's1' }], 1];
+      }
       if (sql.includes('DELETE FROM migration_staging_records')) {
         writes.push(`intermedias:${String(params[0])}`);
         return [[], 12];
@@ -163,6 +168,7 @@ function retentionHarness(locked: FakeBatch[], stagedTitulares = 0, realStorage?
     { createQueryRunner: () => qr } as never,
     (realStorage ?? storage) as never,
     audit as never,
+    { encryptPayload: () => 'vacio' } as never,
   );
   return { service, storage, audit, writes, qr };
 }
@@ -176,12 +182,16 @@ describe('MigrationPurgeService — purga automática bajo bloqueo (spec §3.4)'
       [`${batch.source_object_key}0.zip.enc`, { signal: expect.any(AbortSignal) }],
       [`${batch.source_object_key}1.zip.enc`, { signal: expect.any(AbortSignal) }],
     ]);
-    expect(writes).toEqual([`intermedias:${batch.id}`, `lote:${batch.id}`]);
+    expect(writes).toEqual([
+      `conservadas:${batch.id}`,
+      `intermedias:${batch.id}`,
+      `lote:${batch.id}`,
+    ]);
     expect(audit.logWithin).toHaveBeenCalledWith(
       expect.objectContaining({
         entityId: batch.id,
         userId: null,
-        newValue: { purged: true, stagingRowsDeleted: 12 },
+        newValue: { purged: true, stagingRowsDeleted: 12, stagingRowsKept: 1 },
       }),
       expect.anything(),
     );
@@ -205,7 +215,11 @@ describe('MigrationPurgeService — purga automática bajo bloqueo (spec §3.4)'
     const { service, storage, writes, qr } = retentionHarness([failing, healthy]);
     storage.deleteObject.mockRejectedValueOnce(new Error('storage caído'));
     await expect(service.purgeTenant(tenant, NOW)).rejects.toThrow('storage caído');
-    expect(writes).toEqual([`intermedias:${healthy.id}`, `lote:${healthy.id}`]);
+    expect(writes).toEqual([
+      `conservadas:${healthy.id}`,
+      `intermedias:${healthy.id}`,
+      `lote:${healthy.id}`,
+    ]);
     expect(qr.rollbackTransaction).toHaveBeenCalledTimes(1);
   });
 
@@ -239,7 +253,11 @@ describe('MigrationPurgeService — purga automática bajo bloqueo (spec §3.4)'
         `${batch.source_object_key}0.zip.enc`,
         `${batch.source_object_key}7.zip.enc`,
       ]);
-      expect(writes).toEqual([`intermedias:${batch.id}`, `lote:${batch.id}`]);
+      expect(writes).toEqual([
+        `conservadas:${batch.id}`,
+        `intermedias:${batch.id}`,
+        `lote:${batch.id}`,
+      ]);
     });
 
     it('si el storage no sabe listar, no toca nada', async () => {
@@ -313,7 +331,12 @@ describe('MigrationPurgeService — borrar ahora y aplazar (spec §3.4)', () => 
       expect(audit.logWithin).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: actorId,
-          newValue: { action: 'BORRAR_ARCHIVOS', purged: true, stagingRowsDeleted: 12 },
+          newValue: {
+            action: 'BORRAR_ARCHIVOS',
+            purged: true,
+            stagingRowsDeleted: 12,
+            stagingRowsKept: 1,
+          },
         }),
         expect.anything(),
       );

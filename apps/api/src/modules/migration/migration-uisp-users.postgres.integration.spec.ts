@@ -700,6 +700,7 @@ describeDb('Usuarios de UISP — conexión y lectura sobre PostgreSQL real', () 
       ds,
       { deleteObject: jest.fn() } as never,
       audit as never,
+      crypto,
     );
 
     await purge.purgeTenant(scope);

@@ -386,10 +386,13 @@ export class MigrationPromotionService {
       try {
         continued = await runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
           const state = (await qr.query(
-            `SELECT status FROM migration_batches WHERE id = $1 AND tenant_id = $2 FOR SHARE`,
+            `SELECT status, purged_at FROM migration_batches
+              WHERE id = $1 AND tenant_id = $2 FOR SHARE`,
             [batchId, tenant.tenantId],
-          )) as Array<{ status: string }>;
+          )) as Array<{ status: string; purged_at: unknown }>;
           if (state[0]?.status !== 'CARGADO') return false;
+          // Purgado con la promoción en curso: lo que queda en las intermedias no se promueve.
+          if (state[0].purged_at) return true;
           // `groups` está en memoria: a este titular pudieron suprimirlo con la promoción en curso.
           const [current] = (await qr.query(
             `SELECT EXISTS (SELECT 1 FROM migration_staging_records WHERE id = $1) AS present`,

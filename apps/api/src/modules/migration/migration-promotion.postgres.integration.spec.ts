@@ -1,4 +1,5 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import {
@@ -27,6 +28,8 @@ import { SubscriberTagsService } from '../crm/subscribers/tags/subscriber-tags.s
 import { CrmTitularErasureParticipant } from '../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { PartyPrivacyMarkEntity } from '../privacy/entities/party-privacy-mark.entity';
 import { PrivacyMarksAdapter } from '../privacy/marks/privacy-marks.adapter';
+import { PrivacyRequestsReadAdapter } from '../privacy/requests/ports/privacy-requests-read.adapter';
+import { PartyContactService } from '../parties/services/party-contact.service';
 import { PartyWriteAdapter } from '../parties/adapters/party-write.adapter';
 import { Party } from '../parties/entities/party.entity';
 import { PartyContact } from '../parties/entities/party-contact.entity';
@@ -263,6 +266,8 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       config,
       new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds)),
       catalog as never,
+      new PrivacyMarksAdapter(ds),
+      new PrivacyRequestsReadAdapter(ds),
     );
     const billing = new BillingMigrationImportAdapter();
     media = new TicketAttachmentMediaProvider(ds, storage as never, config, queue as never);
@@ -671,6 +676,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       // referencia adjuntos desde sus comentarios (su `adjunto.txt` queda suelto), así que no
       // se importó ninguno y no hay ninguno que retirar.
       adjuntosTicketsRetirados: 0,
+      tercerosConservados: 0,
     });
     expect(await countsFor(batchId)).toEqual({
       subscribers: 0,
@@ -1765,16 +1771,13 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       await batches.getReport(scope(), batchId),
       await countsFor(batchId),
     ];
-    const staged = await sql(`SELECT * FROM migration_staging_records WHERE batch_id = $1`, [
-      batchId,
-    ]);
     const others = () =>
       [...objects.keys()].filter((key) => !key.includes(`/migration/${batchId}/`)).sort();
     const othersBefore = others();
     expect(countsBefore).toMatchObject({ subscribers: 1 });
     expect(objects.has(`${schemaName}/migration/${batchId}/0.zip.enc`)).toBe(true);
 
-    const purge = new MigrationPurgeService(ds, storage as never, audit as never);
+    const purge = new MigrationPurgeService(ds, storage as never, audit as never, crypto);
     const summary = await purge.purgeFiles(scope(), batchId, actorId);
 
     expect(summary.purgedAt).not.toBeNull();
@@ -1785,9 +1788,10 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
     expect(await countsFor(batchId)).toEqual(countsBefore);
     expect(others()).toEqual(othersBefore);
     expect(objects.has(`${schemaName}/migration/${batchId}/0.zip.enc`)).toBe(false);
+    // Solo queda la fila vaciada del titular creado, para poder revertir.
     expect(
-      await sql(`SELECT 1 FROM migration_staging_records WHERE batch_id = $1`, [batchId]),
-    ).toEqual([]);
+      await sql(`SELECT entity FROM migration_staging_records WHERE batch_id = $1`, [batchId]),
+    ).toEqual([{ entity: 'SUSCRIPTOR' }]);
     for (const action of [
       () => promotion.refreshAuthors(scope(), batchId, actorId),
       () => promotion.reconcile(scope(), batchId, actorId),
@@ -1796,13 +1800,583 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
         response: { code: 'MIGRATION_BATCH_PURGED' },
       });
     }
+  });
 
-    // Se devuelven las intermedias para que la limpieza final revierta también los parties.
-    await sql(
-      `INSERT INTO migration_staging_records
-       SELECT * FROM jsonb_populate_recordset(NULL::migration_staging_records, $1::jsonb)`,
-      [JSON.stringify(staged)],
-    );
+  describe('revertir un lote con los archivos ya borrados', () => {
+    const purger = () => new MigrationPurgeService(ds, storage as never, audit as never, crypto);
+    const stagingOf = (batchId: string) =>
+      sql<{
+        entity: string;
+        status: string;
+        payload_encrypted: string;
+        promotion_meta: Record<string, unknown>;
+        row: string;
+      }>(
+        `SELECT entity, status, payload_encrypted, promotion_meta, to_jsonb(r)::text AS row
+           FROM migration_staging_records r WHERE batch_id = $1`,
+        [batchId],
+      );
+    const partiesWith = async (partyId: string) =>
+      (await sql(`SELECT 1 FROM party WHERE id = $1`, [partyId])).length;
+
+    /** La fila conservada: carga vacía y `promotion_meta` recortado, sin datos del titular. */
+    async function expectEmptied(batchId: string, pii: string[]) {
+      const rows = await stagingOf(batchId);
+      expect(rows).toHaveLength(1);
+      const [row] = rows;
+      expect(row).toMatchObject({ entity: 'SUSCRIPTOR', status: 'PROMOVIDO' });
+      expect(crypto.decryptPayload(row!.payload_encrypted)).toEqual({ derived: {} });
+      expect(
+        Object.keys(row!.promotion_meta).filter(
+          (key) =>
+            ![
+              'partyId',
+              'partyCreated',
+              'mode',
+              'subscriberId',
+              'linkedExternalId',
+              'filled',
+              'contactIds',
+            ].includes(key),
+        ),
+      ).toEqual([]);
+      for (const value of pii) expect(row!.row).not.toContain(value);
+    }
+
+    async function createdBatch(offset: number) {
+      const batchId = await simulatedBatch([run * 10 + offset]);
+      await promoteNow(batchId);
+      const [subscriber] = await sql<{ id: string; party_id: string }>(
+        `SELECT id::text, party_id::text FROM subscribers WHERE import_batch_id = $1`,
+        [batchId],
+      );
+      return { batchId, subscriberId: subscriber!.id, partyId: subscriber!.party_id };
+    }
+
+    /** Titular propio de iWana complementado por un lote ya promovido. */
+    async function complementedBatch(offset: number) {
+      const clientId = run * 10 + offset;
+      const document = documentFor(offset);
+      const altPhone = `313${run}`;
+      const altEmail = `purgado-${offset}-${run}@example.invalid`;
+      const { activeKey } = loadPiiAesGcmKeyPair(config);
+      const party = new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds));
+      const subscriberId = randomUUID();
+      const partyId = await runInTenantSchema(ds, schemaName, async (qr) => {
+        const ensured = await party.ensurePartyWithRole(
+          {
+            partyType: 'NATURAL' as never,
+            documentType: 'CC' as never,
+            documentNumber: document,
+            displayName: 'Titular Propio',
+          },
+          'CUSTOMER' as never,
+          { manager: qr.manager, actorUserId: actorId },
+        );
+        await qr.query(
+          `INSERT INTO subscribers (
+             id, tenant_id, party_id, person_type, customer_segment, document_type,
+             document_number_encrypted, document_number_hmac, first_name, last_name, stratum,
+             vat_treatment, address, status, created_by)
+           VALUES ($1, $2, $3, 'NATURAL', 'RESIDENTIAL', 'CC', $4, $5, 'Titular', 'Propio', 3,
+             'EXCLUDED', 'Sin dirección registrada', 'PROSPECT', $6)`,
+          [
+            subscriberId,
+            tenantId,
+            ensured.partyId,
+            encryptAes256Gcm(document, activeKey),
+            crypto.documentHmac(document),
+            actorId,
+          ],
+        );
+        return ensured.partyId;
+      });
+      await sql(
+        `INSERT INTO migration_mappings
+           (tenant_id, source_system, kind, external_value, action, target_ref, created_by)
+         VALUES ($1, 'UISP', 'TITULAR', $2, 'EQUIVALE', $3, $4)`,
+        [tenantId, String(clientId), subscriberId, actorId],
+      );
+      const snapshot = async () =>
+        (
+          await sql<Record<string, unknown>>(
+            `SELECT external_id, email_encrypted, email_hmac, phone_hmac, alt_contact_name,
+                    alt_contact_phone_encrypted, address, city, latitude::text AS latitude
+               FROM subscribers WHERE id = $1`,
+            [subscriberId],
+          )
+        )[0]!;
+      const contacts = () =>
+        sql<{ id: string }>(`SELECT id::text FROM party_contact WHERE party_id = $1 ORDER BY id`, [
+          partyId,
+        ]);
+      const before = await snapshot();
+      const contactsBefore = await contacts();
+      const zip = await buildSyntheticUispZip({
+        clientId,
+        document,
+        planIds: [planA, planB],
+        tagIds: [tagExternal],
+        cycleDay,
+        methodId,
+        extraContacts: [{ email: altEmail, phone: altPhone, name: 'Contacto Sintético' }],
+      });
+      const summary = await batches.createBatch(scope(), [zipFile(zip, 'p.zip')], actorId);
+      createdBatches.push(summary.id);
+      await expect(simulation.simulate(tenantId, summary.id)).resolves.toBe('SIMULADO');
+      await promoteNow(summary.id);
+      return {
+        batchId: summary.id,
+        subscriberId,
+        document,
+        partyId,
+        clientId,
+        zip,
+        pii: [document, altPhone, altEmail, 'Contacto Sintético', 'Calle Ficticia'],
+        snapshot,
+        contacts,
+        before,
+        contactsBefore,
+        cleanup: async () => {
+          await sql(`DELETE FROM subscribers WHERE id = $1`, [subscriberId]);
+          await runInTenantSchema(ds, schemaName, (qr) =>
+            party.removeOrphanImportedParties([partyId], 'CUSTOMER' as never, {
+              manager: qr.manager,
+            }),
+          );
+        },
+      };
+    }
+
+    const erase = (subscriberId: string, document: string) =>
+      TenantContext.run({ tenantId, schemaName, tenantSlug: tenantSlug! }, () =>
+        runInTenantSchema(ds, schemaName, (qr) =>
+          new MigrationTitularErasureParticipant(config).apply(
+            {
+              partyId: null,
+              subscriberIds: [subscriberId],
+              expedienteIds: [],
+              userIds: [],
+              relatedIds: { titularDocumentHmacs: [crypto.documentHmac(document)] },
+            },
+            qr,
+            'apply',
+          ),
+        ),
+      );
+
+    it('titular creado: la reversión retira también su party y no deja intermedias', async () => {
+      const { batchId, partyId } = await createdBatch(13);
+      await purger().purgeFiles(scope(), batchId, actorId);
+      await expectEmptied(batchId, [documentFor(13)]);
+
+      await expect(reversion.revert(scope(), batchId, actorId)).resolves.toMatchObject({
+        retirados: { SUSCRIPTOR: 1 },
+      });
+      expect(await partiesWith(partyId)).toBe(0);
+      expect((await countsFor(batchId)).subscribers).toBe(0);
+      expect(await stagingOf(batchId)).toEqual([]);
+    });
+
+    it('titular complementado: deshace campos, external_id y contactos; lo editado sigue bloqueando', async () => {
+      const own = await complementedBatch(14);
+      expect((await own.contacts()).length).toBeGreaterThan(own.contactsBefore.length);
+      await purger().purgeFiles(scope(), own.batchId, actorId);
+      await expectEmptied(own.batchId, own.pii);
+      const completed = await own.snapshot();
+      expect(completed['external_id']).not.toBeNull();
+
+      await sql(`UPDATE subscribers SET city = 'Otra Ciudad' WHERE id = $1`, [own.subscriberId]);
+      await expect(reversion.revert(scope(), own.batchId, actorId)).rejects.toMatchObject({
+        response: {
+          code: 'MIGRATION_REVERT_BLOCKED',
+          details: { blockers: [{ motivo: 'DATO_COMPLETADO_MODIFICADO', cantidad: 1 }] },
+        },
+      });
+      expect(await stagingOf(own.batchId)).toHaveLength(1);
+      await sql(`UPDATE subscribers SET city = $2 WHERE id = $1`, [
+        own.subscriberId,
+        completed['city'],
+      ]);
+
+      await expect(reversion.revert(scope(), own.batchId, actorId)).resolves.toBeDefined();
+      expect(await own.snapshot()).toEqual(own.before);
+      expect(await own.contacts()).toEqual(own.contactsBefore);
+      expect(await stagingOf(own.batchId)).toEqual([]);
+      await own.cleanup();
+    });
+
+    it('titular suprimido tras la purga: borra la fila sin avisar de ilegibles y revertir no resucita datos', async () => {
+      const own = await complementedBatch(15);
+      await purger().purgeFiles(scope(), own.batchId, actorId);
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        const results = await erase(own.subscriberId, own.document);
+        expect(results).toMatchObject([
+          { table: 'migration_staging_records', selected: 1, changed: 1, residual: 0 },
+          { table: 'migration_batches', selected: 0, changed: 0, residual: 0 },
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+      expect(await stagingOf(own.batchId)).toEqual([]);
+      // Lo que hace CRM al anonimizar: la reversión no debe volver a escribir nada de esto.
+      await sql(
+        `UPDATE subscribers SET city = NULL, email_encrypted = NULL, email_hmac = NULL,
+                address = 'Anonimizado' WHERE id = $1`,
+        [own.subscriberId],
+      );
+      const erased = await own.snapshot();
+
+      await expect(reversion.revert(scope(), own.batchId, actorId)).resolves.toBeDefined();
+      expect(await own.snapshot()).toEqual(erased);
+      await own.cleanup();
+    });
+
+    it('repetir la purga no cambia la fila, y un lote revertido no conserva ninguna', async () => {
+      const { batchId } = await createdBatch(16);
+      await purger().purgeFiles(scope(), batchId, actorId);
+      const kept = await stagingOf(batchId);
+      await expect(purger().purgeFiles(scope(), batchId, actorId)).rejects.toMatchObject({
+        response: { code: 'MIGRATION_BATCH_PURGED' },
+      });
+      await purger().purgeTenant(scope());
+      expect(await stagingOf(batchId)).toEqual(kept);
+
+      const reverted = await createdBatch(17);
+      await reversion.revert(scope(), reverted.batchId, actorId);
+      await sql(
+        `UPDATE migration_batches SET purge_after = created_at + interval '1 second' WHERE id = $1`,
+        [reverted.batchId],
+      );
+      await purger().purgeTenant(scope(), new Date(Date.now() + 5_000));
+      expect(await stagingOf(reverted.batchId)).toEqual([]);
+      await reversion.revert(scope(), batchId, actorId);
+    });
+
+    const lastRevertAudit = () =>
+      audit.logWithin.mock.calls.map(([entry]) => entry).pop() as {
+        newValue: Record<string, unknown>;
+      };
+    const blockedBy = (motivo: string) => ({
+      response: {
+        code: 'MIGRATION_REVERT_BLOCKED',
+        details: { blockers: [{ motivo, cantidad: 1 }] },
+      },
+    });
+
+    it('un tercero con autorización de datos se conserva y la reversión no falla', async () => {
+      const { batchId, partyId } = await createdBatch(19);
+      await sql(
+        `INSERT INTO data_authorizations (party_id, purpose, kind, granted, channel)
+         VALUES ($1, 'TRATAMIENTO_CONTRACTUAL', 'GRANT', true, 'PRESENCIAL')`,
+        [partyId],
+      );
+      await purger().purgeFiles(scope(), batchId, actorId);
+
+      await expect(reversion.revert(scope(), batchId, actorId)).resolves.toMatchObject({
+        retirados: { SUSCRIPTOR: 1 },
+      });
+      expect(await partiesWith(partyId)).toBe(1);
+      expect(lastRevertAudit().newValue).toMatchObject({ tercerosConservados: 1 });
+    });
+
+    it('con una marca de privacidad abierta bloquea antes de borrar; cerrada, revierte', async () => {
+      const { batchId, partyId } = await createdBatch(20);
+      const mark = (event: string) =>
+        sql(
+          `INSERT INTO party_privacy_marks (party_id, mark, event, occurred_at)
+           VALUES ($1, 'RECLAMO_EN_TRAMITE', $2, clock_timestamp())`,
+          [partyId, event],
+        );
+      await mark('OPEN');
+      await expect(reversion.revert(scope(), batchId, actorId)).rejects.toMatchObject(
+        blockedBy('PRIVACIDAD_EN_TRAMITE'),
+      );
+      expect((await countsFor(batchId)).subscribers).toBe(1);
+
+      await mark('CLOSE');
+      await expect(reversion.revert(scope(), batchId, actorId)).resolves.toBeDefined();
+      expect((await countsFor(batchId)).subscribers).toBe(0);
+    });
+
+    it('una solicitud en trámite de un titular complementado bloquea; cerrada, revierte', async () => {
+      const own = await complementedBatch(21);
+      const [request] = await sql<{ id: string }>(
+        `INSERT INTO data_subject_requests
+           (party_id, requester_kind, kind, "right", status, received_at, due_at)
+         VALUES ($1, 'TITULAR', 'CONSULTA', 'CONOCER', 'RADICADA', now(), CURRENT_DATE + 10)
+         RETURNING id::text`,
+        [own.partyId],
+      );
+      const completed = await own.snapshot();
+      await expect(reversion.revert(scope(), own.batchId, actorId)).rejects.toMatchObject(
+        blockedBy('PRIVACIDAD_EN_TRAMITE'),
+      );
+      expect(await own.snapshot()).toEqual(completed);
+
+      await sql(`UPDATE data_subject_requests SET status = 'DESISTIDA' WHERE id = $1`, [
+        request!.id,
+      ]);
+      await expect(reversion.revert(scope(), own.batchId, actorId)).resolves.toBeDefined();
+      expect(await own.snapshot()).toEqual(own.before);
+      await sql(`DELETE FROM data_subject_requests WHERE id = $1`, [request!.id]);
+      await own.cleanup();
+    });
+
+    it('un contacto agregado por el lote y corregido después bloquea y no se borra', async () => {
+      const own = await complementedBatch(22);
+      const contactsBefore = await own.contacts();
+      const contactService = new PartyContactService(ds, config, {
+        assertWritable: jest.fn(),
+      } as never);
+      await TenantContext.run({ tenantId, schemaName, tenantSlug: tenantSlug! }, () =>
+        contactService.upsert(own.partyId, {
+          type: 'EMAIL' as never,
+          value: `corregido-${run}@example.invalid`,
+          isPrimary: false,
+        }),
+      );
+      await purger().purgeFiles(scope(), own.batchId, actorId);
+
+      await expect(reversion.revert(scope(), own.batchId, actorId)).rejects.toMatchObject(
+        blockedBy('DATO_COMPLETADO_MODIFICADO'),
+      );
+      expect(await own.contacts()).toEqual(contactsBefore);
+
+      await sql(`UPDATE party_contact SET updated_at = created_at WHERE party_id = $1`, [
+        own.partyId,
+      ]);
+      await expect(reversion.revert(scope(), own.batchId, actorId)).resolves.toBeDefined();
+      await own.cleanup();
+    });
+
+    it('una edición simultánea del dato completado se espera y bloquea la reversión', async () => {
+      const own = await complementedBatch(26);
+      const editor = ds.createQueryRunner();
+      await editor.connect();
+      await editor.startTransaction();
+      let reverting: Promise<unknown>;
+      try {
+        await editor.query(
+          `UPDATE "${schemaName}".subscribers SET city = 'Editada a la vez' WHERE id = $1`,
+          [own.subscriberId],
+        );
+        reverting = reversion.revert(scope(), own.batchId, actorId).then(
+          () => 'revertido',
+          (error: unknown) => error,
+        );
+        // Hasta que la reversión quede esperando la fila que tiene el editor.
+        let blocked = false;
+        for (let attempt = 0; attempt < 200 && !blocked; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          blocked =
+            (
+              (await ds.query(
+                `SELECT 1 FROM pg_stat_activity
+                  WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+              )) as unknown[]
+            ).length > 0;
+        }
+        expect(blocked).toBe(true);
+        await editor.commitTransaction();
+      } finally {
+        if (editor.isTransactionActive) await editor.rollbackTransaction();
+        await editor.release();
+      }
+
+      expect(await reverting).toMatchObject(blockedBy('DATO_COMPLETADO_MODIFICADO'));
+      expect((await own.snapshot())['city']).toBe('Editada a la vez');
+    });
+
+    it('reimportar un titular complementado por un lote purgado concilia solo lo de UISP', async () => {
+      const own = await complementedBatch(23);
+      await purger().purgeFiles(scope(), own.batchId, actorId);
+      // Deuda propia de iWana: solo queda fuera de la conciliación si se sabe complementado.
+      const contractId = randomUUID();
+      await sql(
+        `INSERT INTO contracts (id, tenant_id, subscriber_id, status, billing_cycle_day,
+           start_date, plan_id, plan_snapshot_json)
+         VALUES ($1, $2, $3, 'ACTIVE', $4, '2025-01-01', $5,
+           '{"name":"Plan propio","monthlyPrice":"85000.00"}'::jsonb)`,
+        [contractId, tenantId, own.subscriberId, cycleDay, planId],
+      );
+      const [period] = await sql<{ id: string }>(
+        `INSERT INTO billing_periods (tenant_id, contract_id, subscriber_id, period_start,
+           due_date, period_end, covered_start, generation_date, effective_policy)
+         VALUES ($1, $2, $3, '2025-02-01', '2025-02-15', '2025-02-28', '2025-02-01',
+           '2025-02-01', '{}'::jsonb) RETURNING id::text`,
+        [tenantId, contractId, own.subscriberId],
+      );
+      const [ownDocument] = await sql<{ id: string }>(
+        `INSERT INTO billing_documents (tenant_id, subscriber_id, contract_id, period_id, status,
+           number, issue_date, due_date, subtotal, tax_total, total)
+         VALUES ($1, $2, $3, $4, 'EMITIDO', $5, '2025-02-01', '2025-02-15', 85000, 0, 85000)
+         RETURNING id::text`,
+        [tenantId, own.subscriberId, contractId, period!.id, `FE-PG-${run}`],
+      );
+
+      const again = await batches.createBatch(scope(), [zipFile(own.zip, 'r.zip')], actorId);
+      createdBatches.push(again.id);
+      await expect(simulation.simulate(tenantId, again.id)).resolves.toBe('SIMULADO');
+      await expect(promoteNow(again.id)).resolves.toBe('CONCILIADO');
+
+      await reversion.revert(scope(), again.id, actorId);
+      await reversion.revert(scope(), own.batchId, actorId);
+      await sql(`DELETE FROM billing_documents WHERE id = $1`, [ownDocument!.id]);
+      await sql(`DELETE FROM billing_periods WHERE id = $1`, [period!.id]);
+      await sql(`DELETE FROM contracts WHERE id = $1`, [contractId]);
+      await own.cleanup();
+    });
+
+    it('purga real entre dos titulares de una promoción: estado final e informe', async () => {
+      const batchId = await simulatedBatch([run * 10 + 24, run * 10 + 25]);
+      const internals = promotion as unknown as {
+        loadTitularFiles: (...args: unknown[]) => Promise<unknown>;
+      };
+      const load = internals.loadTitularFiles.bind(promotion);
+      let calls = 0;
+      const loading = jest
+        .spyOn(internals, 'loadTitularFiles')
+        .mockImplementation(async (...args) => {
+          const files = await load(...args);
+          if (++calls === 2) {
+            await sql(
+              `UPDATE migration_batches SET purge_after = created_at + interval '1 second'
+                WHERE id = $1`,
+              [batchId],
+            );
+            await purger().purgeTenant(scope(), new Date(Date.now() + 5_000));
+          }
+          return files;
+        });
+      try {
+        await expect(promoteNow(batchId)).rejects.toMatchObject({
+          response: { code: 'MIGRATION_BATCH_PURGED' },
+        });
+      } finally {
+        loading.mockRestore();
+      }
+      // Estado actual (previo a este cambio en lo esencial): el lote queda PROMOVIDO sin el
+      // segundo titular y el informe solo cuenta lo que sobrevivió a la purga.
+      const report = await batches.getReport(scope(), batchId);
+      expect(report.status).toBe('PROMOVIDO');
+      expect(report.purgedAt).not.toBeNull();
+      expect(report.promotion?.promovidos).toEqual({ SUSCRIPTOR: 1 });
+      expect(report.reconciliation).toBeNull();
+      expect(await countsFor(batchId)).toMatchObject({ subscribers: 1, contracts: 2 });
+      expect(await stagingOf(batchId)).toHaveLength(1);
+
+      await reversion.revert(scope(), batchId, actorId);
+      expect(await countsFor(batchId)).toMatchObject({ subscribers: 0, contracts: 0 });
+    });
+
+    const markParty = (partyId: string, mark: string, event: string) =>
+      sql(
+        `INSERT INTO party_privacy_marks (party_id, mark, event, occurred_at)
+         VALUES ($1, $2, $3, clock_timestamp())`,
+        [partyId, mark, event],
+      );
+    const documentsOf = (batchId: string) =>
+      sql<{ id: string; external_pdf_key: string | null }>(
+        `SELECT id::text, external_pdf_key FROM billing_documents
+          WHERE import_batch_id = $1 ORDER BY id`,
+        [batchId],
+      );
+
+    it('titular complementado y suprimido: sus facturas importadas siguen y la reversión se bloquea', async () => {
+      const own = await complementedBatch(27);
+      const documents = await documentsOf(own.batchId);
+      expect(documents.some((document) => document.external_pdf_key)).toBe(true);
+      await markParty(own.partyId, 'DATOS_BLOQUEADOS', 'OPEN');
+      await erase(own.subscriberId, own.document);
+      expect(
+        await stagingOf(own.batchId).then((rows) => rows.map((row) => row.entity)),
+      ).not.toContain('SUSCRIPTOR');
+      storage.deleteObject.mockClear();
+
+      await expect(reversion.revert(scope(), own.batchId, actorId)).rejects.toMatchObject(
+        blockedBy('PRIVACIDAD_EN_TRAMITE'),
+      );
+      expect(await documentsOf(own.batchId)).toEqual(documents);
+      expect(storage.deleteObject).not.toHaveBeenCalled();
+
+      await markParty(own.partyId, 'DATOS_BLOQUEADOS', 'CLOSE');
+      await expect(reversion.revert(scope(), own.batchId, actorId)).resolves.toBeDefined();
+      await own.cleanup();
+    });
+
+    it('un lote que solo agrega facturas a un titular de otro lote se bloquea con trámite abierto', async () => {
+      const clientId = run * 10 + 28;
+      const first = await createdBatch(28);
+      const again = await simulatedBatch([clientId], [], {
+        extraInvoices: [
+          {
+            id: clientId * 100 + 9,
+            clientId,
+            number: `SINT-2023-9-${run}`,
+            createdDate: '2023-04-01T00:00:00-0500',
+            dueDate: '2023-04-15T00:00:00-0500',
+            total: 80,
+            amountPaid: 0,
+            amountToPay: 80,
+            status: 1,
+            items: [
+              {
+                id: 9,
+                type: 'service',
+                label: 'Servicio sintético',
+                price: 80,
+                quantity: 1,
+                total: 80,
+              },
+            ],
+            paymentCovers: [],
+          },
+        ],
+      });
+      await promoteNow(again);
+      expect(await documentsOf(again)).toHaveLength(1);
+      await markParty(first.partyId, 'RECLAMO_EN_TRAMITE', 'OPEN');
+
+      await expect(reversion.revert(scope(), again, actorId)).rejects.toMatchObject(
+        blockedBy('PRIVACIDAD_EN_TRAMITE'),
+      );
+      expect(await documentsOf(again)).toHaveLength(1);
+
+      await markParty(first.partyId, 'RECLAMO_EN_TRAMITE', 'CLOSE');
+      await reversion.revert(scope(), again, actorId);
+      await reversion.revert(scope(), first.batchId, actorId);
+    });
+
+    it('purgado con la promoción en curso: no promueve lo que queda en las intermedias', async () => {
+      const batchId = await simulatedBatch([run * 10 + 18]);
+      const internals = promotion as unknown as {
+        loadTitularFiles: (...args: unknown[]) => Promise<unknown>;
+        promoteTitular: (...args: unknown[]) => Promise<void>;
+      };
+      const load = internals.loadTitularFiles.bind(promotion);
+      const loading = jest
+        .spyOn(internals, 'loadTitularFiles')
+        .mockImplementationOnce(async (...args) => {
+          const files = await load(...args);
+          await sql(`UPDATE migration_batches SET purged_at = now() WHERE id = $1`, [batchId]);
+          return files;
+        });
+      const promoting = jest.spyOn(internals, 'promoteTitular');
+      try {
+        // La conciliación que sigue a la promoción no corre sobre un lote purgado.
+        await expect(promoteNow(batchId)).rejects.toMatchObject({
+          response: { code: 'MIGRATION_BATCH_PURGED' },
+        });
+        expect(promoting).not.toHaveBeenCalled();
+        expect((await countsFor(batchId)).subscribers).toBe(0);
+      } finally {
+        loading.mockRestore();
+        promoting.mockRestore();
+      }
+    });
   });
 
   describe('spec MOD09 adjuntos §2.3: adjuntos de comentarios de tickets', () => {

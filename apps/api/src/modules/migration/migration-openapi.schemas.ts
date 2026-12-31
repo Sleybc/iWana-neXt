@@ -216,13 +216,21 @@ export const MIGRATION_PROMOTE_ACCEPTED_OPENAPI: SchemaObject = {
 
 export const MIGRATION_REVERT_RESULT_OPENAPI: SchemaObject = {
   type: 'object',
-  required: ['id', 'status', 'retirados', 'etiquetasRetiradas', 'adjuntosTicketsRetirados'],
+  required: [
+    'id',
+    'status',
+    'retirados',
+    'etiquetasRetiradas',
+    'adjuntosTicketsRetirados',
+    'tercerosConservados',
+  ],
   properties: {
     id: { type: 'string', format: 'uuid' },
     status: { type: 'string', enum: ['REVERTIDO'] },
     retirados: countsBy(MIGRATION_ENTITIES),
     etiquetasRetiradas: count,
     adjuntosTicketsRetirados: count,
+    tercerosConservados: count,
   },
 };
 
