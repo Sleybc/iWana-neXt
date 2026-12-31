@@ -489,10 +489,12 @@ test.describe('MOD12 · Unidades móviles (live)', () => {
       await phoneLead.keyboard.press('Enter');
       const dialog = phoneLead.getByRole('alertdialog').or(phoneLead.getByRole('dialog'));
       await expect(dialog).toBeVisible();
-      expect(
-        await dialog.evaluate((node) => node.contains(document.activeElement)),
-        'el foco entra al diálogo',
-      ).toBe(true);
+      // El diálogo pone el foco inicial un frame después de mostrarse.
+      await expect
+        .poll(() => dialog.evaluate((node) => node.contains(document.activeElement)), {
+          message: 'el foco entra al diálogo',
+        })
+        .toBe(true);
       await phoneLead.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       await expect(first).toBeFocused();
