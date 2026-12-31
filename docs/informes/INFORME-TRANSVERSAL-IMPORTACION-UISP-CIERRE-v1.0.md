@@ -64,3 +64,12 @@ Cambio de alcance por seguridad: la supresión de un titular llega ahora a todos
 | Al borrar una empresa de pruebas sus archivos quedaron en el almacenamiento; sin investigar | Por valorar |
 | El borrado diario real no se disparó en el E2E, solo en integración | Baja |
 | `packages/storage` no tiene pruebas propias | Baja |
+
+Publicación (G6.5 pendiente: exige una corrida en verde del commit que se despliega):
+
+| Commit | Corrida de CI | Resultado |
+|---|---|---|
+| `cf974542` | 52892701075 | Rojo: `MigrationPurgeNotice.spec.tsx` devolvía un mock nuevo en cada llamada y lo detuvo la guarda de mocks estables. Corregido en `9b328ddc` |
+| `9b328ddc` | 52898583277 | Rojo: `portal-importacion-uisp-live` en R4.1 parte 1/3. Causa deducida del código y la captura, no reproducida en CI: la ficha del lote leía a la vez el informe y las equivalencias pendientes, y podía decir que no faltaba ninguna. Defecto anterior a esta entrega. Corregido leyendo los pendientes después del informe, con prueba unitaria del orden |
+
+`pnpm prepush` no corre las guardas estructurales del portal: antes de publicar cambios de pruebas del portal hay que pasar su suite completa.

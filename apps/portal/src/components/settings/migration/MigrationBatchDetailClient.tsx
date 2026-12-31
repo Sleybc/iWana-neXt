@@ -409,43 +409,39 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
   const [authors, setAuthors] = useState<MigrationAuthorsRefreshResult | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [next, nextPending] = await Promise.all([
-        migrationApi.getBatch(batchId),
-        migrationApi.pendingMappings(batchId),
-      ]);
-      setReport(next);
-      setPending(nextPending);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(migrationErrorMessage(error, 'No pudimos cargar el informe del lote.'));
-    }
-  }, [batchId]);
+  // Los pendientes se leen después del informe y se publican juntos: leídos antes (o a la vez)
+  // pueden ser anteriores a una simulación ya terminada. El sondeo no los pide mientras el lote
+  // sigue en proceso (cuota de peticiones): solo al cargar y cuando el proceso termina.
+  const load = useCallback(
+    async (polling = false) => {
+      try {
+        const next = await migrationApi.getBatch(batchId);
+        if (polling && isReportInProgress(next)) {
+          setReport(next);
+        } else {
+          const nextPending = await migrationApi.pendingMappings(batchId);
+          setReport(next);
+          setPending(nextPending);
+        }
+        setLoadError(null);
+      } catch (error) {
+        setLoadError(migrationErrorMessage(error, 'No pudimos cargar el informe del lote.'));
+      }
+    },
+    [batchId],
+  );
 
   useEffect(() => {
     if (access.ready && access.clients) void load();
   }, [access.ready, access.clients, load]);
 
   const inProgress = report ? isReportInProgress(report) : false;
-  // El sondeo solo refresca el informe (cuota de peticiones): los pendientes se piden al cargar y,
-  // una vez, cuando el proceso termina.
-  const refreshReport = useCallback(async () => {
-    try {
-      const next = await migrationApi.getBatch(batchId);
-      setReport(next);
-      setLoadError(null);
-      if (!isReportInProgress(next)) setPending(await migrationApi.pendingMappings(batchId));
-    } catch (error) {
-      setLoadError(migrationErrorMessage(error, 'No pudimos cargar el informe del lote.'));
-    }
-  }, [batchId]);
 
   useEffect(() => {
     if (!inProgress) return;
-    const timer = setInterval(() => void refreshReport(), MIGRATION_POLL_INTERVAL_MS);
+    const timer = setInterval(() => void load(true), MIGRATION_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [inProgress, refreshReport]);
+  }, [inProgress, load]);
 
   async function afterPostpone(purgeAfter: string) {
     setPostponing(false);
@@ -495,7 +491,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         setBlockedDetail(revertBlockedDetail(error, nextBlockers));
       }
       // El lote pudo cambiar entretanto (borrado diario u otra persona): se relee.
-      if (kind === 'purge') await refreshReport();
+      if (kind === 'purge') await load(true);
       const fallback = 'No pudimos completar la acción. Intenta de nuevo.';
       setActionError(
         kind === 'authors'
@@ -763,7 +759,9 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         <FileAndObservationReport report={report} />
       </Panel>
 
-      {report.status === 'SIMULADO' || pending.length > 0 ? (
+      {/* Sin simulación terminada no se puede afirmar que todo tiene equivalencia. */}
+      {(report.status === 'SIMULADO' && report.counts.procesamiento === 'COMPLETADO') ||
+      pending.length > 0 ? (
         <Panel
           title="Equivalencias pendientes"
           description="Indica a qué corresponde en iWana cada cliente, plan, método de pago, ciclo o etiqueta de UISP."
@@ -811,7 +809,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         batch={report}
         onClose={() => setPostponing(false)}
         onPostponed={(batch) => void afterPostpone(batch.purgeAfter)}
-        onConflict={() => void refreshReport()}
+        onConflict={() => void load(true)}
         returnFocusFallbackRef={titleRef}
       />
     </div>

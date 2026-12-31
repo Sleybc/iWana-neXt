@@ -480,6 +480,61 @@ describe('MigrationBatchDetailClient', () => {
     );
   });
 
+  it('lee los pendientes después del informe: una simulación recién terminada no los pierde', async () => {
+    let reportDelivered = false;
+    getSpy.mockImplementation(async () => {
+      await Promise.resolve();
+      reportDelivered = true;
+      return report();
+    });
+    jest
+      .spyOn(migrationApi, 'pendingMappings')
+      .mockImplementation(async () => (reportDelivered ? PENDING : []));
+    jest.spyOn(billingCyclesApi, 'list').mockResolvedValue([]);
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByText('Hay valores sin equivalencia')).toBeInTheDocument();
+    expect(screen.queryByText(/Todos los valores del lote/)).not.toBeInTheDocument();
+  });
+
+  it('al terminar durante el sondeo no afirma que todo tiene equivalencia mientras faltan los pendientes, ni si fallan', async () => {
+    jest.useFakeTimers();
+    let rejectPending: (reason: Error) => void = () => undefined;
+    jest
+      .spyOn(migrationApi, 'pendingMappings')
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectPending = reject;
+          }),
+      )
+      .mockResolvedValue(PENDING);
+    jest.spyOn(billingCyclesApi, 'list').mockResolvedValue([]);
+    getSpy
+      .mockResolvedValueOnce(
+        report({
+          processing: 'PENDIENTE',
+          counts: { ...report().counts, procesamiento: 'PENDIENTE' },
+        }),
+      )
+      .mockResolvedValue(report());
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await screen.findByText(/Leyendo los archivos/);
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+    });
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Todos los valores del lote/)).not.toBeInTheDocument();
+    await act(async () => {
+      rejectPending(new Error('sin red'));
+    });
+    expect(screen.queryByText(/Todos los valores del lote/)).not.toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+    });
+    expect(await screen.findByText('Hay valores sin equivalencia')).toBeInTheDocument();
+  });
+
   it('avisa de equivalencias pendientes y las guarda con el catálogo real', async () => {
     const pendingSpy = jest.spyOn(migrationApi, 'pendingMappings').mockResolvedValue(PENDING);
     jest
