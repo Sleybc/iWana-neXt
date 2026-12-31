@@ -1432,6 +1432,22 @@ export const MOD00_ACCESS_V2_CATALOG: PermissionSeedDefinition[] = [
     availability: AccessPermissionAvailability.ASSIGNABLE,
   },
   {
+    permissionKey: AccessPermissionKey.INVENTORY_OWN_UNIT_CONFIRM,
+    moduleKey: 'inventory',
+    action: 'own_unit.confirm',
+    description: 'Ver mi unidad móvil y confirmar lo que recibo',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
+    permissionKey: AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE,
+    moduleKey: 'inventory',
+    action: 'mobile_units.manage',
+    description: 'Crear unidades móviles y gestionar sus integrantes',
+    catalogVersion: versionV2,
+    availability: AccessPermissionAvailability.ASSIGNABLE,
+  },
+  {
     permissionKey: AccessPermissionKey.PRIVACY_READ,
     moduleKey: 'privacy',
     action: 'read',
@@ -1728,6 +1744,10 @@ export const PERSONAL_DATA_PERMISSION_PURPOSES: Readonly<
     'Consultar el estado de seguridad de las cuentas del personal interno para revisar su acceso.',
   [AccessPermissionKey.USERS_DATA_MANAGE]:
     'Mantener al día los datos de contacto del personal interno de la empresa.',
+  [AccessPermissionKey.INVENTORY_OWN_UNIT_CONFIRM]:
+    'Mostrar a cada integrante quiénes comparten su unidad móvil y registrar lo que confirma.',
+  [AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE]:
+    'Registrar qué personal integra cada unidad móvil y responde por lo que tiene.',
   [AccessPermissionKey.AUDIT_LOGS_READ]:
     'Consultar quién hizo qué en el sistema para controlar su uso y revisar incidentes.',
   [AccessPermissionKey.AUDIT_LOGS_EXPORT]:
@@ -2094,6 +2114,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED,
     AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
     AccessPermissionKey.INVENTORY_STOCK_READ,
+    AccessPermissionKey.INVENTORY_OWN_UNIT_CONFIRM,
     AccessPermissionKey.CRM_EXPEDIENTES_COVERAGE_CHECK,
     AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ,
     AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
@@ -2142,6 +2163,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
     AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED,
     AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    AccessPermissionKey.INVENTORY_OWN_UNIT_CONFIRM,
   ],
   [UserRole.PARTNER]: [],
   [UserRole.AUDITOR]: [
@@ -2177,7 +2199,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
   ],
   [UserRole.INVESTOR]: [],
   // Sin `inventory.stock.adjust`: el ajuste se concede aparte, con un rol propio. Sin las claves
-  // transversales de las demás plantillas (migración 253).
+  // transversales de las demás plantillas (migraciones 253 y 255).
   [UserRole.WAREHOUSE]: [
     AccessPermissionKey.COMMERCIAL_CATALOG_READ,
     AccessPermissionKey.INVENTORY_COSTS_READ,
@@ -2186,6 +2208,7 @@ export const ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2: Record<UserRole, AccessPermis
     AccessPermissionKey.INVENTORY_STOCK_MANAGE,
     AccessPermissionKey.INVENTORY_STOCK_READ,
     AccessPermissionKey.USERS_READ,
+    AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE,
   ],
 };
 
@@ -2273,7 +2296,7 @@ export const MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES: SystemRoleTemplateDefinition
 /**
  * Techo de hoy de cada clave de la ola 2 que la migración 230 puede suspender por usuario
  * (ADR-120 D7.4, SR2-05), sin ADMIN, que lo tiene todo. Debe coincidir con `OLA2_230_CEILINGS`,
- * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS`, `OLA8_236_CEILINGS`, `INVENTORY_COSTS_249_CEILINGS` y `WAREHOUSE_253_CEILINGS` (se suma a los anteriores) de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
+ * `OLA3_231_CEILINGS`, `OLA4_232_CEILINGS`, `OLA5_233_CEILINGS`, `OLA6_234_CEILINGS`, `OLA7_235_CEILINGS`, `OLA8_236_CEILINGS`, `INVENTORY_COSTS_249_CEILINGS`, `MOBILE_UNITS_255_CEILINGS` y `WAREHOUSE_253_CEILINGS` (se suma a los anteriores) de las migraciones. Al cambiar de categoría se levantan las suspensiones que la nueva admite.
  */
 export const SUSPENSION_CEILINGS: Readonly<
   Partial<Record<AccessPermissionKey, readonly UserRole[]>>
@@ -2330,6 +2353,8 @@ export const SUSPENSION_CEILINGS: Readonly<
     UserRole.SUPPORT,
     UserRole.WAREHOUSE,
   ],
+  // Migración 255: la hereda quien tenía suspendida `inventory.stock.manage`.
+  [AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE]: [UserRole.WAREHOUSE],
   [AccessPermissionKey.INVENTORY_STOCK_ADJUST]: [],
   [AccessPermissionKey.INVENTORY_STOCK_MANAGE]: [
     UserRole.NOC,

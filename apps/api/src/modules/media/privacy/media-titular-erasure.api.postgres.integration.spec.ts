@@ -1,6 +1,7 @@
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
+import { InventoryTitularErasureParticipant } from '../../inventory/privacy/inventory-titular-erasure.participant';
 import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-titular-erasure.participant';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -103,6 +104,9 @@ describeWithDb('Media erasure por el adaptador API — evidencia de autorizació
       new AssuranceTitularErasureParticipant(config),
       new NetworkTitularErasureParticipant(config),
       new SupplierProfileReadAdapter(),
+      undefined,
+      undefined,
+      new InventoryTitularErasureParticipant(config),
     );
   }, 180_000);
 

@@ -203,6 +203,10 @@ export enum AccessPermissionKey {
   INVENTORY_STOCK_ADJUST = 'inventory.stock.adjust',
   /** Ver y escribir costos de inventario; sin él la API los entrega en null (PRD MOD12, adenda 2026-12-25). */
   INVENTORY_COSTS_READ = 'inventory.costs.read',
+  /** Ver la unidad móvil propia y confirmar lo recibido; no abre las demás (ADR-123 D8). */
+  INVENTORY_OWN_UNIT_CONFIRM = 'inventory.own_unit.confirm',
+  /** Crear unidades móviles, cambiar integrantes y ver quiénes son (ADR-123 D8). */
+  INVENTORY_MOBILE_UNITS_MANAGE = 'inventory.mobile_units.manage',
   INVENTORY_PURCHASING_READ = 'inventory.purchasing.read',
   INVENTORY_PURCHASING_MANAGE = 'inventory.purchasing.manage',
   BILLING_PAYMENTS_READ = 'billing.payments.read',

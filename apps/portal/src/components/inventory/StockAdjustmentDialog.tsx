@@ -23,6 +23,7 @@ import { STOCK_ADJUSTMENT_REASON_LABELS, getStockBalanceConditionLabel } from '.
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
 import { parseTypedNumber, typedNumberError } from './decimal-cents';
+import { useMobileUnitLocation } from './WriteOffUnitFields';
 
 type AdjustmentDirection = 'in' | 'out';
 
@@ -38,7 +39,6 @@ interface StockAdjustmentDialogProps {
 function mapInventoryError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión de nuevo para continuar.';
-    if (error.status === 403) return 'No tienes permisos para registrar ajustes.';
     if (error.status === 404) return 'El recurso solicitado ya no está disponible.';
     return error.message;
   }
@@ -65,6 +65,10 @@ export function StockAdjustmentDialog({
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // ADR-123 D11: de una unidad móvil solo se descuenta como corrección.
+  const unit = useMobileUnitLocation(open && direction === 'out' ? locationId : '');
+  const appliedReason = unit.isUnit ? StockAdjustmentReason.CORRECTION : reason;
 
   useEffect(() => {
     if (!open) {
@@ -103,7 +107,7 @@ export function StockAdjustmentDialog({
         locationId,
         condition,
         quantityDelta: direction === 'in' ? parsedQuantity : -parsedQuantity,
-        reason,
+        reason: appliedReason,
         notes: notes.trim() || null,
         idempotencyKey,
       });
@@ -188,12 +192,21 @@ export function StockAdjustmentDialog({
 
           <Select
             label="Razón"
-            value={reason}
+            value={appliedReason}
             onChange={(event) => setReason(event.target.value as StockAdjustmentReason)}
-            options={Object.values(StockAdjustmentReason).map((value) => ({
+            options={(unit.isUnit
+              ? [StockAdjustmentReason.CORRECTION]
+              : Object.values(StockAdjustmentReason)
+            ).map((value) => ({
               value,
               label: STOCK_ADJUSTMENT_REASON_LABELS[value],
             }))}
+            {...(unit.isUnit
+              ? {
+                  helperText:
+                    'De una unidad móvil solo se descuenta para corregir un registro. Lo perdido o dañado se tramita en Bajas.',
+                }
+              : {})}
           />
 
           <Textarea

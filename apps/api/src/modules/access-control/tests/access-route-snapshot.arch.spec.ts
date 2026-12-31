@@ -133,6 +133,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // `added`.
     // Retención de los archivos del lote (ADR-110 D10): borrarlos ya y aplazar su borrado, bajo
     // `migration.clients.import.manage` como el resto del lote, solo `added`.
+    // Unidades móviles (ADR-123): lectura con `inventory.stock.read`; personal, alta, edición, cierre,
+    // relevos, apoyos, ausencias y diferencias con `inventory.mobile_units.manage`; «Mi unidad» con `inventory.own_unit.confirm`, solo `added`.
     const admittedDebtDifferences = new Set([
       'route GET /access-control/me/effective-permissions :: @Roles',
       'route GET /tasks/execution-order-templates/in-use :: added',
@@ -148,6 +150,25 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route GET /inventory/custody/summary :: added',
       'route GET /inventory/stock-overview :: added',
       'route GET /inventory/stock-overview/:itemId/breakdown :: added',
+      'route GET /inventory/mobile-units :: added',
+      'route GET /inventory/mobile-units/:id :: added',
+      'route GET /inventory/mobile-units/:id/responders :: added',
+      'route GET /inventory/mobile-units/people :: added',
+      'route POST /inventory/mobile-units :: added',
+      'route PATCH /inventory/mobile-units/:id :: added',
+      'route PATCH /inventory/mobile-units/absences/:absenceId :: added',
+      'route POST /inventory/mobile-units/:id/close :: added',
+      'route POST /inventory/mobile-units/:id/handovers :: added',
+      'route POST /inventory/mobile-units/:id/handovers/:handoverId/cancel :: added',
+      'route POST /inventory/mobile-units/:id/supports :: added',
+      'route POST /inventory/mobile-units/:id/absences :: added',
+      'route POST /inventory/mobile-units/absences/:absenceId/end :: added',
+      'route POST /inventory/mobile-units/absences/:absenceId/void :: added',
+      'route POST /inventory/mobile-units/confirmations/:id/resolve :: added',
+      'route POST /inventory/mobile-units/confirmations/:id/close-without :: added',
+      'route GET /inventory/my-unit :: added',
+      'route POST /inventory/my-unit/confirmations/:id/confirm :: added',
+      'route POST /inventory/my-unit/confirmations/:id/difference :: added',
       'route GET /crm/contracts/:id/plan-price :: added',
       'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',
       'route GET /organization/business-hours/sites :: added',

@@ -49,6 +49,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 function loadWorkspaceEnv(): void {
   if (process.env.DB_HOST && process.env.DB_PASSWORD) {
@@ -195,6 +196,7 @@ function nextEv1Uuid(): string {
         captureItemSnapshots: jest.fn().mockResolvedValue(new Map()),
         publishAfterCommittedMovement: jest.fn(),
       } as never,
+      mobileUnitConfirmationsForTest(),
       customerSiteResolver,
     );
 

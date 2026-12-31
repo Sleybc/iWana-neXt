@@ -873,6 +873,15 @@ export class StockIssueService {
     }
   }
 
+  /** ADR-123 D1: el tipo se conserva para leer lo histórico; una cuadrilla recibe como técnico. */
+  private assertNotCrewCustody(type: StockIssueType): void {
+    if (type === StockIssueType.CREW_CUSTODY) {
+      throw new BadRequestException(
+        'La custodia de cuadrilla ya no se usa. Elige «Custodia técnico» y la unidad móvil.',
+      );
+    }
+  }
+
   async create(input: CreateStockIssueInput, actor: JwtPayload): Promise<StockIssueDetail> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateStockIssueSchema.parse(input);
@@ -888,6 +897,7 @@ export class StockIssueService {
       validated.reason ?? null,
     );
     this.assertDestinationCompatibility(validated.type, validated.destinationLocationId ?? null);
+    this.assertNotCrewCustody(validated.type);
 
     // Sin clave no se deriva ninguna: dos salidas iguales pueden ser legítimas.
     const idempotencyKey = validated.idempotencyKey || null;
@@ -938,6 +948,8 @@ export class StockIssueService {
           tenantId,
           validated.lines.flatMap(({ itemId, condition, serializedAssetIds }) => [
             { itemId, condition, locationIds: [validated.sourceLocationId] },
+            // Sin producto: solo la unidad de destino, que la llave foránea retiene al guardar.
+            { locationIds: [validated.destinationLocationId] },
             ...(serializedAssetIds ?? []).map((serializedAssetId) => ({
               serializedAssetId,
               locationIds: [],
@@ -1535,6 +1547,7 @@ export class StockIssueService {
         this.assertCommercialRefs(nextType, nextOriginRefId, nextCommercialRefId);
         this.assertInternalConsumption(nextType, nextCostCenter, nextReason);
         this.assertDestinationCompatibility(nextType, nextDestinationLocationId);
+        if (nextType !== issue.type) this.assertNotCrewCustody(nextType);
 
         const previousSourceLocationId = issue.sourceLocationId;
         const previousLines = await manager.find(StockIssueLine, {
@@ -1585,6 +1598,7 @@ export class StockIssueService {
             condition,
             locationIds: [issue.sourceLocationId],
           })),
+          { locationIds: [nextDestinationLocationId] },
           ...(
             validated.lines?.flatMap((line) => line.serializedAssetIds ?? []) ??
             previousSerials.map((serial) => serial.serializedAssetId)

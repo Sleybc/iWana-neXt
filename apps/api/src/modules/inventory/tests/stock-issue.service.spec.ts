@@ -556,6 +556,20 @@ describe('StockIssueService', () => {
     ).rejects.toThrow();
   });
 
+  it('rejects new CREW_CUSTODY issues (ADR-123 D1)', async () => {
+    await expect(
+      createService().create(
+        {
+          type: StockIssueType.CREW_CUSTODY,
+          sourceLocationId: '11111111-1111-4111-8111-111111111111',
+          destinationLocationId: '22222222-2222-4222-8222-222222222222',
+          lines: [{ itemId: '33333333-3333-4333-8333-333333333333', requestedQty: 1 }],
+        } as never,
+        { sub: 'user-001' } as never,
+      ),
+    ).rejects.toThrow('La custodia de cuadrilla ya no se usa.');
+  });
+
   it('rejects OFFICE_REPLENISHMENT without destination', async () => {
     const service = createService();
 

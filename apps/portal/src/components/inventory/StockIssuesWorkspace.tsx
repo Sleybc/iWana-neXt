@@ -81,6 +81,9 @@ export interface StockIssuesWorkspaceProps {
   error?: string | null;
   /** Sin `inventory.stock.manage` las salidas solo se consultan. */
   canManage?: boolean;
+  /** «Entregar material» desde una unidad móvil: abre una salida nueva con ese destino. */
+  deliverToUnitId?: string | null | undefined;
+  onDeliveryClosed?: (() => void) | undefined;
   onCreate: (dto: CreateStockIssueDto) => Promise<void>;
   onUpdate: (id: string, dto: UpdateStockIssueDto) => Promise<void>;
   onCancel: (id: string) => Promise<void>;
@@ -97,6 +100,8 @@ function StockIssuesWorkspaceInner({
   isSubmitting,
   error,
   canManage = true,
+  deliverToUnitId,
+  onDeliveryClosed,
   onCreate,
   onUpdate,
   onCancel,
@@ -496,6 +501,13 @@ function StockIssuesWorkspaceInner({
     setWorkspaceMode('create');
   }
 
+  const openedDeliveryRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deliverToUnitId || !canManage || openedDeliveryRef.current === deliverToUnitId) return;
+    openedDeliveryRef.current = deliverToUnitId;
+    openCreateMode();
+  }, [canManage, deliverToUnitId]);
+
   function openEditMode(issue: StockIssueDetailRecord) {
     setDetailOpen(false);
     setDetail(null);
@@ -530,6 +542,7 @@ function StockIssuesWorkspaceInner({
     setWorkspaceMode('inbox');
     setEditingIssue(null);
     setComposerDirty(false);
+    if (deliverToUnitId) onDeliveryClosed?.();
     setDraftLineCount(0);
   }
 
@@ -616,6 +629,7 @@ function StockIssuesWorkspaceInner({
     <StockIssueComposer
       mode={workspaceMode === 'edit' ? 'edit' : 'create'}
       editIssue={workspaceMode === 'edit' ? editingIssue : null}
+      initialDestinationId={workspaceMode === 'create' ? deliverToUnitId : null}
       isSubmitting={Boolean(isSubmitting) || isCreating}
       error={actionError}
       onDirtyChange={setComposerDirty}

@@ -94,7 +94,7 @@ import {
 } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
-import { withSearchParams } from '@/lib/merge-url-search-params';
+import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { buildUserLabelMap, loadTenantUsers } from '@/lib/portal-user-options';
 import { InventoryDashboard } from './InventoryDashboard';
 import { InventoryCreateProductDialog } from './InventoryCreateProductDialog';
@@ -128,6 +128,9 @@ import { LowStockList } from './LowStockList';
 
 import { StockIssuesWorkspace } from './StockIssuesWorkspace';
 import { StockCountsWorkspace } from './StockCountsWorkspace';
+import { MobileUnitsWorkspace } from './mobile-units/MobileUnitsWorkspace';
+import { MOBILE_UNITS_MANAGE } from './mobile-units/mobile-unit-utils';
+import { findOnlyMainWarehouse, StockTransfer } from './StockTransfer';
 import { MovementsWorkspace, type ReturnFormState, type SaleFormState } from './MovementsWorkspace';
 import { WriteOffsPanel, type WriteOffRequestFormState } from './WriteOffsPanel';
 import {
@@ -229,9 +232,7 @@ const SERIAL_NOT_FOUND_MESSAGE =
 function mapInventoryError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión de nuevo para continuar.';
-    // El servidor explica qué permiso falta y cómo seguir sin él.
-    if (error.code === 'INVENTORY_COSTS_FORBIDDEN') return error.message;
-    if (error.status === 403) return 'No tienes permisos para operar Inventario.';
+    // En un 403 la API explica por qué: falta un permiso o se es parte del hecho (ADR-123).
     if (error.status === 404 && error.message !== SERIAL_NOT_FOUND_MESSAGE) {
       return 'El recurso solicitado ya no está disponible.';
     }
@@ -258,7 +259,18 @@ function isSessionError(error: unknown): boolean {
 }
 
 /** Parámetros que pertenecen a una sección y no deben acompañar a la siguiente. */
-const SECTION_PARAMS = ['custody', 'serializedAssetId', 'action', 'commercialRef', 'abrir'];
+const SECTION_PARAMS = [
+  'custody',
+  'serializedAssetId',
+  'action',
+  'commercialRef',
+  'abrir',
+  'unit',
+  'units.page',
+  'units.size',
+  'units.search',
+  'deliverTo',
+];
 
 function buildSectionQuery(
   current: URLSearchParams,
@@ -310,6 +322,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
   const canAdjustStock = hasPermission(AccessPermissionKey.INVENTORY_STOCK_ADJUST);
   const canManageStock = hasPermission(AccessPermissionKey.INVENTORY_STOCK_MANAGE);
   const canManagePurchasing = hasPermission(AccessPermissionKey.INVENTORY_PURCHASING_MANAGE);
+  const canManageUnits = hasPermission(MOBILE_UNITS_MANAGE);
   // Contrato: no reutilizar canAdjustStock para bajas — flag de aprobación independiente.
   // Hasta que haya una clave de aprobación propia (backlog ola 3), usa la misma que el API.
   const canApproveWriteOff = hasPermission(AccessPermissionKey.INVENTORY_STOCK_ADJUST);
@@ -781,6 +794,20 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     },
     [loadLocationsTab, loadStockLocations],
   );
+
+  /** Unidad móvil desde la que se está recibiendo de vuelta. */
+  const [receiveFrom, setReceiveFrom] = useState<string | null>(null);
+  const receiveOpenerRef = useRef<HTMLElement | null>(null);
+  const openReceive = async (unitId: string) => {
+    receiveOpenerRef.current = document.activeElement as HTMLElement | null;
+    // El traslado necesita todas las ubicaciones antes de abrirse.
+    await loadStockLocations();
+    setReceiveFrom(unitId);
+  };
+  const closeReceive = () => {
+    setReceiveFrom(null);
+    window.requestAnimationFrame(() => receiveOpenerRef.current?.focus());
+  };
 
   // Destino del foco al cerrar una capa cuya fila de origen ya se volvió a pintar (§3.16, req. 4).
   const catalogTitleRef = useRef<HTMLHeadingElement | null>(null);
@@ -2168,6 +2195,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       setMovementNotice('Conteo cerrado y ajuste aplicado al inventario.');
       await loadData(true);
     } catch (submitError) {
+      // El rechazo por quién cierra o por faltantes lo explica la API (ADR-123 D11).
+      if (submitError instanceof ApiError && [403, 409].includes(submitError.status)) {
+        throw submitError;
+      }
       throw new Error(mapInventoryError(submitError));
     }
   }
@@ -2331,6 +2362,14 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       quantity: serializedAssetId ? 1 : parseTypedNumber(writeOffForm.quantity),
       reason: writeOffForm.reason,
       notes: writeOffForm.notes.trim() || null,
+      // Sin ubicación ni equipo no hay hecho que fechar: no viaja lo que quedó escrito.
+      ...(writeOffForm.locationId || serializedAssetId
+        ? {
+            ...(writeOffForm.occurredOn ? { occurredOn: writeOffForm.occurredOn } : {}),
+            ...(writeOffForm.occurredTime ? { occurredTime: writeOffForm.occurredTime } : {}),
+            ...(writeOffForm.side ? { side: writeOffForm.side } : {}),
+          }
+        : {}),
     };
     try {
       const record = await inventoryApi.writeOff({
@@ -2960,6 +2999,21 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           </TabsContent>
 
           <TabsContent
+            value="mobile-units"
+            aria-label={INVENTORY_TAB_PANEL_LABELS['mobile-units']}
+            aria-labelledby={undefined}
+            className="space-y-6"
+          >
+            <MobileUnitsWorkspace
+              canManage={canManageUnits}
+              canDeliver={canManageStock}
+              onDeliver={(unitId) => handleTabChange('issues', { deliverTo: unitId })}
+              onReceive={(unitId) => void openReceive(unitId)}
+              refreshKey={stockRevision}
+            />
+          </TabsContent>
+
+          <TabsContent
             value="issues"
             aria-label={INVENTORY_TAB_PANEL_LABELS.issues}
             aria-labelledby={undefined}
@@ -2967,6 +3021,16 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           >
             <StockIssuesWorkspace
               canManage={canManageStock}
+              deliverToUnitId={searchParams.get('deliverTo')}
+              onDeliveryClosed={() =>
+                router.replace(
+                  withSearchParams(
+                    pathname,
+                    mergeUrlSearchParams(searchParams, { deliverTo: null }),
+                  ),
+                  { scroll: false },
+                )
+              }
               items={items}
               assets={assets}
               locations={locations}
@@ -3000,6 +3064,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
               onCreate={handleCreateCount}
               onUpdate={handleUpdateCount}
               onClose={handleCloseCount}
+              onOpenWriteOffs={canManageStock ? () => handleTabChange('writeoffs') : undefined}
               onCancel={handleCancelCount}
               onOpenDetail={handleOpenCountDetail}
               onRefresh={async () => {
@@ -3090,7 +3155,36 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         </Tabs>
       ) : null}
 
+      {receiveFrom ? (
+        <StockTransfer
+          request={{
+            id: 1,
+            sourceLocationId: receiveFrom,
+            destinationLocationId: findOnlyMainWarehouse(locations),
+          }}
+          locations={locations}
+          userLabelById={userLabelById}
+          mapError={mapInventoryError}
+          onClose={(attempted) => {
+            closeReceive();
+            if (attempted) void loadData(true);
+          }}
+          onTransferred={(movementNumber, repeated) => {
+            closeReceive();
+            setMovementNotice(
+              `${repeated ? 'Este traslado ya estaba registrado' : 'Traslado registrado'}: ${movementNumber}`,
+            );
+            void loadData(true);
+          }}
+        />
+      ) : null}
+
       <StockLocationFormDialog
+        onOpenUnit={(unitId) => {
+          setLocationDialogOpen(false);
+          setLocationEditItem(null);
+          handleTabChange('mobile-units', { unit: unitId });
+        }}
         open={locationDialogOpen && canManageStock}
         location={locationEditItem}
         existingLocations={locations}

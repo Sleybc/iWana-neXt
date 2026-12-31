@@ -67,6 +67,8 @@ import {
 } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { WriteOffService } from '../services/write-off.service';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
+import { writeOffRespondersForTest } from './helpers/write-off-responders.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -177,8 +179,9 @@ type Request = Record<string, unknown>;
       costing,
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
-    writeOffs = new WriteOffService(dataSource, ledger, publisher);
+    writeOffs = new WriteOffService(dataSource, ledger, publisher, writeOffRespondersForTest());
     receipts = new GoodsReceiptService(
       dataSource,
       // Solo se usa la lectura de la orden.

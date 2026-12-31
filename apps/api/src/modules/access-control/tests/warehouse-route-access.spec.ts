@@ -16,13 +16,19 @@ describe('Acceso por ruta de Compras y almacén (WAREHOUSE)', () => {
   const allowed = routes.filter((route) => isAllowedToday(route, UserRole.WAREHOUSE, keys));
   const isStockOrPurchasing = (id: string) => /^[A-Z]+ \/(inventory|purchasing)(\/|$)/u.test(id);
 
-  it('pasa todo inventario y compras salvo lo que pide ajustar existencias: ningún @Roles lo corta', () => {
+  it('pasa todo inventario y compras salvo ajustar existencias y «Mi unidad»: ningún @Roles lo corta', () => {
     const blocked = routes.filter(
       (route) => isStockOrPurchasing(route.id) && !allowed.includes(route),
     );
     expect(
       blocked.filter(
-        (route) => !route.permissions?.includes(AccessPermissionKey.INVENTORY_STOCK_ADJUST),
+        (route) =>
+          !route.permissions?.includes(AccessPermissionKey.INVENTORY_STOCK_ADJUST) &&
+          // «Mi unidad», y nada más, es de quien trabaja en ella (ADR-123 D8).
+          !(
+            /^[A-Z]+ \/inventory\/my-unit(\/|$)/u.test(route.id) &&
+            route.permissions?.includes(AccessPermissionKey.INVENTORY_OWN_UNIT_CONFIRM)
+          ),
       ),
     ).toEqual([]);
     expect(allowed.filter((route) => isStockOrPurchasing(route.id)).length).toBeGreaterThan(90);

@@ -554,6 +554,7 @@ describe('Sidebar', () => {
         '/dashboard/scheduling',
         '/dashboard/operations',
         '/dashboard/inventory',
+        '/dashboard/my-unit',
         '/dashboard/network/provisioning',
         '/dashboard/network/routers',
         '/dashboard/network/ipv4-networks',
@@ -565,6 +566,22 @@ describe('Sidebar', () => {
         '/dashboard/commercial',
         '/dashboard/privacy',
       ]);
+    });
+
+    it('«Mi unidad» aparece sin permiso de existencias y sin él no aparece', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
+      mockPermissionsReady([AccessPermissionKey.INVENTORY_OWN_UNIT_CONFIRM]);
+      const { unmount } = renderSidebar();
+      expect(screen.getByRole('link', { name: 'Mi unidad' })).toHaveAttribute(
+        'href',
+        '/dashboard/my-unit',
+      );
+      expect(screen.queryByRole('link', { name: 'Inventario' })).not.toBeInTheDocument();
+      unmount();
+
+      mockPermissionsReady([AccessPermissionKey.INVENTORY_STOCK_READ]);
+      renderSidebar();
+      expect(screen.queryByRole('link', { name: 'Mi unidad' })).not.toBeInTheDocument();
     });
 
     it('CA-2: con solo Programación y Operaciones el único encabezado es Campo', () => {
@@ -820,7 +837,7 @@ describe('Sidebar', () => {
       renderSidebar({ collapsed: true });
 
       const nav = screen.getByRole('navigation', { name: 'Menú principal' });
-      expect(within(nav).getAllByRole('link')).toHaveLength(17);
+      expect(within(nav).getAllByRole('link')).toHaveLength(18);
       // jsdom no evalúa Tailwind: la visibilidad contraída se afirma por la clase de la receta §3.6.
       const lists = nav.querySelectorAll('ul[id^="sidebar-group-"]:not(#sidebar-group-inicio)');
       expect(lists).toHaveLength(5);
@@ -1004,7 +1021,7 @@ describe('Sidebar', () => {
       const skeletonRows = nav.querySelectorAll('li[aria-hidden="true"]');
       // Usuarios ya no tiene techo de rol (ADR-120 ola 7): deja esqueleto como el resto.
       // Red ya no tiene techo de rol (ADR-120 ola 2): sus cuatro ítems dejan esqueleto como el resto.
-      expect(skeletonRows).toHaveLength(16);
+      expect(skeletonRows).toHaveLength(17);
       const focusablePlaceholders = Array.from(skeletonRows).filter(
         (element) => element.querySelector('a, button, [tabindex]:not([tabindex="-1"])') !== null,
       );

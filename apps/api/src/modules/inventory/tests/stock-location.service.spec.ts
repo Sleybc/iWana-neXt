@@ -36,7 +36,7 @@ describe('StockLocationService', () => {
       createQueryBuilder: jest.fn(() => ({
         select: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
-        getRawMany: jest.fn().mockResolvedValue([{ code: 'MOV-002' }]),
+        getRawMany: jest.fn().mockResolvedValue([{ code: 'OFI-002' }]),
       })),
     };
 
@@ -47,17 +47,17 @@ describe('StockLocationService', () => {
     const service = new StockLocationService({} as DataSource);
 
     const created = await service.create({
-      name: 'Móvil zona norte',
-      type: StockLocationType.MOBILE_TECHNICIAN,
+      name: 'Oficina zona norte',
+      type: StockLocationType.OFFICE_STOCK,
       status: StockLocationStatus.ACTIVE,
       responsibleRefId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       maxCapacity: 8,
     });
 
-    expect(created.code).toBe('MOV-003');
+    expect(created.code).toBe('OFI-003');
     expect(manager.save).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ code: 'MOV-003' }),
+      expect.objectContaining({ code: 'OFI-003' }),
     );
   });
 
@@ -91,7 +91,7 @@ describe('StockLocationService', () => {
     expect(createQueryBuilder).not.toHaveBeenCalled();
   });
 
-  it('translates duplicate active mobile responsible collisions into conflict errors on create', async () => {
+  it('translates a code collision into a conflict error on create', async () => {
     const manager = {
       query: jest.fn(),
       findOne: jest.fn().mockResolvedValue(null),
@@ -116,8 +116,8 @@ describe('StockLocationService', () => {
 
     await expect(
       service.create({
-        name: 'Móvil zona norte',
-        type: StockLocationType.MOBILE_TECHNICIAN,
+        name: 'Oficina zona norte',
+        type: StockLocationType.OFFICE_STOCK,
         status: StockLocationStatus.ACTIVE,
         responsibleRefId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         maxCapacity: 8,
@@ -125,7 +125,7 @@ describe('StockLocationService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('translates duplicate active mobile responsible collisions into conflict errors on update', async () => {
+  it('rejects another responsible or status for a mobile unit, and saves nothing', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue({
         id: 'loc-001',
@@ -137,11 +137,7 @@ describe('StockLocationService', () => {
         responsibleRefId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         maxCapacity: '8.00',
       }),
-      save: jest.fn().mockRejectedValue(
-        new QueryFailedError('UPDATE stock_locations ...', [], {
-          code: '23505',
-        } as Error & { code: string }),
-      ),
+      save: jest.fn(),
     };
 
     (runInTenantSchema as jest.Mock).mockImplementation(async (_dataSource, _schemaName, work) =>
@@ -155,5 +151,9 @@ describe('StockLocationService', () => {
         responsibleRefId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.update('loc-001', { status: StockLocationStatus.INACTIVE }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(manager.save).not.toHaveBeenCalled();
   });
 });

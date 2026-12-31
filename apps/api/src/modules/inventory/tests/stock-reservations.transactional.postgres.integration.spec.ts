@@ -42,6 +42,7 @@ import { ephemeralSchemaName } from '../../../../../../packages/database/test/ep
 import { buildStockBalanceLocationLockKey } from '../services/stock-balance.service';
 import { acquireTransactionAdvisoryLock } from '../services/inventory-postgres.util';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 function loadWorkspaceEnv(): void {
   if (process.env.DB_HOST && process.env.DB_PASSWORD) {
@@ -179,6 +180,7 @@ const actor: JwtPayload = {
         captureItemSnapshots: jest.fn().mockResolvedValue(new Map()),
         publishAfterCommittedMovement: jest.fn(),
       } as never,
+      mobileUnitConfirmationsForTest(),
     );
     issueService = new StockIssueService(
       dataSource,

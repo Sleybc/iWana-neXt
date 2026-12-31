@@ -1,7 +1,7 @@
 import { INVENTORY_NAV_GROUPS, filterInventoryNavGroups } from './inventory-nav';
 
 describe('inventory-nav', () => {
-  it('reagrupa los 11 destinos en 5 grupos por eje de responsabilidad (CA-2A-01)', () => {
+  it('reagrupa los 12 destinos en 5 grupos por eje de responsabilidad (CA-2A-01)', () => {
     const ids = INVENTORY_NAV_GROUPS.flatMap((group) => group.items.map((item) => item.id));
 
     expect(INVENTORY_NAV_GROUPS.map((group) => group.id)).toEqual([
@@ -23,6 +23,7 @@ describe('inventory-nav', () => {
       'catalog',
       'locations',
       'stock',
+      'mobile-units',
       'issues',
       'counts',
       'purchasing',
@@ -31,7 +32,7 @@ describe('inventory-nav', () => {
       'movements',
       'writeoffs',
     ]);
-    expect(ids).toHaveLength(11);
+    expect(ids).toHaveLength(12);
     expect(INVENTORY_NAV_GROUPS.flatMap((group) => group.items).every((item) => item.icon)).toBe(
       true,
     );
@@ -47,14 +48,14 @@ describe('inventory-nav', () => {
   });
 
   describe('CA-GATE-06: gate por grupo Abastecimiento (v1.3, cierra D-3)', () => {
-    it('con inventory.purchasing.read muestra los 5 grupos y los 11 destinos', () => {
+    it('con inventory.purchasing.read muestra los 5 grupos y los 12 destinos', () => {
       expect(filterInventoryNavGroups(true)).toEqual(INVENTORY_NAV_GROUPS);
       expect(
         filterInventoryNavGroups(true).flatMap((group) => group.items.map((item) => item.id)),
-      ).toHaveLength(11);
+      ).toHaveLength(12);
     });
 
-    it('sin permiso excluye el grupo supply completo (9 destinos restantes)', () => {
+    it('sin permiso excluye el grupo supply completo (10 destinos restantes)', () => {
       const filtered = filterInventoryNavGroups(false);
       const ids = filtered.flatMap((group) => group.items.map((item) => item.id));
 
@@ -66,12 +67,13 @@ describe('inventory-nav', () => {
       ]);
       expect(ids).not.toContain('purchasing');
       expect(ids).not.toContain('suppliers');
-      expect(ids).toHaveLength(9);
+      expect(ids).toHaveLength(10);
       expect(ids).toEqual([
         'overview',
         'catalog',
         'locations',
         'stock',
+        'mobile-units',
         'issues',
         'counts',
         'assets',

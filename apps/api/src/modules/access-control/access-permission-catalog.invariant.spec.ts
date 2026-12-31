@@ -27,6 +27,11 @@ import {
   OLA2_230_TEMPLATE_KEYS,
 } from '../../../../../packages/database/src/migrations/tenant/230_access_ola2_keys_suspensions';
 import { INVENTORY_COSTS_249_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/249_seed_inventory_costs_permission';
+import {
+  MOBILE_UNITS_255_CATALOG,
+  MOBILE_UNITS_255_CEILINGS,
+  MOBILE_UNITS_255_TEMPLATE_ADDED,
+} from '../../../../../packages/database/src/migrations/tenant/255_mobile_units';
 import { OLA3_231_CEILINGS } from '../../../../../packages/database/src/migrations/tenant/231_access_inventory_billing_org_keys';
 import {
   ACCESS_OLA4_232_CATALOG,
@@ -391,7 +396,8 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     // +7: la ola 8 suma 6 claves de WFM y `portal.search.use` (migración 236).
     // +1: `crm.expedientes.close_exception`, cierre excepcional (ADR-027, migración 242).
     // +1: `inventory.costs.read`, costos de inventario (PRD MOD12, migración 249).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(154);
+    // +2: las dos claves de unidades móviles (ADR-123 D8, migración 255).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(156);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,
@@ -547,6 +553,9 @@ const CONTROLLERS_WITHOUT_ROLES_CEILING = [
   // Ola 3 (ADR-120): inventario, compras, facturación y contrato del operador.
   'inventory/inventory.controller.ts',
   'inventory/purchasing.controller.ts',
+  'inventory/mobile-unit-changes.controller.ts',
+  'inventory/mobile-units.controller.ts',
+  'inventory/my-unit.controller.ts',
   'billing/dashboard/billing-dashboard.controller.ts',
   'billing/courtesies/billing-courtesies.controller.ts',
   'billing/emails/billing-emails.controller.ts',
@@ -932,11 +941,12 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
         ...Object.keys(OLA7_235_CEILINGS),
         ...Object.keys(OLA8_236_CEILINGS),
         ...Object.keys(INVENTORY_COSTS_249_CEILINGS),
+        ...Object.keys(MOBILE_UNITS_255_CEILINGS),
       ].sort(),
     );
   });
 
-  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236, la 249 y la 253 (C4)', () => {
+  it('el techo con el que el API levanta suspensiones es el de la 230 a la 236, la 249, la 253 y la 255 (C4)', () => {
     const sorted = (map: Record<string, readonly string[]>) =>
       Object.fromEntries(Object.entries(map).map(([key, roles]) => [key, [...roles].sort()]));
     const migrated: Record<string, readonly string[]> = {
@@ -948,6 +958,7 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
       ...OLA7_235_CEILINGS,
       ...OLA8_236_CEILINGS,
       ...INVENTORY_COSTS_249_CEILINGS,
+      ...MOBILE_UNITS_255_CEILINGS,
     };
     // La 253 suma su categoría a claves que ya tenían techo.
     for (const [key, roles] of Object.entries(WAREHOUSE_253_CEILINGS)) {
@@ -957,7 +968,7 @@ describe('migración 230 frente a la constante (ADR-120 ola 2)', () => {
   });
 
   it('privacy.reference.read va en las plantillas de las olas y no se suspende nunca (D-4)', () => {
-    // «Compras y almacén» tiene sus siete claves cerradas y ninguna pantalla suya pide finalidades.
+    // «Compras y almacén» tiene sus claves cerradas y ninguna pantalla suya pide finalidades.
     for (const template of ADR120_TEMPLATES) {
       expect(template.permissionKeys).toContain(AccessPermissionKey.PRIVACY_REFERENCE_READ);
     }
@@ -1412,7 +1423,8 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
     // 79: la ola 5 suma 11 claves de oportunidades, contratos y cotizaciones (migración 233).
     // 86: la ola 7 suma 7 claves de usuarios, auditoría y terceros (migración 235).
     // 95: la ola 8 suma las 7 nuevas, `wfm.schedule.manage` y `wfm.work_orders.execute` (SR8-07).
-    expect(marked).toHaveLength(95);
+    // 97: las dos de unidades móviles (migración 255): muestran quién integra cada una.
+    expect(marked).toHaveLength(97);
     expect(marked).not.toContain(AccessPermissionKey.CRM_SUBSCRIBERS_MANAGE);
     expect(marked).not.toContain(AccessPermissionKey.CRM_CONTRACTS_PENDING_SIGNATURE_NOTIFY);
     const catalogKeys = new Set<string>(
@@ -1438,6 +1450,7 @@ describe('autoridad por permiso: ADMIN_ONLY y datos personales (ADR-120, PRD-MOD
       ...ACCESS_OLA5_233_CATALOG.map(([key]) => key),
       ...ACCESS_OLA7_235_CATALOG.map(([key]) => key),
       ...ACCESS_OLA8_236_CATALOG.map(([key]) => key),
+      ...MOBILE_UNITS_255_CATALOG.map(([key]) => key),
     ]);
     seededBy228.delete(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
     // `users.read` ya lo sembraba la 225: la 235 solo cambia su descripción.
@@ -1499,7 +1512,7 @@ describe('migración 249 frente a la constante (costos de inventario)', () => {
 });
 
 describe('migración 253 frente a la constante (categoría Compras y almacén)', () => {
-  it('la plantilla y la matriz son las que siembra la migración', () => {
+  it('la plantilla y la matriz son las que siembra la migración, más la clave de la 255', () => {
     const template = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.find(
       (entry) => entry.baseRoleConstraint === UserRole.WAREHOUSE,
     );
@@ -1508,11 +1521,37 @@ describe('migración 253 frente a la constante (categoría Compras y almacén)',
       description: WAREHOUSE_253_TEMPLATE.description,
       purpose: WAREHOUSE_253_TEMPLATE.purpose,
       baseRoleConstraint: UserRole.WAREHOUSE,
-      permissionKeys: [...WAREHOUSE_253_TEMPLATE.keys],
+      permissionKeys: [
+        ...WAREHOUSE_253_TEMPLATE.keys,
+        ...MOBILE_UNITS_255_TEMPLATE_ADDED[UserRole.WAREHOUSE]!,
+      ],
     });
     expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.WAREHOUSE]).toEqual(
       template?.permissionKeys,
     );
     expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX[UserRole.WAREHOUSE]).toEqual([]);
+  });
+});
+
+describe('migración 255 frente a la constante (unidades móviles, ADR-123 D8)', () => {
+  it('siembra las mismas claves, textos y finalidades', () => {
+    for (const [key, moduleKey, action, description, purpose] of MOBILE_UNITS_255_CATALOG) {
+      expect(MOD00_ACCESS_V2_CATALOG.find((entry) => entry.permissionKey === key)).toMatchObject({
+        moduleKey,
+        action,
+        description,
+      });
+      expect(PERSONAL_DATA_PERMISSION_PURPOSES[key as AccessPermissionKey]).toBe(purpose);
+    }
+  });
+
+  it('las plantillas con cada clave son las que añade la migración, y ninguna otra', () => {
+    const templates = MOD00_ACCESS_V2_SYSTEM_ROLE_TEMPLATES.flatMap((template) => {
+      const keys = MOBILE_UNITS_255_CATALOG.map(([key]) => key as AccessPermissionKey).filter(
+        (key) => template.permissionKeys.includes(key),
+      );
+      return keys.length > 0 ? [[template.baseRoleConstraint, keys]] : [];
+    });
+    expect(Object.fromEntries(templates)).toEqual(MOBILE_UNITS_255_TEMPLATE_ADDED);
   });
 });

@@ -32,6 +32,7 @@ import { BillingTitularErasureParticipant } from '../modules/billing/privacy/bil
 import { AssuranceTitularErasureParticipant } from '../modules/assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../modules/network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../modules/inventory/privacy/supplier-profile-read.adapter';
+import { InventoryTitularErasureParticipant } from '../modules/inventory/privacy/inventory-titular-erasure.participant';
 import { CrmContractStandingReadAdapter } from '../modules/crm/privacy-adapters/crm-contract-standing-read.adapter';
 import { CrmPersonalDataErasureAdapter } from '../modules/crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { CrmTitularErasureParticipant } from '../modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
@@ -644,6 +645,7 @@ describeWithDb('CLI reencrypt-aes PII — PostgreSQL real, esquema tenant migrad
         AssuranceTitularErasureParticipant,
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
+        InventoryTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         {

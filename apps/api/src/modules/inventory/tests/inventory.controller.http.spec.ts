@@ -1248,8 +1248,12 @@ describe('InventoryController HTTP', () => {
         .expect(201);
 
       expect(writeOffServiceMock.list).toHaveBeenCalled();
-      expect(writeOffServiceMock.getById).toHaveBeenCalledWith(writeOffId);
-      expect(writeOffServiceMock.approve).toHaveBeenCalledWith(writeOffId, expect.any(Object));
+      expect(writeOffServiceMock.getById).toHaveBeenCalledWith(writeOffId, false);
+      expect(writeOffServiceMock.approve).toHaveBeenCalledWith(
+        writeOffId,
+        expect.any(Object),
+        true,
+      );
     });
 
     it('forbids NOC from approving write-offs (CA-H6-01)', async () => {
@@ -1303,6 +1307,7 @@ describe('InventoryController HTTP', () => {
         writeOffId,
         expect.objectContaining({ notes: 'Motivo de rechazo suficientemente largo' }),
         expect.any(Object),
+        true,
       );
     });
   });

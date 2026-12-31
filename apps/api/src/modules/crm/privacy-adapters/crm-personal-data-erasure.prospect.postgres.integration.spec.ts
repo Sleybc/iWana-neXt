@@ -18,6 +18,7 @@ import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
+import { InventoryTitularErasureParticipant } from '../../inventory/privacy/inventory-titular-erasure.participant';
 import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
@@ -131,6 +132,7 @@ describeWithDb('CrmPersonalDataErasureAdapter — prospecto explícito (H-EXP B2
         AssuranceTitularErasureParticipant,
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
+        InventoryTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
       ],
     }).compile();

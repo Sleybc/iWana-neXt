@@ -27,13 +27,14 @@ import {
 } from '../dto';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { buildPageMeta, clampPage } from '../../../common/pagination';
-import type { ListResponse } from '@iwana/shared';
+import type { ListResponse, WriteOffResponders } from '@iwana/shared';
 import {
   InventoryDomainEventPublisher,
   type ItemStockThresholdSnapshot,
 } from './inventory-domain-event-publisher.service';
 import { StockLedgerService, StockMovementResult } from './stock-ledger.service';
 import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
+import { WriteOffRespondersService, type StoredResponders } from './write-off-responders.service';
 
 export interface WriteOffLocationSummary {
   id: string;
@@ -58,13 +59,18 @@ export interface WriteOffMovementSummary {
   movementNumber: string;
 }
 
-export interface WriteOffDetail extends InventoryWriteOff {
+export interface WriteOffDetail extends Omit<InventoryWriteOff, 'responders'> {
   location: WriteOffLocationSummary | null;
   item: WriteOffItemSummary | null;
   serializedAsset: WriteOffAssetSummary | null;
   movement: WriteOffMovementSummary | null;
   /** Otra baja pendiente del mismo material: producto, ubicación, cantidad y motivo iguales. */
   possibleDuplicate: boolean;
+  /**
+   * Quiénes respondían; `null` si no fue en una unidad móvil. El campo solo existe para quien puede
+   * verlo (ADR-123 D8).
+   */
+  responders?: WriteOffResponders | null;
 }
 
 export interface WriteOffApproveResult {
@@ -89,6 +95,7 @@ export class WriteOffService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly stockLedgerService: StockLedgerService,
     private readonly domainEventPublisher: InventoryDomainEventPublisher,
+    private readonly responders: WriteOffRespondersService,
   ) {}
 
   private toQuantity(value: number): string {
@@ -106,6 +113,7 @@ export class WriteOffService {
   /** Sin producto en la petición no se compara: la baja guardó el del equipo. */
   private isSameRequest(
     existing: InventoryWriteOff,
+    side: StoredResponders['side'],
     request: WriteOffAssetInput,
     quantity: number,
   ): boolean {
@@ -118,7 +126,11 @@ export class WriteOffService {
       (!request.itemId || sameId(existing.itemId, request.itemId)) &&
       this.parseQuantity(existing.quantity) === quantity &&
       existing.reason === request.reason &&
-      (existing.notes ?? null) === (request.notes ?? null)
+      (existing.notes ?? null) === (request.notes ?? null) &&
+      (existing.occurredOn ?? null) === (request.occurredOn ?? null) &&
+      // La base devuelve la hora con segundos.
+      (existing.occurredTime?.slice(0, 5) ?? null) === (request.occurredTime ?? null) &&
+      side === (request.side ?? null)
     );
   }
 
@@ -182,7 +194,8 @@ export class WriteOffService {
   private async enrichWriteOff(
     manager: EntityManager,
     tenantId: string,
-    writeOff: InventoryWriteOff,
+    { responders: _stored, ...writeOff }: InventoryWriteOff,
+    withResponders: boolean,
     possibleDuplicates?: Set<string>,
   ): Promise<WriteOffDetail> {
     const duplicates =
@@ -234,6 +247,14 @@ export class WriteOffService {
           }
         : null,
       possibleDuplicate: duplicates.has(writeOff.id),
+      ...(withResponders
+        ? {
+            responders:
+              (await this.responders.loadByWriteOff(manager, tenantId, [writeOff.id])).get(
+                writeOff.id,
+              ) ?? null,
+          }
+        : {}),
     };
   }
 
@@ -256,7 +277,12 @@ export class WriteOffService {
     return { movement, lines, created: false };
   }
 
-  async createRequest(input: WriteOffAssetInput, actor: JwtPayload): Promise<WriteOffDetail> {
+  /** `withResponders`: si quien pide puede ver quiénes respondían (ADR-123 D8, B-1). */
+  async createRequest(
+    input: WriteOffAssetInput,
+    actor: JwtPayload,
+    withResponders = false,
+  ): Promise<WriteOffDetail> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = WriteOffAssetSchema.parse(input);
 
@@ -267,6 +293,7 @@ export class WriteOffService {
     // Sin ubicación solo se admite un equipo en tránsito: lo comprueba el ledger.
     const locationId = validated.locationId ?? null;
     const quantity = validated.serializedAssetId ? 1 : validated.quantity;
+    const timezone = await this.responders.loadTimezone(tenantId);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) =>
       withTransaction(qr.manager, async (manager) => {
@@ -286,13 +313,14 @@ export class WriteOffService {
           });
 
           if (existing) {
-            if (!this.isSameRequest(existing, validated, quantity)) {
+            const side = await this.responders.loadSide(manager, tenantId, existing.id);
+            if (!this.isSameRequest(existing, side, validated, quantity)) {
               throw new ConflictException(
                 'Esta baja ya se registró con otros datos. ' +
                   'Ciérrala y revisa la lista de Bajas antes de solicitar otra.',
               );
             }
-            return this.enrichWriteOff(manager, tenantId, existing);
+            return this.enrichWriteOff(manager, tenantId, existing, withResponders);
           }
         }
 
@@ -315,13 +343,36 @@ export class WriteOffService {
           },
         );
 
+        const itemId = asset?.inventoryItemId ?? validated.itemId ?? null;
+        // Con la unidad ya bloqueada por lo anterior: nadie cambia de equipo mientras se calcula.
+        const responders = await this.responders.resolveWithManager(
+          manager,
+          tenantId,
+          timezone,
+          validated,
+          {
+            // En tránsito no figura en ninguna: responden los de la unidad de la que salió.
+            locationId:
+              locationId ??
+              (await this.stockLedgerService.findLastAssetLocationWithManager(
+                manager,
+                tenantId,
+                validated.serializedAssetId!,
+              )),
+            itemId,
+            serializedAssetId: validated.serializedAssetId ?? null,
+            quantity,
+          },
+          actor.sub,
+        );
+
         const writeOff = await manager.save(
           InventoryWriteOff,
           manager.create(InventoryWriteOff, {
             tenantId,
             serializedAssetId: validated.serializedAssetId ?? null,
             // Sin producto en la petición, el del equipo.
-            itemId: asset?.inventoryItemId ?? validated.itemId ?? null,
+            itemId,
             locationId,
             quantity: this.toQuantity(quantity),
             idempotencyKey: trimmedKey ?? null,
@@ -329,15 +380,21 @@ export class WriteOffService {
             status: WriteOffStatus.PENDING_APPROVAL,
             requestedByUserId: actor.sub,
             notes: validated.notes ?? null,
+            occurredOn: validated.occurredOn ?? null,
+            occurredTime: validated.occurredTime ?? null,
+            responders,
           }),
         );
 
-        return this.enrichWriteOff(manager, tenantId, writeOff);
+        return this.enrichWriteOff(manager, tenantId, writeOff, withResponders);
       }),
     );
   }
 
-  async list(query: ListWriteOffsQueryInput): Promise<ListResponse<WriteOffDetail>> {
+  async list(
+    query: ListWriteOffsQueryInput,
+    withResponders = false,
+  ): Promise<ListResponse<WriteOffDetail>> {
     const validated = ListWriteOffsQuerySchema.parse(query);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     // D-5 / R-4: validar paginación antes de ocupar conexión del pool.
@@ -396,7 +453,9 @@ export class WriteOffService {
       const duplicates = await this.findPossibleDuplicates(qr.manager, tenantId, writeOffs);
       const data: WriteOffDetail[] = [];
       for (const writeOff of writeOffs) {
-        data.push(await this.enrichWriteOff(qr.manager, tenantId, writeOff, duplicates));
+        data.push(
+          await this.enrichWriteOff(qr.manager, tenantId, writeOff, withResponders, duplicates),
+        );
       }
 
       return {
@@ -412,7 +471,7 @@ export class WriteOffService {
     });
   }
 
-  async getById(id: string): Promise<WriteOffDetail> {
+  async getById(id: string, withResponders = false): Promise<WriteOffDetail> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -422,11 +481,15 @@ export class WriteOffService {
         throw new NotFoundException('La solicitud de baja no existe.');
       }
 
-      return this.enrichWriteOff(qr.manager, tenantId, writeOff);
+      return this.enrichWriteOff(qr.manager, tenantId, writeOff, withResponders);
     });
   }
 
-  async approve(id: string, actor: JwtPayload): Promise<WriteOffApproveResult> {
+  async approve(
+    id: string,
+    actor: JwtPayload,
+    withResponders = false,
+  ): Promise<WriteOffApproveResult> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -458,7 +521,7 @@ export class WriteOffService {
           );
 
           return {
-            writeOff: await this.enrichWriteOff(manager, tenantId, writeOff),
+            writeOff: await this.enrichWriteOff(manager, tenantId, writeOff, withResponders),
             movementResult,
           };
         }
@@ -468,6 +531,7 @@ export class WriteOffService {
         }
 
         this.assertApproverDistinct(writeOff.requestedByUserId, actor);
+        await this.responders.assertCanDecideWithManager(manager, tenantId, id, actor.sub);
 
         const ledgerInput = this.buildLedgerInput(writeOff);
         if (writeOff.itemId) {
@@ -509,7 +573,7 @@ export class WriteOffService {
         shouldPublish = movementResult.created;
 
         return {
-          writeOff: await this.enrichWriteOff(manager, tenantId, saved),
+          writeOff: await this.enrichWriteOff(manager, tenantId, saved, withResponders),
           movementResult,
         };
       });
@@ -535,7 +599,12 @@ export class WriteOffService {
     });
   }
 
-  async reject(id: string, input: RejectWriteOffInput, actor: JwtPayload): Promise<WriteOffDetail> {
+  async reject(
+    id: string,
+    input: RejectWriteOffInput,
+    actor: JwtPayload,
+    withResponders = false,
+  ): Promise<WriteOffDetail> {
     const validated = RejectWriteOffSchema.parse(input);
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
@@ -557,6 +626,7 @@ export class WriteOffService {
         }
 
         this.assertApproverDistinct(writeOff.requestedByUserId, actor);
+        await this.responders.assertCanDecideWithManager(manager, tenantId, id, actor.sub);
 
         writeOff.status = WriteOffStatus.REJECTED;
         writeOff.rejectedByUserId = actor.sub;
@@ -565,7 +635,7 @@ export class WriteOffService {
 
         const saved = await manager.save(InventoryWriteOff, writeOff);
 
-        return this.enrichWriteOff(manager, tenantId, saved);
+        return this.enrichWriteOff(manager, tenantId, saved, withResponders);
       }),
     );
   }

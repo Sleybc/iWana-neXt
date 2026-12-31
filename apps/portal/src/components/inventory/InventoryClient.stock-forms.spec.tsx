@@ -55,6 +55,7 @@ jest.mock('@/lib/api-client', () => {
     inventoryApi: stub({
       getItem: jest.fn(),
       writeOffs: { list: jest.fn(), approve: jest.fn() },
+      getAsset: jest.fn(),
       dashboard: jest.fn().mockResolvedValue({
         stockIndicators: {},
         balancesByLocation: [],
@@ -270,6 +271,7 @@ describe('InventoryClient · venta, devolución y baja', () => {
 
   describe.each(FORMS)('rechazos de la API en la $form', (form) => {
     it.each([
+      [403, 'No puedes sacar material de una unidad que integras o apoyas.'],
       [404, SERIAL_NOT_FOUND],
       [400, 'Este equipo está reservado en la salida SAL-000001. Despáchala o cancélala primero.'],
       [400, 'Este equipo está instalado en un cliente. Registra su devolución en Movimientos.'],
@@ -514,6 +516,42 @@ describe('InventoryClient · venta, devolución y baja', () => {
 
       expect(await screen.findByText(message)).toBeInTheDocument();
       expect(notes()).toHaveValue('Caja mojada');
+    });
+
+    it('en un equipo en tránsito muestra el 400 sin perder lo escrito y reenvía con la fecha', async () => {
+      const message = 'Indica la fecha del hecho: el equipo salió de una unidad móvil.';
+      (inventoryApi.getAsset as jest.Mock).mockResolvedValue({
+        id: 'asset-1',
+        currentStatus: SerializedAssetStatus.IN_TRANSIT,
+      });
+      writeOffMock.mockRejectedValueOnce(new ApiError(400, 'BAD_REQUEST', message));
+      const user = userEvent.setup();
+      render(<InventoryClient initialTab="writeoffs" />);
+      await screen.findByTestId('write-offs-panel');
+      await user.click(equipment()!);
+      const date = await screen.findByLabelText('Fecha');
+      expect(date).not.toBeRequired();
+      expect(date).toHaveAccessibleDescription(/Obligatoria si el equipo salió/);
+      await user.type(notes(), 'Caja mojada');
+
+      await user.click(submit());
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(notes()).toHaveValue('Caja mojada');
+      expect(writeOffMock.mock.calls[0]![0]).not.toHaveProperty('occurredOn');
+
+      await user.type(date, '2026-01-05');
+      await user.type(screen.getByLabelText('Hora (opcional)'), '14:30');
+      await user.click(submit());
+
+      await waitFor(() => expect(writeOffMock).toHaveBeenCalledTimes(2));
+      expect(writeOffMock.mock.calls[1]![0]).toMatchObject({
+        serializedAssetId: 'asset-1',
+        locationId: null,
+        occurredOn: '2026-01-05',
+        occurredTime: '14:30',
+        notes: 'Caja mojada',
+      });
     });
 
     it('en un consumible no ofrece equipo ni lo envía', async () => {

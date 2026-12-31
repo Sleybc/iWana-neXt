@@ -86,6 +86,7 @@ import { StockBalanceService } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { acquireSequenceLock } from '../utils/sequential-number';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -255,6 +256,7 @@ const withoutSupplierRole = randomUUID();
       costing,
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
     receipts = new GoodsReceiptService(dataSource, purchasing, ledger, assets, costing, publisher);
     counterPurchases = new CounterPurchaseService(

@@ -104,7 +104,11 @@ interface TransitionAssetInput {
 
 const ALLOWED_STATUS_TRANSITIONS: Record<SerializedAssetStatus, SerializedAssetStatus[]> = {
   [SerializedAssetStatus.ORDERED]: [SerializedAssetStatus.IN_RECEIVING],
-  [SerializedAssetStatus.IN_RECEIVING]: [SerializedAssetStatus.AVAILABLE],
+  [SerializedAssetStatus.IN_RECEIVING]: [
+    SerializedAssetStatus.AVAILABLE,
+    // Comprado directo a una unidad móvil.
+    SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
+  ],
   [SerializedAssetStatus.AVAILABLE]: [
     SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
     // El dañado o el que falla estando disponible; el ledger lo comprueba al enviarlo a reparación.

@@ -1,8 +1,8 @@
 # PRD - MOD12 Inventario / SCM
 
-**Version:** 1.1  
+**Version:** 1.2  
 **Estado:** En revision — baseline v1.0 aprobado; ampliacion OT v1.1 sujeta a ADR-068 (Aprobado, 2026-07-27)  
-**Fecha:** 2026-07-27  
+**Fecha:** 2026-12-31  
 **Modo activo:** Mixto  
 **Autor:** AI-EM-ARCH  
 **Aprobado por:** CTO  
@@ -113,6 +113,8 @@ El valor de negocio no es solo saber cuanto stock existe. El objetivo es respond
 | RF-INV-09 | Gestionar bodegas principales, moviles, cliente, cuarentena, reparacion y baja. | MVP |
 | RF-INV-10 | Transferir stock entre bodega principal y bodega movil con acta digital. | MVP |
 | RF-INV-11 | Validar topes de inventario por tecnico/cuadrilla cuando existan reglas configuradas. | MVP |
+| RF-INV-11a | Cada unidad móvil tiene un responsable y sus auxiliares, con vigencias. Todos confirman las entregas; los integrantes cambian con un relevo que cuenta lo que hay, y otros técnicos pueden apoyarla por unos días ([ADR-123](../adrs/ADR-123-Unidades-Moviles-Responsable-Integrantes-y-Confirmaciones.md)). | MVP |
+| RF-INV-11b | Quien integra o apoya una unidad no ajusta, cierra conteos, vende, traslada ni devuelve lo de ella. No decide una baja quien estaba entre quienes respondían o llevó su relevo. Nadie registra consumo interno desde una unidad (ADR-123 D11). | MVP |
 | RF-INV-12 | Registrar instalacion en cliente como comodato, conservando propiedad del ISP. | MVP |
 | RF-INV-13 | Vincular comodato a suscriptor/contrato por referencia logica. | MVP |
 | RF-INV-14 | Registrar salida por venta directa con referencia comercial y evento para Billing/ERP futuro. | MVP |
@@ -120,7 +122,7 @@ El valor de negocio no es solo saber cuanto stock existe. El objetivo es respond
 | RF-INV-16 | Registrar retiro de equipo de cliente y transito hasta tecnico o bodega. | MVP |
 | RF-INV-17 | Clasificar retorno como disponible, refurbish, reparacion, baja o perdido. | MVP |
 | RF-INV-18 | Controlar vida util operativa por activo y generar alertas por umbral. | MVP |
-| RF-INV-19 | Registrar baja con motivo, evidencia minima, actor y aprobacion. | MVP |
+| RF-INV-19 | Registrar baja con motivo, evidencia minima, actor y aprobacion. Si ocurrió en una unidad móvil, exige la fecha y guarda quiénes la integraban (ADR-123 D6). | MVP |
 | RF-INV-20 | Exponer ficha 360 del activo con compra, proveedor, movimientos, custodios, comodatos y estado. | MVP |
 | RF-INV-21 | Exponer dashboard de inventario por bodega, tecnico, cliente, categoria y estado. | MVP |
 | RF-INV-22 | Emitir `StockLow` cuando el disponible cae bajo minimo configurado. | MVP |
@@ -172,7 +174,7 @@ Tipos:
 
 - `MAIN_WAREHOUSE`
 - `MOBILE_TECHNICIAN`
-- `MOBILE_CREW`
+- `MOBILE_CREW` (sin altas nuevas: la cuadrilla es una `MOBILE_TECHNICIAN` con integrantes, ADR-123)
 - `CUSTOMER_SITE`
 - `QUARANTINE`
 - `REPAIR`
@@ -345,7 +347,7 @@ Resumen al 2026-07-21 (post H4): **22 de 22 requisitos MVP construidos (100 % al
 MOD12 sigue siendo la unica verdad de custodia, saldo, serial y movimiento. La ampliacion propone:
 
 - recibir `InventoryConsumptionRequestedV1` desde MOD11 durante ejecución;
-- validar item, cantidad, serial, tipo de ubicación, `responsibleRefId`, tecnico/cuadrilla, membresia y vigencia;
+- validar item, cantidad, serial, tipo de ubicación y `responsibleRefId` (ADR-123 D5);
 - publicar `InventoryMovementConfirmedV1` o `InventoryMovementRejectedV1`;
 - garantizar idempotencia por tenant, intención y hash de payload;
 - permitir conciliacion/re-drive sin duplicar movimiento;

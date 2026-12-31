@@ -54,13 +54,17 @@ import { ExecutorCustodyService } from '../services/executor-custody.service';
 import { StockIssueService } from '../services/stock-issue.service';
 import { StockIssuePickingService } from '../services/stock-issue-picking.service';
 import { SerializedGroupValidator } from '../services/serialized-group.validator';
+import { MobileUnitConfirmationService } from '../services/mobile-unit-confirmation.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { InventoryCostingService } from '../services/inventory-costing.service';
 import { StockMovementQueryService } from '../services/stock-movement-query.service';
 import { StockLocationService } from '../services/stock-location.service';
+import { WriteOffRespondersService } from '../services/write-off-responders.service';
 import { WriteOffService } from '../services/write-off.service';
 import { InventoryDomainEventPublisher } from '../services/inventory-domain-event-publisher.service';
 import { InventoryDomainEventsListener } from '../listeners/inventory-domain-events.listener';
+import { mobileUnitConfirmationsStub } from './helpers/mobile-unit-confirmations.fixture';
+import { writeOffRespondersStub } from './helpers/write-off-responders.fixture';
 
 describe('InventoryModule', () => {
   it('should compile the inventory module', async () => {
@@ -79,6 +83,8 @@ describe('InventoryModule', () => {
         InventoryCategoryService,
         StockLocationService,
         StockLedgerService,
+        { provide: MobileUnitConfirmationService, useValue: mobileUnitConfirmationsStub() },
+        { provide: WriteOffRespondersService, useValue: writeOffRespondersStub() },
         InventoryCostingService,
         StockMovementQueryService,
         StockIssueService,

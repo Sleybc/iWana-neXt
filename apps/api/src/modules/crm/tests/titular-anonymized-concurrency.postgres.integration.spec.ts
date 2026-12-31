@@ -5,6 +5,7 @@ import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
+import { InventoryTitularErasureParticipant } from '../../inventory/privacy/inventory-titular-erasure.participant';
 import { randomUUID } from 'node:crypto';
 import { ConflictException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -597,6 +598,9 @@ describeWithDb('DT-3 RER: concurrencia de titular anonimizado contra PostgreSQL 
       new AssuranceTitularErasureParticipant(config),
       new NetworkTitularErasureParticipant(config),
       new SupplierProfileReadAdapter(),
+      undefined,
+      undefined,
+      new InventoryTitularErasureParticipant(config),
     );
     const storage = {} as StoragePort;
     const mediaService = new MediaService(dataSource.getRepository(MediaAsset), storage, config);

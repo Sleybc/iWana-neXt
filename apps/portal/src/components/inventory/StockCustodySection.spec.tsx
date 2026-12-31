@@ -39,6 +39,11 @@ describe('StockCustodySection', () => {
     expect(screen.queryByText(/Más de 20 días/)).not.toBeInTheDocument();
     expect(screen.getByText('Mostrando 1 de 4 técnicos.')).toBeInTheDocument();
 
+    expect(screen.getByRole('link', { name: 'Ver la unidad de Técnico Norte' })).toHaveAttribute(
+      'href',
+      '/dashboard/inventory?tab=mobile-units&unit=loc-tech',
+    );
+
     fireEvent.click(
       screen.getByRole('button', { name: 'Trasladar de vuelta lo que tiene Técnico Norte' }),
     );

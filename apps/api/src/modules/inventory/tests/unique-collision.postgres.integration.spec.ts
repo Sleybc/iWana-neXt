@@ -10,8 +10,10 @@ import { ConflictException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import {
+  AuditLog,
   InventoryCategory,
   InventoryItem,
+  MobileUnitMember,
   StockLocation,
   TenantContext,
   dataSourceOptions,
@@ -34,8 +36,13 @@ import { ephemeralSchemaName } from '../../../../../../packages/database/test/ep
 import { CustomerSiteLocationResolver } from '../services/customer-site-location.resolver';
 import { InventoryCategoryService } from '../services/inventory-category.service';
 import { InventoryItemService } from '../services/inventory-item.service';
+import { AuditService } from '../../audit/audit.service';
+import { UnitPeopleAdapter } from '../../users/ports/unit-people.adapter';
+import { MobileUnitRecordService } from '../services/mobile-unit-record.service';
+import { MobileUnitService } from '../services/mobile-unit.service';
 import { StockLocationService } from '../services/stock-location.service';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -113,7 +120,7 @@ const categoryId = randomUUID();
   beforeAll(async () => {
     dataSource = new DataSource({
       ...dataSourceOptions,
-      entities: [InventoryCategory, InventoryItem, StockLocation],
+      entities: [AuditLog, InventoryCategory, InventoryItem, MobileUnitMember, StockLocation],
       synchronize: false,
       logging: false,
     });
@@ -363,21 +370,62 @@ const categoryId = randomUUID();
     });
   });
 
+  const mobileUnits = () =>
+    new MobileUnitService(
+      dataSource,
+      new UnitPeopleAdapter(),
+      locations,
+      {} as never,
+      {} as never,
+      {} as never,
+      mobileUnitConfirmationsForTest(),
+      new MobileUnitRecordService(new UnitPeopleAdapter()),
+      new AuditService(dataSource, {} as never),
+    );
+
   it('una segunda bodega móvil activa del mismo responsable da su conflicto', async () => {
+    const [{ id: leadUserId }] = (await inSchema((qr) =>
+      qr.query(
+        `INSERT INTO users (tenant_id, email, email_hmac, password_hash, role, status)
+         VALUES ($1, 'movil@example.invalid', 'movil', 'x', 'TECHNICIAN', 'ACTIVE') RETURNING id`,
+        [tenantId],
+      ),
+    )) as [{ id: string }];
+    const units = mobileUnits();
     const mobile = () =>
       run(() =>
-        locations.create({
-          name: 'Móvil',
-          type: StockLocationType.MOBILE_TECHNICIAN,
-          status: StockLocationStatus.ACTIVE,
-          responsibleRefId,
-        } as never),
+        units.create(
+          { name: 'Móvil', leadUserId, assistantUserIds: [] },
+          { userId: leadUserId, sessionJti: null, ipAddress: null, userAgent: null },
+        ),
       );
-    const responsibleRefId = randomUUID();
     await mobile();
     await expect(mobile()).rejects.toEqual(
-      new ConflictException('Ya existe una bodega móvil activa para ese responsable.'),
+      new ConflictException('Una de las personas ya está en Móvil.'),
     );
+  });
+
+  it('si la comprobación previa no lo ve, el índice único de integrantes da un conflicto', async () => {
+    const userId = randomUUID();
+    const join = (code: string) => () =>
+      inSchema((qr) =>
+        qr.query(
+          `WITH unit AS (
+             INSERT INTO stock_locations (tenant_id, code, name, type, status, responsible_ref_id)
+             VALUES ($1, $2, $2, 'MOBILE_TECHNICIAN', $4, $3) RETURNING id
+           )
+           INSERT INTO mobile_unit_members (tenant_id, location_id, user_id, role)
+           SELECT $1, id, $3, 'ASSISTANT' FROM unit`,
+          [tenantId, code, userId, StockLocationStatus.INACTIVE],
+        ),
+      );
+    await join('MOV-901')();
+    await expect(join('MOV-902')()).rejects.toMatchObject({ driverError: { code: '23505' } });
+    await expect(mobileUnits().rejectTakenPeople(join('MOV-903'))).rejects.toEqual(
+      new ConflictException('Una de las personas ya está en otra unidad móvil.'),
+    );
+    const other = new Error('otra falla');
+    await expect(mobileUnits().rejectTakenPeople(() => Promise.reject(other))).rejects.toBe(other);
   });
 
   it('un error al crear el sitio del cliente llega como es, no como transacción abortada', async () => {

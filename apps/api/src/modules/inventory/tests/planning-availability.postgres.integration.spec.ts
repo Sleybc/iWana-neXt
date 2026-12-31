@@ -49,6 +49,7 @@ import { StockBalanceService } from '../services/stock-balance.service';
 import { InventoryDashboardService } from '../services/inventory-dashboard.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { StockOverviewService } from '../services/stock-overview.service';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -310,6 +311,7 @@ const BALANCES: Balance[] = [
       } as never,
       {} as never,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
   }, 300_000);
 

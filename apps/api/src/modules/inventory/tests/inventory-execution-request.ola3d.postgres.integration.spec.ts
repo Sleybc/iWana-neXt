@@ -70,6 +70,7 @@ import { CustomerSiteLocationResolver } from '../services/customer-site-location
 import { ExecutionOrderReliabilityService } from '../../tasks/services/execution-order-reliability.service';
 import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
 import { signInventoryExecutionRequestForTest } from './helpers/sign-inventory-execution-request';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 // Base desechable `test` o clon `iwana_it_*` de CI; Redis desde REDIS_TEST_URL (CI: 6390/2, local: DB 15).
 const DISPOSABLE_DB = /^(test|iwana_it_[a-z0-9_]+)$/u;
@@ -940,6 +941,7 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
       new InventoryCostingService(),
       assetLoan,
       domainPublisher,
+      mobileUnitConfirmationsForTest(),
       {
         findActiveWithManager: customerSiteLocationResolver.findActiveWithManager,
         resolveOrCreateWithManager: async (
@@ -1466,6 +1468,8 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
 
   it.each([
     ['REVERSAL_ORIGINAL_NOT_FOUND', undefined],
+    // El consumo existe, pero quien lo pide nunca respondió por esa unidad (ADR-123 D5).
+    ['REVERSAL_ORIGINAL_NOT_FOUND', { seedDestinationBalance: true, stranger: true }],
     ['REVERSAL_CUSTODY_INACTIVE', { custodyStatus: StockLocationStatus.INACTIVE }],
     ['REVERSAL_ASSET_MOVED', { serialized: 'moved' as const }],
     ['REVERSAL_ASSET_MOVED', { serialized: 'reserved' as const }],
@@ -1485,7 +1489,11 @@ describeWithDb('R-CA04 — API: MOD11 → Redis → MOD12 → recibo y evento de
             technicianCustodyId: randomUUID(),
             actorUserId: randomUUID(),
           };
-      const request = signReversal({ ...original, reversalRequestId: randomUUID() });
+      const request = signReversal({
+        ...original,
+        ...(seedOptions && 'stranger' in seedOptions ? { technicianCustodyId: randomUUID() } : {}),
+        reversalRequestId: randomUUID(),
+      });
       const result = await runThroughReversalApiQueue(request);
 
       expect(result).toMatchObject({

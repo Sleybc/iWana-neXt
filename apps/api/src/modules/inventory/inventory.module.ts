@@ -9,6 +9,12 @@ import {
   InventoryItem,
   InventoryCategory,
   InventoryWriteOff,
+  MobileUnitAbsence,
+  MobileUnitConfirmation,
+  MobileUnitConfirmationEvent,
+  MobileUnitHandover,
+  MobileUnitHandoverLine,
+  MobileUnitMember,
   PurchaseOrder,
   PurchaseOrderLine,
   PurchaseRequest,
@@ -42,6 +48,8 @@ import { PartiesModule } from '../parties/parties.module';
 import { CommercialModule } from '../commercial/commercial.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { TaxationModule } from '../taxation/taxation.module';
+import { UnitPeopleModule } from '../users/ports/unit-people.module';
+import { AuditModule } from '../audit/audit.module';
 import {
   INVENTORY_MOVEMENT_PORT,
   InventoryMovementPortAdapter,
@@ -55,6 +63,9 @@ import { TenantContactPort } from './ports/tenant-contact.port';
 import { TenantContactPortAdapter } from './ports/tenant-contact.adapter';
 import { AssetLoanReadPort, AssetLoanReadPortAdapter } from './ports/asset-loan-read.port';
 import { InventoryController } from './inventory.controller';
+import { MobileUnitChangesController } from './mobile-unit-changes.controller';
+import { MobileUnitsController } from './mobile-units.controller';
+import { MyUnitController } from './my-unit.controller';
 import { PurchasingController } from './purchasing.controller';
 import { AssetLifecycleService } from './services/asset-lifecycle.service';
 import { AssetLoanService } from './services/asset-loan.service';
@@ -82,7 +93,14 @@ import { RfqPdfService } from './services/rfq-pdf.service';
 import { PurchaseOrderPdfService } from './services/purchase-order-pdf.service';
 import { RfqService } from './services/rfq.service';
 import { StockLocationService } from './services/stock-location.service';
+import { MobileUnitConfirmationService } from './services/mobile-unit-confirmation.service';
+import { MobileUnitAbsenceService } from './services/mobile-unit-absence.service';
+import { MobileUnitHandoverService } from './services/mobile-unit-handover.service';
+import { MobileUnitRecordService } from './services/mobile-unit-record.service';
+import { MobileUnitService } from './services/mobile-unit.service';
+import { MyUnitService } from './services/my-unit.service';
 import { StockOverviewService } from './services/stock-overview.service';
+import { WriteOffRespondersService } from './services/write-off-responders.service';
 import { WriteOffService } from './services/write-off.service';
 import { SupplierProfileService } from './services/supplier-profile.service';
 import { InventoryDomainEventPublisher } from './services/inventory-domain-event-publisher.service';
@@ -98,6 +116,8 @@ import { ServiceProvisioningInventoryActivationListener } from './listeners/serv
     TenantModule,
     AccessControlModule,
     TaxationModule,
+    AuditModule,
+    UnitPeopleModule,
     BullModule.registerQueue(
       { name: INVENTORY_EXECUTION_REQUESTS_QUEUE },
       { name: OPERATIONS_EXECUTION_EVENTS_QUEUE },
@@ -134,9 +154,21 @@ import { ServiceProvisioningInventoryActivationListener } from './listeners/serv
       AssetLoanAssignment,
       InventoryWriteOff,
       SupplierProfile,
+      MobileUnitMember,
+      MobileUnitAbsence,
+      MobileUnitHandover,
+      MobileUnitHandoverLine,
+      MobileUnitConfirmation,
+      MobileUnitConfirmationEvent,
     ]),
   ],
-  controllers: [InventoryController, PurchasingController],
+  controllers: [
+    InventoryController,
+    PurchasingController,
+    MobileUnitsController,
+    MobileUnitChangesController,
+    MyUnitController,
+  ],
   providers: [
     InventoryItemService,
     InventoryCategoryService,
@@ -164,8 +196,15 @@ import { ServiceProvisioningInventoryActivationListener } from './listeners/serv
     AssetLoanService,
     InventoryDashboardService,
     StockOverviewService,
+    MobileUnitConfirmationService,
+    MobileUnitRecordService,
+    MobileUnitService,
+    MobileUnitHandoverService,
+    MobileUnitAbsenceService,
+    MyUnitService,
     ReplenishmentService,
     SupplierProfileService,
+    WriteOffRespondersService,
     WriteOffService,
     InventoryDomainEventPublisher,
     InventoryDomainEventsListener,

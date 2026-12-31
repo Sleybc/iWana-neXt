@@ -449,6 +449,10 @@ async function approveRequest(requestId: string): Promise<void> {
   await ok('POST', `/purchasing/requests/${requestId}/approve`, {}, token);
 }
 
+/** Una baja que sale de una unidad móvil pide la fecha del hecho (ADR-123 D6). */
+const bogotaToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+
 async function signIn(page: Page, email: string, secret: string): Promise<void> {
   await page.goto(`${PORTAL}/auth/login`);
   const company = page.getByRole('textbox', { name: /^Empresa/ });
@@ -918,17 +922,15 @@ test.describe('MOD12 Inventario contra la API real', () => {
             currency: 'COP',
           });
           const supplierRef = supplier.partyId ?? supplier.partyRefId ?? supplier.id;
-          for (const [key, type, responsible] of [
-            ['NB1', 'MAIN_WAREHOUSE', null],
-            ['NTEC', 'MOBILE_TECHNICIAN', technician.id],
-          ] as const) {
-            await ok('POST', '/inventory/locations', {
-              code: `${key}-${run}`,
-              name: `${key} ${run}`,
-              type,
-              ...(responsible ? { responsibleRefId: responsible } : {}),
-            });
-          }
+          await ok('POST', '/inventory/locations', {
+            code: `NB1-${run}`,
+            name: `NB1 ${run}`,
+            type: 'MAIN_WAREHOUSE',
+          });
+          const unit = await ok('POST', '/inventory/mobile-units', {
+            name: `NTEC ${run}`,
+            leadUserId: technician.id,
+          });
           const title = `Compra empresa nueva ${run}`;
           const request = await ok('POST', '/purchasing/requests', {
             title,
@@ -999,7 +1001,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
                 WHERE a.serial_number = '${serial}'`,
             )[0];
           expect.soft(asset()).toEqual(['AVAILABLE', 'MAIN_WAREHOUSE', '-']);
-          await issueAndDispatch(page, `NB1-${run}`, `NTEC-${run}`, productName, serial);
+          await issueAndDispatch(page, `NB1-${run}`, unit.code, productName, serial);
           expect.soft(asset()).toEqual(['ASSIGNED_TO_TECHNICIAN', 'MOBILE_TECHNICIAN', '-']);
 
           const context = await browser.newContext();
@@ -1132,23 +1134,27 @@ test.describe('MOD12 Inventario contra la API real', () => {
       currency: 'COP',
     });
     const supplierRef = supplier.partyId ?? supplier.partyRefId ?? supplier.id;
-    for (const [key, type, responsible] of [
-      ['B1', 'MAIN_WAREHOUSE', null],
-      ['B2', 'MAIN_WAREHOUSE', null],
-      ['TEC', 'MOBILE_TECHNICIAN', tech.id],
-      ['CUAR', 'QUARANTINE', null],
+    for (const [key, type] of [
+      ['B1', 'MAIN_WAREHOUSE'],
+      ['B2', 'MAIN_WAREHOUSE'],
+      ['CUAR', 'QUARANTINE'],
     ] as const) {
       const location = await ok('POST', '/inventory/locations', {
         code: `${key}-${run}`,
         name: `${key} ${run}`,
         type,
-        ...(responsible ? { responsibleRefId: responsible } : {}),
       });
       locationIds.set(key, location.id);
     }
+    const unit = await ok('POST', '/inventory/mobile-units', {
+      name: `TEC ${run}`,
+      leadUserId: tech.id,
+    });
+    locationIds.set('TEC', unit.id);
     const loc = (key: string) => locationIds.get(key)!;
     const item = (key: string) => itemIds.get(key)!;
-    const code = (key: string) => `${key}-${run}`;
+    // El código de una unidad móvil lo pone el sistema.
+    const code = (key: string) => (key === 'TEC' ? String(unit.code) : `${key}-${run}`);
     const early = `L-TEMPRANO-${run}`;
     const late = `L-TARDIO-${run}`;
 
@@ -1682,6 +1688,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const panel = page.getByTestId('write-offs-panel');
       if (input.itemKey) await pick(page, page.locator('#write-off-item'), names[input.itemKey]);
       await pick(page, page.locator('#write-off-location'), code(input.locationKey));
+      if (input.locationKey === 'TEC') {
+        await panel.locator('input[type="date"]').fill(bogotaToday());
+      }
       if (input.serial) await pick(page, page.locator('#write-off-asset'), input.serial);
       if (input.quantity) {
         await panel.getByRole('spinbutton', { name: /^Cantidad/ }).fill(input.quantity);
@@ -2218,6 +2227,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
           quantity: 1,
           reason: 'OTHER',
           notes: `historial ${index}`,
+          occurredOn: bogotaToday(),
         });
       }
       const total = count('inventory_write_offs');
@@ -2350,6 +2360,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const panel = page.getByTestId('write-offs-panel');
       await pick(page, page.locator('#write-off-item'), names.MAT);
       await pick(page, page.locator('#write-off-location'), code('TEC'));
+      await panel.locator('input[type="date"]').fill(bogotaToday());
       await panel.getByRole('spinbutton', { name: /^Cantidad/ }).fill('1');
       await chooseSelectOption(page, panel, /^Motivo/, /Da[ñn]/i);
       const request = panel.getByRole('button', { name: 'Solicitar baja' });
@@ -2702,6 +2713,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
           await section(page, 'writeoffs');
           await pick(page, page.locator('#write-off-item'), names.MAT);
           await pick(page, page.locator('#write-off-location'), code('TEC'));
+          await panel.locator('input[type="date"]').fill(bogotaToday());
           await panel.getByRole('spinbutton', { name: /^Cantidad/ }).fill('1');
           await chooseSelectOption(page, panel, /^Motivo/, /P[eé]rdida|Perdid/i);
         };
@@ -4447,11 +4459,13 @@ test.describe('MOD12 Inventario contra la API real', () => {
       );
 
       // Trasladar: lo nuevo admite técnicos y cuadrillas; lo dañado, solo bodegas.
-      const crew = await ok('POST', '/inventory/locations', {
-        code: `CDR-${run}`,
+      const crew = await ok('POST', '/inventory/mobile-units', {
         name: `Cuadrilla ${run}`,
-        type: 'MOBILE_CREW',
-        responsibleRefId: approver.id,
+        leadUserId: (await createAccount('cuadrilla-a', 'TECHNICIAN', 'Acceso estándar Técnico'))
+          .id,
+        assistantUserIds: [
+          (await createAccount('cuadrilla-b', 'TECHNICIAN', 'Acceso estándar Técnico')).id,
+        ],
       });
       note(`cuadrilla de prueba: ${crew.id}`);
       await section(page, 'stock');
@@ -4467,14 +4481,14 @@ test.describe('MOD12 Inventario contra la API real', () => {
       };
       const forNew = await destinations();
       expect.soft(forNew, 'lo nuevo sí va a un técnico').toContain(code('TEC'));
-      expect.soft(forNew, 'lo nuevo sí va a una cuadrilla').toContain(`CDR-${run}`);
+      expect.soft(forNew, 'lo nuevo sí va a una cuadrilla').toContain(crew.code);
       await chooseSelectOption(page, moving, /^Condición/, /^Dañado/);
       const forDamaged = await destinations();
       note(`destinos de lo nuevo: ${forNew}`);
       note(`destinos de lo dañado: ${forDamaged}`);
       expect.soft(forDamaged).toContain(code('B2'));
       expect.soft(forDamaged, 'lo dañado no va a un técnico').not.toContain(code('TEC'));
-      expect.soft(forDamaged, 'lo dañado no va a una cuadrilla').not.toContain(`CDR-${run}`);
+      expect.soft(forDamaged, 'lo dañado no va a una cuadrilla').not.toContain(crew.code);
       const damagedHint = moving
         .getByText('El material dañado no se entrega a técnicos ni cuadrillas.')
         .first();
@@ -4997,7 +5011,8 @@ test.describe('MOD12 Inventario contra la API real', () => {
           locationId: loc('TEC'),
           condition,
           quantityDelta,
-          reason: 'DAMAGE',
+          // En una unidad un descuento manual solo admite «Corrección» (ADR-123 D11).
+          reason: quantityDelta < 0 ? 'CORRECTION' : 'DAMAGE',
           idempotencyKey: `dano-ot-${condition}-${run}`,
         });
       }
@@ -5100,9 +5115,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
         ],
         [
           'bodega móvil',
-          '/inventory/locations',
-          { name: `Móvil repetida ${run}`, type: 'MOBILE_TECHNICIAN', responsibleRefId: tech.id },
-          'Ya existe una bodega móvil activa para ese responsable',
+          '/inventory/mobile-units',
+          { name: `Móvil repetida ${run}`, leadUserId: tech.id },
+          `ya está en TEC ${run}`,
         ],
       ] as const) {
         const reply = await raw('POST', path, await admin(), body);
@@ -6532,14 +6547,6 @@ test.describe('MOD12 Inventario contra la API real', () => {
 
       const token = await tokenFor(tech.email, tech.password);
       const path = `/tasks/execution-orders/${order.orderId}`;
-      /** Agota el cupo real de evidencias (10 por minuto y persona). */
-      const exhaust = async () => {
-        let status = 200;
-        for (let read = 0; read < 12 && status !== 429; read += 1) {
-          status = (await raw('GET', `${path}/evidences`, token)).status;
-        }
-        expect(status, 'cupo de evidencias agotado').toBe(429);
-      };
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const screen = await context.newPage();
       screen.setDefaultTimeout(20_000);
@@ -6551,7 +6558,16 @@ test.describe('MOD12 Inventario contra la API real', () => {
       const retry = closing.getByRole('button', { name: 'Reintentar' });
       try {
         await signIn(screen, tech.email, tech.password);
-        await exhaust();
+        // Desde 63d06e79 la lista ya no comparte los 10 por minuto de las subidas, y agotar sus
+        // 120 tampoco dejaría abrir la orden: el fallo de lectura se simula solo en la pantalla.
+        const evidenceList = `**${path}/evidences*`;
+        await screen.route(evidenceList, (route) =>
+          route.fulfill({
+            status: 429,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 429, message: 'Too Many Requests' }),
+          }),
+        );
         await screen.goto(`${PORTAL}/dashboard/operations?executionOrderId=${order.orderId}`);
         await expect(unread).toBeVisible();
         await expect.soft(missing, 'no dice que falta la firma').toHaveCount(0);
@@ -6559,14 +6575,14 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await summary.fill('Equipo instalado');
         await shoot(screen, 'cierre-evidencias-sin-leer', unread);
 
-        // Con el cupo todavía agotado, reintentar mantiene el aviso y lo escrito.
+        // Mientras la lectura siga fallando, reintentar mantiene el aviso y lo escrito.
         const failed = screen.waitForResponse((reply) => reply.url().includes(`${path}/evidences`));
         await retry.click();
         expect.soft((await failed).status(), 'reintento inmediato').toBe(429);
         await expect.soft(unread).toBeVisible();
         await expect.soft(summary).toHaveValue('Equipo instalado');
 
-        await screen.waitForTimeout(61_000);
+        await screen.unroute(evidenceList);
         await retry.click();
         await expect.soft(unread, 'al recuperarse no queda aviso').toHaveCount(0);
         await expect(signature, 'vuelve la firma').toBeEnabled();
@@ -6585,6 +6601,25 @@ test.describe('MOD12 Inventario contra la API real', () => {
       } finally {
         await context.close();
       }
+
+      // Cupos vigentes: 10 por minuto para subir y consultar un archivo, 120 para la lista.
+      const media = `${path}/evidence-assets/${randomUUID()}`;
+      let upload = 200;
+      for (let read = 0; read < 11 && upload !== 429; read += 1) {
+        upload = (await raw('GET', media, token)).status;
+      }
+      expect.soft(upload, 'cupo de archivos de evidencia agotado').toBe(429);
+      const list = () =>
+        fetch(`${API}${path}/evidences`, {
+          headers: { 'x-tenant-slug': tenant.slug, authorization: `Bearer ${token}` },
+        });
+      const first = await list();
+      expect.soft(first.status, 'la lista no comparte el cupo de las subidas').toBe(200);
+      expect.soft(first.headers.get('x-ratelimit-limit')).toBe('120');
+      let last = first;
+      for (let read = 0; read < 121 && last.status !== 429; read += 1) last = await list();
+      expect.soft(last.status, 'la lista también tiene cupo').toBe(429);
+      expect.soft(last.headers.get('x-ratelimit-remaining')).toBe('0');
     });
 
     note('\n=== Resumen');

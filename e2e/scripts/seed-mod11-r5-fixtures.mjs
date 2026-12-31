@@ -62,6 +62,26 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+/** Toda unidad móvil activa tiene un responsable vigente (migración 255). */
+export async function ensureUnitLead(db, schema, { tenantId, locationId, technicianId }) {
+  await db.query(
+    `INSERT INTO ${schema}.mobile_unit_members (tenant_id, location_id, user_id, role)
+     VALUES ($1, $2, $3, 'LEAD')
+     ON CONFLICT DO NOTHING`,
+    [tenantId, locationId, technicianId],
+  );
+  const lead = await db.query(
+    `SELECT 1 FROM ${schema}.mobile_unit_members
+     WHERE tenant_id=$1 AND location_id=$2 AND user_id=$3 AND role='LEAD' AND ended_at IS NULL`,
+    [tenantId, locationId, technicianId],
+  );
+  assert(
+    lead.rowCount === 1,
+    'La unidad móvil de la siembra quedó sin su responsable vigente: el técnico o la unidad ya ' +
+      'tienen otro registro. Revisa mobile_unit_members.',
+  );
+}
+
 async function platformSession() {
   const email = process.env.E2E_PLATFORM_EMAIL ?? process.env.PLATFORM_SUPER_ADMIN_EMAIL;
   const password = process.env.E2E_PLATFORM_PASSWORD ?? process.env.PLATFORM_SUPER_ADMIN_PASSWORD;
@@ -403,6 +423,7 @@ async function main() {
       );
     }
     const locationId = location.rows[0].id;
+    await ensureUnitLead(db, schema, { tenantId: tenant.id, locationId, technicianId });
     const balance = await db.query(
       `SELECT id FROM ${schema}.stock_balances
        WHERE tenant_id=$1 AND item_id=$2 AND location_id=$3

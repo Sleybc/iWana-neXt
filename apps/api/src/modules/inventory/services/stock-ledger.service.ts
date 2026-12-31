@@ -31,6 +31,7 @@ import {
   InventoryTrackingMode,
   PLANNING_UNUSABLE_CONDITIONS,
   SerializedAssetStatus,
+  StockAdjustmentReason,
   StockBalanceCondition,
   StockLocationStatus,
   StockLocationType,
@@ -69,7 +70,11 @@ import {
   SERIAL_DISPATCHABLE_STATUSES,
   SERIALIZED_TRACKING_MODES,
 } from './stock-issue-serial.constants';
-import { lockMovementTargetsWithManager, type MovementLockTarget } from './movement-locks.util';
+import {
+  lockMobileUnitsWithManager,
+  lockMovementTargetsWithManager,
+  type MovementLockTarget,
+} from './movement-locks.util';
 import { acquireSequenceLock } from '../utils/sequential-number';
 import { PLANNING_HELD_ASSET_STATUSES, USABLE_CONDITIONS } from './planning-availability';
 import {
@@ -80,6 +85,10 @@ import {
   mayBeDamagedAsset,
 } from './damaged-stock.util';
 import { InventoryBusinessRejection } from './inventory-business-rejection';
+import {
+  MobileUnitConfirmationService,
+  RETURN_TO_UNIT_MESSAGE,
+} from './mobile-unit-confirmation.service';
 import { EXECUTION_ORDER_ORIGIN_CONTEXT } from './subscriber-equipment.queries';
 
 const MOBILE_TRANSFER_LOCATION_TYPES = new Set<StockLocationType>([
@@ -374,6 +383,7 @@ export class StockLedgerService {
     private readonly inventoryCostingService: InventoryCostingService,
     private readonly assetLoanService: AssetLoanService,
     private readonly domainEventPublisher: InventoryDomainEventPublisher,
+    private readonly mobileUnits: MobileUnitConfirmationService,
     @Optional()
     private readonly customerSiteLocationResolver?: CustomerSiteLocationResolver,
   ) {}
@@ -785,6 +795,11 @@ export class StockLedgerService {
           { serializedAssetId: assetId, locationIds: [found.currentLocationId] },
         ]);
         const asset = await manager.findOneByOrFail(SerializedAsset, { tenantId, id: assetId });
+        if (asset.currentLocationId !== found.currentLocationId) {
+          throw new ConflictException(
+            'El equipo cambió de ubicación mientras se registraba. Actualiza la ficha y vuelve a intentarlo.',
+          );
+        }
         const fromStatus = asset.currentStatus;
         let damaged = isUnusableCondition(
           await this.assetConditionWithManager(manager, tenantId, asset),
@@ -1046,6 +1061,12 @@ export class StockLedgerService {
           })
         )?.currentStatus
       : undefined;
+    // En tránsito la baja cita la última ubicación: si fue una unidad, también se bloquea antes.
+    const locationId =
+      input.locationId ??
+      (input.serializedAssetId
+        ? await this.findLastAssetLocationWithManager(manager, tenantId, input.serializedAssetId)
+        : null);
     // El material por cantidad también puede salir de cualquier condición.
     await this.lockTargetsWithManager(
       manager,
@@ -1053,9 +1074,12 @@ export class StockLedgerService {
       Object.values(StockBalanceCondition).map((condition) => ({
         ...input,
         condition,
-        locationIds: [input.locationId],
+        locationIds: [locationId],
       })),
     );
+    if (input.locationId) {
+      await this.mobileUnits.assertNoOpenHandoverWithManager(manager, tenantId, input.locationId);
+    }
     // Antes de comprobar la bodega: un equipo que ya salió del inventario no tiene ninguna.
     if (input.serializedAssetId) {
       const target = await this.serializedAssetService.resolveForMovementWithManager(
@@ -1164,6 +1188,17 @@ export class StockLedgerService {
         }
 
         // Solo ventas y consumos pasan por aquí; recepciones y conteos usan el método interno.
+        // Basta la ubicación pedida: más abajo se rechaza un equipo que no figure en ella.
+        for (const { locationId } of input.lines) {
+          const location = await this.findLocation(manager, tenantId, locationId);
+          if (input.origin !== StockMovementOrigin.INTERNAL_CONSUMPTION) {
+            await this.assertCanCorrectLocationWithManager(manager, tenantId, location, actor.sub);
+          } else if (location && MOBILE_TRANSFER_LOCATION_TYPES.has(location.type)) {
+            throw new BadRequestException(
+              'Desde una unidad móvil no se registra consumo interno. Devuelve antes el material a una bodega.',
+            );
+          }
+        }
         await this.lockTargetsWithManager(
           manager,
           tenantId,
@@ -1253,6 +1288,13 @@ export class StockLedgerService {
       });
       return { movement: existing, lines, created: false };
     }
+
+    const units = await this.mobileUnits.assertMovementWithManager(
+      manager,
+      tenantId,
+      input.origin,
+      input.lines,
+    );
 
     const movement = await manager.save(
       StockMovement,
@@ -1370,6 +1412,8 @@ export class StockLedgerService {
       });
     }
 
+    await this.mobileUnits.applyMovementWithManager(manager, tenantId, movement, units);
+
     // El número va de último: quien ya tiene su turno no espera saldos ni equipos de quien lo pide.
     movement.movementNumber = await this.generateMovementNumber(manager, tenantId);
     await manager.update(
@@ -1423,15 +1467,23 @@ export class StockLedgerService {
           throw new BadRequestException('La transferencia requiere acta o evidencia de entrega.');
         }
 
+        // Antes de leer las bodegas: el responsable de una unidad pudo cambiar mientras se esperaba.
+        await this.lockTargetsWithManager(manager, tenantId, [
+          { ...input, locationIds: [input.sourceLocationId, input.destinationLocationId] },
+        ]);
         const sourceLocation = await this.findLocation(manager, tenantId, input.sourceLocationId);
+        // Un equipo que no esté en el origen pedido lo rechaza `buildTransferAssetTransitions`.
+        await this.assertCanCorrectLocationWithManager(
+          manager,
+          tenantId,
+          sourceLocation,
+          actor.sub,
+        );
         const destinationLocation = await this.findLocation(
           manager,
           tenantId,
           input.destinationLocationId,
         );
-        await this.lockTargetsWithManager(manager, tenantId, [
-          { ...input, locationIds: [input.sourceLocationId, input.destinationLocationId] },
-        ]);
         const asset =
           input.serializedAssetId || input.serialNumber
             ? await this.serializedAssetService.resolveForMovementWithManager(manager, tenantId, {
@@ -1866,7 +1918,13 @@ export class StockLedgerService {
         if (
           !sourceLocation ||
           sourceLocation.type !== StockLocationType.MOBILE_TECHNICIAN ||
-          sourceLocation.responsibleRefId !== input.technicianCustodyId
+          !(await this.mobileUnits.hadCustodyWithManager(
+            manager,
+            tenantId,
+            sourceLocation,
+            original,
+            input.technicianCustodyId,
+          ))
         ) {
           throw new InventoryBusinessRejection('REVERSAL_ORIGINAL_NOT_FOUND');
         }
@@ -1914,7 +1972,9 @@ export class StockLedgerService {
           if (
             asset.currentStatus !== lifecycleEvent.toStatus ||
             asset.currentLocationId !== lifecycleEvent.locationId ||
-            asset.currentResponsibleRefId !== lifecycleEvent.responsibleRefId ||
+            // En su unidad, el responsable cambia con un relevo sin que el equipo se mueva (ADR-123 D5).
+            (asset.currentLocationId !== sourceLocation.id &&
+              asset.currentResponsibleRefId !== lifecycleEvent.responsibleRefId) ||
             // El saldo puede alcanzar con otra unidad: decide el equipo.
             (await this.findAssetReservationWithManager(manager, tenantId, asset.id)) ||
             (await this.findPendingWriteOffWithManager(manager, tenantId, asset.id))
@@ -1928,7 +1988,8 @@ export class StockLedgerService {
             toStatus: SerializedAssetStatus.ASSIGNED_TO_TECHNICIAN,
             currentLocationId: sourceLocation.id,
             currentResponsibleType: InventoryResponsibleType.TECHNICIAN,
-            currentResponsibleRefId: input.technicianCustodyId,
+            // Vuelve a quien responde hoy por la unidad, aunque lo consumiera el anterior.
+            currentResponsibleRefId: sourceLocation.responsibleRefId,
             subscriberRefId: null,
             contractRefId: null,
             eventType: AssetLifecycleEventType.RETURNED,
@@ -2533,6 +2594,12 @@ export class StockLedgerService {
           }
         }
 
+        // También el retiro a tránsito, que no llega a sumar en su destino.
+        const destination = await this.findLocation(manager, tenantId, input.destinationLocationId);
+        if (destination && MOBILE_TRANSFER_LOCATION_TYPES.has(destination.type)) {
+          throw new BadRequestException(RETURN_TO_UNIT_MESSAGE);
+        }
+
         await this.lockTargetsWithManager(
           manager,
           tenantId,
@@ -2570,6 +2637,14 @@ export class StockLedgerService {
         const receivesFromTransit = asset?.currentStatus === SerializedAssetStatus.IN_TRANSIT;
         if (asset && !receivesFromTransit) {
           this.assertAssetAtLocation(asset, input.sourceLocationId);
+        }
+        if (!receivesFromTransit) {
+          await this.assertCanCorrectLocationWithManager(
+            manager,
+            tenantId,
+            await this.findLocation(manager, tenantId, input.sourceLocationId),
+            actor.sub,
+          );
         }
 
         // El destino entra con el saldo que sale del origen; desde tránsito, con el del equipo.
@@ -2765,22 +2840,36 @@ export class StockLedgerService {
     return result;
   }
 
+  /** De dónde salió un equipo que hoy no figura en ninguna ubicación. */
+  async findLastAssetLocationWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    serializedAssetId: string,
+  ): Promise<string | null> {
+    const event = await manager.findOne(AssetLifecycleEvent, {
+      where: { tenantId, serializedAssetId, locationId: Not(IsNull()) },
+      order: { createdAt: 'DESC' },
+    });
+    return event?.locationId ?? null;
+  }
+
   private async lastAssetLocationWithManager(
     manager: EntityManager,
     tenantId: string,
     serializedAssetId: string,
   ): Promise<string> {
-    const event = await manager.findOne(AssetLifecycleEvent, {
-      where: { tenantId, serializedAssetId, locationId: Not(IsNull()) },
-      order: { createdAt: 'DESC' },
-    });
-    if (!event?.locationId) {
+    const locationId = await this.findLastAssetLocationWithManager(
+      manager,
+      tenantId,
+      serializedAssetId,
+    );
+    if (!locationId) {
       throw new BadRequestException(
         'No figura la última ubicación de este equipo. Registra su devolución a bodega y ' +
           'solicita la baja desde allí.',
       );
     }
-    return event.locationId;
+    return locationId;
   }
 
   async recordAdjustment(
@@ -2834,6 +2923,23 @@ export class StockLedgerService {
           throw new NotFoundException('La bodega indicada no existe.');
         }
 
+        const isUnit = await this.assertCanCorrectLocationWithManager(
+          manager,
+          tenantId,
+          location,
+          actor.sub,
+        );
+        if (
+          isUnit &&
+          input.quantityDelta < 0 &&
+          input.reason !== StockAdjustmentReason.CORRECTION
+        ) {
+          throw new BadRequestException(
+            'En una unidad móvil, lo perdido o dañado se registra en Bajas. Un ajuste solo resta ' +
+              'para corregir un registro.',
+          );
+        }
+
         return this.recordMovementWithManager(
           manager,
           tenantId,
@@ -2868,6 +2974,30 @@ export class StockLedgerService {
 
       return result;
     });
+  }
+
+  /**
+   * Bloquea la unidad móvil y comprueba que quien ajusta, cuenta o saca sus existencias no la
+   * integre ni la apoye (ADR-123 D11). Devuelve si la ubicación es una unidad; las bodegas no cambian.
+   */
+  async assertCanCorrectLocationWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    location: StockLocation | null,
+    userId: string,
+  ): Promise<boolean> {
+    if (!location || !MOBILE_TRANSFER_LOCATION_TYPES.has(location.type)) {
+      return false;
+    }
+    await lockMobileUnitsWithManager(manager, tenantId, [location.id]);
+    await this.mobileUnits.assertNotPartyWithManager(
+      manager,
+      tenantId,
+      { locationId: location.id, movementId: null, handoverId: null, absenceId: null },
+      userId,
+      'Integras o apoyas esta unidad móvil. Debe registrarlo otra persona.',
+    );
+    return true;
   }
 
   private async findLocation(

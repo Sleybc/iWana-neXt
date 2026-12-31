@@ -121,3 +121,12 @@ export function erasureSupplierProfile(): ConflictException {
     message: 'La persona titular también es proveedor; requiere resolución manual.',
   });
 }
+
+export function erasureMobileUnitOpen(): ConflictException {
+  return new ConflictException({
+    code: 'PRIVACY_ERASURE_MOBILE_UNIT_OPEN',
+    message:
+      'Una unidad móvil de esta persona tiene una baja, una diferencia o un relevo sin resolver. ' +
+      'Resuélvelo en Inventario antes de resolver la supresión.',
+  });
+}

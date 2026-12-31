@@ -1,7 +1,7 @@
 /**
  * Categoría «Compras y almacén» (WAREHOUSE) sobre un schema tenant con la cadena completa: el alta
  * y el cambio de categoría encuentran la plantilla sin que nadie haya abierto la pantalla de
- * Accesos, y dan exactamente sus siete claves.
+ * Accesos, y dan exactamente sus claves.
  *
  * Sin PII: correos `.invalid` e ids sintéticos.
  */
@@ -23,6 +23,7 @@ const schemaName = ephemeralSchemaName('tenant_warehouse_role_');
 const EXPECTED = [
   AccessPermissionKey.COMMERCIAL_CATALOG_READ,
   AccessPermissionKey.INVENTORY_COSTS_READ,
+  AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE,
   AccessPermissionKey.INVENTORY_PURCHASING_MANAGE,
   AccessPermissionKey.INVENTORY_PURCHASING_READ,
   AccessPermissionKey.INVENTORY_STOCK_MANAGE,
@@ -91,7 +92,7 @@ describeWithDb('Categoría WAREHOUSE (PostgreSQL real)', () => {
   const keysOf = (userId: string) =>
     inTenant((qr) => effective.computeForUserWithin(qr.manager, tenantId, userId));
 
-  it('el alta asigna la plantilla y los permisos efectivos son exactamente los siete', async () => {
+  it('el alta asigna la plantilla y los permisos efectivos son exactamente los suyos', async () => {
     const userId = await addUser(UserRole.WAREHOUSE);
     const templateId = await inTenant((qr) =>
       service.assignStandardTemplateWithin(qr.manager, tenantId, userId, UserRole.WAREHOUSE),

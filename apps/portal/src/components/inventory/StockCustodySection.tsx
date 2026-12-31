@@ -1,7 +1,8 @@
 'use client';
 
 import { useId } from 'react';
-import type { CustodySummaryRecord } from '@iwana/shared';
+import Link from 'next/link';
+import { StockLocationType, type CustodySummaryRecord } from '@iwana/shared';
 import {
   Avatar,
   Button,
@@ -14,6 +15,7 @@ import {
 import { inventoryApi } from '@/lib/api-client';
 import { stockLocationName } from './stock-existences';
 import { useStockQuery } from './use-stock-query';
+import { mobileUnitHref } from './mobile-units/mobile-unit-utils';
 
 // Tope del servidor: con más técnicos se dice cuántos quedan fuera.
 const CUSTODY_LIMIT = 100;
@@ -124,17 +126,29 @@ export function StockCustodySection({
                           <dd>{heldSince(record.oldestSince)}</dd>
                         </div>
                       </dl>
-                      {canManage ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          aria-label={`Trasladar de vuelta lo que tiene ${name}`}
-                          onClick={() => onReturn(record)}
-                        >
-                          Trasladar de vuelta
-                        </Button>
-                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canManage ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Trasladar de vuelta lo que tiene ${name}`}
+                            onClick={() => onReturn(record)}
+                          >
+                            Trasladar de vuelta
+                          </Button>
+                        ) : null}
+                        {record.type === StockLocationType.MOBILE_TECHNICIAN ? (
+                          <Button asChild size="sm" variant="link">
+                            <Link
+                              href={mobileUnitHref(record.locationId)}
+                              aria-label={`Ver la unidad de ${name}`}
+                            >
+                              Ver unidad
+                            </Link>
+                          </Button>
+                        ) : null}
+                      </div>
                     </CardContent>
                   </Card>
                 </article>

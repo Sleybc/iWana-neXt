@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StockCountStatus } from '@iwana/shared';
-import { inventoryApi } from '@/lib/api-client';
+import { ApiError, inventoryApi } from '@/lib/api-client';
 import { StockCountsWorkspace } from './StockCountsWorkspace';
 
 const pushMock = jest.fn();
@@ -814,5 +814,36 @@ describe('StockCountsWorkspace · separador de miles', () => {
 
     await waitFor(() => expect(qty('SKU-a')).toHaveAttribute('aria-invalid', 'true'));
     expect(props.onUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('StockCountsWorkspace · unidad móvil con faltantes (ADR-123 D11)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    searchParamsMock = new URLSearchParams();
+    listBalancesMock.mockResolvedValue({ data: [], meta: { nextCursor: null, total: 0 } });
+  });
+
+  it('muestra el 409 completo, conserva lo contado y lleva a Bajas', async () => {
+    const message = 'No puedes cerrar el conteo: falta Cable de ejemplo y ONT de ejemplo.';
+    const onOpenWriteOffs = jest.fn();
+    renderCounts([countLine('a')], {
+      locations: [{ id: 'loc-1', name: 'Unidad 01', type: 'MOBILE_TECHNICIAN' }] as never,
+      onUpdate: jest.fn().mockResolvedValue({
+        ...baseCount,
+        lines: [countLine('a', { countedQty: '4.00' })],
+      }),
+      onClose: jest.fn().mockRejectedValue(new ApiError(409, 'CONFLICT', message)),
+      onOpenWriteOffs,
+    });
+    await openCount();
+    type('SKU-a', '4');
+    click('Cerrar conteo');
+    await confirmClose();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(qty('SKU-a')).toHaveValue(4);
+    click('Ir a Bajas');
+    expect(onOpenWriteOffs).toHaveBeenCalled();
   });
 });

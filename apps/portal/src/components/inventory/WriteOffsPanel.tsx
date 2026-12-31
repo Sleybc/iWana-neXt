@@ -6,6 +6,7 @@ import {
   WriteOffReason,
   WriteOffStatus,
   type ListMeta,
+  type WriteOffSide,
 } from '@iwana/shared';
 import { TriangleAlert } from 'lucide-react';
 import {
@@ -54,6 +55,12 @@ import { keepUnlessReplaced, type SerialControl } from './use-serial-control';
 import { useLatestRequest } from './use-latest-request';
 import { typedNumberError } from './decimal-cents';
 import { useStockQuery } from './use-stock-query';
+import {
+  useMobileUnitLocation,
+  WriteOffTransitFields,
+  WriteOffUnitFields,
+} from './WriteOffUnitFields';
+import { WriteOffIncidentLine, WriteOffRespondersLine } from './write-off-responders';
 
 export type WriteOffHistoryStatusFilter = WriteOffStatus | 'all';
 
@@ -68,6 +75,10 @@ export interface WriteOffRequestFormState {
   quantity: string;
   reason: WriteOffReason;
   notes: string;
+  /** Solo cuando la ubicación es una unidad móvil. */
+  occurredOn?: string;
+  occurredTime?: string;
+  side?: WriteOffSide | '';
 }
 
 interface WriteOffsPanelProps {
@@ -150,6 +161,14 @@ const HISTORY_STATUS_OPTIONS: Array<{ value: WriteOffHistoryStatusFilter; label:
 const HISTORY_RESOURCE = { singular: 'baja', plural: 'bajas' } as const;
 const HISTORY_FILTER_KEYS = ['status'] as const;
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
+
+/** Pérdida o hurto de una unidad móvil: solo esas bajas traen relevo o fecha del hecho. */
+function isUnitShortage({ reason, handoverId, occurredOn }: InventoryWriteOffRecord): boolean {
+  return (
+    (reason === WriteOffReason.LOST || reason === WriteOffReason.STOLEN) &&
+    Boolean(handoverId || occurredOn)
+  );
+}
 
 function mapHistoryError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -322,7 +341,11 @@ function WriteOffHistorySectionInner({
             <TableBody>
               {history.map((writeOff) => (
                 <TableRow key={writeOff.id} data-testid={`write-off-history-row-${writeOff.id}`}>
-                  <TableCell>{resolveSubjectLabel(writeOff)}</TableCell>
+                  <TableCell>
+                    {resolveSubjectLabel(writeOff)}
+                    <WriteOffIncidentLine writeOff={writeOff} />
+                    <WriteOffRespondersLine responders={writeOff.responders} />
+                  </TableCell>
                   <TableCell>{resolveLocationLabel(writeOff)}</TableCell>
                   <TableCell>{getWriteOffReasonLabel(writeOff.reason)}</TableCell>
                   <TableCell>{getWriteOffStatusLabel(writeOff.status)}</TableCell>
@@ -360,7 +383,13 @@ function WriteOffHistorySectionInner({
                 key={writeOff.id}
                 title={wrapped(resolveSubjectLabel(writeOff))}
                 subtitle={wrapped(resolveLocationLabel(writeOff))}
-                meta={<span>{getWriteOffStatusLabel(writeOff.status)}</span>}
+                meta={
+                  <div>
+                    <span>{getWriteOffStatusLabel(writeOff.status)}</span>
+                    <WriteOffIncidentLine writeOff={writeOff} />
+                    <WriteOffRespondersLine responders={writeOff.responders} />
+                  </div>
+                }
                 actions={
                   writeOff.status === WriteOffStatus.COMPLETED && writeOff.stockMovementId ? (
                     <Button
@@ -477,6 +506,8 @@ export function WriteOffsPanel({
   }, [pendingTotal]);
 
   const fixedToOne = serialControl !== 'none' && Boolean(requestForm.serializedAssetId);
+  const unitLocation = useMobileUnitLocation(requestForm.locationId, currentUserId);
+  const [incidentReady, setIncidentReady] = useState(false);
 
   function handleStartReject(writeOffId: string) {
     setRejectingId(writeOffId);
@@ -510,6 +541,14 @@ export function WriteOffsPanel({
           value={rejectionNotes}
           onChange={(event) => setRejectionNotes(event.target.value)}
         />
+        {isUnitShortage(writeOff) ? (
+          <Alert variant="warning">
+            <AlertDescription>
+              Si la rechazas, el faltante sigue en las existencias de la unidad. Alguien que no la
+              integre ni la apoye debe corregirlo antes del próximo relevo.
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -610,8 +649,9 @@ export function WriteOffsPanel({
                     locationId,
                     requestForm.serializedAssetId,
                   );
+                  const { occurredOn, occurredTime, side, ...rest } = requestForm;
                   onRequestFormChange({
-                    ...requestForm,
+                    ...rest,
                     locationId: locationId ?? '',
                     locationLabel: item?.label ?? null,
                     serializedAssetId,
@@ -639,8 +679,10 @@ export function WriteOffsPanel({
                     serialControl === 'required' ? 'write-off-asset-hint' : undefined
                   }
                   onChange={(assetId, item) => {
+                    const { occurredOn, occurredTime, side, ...rest } = requestForm;
                     onRequestFormChange({
-                      ...requestForm,
+                      // Sin ubicación, la fecha era del equipo anterior.
+                      ...(requestForm.locationId ? requestForm : rest),
                       serializedAssetId: assetId ?? '',
                       assetLabel: item?.label ?? null,
                     });
@@ -692,9 +734,36 @@ export function WriteOffsPanel({
                   : writeOffReasonOptions
               }
             />
+            {unitLocation.isUnit ? (
+              <WriteOffUnitFields
+                key={requestForm.locationId}
+                unitId={requestForm.locationId}
+                userId={currentUserId}
+                value={requestForm}
+                onChange={(next) => onRequestFormChange({ ...requestForm, ...next })}
+                onReady={setIncidentReady}
+              />
+            ) : null}
+            {inTransit ? (
+              <WriteOffTransitFields
+                value={requestForm}
+                onChange={(next) => onRequestFormChange({ ...requestForm, ...next })}
+              />
+            ) : null}
+            {unitLocation.failed ? (
+              <Alert variant="warning" className="md:col-span-2 xl:col-span-3">
+                <AlertDescription>
+                  No pudimos comprobar si la ubicación es una unidad móvil.
+                </AlertDescription>
+                <Button type="button" size="sm" variant="secondary" onClick={unitLocation.reload}>
+                  Comprobar de nuevo
+                </Button>
+              </Alert>
+            ) : null}
             <Textarea
               label="Notas"
               rows={3}
+              helperText="No escribas datos de salud ni de clientes."
               value={requestForm.notes}
               onChange={(event) =>
                 onRequestFormChange({ ...requestForm, notes: event.target.value })
@@ -724,6 +793,8 @@ export function WriteOffsPanel({
               disabled={
                 (!requestForm.locationId && !inTransit) ||
                 (!requestForm.itemId && !requestForm.serializedAssetId) ||
+                unitLocation.loading ||
+                (unitLocation.isUnit && !incidentReady) ||
                 (!fixedToOne && Boolean(typedNumberError(requestForm.quantity)))
               }
               onClick={onSubmitRequest}
@@ -786,6 +857,8 @@ export function WriteOffsPanel({
                     >
                       <TableCell>
                         {resolveSubjectLabel(writeOff)}
+                        <WriteOffIncidentLine writeOff={writeOff} />
+                        <WriteOffRespondersLine responders={writeOff.responders} />
                         <DuplicateWarning writeOff={writeOff} />
                       </TableCell>
                       <TableCell>{resolveLocationLabel(writeOff)}</TableCell>
@@ -809,6 +882,8 @@ export function WriteOffsPanel({
                   subtitle={wrapped(resolveLocationLabel(writeOff))}
                   meta={
                     <div className="w-full space-y-2">
+                      <WriteOffIncidentLine writeOff={writeOff} />
+                      <WriteOffRespondersLine responders={writeOff.responders} />
                       <DuplicateWarning writeOff={writeOff} />
                       {renderPendingActions(writeOff)}
                     </div>

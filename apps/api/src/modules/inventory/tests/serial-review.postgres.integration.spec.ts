@@ -84,6 +84,8 @@ import { StockMovementQueryService } from '../services/stock-movement-query.serv
 import { WriteOffService } from '../services/write-off.service';
 import { acquireTransactionAdvisoryLock } from '../services/inventory-postgres.util';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
+import { writeOffRespondersForTest } from './helpers/write-off-responders.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -239,8 +241,9 @@ const reservedIn = (issueId: string) =>
         costing,
         loans,
         publisher,
+        mobileUnitConfirmationsForTest(),
       );
-      writeOffs = new WriteOffService(dataSource, ledger, publisher);
+      writeOffs = new WriteOffService(dataSource, ledger, publisher, writeOffRespondersForTest());
       receipts = new GoodsReceiptService(
         dataSource,
         // Solo se usa la lectura de la orden.
@@ -1326,6 +1329,7 @@ const reservedIn = (issueId: string) =>
         const request = await damaged(units[0]!, {
           reason: WriteOffReason.STOLEN,
           locationId: tenant.technician,
+          occurredOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
         });
         await approve(request.id);
 
@@ -1845,6 +1849,7 @@ const reservedIn = (issueId: string) =>
         const request = await requestWriteOff({
           serializedAssetId: unit.assetId,
           locationId: null,
+          occurredOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
         });
         await giveBack({
           itemId,

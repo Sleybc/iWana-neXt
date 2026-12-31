@@ -1411,9 +1411,7 @@ describe('InventoryClient', () => {
     await user.click(screen.getByRole('button', { name: 'Crear bodega' }));
 
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(/^Nombre de la bodega/), 'Móvil zona norte');
-    await user.click(within(dialog).getByRole('combobox', { name: /^Tipo/ }));
-    await user.click(screen.getByRole('option', { name: 'Técnico en campo' }));
+    await user.type(within(dialog).getByLabelText(/^Nombre de la bodega/), 'Bodega zona norte');
     await user.click(within(dialog).getByRole('combobox', { name: 'Persona a cargo' }));
     await user.click(screen.getByRole('option', { name: 'Técnico Norte' }));
     await user.type(within(dialog).getByLabelText('Límite de unidades'), '10');
@@ -1421,8 +1419,8 @@ describe('InventoryClient', () => {
 
     await waitFor(() => {
       expect(inventoryApiMock.createLocation).toHaveBeenCalledWith({
-        name: 'Móvil zona norte',
-        type: StockLocationType.MOBILE_TECHNICIAN,
+        name: 'Bodega zona norte',
+        type: StockLocationType.MAIN_WAREHOUSE,
         status: StockLocationStatus.ACTIVE,
         responsibleRefId: MOBILE_RESPONSIBLE_ID,
         maxCapacity: 10,
@@ -1430,7 +1428,7 @@ describe('InventoryClient', () => {
     });
   });
 
-  it('bloquea crear bodega móvil sin responsable asignado', async () => {
+  it('no ofrece bodegas móviles: se crean en Unidades móviles', async () => {
     const user = userEvent.setup();
     render(<InventoryClient initialTab="locations" />);
 
@@ -1441,11 +1439,34 @@ describe('InventoryClient', () => {
     await user.click(screen.getAllByRole('button', { name: 'Crear bodega' })[0]!);
 
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(/^Nombre de la bodega/), 'Móvil zona norte');
     await user.click(within(dialog).getByRole('combobox', { name: /^Tipo/ }));
-    await user.click(screen.getByRole('option', { name: 'Técnico en campo' }));
 
-    expect(within(dialog).getByRole('button', { name: 'Crear bodega' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Bodega principal' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Técnico en campo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Cuadrilla en campo' })).not.toBeInTheDocument();
+  });
+
+  it('al editar una bodega móvil no cambia responsable ni estado y enlaza a su unidad', async () => {
+    const user = userEvent.setup();
+    render(<InventoryClient initialTab="locations" />);
+
+    const locationsTable = await screen.findByRole('table', { name: 'Bodegas' });
+    await user.click(within(locationsTable).getByRole('button', { name: /^Editar (?!Bodega)/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).queryByRole('combobox', { name: 'Persona a cargo' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('combobox', { name: 'Estado' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Ir a la unidad' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => {
+      expect(inventoryApiMock.updateLocation).toHaveBeenCalledWith('loc-2', {
+        name: 'Técnico zona norte',
+        maxCapacity: 1,
+      });
+    });
   });
 
   it('permite editar responsable y capacidad de una bodega existente', async () => {
@@ -3278,6 +3299,34 @@ describe('InventoryClient', () => {
       });
     });
   });
+
+  it.each(['Aprobar', 'Confirmar rechazo'])(
+    'al %s una baja, un 403 muestra el mensaje de la API',
+    async (action) => {
+      const user = userEvent.setup();
+      mockResolvedPermissions([
+        AccessPermissionKey.INVENTORY_STOCK_READ,
+        AccessPermissionKey.INVENTORY_STOCK_ADJUST,
+      ]);
+      const message = 'Integras la unidad de esta baja. Debe decidirla otra persona.';
+      const call =
+        action === 'Aprobar'
+          ? inventoryApiMock.writeOffs.approve
+          : inventoryApiMock.writeOffs.reject;
+      (call as jest.Mock).mockRejectedValue(new ApiError(403, 'FORBIDDEN', message));
+      render(<InventoryClient />);
+      await waitFor(() => expect(screen.getByText('Con existencia')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Bajas' }));
+      const row = await screen.findByTestId('write-off-pending-row-wo-1');
+
+      if (action !== 'Aprobar') {
+        await user.click(within(row).getByRole('button', { name: 'Rechazar' }));
+      }
+      await user.click(within(row).getByRole('button', { name: action }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+    },
+  );
 
   it.each([
     ['se guarda pero la recarga falla', false, true, /La vista no se pudo actualizar/],

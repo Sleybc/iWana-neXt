@@ -47,6 +47,7 @@ import { InventoryDomainEventPublisher } from '../services/inventory-domain-even
 import { SerializedAssetService } from '../services/serialized-asset.service';
 import { StockBalanceService } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -260,6 +261,7 @@ type Request = Record<string, unknown>;
       } as never,
       {} as never,
       new InventoryDomainEventPublisher(new EventEmitter2()),
+      mobileUnitConfirmationsForTest(),
     );
   }, 300_000);
 

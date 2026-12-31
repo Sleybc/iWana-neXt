@@ -56,6 +56,7 @@ import {
 } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -306,6 +307,7 @@ type Tenant = ReturnType<typeof tenant>;
       } as never,
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
   }, 300_000);
 

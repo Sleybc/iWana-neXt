@@ -25,7 +25,7 @@ import {
   TablePageSizeSelect,
   TableRow,
 } from '@iwana/ui';
-import { StockCountStatus, type ListMeta } from '@iwana/shared';
+import { StockCountStatus, StockLocationType, type ListMeta } from '@iwana/shared';
 import {
   ApiError,
   inventoryApi,
@@ -85,6 +85,8 @@ export interface StockCountsWorkspaceProps {
   onCancel: (id: string) => Promise<void>;
   onOpenDetail: (id: string) => Promise<StockCountDetailRecord>;
   onRefresh: () => void | Promise<void>;
+  /** Solo si quien cierra puede solicitar bajas. */
+  onOpenWriteOffs?: (() => void) | undefined;
 }
 
 type WorkspaceMode = 'inbox' | 'create' | 'detail';
@@ -143,6 +145,7 @@ function StockCountsWorkspaceInner({
   onCancel,
   onOpenDetail,
   onRefresh,
+  onOpenWriteOffs,
 }: StockCountsWorkspaceProps) {
   const { confirm, confirmation } = usePortalConfirmation();
   const outOfRangeShownRef = useRef(false);
@@ -178,6 +181,8 @@ function StockCountsWorkspaceInner({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [invalidLineIds, setInvalidLineIds] = useState<ReadonlySet<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
+  // La API no cierra el conteo de una unidad si falta material: eso se tramita como baja.
+  const [shortage, setShortage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // F4 (RF-CAT-16): captura por código — ubica la línea del conteo sin búsqueda manual.
   const [barcodeQuery, setBarcodeQuery] = useState('');
@@ -518,6 +523,7 @@ function StockCountsWorkspaceInner({
 
     setIsSubmitting(true);
     setActionError(null);
+    setShortage(false);
     try {
       // La API exige al menos una línea: sin cambios no hay nada que guardar.
       if (canManage && lines.length > 0) setDetail(await saveLines(detail.id, lines));
@@ -526,6 +532,14 @@ function StockCountsWorkspaceInner({
       setDetail(null);
       await onRefresh();
     } catch (closeError) {
+      setShortage(
+        closeError instanceof ApiError &&
+          closeError.status === 409 &&
+          locations.some(
+            ({ id, type }) =>
+              id === detail.locationId && type === StockLocationType.MOBILE_TECHNICIAN,
+          ),
+      );
       setActionError(
         closeError instanceof Error ? closeError.message : 'No fue posible cerrar el conteo.',
       );
@@ -630,6 +644,11 @@ function StockCountsWorkspaceInner({
         <div className="space-y-4">
           {confirmation}
           {actionError ? <StockCountErrorAlert message={actionError} /> : null}
+          {actionError && shortage && onOpenWriteOffs ? (
+            <Button type="button" variant="secondary" onClick={onOpenWriteOffs}>
+              Ir a Bajas
+            </Button>
+          ) : null}
           <Card variant="soft" density="compact">
             <CardContent>
               <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">

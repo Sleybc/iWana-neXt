@@ -2,6 +2,7 @@ export type InventoryTab =
   | 'overview'
   | 'catalog'
   | 'stock'
+  | 'mobile-units'
   | 'purchasing'
   | 'suppliers'
   | 'locations'
@@ -15,6 +16,7 @@ const INVENTORY_TABS: InventoryTab[] = [
   'overview',
   'catalog',
   'stock',
+  'mobile-units',
   'purchasing',
   'suppliers',
   'locations',

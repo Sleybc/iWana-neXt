@@ -555,3 +555,45 @@ describe('WriteOffsPanel · sin ubicación y posible repetida', () => {
     expect(onApprove).toHaveBeenCalledWith('wo-001');
   });
 });
+
+describe('WriteOffsPanel · bajas de una unidad móvil (ADR-123)', () => {
+  const unitLoss = buildWriteOff({
+    status: WriteOffStatus.PENDING_APPROVAL,
+    reason: WriteOffReason.LOST,
+    requestedByUserId: 'user-9',
+    occurredOn: '2026-01-05',
+    occurredTime: '14:30:00',
+  });
+  const person = (userId: string, displayName: string) => ({ userId, displayName, active: true });
+
+  it('muestra fecha y hora del hecho y qué equipo se eligió, y quién', async () => {
+    const responders = {
+      side: 'AFTER' as const,
+      chosenBy: person('user-7', 'Persona Elige'),
+      teams: [
+        { side: 'BEFORE' as const, people: [] },
+        { side: 'AFTER' as const, people: [] },
+      ],
+    };
+    listWriteOffsMock.mockResolvedValue(listResponse([{ ...unitLoss, responders }]));
+    render(<WriteOffsPanel {...baseProps} pending={[{ ...unitLoss, responders }]} />);
+
+    expect((await screen.findAllByText('Hecho: 05/01/2026, 14:30')).length).toBeGreaterThan(1);
+    expect(
+      screen.getAllByText('Quedó elegido: después del relevo. Lo eligió Persona Elige.').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('antes de rechazar avisa que el faltante sigue en las existencias', async () => {
+    const user = userEvent.setup();
+    listWriteOffsMock.mockResolvedValue(listResponse([]));
+    render(
+      <WriteOffsPanel {...baseProps} canApprove currentUserId="user-2" pending={[unitLoss]} />,
+    );
+    expect(screen.queryByText(/sigue en las existencias/)).not.toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: 'Rechazar' })[0]!);
+
+    expect(screen.getAllByText(/sigue en las existencias/).length).toBeGreaterThan(0);
+  });
+});

@@ -79,6 +79,9 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       participant() as never,
       participant() as never,
       suppliers as never,
+      undefined,
+      undefined,
+      participant() as never,
     );
     loggerError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
   });
@@ -145,6 +148,9 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       undefined,
       participant() as never,
       participant() as never,
+      participant() as never,
+      undefined,
+      undefined,
       participant() as never,
     );
 
@@ -220,7 +226,26 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
           participant() as never,
           participant() as never,
         ),
-    ).toThrow('exige assurance, network y suppliers');
+    ).toThrow('exige assurance, network, suppliers e inventory');
+  });
+
+  it('falla cerrado si solo falta el participante de Inventario', () => {
+    expect(
+      () =>
+        new CrmPersonalDataErasureAdapter(
+          crm as never,
+          participant() as never,
+          users as never,
+          wfm as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+          participant() as never,
+        ),
+    ).toThrow('exige assurance, network, suppliers e inventory');
   });
 
   const inTenant = <T>(operation: () => Promise<T>): Promise<T> =>
@@ -240,6 +265,7 @@ describe('CrmPersonalDataErasureAdapter — errores de participantes', () => {
       participant() as never,
       undefined,
       { deleteObject } as never,
+      participant() as never,
     );
 
   it('removeFiles borra cada clave, propaga el fallo y sin storage no da por borrado nada', async () => {
@@ -340,6 +366,9 @@ describe('CrmPersonalDataErasureAdapter — alcance explícito de prospecto (H-E
       participant() as never,
       participant() as never,
       localSuppliers as never,
+      undefined,
+      undefined,
+      participant() as never,
     );
     return { localQr, localManager, localCrm, localAdapter };
   }

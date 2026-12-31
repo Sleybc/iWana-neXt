@@ -20,6 +20,7 @@ import { TitularPartyReadAdapter } from '../../parties/privacy/titular-party-rea
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
+import { InventoryTitularErasureParticipant } from '../../inventory/privacy/inventory-titular-erasure.participant';
 import { BillingStandingReadAdapter } from '../../billing/privacy/billing-standing-read.adapter';
 import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-titular-erasure.participant';
 import { CrmContractStandingReadAdapter } from '../../crm/privacy-adapters/crm-contract-standing-read.adapter';
@@ -352,6 +353,7 @@ describeWithDb('Privacy H-1 — rama monótona y bitácora con el borrado real (
         AssuranceTitularErasureParticipant,
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
+        InventoryTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         {

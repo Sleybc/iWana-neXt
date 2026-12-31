@@ -1606,13 +1606,8 @@ async function provisionInventoryFixture(token, technicianId) {
   );
 
   const locationBody = await api(
-    '/inventory/locations',
-    jsonRequest(token, {
-      code: 'MOV-001',
-      name: 'E2E mobile technician',
-      type: 'MOBILE_TECHNICIAN',
-      responsibleRefId: technicianId,
-    }),
+    '/inventory/mobile-units',
+    jsonRequest(token, { name: 'E2E mobile technician', leadUserId: technicianId }),
     [200, 201],
   );
   const location = responseData(locationBody);

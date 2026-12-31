@@ -48,6 +48,10 @@ export class StockLocation {
   @Column({ name: 'max_capacity', type: 'numeric', precision: 12, scale: 2, nullable: true })
   maxCapacity: string | null;
 
+  /** Vehículo de la unidad móvil: un equipo con serial ubicado en ella (ADR-123 D9). */
+  @Column({ name: 'vehicle_asset_id', type: 'uuid', nullable: true })
+  vehicleAssetId: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

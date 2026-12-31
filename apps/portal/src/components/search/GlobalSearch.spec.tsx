@@ -497,6 +497,7 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
         'Programación',
         'Operaciones',
         'Inventario',
+        'Mi unidad',
         'Aprovisionamiento',
         'Routers',
         'Redes IPv4',

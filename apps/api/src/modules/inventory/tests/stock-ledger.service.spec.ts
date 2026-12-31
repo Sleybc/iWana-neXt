@@ -19,6 +19,7 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { InventoryBusinessRejection } from '../services/inventory-business-rejection';
 import { InventoryDomainEventPublisher } from '../services/inventory-domain-event-publisher.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
+import { mobileUnitConfirmationsStub } from './helpers/mobile-unit-confirmations.fixture';
 
 jest.mock('@iwana/db', () => ({
   AssetLifecycleEvent: class AssetLifecycleEvent {},
@@ -74,6 +75,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
       customerSiteLocationResolver as never,
     );
   }
@@ -159,6 +161,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await expect(
@@ -206,6 +209,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.recordMovementWithManager(
@@ -258,6 +262,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.recordMovementWithManager(
@@ -320,6 +325,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.recordMovementWithManager(
@@ -391,6 +397,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.recordAdjustment(
@@ -412,25 +419,22 @@ describe('StockLedgerService', () => {
     const manager = {
       update: jest.fn().mockResolvedValue({ affected: 1 }),
       query: jest.fn(),
-      findOne: jest
-        .fn()
-        // Búsqueda de la clave: el traslado aún no existe.
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          id: 'loc-source',
-          tenantId: 'tenant-001',
-          type: StockLocationType.MAIN_WAREHOUSE,
-          responsibleRefId: null,
-          maxCapacity: null,
-        })
-        .mockResolvedValueOnce({
-          id: 'loc-quarantine',
-          tenantId: 'tenant-001',
-          type: StockLocationType.QUARANTINE,
-          responsibleRefId: null,
-          maxCapacity: null,
-        })
-        .mockResolvedValueOnce(null),
+      // Solo existen las dos bodegas; ni la clave ni el equipo por bloquear están registrados.
+      findOne: jest.fn(async (entity: unknown, { where }: { where: { id?: string } }) => {
+        const type = {
+          'loc-source': StockLocationType.MAIN_WAREHOUSE,
+          'loc-quarantine': StockLocationType.QUARANTINE,
+        }[where.id ?? ''];
+        return entity === StockLocation && type
+          ? {
+              id: where.id,
+              tenantId: 'tenant-001',
+              type,
+              responsibleRefId: null,
+              maxCapacity: null,
+            }
+          : null;
+      }),
       find: jest
         .fn()
         .mockResolvedValueOnce([{ quantityOnHand: '1.00', lotId: null }])
@@ -479,6 +483,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await service.transfer(
@@ -553,6 +558,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await expect(
@@ -620,6 +626,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await expect(
@@ -696,6 +703,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await expect(
@@ -779,6 +787,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await expect(
@@ -861,6 +870,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       publisher,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.transfer(
@@ -933,6 +943,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       publisher,
+      mobileUnitConfirmationsStub(),
     );
     assetLoanServiceMock.closeOpenLoanWithManager.mockClear();
 
@@ -1017,6 +1028,7 @@ describe('StockLedgerService', () => {
         inventoryCostingServiceMock as never,
         assetLoanServiceMock as never,
         publisher,
+        mobileUnitConfirmationsStub(),
       );
       const request = {
         itemId: 'item-001',
@@ -1093,6 +1105,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     await service.recordReturn(
@@ -1174,6 +1187,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
       customerSiteLocationResolver as never,
     );
 
@@ -1278,6 +1292,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.recordExecutionOrderMovement(
@@ -1362,6 +1377,7 @@ describe('StockLedgerService', () => {
       inventoryCostingServiceMock as never,
       assetLoanServiceMock as never,
       domainEventPublisherMock as never,
+      mobileUnitConfirmationsStub(),
     );
 
     const result = await service.recordExecutionOrderMovement(
@@ -1456,6 +1472,7 @@ describe('StockLedgerService', () => {
         inventoryCostingServiceMock as never,
         assetLoanServiceMock as never,
         domainEventPublisherMock as never,
+        mobileUnitConfirmationsStub(),
       );
 
       const result = await service.recordAdjustment(
@@ -1526,6 +1543,7 @@ describe('StockLedgerService', () => {
         inventoryCostingServiceMock as never,
         assetLoanServiceMock as never,
         domainEventPublisherMock as never,
+        mobileUnitConfirmationsStub(),
       );
 
       await service.recordAdjustment(
@@ -1572,6 +1590,7 @@ describe('StockLedgerService', () => {
         inventoryCostingServiceMock as never,
         assetLoanServiceMock as never,
         domainEventPublisherMock as never,
+        mobileUnitConfirmationsStub(),
       );
 
       await expect(
@@ -1631,6 +1650,7 @@ describe('StockLedgerService', () => {
         inventoryCostingServiceMock as never,
         assetLoanServiceMock as never,
         domainEventPublisherMock as never,
+        mobileUnitConfirmationsStub(),
       );
 
       const result = await service.recordAdjustment(

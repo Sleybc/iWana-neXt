@@ -44,6 +44,7 @@ import { isSerializedInventoryItem } from './stock-issue-line-utils';
 import { isTransferSourceType } from './stock-existences';
 import { getAvailableQtyFromBalance } from './stock-issue-balance-utils';
 import { parseTypedNumber, typedNumberError } from './decimal-cents';
+import { MobileUnitDeliveryNotice } from './mobile-units/MobileUnitDeliveryNotice';
 
 const MOBILE_CUSTODY_TYPES = new Set<StockLocationType>([
   StockLocationType.MOBILE_TECHNICIAN,
@@ -585,6 +586,10 @@ export function StockTransferDialog({
                 }
               />
             </div>
+
+            {destinationType === StockLocationType.MOBILE_TECHNICIAN ? (
+              <MobileUnitDeliveryNotice unitId={destinationLocationId} moment="Al trasladar" />
+            ) : null}
 
             {allConditions.length > 1 ||
             (allConditions[0] && allConditions[0] !== StockBalanceCondition.NEW) ? (

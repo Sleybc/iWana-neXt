@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   InventoryTrackingMode,
@@ -109,6 +114,30 @@ export class CycleCountService {
       throw new NotFoundException('El conteo solicitado no existe.');
     }
     return count;
+  }
+
+  /** Lo que falta en una unidad se da de baja, no se ajusta al cerrar (ADR-123 D11). */
+  private async assertNothingMissing(
+    manager: EntityManager,
+    tenantId: string,
+    differences: ReadonlyArray<{ itemId: string; quantity: number }>,
+  ): Promise<void> {
+    const net = new Map<string, number>();
+    for (const { itemId, quantity } of differences) {
+      net.set(itemId, (net.get(itemId) ?? 0) + quantity);
+    }
+    const missing = [...net].filter(([, total]) => Math.round(total * 100) < 0).map(([id]) => id);
+    if (missing.length === 0) {
+      return;
+    }
+    const items = await manager.find(InventoryItem, {
+      where: { tenantId, id: In(missing) },
+      order: { name: 'ASC' },
+    });
+    throw new ConflictException(
+      `En esta unidad móvil falta: ${items.map(({ name }) => name).join(', ')}. ` +
+        'Solicita su baja o corrige esos productos antes de cerrar el conteo.',
+    );
   }
 
   private mapLine(line: StockCountLine, item?: InventoryItem | null): StockCountLineView {
@@ -498,6 +527,12 @@ export class CycleCountService {
           };
         }
 
+        const isUnit = await this.stockLedgerService.assertCanCorrectLocationWithManager(
+          manager,
+          tenantId,
+          await manager.findOne(StockLocation, { where: { tenantId, id: count.locationId } }),
+          actor.sub,
+        );
         const lines = await manager.find(StockCountLine, {
           where: { tenantId, countId: id },
           order: { createdAt: 'ASC' },
@@ -542,6 +577,10 @@ export class CycleCountService {
             condition: line.condition,
             quantity: delta,
           });
+        }
+
+        if (isUnit) {
+          await this.assertNothingMissing(manager, tenantId, movementLines);
         }
 
         let stockMovementId: string | null = count.stockMovementId;

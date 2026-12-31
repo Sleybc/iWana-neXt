@@ -59,6 +59,7 @@ import { StockBalanceService } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { SupplierProfileService } from '../services/supplier-profile.service';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -175,6 +176,7 @@ const actor = { sub: randomUUID() } as never;
       costing,
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
     counts = new CycleCountService(dataSource, ledger, publisher);
     service = new CounterPurchaseService(

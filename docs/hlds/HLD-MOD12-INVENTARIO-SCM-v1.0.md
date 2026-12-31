@@ -1,8 +1,8 @@
 # HLD - MOD12 Inventario / SCM
 
-**Version:** 1.1  
+**Version:** 1.2  
 **Estado:** En revision — baseline v1.0 aprobado; addendum v1.1 sujeto a ADR-068 (Aprobado)  
-**Fecha:** 2026-07-27  
+**Fecha:** 2026-12-31  
 **Modo activo:** Architect  
 **Autor:** AI-EM-ARCH  
 **Aprobado por:** CTO  
@@ -377,7 +377,7 @@ Este addendum reemplaza, para nuevos consumos de OT, la invocacion síncrona dir
 ### Contrato objetivo
 
 - MOD11 publica `InventoryConsumptionRequestedV1` durante la ejecución, con tenant, OT, item, cantidad, serial, accion, disposicion, asignacion y clave idempotente.
-- MOD12 valida tipo de custodia, `responsibleRefId`, membresia/vigencia de tecnico o cuadrilla, stock, serial y destino.
+- MOD12 valida tipo de custodia, `responsibleRefId`, stock, serial y destino. Consume el responsable de la unidad; las vigencias solo se consultan para el reverso (ADR-123 D5).
 - MOD12 registra el movimiento en su propia transaccion y publica `InventoryMovementConfirmedV1` o `InventoryMovementRejectedV1` por outbox.
 - MOD11 anexa un settlement técnico y referencia el movimiento; no escribe balances, ubicaciones ni ledger.
 - `ExecutionOrderClosedV1` no solicita movimientos.
@@ -398,6 +398,16 @@ Este addendum reemplaza, para nuevos consumos de OT, la invocacion síncrona dir
 - constraint coherente entre movimiento, OT e item;
 - índices tenant-aware para pendientes de conciliacion;
 - migraciones reversibles;
-- pruebas de dos tenants, stock concurrente, serial duplicado, cuadrilla revocada y fallo parcial.
+- pruebas de dos tenants, stock concurrente, serial duplicado, reverso tras un relevo y fallo parcial.
 
 **Trazabilidad:** `docs/adrs/ADR-068-Sincronizacion-OT-Ejecucion-Proyecciones-Operativas.md` (Aprobado), `docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md`.
+
+## 14. Addendum 2026-12-31 — unidades móviles
+
+Decisión en [ADR-123](../adrs/ADR-123-Unidades-Moviles-Responsable-Integrantes-y-Confirmaciones.md); tablas, rutas y restricciones en el [plan](../plans/2026-12-30-mod12-unidades-moviles.md) §1 a §3. Aquí solo lo que cambia de la arquitectura:
+
+- **Datos:** la migración tenant 255 añade integrantes, apoyos y ausencias, relevos con sus líneas, confirmaciones y su historial de solo inserción. `responsible_ref_id` sigue siendo el responsable vigente, así que el contrato con MOD11 no cambia.
+- **Servicios:** `MobileUnitService`, `MobileUnitHandoverService`, `MobileUnitAbsenceService`, `MobileUnitConfirmationService`, `MyUnitService` y `WriteOffRespondersService`.
+- **Boundaries:** los nombres y la categoría llegan por `UnitPeoplePort`, que implementa Usuarios. La supresión de datos personales suma un participante de Inventario.
+- **Bloqueos:** todo movimiento que toque una unidad la bloquea por `id` antes que costos, saldos y equipos; el alta, el relevo y el apoyo bloquean además a las personas, después de la unidad (ADR-123 D12).
+- **Permisos:** `inventory.own_unit.confirm` abre solo `/inventory/my-unit`; `inventory.mobile_units.manage` gestiona unidades y muestra a sus integrantes.

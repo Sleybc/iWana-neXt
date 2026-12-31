@@ -84,6 +84,8 @@ import { StockLocationService } from '../services/stock-location.service';
 import { StockMovementQueryService } from '../services/stock-movement-query.service';
 import { StockOverviewService } from '../services/stock-overview.service';
 import { WriteOffService } from '../services/write-off.service';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
+import { writeOffRespondersForTest } from './helpers/write-off-responders.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -222,6 +224,7 @@ function costsIn(body: unknown): unknown[] {
       new InventoryCostingService(),
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
     const categories = new InventoryCategoryService(dataSource, events);
 
@@ -262,7 +265,10 @@ function costsIn(body: unknown): unknown[] {
         { provide: ReplenishmentService, useValue: new ReplenishmentService(dataSource, parties) },
         { provide: CycleCountService, useValue: {} },
         { provide: AssetLoanService, useValue: loans },
-        { provide: WriteOffService, useValue: new WriteOffService(dataSource, ledger, publisher) },
+        {
+          provide: WriteOffService,
+          useValue: new WriteOffService(dataSource, ledger, publisher, writeOffRespondersForTest()),
+        },
         { provide: StockOverviewService, useValue: {} },
         {
           provide: EffectivePermissionsService,

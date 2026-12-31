@@ -108,6 +108,12 @@ export { StockIssueLineSerial } from './stock-issue-line-serial.entity';
 export { StockCount } from './stock-count.entity';
 export { StockCountLine } from './stock-count-line.entity';
 export { SupplierProfile } from './supplier-profile.entity';
+export { MobileUnitMember } from './mobile-unit-member.entity';
+export { MobileUnitAbsence } from './mobile-unit-absence.entity';
+export { MobileUnitHandover } from './mobile-unit-handover.entity';
+export { MobileUnitHandoverLine } from './mobile-unit-handover-line.entity';
+export { MobileUnitConfirmation } from './mobile-unit-confirmation.entity';
+export { MobileUnitConfirmationEvent } from './mobile-unit-confirmation-event.entity';
 
 // MOD13 — Red y Aprovisionamiento · Fase 01
 export { NetworkRouter } from './network-router.entity';

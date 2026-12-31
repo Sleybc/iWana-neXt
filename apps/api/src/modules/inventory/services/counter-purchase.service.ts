@@ -19,9 +19,7 @@ import {
 } from '@iwana/db';
 import {
   AssetLifecycleEventType,
-  InventoryResponsibleType,
   InventoryTrackingMode,
-  SerializedAssetStatus,
   StockMovementOrigin,
   TaxContext,
   TaxQuoteEffect,
@@ -44,7 +42,10 @@ import {
 import { hashRequest } from '../utils/request-hash';
 import { resolveReceiptUomConversion } from '../utils/uom-conversion';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import { assertActiveDestinationWithManager } from './destination-location.util';
+import {
+  assertActiveDestinationWithManager,
+  resolveReceivedAssetCustody,
+} from './destination-location.util';
 import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
 import { lockPurchaseEntryWithManager } from './movement-locks.util';
 import { InventoryCostingService } from './inventory-costing.service';
@@ -266,16 +267,17 @@ export class CounterPurchaseService {
           validated.partyRefId,
         );
         await this.supplierProfileService.assertOpenToNewPurchases(manager, [validated.partyRefId]);
-        await assertActiveDestinationWithManager(
-          manager,
-          tenantId,
-          validated.destinationLocationId,
-        );
         await lockPurchaseEntryWithManager(
           manager,
           tenantId,
           validated.destinationLocationId,
           validated.lines,
+        );
+        // Tras el bloqueo: una unidad pudo cerrarse o cambiar de responsable mientras se esperaba.
+        const destination = await assertActiveDestinationWithManager(
+          manager,
+          tenantId,
+          validated.destinationLocationId,
         );
 
         const movementNotes = [
@@ -399,10 +401,8 @@ export class CounterPurchaseService {
 
               assetTransitions.push({
                 serializedAssetId: asset.id,
-                toStatus: SerializedAssetStatus.AVAILABLE,
+                ...resolveReceivedAssetCustody(destination),
                 currentLocationId: validated.destinationLocationId,
-                currentResponsibleType: InventoryResponsibleType.WAREHOUSE,
-                currentResponsibleRefId: null,
                 eventType: AssetLifecycleEventType.RECEIVED,
               });
             }

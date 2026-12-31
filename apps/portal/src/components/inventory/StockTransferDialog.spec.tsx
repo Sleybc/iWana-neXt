@@ -16,6 +16,14 @@ import { STOCK_COMMITTED_NEXT_STEP_TEXT } from './inventory-labels';
 import { StockTransferDialog } from './StockTransferDialog';
 import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
+jest.mock('./mobile-units/MobileUnitDeliveryNotice', () => ({
+  MobileUnitDeliveryNotice: ({ unitId, moment }: { unitId: string; moment: string }) => (
+    <p>
+      Confirman en {unitId}. {moment}
+    </p>
+  ),
+}));
+
 function makeLocation(overrides: Partial<StockLocationRecord> = {}): StockLocationRecord {
   return {
     id: 'loc-001',
@@ -94,6 +102,35 @@ describe('StockTransferDialog', () => {
         removeEventListener: jest.fn(),
       })),
     });
+  });
+
+  it('muestra quién confirmará cuando el destino es una unidad móvil', () => {
+    render(
+      <StockTransferDialog
+        open
+        items={[makeItem()]}
+        locations={[
+          makeLocation(),
+          makeLocation({
+            id: 'unit-1',
+            type: StockLocationType.MOBILE_TECHNICIAN,
+            responsibleRefId: 'user-1',
+          }),
+        ]}
+        balances={[makeBalance()]}
+        preset={{
+          itemId: 'item-001',
+          sourceLocationId: 'loc-001',
+          destinationLocationId: 'unit-1',
+        }}
+        isSubmitting={false}
+        error={null}
+        onClose={jest.fn()}
+        onSubmit={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Confirman en unit-1. Al trasladar')).toBeInTheDocument();
   });
 
   it('ofrece el producto cuando queda material disponible tras las reservas', async () => {

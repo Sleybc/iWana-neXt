@@ -22,6 +22,24 @@ import {
   type PurchaseRequestSummary,
   type StockCountSummary,
   type StockIssueSummary,
+  type CreateMobileUnitInput,
+  type MobileUnitCandidatesResponse,
+  type MobileUnitDetail,
+  type MobileUnitListResponse,
+  type UpdateMobileUnitInput,
+  type EndMobileUnitAbsenceInput,
+  type MobileUnitListStatus,
+  type MobileUnitReasonInput,
+  type MobileUnitRespondersPreview,
+  type MyUnit,
+  type MyUnitConfirmation,
+  type OpenMobileUnitAbsenceInput,
+  type OpenMobileUnitHandoverInput,
+  type ReportMyUnitDifferenceInput,
+  type ResolveMobileUnitDifferenceInput,
+  type UpdateMobileUnitAbsenceInput,
+  type WriteOffResponders,
+  type WriteOffSide,
 } from '@iwana/shared';
 import type {
   ExpedienteListSortField,
@@ -9952,6 +9970,10 @@ export interface WriteOffAssetDto {
   reason: WriteOffReason;
   notes?: string | null;
   idempotencyKey?: string | null;
+  /** Solo en una unidad móvil: cuándo ocurrió (ADR-123 D8). */
+  occurredOn?: string;
+  occurredTime?: string;
+  side?: WriteOffSide;
 }
 
 export interface InventoryWriteOffRecord {
@@ -9982,6 +10004,13 @@ export interface InventoryWriteOffRecord {
   item?: { id: string; sku: string; name: string } | null;
   location?: { id: string; code: string; name: string } | null;
   serializedAsset?: { id: string; serialNumber: string; inventoryItemId: string } | null;
+  /** Quiénes respondían; la API solo envía la clave a quien puede verlo. */
+  responders?: WriteOffResponders | null;
+  /** Lo ocurrido: `YYYY-MM-DD` y `HH:mm:ss`, en la zona de la empresa. */
+  occurredOn?: string | null;
+  occurredTime?: string | null;
+  /** Relevo cuyo faltante originó la baja. */
+  handoverId?: string | null;
 }
 
 export type PaginatedWriteOffs = InventoryPaginatedList<InventoryWriteOffRecord>;
@@ -10456,7 +10485,118 @@ function buildInventoryQuery(params?: Record<string, string | undefined>): strin
   return query ? `?${query}` : '';
 }
 
+/** Cambio de una unidad móvil: la API devuelve la unidad como quedó. */
+function postMobileUnit(path: string, dto: object, method: 'POST' | 'PATCH' = 'POST') {
+  return request<MobileUnitDetail>(`/inventory/mobile-units/${path}`, {
+    method,
+    body: JSON.stringify(dto),
+    returnFullResponse: true,
+  });
+}
+
 export const inventoryApi = {
+  /** Unidades móviles (ADR-123). */
+  mobileUnits: {
+    list: (
+      params: {
+        page?: number;
+        limit?: number;
+        search?: string;
+        status?: MobileUnitListStatus;
+      } = {},
+      tenantSlug?: string,
+    ) =>
+      request<MobileUnitListResponse>(
+        `/inventory/mobile-units${buildInventoryQuery({
+          page: params.page !== undefined ? String(params.page) : undefined,
+          limit: params.limit !== undefined ? String(params.limit) : undefined,
+          search: params.search,
+          status: params.status,
+        })}`,
+        { returnFullResponse: true },
+        tenantSlug,
+      ),
+    get: (id: string, tenantSlug?: string) =>
+      request<MobileUnitDetail>(
+        `/inventory/mobile-units/${encodeURIComponent(id)}`,
+        { returnFullResponse: true },
+        tenantSlug,
+      ),
+    people: (tenantSlug?: string) =>
+      request<MobileUnitCandidatesResponse>(
+        '/inventory/mobile-units/people',
+        { returnFullResponse: true },
+        tenantSlug,
+      ),
+    create: (dto: CreateMobileUnitInput, tenantSlug?: string) =>
+      request<MobileUnitDetail>(
+        '/inventory/mobile-units',
+        { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
+        tenantSlug,
+      ),
+    update: (id: string, dto: UpdateMobileUnitInput, tenantSlug?: string) =>
+      request<MobileUnitDetail>(
+        `/inventory/mobile-units/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: JSON.stringify(dto), returnFullResponse: true },
+        tenantSlug,
+      ),
+    close: (id: string, tenantSlug?: string) =>
+      request<MobileUnitDetail>(
+        `/inventory/mobile-units/${encodeURIComponent(id)}/close`,
+        { method: 'POST', returnFullResponse: true },
+        tenantSlug,
+      ),
+    openHandover: (id: string, dto: OpenMobileUnitHandoverInput) =>
+      postMobileUnit(`${encodeURIComponent(id)}/handovers`, dto),
+    cancelHandover: (id: string, handoverId: string, dto: MobileUnitReasonInput) =>
+      postMobileUnit(
+        `${encodeURIComponent(id)}/handovers/${encodeURIComponent(handoverId)}/cancel`,
+        dto,
+      ),
+    openSupport: (id: string, dto: OpenMobileUnitAbsenceInput) =>
+      postMobileUnit(`${encodeURIComponent(id)}/supports`, dto),
+    openAway: (id: string, dto: OpenMobileUnitAbsenceInput) =>
+      postMobileUnit(`${encodeURIComponent(id)}/absences`, dto),
+    changeReturn: (absenceId: string, dto: UpdateMobileUnitAbsenceInput) =>
+      postMobileUnit(`absences/${encodeURIComponent(absenceId)}`, dto, 'PATCH'),
+    endAbsence: (absenceId: string, dto: EndMobileUnitAbsenceInput = {}) =>
+      postMobileUnit(`absences/${encodeURIComponent(absenceId)}/end`, dto),
+    voidSupport: (absenceId: string, dto: MobileUnitReasonInput) =>
+      postMobileUnit(`absences/${encodeURIComponent(absenceId)}/void`, dto),
+    resolveDifference: (confirmationId: string, dto: ResolveMobileUnitDifferenceInput) =>
+      postMobileUnit(`confirmations/${encodeURIComponent(confirmationId)}/resolve`, dto),
+    closeWithout: (confirmationId: string, dto: MobileUnitReasonInput) =>
+      postMobileUnit(`confirmations/${encodeURIComponent(confirmationId)}/close-without`, dto),
+    responders: (id: string, params: { occurredOn: string; occurredTime?: string }) =>
+      request<MobileUnitRespondersPreview>(
+        `/inventory/mobile-units/${encodeURIComponent(id)}/responders${buildInventoryQuery(params)}`,
+        { returnFullResponse: true },
+      ),
+  },
+
+  /** Lo de la propia persona (ADR-123 D9). */
+  myUnit: {
+    get: () => request<MyUnit>('/inventory/my-unit', { returnFullResponse: true }),
+    confirm: (confirmationId: string, version?: string) =>
+      request<MyUnitConfirmation>(
+        `/inventory/my-unit/confirmations/${encodeURIComponent(confirmationId)}/confirm`,
+        {
+          method: 'POST',
+          body: JSON.stringify(version ? { version } : {}),
+          returnFullResponse: true,
+        },
+      ),
+    reportDifference: (confirmationId: string, dto: ReportMyUnitDifferenceInput) =>
+      request<MyUnitConfirmation>(
+        `/inventory/my-unit/confirmations/${encodeURIComponent(confirmationId)}/difference`,
+        {
+          method: 'POST',
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+      ),
+  },
+
   listItems: (params?: ListInventoryItemsParams, tenantSlug?: string) =>
     request<InventoryPaginatedList<InventoryItemRecord>>(
       `/inventory/items${buildInventoryQuery({

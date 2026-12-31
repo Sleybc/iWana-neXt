@@ -30,6 +30,9 @@ describe('B3 — bloqueo de proveedor', () => {
       participant(),
       participant(),
       supplier,
+      undefined,
+      undefined,
+      participant(),
     ]) as CrmPersonalDataErasureAdapter;
     const qr = { isTransactionActive: true, query: jest.fn().mockResolvedValue([]) };
     const manager = { queryRunner: qr } as unknown as EntityManager;

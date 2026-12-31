@@ -14,6 +14,7 @@ import {
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { WriteOffService } from '../services/write-off.service';
+import { writeOffRespondersStub } from './helpers/write-off-responders.fixture';
 
 jest.mock('@iwana/db', () => ({
   InventoryItem: class InventoryItem {},
@@ -92,6 +93,7 @@ describe('WriteOffService', () => {
       dataSource,
       stockLedgerService as unknown as StockLedgerService,
       domainEventPublisher as never,
+      writeOffRespondersStub(),
     );
   }
 

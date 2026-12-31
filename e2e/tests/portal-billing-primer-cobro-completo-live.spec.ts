@@ -658,13 +658,9 @@ async function prepareFieldKit(tag: string): Promise<FieldKit> {
   const headers = tenantHeaders();
   const tech = await createOperationalUser('TECHNICIAN', `tec-${tag}`);
   const mobileLocationId = (
-    await expectJson<{ id: string }>('/inventory/locations', 'POST', 201, {
+    await expectJson<{ id: string }>('/inventory/mobile-units', 'POST', 201, {
       headers,
-      data: {
-        name: `Custodia QA ${tag} ${RUN_ID}`,
-        type: 'MOBILE_TECHNICIAN',
-        responsibleRefId: tech.userId,
-      },
+      data: { name: `Custodia QA ${tag} ${RUN_ID}`, leadUserId: tech.userId },
     })
   ).id;
   const routerSerial = `QA-PC-${tag.toUpperCase()}-${RUN_ID}`;

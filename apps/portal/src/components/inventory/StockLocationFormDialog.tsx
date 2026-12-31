@@ -53,6 +53,8 @@ interface StockLocationFormDialogProps {
   onClose: () => void;
   onCreate: (payload: CreateStockLocationDto) => Promise<void>;
   onUpdate: (id: string, payload: UpdateStockLocationDto) => Promise<void>;
+  /** Una bodega móvil se cambia en su unidad. */
+  onOpenUnit?: ((unitId: string) => void) | undefined;
 }
 
 function buildInitialValues(location?: StockLocationRecord | null): StockLocationFormValues {
@@ -77,12 +79,12 @@ export function StockLocationFormDialog({
   onClose,
   onCreate,
   onUpdate,
+  onOpenUnit,
 }: StockLocationFormDialogProps) {
   const [values, setValues] = useState<StockLocationFormValues>(buildInitialValues(location));
   const isEditing = Boolean(location);
-  const selectedType = values.type;
-  const requiresResponsible =
-    values.status === StockLocationStatus.ACTIVE && MOBILE_LOCATION_TYPES.has(selectedType);
+  // La API no crea bodegas móviles ni deja cambiar su responsable o estado.
+  const isMobile = MOBILE_LOCATION_TYPES.has(values.type);
 
   useEffect(() => {
     if (!open) {
@@ -93,13 +95,10 @@ export function StockLocationFormDialog({
     setValues(buildInitialValues(location));
   }, [location, open]);
 
-  const responsibleOptions = useMemo(() => {
-    const emptyOption = requiresResponsible
-      ? { value: '', label: 'Selecciona una persona' }
-      : { value: '', label: 'Sin persona a cargo' };
-
-    return mapUsersToSelectOptions(operationalUsers, emptyOption);
-  }, [operationalUsers, requiresResponsible]);
+  const responsibleOptions = useMemo(
+    () => mapUsersToSelectOptions(operationalUsers, { value: '', label: 'Sin persona a cargo' }),
+    [operationalUsers],
+  );
 
   const selectedResponsibleLabel = useMemo(() => {
     if (!values.responsibleRefId) {
@@ -126,10 +125,6 @@ export function StockLocationFormDialog({
       return true;
     }
 
-    if (requiresResponsible && !values.responsibleRefId) {
-      return true;
-    }
-
     // `NaN >= 0` es falso: lo ilegible también bloquea.
     if (!(parseTypedNumber(values.maxCapacity) >= 0)) {
       return true;
@@ -140,13 +135,7 @@ export function StockLocationFormDialog({
     }
 
     return false;
-  }, [
-    isLoadingUsers,
-    requiresResponsible,
-    values.maxCapacity,
-    values.name,
-    values.responsibleRefId,
-  ]);
+  }, [isLoadingUsers, values.maxCapacity, values.name]);
 
   async function handleSubmit() {
     const normalizedResponsible = values.responsibleRefId.trim() || null;
@@ -157,8 +146,7 @@ export function StockLocationFormDialog({
     if (isEditing && location) {
       await onUpdate(location.id, {
         name: values.name.trim(),
-        status: values.status,
-        responsibleRefId: normalizedResponsible,
+        ...(isMobile ? {} : { status: values.status, responsibleRefId: normalizedResponsible }),
         maxCapacity: normalizedCapacity,
       });
       return;
@@ -210,10 +198,9 @@ export function StockLocationFormDialog({
                   label="Tipo"
                   className="md:col-span-2"
                   value={values.type}
-                  options={Object.values(StockLocationType).map((type) => ({
-                    value: type,
-                    label: getStockLocationTypeLabel(type),
-                  }))}
+                  options={Object.values(StockLocationType)
+                    .filter((type) => !MOBILE_LOCATION_TYPES.has(type))
+                    .map((type) => ({ value: type, label: getStockLocationTypeLabel(type) }))}
                   onChange={(event) =>
                     setValues((current) => ({
                       ...current,
@@ -233,49 +220,67 @@ export function StockLocationFormDialog({
                 }
               />
 
-              <Select
-                label="Estado"
-                value={values.status}
-                options={Object.values(StockLocationStatus).map((status) => ({
-                  value: status,
-                  label: getStockLocationStatusLabel(status),
-                }))}
-                onChange={(event) =>
-                  setValues((current) => ({
-                    ...current,
-                    status: event.target.value as StockLocationStatus,
-                  }))
-                }
-              />
+              {isMobile && location ? (
+                <Alert variant="info" className="md:col-span-2">
+                  <AlertDescription>
+                    Es una unidad móvil: el responsable y el estado se cambian en Unidades móviles.
+                    {values.type === StockLocationType.MOBILE_TECHNICIAN && onOpenUnit ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="ml-1"
+                        onClick={() => onOpenUnit(location.id)}
+                      >
+                        Ir a la unidad
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <>
+                  <Select
+                    label="Estado"
+                    value={values.status}
+                    options={Object.values(StockLocationStatus).map((status) => ({
+                      value: status,
+                      label: getStockLocationStatusLabel(status),
+                    }))}
+                    onChange={(event) =>
+                      setValues((current) => ({
+                        ...current,
+                        status: event.target.value as StockLocationStatus,
+                      }))
+                    }
+                  />
 
-              <Select
-                label="Persona a cargo"
-                className="md:col-span-2"
-                value={values.responsibleRefId}
-                options={responsibleOptions}
-                disabled={isLoadingUsers}
-                onChange={(event) =>
-                  setValues((current) => ({
-                    ...current,
-                    responsibleRefId: event.target.value,
-                  }))
-                }
-                helperText={
-                  usersLoadError
-                    ? 'No fue posible cargar usuarios. Intenta cerrar y abrir el formulario.'
-                    : isLoadingUsers
-                      ? 'Cargando personas de la empresa…'
-                      : requiresResponsible
-                        ? 'Necesaria cuando el material queda en manos de un técnico o una cuadrilla.'
-                        : 'Puedes dejarlo vacío si nadie queda a cargo.'
-                }
-              />
+                  <Select
+                    label="Persona a cargo"
+                    className="md:col-span-2"
+                    value={values.responsibleRefId}
+                    options={responsibleOptions}
+                    disabled={isLoadingUsers}
+                    onChange={(event) =>
+                      setValues((current) => ({
+                        ...current,
+                        responsibleRefId: event.target.value,
+                      }))
+                    }
+                    helperText={
+                      usersLoadError
+                        ? 'No fue posible cargar usuarios. Intenta cerrar y abrir el formulario.'
+                        : isLoadingUsers
+                          ? 'Cargando personas de la empresa…'
+                          : 'Puedes dejarlo vacío si nadie queda a cargo.'
+                    }
+                  />
 
-              {selectedResponsibleLabel ? (
-                <p className="md:col-span-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  Persona a cargo: {selectedResponsibleLabel}
-                </p>
-              ) : null}
+                  {selectedResponsibleLabel ? (
+                    <p className="md:col-span-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      Persona a cargo: {selectedResponsibleLabel}
+                    </p>
+                  ) : null}
+                </>
+              )}
 
               <Input
                 label="Límite de unidades"

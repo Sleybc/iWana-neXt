@@ -18,6 +18,7 @@ import {
   ApiOperation,
   ApiResponse,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { AccessPermissionKey } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -142,6 +143,7 @@ import { InventoryCategoryService } from './services/inventory-category.service'
 import { InventoryItemService } from './services/inventory-item.service';
 import { ReplenishmentService } from './services/replenishment.service';
 import { canReadInventoryCosts, withVisibleLineCosts } from './utils/inventory-cost-access';
+import { canReadResponders } from './utils/write-off-responders-access';
 import { canReadNaturalSupplierIdentity } from './utils/supplier-identity-access';
 import { SerializedAssetService } from './services/serialized-asset.service';
 import { StockBalanceService } from './services/stock-balance.service';
@@ -155,6 +157,8 @@ import { CycleCountService } from './services/cycle-count.service';
 import { WriteOffService } from './services/write-off.service';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
+import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
+import { WriteOffRecordDto } from './dto/write-off-record.dto';
 import {
   AssetReviewResponseDto,
   FinishRepairDto,
@@ -164,9 +168,28 @@ import {
 } from './dto/asset-review.dto';
 
 const COSTS_NOTE = 'Sin `inventory.costs.read`, los costos llegan en `null` (nunca en cero).';
+const RESPONDERS_NOTE =
+  '`responders` (`WriteOffRespondersDto`) solo llega con `inventory.mobile_units.manage` o ' +
+  '`inventory.stock.adjust`; es `null` si no fue en una unidad móvil.';
+const OWN_UNIT_EXIT = {
+  status: 403,
+  description:
+    'Sin permiso, o el material sale de una unidad móvil que quien lo registra integra o apoya hoy.',
+};
+const RESPONDER_CANNOT_DECIDE = {
+  status: 403,
+  description:
+    'Quien decide figura entre quienes respondían, o abrió o cerró el relevo que originó la baja ' +
+    '(ADR-123 D11).',
+};
 
 @ApiTags('inventory')
-@ApiExtraModels(InventoryListMetaDto, PickerSearchResponseDto, AddCounterPurchaseTaxDto)
+@ApiExtraModels(
+  InventoryListMetaDto,
+  PickerSearchResponseDto,
+  AddCounterPurchaseTaxDto,
+  WriteOffRecordDto,
+)
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
 @Controller('inventory')
@@ -461,6 +484,10 @@ export class InventoryController {
   @Post('locations')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
   @ApiOperation({ summary: 'Crear ubicación de stock' })
+  @ApiResponse({
+    status: 400,
+    description: 'Una bodega móvil se crea con `POST /inventory/mobile-units`.',
+  })
   createLocation(
     @Body(new ZodValidationPipe(CreateStockLocationSchema)) body: CreateStockLocationDto,
   ) {
@@ -470,6 +497,10 @@ export class InventoryController {
   @Patch('locations/:id')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
   @ApiOperation({ summary: 'Actualizar ubicación de stock' })
+  @ApiResponse({
+    status: 409,
+    description: 'Otro estado u otro responsable en una bodega móvil: se cambia en su unidad.',
+  })
   updateLocation(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UpdateStockLocationSchema)) body: UpdateStockLocationDto,
@@ -722,8 +753,20 @@ export class InventoryController {
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_ADJUST)
   @ApiOperation({ summary: 'Registrar ajuste manual de inventario', description: COSTS_NOTE })
   @ApiResponse({
+    status: 400,
+    description:
+      'Datos no válidos, producto con serial, o ajuste que resta en una unidad móvil con un motivo ' +
+      'distinto de `CORRECTION`: lo perdido o dañado se registra en Bajas.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permiso, o quien ajusta integra o apoya hoy esa unidad móvil.',
+  })
+  @ApiResponse({
     status: 409,
-    description: 'La misma clave ya registró un movimiento con otros datos.',
+    description:
+      'La misma clave ya registró un movimiento con otros datos, o la unidad móvil está cerrada o ' +
+      'con un relevo abierto.',
   })
   async createAdjustment(
     @Body(new ZodValidationPipe(CreateStockAdjustmentSchema)) body: CreateStockAdjustmentDto,
@@ -936,6 +979,7 @@ export class InventoryController {
       'el del equipo; el equipo está reservado en una salida o instalado en un cliente; o la ' +
       'cantidad tiene más de dos decimales.',
   })
+  @ApiResponse(OWN_UNIT_EXIT)
   @ApiResponse({
     status: 409,
     description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
@@ -970,6 +1014,7 @@ export class InventoryController {
       'figura en la ubicación indicada o está reservado en una salida, `lotId` no es el del ' +
       'equipo, o la cantidad tiene más de dos decimales. Sin `lotId` se usa el lote del equipo.',
   })
+  @ApiResponse(OWN_UNIT_EXIT)
   @ApiResponse({
     status: 409,
     description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
@@ -1000,6 +1045,7 @@ export class InventoryController {
   @ApiResponse({
     status: 400,
     description:
+      'La ubicación es una unidad móvil: hay que devolver antes el material a una bodega. ' +
       'Falta el serial de un producto controlado por serial, el equipo es de otro producto, no ' +
       'figura en la ubicación indicada o está reservado en una salida, `lotId` no es el del ' +
       'equipo, o la cantidad tiene más de dos decimales. Sin `lotId` se usa el lote del equipo.',
@@ -1044,6 +1090,7 @@ export class InventoryController {
       'reservado en una salida o no se indicó su estado de llegada, `lotId` no es el del equipo o la cantidad tiene más de dos ' +
       'decimales. Sin `lotId` se usa el lote del equipo.',
   })
+  @ApiResponse(OWN_UNIT_EXIT)
   @ApiResponse({
     status: 409,
     description: 'La `idempotencyKey` ya registró un movimiento con otros datos.',
@@ -1060,6 +1107,7 @@ export class InventoryController {
   }
 
   @Post('write-offs')
+  @AuditOmitResponseFields('responders')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_MANAGE)
   @ApiOperation({
     summary: 'Solicitar baja de inventario o activo (pendiente de aprobación)',
@@ -1067,7 +1115,8 @@ export class InventoryController {
       '`locationId` es obligatorio salvo para la pérdida (`LOST` o `STOLEN`) de un equipo en ' +
       'tránsito, que no figura en ninguna ubicación: se envía `null` y la aprobación no cambia ' +
       'saldos. `possibleDuplicate` avisa de otra baja pendiente del mismo material, ubicación, ' +
-      'cantidad y motivo.',
+      'cantidad y motivo. En una unidad móvil guarda quiénes respondían en `occurredOn`. ' +
+      RESPONDERS_NOTE,
   })
   @ApiResponse({
     status: 400,
@@ -1076,7 +1125,8 @@ export class InventoryController {
       'cantidad de esa ubicación sin equipo registrado), o el equipo es de otro producto, no ' +
       'figura en esa ubicación o está reservado en una salida; o la cantidad tiene más de dos ' +
       'decimales. El estado del equipo debe admitir la baja por ese motivo y la ubicación tener ' +
-      'su existencia. Sin producto, se toma el del equipo.',
+      'su existencia. Sin producto, se toma el del equipo. En una unidad móvil: falta la fecha, es ' +
+      'futura, lo perdido no estaba allí según el Kardex, o ese día hubo relevo y falta la hora o `side`.',
   })
   @ApiResponse({
     status: 409,
@@ -1084,11 +1134,17 @@ export class InventoryController {
       'La `idempotencyKey` ya es de una baja pendiente o completada con otros datos, o el equipo ' +
       'ya tiene una baja pendiente.',
   })
+  @ApiResponse({ status: 201, type: WriteOffRecordDto })
   createWriteOffRequest(
     @Body(new ZodValidationPipe(WriteOffAssetSchema)) body: WriteOffAssetDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
-    return this.writeOffService.createRequest(WriteOffAssetSchema.parse(body), actor);
+    return this.writeOffService.createRequest(
+      WriteOffAssetSchema.parse(body),
+      actor,
+      canReadResponders(permissions),
+    );
   }
 
   @Get('write-offs')
@@ -1097,22 +1153,46 @@ export class InventoryController {
     summary: 'Listar solicitudes y documentos de baja',
     description:
       'Cada fila trae `possibleDuplicate`: hay otra baja pendiente del mismo material, ' +
-      'ubicación, cantidad y motivo.',
+      'ubicación, cantidad y motivo. ' +
+      RESPONDERS_NOTE,
+  })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      required: ['data', 'meta'],
+      properties: {
+        data: { type: 'array', items: { $ref: getSchemaPath(WriteOffRecordDto) } },
+        meta: { $ref: getSchemaPath(InventoryListMetaDto) },
+      },
+    },
   })
   listWriteOffs(
     @Query(new ZodValidationPipe(ListWriteOffsQuerySchema)) query: ListWriteOffsQueryDto,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
-    return this.writeOffService.list(ListWriteOffsQuerySchema.parse(query));
+    return this.writeOffService.list(
+      ListWriteOffsQuerySchema.parse(query),
+      canReadResponders(permissions),
+    );
   }
 
   @Get('write-offs/:id')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_READ)
-  @ApiOperation({ summary: 'Obtener detalle de solicitud o documento de baja' })
-  getWriteOff(@Param('id', ParseUUIDPipe) id: string) {
-    return this.writeOffService.getById(id);
+  @ApiOperation({
+    summary: 'Obtener detalle de solicitud o documento de baja',
+    description: RESPONDERS_NOTE,
+  })
+  @ApiResponse({ status: 200, type: WriteOffRecordDto })
+  getWriteOff(
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
+  ) {
+    return this.writeOffService.getById(id, canReadResponders(permissions));
   }
 
   @Post('write-offs/:id/approve')
+  @AuditOmitResponseFields('responders')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_ADJUST)
   @ApiOperation({
     summary: 'Aprobar solicitud de baja y aplicar al ledger',
@@ -1132,6 +1212,7 @@ export class InventoryController {
     status: 409,
     description: 'La clave de la baja ya registró otro movimiento. Sigue pendiente.',
   })
+  @ApiResponse(RESPONDER_CANNOT_DECIDE)
   async approveWriteOff(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(ApproveWriteOffSchema)) body: ApproveWriteOffDto,
@@ -1139,7 +1220,7 @@ export class InventoryController {
     @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
     void body;
-    const result = await this.writeOffService.approve(id, actor);
+    const result = await this.writeOffService.approve(id, actor, canReadResponders(permissions));
     return {
       ...result,
       movementResult: withVisibleLineCosts(
@@ -1150,18 +1231,27 @@ export class InventoryController {
   }
 
   @Post('write-offs/:id/reject')
+  @AuditOmitResponseFields('responders')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_ADJUST)
   @ApiOperation({
     summary: 'Rechazar solicitud de baja',
     description:
       'Requiere el permiso inventory.stock.adjust (ADR-060 / D-H6-1, ADR-120). El rechazante debe ser distinto del solicitante.',
   })
+  @ApiResponse(RESPONDER_CANNOT_DECIDE)
+  @ApiResponse({ status: 201, type: WriteOffRecordDto })
   rejectWriteOff(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(RejectWriteOffSchema)) body: RejectWriteOffDto,
     @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
   ) {
-    return this.writeOffService.reject(id, RejectWriteOffSchema.parse(body), actor);
+    return this.writeOffService.reject(
+      id,
+      RejectWriteOffSchema.parse(body),
+      actor,
+      canReadResponders(permissions),
+    );
   }
 
   @Post('counter-purchases')
@@ -1290,9 +1380,17 @@ export class InventoryController {
   @Post('counts/:id/close')
   @Permissions(AccessPermissionKey.INVENTORY_STOCK_ADJUST)
   @ApiOperation({ summary: 'Cerrar conteo físico y aplicar ajuste de inventario' })
+  @ApiResponse({ status: 400, description: 'El conteo está cancelado.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permiso, o quien cierra integra o apoya hoy esa unidad móvil.',
+  })
   @ApiResponse({
     status: 409,
-    description: 'La clave del conteo ya registró otro movimiento. Sigue abierto.',
+    description:
+      'Sigue abierto: la clave del conteo ya registró otro movimiento, o en una unidad móvil se ' +
+      'contó menos de lo registrado de algún producto. El mensaje nombra los productos; hay que ' +
+      'solicitar su baja o corregirlos.',
   })
   closeCount(
     @Param('id', ParseUUIDPipe) id: string,

@@ -6,12 +6,12 @@
     "estimatedSeconds": {
       "1": 266,
       "2": 265,
-      "3": 258
+      "3": 363
     }
   },
   "baseline": {
-    "passed": 96,
-    "reason": "ADR-122: solo las specs con API real, 97 pruebas menos las 2 omisiones declaradas en skipped = 95. Derivada de la corrida 52330069681 (37d30de7): de 1.328 listadas, «E2E portal» omitió 78 por falta de API real; son 97 aquí al sumar las 19 simuladas que comparten archivo con ellas (18 de busqueda-global y 1 de crm-suscriptores-ux-qw-live). Subirla o bajarla exige motivo en este campo. 96: se suma portal-users-warehouse-live.spec.ts (1 prueba, categoría Compras y almacén, migración 253).",
+    "passed": 98,
+    "reason": "ADR-122: solo las specs con API real, 97 pruebas menos las 2 omisiones declaradas en skipped = 95. Derivada de la corrida 52330069681 (37d30de7): de 1.328 listadas, «E2E portal» omitió 78 por falta de API real; son 97 aquí al sumar las 19 simuladas que comparten archivo con ellas (18 de busqueda-global y 1 de crm-suscriptores-ux-qw-live). Subirla o bajarla exige motivo en este campo. 96: se suma portal-users-warehouse-live.spec.ts (1 prueba, categoría Compras y almacén, migración 253). 98: se suma portal-unidades-moviles-live.spec.ts (2 pruebas, MOD12 unidades móviles, ADR-123).",
     "skipped": [
       {
         "file": "portal-mod05-deuda-fiscal-live.spec.ts",
@@ -27,7 +27,7 @@
   },
   "portal": {
     "shards": 4,
-    "specs": 90,
+    "specs": 91,
     "passed": 1250,
     "seconds": {
       "portal-reagendar-visita.spec.ts": 300,
@@ -35,7 +35,7 @@
       "portal-billing-ficha-tarjetas.spec.ts": 165,
       "portal-billing-menu-movil.spec.ts": 150
     },
-    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). 90 specs: se suma portal-users-warehouse-live.spec.ts, que aquí se omite y corre en R4.1. Bajar passed o specs exige motivo en este campo."
+    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). 90 specs: se suma portal-users-warehouse-live.spec.ts, que aquí se omite y corre en R4.1. 91: igual con portal-unidades-moviles-live.spec.ts. Bajar passed o specs exige motivo en este campo."
   },
   "groups": [
     {
@@ -152,6 +152,10 @@
     {
       "file": "portal-settings-reglas-live.spec.ts",
       "shard": 2
+    },
+    {
+      "file": "portal-unidades-moviles-live.spec.ts",
+      "shard": 3
     },
     {
       "file": "portal-users-warehouse-live.spec.ts",

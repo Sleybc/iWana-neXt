@@ -161,6 +161,11 @@ async function fixture(
       `RVD-${f.destination.slice(0, 8)}`,
     ],
   );
+  // Toda unidad móvil tiene un responsable vigente (migración 255).
+  await sql(
+    `INSERT INTO mobile_unit_members (tenant_id,location_id,user_id,role) VALUES ($1,$2,$3,'LEAD')`,
+    [tenantId, f.source, custodyId],
+  );
   const subscriber = randomUUID();
   const originalContext =
     options.rejection === 'REVERSAL_ORIGINAL_NOT_FOUND' ? randomUUID() : f.order;
@@ -553,6 +558,8 @@ test.describe('MOD11 ↔ MOD12 reverso con stack vivo (V4-R)', () => {
       ]),
     ).toEqual(evidenceBefore);
     await portal(page, f);
+    // Desde f3ef53e2 el historial de un requisito se ve al abrirlo en el índice de la orden.
+    await page.getByRole('button', { name: /Equipo sintético/ }).click();
     await expect(page.getByText('Corrección posterior al cierre.', { exact: true })).toBeVisible();
   });
   test('RA-05 técnico y supervisor fuera de sede denegados', async () => {

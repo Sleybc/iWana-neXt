@@ -23,6 +23,7 @@ import { IBillingStandingReadPort } from '../requests/ports/billing-standing-rea
 import { AssuranceTitularErasureParticipant } from '../../assurance/privacy/assurance-titular-erasure.participant';
 import { NetworkTitularErasureParticipant } from '../../network/privacy/network-titular-erasure.participant';
 import { SupplierProfileReadAdapter } from '../../inventory/privacy/supplier-profile-read.adapter';
+import { InventoryTitularErasureParticipant } from '../../inventory/privacy/inventory-titular-erasure.participant';
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
 import { IPqrRetentionReadPort } from '../requests/ports/pqr-retention-read.port';
 import { IContractStandingReadPort } from '../requests/ports/contract-standing-read.port';
@@ -353,6 +354,7 @@ describeWithDb('RetentionExpiry por titular en PostgreSQL real', () => {
         AssuranceTitularErasureParticipant,
         NetworkTitularErasureParticipant,
         SupplierProfileReadAdapter,
+        InventoryTitularErasureParticipant,
         CrmPersonalDataErasureAdapter,
         { provide: IPersonalDataErasurePort, useExisting: CrmPersonalDataErasureAdapter },
         ConservationDutyService,

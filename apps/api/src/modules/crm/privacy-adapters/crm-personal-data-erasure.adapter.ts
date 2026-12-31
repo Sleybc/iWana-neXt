@@ -35,6 +35,7 @@ import { ExecutionOrderTitularErasureParticipant } from '../../tasks/privacy/exe
 import { OperationalTaskTitularErasureParticipant } from '../../tasks/privacy/operational-task-titular-erasure.participant';
 import { BillingTitularErasureParticipant } from '../../billing/privacy/billing-titular-erasure.participant';
 import { MigrationTitularErasureParticipant } from '../../migration/privacy/migration-titular-erasure.participant';
+import { InventoryTitularErasureParticipant } from '../../inventory/privacy/inventory-titular-erasure.participant';
 import {
   columnOf,
   readTenantColumns,
@@ -117,13 +118,15 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     @Optional()
     @Inject(STORAGE_PORT)
     private readonly storage?: StoragePort,
+    @Inject(InventoryTitularErasureParticipant)
+    inventory?: InventoryTitularErasureParticipant,
   ) {
     super();
     // Sin valores por defecto: un cableado olvidado fallaba en silencio con
     // participantes creados con un ConfigService vacío. Falla cerrado aquí.
-    if (!assurance || !network || !suppliers) {
+    if (!assurance || !network || !suppliers || !inventory) {
       throw new Error(
-        'CrmPersonalDataErasureAdapter exige assurance, network y suppliers; registra sus módulos.',
+        'CrmPersonalDataErasureAdapter exige assurance, network, suppliers e inventory; registra sus módulos.',
       );
     }
     this.assurance = assurance;
@@ -141,6 +144,7 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
       { name: 'media', participant: media },
       ...(billing ? [{ name: 'billing', participant: billing }] : []),
       ...(migration ? [{ name: 'migration', participant: migration }] : []),
+      { name: 'inventory', participant: inventory },
     ];
   }
 

@@ -416,4 +416,25 @@ describe('InventoryController Swagger', () => {
     expect(document.paths['/inventory/items']?.post?.responses['403']).toBeDefined();
     expect(document.paths['/inventory/items/{id}']?.patch?.responses['403']).toBeDefined();
   });
+
+  it('la lectura de una baja declara cuándo ocurrió y el relevo que la originó', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const ref = { $ref: '#/components/schemas/WriteOffRecordDto' };
+    const bodyOf = (path: string, method: 'get' | 'post', status: string) =>
+      (document.paths[path]?.[method]?.responses[status] as { content?: Record<string, unknown> })
+        ?.content?.['application/json'];
+    expect(bodyOf('/inventory/write-offs/{id}', 'get', '200')).toEqual({ schema: ref });
+    expect(bodyOf('/inventory/write-offs', 'post', '201')).toEqual({ schema: ref });
+    expect(bodyOf('/inventory/write-offs/{id}/reject', 'post', '201')).toEqual({ schema: ref });
+    expect(bodyOf('/inventory/write-offs', 'get', '200')).toMatchObject({
+      schema: { properties: { data: { items: ref } } },
+    });
+    expect(document.components?.schemas?.['WriteOffRecordDto']).toMatchObject({
+      properties: {
+        occurredOn: { type: 'string', format: 'date', nullable: true },
+        occurredTime: { type: 'string', nullable: true },
+        handoverId: { type: 'string', format: 'uuid', nullable: true },
+      },
+    });
+  });
 });

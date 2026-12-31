@@ -33,6 +33,7 @@ import {
 import { hmacPii, resolvePiiHashKey } from '../common/crypto/pii-hash-key.util';
 import { CrmPersonalDataErasureAdapter } from '../modules/crm/privacy-adapters/crm-personal-data-erasure.adapter';
 import { MigrationTitularErasureParticipant } from '../modules/migration/privacy/migration-titular-erasure.participant';
+import { InventoryTitularErasureParticipant } from '../modules/inventory/privacy/inventory-titular-erasure.participant';
 import { CrmTitularErasureParticipant } from '../modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
 import { MediaTitularErasureParticipant } from '../modules/media/privacy/media-titular-erasure.participant';
 import { PartyTitularErasureParticipant } from '../modules/parties/privacy/party-titular-erasure.participant';
@@ -1571,6 +1572,7 @@ export function createErasureAdapter(
     new SupplierProfileReadAdapter(),
     new MigrationTitularErasureParticipant(config),
     storage,
+    new InventoryTitularErasureParticipant(config),
   );
 }
 
@@ -1905,6 +1907,8 @@ export function cliErrorMessage(error: unknown): string {
     return 'El alcance cambió mientras se ejecutaba: repite el dry-run, revísalo y vuelve a intentarlo. No se aplicaron cambios.';
   if (code === 'PRIVACY_ERASURE_SUPPLIER_PROFILE')
     return 'El titular es proveedor: tiene ese rol vigente en Terceros, un perfil de proveedor o compras registradas. Requiere resolución manual. No se aplicaron cambios.';
+  if (code === 'PRIVACY_ERASURE_MOBILE_UNIT_OPEN')
+    return 'Una unidad móvil de la persona tiene una baja, una diferencia o un relevo sin resolver. Resuélvelo en Inventario y vuelve a intentarlo. No se aplicaron cambios.';
   return 'La operación no se completó. No se exponen detalles sensibles; verifica la conexión y el alcance operativo.';
 }
 

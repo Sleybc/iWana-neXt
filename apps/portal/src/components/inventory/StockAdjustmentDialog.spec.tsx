@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { inventoryApi } from '@/lib/api-client';
+import { ApiError, inventoryApi } from '@/lib/api-client';
+import { STOCK_ADJUSTMENT_REASON_LABELS } from './inventory-labels';
 import { StockAdjustmentDialog } from './StockAdjustmentDialog';
 import { UNREADABLE_NUMBER_MESSAGE } from './decimal-cents';
 
@@ -149,5 +150,36 @@ describe('StockAdjustmentDialog', () => {
 
     expect(screen.getByText(UNREADABLE_NUMBER_MESSAGE)).toBeInTheDocument();
     expect(createAdjustmentMock).not.toHaveBeenCalled();
+  });
+
+  it('en una unidad móvil solo descuenta como corrección y muestra el 403 sin perder lo escrito', async () => {
+    const user = userEvent.setup();
+    Element.prototype.scrollIntoView = jest.fn();
+    jest.spyOn(inventoryApi, 'listLocations').mockResolvedValue({
+      data: [{ id: 'loc-001', name: 'Unidad 01' }],
+      meta: { hasMore: false, nextCursor: null },
+    } as never);
+    const message = 'No puedes ajustar una unidad que integras o apoyas. Pídelo a otra persona.';
+    createAdjustmentMock.mockRejectedValue(new ApiError(403, 'FORBIDDEN', message));
+    render(<StockAdjustmentDialog open onClose={jest.fn()} onAdjustmentRegistered={jest.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Producto' }));
+    await user.click(screen.getByRole('button', { name: 'Bodega' }));
+    await user.click(screen.getByRole('combobox', { name: /Razón/ }));
+    await user.click(screen.getByRole('option', { name: STOCK_ADJUSTMENT_REASON_LABELS.DAMAGE }));
+    await user.click(screen.getByRole('combobox', { name: /Dirección/ }));
+    await user.click(screen.getByRole('option', { name: 'Salida' }));
+
+    expect(await screen.findByText(/Lo perdido o dañado se tramita en Bajas/)).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: /Razón/ }));
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    await user.type(screen.getByRole('textbox', { name: 'Nota' }), 'Se anotó dos veces');
+    await user.click(screen.getByRole('button', { name: 'Registrar ajuste' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(createAdjustmentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'CORRECTION', quantityDelta: -1 }),
+    );
+    expect(screen.getByRole('textbox', { name: 'Nota' })).toHaveValue('Se anotó dos veces');
   });
 });

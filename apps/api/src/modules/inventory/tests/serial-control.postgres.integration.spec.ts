@@ -59,6 +59,8 @@ import { SerializedAssetService } from '../services/serialized-asset.service';
 import { StockBalanceService } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { WriteOffService } from '../services/write-off.service';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
+import { writeOffRespondersForTest } from './helpers/write-off-responders.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -326,8 +328,9 @@ const ELSEWHERE = 'El equipo no figura en la ubicación indicada. Revisa dónde 
       } as never,
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
-    writeOffs = new WriteOffService(dataSource, ledger, publisher);
+    writeOffs = new WriteOffService(dataSource, ledger, publisher, writeOffRespondersForTest());
   }, 300_000);
 
   afterAll(async () => {

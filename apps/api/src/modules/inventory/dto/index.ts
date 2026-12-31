@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { OccurredTimeSchema } from './mobile-units.dto';
 import { Allow, ValidateNested } from 'class-validator';
 import { z } from 'zod';
 import {
@@ -52,6 +53,8 @@ import {
   type PurchaseRequestSummary,
   type StockIssueSummary,
   type StockCountSummary,
+  WRITE_OFF_SIDES,
+  type WriteOffSide,
 } from '@iwana/shared';
 import type { InventoryUnitOfMeasureCode, RefurbishMaterialRequest } from '@iwana/shared';
 import type {
@@ -3640,6 +3643,9 @@ export const WriteOffAssetSchema = z
     reason: z.nativeEnum(WriteOffReason),
     notes: optionalTrimmedString(4000),
     idempotencyKey: optionalTrimmedString(160),
+    occurredOn: z.iso.date().optional(),
+    occurredTime: OccurredTimeSchema.optional(),
+    side: z.enum(WRITE_OFF_SIDES).optional(),
   })
   .refine((value) => Boolean(value.serializedAssetId || value.itemId), {
     message: 'Debe enviar serializedAssetId o itemId.',
@@ -3681,6 +3687,28 @@ export class WriteOffAssetDto {
   @ApiPropertyOptional()
   @Allow()
   idempotencyKey?: string | null;
+
+  @ApiPropertyOptional({
+    format: 'date',
+    description:
+      'Fecha de lo ocurrido, en la zona de la empresa. Obligatoria si la ubicación, o la última ' +
+      'de un equipo en tránsito, es una unidad móvil; nunca futura.',
+  })
+  @Allow()
+  occurredOn?: string;
+
+  @ApiPropertyOptional({ example: '14:30', description: 'Hora de lo ocurrido, HH:mm.' })
+  @Allow()
+  occurredTime?: string;
+
+  @ApiPropertyOptional({
+    enum: WRITE_OFF_SIDES,
+    description:
+      'Antes o después del relevo. Solo, y siempre, si ese día hubo uno en la unidad y no se ' +
+      'indica la hora.',
+  })
+  @Allow()
+  side?: WriteOffSide;
 }
 
 const supplierContactSchema = z.object({

@@ -40,10 +40,6 @@ const MOBILE_LOCATION_TYPES = new Set<StockLocationType>([
   StockLocationType.MOBILE_CREW,
 ]);
 
-function isMobileLocationType(type: StockLocationType): boolean {
-  return MOBILE_LOCATION_TYPES.has(type);
-}
-
 function isUniqueViolation(
   error: unknown,
 ): error is QueryFailedError & { driverError?: { code?: string } } {
@@ -54,17 +50,21 @@ function isUniqueViolation(
 export class StockLocationService {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  private assertMobileLocationResponsible(
-    type: StockLocationType,
-    status: StockLocationStatus,
-    responsibleRefId: string | null | undefined,
+  /**
+   * El estado y el responsable de una unidad los escribe `MobileUnitService` junto con sus
+   * vigencias (ADR-123 D2). Repetir el valor vigente se admite: el formulario envía todo.
+   */
+  private assertMobileUnitUntouched(
+    location: StockLocation,
+    { status, responsibleRefId }: UpdateStockLocationInput,
   ) {
-    if (status !== StockLocationStatus.ACTIVE) {
-      return;
-    }
-
-    if (isMobileLocationType(type) && !responsibleRefId) {
-      throw new BadRequestException('La bodega móvil requiere responsable.');
+    const changes =
+      (status !== undefined && status !== location.status) ||
+      (responsibleRefId !== undefined && (responsibleRefId ?? null) !== location.responsibleRefId);
+    if (changes && MOBILE_LOCATION_TYPES.has(location.type)) {
+      throw new ConflictException(
+        'El estado y el responsable de una unidad móvil se cambian en Unidades móviles.',
+      );
     }
   }
 
@@ -194,11 +194,9 @@ export class StockLocationService {
     const validated = CreateStockLocationSchema.parse(input);
     const normalizedCode = validated.code?.trim();
 
-    this.assertMobileLocationResponsible(
-      validated.type,
-      validated.status,
-      validated.responsibleRefId,
-    );
+    if (MOBILE_LOCATION_TYPES.has(validated.type)) {
+      throw new BadRequestException('Las bodegas móviles se crean en Unidades móviles.');
+    }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       await acquireLocationCodeLock(qr.manager, tenantId);
@@ -230,7 +228,7 @@ export class StockLocationService {
         );
       } catch (error) {
         if (isUniqueViolation(error)) {
-          throw new ConflictException('Ya existe una bodega móvil activa para ese responsable.');
+          throw new ConflictException('Ya existe una ubicación con ese código.');
         }
 
         throw error;
@@ -238,7 +236,7 @@ export class StockLocationService {
     });
   }
 
-  private async loadTenantLocationCodes(
+  async loadTenantLocationCodes(
     manager: DataSource['manager'],
     tenantId: string,
   ): Promise<string[]> {
@@ -258,37 +256,27 @@ export class StockLocationService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const location = await qr.manager.findOne(StockLocation, {
         where: { id, tenantId },
+        // Sin bloqueo, guardar tras un cierre de unidad simultáneo la reabriría.
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!location) {
         throw new NotFoundException('La ubicación solicitada no existe.');
       }
 
-      const nextStatus = validated.status ?? location.status;
-      const nextResponsibleRefId =
-        validated.responsibleRefId !== undefined
-          ? (validated.responsibleRefId ?? null)
-          : location.responsibleRefId;
-
-      this.assertMobileLocationResponsible(location.type, nextStatus, nextResponsibleRefId);
+      this.assertMobileUnitUntouched(location, validated);
 
       location.name = validated.name ?? location.name;
-      location.status = nextStatus;
-      location.responsibleRefId = nextResponsibleRefId;
+      location.status = validated.status ?? location.status;
+      if (validated.responsibleRefId !== undefined) {
+        location.responsibleRefId = validated.responsibleRefId ?? null;
+      }
 
       if (validated.maxCapacity !== undefined) {
         location.maxCapacity =
           validated.maxCapacity != null ? validated.maxCapacity.toFixed(2) : null;
       }
-      try {
-        return await qr.manager.save(StockLocation, location);
-      } catch (error) {
-        if (isUniqueViolation(error)) {
-          throw new ConflictException('Ya existe una bodega móvil activa para ese responsable.');
-        }
-
-        throw error;
-      }
+      return qr.manager.save(StockLocation, location);
     });
   }
 }

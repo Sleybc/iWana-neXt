@@ -36,6 +36,7 @@ export const INVENTORY_NAV_GROUPS: ModuleSubnavGroup[] = [
     label: 'Operación',
     items: [
       { id: 'stock', label: 'Existencias', icon: Warehouse },
+      { id: 'mobile-units', label: 'Unidades móviles', icon: Truck },
       { id: 'issues', label: 'Salidas', icon: ArrowUpFromLine },
       { id: 'counts', label: 'Conteos', icon: ClipboardCheck },
     ],

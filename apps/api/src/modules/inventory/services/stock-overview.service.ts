@@ -34,14 +34,14 @@ function typesInGroup(group: StockLocationGroup): StockLocationType[] {
   );
 }
 
-const SERIAL_TRACKING = sqlList([
+export const SERIAL_TRACKING = sqlList([
   InventoryTrackingMode.SERIALIZED,
   InventoryTrackingMode.FIXED_ASSET,
 ]);
 const MOBILE_TYPES = sqlList(typesInGroup('custody'));
 const WAREHOUSE_TYPES = sqlList(typesInGroup('warehouse'));
 /** Un equipo en estos estados ya no está en poder de nadie. */
-const GONE_ASSET_STATUSES = sqlList(ASSET_TERMINAL_STATUSES);
+export const GONE_ASSET_STATUSES = sqlList(ASSET_TERMINAL_STATUSES);
 /** Los pares reversado/reverso se anulan: no cuentan como entrada. */
 const LIVE_MOVEMENT = 'NOT m.is_reversal AND m.reversed_by_movement_id IS NULL';
 

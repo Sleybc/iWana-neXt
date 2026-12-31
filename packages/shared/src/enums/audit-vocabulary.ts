@@ -200,6 +200,10 @@ const AUDIT_ENTITY_TYPE_LABELS: Record<string, string> = {
   InventoryItem: 'producto operativo',
   inventory_item: 'producto operativo',
   Inventory: 'inventario',
+  MobileUnit: 'unidad móvil',
+  MobileUnitAbsence: 'apoyo o ausencia de unidad móvil',
+  MobileUnitConfirmation: 'confirmación de unidad móvil',
+  MobileUnitHandover: 'relevo de unidad móvil',
   Purchasing: 'compra',
 
   // Red

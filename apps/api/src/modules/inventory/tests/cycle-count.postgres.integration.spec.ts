@@ -61,6 +61,7 @@ import {
 } from '../services/stock-balance.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { holdWhile } from './support/hold-while';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -152,6 +153,7 @@ const { tenantId } = tenant;
       new InventoryCostingService(),
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
     service = new CycleCountService(dataSource, ledger, publisher);
   }, 300_000);

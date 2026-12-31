@@ -93,6 +93,7 @@ test.describe('Usuarios · categoría Compras y almacén (live)', () => {
       expect([...effectivePermissions].sort()).toEqual([
         'commercial.catalog.read',
         'inventory.costs.read',
+        'inventory.mobile_units.manage',
         'inventory.purchasing.manage',
         'inventory.purchasing.read',
         'inventory.stock.manage',

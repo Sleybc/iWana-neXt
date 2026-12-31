@@ -73,6 +73,24 @@ export class InventoryWriteOff {
   @Column({ name: 'rejection_notes', type: 'text', nullable: true })
   rejectionNotes: string | null;
 
+  /** Fecha y hora del hecho (ADR-123 D6). No cambian después de crear la baja (migración 255). */
+  @Column({ name: 'occurred_on', type: 'date', nullable: true })
+  occurredOn: string | null;
+
+  @Column({ name: 'occurred_time', type: 'time', nullable: true })
+  occurredTime: string | null;
+
+  /** Relevo cuyo faltante originó la baja. */
+  @Column({ name: 'handover_id', type: 'uuid', nullable: true })
+  handoverId: string | null;
+
+  /**
+   * Quiénes respondían, congelado al crearla. Fuera de las lecturas por defecto: solo se pide para
+   * quien tenga `inventory.mobile_units.manage` o `inventory.stock.adjust` (B-1).
+   */
+  @Column({ type: 'jsonb', nullable: true, select: false })
+  responders?: unknown;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

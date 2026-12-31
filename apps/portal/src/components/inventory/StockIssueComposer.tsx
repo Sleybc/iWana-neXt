@@ -88,6 +88,7 @@ import {
   validateStockIssueDraftLines,
 } from './stock-issue-submit';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
+import { MobileUnitDeliveryNotice } from './mobile-units/MobileUnitDeliveryNotice';
 
 /** Disponible por condición para la fila del buscador (dato, no control). */
 export interface StockIssueCatalogConditionBreakdown {
@@ -230,6 +231,8 @@ function withSingleLotPreselection(
 export interface StockIssueComposerProps {
   mode?: StockIssueComposerMode;
   editIssue?: StockIssueDetailRecord | null;
+  /** Unidad móvil que recibe, cuando la salida se abre desde ella. */
+  initialDestinationId?: string | null | undefined;
   isSubmitting?: boolean;
   error?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
@@ -241,6 +244,7 @@ export interface StockIssueComposerProps {
 export function StockIssueComposer({
   mode = 'create',
   editIssue = null,
+  initialDestinationId = null,
   isSubmitting = false,
   error = null,
   onDirtyChange,
@@ -252,7 +256,7 @@ export function StockIssueComposer({
   const [type, setType] = useState<StockIssueType>(StockIssueType.TECHNICIAN_CUSTODY);
   const [sourceLocationId, setSourceLocationId] = useState('');
   const [sourceLocationLabel, setSourceLocationLabel] = useState<string | null>(null);
-  const [destinationLocationId, setDestinationLocationId] = useState('');
+  const [destinationLocationId, setDestinationLocationId] = useState(initialDestinationId ?? '');
   const [destinationLocationLabel, setDestinationLocationLabel] = useState<string | null>(null);
   const [commercialRefId, setCommercialRefId] = useState('');
   const [originRefId, setOriginRefId] = useState('');
@@ -405,7 +409,7 @@ export function StockIssueComposer({
 
     return Boolean(
       sourceLocationId ||
-      destinationLocationId ||
+      (destinationLocationId && destinationLocationId !== initialDestinationId) ||
       commercialRefId.trim() ||
       originRefId.trim() ||
       costCenter.trim() ||
@@ -424,6 +428,7 @@ export function StockIssueComposer({
     reason,
     catalogSearch,
     draft.lines.length,
+    initialDestinationId,
   ]);
 
   // Debounce 300 de la búsqueda: el mismo endpoint B1 resuelve `q` en servidor
@@ -1070,7 +1075,11 @@ export function StockIssueComposer({
             setDestinationLocationId('');
             setDestinationLocationLabel(null);
           }}
-          options={TYPE_OPTIONS}
+          // La cuadrilla es hoy una unidad móvil: esa salida solo se lee en las antiguas.
+          options={TYPE_OPTIONS.filter(
+            (option) =>
+              option.value !== StockIssueType.CREW_CUSTODY || editIssue?.type === option.value,
+          )}
         />
         <InventoryLocationPicker
           id="issue-source"
@@ -1123,6 +1132,12 @@ export function StockIssueComposer({
           </>
         ) : null}
       </div>
+      {type === StockIssueType.TECHNICIAN_CUSTODY && destinationLocationId ? (
+        <MobileUnitDeliveryNotice
+          unitId={destinationLocationId}
+          onUnitName={(name) => setDestinationLocationLabel((current) => current ?? name)}
+        />
+      ) : null}
     </section>
   );
 

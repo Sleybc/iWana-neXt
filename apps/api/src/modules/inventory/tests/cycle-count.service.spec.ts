@@ -47,6 +47,7 @@ describe('CycleCountService', () => {
   const runInTenantSchemaMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
   const stockLedgerService = {
     recordMovementWithManager: jest.fn(),
+    assertCanCorrectLocationWithManager: jest.fn().mockResolvedValue(false),
   };
   const domainEventPublisher = {
     captureItemSnapshots: jest.fn().mockResolvedValue(new Map()),

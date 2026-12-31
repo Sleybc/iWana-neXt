@@ -86,6 +86,8 @@ import { StockIssueService } from '../services/stock-issue.service';
 import { StockLedgerService } from '../services/stock-ledger.service';
 import { StockOverviewService } from '../services/stock-overview.service';
 import { WriteOffService } from '../services/write-off.service';
+import { mobileUnitConfirmationsForTest } from './helpers/mobile-unit-confirmations.fixture';
+import { writeOffRespondersForTest } from './helpers/write-off-responders.fixture';
 
 const enabled = process.env.IWANA_DB_INTEGRATION_AVAILABLE === 'true';
 
@@ -234,8 +236,9 @@ const DAMAGED_MATERIAL =
       costing,
       loans,
       publisher,
+      mobileUnitConfirmationsForTest(),
     );
-    writeOffs = new WriteOffService(dataSource, ledger, publisher);
+    writeOffs = new WriteOffService(dataSource, ledger, publisher, writeOffRespondersForTest());
     receipts = new GoodsReceiptService(
       dataSource,
       // Solo se usa la lectura de la orden.

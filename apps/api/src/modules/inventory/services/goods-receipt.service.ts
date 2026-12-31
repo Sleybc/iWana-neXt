@@ -22,10 +22,8 @@ import {
 import {
   AssetLifecycleEventType,
   GoodsReceiptStatus,
-  InventoryResponsibleType,
   InventoryTrackingMode,
   PurchaseOrderStatus,
-  SerializedAssetStatus,
   StockMovementOrigin,
 } from '@iwana/shared';
 import { ReceivePurchaseOrderInput, ReceivePurchaseOrderSchema } from '../dto';
@@ -36,7 +34,10 @@ import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { syncPurchaseRequestWithOrders } from './purchase-request-sync';
 import { PurchasingService, toCents } from './purchasing.service';
 import { InventoryCostingService } from './inventory-costing.service';
-import { assertActiveDestinationWithManager } from './destination-location.util';
+import {
+  assertActiveDestinationWithManager,
+  resolveReceivedAssetCustody,
+} from './destination-location.util';
 import { acquireIdempotencyTransactionLock } from './inventory-postgres.util';
 import { lockPurchaseEntryWithManager } from './movement-locks.util';
 import {
@@ -159,17 +160,17 @@ export class GoodsReceiptService {
             );
           }
 
-          await assertActiveDestinationWithManager(
-            manager,
-            tenantId,
-            validated.destinationLocationId,
-          );
-
           await lockPurchaseEntryWithManager(
             manager,
             tenantId,
             validated.destinationLocationId,
             validated.lines,
+          );
+          // Tras el bloqueo: una unidad pudo cerrarse o cambiar de responsable mientras se esperaba.
+          const destination = await assertActiveDestinationWithManager(
+            manager,
+            tenantId,
+            validated.destinationLocationId,
           );
 
           const purchaseOrderLines = await manager.find(PurchaseOrderLine, {
@@ -358,10 +359,8 @@ export class GoodsReceiptService {
 
                   assetTransitions.push({
                     serializedAssetId: asset.id,
-                    toStatus: SerializedAssetStatus.AVAILABLE,
+                    ...resolveReceivedAssetCustody(destination),
                     currentLocationId: validated.destinationLocationId,
-                    currentResponsibleType: InventoryResponsibleType.WAREHOUSE,
-                    currentResponsibleRefId: null,
                     eventType: AssetLifecycleEventType.RECEIVED,
                   });
                 }
