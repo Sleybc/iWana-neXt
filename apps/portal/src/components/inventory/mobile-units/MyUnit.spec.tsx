@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AccessPermissionKey } from '@iwana/shared';
 import { ApiError, inventoryApi } from '@/lib/api-client';
 import { myUnit } from './mobile-unit.fixture';
 import { MyUnit } from './MyUnit';
@@ -14,10 +15,20 @@ jest.mock('@/lib/api-client', () => {
   };
 });
 
+const mockGranted = new Set<AccessPermissionKey>();
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => ({
+    hasPermission: (permission: AccessPermissionKey) => mockGranted.has(permission),
+  }),
+}));
+
 const api = inventoryApi.myUnit as jest.Mocked<typeof inventoryApi.myUnit>;
 
 describe('MyUnit', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGranted.clear();
+  });
 
   it('pone lo pendiente primero y no ofrece acciones de gestión', async () => {
     api.get.mockResolvedValue(myUnit);
@@ -115,5 +126,44 @@ describe('MyUnit', () => {
 
     expect(await screen.findByText('Aún no estás en una unidad')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  });
+
+  const grantManagement = () => {
+    mockGranted.add(AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE);
+    mockGranted.add(AccessPermissionKey.INVENTORY_STOCK_READ);
+  };
+
+  it('a quien gestiona unidades y no integra ninguna le enlaza la gestión', async () => {
+    grantManagement();
+    api.get.mockResolvedValue({ places: [], confirmations: [] });
+    render(<MyUnit />);
+
+    expect(await screen.findByRole('link', { name: 'Ir a Unidades móviles' })).toHaveAttribute(
+      'href',
+      '/dashboard/inventory?tab=mobile-units',
+    );
+    expect(screen.getByText('Aún no estás en una unidad')).toBeInTheDocument();
+    expect(screen.getByText(/Esta pantalla es para quienes integran/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['sin gestión', AccessPermissionKey.INVENTORY_STOCK_READ],
+    ['sin lectura de inventario', AccessPermissionKey.INVENTORY_MOBILE_UNITS_MANAGE],
+  ])('%s conserva el mensaje actual sin enlace', async (_case, permission) => {
+    mockGranted.add(permission);
+    api.get.mockResolvedValue({ places: [], confirmations: [] });
+    render(<MyUnit />);
+
+    expect(await screen.findByText(/Cuando Compras y almacén te agregue/)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('a quien gestiona e integra una unidad no le añade el enlace', async () => {
+    grantManagement();
+    api.get.mockResolvedValue(myUnit);
+    render(<MyUnit />);
+
+    expect(await screen.findByRole('radio', { name: 'Pendientes (1)' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ir a Unidades móviles' })).not.toBeInTheDocument();
   });
 });

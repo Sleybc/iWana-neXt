@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   AlertDescription,
   Avatar,
   Badge,
+  buttonVariants,
   Card,
   CardContent,
   EmptyState,
@@ -13,7 +15,9 @@ import {
   SegmentedControl,
   SkeletonBlock,
 } from '@iwana/ui';
+import { AccessPermissionKey } from '@iwana/shared';
 import type { MyUnit as MyUnitRecord, MyUnitConfirmation, MyUnitPlace } from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useOptionalAuth } from '@/components/auth/AuthProvider';
 import { useSessionUser } from '@/components/auth/use-session-user';
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
@@ -28,6 +32,7 @@ import {
   formatUnitDay,
   LIST,
   mobileUnitErrorMessage,
+  MOBILE_UNITS_MANAGE,
   MUTED,
   ROLE_LABELS,
   TITLE,
@@ -141,6 +146,10 @@ function Team({ place }: { place: MyUnitPlace }) {
 
 export function MyUnit() {
   const auth = useOptionalAuth();
+  const { hasPermission } = usePermissions();
+  // Sin lectura de inventario, el enlace a la gestión llevaría a una sección restringida.
+  const canManageUnits =
+    hasPermission(MOBILE_UNITS_MANAGE) && hasPermission(AccessPermissionKey.INVENTORY_STOCK_READ);
   const [readFailed, setReadFailed] = useState(false);
   const sessionUser = useSessionUser(auth?.user ?? null, readFailed);
   const userId = sessionUser?.id ?? '';
@@ -258,7 +267,21 @@ export function MyUnit() {
         <EmptyState
           variant="block"
           title="Aún no estás en una unidad"
-          message="Cuando Compras y almacén te agregue, aquí verás lo que tienes a cargo."
+          message={
+            canManageUnits
+              ? 'Esta pantalla es para quienes integran una unidad. Para crearlas o administrarlas, ve a Unidades móviles.'
+              : 'Cuando Compras y almacén te agregue, aquí verás lo que tienes a cargo.'
+          }
+          action={
+            canManageUnits ? (
+              <Link
+                href="/dashboard/inventory?tab=mobile-units"
+                className={buttonVariants({ variant: 'primary' })}
+              >
+                Ir a Unidades móviles
+              </Link>
+            ) : undefined
+          }
         />
       ) : (
         <>

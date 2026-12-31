@@ -2,7 +2,8 @@
   "unreleased": [
     "En Perfiles de acceso, cada perfil tiene «Cambiar accesos» y el buscador encuentra permisos en todas las secciones. Si abres otro perfil sin guardar, el sistema te avisa antes de descartar los cambios.",
     "En Importaciones, revertir un lote retira todo lo que trajo aunque sus archivos ya se hayan eliminado. Si un cliente del lote tiene un trámite de privacidad abierto, el sistema no lo revierte y te dice el motivo.",
-    "En Importaciones, un cliente cuyos datos se suprimieron no se vuelve a crear al subir su archivo de UISP. Los demás clientes del lote se importan con normalidad."
+    "En Importaciones, un cliente cuyos datos se suprimieron no se vuelve a crear al subir su archivo de UISP. Los demás clientes del lote se importan con normalidad.",
+    "En Mi unidad, si administras unidades móviles y no integras ninguna, verás que la pantalla es para quienes las integran y un enlace para ir a Unidades móviles."
   ],
   "releases": [
     {

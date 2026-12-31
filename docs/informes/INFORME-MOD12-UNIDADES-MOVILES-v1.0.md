@@ -47,7 +47,12 @@ Decisiones del dueño del 2026-12-31: la ampliación de ADR-123 D11.
 
 **G6.5:** `9b32065f`, run 52951809959, 23 de 23 jobs en verde en el intento 2. El primero falló en `portal-network-provisioning-live.spec.ts:1203`, ajeno a esta fase: leía una sola vez la activación comercial, que el worker completa después de marcar el servicio como activo. El dueño autorizó relanzarlo.
 
-**Despliegue:** de `230cc595` a `9b32065f`, 22 s de ventana, migración 255 aplicada, CA-11 93/93 y sin errores en los registros de las aplicaciones. Acta en la carpeta `iwana-release-9b32065f.8Bc7wK` del equipo. Pendiente del Administrador: el punto 2 de §4.
+**Despliegue:** de `230cc595` a `9b32065f`, 22 s de ventana, migración 255 aplicada, CA-11 93/93 y sin errores en los registros de las aplicaciones. Acta en la carpeta `iwana-release-9b32065f.8Bc7wK` del equipo. Punto 2 de §4 hecho por el Administrador el 2026-12-31.
+
+**Después del cierre (2026-12-31):**
+
+- `6e50c39b`, permisos más fáciles de encontrar en Perfiles de acceso: G6.5 GO, run 52969737990, 23 de 23.
+- «Mi unidad» explica a quien gestiona unidades y no integra ninguna que la pantalla es personal, y enlaza a Unidades móviles. No cambia permisos.
 
 ## 3. Revisiones independientes
 
@@ -63,7 +68,7 @@ El E2E encontró que `pnpm --filter @iwana/api build` fallaba por un ayudante de
 ## 4. Antes de desplegar
 
 1. Leer en el entorno estable las bodegas móviles activas. La migración 255 se detiene si hay una `MOBILE_CREW` activa, o una unidad sin responsable, con uno eliminado o compartido. Revisar también responsables inactivos o que no sean Técnico ni Contratista: la migración los carga. **Hecho el 2026-12-31:** el estable no tiene ninguna bodega ni producto y su última migración es la 254.
-2. Un Administrador añade «Gestionar unidades móviles» (`inventory.mobile_units.manage`) al perfil propio «Compras y almacén»: la migración solo toca las plantillas.
+2. Un Administrador añade «Crear unidades móviles y gestionar sus integrantes» (`inventory.mobile_units.manage`) al perfil propio «Compras y almacén»: la migración solo toca las plantillas.
 3. API, portal y migración salen juntos: la baja desde una unidad exige la fecha, que el portal anterior no envía.
 4. Si alguien de bodega integra una cuadrilla, otra persona registra las devoluciones de esa cuadrilla.
 
