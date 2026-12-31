@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { ApiError } from '@/lib/api-client';
 import { useOfferActivation } from './useOfferActivation';
 
@@ -21,11 +21,9 @@ describe('useOfferActivation · errores al activar', () => {
       jest.fn().mockRejectedValue(new ApiError(409, 'PROMOTION_USES_EXHAUSTED', 'detalle interno')),
     );
 
-    act(() => result.current.activate('promo-1', 'Verano'));
+    await act(async () => result.current.activate('promo-1', 'Verano'));
 
-    await waitFor(() =>
-      expect(result.current.error).toBe('Esta promoción agotó sus usos y no se puede activar.'),
-    );
+    expect(result.current.error).toBe('Esta promoción agotó sus usos y no se puede activar.');
   });
 
   it('otro 409 o un fallo cualquiera conserva el mensaje genérico, sin el texto del servidor', async () => {
@@ -33,11 +31,9 @@ describe('useOfferActivation · errores al activar', () => {
       jest.fn().mockRejectedValue(new ApiError(409, 'OTRO', 'detalle interno')),
     );
 
-    act(() => result.current.activate('promo-1', 'Verano'));
+    await act(async () => result.current.activate('promo-1', 'Verano'));
 
-    await waitFor(() =>
-      expect(result.current.error).toBe('No pudimos activar la promoción. Inténtalo de nuevo.'),
-    );
+    expect(result.current.error).toBe('No pudimos activar la promoción. Inténtalo de nuevo.');
   });
 });
 
@@ -62,15 +58,15 @@ describe('useOfferActivation · desactivar con confirmación', () => {
     const { result } = setup(setActive, onSuccess);
 
     act(() => result.current.requestDeactivate('promo-1', 'Verano'));
-    act(() => result.current.confirmDeactivate());
+    await act(async () => result.current.confirmDeactivate());
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(setActive).toHaveBeenCalledWith('promo-1', false);
     expect(onSuccess).toHaveBeenCalledWith(
       'Promoción desactivada: Verano. Se puede volver a activar.',
     );
     expect(result.current.target).toBeNull();
-    await waitFor(() => expect(result.current.busyId).toBeNull());
+    expect(result.current.busyId).toBeNull();
     expect(result.current.error).toBeNull();
   });
 
@@ -79,9 +75,9 @@ describe('useOfferActivation · desactivar con confirmación', () => {
     const onSuccess = jest.fn();
     const { result } = setup(setActive, onSuccess);
 
-    act(() => result.current.activate('promo-1', 'Verano'));
+    await act(async () => result.current.activate('promo-1', 'Verano'));
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('Promoción activada: Verano.'));
+    expect(onSuccess).toHaveBeenCalledWith('Promoción activada: Verano.');
     expect(setActive).toHaveBeenCalledWith('promo-1', true);
   });
 
@@ -91,16 +87,14 @@ describe('useOfferActivation · desactivar con confirmación', () => {
       .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'detalle interno'));
     const { result } = setup(setActive);
 
-    act(() => result.current.activate('promo-1', 'Verano'));
-    await waitFor(() =>
-      expect(result.current.error).toBe('No tienes permiso para activar la promoción.'),
-    );
+    await act(async () => result.current.activate('promo-1', 'Verano'));
+    expect(result.current.error).toBe('No tienes permiso para activar la promoción.');
 
     act(() => result.current.clearError());
     expect(result.current.error).toBeNull();
 
-    act(() => result.current.activate('promo-1', 'Verano'));
-    await waitFor(() => expect(result.current.error).not.toBeNull());
+    await act(async () => result.current.activate('promo-1', 'Verano'));
+    expect(result.current.error).not.toBeNull();
     act(() => result.current.requestDeactivate('promo-2', 'Otoño'));
     expect(result.current.error).toBeNull();
   });

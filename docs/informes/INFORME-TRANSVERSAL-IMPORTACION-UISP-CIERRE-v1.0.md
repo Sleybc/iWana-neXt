@@ -124,6 +124,8 @@ Volver a subir su ZIP ya no lo crea: se reconoce por la huella del documento que
 | Integración Postgres de los módulos tocados | 84 suites / 1144, 0 fallan; las omitidas pasan con Redis desechable |
 | Concurrencia con conexiones reales | Supresión y promoción cruzadas, sin interbloqueo ni recreación |
 | Seguridad · boundaries · pruebas ajustadas | GO en segunda pasada · sin violaciones · sin regresiones |
+| E2E con API real: importación y supresión (4 specs) | 13 de 13 en `0d6ae9b3` |
+| CI de `0d6ae9b3` (53018838105) | Rojo ajeno a esta entrega: `useOfferActivation.spec.ts` dependía del plazo de `waitFor`. Corregido en el commit siguiente |
 | Sin verificar | Recorrido en navegador de este caso |
 
 | Deuda o riesgo aceptado | Gravedad |
