@@ -59,7 +59,7 @@ Rutas relativas a `apps/api/src/modules/migration/` salvo que se indique otra.
 | `migration-simulation.service.ts`                                                           | Ejecuta la simulación y reemplaza las intermedias bajo `FOR UPDATE`                                                                       |
 | `migration-mappings.service.ts`                                                             | Equivalencias por tenant (§7)                                                                                                             |
 | `migration-promotion.service.ts`                                                            | Promoción, conciliación y «Actualizar autores» (§8)                                                                                       |
-| `migration-revert.service.ts` · `migration-purge.service.ts`                                | Reversión por lote (D7) · retención de 30 días (D10)                                                                                      |
+| `migration-revert.service.ts` · `migration-purge.service.ts`                                | Reversión por lote (D7) · retención de 30 días, borrado manual y aplazamiento hasta 90 (D10)                                                                                      |
 | `migration-source-connection.service.ts` · `uisp-api/*`                                     | Conector UISP: clave cifrada, huella TLS, cliente con defensa SSRF, `users/admins`, procesos, métodos de pago                             |
 | `migration-uisp-users.service.ts` · `migration-uisp-users-resolution.service.ts`            | Revisión del personal: traer, listar, crear, enlazar, descartar e invitar                                                                 |
 | `migration-import.processor.ts`                                                             | Único consumidor de la cola, en `apps/api` por [ADR-105](../adrs/ADR-105-Jobs-de-Dominio-Procesados-en-la-API.md); `concurrency: 1` (:48) |
@@ -139,7 +139,7 @@ stateDiagram-v2
   REVERTIDO --> [*] : Eliminar
 ```
 
-La purga es una marca aparte (`purged_at`), no un estado: un lote purgado ya no se promueve ni actualiza autores.
+La purga es una marca aparte (`purged_at`), no un estado: un lote purgado ya no se promueve, concilia ni actualiza autores. Purgar, borrar a mano y aplazar se excluyen por lote con `FOR UPDATE` (spec 2026-11-10 §3.4).
 
 ## 5. Subida y lectura del ZIP
 
@@ -318,7 +318,7 @@ flowchart LR
 | Clave de UISP · nombre y correo del personal | Cifrados; en K2; nunca en respuestas, logs ni auditoría; nombre y correo se purgan al resolver (CHECK) |
 | Documento y correo                           | Solo HMAC para coincidir                                                                               |
 | Auditoría, logs, colas                       | Solo ids, números de UISP, códigos y conteos                                                           |
-| Supresión del titular                        | Borra sus intermedias promovidas y las de sus dependientes, y adelanta la purga de los lotes           |
+| Supresión del titular                        | Borra sus intermedias y las de sus dependientes en los lotes sin purgar donde aparezca, y adelanta la purga de esos lotes           |
 
 Revisión de AI-SEC-ENG hecha para este HLD el 2026-11-28 (STRIDE, estática, sin informe aparte): sin hallazgos críticos ni altos; los suyos son M-1, M-2 y B-1 a B-3 de §16. La cabecera de ADR-110 sigue con «Revisión pendiente: AI-SEC-ENG».
 
@@ -344,7 +344,7 @@ Severidad de quien investigó. Ninguno está corregido en este documento.
 | M-2  | Media         | Privacidad    | La purga de 30 días no corre en tenants no `ACTIVE` (sec-eng M-02)                                                                                                                           | `migration-import.processor.ts:160-164`                                                                                |
 | M-3  | Media         | Privacidad    | Reimportar un titular con datos bloqueados le agrega historial; D11 pide rechazo                                                                                                             | `migration-promotion.service.ts:1121-1124`; `uisp/uisp-simulation.ts:370-374`                                          |
 | M-4  | Media         | Ciclo         | Un lote puede quedar atascado sin salida: simulación `PENDIENTE` u `OMITIDO`, o promoción colgada, no se pueden borrar, re-simular ni revertir                                               | `migration-simulation.service.ts:151-174`; `migration-batches.service.ts:427`; `migration-import.processor.ts:120-126` |
-| M-5  | Media         | Concurrencia  | El borrado retira los ZIP antes de bloquear la fila, y la purga no excluye lotes `CARGADO` en promoción                                                                                      | `migration-batches.service.ts:378-397`; `migration-purge.service.ts:44-52`                                             |
+| M-5  | Media         | Concurrencia  | El borrado retira los ZIP antes de bloquear la fila, y la purga no excluye lotes `CARGADO` en promoción                                                                                      | `migration-batches.service.ts` (`deleteBatch`); la purga ya bloquea la fila (2026-12-30), pero no excluye `CARGADO`                                             |
 | M-6  | Media         | Operación     | Una cola, `concurrency: 1`, para todos los tenants en el proceso HTTP de la API; descomprime hasta 1 GiB por lote ahí                                                                        | `migration-import.processor.ts:48`                                                                                     |
 | M-7  | Media         | Equivalencias | `NOTA` no hace nada: se trata igual que `DESCARTAR`                                                                                                                                          | `migration-promotion.service.ts:1288`                                                                                  |
 | M-8  | Media         | Portal        | Sin pantalla para ver, corregir o borrar equivalencias guardadas (los métodos del cliente existen y nadie los usa)                                                                           | `apps/portal/src/lib/api-client.ts:7185-7211`                                                                          |

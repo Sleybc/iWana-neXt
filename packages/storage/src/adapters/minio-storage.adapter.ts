@@ -105,21 +105,26 @@ export class MinioStorageAdapter implements StoragePort {
     );
   }
 
-  async deleteObject(objectKey: string): Promise<void> {
+  async deleteObject(objectKey: string, options?: { signal?: AbortSignal }): Promise<void> {
     await this.client.send(
       new DeleteObjectCommand({
         Bucket: this.bucket,
         Key: objectKey,
       }),
+      options?.signal ? { abortSignal: options.signal } : {},
     );
   }
 
-  async listObjects(prefix: string): Promise<StoredObjectSummary[]> {
+  async listObjects(
+    prefix: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<StoredObjectSummary[]> {
     const objects: StoredObjectSummary[] = [];
     let token: string | undefined;
     do {
       const page = await this.client.send(
         new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
+        options?.signal ? { abortSignal: options.signal } : {},
       );
       for (const item of page.Contents ?? []) {
         if (item.Key) objects.push({ key: item.Key, lastModified: item.LastModified ?? null });

@@ -111,6 +111,7 @@ const listReplenishmentSuggestions = jest.fn();
 const billingSummary = jest.fn();
 const subscribersSummary = jest.fn();
 const casesSeries = jest.fn();
+const listMigrationBatches = jest.fn();
 
 jest.mock('@/lib/api-client', () => {
   class MockApiError extends Error {
@@ -166,6 +167,9 @@ jest.mock('@/lib/api-client', () => {
     },
     auditApi: {
       list: (...args: unknown[]) => auditList(...args),
+    },
+    migrationApi: {
+      listBatches: (...args: unknown[]) => listMigrationBatches(...args),
     },
     dashboardSeriesApi: {
       billingSummary: (...args: unknown[]) => billingSummary(...args),
@@ -392,6 +396,40 @@ describe('DashboardClient', () => {
     expect(getPublicBranding).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(context.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin la clave de importación no consulta los lotes por vencer', async () => {
+    render(<DashboardClient />);
+
+    await waitFor(() => expect(getSummary).toHaveBeenCalled());
+    expect(listMigrationBatches).not.toHaveBeenCalled();
+  });
+
+  it('con la clave de importación avisa en Inicio del lote por vencer', async () => {
+    usePermissionsMock.mockReturnValue(
+      buildContext('ready', [K.TENANT_READ, K.MIGRATION_CLIENTS_IMPORT_MANAGE]),
+    );
+    listMigrationBatches.mockResolvedValue({
+      data: [
+        {
+          id: 'b-1',
+          status: 'PROMOVIDO',
+          purgeAfter: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+          purgedAt: null,
+        },
+      ],
+      meta: { total: 1 },
+    });
+
+    render(<DashboardClient />);
+
+    expect(
+      await screen.findByText('Los archivos de un lote de importación se eliminan pronto'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver el lote' })).toHaveAttribute(
+      'href',
+      '/dashboard/settings/imports/b-1',
+    );
   });
 
   it('F-06: mientras cargan los permisos muestra el estado de verificación y no pide fuentes', () => {

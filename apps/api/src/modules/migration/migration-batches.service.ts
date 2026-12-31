@@ -32,6 +32,7 @@ import {
   BUSINESS_JOB_REMOVE_ON_FAIL,
 } from '@iwana/shared';
 import { AuditService } from '../audit/audit.service';
+import { deleteBatchObjects } from './migration-batch-objects';
 import { MigrationCrypto } from './migration-crypto';
 import {
   MigrationTitularDisclosure,
@@ -68,7 +69,7 @@ const ALLOWED_ZIP_MIMES = new Set([
   'application/octet-stream',
 ]);
 
-interface BatchRow {
+export interface BatchRow {
   id: string;
   source: 'UISP_ZIP';
   status: MigrationBatchSummary['status'];
@@ -81,6 +82,10 @@ interface BatchRow {
   promotion?: unknown;
   reconciliation?: unknown;
 }
+
+/** Columnas de `migration_batches` que lee `toSummary`. */
+export const BATCH_SUMMARY_COLUMNS = `id, source, status, counts, rejections, created_by, created_at,
+  purge_after, purged_at, promotion`;
 
 function iso(value: Date | string): string {
   return (value instanceof Date ? value : new Date(value)).toISOString();
@@ -95,7 +100,7 @@ function warnFallback(batchId: string, field: string): void {
   );
 }
 
-function parseCounts(value: unknown, batchId?: string): MigrationBatchCounts {
+export function parseCounts(value: unknown, batchId?: string): MigrationBatchCounts {
   const parsed = MigrationBatchCountsSchema.safeParse(value);
   if (!parsed.success && batchId) warnFallback(batchId, 'counts');
   return parsed.success ? parsed.data : initialBatchCounts(0);
@@ -107,7 +112,7 @@ function promotionProcessing(value: unknown): MigrationBatchSummary['promotionPr
   return parsed.success ? parsed.data.procesamiento : 'FALLIDO';
 }
 
-function toSummary(row: BatchRow): MigrationBatchSummary {
+export function toSummary(row: BatchRow): MigrationBatchSummary {
   const counts = parseCounts(row.counts, row.id);
   return {
     id: row.id,
@@ -289,20 +294,26 @@ export class MigrationBatchesService {
     scope: MigrationTenantScope,
     page: number,
     limit: number,
+    purgeWithinDays?: number,
   ): Promise<{ data: MigrationBatchSummary[]; total: number }> {
+    // Por vencer (§3.4): incluye lo ya vencido que la purga diaria aún no ha borrado.
+    const expiring = purgeWithinDays !== undefined;
+    const params = expiring ? [scope.tenantId, purgeWithinDays] : [scope.tenantId];
+    const where = expiring
+      ? 'tenant_id = $1 AND purged_at IS NULL AND purge_after <= now() + make_interval(days => $2::int)'
+      : 'tenant_id = $1';
     return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
       const rows = (await qr.query(
-        `SELECT id, source, status, counts, rejections, created_by, created_at, purge_after,
-                purged_at, promotion
+        `SELECT ${BATCH_SUMMARY_COLUMNS}
            FROM migration_batches
-          WHERE tenant_id = $1
-          ORDER BY created_at DESC, id DESC
-          LIMIT $2 OFFSET $3`,
-        [scope.tenantId, limit, (page - 1) * limit],
+          WHERE ${where}
+          ORDER BY ${expiring ? 'purge_after, id' : 'created_at DESC, id DESC'}
+          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, (page - 1) * limit],
       )) as BatchRow[];
       const [{ total }] = (await qr.query(
-        `SELECT COUNT(*)::int AS total FROM migration_batches WHERE tenant_id = $1`,
-        [scope.tenantId],
+        `SELECT COUNT(*)::int AS total FROM migration_batches WHERE ${where}`,
+        params,
       )) as [{ total: number }];
       return { data: rows.map(toSummary), total };
     });
@@ -435,17 +446,21 @@ export class MigrationBatchesService {
     assertDeletable(batch.status, batch.counts);
 
     const prefix = batch.source_object_key;
-    const files = parseCounts(batch.counts).archivos.recibidos;
+    let files = parseCounts(batch.counts).archivos.recibidos;
     if (prefix) {
-      if (!prefix.startsWith(migrationObjectPrefix(scope.schemaName, batchId))) {
-        this.logger.warn(
-          `[migration] Lote ${batchId}: clave de objeto ajena; no se borra storage.`,
-        );
-      } else {
-        for (let index = 0; index < files; index += 1) {
-          await this.storage.deleteObject(migrationObjectKey(prefix, index));
-        }
+      const deleted = await deleteBatchObjects(this.storage, scope.schemaName, {
+        id: batchId,
+        source_object_key: prefix,
+        counts: batch.counts,
+      });
+      const readable = MigrationBatchCountsSchema.safeParse(batch.counts).success;
+      if (deleted === null && !readable) {
+        throw new ConflictException({
+          code: 'MIGRATION_BATCH_NOT_DELETABLE',
+          message: 'No se pueden identificar los archivos del lote. Contacta a soporte.',
+        });
       }
+      files = deleted ?? files;
     }
 
     await runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
@@ -482,7 +497,7 @@ function withoutCandidate(value: MigrationPendingValue): MigrationPendingValue {
   return rest;
 }
 
-function batchNotFound(): NotFoundException {
+export function batchNotFound(): NotFoundException {
   return new NotFoundException({
     code: 'MIGRATION_BATCH_NOT_FOUND',
     message: 'El lote no existe.',

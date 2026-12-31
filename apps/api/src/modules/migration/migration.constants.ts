@@ -10,6 +10,8 @@ export const MIGRATION_PURGE_TIME_ZONE = 'America/Bogota';
 export const MIGRATION_PURGE_REPEATABLE_JOB_ID = 'migration-import-purge-sweep';
 export const MIGRATION_PURGE_BATCH_SIZE = 50;
 export const MIGRATION_PURGE_ATTEMPTS = 3;
+/** Tope para borrar todos los ZIP de un lote: la purga retiene mientras una conexión y su bloqueo. */
+export const MIGRATION_STORAGE_DELETE_TIMEOUT_MS = 15_000;
 /**
  * Filas de revisión de usuarios de UISP en `PENDIENTE` (con nombre y correo cifrados): se borran
  * con la purga diaria cuando su última lectura tiene más de estos días (D10, como las intermedias).

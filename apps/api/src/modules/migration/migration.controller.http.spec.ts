@@ -16,6 +16,7 @@ import {
   AccessPermissionKey,
   MIGRATION_IMPORT_LIMITS,
   MIGRATION_IMPORT_QUEUE,
+  MIGRATION_PURGE_POSTPONE_REASONS,
   MigrationAuthorsRefreshResultSchema,
   TenantStatus,
   UserRole,
@@ -34,6 +35,7 @@ import { MigrationBatchesService } from './migration-batches.service';
 import { MigrationCrypto } from './migration-crypto';
 import { MigrationMappingsService } from './migration-mappings.service';
 import { MigrationPromotionService } from './migration-promotion.service';
+import { MigrationPurgeService } from './migration-purge.service';
 import { MigrationRevertService } from './migration-revert.service';
 import { MigrationTitularDisclosure } from './migration-titular-disclosure';
 import { buildSyntheticUispZip } from './test/uisp-zip.fixture';
@@ -69,6 +71,7 @@ describe('Importación UISP — seguridad HTTP', () => {
     refreshAuthors: jest.fn(),
   };
   const reversion = { revert: jest.fn() };
+  const purge = { purgeFiles: jest.fn(), postponePurge: jest.fn() };
   const mappings = {
     list: jest.fn().mockResolvedValue([]),
     create: jest.fn().mockResolvedValue({}),
@@ -159,6 +162,7 @@ describe('Importación UISP — seguridad HTTP', () => {
         { provide: MigrationTitularDisclosure, useValue: {} },
         { provide: MigrationPromotionService, useValue: promotion },
         { provide: MigrationRevertService, useValue: reversion },
+        { provide: MigrationPurgeService, useValue: purge },
       ],
     }).compile();
 
@@ -467,6 +471,78 @@ describe('Importación UISP — seguridad HTTP', () => {
     expect(MigrationAuthorsRefreshResultSchema.parse(response.body.data)).toEqual(result);
     expect(promotion.refreshAuthors).toHaveBeenCalledWith({ tenantId, schemaName }, id, adminId);
     await post('/migration/batches/no-es-uuid/refresh-authors', adminId).expect(400);
+  });
+
+  it('borrar archivos y aplazar exigen el permiso y delegan con el tenant del JWT', async () => {
+    const id = randomUUID();
+    const body = { days: 15, reason: 'REVISION_PENDIENTE' };
+    for (const action of ['purge-files', 'postpone-purge']) {
+      const path = `/migration/batches/${id}/${action}`;
+      await post(path, adminWithoutPermissionId).send(body).expect(403);
+      await request(app.getHttpServer()).post(path).send(body).expect(401);
+      await post(`/migration/batches/no-es-uuid/${action}`, adminId).send(body).expect(400);
+    }
+    expect(purge.purgeFiles).not.toHaveBeenCalled();
+    expect(purge.postponePurge).not.toHaveBeenCalled();
+
+    purge.purgeFiles.mockResolvedValueOnce({ id });
+    purge.postponePurge.mockResolvedValueOnce({ id });
+    const purged = await post(`/migration/batches/${id}/purge-files`, nocId, UserRole.NOC).expect(
+      200,
+    );
+    expect(purged.body).toEqual({ data: { id } });
+    await post(`/migration/batches/${id}/postpone-purge`, adminId).send(body).expect(200);
+    expect(purge.purgeFiles).toHaveBeenCalledWith({ tenantId, schemaName }, id, nocId);
+    expect(purge.postponePurge).toHaveBeenCalledWith({ tenantId, schemaName }, id, body, adminId);
+  });
+
+  it.each([{}, { days: 8, reason: 'OTRO' }, { days: 7, reason: 'texto libre' }])(
+    'aplazar con %j responde 400',
+    async (body) => {
+      await post(`/migration/batches/${randomUUID()}/postpone-purge`, adminId)
+        .send(body)
+        .expect(400);
+      expect(purge.postponePurge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('la lista valida purgeWithinDays y lo pasa al servicio', async () => {
+    const list = jest.spyOn(batchesService, 'list').mockResolvedValue({ data: [], total: 0 });
+    const get = (query: string) =>
+      request(app.getHttpServer())
+        .get(`/migration/batches${query}`)
+        .set('Authorization', `Bearer ${token(UserRole.ADMIN, adminId)}`)
+        .set('X-Tenant-Slug', tenant.slug);
+    await get('?purgeWithinDays=7').expect(200);
+    await get('').expect(200);
+    await get('?purgeWithinDays=31').expect(400);
+    expect(list.mock.calls).toEqual([
+      [{ tenantId, schemaName }, 1, 20, 7],
+      [{ tenantId, schemaName }, 1, 20, undefined],
+    ]);
+    list.mockRestore();
+  });
+
+  it('OpenAPI documenta la retención: filtro, cuerpo cerrado y errores', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const list = document.paths['/migration/batches']?.get;
+    expect(list?.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'purgeWithinDays',
+          required: false,
+          schema: { type: 'integer', minimum: 1, maximum: 30 },
+        }),
+      ]),
+    );
+    const postpone = document.paths['/migration/batches/{id}/postpone-purge']?.post;
+    expect(JSON.stringify(postpone?.requestBody)).toContain(
+      JSON.stringify([...MIGRATION_PURGE_POSTPONE_REASONS]),
+    );
+    expect(JSON.stringify(postpone?.responses['409'])).toContain('MIGRATION_BATCH_ERASURE_PENDING');
+    expect(
+      JSON.stringify(document.paths['/migration/batches/{id}/purge-files']?.post?.responses['409']),
+    ).toContain('MIGRATION_BATCH_FILES_NOT_PURGEABLE');
   });
 
   it('el id de lote no UUID responde 400', async () => {

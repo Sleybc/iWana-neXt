@@ -585,3 +585,68 @@ describe('suscriptores sin ficha con el número del titular', () => {
     expect(message).not.toContain('7654321');
   });
 });
+
+describe('CrmTitularErasureParticipant: con qué reconocer al titular en la importación', () => {
+  const NIT = '900100200';
+  const DIGIT = String(calculateNitVerificationDigit(NIT));
+  const hash = (value: string) => hmacPii(value, KEYS.hashKey);
+  const externalIdColumn: TenantColumn = {
+    table_name: 'subscribers',
+    column_name: 'external_id',
+    is_nullable: 'YES',
+    data_type: 'text',
+    udt_name: 'text',
+  };
+
+  async function publish(overrides: Partial<TitularErasureScope>) {
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('information_schema.columns')) return [...COLUMNS, externalIdColumn];
+      if (sql.includes('SELECT external_id'))
+        return [
+          {
+            external_id: null,
+            type: null,
+            hmac: null,
+            number: null,
+            nit: encryptAes256Gcm(NIT, KEYS.activeEncryptionKey),
+            nit_digit: DIGIT,
+          },
+          { external_id: 'uisp:client:7', type: 'CC', hmac: 'h1', number: 'aa:bb:cc', nit: null },
+        ];
+      if (sql.includes('FROM expediente_records'))
+        return [{ type: 'CC', hmac: 'h2', linked: true }];
+      return [];
+    });
+    const scope: TitularErasureScope = {
+      partyId: null,
+      subscriberIds: [],
+      expedienteIds: [EXPEDIENTE_ID],
+      userIds: [],
+      cryptoKeys: KEYS,
+      ...overrides,
+    };
+    await new CrmTitularErasureParticipant(new ConfigService({})).resolveScope(scope, {
+      query,
+    } as unknown as QueryRunner);
+    return {
+      externalIds: scope.relatedIds?.subscriberExternalIds,
+      hmacs: scope.relatedIds?.titularDocumentHmacs,
+    };
+  }
+
+  it('publica external_id y HMAC de suscriptores y expedientes, con y sin dígito del NIT', async () => {
+    const { externalIds, hmacs } = await publish({ subscriberIds: [SUBSCRIBER_ID] });
+    expect(externalIds).toEqual(['uisp:client:7']);
+    expect(hmacs).toEqual(expect.arrayContaining([hash(NIT), hash(NIT + DIGIT), 'h1', 'h2']));
+  });
+
+  it('un prospecto, sin ficha ni suscriptor, no amplía su alcance por documento', async () => {
+    expect(await publish({ requesterDocumentHmac: 'h3' })).toEqual({ externalIds: [], hmacs: [] });
+  });
+
+  it('el documento con que se busca al titular solo vale con ficha', async () => {
+    const own = { requesterDocumentHmac: 'h3' };
+    expect((await publish({ ...own, partyId: PROFILE_ID })).hmacs).toContain('h3');
+    expect((await publish({ ...own, subscriberIds: [SUBSCRIBER_ID] })).hmacs).not.toContain('h3');
+  });
+});

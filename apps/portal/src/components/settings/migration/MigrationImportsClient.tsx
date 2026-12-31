@@ -15,6 +15,8 @@ import {
   Panel,
   SkeletonBlock,
   PageHeader,
+  cn,
+  toneTextVariants,
 } from '@iwana/ui';
 import { FileArchive, Trash2, Upload } from 'lucide-react';
 import { MIGRATION_IMPORT_LIMITS, type MigrationBatchSummary } from '@iwana/shared';
@@ -26,9 +28,12 @@ import {
   MIGRATION_MAX_ZIP_LABEL,
   isBatchDeletable,
   isBatchInProgress,
+  isPurgeSoon,
   migrationBatchHref,
   migrationBatchStatusPresentation,
   migrationErrorMessage,
+  purgeDeadlineSentence,
+  purgeLossSentence,
   validateMigrationFiles,
 } from './migration-labels';
 import { MigrationUispUsersSection } from './MigrationUispUsersSection';
@@ -231,14 +236,21 @@ export function MigrationImportsClient() {
                       key={batch.id}
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
-                      <div className="min-w-0 flex-1 space-y-0.5">
+                      {/* Estrecho: el texto ocupa todo el ancho; etiqueta y acciones, debajo. */}
+                      <div className="min-w-0 flex-1 space-y-0.5 @max-xl/settings:basis-full">
                         <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                           Lote del {created}
                         </p>
                         <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           {filesCopy(batch.filesReceived)}
-                          {batch.purgedAt ? ' · archivos eliminados por retención' : ''}
+                          {batch.purgedAt ? ' · archivos eliminados' : ''}
                         </p>
+                        {isPurgeSoon(batch) ? (
+                          <p className={cn('text-sm', toneTextVariants({ tone: 'warning' }))}>
+                            {purgeDeadlineSentence(batch.purgeAfter)}{' '}
+                            {purgeLossSentence(batch.status)}
+                          </p>
+                        ) : null}
                       </div>
                       <Badge variant={status.variant}>{status.label}</Badge>
                       <Button asChild variant="link">

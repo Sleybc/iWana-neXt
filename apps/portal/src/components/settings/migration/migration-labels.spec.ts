@@ -2,6 +2,7 @@ import {
   MIGRATION_ENTITIES,
   MIGRATION_FILE_REJECTION_REASONS,
   MIGRATION_OBSERVATIONS,
+  MIGRATION_PURGE_POSTPONE_REASONS,
   MIGRATION_REJECTION_REASONS,
   MIGRATION_REVERT_BLOCK_REASONS,
   MIGRATION_ERROR_CODES,
@@ -13,10 +14,12 @@ import {
   MIGRATION_FILE_REJECTION_LABELS,
   MIGRATION_MAPPING_KIND_LABELS,
   MIGRATION_OBSERVATION_LABELS,
+  MIGRATION_PURGE_REASON_LABELS,
   MIGRATION_REJECTION_REASON_LABELS,
   MIGRATION_REVERT_BLOCK_LABELS,
   MIGRATION_TICKET_ATTACHMENT_SKIP_LABELS,
   externalClientLabel,
+  isPurgeSoon,
   mappingActionsFor,
   migrationBatchStatusPresentation,
   migrationErrorMessage,
@@ -88,7 +91,7 @@ describe('vocabulario de importaciones', () => {
 
   it('traduce los códigos de error y usa el respaldo para lo desconocido', () => {
     expect(migrationErrorMessage(new ApiError(409, 'MIGRATION_BATCH_PURGED', 'x'), 'f')).toMatch(
-      /retención/,
+      /ya se eliminaron/,
     );
     expect(migrationErrorMessage(new ApiError(403, 'FORBIDDEN', 'x'), 'f')).toMatch(/permiso/);
     expect(migrationErrorMessage(new Error('x'), 'Respaldo')).toBe('Respaldo');
@@ -201,5 +204,27 @@ describe('rechazo por titular bloqueado', () => {
     expect(MIGRATION_REJECTION_REASON_LABELS.TITULAR_BLOQUEADO).toBe(
       'Los datos del titular están bloqueados',
     );
+  });
+});
+
+describe('retención de los archivos del lote', () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+  it('usa los motivos de la spec', () => {
+    expect(
+      MIGRATION_PURGE_POSTPONE_REASONS.map((key) => MIGRATION_PURGE_REASON_LABELS[key]),
+    ).toEqual([
+      'Falta revisar lo importado',
+      'Falta actualizar autores',
+      'Hay un reclamo en curso',
+      'Otro motivo',
+    ]);
+  });
+
+  it('avisa desde 7 días antes y con la fecha vencida, nunca sin archivos', () => {
+    expect(isPurgeSoon({ purgeAfter: inDays(6.9), purgedAt: null })).toBe(true);
+    expect(isPurgeSoon({ purgeAfter: inDays(7.1), purgedAt: null })).toBe(false);
+    expect(isPurgeSoon({ purgeAfter: inDays(-1), purgedAt: null })).toBe(true);
+    expect(isPurgeSoon({ purgeAfter: inDays(1), purgedAt: inDays(0) })).toBe(false);
   });
 });

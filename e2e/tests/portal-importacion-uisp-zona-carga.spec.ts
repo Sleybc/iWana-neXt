@@ -7,6 +7,9 @@
  * `DataTransfer` real (eventos `dragenter`/`dragover`/`drop` sobre la zona, no `setInputFiles`), rechazo por
  * formato y por tamaño, y estado deshabilitado mientras se sube. Todos los endpoints se mockean con
  * `page.route()`; los archivos son sintéticos y sin PII.
+ *
+ * Cubre además la retención de los archivos de un lote (spec 2026-11-10 §3.4): aplazar el borrado y
+ * borrar a mano desde el informe.
  */
 import { expect, test, type FileChooser, type Locator, type Page } from '@playwright/test';
 import { dragFiles, type SyntheticFile } from './helpers/drag-files';
@@ -42,10 +45,52 @@ interface UploadMocks {
   uploads: string[][];
   /** Mientras no se llame, la subida queda en curso (estado deshabilitado). */
   releaseUpload: () => void;
+  /** Cuerpo de cada `POST .../postpone-purge` y número de `POST .../purge-files`. */
+  postpones: unknown[];
+  purges: () => number;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Lote promovido cuyos archivos se borran en tres días: lo que responden las acciones. */
+function promotedSummary() {
+  return {
+    id: BATCH_ID,
+    source: 'UISP_ZIP',
+    status: 'PROMOVIDO',
+    processing: 'COMPLETADO',
+    promotionProcessing: 'COMPLETADO',
+    filesReceived: 1,
+    createdBy: USER_ID,
+    createdAt: new Date(Date.now() - 27 * DAY_MS).toISOString(),
+    purgeAfter: new Date(Date.now() + 3 * DAY_MS).toISOString(),
+    purgedAt: null as string | null,
+  };
+}
+
+/** Lo que el informe añade al resumen del lote. */
+function reportDetail() {
+  return {
+    counts: {
+      procesamiento: 'COMPLETADO',
+      archivos: { recibidos: 1, leidos: 1, rechazados: {} },
+      entidades: { SUSCRIPTOR: { leidos: 1, validos: 1, rechazados: 0 } },
+      observaciones: {},
+      tareasSinFuente: 0,
+      pendientesEquivalencia: [],
+      procesadoEn: new Date(Date.now() - 27 * DAY_MS).toISOString(),
+    },
+    rejections: {},
+    promotion: null,
+    reconciliation: null,
+  };
 }
 
 async function setupMocks(page: Page): Promise<UploadMocks> {
   const uploads: string[][] = [];
+  const postpones: unknown[] = [];
+  let purges = 0;
+  const summary = promotedSummary();
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -120,7 +165,7 @@ async function setupMocks(page: Page): Promise<UploadMocks> {
     if (url.includes('/configuration/settings-sections') && method === 'GET') {
       return route.fulfill(ok([]));
     }
-    if (url.includes('/migration/batches') && method === 'POST') {
+    if (url.endsWith('/migration/batches') && method === 'POST') {
       const body = route.request().postDataBuffer()?.toString('latin1') ?? '';
       uploads.push([...body.matchAll(/filename="([^"]+)"/g)].map((match) => match[1] ?? ''));
       await gate;
@@ -142,6 +187,25 @@ async function setupMocks(page: Page): Promise<UploadMocks> {
         ),
       );
     }
+    if (url.endsWith(`/migration/batches/${BATCH_ID}/postpone-purge`) && method === 'POST') {
+      const body = route.request().postDataJSON() as { days: number };
+      postpones.push(body);
+      summary.purgeAfter = new Date(
+        Date.parse(summary.purgeAfter) + body.days * DAY_MS,
+      ).toISOString();
+      return route.fulfill(ok(summary));
+    }
+    if (url.endsWith(`/migration/batches/${BATCH_ID}/purge-files`) && method === 'POST') {
+      purges += 1;
+      summary.purgedAt = new Date().toISOString();
+      return route.fulfill(ok(summary));
+    }
+    if (url.endsWith(`/migration/batches/${BATCH_ID}`) && method === 'GET') {
+      return route.fulfill(ok({ ...summary, ...reportDetail() }));
+    }
+    if (url.endsWith(`/migration/batches/${BATCH_ID}/pending-mappings`) && method === 'GET') {
+      return route.fulfill(ok([]));
+    }
     if (url.includes('/migration/batches') && method === 'GET') {
       // `listBatches` lee el cuerpo completo (`returnFullResponse`): la lista y su `meta`, sin otro sobre.
       return route.fulfill({
@@ -160,7 +224,7 @@ async function setupMocks(page: Page): Promise<UploadMocks> {
     });
   });
 
-  return { uploads, releaseUpload: () => release() };
+  return { uploads, releaseUpload: () => release(), postpones, purges: () => purges };
 }
 
 async function openImports(page: Page): Promise<{ field: Locator; zone: Locator }> {
@@ -308,5 +372,55 @@ test.describe('Importación UISP · zona de carga', () => {
 
     releaseUpload();
     await expect(page).toHaveURL(new RegExp(`/dashboard/settings/imports/${BATCH_ID}`));
+  });
+});
+
+test.describe('Importación UISP · retención de los archivos del lote', () => {
+  async function openReport(page: Page): Promise<void> {
+    await seedPortalSession(page, { token: accessToken(), tenantSlug: TENANT_SLUG });
+    await page.goto(`/dashboard/settings/imports/${BATCH_ID}`);
+    await expect(
+      page.getByRole('heading', { name: /^Los archivos se eliminan a partir del / }),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+  }
+
+  test('aplazar el borrado pide días y motivo y quita el aviso', async ({ page }) => {
+    const { postpones } = await setupMocks(page);
+    await openReport(page);
+
+    await page.getByRole('button', { name: 'Aplazar borrado' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Aplazar borrado' });
+    await dialog.getByRole('combobox', { name: /Días que se aplaza/ }).click();
+    await page.getByRole('option', { name: '15 días' }).click();
+    await dialog.getByRole('combobox', { name: /Motivo/ }).click();
+    await page.getByRole('option', { name: 'Falta revisar lo importado' }).click();
+    await dialog.getByRole('button', { name: 'Aplazar borrado', exact: true }).click();
+
+    await expect(page.getByText(/^Borrado aplazado\./)).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: /^Los archivos se eliminan a partir del / }),
+    ).toHaveCount(0);
+    expect(postpones).toEqual([{ days: 15, reason: 'REVISION_PENDIENTE' }]);
+  });
+
+  test('borrar los archivos pide confirmación y conserva el informe', async ({ page }) => {
+    const { purges } = await setupMocks(page);
+    await openReport(page);
+
+    await page.getByRole('button', { name: 'Borrar archivos ahora' }).click();
+    const confirm = page.getByRole('alertdialog', {
+      name: '¿Borrar los archivos de este lote ahora?',
+    });
+    await expect(confirm).toContainText('No se puede deshacer.');
+    expect(purges()).toBe(0);
+    await confirm.getByRole('button', { name: 'Borrar archivos ahora' }).click();
+
+    await expect(page.getByText(/^Se borraron los archivos del lote\./)).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Registros por entidad' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Borrar archivos ahora' })).toHaveCount(0);
+    expect(purges()).toBe(1);
   });
 });

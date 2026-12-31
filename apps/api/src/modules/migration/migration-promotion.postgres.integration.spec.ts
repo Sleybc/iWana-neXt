@@ -34,8 +34,11 @@ import { PartyRole } from '../parties/entities/party-role.entity';
 import { TasksMigrationReferencesAdapter } from '../tasks/migration-adapters/tasks-migration-references.adapter';
 import { WfmMigrationWorkOrderImportAdapter } from '../wfm/migration-adapters/wfm-migration-work-order-import.adapter';
 import { MigrationBatchesService } from './migration-batches.service';
+import { createErasureAdapter } from '../../cli/anonymize-titular';
 import { MigrationCrypto } from './migration-crypto';
+import { hasErasedTitular } from './migration-erased-titular';
 import { MigrationPromotionService } from './migration-promotion.service';
+import { MigrationPurgeService } from './migration-purge.service';
 import { MigrationRevertService } from './migration-revert.service';
 import { MigrationSimulationService } from './migration-simulation.service';
 import {
@@ -810,6 +813,274 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
     expect((await runErase('apply')).every((row) => row.changed === 0)).toBe(true);
   });
 
+  describe('H2: un titular suprimido que también está en otros lotes o se promueve a medias', () => {
+    const inTenant = <T>(operation: () => Promise<T>) =>
+      TenantContext.run({ tenantId, schemaName, tenantSlug: tenantSlug! }, operation);
+    const erasedKeys = {
+      hashKey: resolvePiiHashKey(config),
+      activeEncryptionKey: loadPiiAesGcmKeyPair(config).activeKey,
+      previousEncryptionKey: null,
+    };
+    /** Intermedias por titular de un lote: la fila del cliente y sus dependientes. */
+    async function stagedBy(
+      batchId: string,
+      clientId: number,
+      query: (text: string, params: unknown[]) => Promise<unknown>,
+    ): Promise<number> {
+      const rows = (await query(
+        `SELECT external_id, payload_encrypted FROM migration_staging_records WHERE batch_id = $1`,
+        [batchId],
+      )) as Array<{ external_id: string; payload_encrypted: string }>;
+      const own = `uisp:client:${clientId}`;
+      return rows.filter(
+        (row) =>
+          row.external_id === own ||
+          crypto.decryptPayload<{ derived?: { clientExternalId?: string } }>(row.payload_encrypted)
+            .derived?.clientExternalId === own,
+      ).length;
+    }
+    /** Supresión ya confirmada de un cliente todavía sin suscriptor promovido en el lote. */
+    const eraseStaged = (clientId: number) =>
+      inTenant(() =>
+        runInTenantSchema(ds, schemaName, (qr) =>
+          new MigrationTitularErasureParticipant(config).apply(
+            {
+              partyId: null,
+              subscriberIds: [],
+              expedienteIds: [],
+              userIds: [],
+              relatedIds: { subscriberExternalIds: [`uisp:client:${clientId}`] },
+            },
+            qr,
+            'apply',
+          ),
+        ),
+      );
+
+    it('la supresión completa alcanza el lote donde se rechazó y el que no se ha promovido', async () => {
+      const [erased, twin, other, untouched] = [161, 162, 163, 164].map((n) => run * 10 + n) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const promoted = await simulatedBatch([erased]);
+      await promoteNow(promoted);
+      // Otro cliente de UISP con el mismo documento: se rechaza por TITULAR_EXISTENTE.
+      const files = [];
+      for (const [clientId, document] of [
+        [twin, documentFor(161)],
+        [other, documentFor(163)],
+      ] as const) {
+        files.push(
+          zipFile(
+            await buildSyntheticUispZip({
+              clientId,
+              document,
+              planIds: [planA, planB],
+              tagIds: [tagExternal],
+              cycleDay,
+              methodId,
+            }),
+            `${clientId}.zip`,
+          ),
+        );
+      }
+      const { id: rejected } = await batches.createBatch(scope(), files, actorId);
+      createdBatches.push(rejected);
+      await simulation.simulate(tenantId, rejected);
+      const [twinRow] = await sql<{ rejection_reason: string }>(
+        `SELECT rejection_reason FROM migration_staging_records
+          WHERE batch_id = $1 AND external_id = $2`,
+        [rejected, `uisp:client:${twin}`],
+      );
+      expect(twinRow).toEqual({ rejection_reason: 'TITULAR_EXISTENTE' });
+      // El mismo cliente de UISP, simulado de nuevo con otro documento.
+      const again = await simulatedBatch([erased], [], { document: documentFor(169) });
+      const unrelated = await simulatedBatch([untouched]);
+      const total = await stagedBy(rejected, twin, sql);
+      const kept = await stagedBy(rejected, other, sql);
+      expect(total).toBeGreaterThan(1);
+
+      const [subscriber] = await sql<{ party_id: string }>(
+        `SELECT party_id::text FROM subscribers WHERE import_batch_id = $1`,
+        [promoted],
+      );
+      const adapter = createErasureAdapter(config, storage as never);
+      // Irreversible: se aplica con el orden real de participantes y se deshace al final.
+      const outcome = await inTenant(() =>
+        runInTenantSchema(ds, schemaName, async (qr) => {
+          await qr.startTransaction();
+          try {
+            await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
+            const erasure = await adapter.resolveCliScope(
+              {
+                requestId: randomUUID(),
+                partyId: subscriber!.party_id,
+                requesterDocumentHmac: null,
+              },
+              [],
+              qr,
+              schemaName,
+              erasedKeys,
+            );
+            const { results } = await adapter.applyScope(erasure, qr, 'apply');
+            const query = (text: string, params: unknown[]) => qr.query(text, params);
+            const lots = (await qr.query(
+              `SELECT id::text, counts, purge_after <= now() + interval '1 second' AS due
+                 FROM migration_batches WHERE id = ANY($1::uuid[])`,
+              [[promoted, rejected, again, unrelated]],
+            )) as Array<{ id: string; counts: unknown; due: boolean }>;
+            const blocked: Record<string, boolean[]> = {};
+            for (const lot of lots) {
+              blocked[lot.id] = [lot.due, await hasErasedTitular(qr, tenantId, lot.id, lot.counts)];
+            }
+            return {
+              residual: results.reduce((sum, row) => sum + row.residual, 0),
+              twin: await stagedBy(rejected, twin, query),
+              other: await stagedBy(rejected, other, query),
+              again: await stagedBy(again, erased, query),
+              unrelated: await stagedBy(unrelated, untouched, query),
+              blocked,
+            };
+          } finally {
+            await qr.rollbackTransaction();
+          }
+        }),
+      );
+      expect(outcome).toEqual({
+        residual: 0,
+        twin: 0,
+        other: kept,
+        again: 0,
+        unrelated: await stagedBy(unrelated, untouched, sql),
+        blocked: {
+          [promoted]: [true, true],
+          [rejected]: [true, true],
+          [again]: [true, true],
+          [unrelated]: [false, false],
+        },
+      });
+    });
+
+    it.each([
+      ['vigente', false],
+      ['ya anonimizada', true],
+    ])('ficha %s sin suscriptor ni expediente', async (_case, anonymized) => {
+      const clientId = run * 10 + (anonymized ? 171 : 170);
+      const document = documentFor(clientId - run * 10);
+      const batchId = await simulatedBatch([clientId]);
+      const staged = await stagedBy(batchId, clientId, sql);
+      const adapter = createErasureAdapter(config, storage as never);
+      const left = await inTenant(() =>
+        runInTenantSchema(ds, schemaName, async (qr) => {
+          await qr.startTransaction();
+          try {
+            await qr.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
+            const { partyId } = await new PartyWriteAdapter(
+              config,
+              new PrivacyMarksAdapter(ds),
+            ).ensurePartyWithRole(
+              {
+                partyType: 'NATURAL' as never,
+                documentType: 'CC' as never,
+                documentNumber: document,
+                displayName: 'Ficha ficticia',
+              },
+              'CUSTOMER' as never,
+              { manager: qr.manager, actorUserId: actorId },
+            );
+            const target = {
+              requestId: randomUUID(),
+              partyId,
+              requesterDocumentHmac: crypto.documentHmac(document),
+            };
+            const erase = async () =>
+              adapter.applyScope(
+                await adapter.resolveCliScope(target, [], qr, schemaName, erasedKeys),
+                qr,
+                'apply',
+              );
+            if (anonymized) {
+              // Anonimizada antes de que esa persona volviera a aparecer en un lote.
+              await adapter.applyScope(
+                await adapter.resolveCliScope(
+                  { ...target, requesterDocumentHmac: null },
+                  [],
+                  qr,
+                  schemaName,
+                  erasedKeys,
+                ),
+                qr,
+                'apply',
+              );
+            }
+            await erase();
+            return await stagedBy(batchId, clientId, (text, params) => qr.query(text, params));
+          } finally {
+            await qr.rollbackTransaction();
+          }
+        }),
+      );
+      expect(staged).toBeGreaterThan(1);
+      expect(left).toBe(anonymized ? staged : 0);
+    });
+
+    it('reintentar un lote CARGADO no reconstruye al titular suprimido y pedirlo de nuevo da 409', async () => {
+      const [erased, other] = [run * 10 + 165, run * 10 + 166];
+      const batchId = await simulatedBatch([erased, other]);
+      await promotion.requestPromotion(scope(), batchId, actorId);
+      const job = promoteJobs.pop()!;
+      await eraseStaged(erased);
+
+      await expect(promotion.promote(job.tenantId, job.batchId, job.actorId)).rejects.toMatchObject(
+        { code: 'MIGRATION_BATCH_ERASURE_PENDING' },
+      );
+      await promotion.markFailed(tenantId, batchId);
+
+      expect(await stagedBy(batchId, erased, sql)).toBe(0);
+      expect((await countsFor(batchId)).subscribers).toBe(0);
+      await expect(promotion.requestPromotion(scope(), batchId, actorId)).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'MIGRATION_BATCH_ERASURE_PENDING' },
+      });
+      expect(promoteJobs).toEqual([]);
+      // Con conteos ilegibles no se afirma que haya un titular suprimido.
+      await sql(`UPDATE migration_batches SET counts = counts || '{"futuro":1}' WHERE id = $1`, [
+        batchId,
+      ]);
+      await expect(promotion.requestPromotion(scope(), batchId, actorId)).rejects.toMatchObject({
+        response: { code: 'MIGRATION_BATCH_NOT_PROMOTABLE' },
+      });
+    });
+
+    it('suprimirlo con la promoción en curso no lo crea; los demás titulares se promueven', async () => {
+      const [other, erased] = [run * 10 + 167, run * 10 + 168];
+      const batchId = await simulatedBatch([other, erased]);
+      await promotion.requestPromotion(scope(), batchId, actorId);
+      const job = promoteJobs.pop()!;
+      const read = storage.getObject.getMockImplementation()!;
+      let reads = 0;
+      storage.getObject.mockImplementation(async (key: string) => {
+        // Las dos primeras lecturas reconstruyen las intermedias; la tercera ya es del bucle.
+        reads += 1;
+        if (reads === 3) await eraseStaged(erased);
+        return read(key);
+      });
+      try {
+        await promotion.promote(job.tenantId, job.batchId, job.actorId);
+      } finally {
+        storage.getObject.mockImplementation(read);
+      }
+      const created = await sql<{ external_id: string }>(
+        `SELECT external_id FROM subscribers WHERE import_batch_id = $1`,
+        [batchId],
+      );
+      expect(created).toEqual([{ external_id: `uisp:client:${other}` }]);
+      expect(await stagedBy(batchId, erased, sql)).toBe(0);
+    });
+  });
+
   it('E2E R4.1: un lote de 3 ZIP del fixture por defecto promueve los 3 titulares', async () => {
     // Catálogo comercial REAL, como en el worker: sin TenantContext heredado del request, y un
     // plan creado como lo hace POST /commercial/catalog/plans más su precio RESIDENTIAL vigente.
@@ -1485,6 +1756,53 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
     await expect(promotion.refreshAuthors(scope(), randomUUID(), actorId)).rejects.toMatchObject({
       response: { code: 'MIGRATION_BATCH_NOT_FOUND' },
     });
+  });
+
+  it('CA-7: borrar los archivos a mano conserva el lote, su informe y lo importado', async () => {
+    const batchId = await simulatedBatch([run * 10 + 9]);
+    await promoteNow(batchId);
+    const [reportBefore, countsBefore] = [
+      await batches.getReport(scope(), batchId),
+      await countsFor(batchId),
+    ];
+    const staged = await sql(`SELECT * FROM migration_staging_records WHERE batch_id = $1`, [
+      batchId,
+    ]);
+    const others = () =>
+      [...objects.keys()].filter((key) => !key.includes(`/migration/${batchId}/`)).sort();
+    const othersBefore = others();
+    expect(countsBefore).toMatchObject({ subscribers: 1 });
+    expect(objects.has(`${schemaName}/migration/${batchId}/0.zip.enc`)).toBe(true);
+
+    const purge = new MigrationPurgeService(ds, storage as never, audit as never);
+    const summary = await purge.purgeFiles(scope(), batchId, actorId);
+
+    expect(summary.purgedAt).not.toBeNull();
+    expect(await batches.getReport(scope(), batchId)).toEqual({
+      ...reportBefore,
+      purgedAt: summary.purgedAt,
+    });
+    expect(await countsFor(batchId)).toEqual(countsBefore);
+    expect(others()).toEqual(othersBefore);
+    expect(objects.has(`${schemaName}/migration/${batchId}/0.zip.enc`)).toBe(false);
+    expect(
+      await sql(`SELECT 1 FROM migration_staging_records WHERE batch_id = $1`, [batchId]),
+    ).toEqual([]);
+    for (const action of [
+      () => promotion.refreshAuthors(scope(), batchId, actorId),
+      () => promotion.reconcile(scope(), batchId, actorId),
+    ]) {
+      await expect(action()).rejects.toMatchObject({
+        response: { code: 'MIGRATION_BATCH_PURGED' },
+      });
+    }
+
+    // Se devuelven las intermedias para que la limpieza final revierta también los parties.
+    await sql(
+      `INSERT INTO migration_staging_records
+       SELECT * FROM jsonb_populate_recordset(NULL::migration_staging_records, $1::jsonb)`,
+      [JSON.stringify(staged)],
+    );
   });
 
   describe('spec MOD09 adjuntos §2.3: adjuntos de comentarios de tickets', () => {

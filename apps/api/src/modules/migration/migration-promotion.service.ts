@@ -38,6 +38,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { SubscriberTagAssignmentPort } from '../crm/ports/subscriber-tag-assignment.port';
 import { MigrationCrypto } from './migration-crypto';
+import { hasErasedTitular } from './migration-erased-titular';
 import {
   MIGRATION_AUDIT_ENTITY,
   MIGRATION_PURGE_TIME_ZONE,
@@ -256,11 +257,18 @@ export class MigrationPromotionService {
         batch.status === 'SIMULADO' && counts.success && counts.data.procesamiento === 'COMPLETADO';
       const retry =
         batch.status === 'CARGADO' &&
+        counts.success &&
         (!promotion.success || promotion.data.procesamiento !== 'PENDIENTE');
       if (!simulated && !retry) {
         throw this.conflict(
           'MIGRATION_BATCH_NOT_PROMOTABLE',
           'Solo se promueve un lote simulado o una promoción interrumpida.',
+        );
+      }
+      if (await hasErasedTitular(qr, scope.tenantId, batchId, batch.counts)) {
+        throw this.conflict(
+          'MIGRATION_BATCH_ERASURE_PENDING',
+          'El lote tiene datos de un titular suprimido: ya no se puede promover.',
         );
       }
       await qr.query(
@@ -382,6 +390,12 @@ export class MigrationPromotionService {
             [batchId, tenant.tenantId],
           )) as Array<{ status: string }>;
           if (state[0]?.status !== 'CARGADO') return false;
+          // `groups` está en memoria: a este titular pudieron suprimirlo con la promoción en curso.
+          const [current] = (await qr.query(
+            `SELECT EXISTS (SELECT 1 FROM migration_staging_records WHERE id = $1) AS present`,
+            [group.subscriber.id],
+          )) as Array<{ present: boolean }>;
+          if (current?.present === false) return true;
           await this.promoteTitular(
             qr,
             tenant,
@@ -501,9 +515,14 @@ export class MigrationPromotionService {
   ): Promise<MigrationReconciliationReport> {
     return runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
       const locked = (await qr.query(
-        `SELECT status FROM migration_batches WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+        `SELECT status, purged_at FROM migration_batches
+          WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
         [batchId, tenant.tenantId],
-      )) as Array<{ status: string }>;
+      )) as Array<{ status: string; purged_at: unknown }>;
+      // Sin intermedias conciliaría 0 titulares y pisaría el informe del lote.
+      if (locked[0]?.purged_at) {
+        throw this.conflict('MIGRATION_BATCH_PURGED', 'El lote ya fue purgado.');
+      }
       const rows = await this.stagedRows(qr, tenant.tenantId, batchId, [
         'PROMOVIDO',
         'VALIDO',

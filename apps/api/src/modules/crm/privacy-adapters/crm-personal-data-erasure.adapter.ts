@@ -647,6 +647,14 @@ export class CrmPersonalDataErasureAdapter extends IPersonalDataErasurePort {
     qr: QueryRunner,
     domainErrors = false,
   ): Promise<void> {
+    // Una ficha ya anonimizada perdió su número: quien lo tenga ahora volvió como cliente.
+    if (
+      scope.partyId &&
+      scope.requesterDocumentHmac &&
+      (await this.party.document(scope.partyId, qr)).anonymized
+    ) {
+      scope.requesterDocumentHmac = null;
+    }
     for (const entry of this.participants) {
       const resolveScope = entry.participant.resolveScope?.bind(entry.participant);
       if (!resolveScope) continue;

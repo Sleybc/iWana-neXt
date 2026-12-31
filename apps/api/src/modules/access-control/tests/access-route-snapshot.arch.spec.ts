@@ -131,6 +131,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // carga sus permisos.
     // Datos vencidos: la lista (`privacy.read`) y la decisión por caso (`privacy.manage`), solo
     // `added`.
+    // Retención de los archivos del lote (ADR-110 D10): borrarlos ya y aplazar su borrado, bajo
+    // `migration.clients.import.manage` como el resto del lote, solo `added`.
     const admittedDebtDifferences = new Set([
       'route GET /access-control/me/effective-permissions :: @Roles',
       'route GET /tasks/execution-order-templates/in-use :: added',
@@ -158,6 +160,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route PATCH /crm/expedientes/:id/next-contact :: added',
       'route GET /privacy/retention-expiry :: added',
       'route POST /privacy/retention-expiry/:id/anonymize :: added',
+      'route POST /migration/batches/:id/postpone-purge :: added',
+      'route POST /migration/batches/:id/purge-files :: added',
     ]);
     expect(
       fixture.admittedDifferences.filter(

@@ -561,6 +561,42 @@ describe('MigrationBatchDetailClient', () => {
     await waitFor(() => expect(promoteSpy).toHaveBeenCalledWith(BATCH_ID));
   });
 
+  it('con la promoción fallida ofrece Revertir con confirmación; en curso o sin permiso, no', async () => {
+    const promotion = (procesamiento: 'FALLIDO' | 'PENDIENTE') =>
+      report({
+        status: 'CARGADO',
+        promotion: {
+          procesamiento,
+          promovidos: {},
+          rechazados: {},
+        } as unknown as MigrationBatchReport['promotion'],
+      });
+    getSpy.mockResolvedValue(promotion('PENDIENTE'));
+    const running = render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByText('Promoviendo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revertir' })).not.toBeInTheDocument();
+    running.unmount();
+
+    getSpy.mockResolvedValue(promotion('FALLIDO'));
+    mockGranted.current = new Set([AccessPermissionKey.MIGRATION_CLIENTS_IMPORT_MANAGE]);
+    const denied = render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByText('Promoción fallida')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revertir' })).not.toBeInTheDocument();
+    denied.unmount();
+
+    mockGranted.current.add(AccessPermissionKey.CRM_SUBSCRIBERS_DELETE);
+    const revertSpy = jest
+      .spyOn(migrationApi, 'revert')
+      .mockResolvedValue({} as Awaited<ReturnType<typeof migrationApi.revert>>);
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Revertir' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
+    expect(revertSpy).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
+    await waitFor(() => expect(revertSpy).toHaveBeenCalledWith(BATCH_ID));
+  });
+
   it('Actualizar autores en un lote promovido muestra los cinco conteos en frases', async () => {
     getSpy.mockResolvedValue(report({ status: 'PROMOVIDO' }));
     const refreshSpy = jest.spyOn(migrationApi, 'refreshAuthors').mockResolvedValue({
@@ -612,7 +648,7 @@ describe('MigrationBatchDetailClient', () => {
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     await user.click(await screen.findByRole('button', { name: 'Actualizar autores' }));
     expect(
-      await screen.findByText('Los archivos de este lote ya se eliminaron por retención.'),
+      await screen.findByText('Los archivos de este lote ya se eliminaron.'),
     ).toBeInTheDocument();
   });
 
@@ -644,6 +680,263 @@ describe('MigrationBatchDetailClient', () => {
     expect(
       within(observations).getByRole('link', { name: 'Revisar usuarios de UISP' }),
     ).toHaveAttribute('href', '/dashboard/settings/imports#usuarios-uisp');
+  });
+});
+
+describe('MigrationBatchDetailClient · retención de los archivos', () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const promoted = (overrides: Partial<MigrationBatchReport> = {}) =>
+    report({ status: 'PROMOVIDO', createdAt: inDays(-27), purgeAfter: inDays(3), ...overrides });
+  const offeredDays = async () => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Aplazar borrado' }));
+    await user.click(await screen.findByRole('combobox', { name: /Días que se aplaza/ }));
+    return (await screen.findAllByRole('option')).map((option) => option.textContent);
+  };
+
+  it.each([
+    ['todos caben', -27, 3, ['7 días', '15 días', '30 días']],
+    ['solo algunos caben', -70, 3, ['7 días', '15 días']],
+    ['el lote venció y se cuenta desde hoy', -80, -1, ['7 días']],
+  ])('Aplazar borrado con el tope: %s', async (_case, created, purge, expected) => {
+    getSpy.mockResolvedValue(promoted({ createdAt: inDays(created), purgeAfter: inDays(purge) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await offeredDays()).toEqual(expected);
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      /El borrado se puede aplazar como máximo hasta el \d{1,2}\/\d{2}\/\d{4}\./,
+    );
+  });
+
+  it('llegar exactamente a los 90 días cabe', async () => {
+    const purgeAfter = inDays(3);
+    const createdAt = new Date(Date.parse(purgeAfter) - 60 * 86_400_000).toISOString();
+    getSpy.mockResolvedValue(promoted({ createdAt, purgeAfter }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await offeredDays()).toEqual(['7 días', '15 días', '30 días']);
+  });
+
+  it.each([
+    ['por vencer', 3],
+    ['con más de 7 días por delante', 20],
+  ])('sin ningún día que quepa (%s) no ofrece aplazar y lo dice', async (_case, purge) => {
+    getSpy.mockResolvedValue(promoted({ createdAt: inDays(-85), purgeAfter: inDays(purge) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByText(/Ya no se puede aplazar más el borrado\./)).toBeInTheDocument();
+    expect(screen.getByText(/Los archivos se eliminan a partir del /)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplazar borrado' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Borrar archivos ahora' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'MIGRATION_BATCH_POSTPONE_LIMIT',
+      'No se puede aplazar tanto: el borrado no puede pasar de 90 días desde que se creó el lote.',
+    ],
+    [
+      'MIGRATION_BATCH_BUSY',
+      'Hay otra operación en curso sobre este lote. Intenta de nuevo en un momento.',
+    ],
+  ])('traduce %s al aplazar', async (code, message) => {
+    getSpy.mockResolvedValue(promoted());
+    jest.spyOn(migrationApi, 'postponePurge').mockRejectedValue(new ApiError(409, code, 'x'));
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Aplazar borrado' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Aplazar borrado' });
+    await chooseSelectOption(/Días que se aplaza/, '7 días');
+    await chooseSelectOption(/Motivo/, 'Otro motivo');
+    await user.click(within(dialog).getByRole('button', { name: 'Aplazar borrado' }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+
+  it('la fecha de borrado es el día de Bogotá, sin hora', async () => {
+    getSpy.mockResolvedValue(promoted({ purgeAfter: '2030-01-05T01:52:00.000Z' }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      // La fecha queda fuera del tope, así que el párrafo añade que ya no se puede aplazar.
+      await screen.findByText(/^Los archivos se eliminan a partir del 4\/01\/2030\./),
+    ).toBeInTheDocument();
+  });
+
+  it('la tabla por entidad es una región con nombre que recibe foco', async () => {
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByRole('region', { name: 'Registros por entidad' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+  });
+
+  it('a más de 7 días muestra la fecha sin aviso y ofrece aplazar y borrar', async () => {
+    getSpy.mockResolvedValue(promoted({ purgeAfter: inDays(20) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    const date = await screen.findByText(/^Los archivos se eliminan a partir del /);
+    expect(date.tagName).toBe('P');
+    expect(screen.queryByText(/Después no podrás/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Aplazar borrado' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Borrar archivos ahora' })).toBeEnabled();
+  });
+
+  it('a 7 días o menos avisa qué se pierde en un lote importado', async () => {
+    getSpy.mockResolvedValue(promoted());
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      await screen.findByRole('heading', { name: /^Los archivos se eliminan a partir del / }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Después no podrás usar «Actualizar autores». Si después reviertes el lote, no se podrán quitar todos los datos de los clientes.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('sin promover avisa que ya no se podrá promover y no ofrece borrar a mano', async () => {
+    getSpy.mockResolvedValue(report({ purgeAfter: inDays(3) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      await screen.findByText('Después no podrás promover el lote ni usar «Actualizar autores».'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/reviertes el lote/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Aplazar borrado' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Borrar archivos ahora' })).not.toBeInTheDocument();
+  });
+
+  it('con la fecha ya pasada dice que el plazo venció, sin días negativos', async () => {
+    getSpy.mockResolvedValue(promoted({ purgeAfter: inDays(-1) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      await screen.findByRole('heading', {
+        name: /^El plazo venció el .* Los archivos se eliminan en el próximo borrado diario\.$/,
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/-1 d/);
+  });
+
+  it('con un proceso en curso no ofrece borrar; sin archivos no ofrece ninguna acción', async () => {
+    const base = report();
+    getSpy.mockResolvedValue(promoted({ counts: { ...base.counts, procesamiento: 'PENDIENTE' } }));
+    const running = render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByRole('button', { name: 'Aplazar borrado' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Borrar archivos ahora' })).not.toBeInTheDocument();
+    running.unmount();
+
+    getSpy.mockResolvedValue(promoted({ purgedAt: inDays(-1) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(
+      await screen.findByText('Los archivos de este lote ya se eliminaron'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplazar borrado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Borrar archivos ahora' })).not.toBeInTheDocument();
+  });
+
+  it('Aplazar borrado exige días y motivo, envía, relee el informe y confirma', async () => {
+    const later = inDays(18);
+    getSpy.mockResolvedValueOnce(promoted()).mockResolvedValue(promoted({ purgeAfter: later }));
+    const spy = jest
+      .spyOn(migrationApi, 'postponePurge')
+      .mockResolvedValue(promoted({ purgeAfter: later }));
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Aplazar borrado' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Aplazar borrado' });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Aplazar borrado' }));
+    expect(within(dialog).getByText('Elige cuántos días.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Elige el motivo.')).toBeInTheDocument();
+    expect(spy).not.toHaveBeenCalled();
+
+    await chooseSelectOption(/Días que se aplaza/, '15 días');
+    await chooseSelectOption(/Motivo/, 'Falta actualizar autores');
+    await user.click(within(dialog).getByRole('button', { name: 'Aplazar borrado' }));
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith(BATCH_ID, { days: 15, reason: 'AUTORES_PENDIENTES' }),
+    );
+    expect(
+      await screen.findByText(/^Borrado aplazado\. Los archivos se eliminan a partir del /),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Después no podrás/)).not.toBeInTheDocument();
+  });
+
+  it('Aplazar borrado rechazado explica el motivo dentro del diálogo', async () => {
+    getSpy.mockResolvedValue(promoted());
+    jest
+      .spyOn(migrationApi, 'postponePurge')
+      .mockRejectedValue(new ApiError(409, 'MIGRATION_BATCH_ERASURE_PENDING', 'x'));
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Aplazar borrado' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Aplazar borrado' });
+    await chooseSelectOption(/Días que se aplaza/, '7 días');
+    await chooseSelectOption(/Motivo/, 'Hay un reclamo en curso');
+    await user.click(within(dialog).getByRole('button', { name: 'Aplazar borrado' }));
+    expect(
+      await within(dialog).findByText(
+        'Este lote tiene datos de un titular suprimido: no se puede promover ni aplazar su borrado.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('Borrar archivos ahora confirma, borra, relee el informe y avisa', async () => {
+    getSpy.mockResolvedValueOnce(promoted()).mockResolvedValue(promoted({ purgedAt: inDays(0) }));
+    const spy = jest.spyOn(migrationApi, 'purgeFiles').mockResolvedValue(promoted());
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Borrar archivos ahora' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: '¿Borrar los archivos de este lote ahora?',
+    });
+    expect(dialog).toHaveTextContent('Se conservan el informe y todo lo importado.');
+    expect(dialog).toHaveTextContent('No se puede deshacer.');
+    expect(dialog).toHaveTextContent(
+      'Si después reviertes el lote, no se podrán quitar todos los datos de los clientes.',
+    );
+    expect(spy).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Borrar archivos ahora' }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(BATCH_ID));
+    expect(
+      await screen.findByText(
+        'Se borraron los archivos del lote. El informe y lo importado se conservan.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Registros por entidad' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplazar borrado' })).not.toBeInTheDocument();
+  });
+
+  it('Revertir avisa que sin archivos no se quitan todos los datos; con archivos no cambia', async () => {
+    getSpy.mockResolvedValue(promoted());
+    const user = userEvent.setup();
+    const withFiles = render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Revertir' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Se retira de iWana todo lo que trajo este lote.',
+    );
+    withFiles.unmount();
+
+    getSpy.mockResolvedValue(promoted({ purgedAt: inDays(-1) }));
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Revertir' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
+    expect(dialog).toHaveTextContent('no se podrán quitar todos los datos de los clientes.');
+    expect(dialog).not.toHaveTextContent('todo lo que trajo');
+  });
+
+  it('si el borrado se rechaza, muestra el motivo y relee el informe', async () => {
+    getSpy.mockResolvedValue(promoted());
+    jest
+      .spyOn(migrationApi, 'purgeFiles')
+      .mockRejectedValue(new ApiError(409, 'MIGRATION_BATCH_FILES_NOT_PURGEABLE', 'x'));
+    const user = userEvent.setup();
+    render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    await user.click(await screen.findByRole('button', { name: 'Borrar archivos ahora' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Borrar archivos ahora' }));
+    expect(
+      await screen.findByText(
+        'No se pueden borrar los archivos de este lote. Si ya está promovido o conciliado, contacta a soporte.',
+      ),
+    ).toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledTimes(2);
   });
 });
 

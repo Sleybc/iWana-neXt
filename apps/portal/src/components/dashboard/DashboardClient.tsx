@@ -53,6 +53,7 @@ import {
 import { CircleAlert, CircleCheck, PackageOpen, RefreshCw } from 'lucide-react';
 import { PortalSparkline } from '@/components/shared/portal-chart';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { MigrationPurgeNotice } from '@/components/settings/migration/MigrationPurgeNotice';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
 import { loadAuditFeed } from '@/lib/audit-feed-cache';
@@ -1851,6 +1852,8 @@ export function DashboardClient() {
           </span>
         }
       />
+
+      <MigrationPurgeNotice />
 
       {/* B1 · Pulso: una superficie con hasta cinco celdas */}
       <PulseStrip

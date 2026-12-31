@@ -15,9 +15,15 @@ export interface TitularErasureScope {
   tenantSchema?: string;
   /** Claves ya cargadas por el CLI; la API las carga desde ConfigService. */
   cryptoKeys?: ErasureKeys;
-  /** Identificadores internos que encadenan participantes de la supresión. */
+  /**
+   * Lo que un participante publica para los siguientes: identificadores internos y, además, el
+   * `external_id` y el HMAC del documento del titular, que son datos personales. No registrarlos.
+   */
   relatedIds?: {
     contractIds?: string[];
+    /** CRM los publica antes de anularlos; los usa migration para reconocer al titular. */
+    subscriberExternalIds?: string[];
+    titularDocumentHmacs?: string[];
     ticketIds?: string[];
     ticketWorkOrderIds?: string[];
     visitRequestIds?: string[];

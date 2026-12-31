@@ -4109,7 +4109,7 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     t: 'migration_staging_records',
     c: 'payload_encrypted',
     k: 'CUBIERTA',
-    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra las intermedias del titular promovido y adelanta la purga del lote; las no promovidas siguen la purga a 30 días, ADR-110 D10)',
+    d: 'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts (borra las intermedias del titular en todo lote sin purgar y adelanta la purga de esos lotes; ADR-110 D10)',
   },
   {
     t: 'migration_staging_records',

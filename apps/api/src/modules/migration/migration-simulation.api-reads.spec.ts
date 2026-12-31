@@ -64,6 +64,7 @@ async function harness(opts: {
   status: 'SIMULADO' | 'CARGADO';
   counts?: Record<string, unknown>;
   stored?: StoredRow[];
+  stagedTitulares?: number;
   mappingRows?: typeof MAPPING_ROWS;
   apiReads?: { load: jest.Mock } | UispApiReadsService;
   paymentMethods?: { load: jest.Mock };
@@ -92,7 +93,10 @@ async function harness(opts: {
           },
         ];
       }
-      if (sql.includes('FOR UPDATE')) return [{ status: opts.status, purged_at: null }];
+      if (sql.includes('FOR UPDATE')) {
+        return [{ status: opts.status, counts: opts.counts ?? baseCounts(), purged_at: null }];
+      }
+      if (sql.includes('COUNT(*)')) return [{ total: opts.stagedTitulares ?? 0 }];
       if (sql.includes("status = 'PROMOVIDO' LIMIT 1")) return [];
       if (sql.includes('FROM migration_mappings')) return opts.mappingRows ?? MAPPING_ROWS;
       if (sql.includes('FROM migration_staging_records') && sql.includes('entity = ANY')) {
@@ -360,6 +364,22 @@ describe('MigrationSimulationService.restageForPromotion — sin llamadas a UISP
     );
     expect(read).toBeGreaterThan(-1);
     expect(wipe).toBeGreaterThan(read);
+  });
+
+  it.each([
+    [
+      'con un titular suprimido',
+      baseCounts({ entidades: { SUSCRIPTOR: { leidos: 2, validos: 2, rechazados: 0 } } }),
+    ],
+    ['con conteos ilegibles', { archivos: 'x' }],
+  ])('un lote %s no se reconstruye desde el ZIP', async (_case, counts) => {
+    const h = await harness({ status: 'CARGADO', counts, stagedTitulares: 1 });
+    await expect(h.service.restageForPromotion(tenant, BATCH_ID)).rejects.toMatchObject({
+      name: 'MigrationPermanentError',
+      code: 'MIGRATION_BATCH_ERASURE_PENDING',
+    });
+    expect(h.queries.some(({ sql }) => sql.includes('DELETE FROM'))).toBe(false);
+    expect(h.inserted).toEqual([]);
   });
 
   it('un lote sin lecturas por API (conteos viejos) se revalida exactamente como antes', async () => {

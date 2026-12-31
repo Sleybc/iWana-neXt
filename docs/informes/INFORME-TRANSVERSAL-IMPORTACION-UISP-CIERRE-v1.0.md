@@ -41,3 +41,26 @@ D13 soportes en `subscriber_documents`; D14 deuda `IMPORTADO` cobrable y en el r
 
 1. Arreglos tras el commit único: `9c498701` (conteo de tareas), `4151ec8c` (re-simulación antes de promover), `87bb3281` (contexto de tenant en la promoción), `b70e03e5` y `4b0a5971` (E2E).
 2. Exportación del paquete del suscriptor (ADR-110 D12).
+
+## 6. Retención de los archivos del lote (2026-12-30)
+
+El usuario pidió conservar el borrado automático de los ZIP, con avisos los últimos días, borrado manual y aplazamiento con motivo, y fijó un tope de 90 días («Sí, pon el tope de 90 días»). Regla: [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md) D10 v1.6 y [spec](../specs/2026-11-10-transversal-exportacion-importacion-suscriptor-uisp.md) §3.4. Sin migración.
+
+| Evidencia | Resultado |
+|---|---|
+| Unitarias | shared 88 suites / 1177 (antes 1166); api `migration` 38 / 660 (antes 626); portal `migration` + inicio 22 / 414 (antes 380) |
+| Integración Postgres (base `test`) | 41 suites, 749 pasan, 4 omitidas (piden Redis; quedan para CI) |
+| Arquitectura | api 23 / 208; portal 11 / 177 |
+| E2E con API, Redis y MinIO reales | `portal-importacion-uisp-live` 4 de 4; el ZIP desaparece del almacenamiento. Después solo cambiaron textos y fecha sin hora, no repetido |
+| Revisiones | sec-eng GO (segunda pasada); boundary sin violaciones; contract-drift sin deriva bloqueante; hallazgos corregidos o abajo |
+
+Cambio de alcance por seguridad: la supresión de un titular llega ahora a todos los lotes sin purgar donde aparezca, no solo al que lo creó.
+
+| Deuda o riesgo | Gravedad |
+|---|---|
+| Revertir un lote sin archivos deja datos de la persona en Parties; la pantalla lo advierte | Media |
+| Volver a subir el ZIP de un titular suprimido lo crea de nuevo (previo) | Media |
+| Un lote que se está simulando durante una supresión no se alcanza | Baja |
+| Al borrar una empresa de pruebas sus archivos quedaron en el almacenamiento; sin investigar | Por valorar |
+| El borrado diario real no se disparó en el E2E, solo en integración | Baja |
+| `packages/storage` no tiene pruebas propias | Baja |

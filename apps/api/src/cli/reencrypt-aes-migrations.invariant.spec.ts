@@ -192,12 +192,11 @@ const PII_KEY_CONSUMERS: Readonly<Record<string, readonly string[]>> = {
     'subscribers.whatsapp_encrypted',
   ],
   'apps/api/src/cli/reencrypt-aes.pii.ts': [],
-  // Solo leen objetos IWE1 (H1, ADR-110) o descifran intermedias para suprimirlas (H2).
+  // Solo leen objetos IWE1 (H1, ADR-110).
   'apps/api/src/modules/billing/documents/billing-imported-pdf.service.ts': [],
   'apps/api/src/modules/crm/contracts/documents/subscriber-documents.service.ts': [],
   // Solo descifra subscribers.email_encrypted para los correos de Facturación (spec 2026-11-13 B).
   'apps/api/src/modules/crm/contracts/billing-titular-contact-read.adapter.ts': [],
-  'apps/api/src/modules/migration/privacy/migration-titular-erasure.participant.ts': [],
   // Prueba: cifra en memoria un documento ficticio para la foto congelada (ADR-120 ola 1).
   'apps/api/src/modules/access-control/tests/subscriber-surface-snapshot.ts': [],
   // Solo descifra subscribers.document_number_encrypted para enmascararlo (ADR-119 §2.1).

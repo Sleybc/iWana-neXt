@@ -2,6 +2,8 @@ import {
   AccessPermissionKey,
   MIGRATION_ERROR_CODES,
   MIGRATION_IMPORT_LIMITS,
+  MIGRATION_PURGE_MAX_DAYS,
+  MIGRATION_PURGE_POSTPONE_DAYS,
   MigrationRevertBlockerSchema,
   SUBSCRIBER_NOTE_BODY_MAX_LENGTH,
   TICKET_ATTACHMENTS_MAX_PER_COMMENT,
@@ -15,6 +17,8 @@ import {
   type MigrationMappingKind,
   type MigrationObservation,
   type MigrationProcessingState,
+  type MigrationPurgePostponeDays,
+  type MigrationPurgePostponeReason,
   type MigrationRejectionReason,
   type MigrationRevertBlockReason,
   type MigrationRevertBlocker,
@@ -295,10 +299,17 @@ const ERROR_MESSAGES: Record<MigrationErrorCode, string> = {
   MIGRATION_MAPPING_DUPLICATED: 'Ese valor ya tiene una equivalencia guardada.',
   MIGRATION_MAPPING_TARGET_INVALID: 'Elige un destino válido para esta equivalencia.',
   MIGRATION_BATCH_NOT_PROMOTABLE: 'Este lote ya no se puede promover.',
-  MIGRATION_BATCH_PURGED: 'Los archivos de este lote ya se eliminaron por retención.',
+  MIGRATION_BATCH_PURGED: 'Los archivos de este lote ya se eliminaron.',
   MIGRATION_BATCH_NOT_RECONCILABLE: 'Este lote todavía no se puede conciliar.',
   MIGRATION_BATCH_NOT_REVERTIBLE: 'Este lote ya no se puede revertir.',
   MIGRATION_BATCH_NOT_DELETABLE: 'Revierte el lote antes de eliminarlo.',
+  MIGRATION_BATCH_FILES_NOT_PURGEABLE:
+    'No se pueden borrar los archivos de este lote. Si ya está promovido o conciliado, contacta a soporte.',
+  MIGRATION_BATCH_ERASURE_PENDING:
+    'Este lote tiene datos de un titular suprimido: no se puede promover ni aplazar su borrado.',
+  MIGRATION_BATCH_POSTPONE_LIMIT: `No se puede aplazar tanto: el borrado no puede pasar de ${MIGRATION_PURGE_MAX_DAYS} días desde que se creó el lote.`,
+  MIGRATION_BATCH_BUSY:
+    'Hay otra operación en curso sobre este lote. Intenta de nuevo en un momento.',
   MIGRATION_REVERT_BLOCKED:
     'No se puede revertir: hay movimientos posteriores que dependen del lote.',
   MIGRATION_TITULAR_TARGET_INVALID: 'Ese suscriptor no corresponde a este cliente de UISP.',
@@ -376,4 +387,80 @@ export function formatMigrationDate(value: string): string {
 /** La hora en es-CO ya termina en punto («a. m.»): no se le agrega otro. */
 export function endWithPeriod(sentence: string): string {
   return sentence.endsWith('.') ? sentence : `${sentence}.`;
+}
+
+// ── Retención de los archivos del lote (spec 2026-11-10 §3.4) ──────────────────────────
+
+/** El borrado se avisa desde esta cantidad de días antes, en Inicio, lista e informe. */
+export const MIGRATION_PURGE_WARNING_DAYS = 7;
+
+const DAY_MS = 24 * 60 * 60_000;
+
+export const MIGRATION_PURGE_REASON_LABELS: Record<MigrationPurgePostponeReason, string> = {
+  REVISION_PENDIENTE: 'Falta revisar lo importado',
+  AUTORES_PENDIENTES: 'Falta actualizar autores',
+  RECLAMO_EN_CURSO: 'Hay un reclamo en curso',
+  OTRO: 'Otro motivo',
+};
+
+/** El lote conserva sus archivos y faltan `MIGRATION_PURGE_WARNING_DAYS` o menos (o ya venció). */
+export function isPurgeSoon(
+  batch: Pick<MigrationBatchSummary, 'purgeAfter' | 'purgedAt'>,
+): boolean {
+  const window = MIGRATION_PURGE_WARNING_DAYS * DAY_MS;
+  return batch.purgedAt === null && Date.parse(batch.purgeAfter) - Date.now() <= window;
+}
+
+/** Fecha más lejana a la que puede llegar el borrado: el tope cuenta desde que se creó el lote. */
+export function purgeLatestDate(createdAt: string): string {
+  return new Date(Date.parse(createdAt) + MIGRATION_PURGE_MAX_DAYS * DAY_MS).toISOString();
+}
+
+/** Aplazamientos que caben sin pasar el tope: suman a la fecha vigente, o a hoy si ya venció. */
+export function availablePostponeDays(
+  batch: Pick<MigrationBatchSummary, 'createdAt' | 'purgeAfter'>,
+): MigrationPurgePostponeDays[] {
+  const base = Math.max(Date.parse(batch.purgeAfter), Date.now());
+  const latest = Date.parse(purgeLatestDate(batch.createdAt));
+  return MIGRATION_PURGE_POSTPONE_DAYS.filter((days) => base + days * DAY_MS <= latest);
+}
+
+export function isPurgeOverdue(purgeAfter: string): boolean {
+  return Date.parse(purgeAfter) <= Date.now();
+}
+
+const bogotaDay = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium',
+  timeZone: 'America/Bogota',
+});
+
+/**
+ * Fecha de borrado, sin hora: `purgeAfter` no es el instante del borrado, que corre en la pasada
+ * diaria de las 03:30 de Bogotá posterior a él.
+ */
+export function formatPurgeDay(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : bogotaDay.format(date);
+}
+
+export function purgeDeadlineSentence(purgeAfter: string): string {
+  const day = formatPurgeDay(purgeAfter);
+  return isPurgeOverdue(purgeAfter)
+    ? `El plazo venció el ${day}. Los archivos se eliminan en el próximo borrado diario.`
+    : `Los archivos se eliminan a partir del ${day}.`;
+}
+
+const PURGE_AUTHORS_LOSS = 'Después no podrás usar «Actualizar autores».';
+
+/** Sin los archivos, revertir no deshace lo completado ni quita todos los datos de lo creado. */
+const PURGE_REVERT_CAVEAT =
+  'Si después reviertes el lote, no se podrán quitar todos los datos de los clientes.';
+
+/** Qué deja de poder hacerse sin los archivos, según el estado del lote. */
+export function purgeLossSentence(status: MigrationBatchStatus): string {
+  if (status === 'PROMOVIDO' || status === 'CONCILIADO') {
+    return `${PURGE_AUTHORS_LOSS} ${PURGE_REVERT_CAVEAT}`;
+  }
+  if (status === 'REVERTIDO') return 'El informe del lote se conserva.';
+  return 'Después no podrás promover el lote ni usar «Actualizar autores».';
 }

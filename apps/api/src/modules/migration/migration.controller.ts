@@ -48,10 +48,12 @@ import {
   MigrationMappingCreateSchema,
   MigrationMappingListQuerySchema,
   MigrationMappingUpdateSchema,
+  MigrationPurgePostponeSchema,
   type MigrationBatchListQuery,
   type MigrationMappingCreate,
   type MigrationMappingListQuery,
   type MigrationMappingUpdate,
+  type MigrationPurgePostpone,
 } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
@@ -67,6 +69,7 @@ import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { MigrationBatchesService, type MigrationTenantScope } from './migration-batches.service';
 import { MigrationMappingsService } from './migration-mappings.service';
 import { MigrationPromotionService } from './migration-promotion.service';
+import { MigrationPurgeService } from './migration-purge.service';
 import { MigrationRevertService } from './migration-revert.service';
 import type { MigrationLookupActor } from './migration-titular-disclosure';
 import { MigrationUploadSizeInterceptor } from './migration-upload-size.interceptor';
@@ -79,6 +82,7 @@ import {
   MIGRATION_MAPPING_UPDATE_OPENAPI,
   MIGRATION_PENDING_VALUE_OPENAPI,
   MIGRATION_PROMOTE_ACCEPTED_OPENAPI,
+  MIGRATION_PURGE_POSTPONE_OPENAPI,
   MIGRATION_RECONCILIATION_OPENAPI,
   MIGRATION_REVERT_RESULT_OPENAPI,
   envelope,
@@ -145,6 +149,7 @@ export class MigrationBatchesController {
     private readonly batches: MigrationBatchesService,
     private readonly promotion: MigrationPromotionService,
     private readonly reversion: MigrationRevertService,
+    private readonly purge: MigrationPurgeService,
   ) {}
 
   @Post()
@@ -202,11 +207,23 @@ export class MigrationBatchesController {
   @ApiOperation({ summary: 'Listar lotes de importación' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({
+    name: 'purgeWithinDays',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 30 },
+    description:
+      'Solo lotes sin purgar cuyo purgeAfter cae dentro de N días (o ya venció), el más próximo primero.',
+  })
   @ApiOkResponse({ schema: listEnvelope(MIGRATION_BATCH_SUMMARY_OPENAPI) })
   async list(
     @Query(new ZodValidationPipe(MigrationBatchListQuerySchema)) query: MigrationBatchListQuery,
   ) {
-    const { data, total } = await this.batches.list(scope(), query.page, query.limit);
+    const { data, total } = await this.batches.list(
+      scope(),
+      query.page,
+      query.limit,
+      query.purgeWithinDays,
+    );
     return {
       data,
       meta: {
@@ -241,7 +258,8 @@ export class MigrationBatchesController {
   })
   @ApiNotFoundResponse({ description: 'El lote no existe.' })
   @ApiConflictResponse({
-    description: 'MIGRATION_BATCH_NOT_PROMOTABLE o MIGRATION_BATCH_PURGED.',
+    description:
+      'MIGRATION_BATCH_NOT_PROMOTABLE, MIGRATION_BATCH_PURGED o MIGRATION_BATCH_ERASURE_PENDING (un titular del lote fue suprimido).',
   })
   @ApiServiceUnavailableResponse({ description: 'No se pudo encolar la promoción.' })
   async promote(@CurrentUser() user: JwtPayload, @Param('id', new ParseUUIDPipe()) id: string) {
@@ -307,6 +325,48 @@ export class MigrationBatchesController {
     return { data: await this.reversion.revert(scope(), id, user.sub) };
   }
 
+  @Post(':id/purge-files')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ global: { ttl: 60_000, limit: resolveRouteRateLimit(10) } })
+  @ApiOperation({
+    summary: 'Borrar ya los archivos de un lote importado, sin esperar a su fecha (D10)',
+    description:
+      'Borra los ZIP cifrados y las intermedias. Conserva el lote, su informe y lo importado. No se puede deshacer.',
+  })
+  @ApiOkResponse({ schema: envelope(MIGRATION_BATCH_SUMMARY_OPENAPI) })
+  @ApiNotFoundResponse({ description: 'El lote no existe.' })
+  @ApiConflictResponse({
+    description:
+      'MIGRATION_BATCH_FILES_NOT_PURGEABLE (no está PROMOVIDO ni CONCILIADO, o sus archivos no se pueden identificar), MIGRATION_BATCH_PURGED o MIGRATION_BATCH_BUSY (otra operación en curso o el almacenamiento no respondió; reintentar).',
+  })
+  async purgeFiles(@CurrentUser() user: JwtPayload, @Param('id', new ParseUUIDPipe()) id: string) {
+    return { data: await this.purge.purgeFiles(scope(), id, user.sub) };
+  }
+
+  @Post(':id/postpone-purge')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ global: { ttl: 60_000, limit: resolveRouteRateLimit(10) } })
+  @ApiOperation({
+    summary: 'Aplazar el borrado automático de los archivos del lote, con motivo (D10)',
+    description:
+      'Suma los días a purgeAfter, o a hoy si ya venció. Se puede repetir hasta 90 días desde createdAt.',
+  })
+  @ApiBody({ schema: MIGRATION_PURGE_POSTPONE_OPENAPI })
+  @ApiOkResponse({ schema: envelope(MIGRATION_BATCH_SUMMARY_OPENAPI) })
+  @ApiBadRequestResponse({ description: 'Días o motivo fuera de la lista.' })
+  @ApiNotFoundResponse({ description: 'El lote no existe.' })
+  @ApiConflictResponse({
+    description:
+      'MIGRATION_BATCH_PURGED, MIGRATION_BATCH_ERASURE_PENDING (un titular del lote fue suprimido), MIGRATION_BATCH_FILES_NOT_PURGEABLE (los datos del lote no se pueden leer), MIGRATION_BATCH_POSTPONE_LIMIT (pasaría de 90 días desde createdAt; no cambia nada) o MIGRATION_BATCH_BUSY (otra operación en curso; reintentar).',
+  })
+  async postponePurge(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(MigrationPurgePostponeSchema)) body: MigrationPurgePostpone,
+  ) {
+    return { data: await this.purge.postponePurge(scope(), id, body, user.sub) };
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
@@ -316,7 +376,7 @@ export class MigrationBatchesController {
   @ApiNotFoundResponse({ description: 'El lote no existe.' })
   @ApiConflictResponse({
     description:
-      'MIGRATION_BATCH_NOT_DELETABLE: el lote está cargado, promovido o conciliado (revertir primero) o su simulación sigue en curso.',
+      'MIGRATION_BATCH_NOT_DELETABLE: el lote está cargado, promovido o conciliado (revertir primero), su simulación sigue en curso o sus archivos no se pueden identificar. MIGRATION_BATCH_BUSY: el almacenamiento no respondió; reintentar.',
   })
   async remove(
     @CurrentUser() user: JwtPayload,

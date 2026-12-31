@@ -52,14 +52,16 @@ export interface StoragePort {
   /**
    * Elimina un objeto del bucket.
    * No lanza error si el objeto no existe.
+   * @param options.signal Aborta la petición de red; sin ella, el tiempo no tiene tope.
    */
-  deleteObject(objectKey: string): Promise<void>;
+  deleteObject(objectKey: string, options?: { signal?: AbortSignal }): Promise<void>;
 
   /**
    * Lista las claves bajo un prefijo (con `/` final). Opcional: lo usan los barridos de
    * huérfanos; quien lo necesite debe fallar cerrado si el adaptador no lo implementa.
+   * @param options.signal Igual que en `deleteObject`.
    */
-  listObjects?(prefix: string): Promise<StoredObjectSummary[]>;
+  listObjects?(prefix: string, options?: { signal?: AbortSignal }): Promise<StoredObjectSummary[]>;
 
   /**
    * Verifica si un objeto existe en el bucket.

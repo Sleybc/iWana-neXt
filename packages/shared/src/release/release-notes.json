@@ -1,5 +1,7 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "En Importaciones, el sistema avisa una semana antes de eliminar los archivos de un lote. Puedes eliminarlos antes o aplazar su borrado hasta 90 días desde que creaste el lote."
+  ],
   "releases": [
     {
       "version": "0.2.1",

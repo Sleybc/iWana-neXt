@@ -9,6 +9,8 @@ import {
   MIGRATION_MAPPING_KINDS,
   MIGRATION_OBSERVATIONS,
   MIGRATION_PROCESSING_STATES,
+  MIGRATION_PURGE_POSTPONE_DAYS,
+  MIGRATION_PURGE_POSTPONE_REASONS,
   MIGRATION_REJECTION_REASONS,
   MIGRATION_REVERT_BLOCK_REASONS,
   MIGRATION_SOURCE_SYSTEMS,
@@ -112,6 +114,16 @@ export const MIGRATION_BATCH_SUMMARY_OPENAPI: SchemaObject = {
     createdAt: { type: 'string', format: 'date-time' },
     purgeAfter: { type: 'string', format: 'date-time' },
     purgedAt: { type: 'string', format: 'date-time', nullable: true },
+  },
+};
+
+export const MIGRATION_PURGE_POSTPONE_OPENAPI: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['days', 'reason'],
+  properties: {
+    days: { type: 'integer', enum: [...MIGRATION_PURGE_POSTPONE_DAYS] },
+    reason: { type: 'string', enum: [...MIGRATION_PURGE_POSTPONE_REASONS] },
   },
 };
 

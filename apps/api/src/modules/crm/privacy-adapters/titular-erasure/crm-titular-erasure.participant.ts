@@ -495,6 +495,7 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
     const columns = await readTenantColumns(qr);
     const contractIds = await this.idsForContracts(qr, columns, scope.subscriberIds);
     related.contractIds = contractIds;
+    await this.publishTitularKeys(scope, qr, columns);
     const candidateIds = await selectErasureColumnValues(
       qr,
       'contracts',
@@ -519,6 +520,56 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
     } else {
       related.stratumEvidenceMediaIds = uniqueCandidates;
     }
+  }
+
+  /**
+   * Con qué reconocer al titular en las intermedias de la importación, que CRM no lee. El HMAC va
+   * sin tipo, como lo cruza la simulación (UISP solo distingue CC y NIT). Con ficha vale también el
+   * documento con que se busca al titular: puede no tener suscriptor ni expediente. Un prospecto
+   * (sin ficha ni suscriptor) nunca amplía su alcance por documento.
+   */
+  private async publishTitularKeys(
+    scope: TitularErasureScope,
+    qr: QueryRunner,
+    columns: Map<string, TenantColumn>,
+  ): Promise<void> {
+    const related = (scope.relatedIds ??= {});
+    related.subscriberExternalIds = [];
+    related.titularDocumentHmacs = [];
+    if (!scope.partyId && scope.subscriberIds.length === 0) return;
+    const own = scope.partyId ? scope.requesterDocumentHmac : null;
+    // Un schema anterior a la importación no tiene lotes.
+    if (!columnOf(columns, 'subscribers', 'external_id')) return;
+    const keys = scope.cryptoKeys ?? loadErasureKeys(this.config);
+    const rows = (await qr.query(
+      `SELECT external_id, document_type AS type, document_number_hmac AS hmac,
+              document_number_encrypted AS number, nit, nit_verification_digit AS nit_digit
+         FROM subscribers WHERE id = ANY($1::uuid[]) AND anonymized_at IS NULL`,
+      [scope.subscriberIds],
+    )) as Array<
+      Record<'external_id' | 'type' | 'hmac' | 'number' | 'nit' | 'nit_digit', string | null>
+    >;
+    const expedientes = await this.findExpedienteDocuments(
+      qr,
+      scope.expedienteIds,
+      scope.subscriberIds,
+    );
+    related.subscriberExternalIds = [
+      ...new Set(rows.flatMap((row) => (row.external_id ? [row.external_id] : []))),
+    ];
+    related.titularDocumentHmacs = [
+      ...new Set([
+        ...rows.flatMap((row) => [
+          ...(row.hmac ? [row.hmac] : []),
+          ...storedDocument(subscriberDocumentType(row), row.hmac, row.number, keys).hmacs,
+          ...storedDocument(DocumentTypeParty.NIT, null, row.nit, keys, {
+            verificationDigit: row.nit_digit,
+          }).hmacs,
+        ]),
+        ...expedientes.flatMap(({ hmac }) => (hmac ? [hmac] : [])),
+        ...(own ? [own] : []),
+      ]),
+    ];
   }
 
   /**

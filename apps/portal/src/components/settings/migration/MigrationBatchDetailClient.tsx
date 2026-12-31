@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
   AlertDescription,
@@ -44,15 +44,21 @@ import {
   MIGRATION_REVERT_BLOCK_LABELS,
   MIGRATION_SETTINGS_HREF,
   MIGRATION_TICKET_ATTACHMENT_SKIP_LABELS,
+  availablePostponeDays,
   externalClientLabel,
   endWithPeriod,
   formatMigrationDate,
+  formatPurgeDay,
+  isPurgeSoon,
   migrationBatchStatusPresentation,
   migrationErrorMessage,
+  purgeDeadlineSentence,
+  purgeLossSentence,
   revertBlockedDetail,
   revertBlockersFromError,
 } from './migration-labels';
 import { MigrationMappingEditor } from './MigrationMappingEditor';
+import { MigrationPostponePurgeDialog } from './MigrationPostponePurgeDialog';
 import {
   UISP_USERS_SECTION_HREF,
   authorsRefreshErrorMessage,
@@ -60,7 +66,11 @@ import {
 } from './migration-uisp-users-labels';
 import { MIGRATION_POLL_INTERVAL_MS, useMigrationAccess } from './useMigrationAccess';
 
-type ConfirmKind = 'promote' | 'revert';
+type ConfirmKind = 'promote' | 'revert' | 'purge';
+
+/** Reversión de un lote que ya no tiene archivos: no puede prometer que se retira todo. */
+const REVERT_WITHOUT_FILES_DESCRIPTION =
+  'Se retira de iWana lo que trajo este lote, pero como sus archivos ya se eliminaron no se podrán quitar todos los datos de los clientes. Si algo creado después depende de él, la reversión se bloquea y te decimos qué es.';
 
 /** Promoción fallida: el lote quedó `CARGADO` y el worker marcó la promoción `FALLIDO`. */
 export function isPromotionFailed(report: MigrationBatchReport): boolean {
@@ -95,6 +105,7 @@ function countEntries<K extends string>(record: Partial<Record<K, number>> | und
 }
 
 function EntityReport({ report }: { report: MigrationBatchReport }) {
+  const tableLabelId = useId();
   const entities = MIGRATION_ENTITIES.filter((entity) => report.counts.entidades[entity]);
   if (entities.length === 0) {
     return (
@@ -105,7 +116,11 @@ function EntityReport({ report }: { report: MigrationBatchReport }) {
   }
   return (
     <div className="space-y-4">
-      <Table caption="Registros por entidad" density="compact">
+      {/* Región con nombre y enfocable: la tabla se desplaza con teclado (WCAG 2.1.1). */}
+      <span id={tableLabelId} hidden>
+        Registros por entidad
+      </span>
+      <Table caption="Registros por entidad" density="compact" regionLabelledBy={tableLabelId}>
         <TableHeader>
           <TableRow>
             <TableHead>Entidad</TableHead>
@@ -353,7 +368,10 @@ function ReconciliationReport({
   );
 }
 
-const CONFIRM_COPY: Record<ConfirmKind, { title: string; description: string; action: string }> = {
+const CONFIRM_COPY: Record<
+  ConfirmKind,
+  { title: string; description: string; note?: string; action: string }
+> = {
   promote: {
     title: 'Promover el lote',
     description:
@@ -365,6 +383,14 @@ const CONFIRM_COPY: Record<ConfirmKind, { title: string; description: string; ac
     description:
       'Se retira de iWana todo lo que trajo este lote. Si algo creado después depende de él, la reversión se bloquea y te decimos qué es.',
     action: 'Revertir',
+  },
+  purge: {
+    title: '¿Borrar los archivos de este lote ahora?',
+    description:
+      'Se borran los ZIP que subiste y la copia de sus datos que se usa para procesarlos. Se conservan el informe y todo lo importado. No se puede deshacer.',
+    // Solo se ofrece en lotes promovidos o conciliados.
+    note: purgeLossSentence('PROMOVIDO'),
+    action: 'Borrar archivos ahora',
   },
 };
 
@@ -378,6 +404,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
   const [blockers, setBlockers] = useState<MigrationRevertBlocker[]>([]);
   const [blockedDetail, setBlockedDetail] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null);
+  const [postponing, setPostponing] = useState(false);
   const [busy, setBusy] = useState<ConfirmKind | 'reconcile' | 'authors' | null>(null);
   const [authors, setAuthors] = useState<MigrationAuthorsRefreshResult | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -420,6 +447,15 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     return () => clearInterval(timer);
   }, [inProgress, refreshReport]);
 
+  async function afterPostpone(purgeAfter: string) {
+    setPostponing(false);
+    setActionNotice(
+      `Borrado aplazado. Los archivos se eliminan a partir del ${formatPurgeDay(purgeAfter)}.`,
+    );
+    await load();
+    titleRef.current?.focus();
+  }
+
   async function runAction(kind: ConfirmKind | 'reconcile' | 'authors') {
     setConfirm(null);
     setBusy(kind);
@@ -437,6 +473,11 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
       } else if (kind === 'reconcile') {
         await migrationApi.reconcile(batchId);
         setActionNotice('Conciliación actualizada.');
+      } else if (kind === 'purge') {
+        await migrationApi.purgeFiles(batchId);
+        setActionNotice(
+          'Se borraron los archivos del lote. El informe y lo importado se conservan.',
+        );
       } else {
         const result = await migrationApi.revert(batchId);
         const attachments = result.adjuntosTicketsRetirados ?? 0;
@@ -453,6 +494,8 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         setBlockers(nextBlockers);
         setBlockedDetail(revertBlockedDetail(error, nextBlockers));
       }
+      // El lote pudo cambiar entretanto (borrado diario u otra persona): se relee.
+      if (kind === 'purge') await refreshReport();
       const fallback = 'No pudimos completar la acción. Intenta de nuevo.';
       setActionError(
         kind === 'authors'
@@ -528,9 +571,15 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     !purged;
   const canReconcile =
     (report.status === 'PROMOVIDO' || report.status === 'CONCILIADO') && !inProgress;
-  const canRevert = canReconcile && access.canRevert;
+  // Con la promoción fallida, revertir es la salida si promover ya no se admite (titular suprimido).
+  const canRevert = (canReconcile || promotionFailed) && access.canRevert;
   // Re-atribuir lee las intermedias: sin ellas (purgadas) el botón no aparece (spec §2.7).
   const canRefreshAuthors = canReconcile && !purged;
+  // Borrar a mano: solo un lote importado, con archivos y sin proceso en curso (spec §3.4).
+  const canPurgeNow = canReconcile && !purged;
+  // Sin días que quepan bajo el tope no se ofrece aplazar (spec §3.4 «Tope»).
+  const canPostpone = !purged && availablePostponeDays(report).length > 0;
+  const postponeExhausted = canPostpone ? '' : ' Ya no se puede aplazar más el borrado.';
   const progress = progressMessage(report);
 
   return (
@@ -607,7 +656,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
           </p>
           {purged ? (
             <Alert variant="primary">
-              <AlertTitle>Los archivos de este lote ya se eliminaron por retención</AlertTitle>
+              <AlertTitle>Los archivos de este lote ya se eliminaron</AlertTitle>
               <AlertDescription>
                 {canReconcile
                   ? 'El informe se conserva; ya no se pueden actualizar los autores de tickets, comentarios y pagos de este lote.'
@@ -615,11 +664,51 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
               </AlertDescription>
             </Alert>
           ) : (
-            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {endWithPeriod(
-                `Los archivos se eliminan el ${formatMigrationDate(report.purgeAfter)}`,
+            <>
+              {isPurgeSoon(report) ? (
+                <Alert variant="warning" live="off">
+                  <AlertTitle>{purgeDeadlineSentence(report.purgeAfter)}</AlertTitle>
+                  <AlertDescription>
+                    {purgeLossSentence(report.status)}
+                    {postponeExhausted}
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {purgeDeadlineSentence(report.purgeAfter)}
+                  {postponeExhausted}
+                </p>
               )}
-            </p>
+              <div className="flex flex-wrap gap-2">
+                {canPostpone ? (
+                  <Button
+                    size="lg"
+                    type="button"
+                    variant="secondary"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      setActionNotice(null);
+                      setActionError(null);
+                      setPostponing(true);
+                    }}
+                  >
+                    Aplazar borrado
+                  </Button>
+                ) : null}
+                {canPurgeNow ? (
+                  <Button
+                    size="lg"
+                    type="button"
+                    variant="secondary"
+                    disabled={busy !== null}
+                    loading={busy === 'purge'}
+                    onClick={() => setConfirm('purge')}
+                  >
+                    Borrar archivos ahora
+                  </Button>
+                ) : null}
+              </div>
+            </>
           )}
           {canPromote && pending.length > 0 ? (
             <Alert variant="warning">
@@ -703,10 +792,26 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={confirm ? CONFIRM_COPY[confirm].title : ''}
-        description={confirm ? CONFIRM_COPY[confirm].description : ''}
+        description={
+          confirm === 'revert' && purged
+            ? REVERT_WITHOUT_FILES_DESCRIPTION
+            : confirm
+              ? CONFIRM_COPY[confirm].description
+              : ''
+        }
+        note={confirm ? CONFIRM_COPY[confirm].note : undefined}
         confirmLabel={confirm ? CONFIRM_COPY[confirm].action : ''}
-        tone={confirm === 'revert' ? 'destructive' : 'primary'}
+        tone={confirm === 'revert' || confirm === 'purge' ? 'destructive' : 'primary'}
         onConfirm={() => confirm && void runAction(confirm)}
+        returnFocusFallbackRef={titleRef}
+      />
+
+      <MigrationPostponePurgeDialog
+        open={postponing}
+        batch={report}
+        onClose={() => setPostponing(false)}
+        onPostponed={(batch) => void afterPostpone(batch.purgeAfter)}
+        onConflict={() => void refreshReport()}
         returnFocusFallbackRef={titleRef}
       />
     </div>

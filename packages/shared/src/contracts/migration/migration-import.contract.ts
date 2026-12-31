@@ -271,6 +271,14 @@ export const MIGRATION_ERROR_CODES = [
   'MIGRATION_REVERT_BLOCKED',
   // Eliminar lote (ADR-110 v1.4 D16).
   'MIGRATION_BATCH_NOT_DELETABLE',
+  // Retención de los archivos del lote (ADR-110 v1.6 D10).
+  'MIGRATION_BATCH_FILES_NOT_PURGEABLE',
+  /** Aplazar un lote con un titular suprimido retrasaría el borrado de sus datos (Ley 1581). */
+  'MIGRATION_BATCH_ERASURE_PENDING',
+  /** El aplazamiento pasaría de `MIGRATION_PURGE_MAX_DAYS` desde la creación del lote. */
+  'MIGRATION_BATCH_POSTPONE_LIMIT',
+  /** Otra operación tiene el lote bloqueado: se puede reintentar. */
+  'MIGRATION_BATCH_BUSY',
   'MIGRATION_TITULAR_TARGET_INVALID',
   // Usuarios del personal por API de UISP (ADR-110 D15).
   'MIGRATION_SOURCE_UNREACHABLE',
@@ -515,9 +523,39 @@ export const MigrationBatchListQuerySchema = z
   .object({
     page: z.coerce.number().int().min(1).max(10_000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
+    /** Solo lotes sin purgar cuyo `purgeAfter` cae dentro de N días, el más próximo primero. */
+    purgeWithinDays: z.coerce.number().int().min(1).max(30).optional(),
   })
   .strict();
 export type MigrationBatchListQuery = z.infer<typeof MigrationBatchListQuerySchema>;
+
+// ── Retención de los archivos del lote (ADR-110 v1.6 D10; spec 2026-11-10 §3.4) ─────────
+export const MIGRATION_PURGE_POSTPONE_DAYS = [7, 15, 30] as const;
+export type MigrationPurgePostponeDays = (typeof MIGRATION_PURGE_POSTPONE_DAYS)[number];
+
+/** Tope del aplazamiento: días desde `createdAt` que puede alcanzar `purgeAfter` (inclusive). */
+export const MIGRATION_PURGE_MAX_DAYS = 90;
+
+/** Lista cerrada: un texto libre podría guardar datos personales. */
+export const MIGRATION_PURGE_POSTPONE_REASONS = [
+  'REVISION_PENDIENTE',
+  'AUTORES_PENDIENTES',
+  'RECLAMO_EN_CURSO',
+  'OTRO',
+] as const;
+export type MigrationPurgePostponeReason = (typeof MIGRATION_PURGE_POSTPONE_REASONS)[number];
+
+/**
+ * Cuerpo de `POST .../postpone-purge`. Tanto esta acción como `POST .../purge-files` (sin cuerpo)
+ * responden 200 con `MigrationBatchSummary` ya actualizado.
+ */
+export const MigrationPurgePostponeSchema = z
+  .object({
+    days: z.literal(MIGRATION_PURGE_POSTPONE_DAYS),
+    reason: z.enum(MIGRATION_PURGE_POSTPONE_REASONS),
+  })
+  .strict();
+export type MigrationPurgePostpone = z.infer<typeof MigrationPurgePostponeSchema>;
 
 // ── Equivalencias ───────────────────────────────────────────────────────────────────────
 const externalValueSchema = z

@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { AuditAction } from '@iwana/shared';
+import { createHangingStorage } from './test/hanging-storage';
 import { MigrationBatchesService } from './migration-batches.service';
 import { initialBatchCounts } from './migration.constants';
 
@@ -55,7 +56,9 @@ describe('MigrationBatchesService.deleteBatch', () => {
     batchRow(status, processing);
     await service.deleteBatch(scope, BATCH, ACTOR);
     expect(storage.deleteObject).toHaveBeenCalledTimes(2);
-    expect(storage.deleteObject).toHaveBeenCalledWith(expect.stringContaining(PREFIX));
+    expect(storage.deleteObject).toHaveBeenCalledWith(expect.stringContaining(PREFIX), {
+      signal: expect.any(AbortSignal),
+    });
     expect(qr.query).toHaveBeenCalledWith(
       expect.stringContaining('DELETE FROM migration_batches'),
       [BATCH, TENANT],
@@ -83,6 +86,81 @@ describe('MigrationBatchesService.deleteBatch', () => {
     expect(error).toMatchObject({ response: { code: 'MIGRATION_BATCH_NOT_DELETABLE', message } });
     expect(storage.deleteObject).not.toHaveBeenCalled();
     expect(audit.logWithin).not.toHaveBeenCalled();
+  });
+
+  describe('con conteos ilegibles', () => {
+    const unreadable = (row: Record<string, unknown> = {}) =>
+      qr.query.mockImplementation(async (sql: string) =>
+        sql.includes('SELECT')
+          ? [{ status: 'REVERTIDO', counts: { otro: 1 }, source_object_key: PREFIX, ...row }]
+          : [],
+      );
+    const withStorage = (custom: unknown) =>
+      new MigrationBatchesService(
+        {} as never,
+        custom as never,
+        {} as never,
+        {} as never,
+        audit as never,
+        {} as never,
+      );
+    const notDeleted = () => {
+      expect(qr.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('DELETE FROM migration_batches'),
+        expect.anything(),
+      );
+      expect(audit.logWithin).not.toHaveBeenCalled();
+    };
+
+    it('borra lo que haya en el prefijo del lote y audita cuántos', async () => {
+      unreadable();
+      const listObjects = jest
+        .fn()
+        .mockResolvedValue([0, 1, 2].map((n) => ({ key: `${PREFIX}${n}.zip.enc` })));
+      await withStorage({ ...storage, listObjects }).deleteBatch(scope, BATCH, ACTOR);
+      expect(listObjects).toHaveBeenCalledWith(PREFIX, { signal: expect.any(AbortSignal) });
+      expect(storage.deleteObject).toHaveBeenCalledTimes(3);
+      expect(audit.logWithin).toHaveBeenCalledWith(
+        expect.objectContaining({ oldValue: { status: 'REVERTIDO', files: 3 } }),
+        qr.manager,
+      );
+    });
+
+    it.each([
+      ['el storage no sabe listar', {}, undefined],
+      [
+        'la clave de objeto es ajena',
+        { source_object_key: 'tenant_x/migration/otro/' },
+        jest.fn().mockResolvedValue([]),
+      ],
+    ])('si %s, rechaza y conserva la fila', async (_case, row, listObjects) => {
+      unreadable(row);
+      await expect(
+        withStorage({ ...storage, listObjects }).deleteBatch(scope, BATCH, ACTOR),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'MIGRATION_BATCH_NOT_DELETABLE' },
+      });
+      expect(storage.deleteObject).not.toHaveBeenCalled();
+      notDeleted();
+    });
+
+    it('si listar falla o no responde a tiempo, conserva la fila', async () => {
+      unreadable();
+      const listObjects = jest.fn().mockRejectedValue(new Error('storage caído'));
+      await expect(
+        withStorage({ ...storage, listObjects }).deleteBatch(scope, BATCH, ACTOR),
+      ).rejects.toThrow('storage caído');
+      const hanging = createHangingStorage();
+      try {
+        await expect(
+          withStorage(hanging.storage).deleteBatch(scope, BATCH, ACTOR),
+        ).rejects.toMatchObject({ status: 409, response: { code: 'MIGRATION_BATCH_BUSY' } });
+      } finally {
+        hanging.restore();
+      }
+      notDeleted();
+    });
   });
 
   it('un lote inexistente responde 404', async () => {

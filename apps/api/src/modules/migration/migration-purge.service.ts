@@ -1,29 +1,40 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
-import { runInTenantSchema } from '@iwana/db';
+import { DataSource, QueryFailedError, type QueryRunner } from 'typeorm';
+import { runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
 import { STORAGE_PORT, type StoragePort } from '@iwana/storage';
-import { AuditAction, MigrationBatchCountsSchema } from '@iwana/shared';
+import {
+  AuditAction,
+  MIGRATION_PURGE_MAX_DAYS,
+  MigrationBatchCountsSchema,
+  type MigrationBatchSummary,
+  type MigrationPurgePostpone,
+} from '@iwana/shared';
 import { AuditService } from '../audit/audit.service';
+import {
+  BATCH_SUMMARY_COLUMNS,
+  batchNotFound,
+  toSummary,
+  type BatchRow,
+  type MigrationTenantScope,
+} from './migration-batches.service';
 import {
   MIGRATION_AUDIT_ENTITY,
   MIGRATION_PURGE_BATCH_SIZE,
   MIGRATION_UISP_USERS_AUDIT_ENTITY,
   MIGRATION_UISP_USERS_PENDING_RETENTION_DAYS,
-  migrationObjectKey,
 } from './migration.constants';
+import { batchBusy, deleteBatchObjects } from './migration-batch-objects';
+import { hasErasedTitular } from './migration-erased-titular';
 import type { ResolvedTenant } from './migration-simulation.service';
 
-interface PurgeCandidate {
-  id: string;
-  counts: unknown;
-  source_object_key: string | null;
-}
+type LockedBatch = BatchRow & { source_object_key: string | null };
 
 /**
- * Purga a 30 días (ADR-110 D10): borra los ZIP cifrados y las intermedias del lote; el lote
- * conserva conteos y motivos (sin PII). Primero el storage, luego la base: si el borrado del
- * objeto falla, el lote sigue pendiente y la próxima corrida lo reintenta.
+ * Retención de los archivos del lote (ADR-110 v1.6 D10; spec 2026-11-10 §3.4): purga a 30 días,
+ * borrado manual y aplazamiento. «Archivos» = ZIP cifrados e intermedias; el lote conserva
+ * conteos y motivos (sin PII). Si el borrado de un objeto falla, el lote sigue pendiente y la
+ * próxima corrida lo reintenta.
  */
 @Injectable()
 export class MigrationPurgeService {
@@ -43,59 +54,211 @@ export class MigrationPurgeService {
     await this.purgePendingUispUsers(tenant, now);
     const candidates = (await runInTenantSchema(this.dataSource, tenant.schemaName, (qr) =>
       qr.query(
-        `SELECT id, counts, source_object_key FROM migration_batches
+        `SELECT id FROM migration_batches
           WHERE tenant_id = $1 AND purged_at IS NULL AND purge_after <= $2
           ORDER BY purge_after, id
           LIMIT $3`,
         [tenant.tenantId, now, MIGRATION_PURGE_BATCH_SIZE],
       ),
-    )) as PurgeCandidate[];
+    )) as Array<{ id: string }>;
 
     let purged = 0;
-    for (const candidate of candidates) {
-      const prefix = candidate.source_object_key;
-      if (prefix) {
-        if (!prefix.startsWith(`${tenant.schemaName}/migration/${candidate.id}/`)) {
-          this.logger.warn(`[migration] Lote ${candidate.id}: clave de objeto ajena; se omite.`);
-          continue;
-        }
-        const counts = MigrationBatchCountsSchema.safeParse(candidate.counts);
-        const files = counts.success ? counts.data.archivos.recibidos : 0;
-        for (let index = 0; index < files; index += 1) {
-          await this.storage.deleteObject(migrationObjectKey(prefix, index));
-        }
+    let failure: unknown;
+    for (const { id } of candidates) {
+      try {
+        const done = await runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
+          const batch = await this.lockBatch(qr, tenant, id);
+          // Entre la selección y el bloqueo pudieron aplazarlo, borrarlo a mano o eliminarlo.
+          if (!batch || batch.purged_at || new Date(batch.purge_after) > now) return false;
+          return (await this.purgeLocked(qr, tenant, batch, null)) !== null;
+        });
+        if (done) purged += 1;
+      } catch (error) {
+        // Su transacción se revirtió y sigue pendiente; los demás lotes no esperan por él.
+        failure ??= error;
+        this.logger.warn(`[migration] Lote ${id}: no se purgó (${summarizeErrorForLog(error)}).`);
       }
-      await runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
-        const deleted = (await qr.query(
-          `DELETE FROM migration_staging_records WHERE batch_id = $1 AND tenant_id = $2`,
-          [candidate.id, tenant.tenantId],
-        )) as [unknown[], number] | unknown[];
-        await qr.query(
-          `UPDATE migration_batches
-              SET purged_at = now(), source_object_key = NULL, updated_at = now()
-            WHERE id = $1 AND tenant_id = $2 AND purged_at IS NULL`,
-          [candidate.id, tenant.tenantId],
-        );
-        await this.auditService.logWithin(
-          {
-            action: AuditAction.UPDATE,
-            entityType: MIGRATION_AUDIT_ENTITY,
-            entityId: candidate.id,
-            userId: null,
-            tenantId: tenant.tenantId,
-            schemaName: tenant.schemaName,
-            newValue: {
-              purged: true,
-              stagingRowsDeleted:
-                Array.isArray(deleted) && typeof deleted[1] === 'number' ? deleted[1] : null,
-            },
-          },
-          qr.manager,
-        );
-      });
-      purged += 1;
     }
+    // El job falla y se reintenta: solo quedan pendientes los lotes que fallaron.
+    if (failure !== undefined) throw failure;
     return purged;
+  }
+
+  /** Borrado manual (§3.4): solo un lote ya importado; los demás se eliminan con D16. */
+  async purgeFiles(
+    scope: MigrationTenantScope,
+    batchId: string,
+    actorId: string,
+  ): Promise<MigrationBatchSummary> {
+    return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
+      const batch = this.assertPending(await this.lockBatch(qr, scope, batchId));
+      if (batch.status !== 'PROMOVIDO' && batch.status !== 'CONCILIADO') {
+        throw new ConflictException({
+          code: 'MIGRATION_BATCH_FILES_NOT_PURGEABLE',
+          message: 'Solo se borran los archivos de un lote promovido o conciliado.',
+        });
+      }
+      const purged = await this.purgeLocked(qr, scope, batch, actorId);
+      if (!purged) {
+        throw new ConflictException({
+          code: 'MIGRATION_BATCH_FILES_NOT_PURGEABLE',
+          message: 'Los archivos del lote no se pueden borrar. Contacta a soporte.',
+        });
+      }
+      return toSummary(purged);
+    });
+  }
+
+  /**
+   * Aplaza el borrado automático (§3.4): suma días a la fecha vigente, o a hoy si ya venció, sin
+   * pasar de `MIGRATION_PURGE_MAX_DAYS` desde la creación del lote.
+   */
+  async postponePurge(
+    scope: MigrationTenantScope,
+    batchId: string,
+    input: MigrationPurgePostpone,
+    actorId: string,
+  ): Promise<MigrationBatchSummary> {
+    return runInTenantSchema(this.dataSource, scope.schemaName, async (qr) => {
+      const batch = this.assertPending(await this.lockBatch(qr, scope, batchId));
+      if (!MigrationBatchCountsSchema.safeParse(batch.counts).success) {
+        // Sin conteos no se puede descartar un titular suprimido, pero tampoco afirmarlo.
+        throw new ConflictException({
+          code: 'MIGRATION_BATCH_FILES_NOT_PURGEABLE',
+          message: 'No se pueden leer los datos del lote: el borrado de sus archivos no se aplaza.',
+        });
+      }
+      if (await hasErasedTitular(qr, scope.tenantId, batchId, batch.counts)) {
+        throw new ConflictException({
+          code: 'MIGRATION_BATCH_ERASURE_PENDING',
+          message:
+            'El lote tiene datos de un titular suprimido: el borrado de sus archivos no se puede aplazar.',
+        });
+      }
+      const [[updated]] = (await qr.query(
+        `UPDATE migration_batches
+            SET purge_after = GREATEST(purge_after, now()) + make_interval(days => $3::int),
+                updated_at = now()
+          WHERE id = $1 AND tenant_id = $2
+            AND GREATEST(purge_after, now()) + make_interval(days => $3::int)
+                <= created_at + make_interval(days => $4::int)
+          RETURNING ${BATCH_SUMMARY_COLUMNS}`,
+        [batchId, scope.tenantId, input.days, MIGRATION_PURGE_MAX_DAYS],
+      )) as [BatchRow[], number];
+      if (!updated) {
+        throw new ConflictException({
+          code: 'MIGRATION_BATCH_POSTPONE_LIMIT',
+          message: `El borrado no se puede aplazar más de ${MIGRATION_PURGE_MAX_DAYS} días desde la creación del lote.`,
+        });
+      }
+      const summary = toSummary(updated);
+      await this.auditService.logWithin(
+        {
+          action: AuditAction.UPDATE,
+          entityType: MIGRATION_AUDIT_ENTITY,
+          entityId: batchId,
+          userId: actorId,
+          tenantId: scope.tenantId,
+          schemaName: scope.schemaName,
+          oldValue: { purgeAfter: toSummary(batch).purgeAfter },
+          newValue: {
+            action: 'APLAZAR_BORRADO',
+            purgeAfter: summary.purgeAfter,
+            motivo: input.reason,
+          },
+        },
+        qr.manager,
+      );
+      return summary;
+    });
+  }
+
+  /**
+   * Exclusión por lote: purga, borrado manual y aplazamiento deciden solo con lo que leen bajo
+   * este bloqueo, el mismo que toman promover, conciliar, «Actualizar autores» y revertir. La
+   * espera tiene tope para no retener conexiones; quien llama puede reintentar.
+   */
+  private async lockBatch(
+    qr: QueryRunner,
+    scope: MigrationTenantScope,
+    batchId: string,
+  ): Promise<LockedBatch | undefined> {
+    await qr.query(`SET LOCAL lock_timeout = '5s'`);
+    try {
+      const rows = (await qr.query(
+        `SELECT ${BATCH_SUMMARY_COLUMNS}, source_object_key FROM migration_batches
+          WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+        [batchId, scope.tenantId],
+      )) as LockedBatch[];
+      return rows[0];
+    } catch (error) {
+      const cause = error instanceof QueryFailedError ? error.driverError : null;
+      if ((cause as { code?: unknown } | null)?.code !== '55P03') throw error;
+      throw batchBusy(
+        'Hay otra operación en curso sobre este lote. Intenta de nuevo en un momento.',
+      );
+    }
+  }
+
+  private assertPending(batch: LockedBatch | undefined): LockedBatch {
+    if (!batch) throw batchNotFound();
+    if (batch.purged_at) {
+      throw new ConflictException({
+        code: 'MIGRATION_BATCH_PURGED',
+        message: 'Los archivos del lote ya se borraron.',
+      });
+    }
+    return batch;
+  }
+
+  /**
+   * Paso común de la purga y del borrado manual, con la fila bloqueada por el llamador. El
+   * storage se borra dentro de la transacción: si falla o agota su tiempo, se revierte y el lote
+   * sigue pendiente. Devuelve `null`, sin tocar nada, si sus archivos no se pueden identificar.
+   */
+  private async purgeLocked(
+    qr: QueryRunner,
+    scope: MigrationTenantScope,
+    batch: LockedBatch,
+    actorId: string | null,
+  ): Promise<BatchRow | null> {
+    if (batch.source_object_key) {
+      const { id, source_object_key, counts } = batch;
+      const deleted = await deleteBatchObjects(this.storage, scope.schemaName, {
+        id,
+        source_object_key,
+        counts,
+      });
+      if (deleted === null) return null;
+    }
+    const [, stagingRowsDeleted] = (await qr.query(
+      `DELETE FROM migration_staging_records WHERE batch_id = $1 AND tenant_id = $2`,
+      [batch.id, scope.tenantId],
+    )) as [unknown[], number];
+    const [[updated]] = (await qr.query(
+      `UPDATE migration_batches
+          SET purged_at = now(), source_object_key = NULL, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2
+        RETURNING ${BATCH_SUMMARY_COLUMNS}`,
+      [batch.id, scope.tenantId],
+    )) as [BatchRow[], number];
+    await this.auditService.logWithin(
+      {
+        action: AuditAction.UPDATE,
+        entityType: MIGRATION_AUDIT_ENTITY,
+        entityId: batch.id,
+        userId: actorId,
+        tenantId: scope.tenantId,
+        schemaName: scope.schemaName,
+        newValue: {
+          ...(actorId ? { action: 'BORRAR_ARCHIVOS' } : {}),
+          purged: true,
+          stagingRowsDeleted,
+        },
+      },
+      qr.manager,
+    );
+    return updated!;
   }
 
   /**

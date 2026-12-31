@@ -759,6 +759,8 @@
     "route POST /media/upload :: @Permissions",
     "route POST /media/upload :: @Roles",
     "route POST /media/upload :: guards",
+    "route POST /migration/batches/:id/postpone-purge :: added",
+    "route POST /migration/batches/:id/purge-files :: added",
     "route POST /organization/business-hours/exceptions :: @Roles",
     "route POST /organization/sites :: @Roles",
     "route POST /parties :: @Permissions",

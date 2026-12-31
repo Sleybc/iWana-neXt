@@ -295,3 +295,30 @@ describe('MigrationImportsClient', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 });
+
+describe('MigrationImportsClient · retención de los archivos', () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+  it('solo la fila del lote por vencer muestra la fecha de borrado y qué se pierde', async () => {
+    jest
+      .spyOn(migrationApi, 'listBatches')
+      .mockResolvedValue(
+        listResponse([
+          batch(1, { status: 'PROMOVIDO', purgeAfter: inDays(5) }),
+          batch(2, { purgeAfter: inDays(20) }),
+          batch(3, { purgeAfter: inDays(-2), purgedAt: inDays(-1) }),
+        ]),
+      );
+    render(<MigrationImportsClient />);
+    const rows = within(
+      await screen.findByRole('list', { name: 'Lotes de importación' }),
+    ).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(
+      /Los archivos se eliminan a partir del .*«Actualizar autores»/,
+    );
+    expect(rows[1]).not.toHaveTextContent('se eliminan');
+    expect(rows[2]).not.toHaveTextContent('se eliminan');
+    expect(rows[2]).toHaveTextContent('3 archivos · archivos eliminados');
+    expect(rows[2]).not.toHaveTextContent('retención');
+  });
+});

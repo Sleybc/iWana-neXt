@@ -157,6 +157,7 @@ import {
   type MigrationMappingUpdate,
   type MigrationPendingValue,
   type MigrationPromoteAccepted,
+  type MigrationPurgePostpone,
   type MigrationReconciliationReport,
   type MigrationRevertResult,
   type MigrationAuthorsRefreshResult,
@@ -7293,10 +7294,34 @@ export const migrationApi = {
     );
   },
 
-  listBatches: (params?: { page?: number; limit?: number }, tenantSlug?: string) =>
-    request<ListResponse<MigrationBatchSummary>>(
-      `/migration/batches${pageQuery(params)}`,
+  listBatches: (
+    params?: { page?: number; limit?: number; purgeWithinDays?: number },
+    tenantSlug?: string,
+  ) => {
+    const search = new URLSearchParams(pageQuery(params));
+    if (params?.purgeWithinDays !== undefined) {
+      search.set('purgeWithinDays', String(params.purgeWithinDays));
+    }
+    const query = search.toString();
+    return request<ListResponse<MigrationBatchSummary>>(
+      `/migration/batches${query ? `?${query}` : ''}`,
       { returnFullResponse: true },
+      tenantSlug,
+    );
+  },
+
+  /** Borra ya los archivos de un lote promovido o conciliado (spec §3.4). */
+  purgeFiles: (batchId: string, tenantSlug?: string) =>
+    request<MigrationBatchSummary>(
+      `/migration/batches/${encodeURIComponent(batchId)}/purge-files`,
+      { method: 'POST' },
+      tenantSlug,
+    ),
+
+  postponePurge: (batchId: string, payload: MigrationPurgePostpone, tenantSlug?: string) =>
+    request<MigrationBatchSummary>(
+      `/migration/batches/${encodeURIComponent(batchId)}/postpone-purge`,
+      { method: 'POST', body: JSON.stringify(payload) },
       tenantSlug,
     ),
 

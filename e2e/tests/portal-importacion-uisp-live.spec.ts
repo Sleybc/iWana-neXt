@@ -302,14 +302,26 @@ async function expectNoSeriousAxeViolations(page: Page, label: string): Promise<
   expect(blocking, `axe ${label}: ${detail}`).toEqual([]);
 }
 
+/**
+ * El `ThemeProvider` guarda la preferencia tras la primera carga y desde ahí ignora
+ * `emulateMedia`: para medir en oscuro hay que cambiar la preferencia guardada.
+ */
+async function gotoWithTheme(page: Page, url: string, theme: 'light' | 'dark'): Promise<void> {
+  await page.emulateMedia({ colorScheme: theme });
+  await page.evaluate((value) => localStorage.setItem('iwana-theme', value), theme);
+  await page.goto(url);
+  await expect(page.locator('html')).toHaveClass(
+    theme === 'dark' ? /\bdark\b/u : /^(?!.*\bdark\b)/u,
+  );
+}
+
 async function axeLightAndDark(page: Page, url: string, ready: () => Promise<void>, label: string) {
   for (const theme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await page.goto(url);
+    await gotoWithTheme(page, url, theme);
     await ready();
     await expectNoSeriousAxeViolations(page, `${label} (${theme})`);
   }
-  await page.emulateMedia({ colorScheme: 'light' });
+  await gotoWithTheme(page, url, 'light');
 }
 
 function getBatch(batchId: string): Promise<BatchReport> {
@@ -342,6 +354,40 @@ async function listDocuments(query = ''): Promise<BillingDocument[]> {
   return expectJson<BillingDocument[]>(`/billing/documents?page=1&limit=100${query}`, 'GET', 200, {
     headers: tenantHeaders(),
   });
+}
+
+/** Única escritura directa del spec: adelanta la fecha de borrado de un lote del tenant desechable. */
+async function withTenantDb<T>(
+  run: (query: (sql: string, params?: unknown[]) => Promise<unknown[]>) => Promise<T>,
+): Promise<T> {
+  const requireFromDb = createRequire(
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../packages/database/package.json'),
+  );
+  const { Client } = requireFromDb('pg') as {
+    Client: new (config: Record<string, unknown>) => {
+      connect(): Promise<void>;
+      query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
+      end(): Promise<void>;
+    };
+  };
+  expect(process.env.DB_NAME, 'Solo una base de desarrollo o de E2E.').toMatch(/^dbiw/u);
+  const client = new Client({
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: Number(process.env.DB_PORT || 5433),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER || process.env.DB_MIGRATOR_USER,
+    password: process.env.DB_PASSWORD || process.env.DB_MIGRATOR_PASSWORD,
+    connectionTimeoutMillis: 5000,
+  });
+  const schema = `tenant_${TENANT_SLUG.replace(/-/gu, '_')}`;
+  expect(schema).toMatch(/^tenant_srqa_uisp_imp_[a-f0-9]{12}$/u);
+  await client.connect();
+  try {
+    await client.query(`SET search_path TO "${schema}", public`);
+    return await run(async (sql, params) => (await client.query(sql, params)).rows);
+  } finally {
+    await client.end();
+  }
 }
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -900,5 +946,220 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     // El objeto ya no existe: un enlace firmado antes de revertir deja de servir.
     const goneObject = await api!.fetch(link.url);
     expect(goneObject.status()).toBe(404);
+  });
+
+  test('CA-7 (spec 2026-11-10 §3.4): avisa, aplaza con motivo y tope, y borra los archivos a mano', async ({
+    page,
+  }) => {
+    // Corre después de los casos anteriores (serial): reutiliza sus equivalencias de plan y etiqueta.
+    const clientId = 9401;
+    const DAY_MS = 86_400_000;
+    type Retention = BatchReport & {
+      createdAt: string;
+      purgeAfter: string;
+      purgedAt: string | null;
+    };
+    const readBatch = async () => (await getBatch(batchId)) as Retention;
+    const dateText = (iso: string) =>
+      new Intl.DateTimeFormat('es-CO', {
+        dateStyle: 'medium',
+        timeZone: 'America/Bogota',
+      }).format(new Date(iso));
+    const post = async (action: 'purge-files' | 'postpone-purge', data?: unknown) => {
+      const response = await api!.fetch(`${API_PREFIX}/migration/batches/${batchId}/${action}`, {
+        method: 'POST',
+        headers: tenantHeaders(),
+        ...(data ? { data } : {}),
+      });
+      const body = (await response.json()) as { code?: string };
+      return { status: response.status(), code: body.code };
+    };
+
+    await loginInPortal(page);
+    await page.goto('/dashboard/settings/imports');
+    await page.getByLabel('Archivos ZIP de clientes de UISP').setInputFiles([
+      {
+        name: `cliente-${clientId}.zip`,
+        mimeType: 'application/zip',
+        buffer: await buildSyntheticUispZip({
+          clientId,
+          document: `100000${clientId}`,
+          lastName: 'Sintético retención',
+          stratum: '3',
+        }),
+      },
+    ]);
+    await page.getByRole('button', { name: 'Subir y simular' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\/imports\/[0-9a-f-]{36}$/u);
+    const batchId = new URL(page.url()).pathname.split('/').pop()!;
+    const detailUrl = `/dashboard/settings/imports/${batchId}`;
+    await waitBatch(
+      batchId,
+      (r) => r.status === 'SIMULADO' && r.counts.procesamiento === 'COMPLETADO',
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Promover' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Promover el lote' })
+      .getByRole('button', { name: 'Promover', exact: true })
+      .click();
+    await waitBatch(
+      batchId,
+      (r) => (r.status === 'PROMOVIDO' || r.status === 'CONCILIADO') && r.promotion !== null,
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Conciliar' }).click();
+    await expect(page.getByText('Conciliación actualizada.', { exact: true })).toBeVisible();
+
+    // A 30 días no hay aviso.
+    const fresh = await readBatch();
+    expect(fresh.status).toBe('CONCILIADO');
+    expect(Math.round((Date.parse(fresh.purgeAfter) - Date.parse(fresh.createdAt)) / DAY_MS)).toBe(
+      30,
+    );
+    const homeNotice = page.getByText('Los archivos de un lote de importación se eliminan pronto', {
+      exact: true,
+    });
+    await page.goto('/dashboard');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(homeNotice).toHaveCount(0);
+
+    // ── Lote a 5 días (CA-7): aviso en Inicio, lista e informe ──
+    await withTenantDb((query) =>
+      query(
+        `UPDATE migration_batches SET purge_after = now() + interval '5 days' WHERE id = $1 RETURNING id`,
+        [batchId],
+      ),
+    );
+    const soon = await readBatch();
+    const deadline = `Los archivos se eliminan a partir del ${dateText(soon.purgeAfter)}`;
+    await page.goto('/dashboard');
+    await expect(homeNotice).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ver el lote' })).toHaveAttribute(
+      'href',
+      detailUrl,
+    );
+    await page.goto('/dashboard/settings/imports');
+    await expect(
+      page.getByRole('list', { name: 'Lotes de importación' }).getByText(deadline),
+    ).toHaveCount(1);
+    await page.goto(detailUrl);
+    await expect(page.getByText(deadline).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Actualizar autores' })).toBeVisible();
+    await axeLightAndDark(
+      page,
+      detailUrl,
+      () => expect(page.getByRole('button', { name: 'Aplazar borrado' })).toBeVisible(),
+      'informe del lote por vencer',
+    );
+
+    // ── Aplazar 30 días con motivo, desde la pantalla ──
+    await page.goto(detailUrl);
+    await page.getByRole('button', { name: 'Aplazar borrado', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Aplazar borrado' });
+    await expect(dialog).toBeVisible();
+    await expectNoSeriousAxeViolations(page, 'diálogo Aplazar borrado');
+    await chooseSelectOption(page, dialog, /^Días que se aplaza/u, '30 días');
+    await chooseSelectOption(page, dialog, /^Motivo/u, 'Falta revisar lo importado');
+    await dialog.getByRole('button', { name: 'Aplazar borrado', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const postponed = await readBatch();
+    expect(Date.parse(postponed.purgeAfter) - Date.parse(soon.purgeAfter)).toBe(30 * DAY_MS);
+    await expect(
+      page.getByText(
+        `Borrado aplazado. Los archivos se eliminan a partir del ${dateText(postponed.purgeAfter)}`,
+      ),
+    ).toBeVisible();
+    // La confirmación y el estado del panel dicen la misma fecha nueva.
+    await expect(
+      page.getByText(`Los archivos se eliminan a partir del ${dateText(postponed.purgeAfter)}`),
+    ).toHaveCount(2);
+    await page.goto('/dashboard');
+    await page.waitForLoadState('networkidle');
+    await expect(homeNotice, 'Aplazar quita el aviso (CA-7)').toHaveCount(0);
+
+    // ── Tope de 90 días desde la creación (a 35 → 65 → 80 → 87) ──
+    const reason = 'RECLAMO_EN_CURSO';
+    expect((await post('postpone-purge', { days: 30, reason })).status).toBeLessThan(300);
+    const at65 = await readBatch();
+    expect(await post('postpone-purge', { days: 30, reason })).toEqual({
+      status: 409,
+      code: 'MIGRATION_BATCH_POSTPONE_LIMIT',
+    });
+    expect((await readBatch()).purgeAfter, 'El rechazo no cambia la fecha').toBe(at65.purgeAfter);
+    expect((await post('postpone-purge', { days: 15, reason })).status).toBeLessThan(300);
+    expect((await post('postpone-purge', { days: 15, reason })).code).toBe(
+      'MIGRATION_BATCH_POSTPONE_LIMIT',
+    );
+    expect((await post('postpone-purge', { days: 7, reason })).status).toBeLessThan(300);
+    expect((await post('postpone-purge', { days: 7, reason })).code).toBe(
+      'MIGRATION_BATCH_POSTPONE_LIMIT',
+    );
+    await page.goto(detailUrl);
+    await expect(page.getByText(/Ya no se puede aplazar más el borrado\./u)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aplazar borrado' })).toHaveCount(0);
+
+    // ── Borrar archivos ahora ──
+    const before = await readBatch();
+    const [subscriberId] = await listSubscriberIds();
+    const documentsBefore = await listDocuments(`&subscriberId=${subscriberId}`);
+    expect(documentsBefore).toHaveLength(3);
+    await page.getByRole('button', { name: 'Borrar archivos ahora' }).click();
+    const confirm = page.getByRole('alertdialog', {
+      name: '¿Borrar los archivos de este lote ahora?',
+    });
+    await expect(confirm).toBeVisible();
+    await expectNoSeriousAxeViolations(page, 'diálogo Borrar archivos ahora');
+    await confirm.getByRole('button', { name: 'Borrar archivos ahora', exact: true }).click();
+    await expect(
+      page.getByText('Se borraron los archivos del lote. El informe y lo importado se conservan.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Los archivos de este lote ya se eliminaron', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Actualizar autores' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Borrar archivos ahora' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Aplazar borrado' })).toHaveCount(0);
+    await expect(page.getByRole('table', { name: 'Registros por entidad' })).toBeVisible();
+
+    const after = await readBatch();
+    expect(after.purgedAt).not.toBeNull();
+    expect(after.status).toBe(before.status);
+    expect(after.counts).toEqual(before.counts);
+    expect(after.promotion).toEqual(before.promotion);
+    expect(after.reconciliation).toEqual(before.reconciliation);
+    expect(await listSubscriberIds()).toEqual([subscriberId]);
+    expect(await listDocuments(`&subscriberId=${subscriberId}`)).toEqual(documentsBefore);
+    const withPdf = documentsBefore.find((d) => d.externalNumber === 'SINT-2023-1')!;
+    const pdf = await api!.fetch(`${API_PREFIX}/billing/documents/${withPdf.id}/pdf`, {
+      headers: tenantHeaders(),
+    });
+    expect(pdf.status()).toBe(200);
+
+    expect(await post('purge-files')).toEqual({ status: 409, code: 'MIGRATION_BATCH_PURGED' });
+    expect(await post('postpone-purge', { days: 7, reason })).toEqual({
+      status: 409,
+      code: 'MIGRATION_BATCH_PURGED',
+    });
+
+    const trail = (await withTenantDb((query) =>
+      query(
+        `SELECT new_value->>'action' AS action FROM audit_logs
+          WHERE entity_type = 'MigrationBatch' AND entity_id = $1 AND user_id IS NOT NULL`,
+        [batchId],
+      ),
+    )) as Array<{ action: string | null }>;
+    expect(trail.map((row) => row.action)).toEqual(
+      expect.arrayContaining(['APLAZAR_BORRADO', 'BORRAR_ARCHIVOS']),
+    );
+    const staging = await withTenantDb((query) =>
+      query('SELECT count(*)::int AS n FROM migration_staging_records WHERE batch_id = $1', [
+        batchId,
+      ]),
+    );
+    expect(staging).toEqual([{ n: 0 }]);
   });
 });

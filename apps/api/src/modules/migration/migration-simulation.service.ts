@@ -9,6 +9,7 @@ import {
   type MigrationMappingKind,
 } from '@iwana/shared';
 import { MigrationCrypto } from './migration-crypto';
+import { hasErasedTitular } from './migration-erased-titular';
 import {
   MIGRATION_MAX_UNCOMPRESSED_BYTES_PER_BATCH,
   MIGRATION_STAGING_CHUNK,
@@ -188,7 +189,8 @@ export class MigrationSimulationService {
    * Revalida las intermedias de un lote en `CARGADO` con las equivalencias vigentes, antes de
    * su primera promoción (D4): el operador resuelve las equivalencias pendientes después de la
    * simulación, y un registro rechazado entonces por falta de equivalencia no debe quedar
-   * excluido. No actúa si alguna fila ya se promovió (reintento de una promoción parcial).
+   * excluido. No actúa si alguna fila ya se promovió (reintento de una promoción parcial). Con un
+   * titular suprimido falla: el ZIP todavía lo contiene y reconstruir devolvería sus datos.
    *
    * Nunca llama a UISP (ola D, CA-D4): conserva las tareas (`TAREA`), la actividad por API de los
    * tickets (`derived.apiActivity`), el aviso de tope y las etiquetas de los métodos de pago
@@ -231,12 +233,15 @@ export class MigrationSimulationService {
 
     const staged = await runInTenantSchema(this.dataSource, tenant.schemaName, async (qr) => {
       const locked = (await qr.query(
-        `SELECT status, purged_at FROM migration_batches
+        `SELECT status, counts, purged_at FROM migration_batches
           WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
         [batchId, tenant.tenantId],
-      )) as Array<{ status: string; purged_at: unknown }>;
+      )) as Array<{ status: string; counts: unknown; purged_at: unknown }>;
       if (locked[0]?.status !== expectedStatus || locked[0]?.purged_at) return false;
       if (expectedStatus === 'CARGADO') {
+        if (await hasErasedTitular(qr, tenant.tenantId, batchId, locked[0].counts)) {
+          throw new MigrationPermanentError('MIGRATION_BATCH_ERASURE_PENDING');
+        }
         const promoted = (await qr.query(
           `SELECT 1 FROM migration_staging_records
             WHERE batch_id = $1 AND status = 'PROMOVIDO' LIMIT 1`,

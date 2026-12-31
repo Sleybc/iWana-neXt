@@ -1,6 +1,6 @@
 # Spec — Transversal · Exportación del suscriptor e importación desde UISP
 
-**Versión:** 1.1 (2026-11-12, decisiones D1–D5 del usuario)
+**Versión:** 1.2 (2026-12-30, §3.4 avisos, borrado manual y aplazamiento de los archivos del lote; 1.1 del 2026-11-12, decisiones D1–D5 del usuario)
 **Estado:** G0 aprobado por el usuario el 2026-11-12 («Apruebo el G0»); arquitectura en [ADR-110](../adrs/ADR-110-Importacion-por-Lotes-desde-UISP-y-Portabilidad.md). Insumo para enmendar el PRD maestro (S13, `RF-MIG-*`) y para un ADR de migración y portabilidad
 **Fecha:** 2026-11-10
 **Emisor:** Claude Code, con criterio de AI-DATA-ENG
@@ -94,6 +94,26 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 5. **Reversión** por `batch_id`.
 6. Ningún dato personal en logs ni en payloads de cola.
 
+### 3.4 Retención de los archivos del lote (ADR-110 D10 v1.6)
+
+«Archivos» = ZIP cifrados e intermedias. Lo importado (suscriptor, facturas con PDF, pagos, tickets) y el informe del lote no se tocan. Permiso: `migration.clients.import.manage`. Sin migración: se reutiliza `migration_batches.purge_after`.
+
+| Regla | Detalle |
+|---|---|
+| Borrado automático | Igual que hoy: diario a las 03:30 de Bogotá, a los 30 días del lote |
+| Avisos | Desde 7 días antes de `purgeAfter`, en Inicio (solo con el permiso), en la lista de lotes y en el informe del lote. Dicen la fecha y qué se pierde: «Actualizar autores» y, si aún no se promovió, promover |
+| Lista por vencer | `GET /migration/batches?purgeWithinDays=N` (1–30): no purgados cuyo `purgeAfter` cae dentro de N días, el más próximo primero |
+| Borrar ahora | `POST /migration/batches/:id/purge-files`: solo `PROMOVIDO` o `CONCILIADO`; exige confirmación en pantalla. `SIMULADO` y `REVERTIDO` ya tienen «Eliminar» (D16). Otro estado: `409 MIGRATION_BATCH_FILES_NOT_PURGEABLE` |
+| Aplazar | `POST /migration/batches/:id/postpone-purge` con `{ days: 7 \| 15 \| 30, reason }`: suma los días a `purgeAfter`, o a hoy si ya venció. Se puede repetir, siempre con motivo |
+| Tope | La fecha nueva no puede pasar de 90 días desde la creación del lote (usuario, 2026-12-30; plazo operativo, no legal): `409 MIGRATION_BATCH_POSTPONE_LIMIT`. El portal solo ofrece los días que caben y dice la fecha máxima |
+| Motivos | Lista cerrada, para no guardar datos personales en texto libre: `REVISION_PENDIENTE` «Falta revisar lo importado», `AUTORES_PENDIENTES` «Falta actualizar autores», `RECLAMO_EN_CURSO` «Hay un reclamo en curso», `OTRO` «Otro motivo» |
+| Ya purgado | Ambas acciones: `409 MIGRATION_BATCH_PURGED` |
+| Titular suprimido | La supresión de un titular adelanta la purga del lote; ese lote no se puede aplazar ni volver a promover: `409 MIGRATION_BATCH_ERASURE_PENDING`. La supresión alcanza todos los lotes sin purgar donde aparezca. Si la promoción falló a medias, la salida es revertir |
+| Lote ocupado | Si otra operación retiene el lote más de lo previsto, ambas acciones responden `409 MIGRATION_BATCH_BUSY`, reintentable |
+| Revertir sin archivos | Sin intermedias, la reversión no deshace lo completado en titulares que ya existían ni quita los datos de la persona de los titulares que creó el lote; los avisos y la confirmación de borrado lo dicen. Deuda: que la reversión los quite también sin intermedias |
+| Concurrencia | Aplazar y purgar el mismo lote se excluyen: un lote aplazado con éxito no pierde archivos en la corrida en curso |
+| Auditoría | En la misma transacción: actor, fecha anterior y nueva y motivo al aplazar; actor y filas borradas al borrar a mano; actor nulo en el automático |
+
 ## 4. Criterios de aceptación
 
 | # | Criterio |
@@ -104,6 +124,7 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 | CA-4 | Ninguna factura importada aparece como documento fiscal ni consume numeración |
 | CA-5 | Un titular anonimizado no se exporta; un estrato importado no fija IVA sin evidencia |
 | CA-6 | Integración contra Postgres real para la promoción y la reversión por lote |
+| CA-7 | Un lote a 7 días o menos de su borrado se avisa en Inicio, lista e informe; aplazarlo quita el aviso y lo conserva en la purga siguiente; borrarlo a mano conserva el informe y lo importado |
 
 ## 5. Decisiones (usuario, 2026-11-12)
 
@@ -112,6 +133,6 @@ catalogs.json     planes, métodos de pago, motivos y tipos usados en el paquete
 | D1 | Enmendar `RF-MIG-03` del PRD maestro para incluir el CRM de UISP y WispHub |
 | D2 | Un ADR de migración (tablas intermedias con `batch_id`, idempotencia por `external_id`, reversión) y portabilidad |
 | D3 | El paquete de `CONSULTA` sale en JSON y PDF legible |
-| D4 | El ZIP generado y las tablas intermedias se retienen 30 días |
+| D4 | El ZIP generado y las tablas intermedias se retienen 30 días; en la importación, con avisos, borrado manual y aplazamiento (usuario, 2026-12-30, §3.4) |
 | D5 | Se importan todas las facturas históricas, de solo lectura |
 | D6 | Orden: primero la importación desde UISP (incluye etiquetas manuales por tenant, §3.2 `tags`); la exportación (§2) va en una fase posterior |
