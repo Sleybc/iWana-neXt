@@ -16,10 +16,11 @@ jest.mock('@/lib/api-client', () => {
 });
 
 const mockGranted = new Set<AccessPermissionKey>();
+const mockPermissions = {
+  hasPermission: (permission: AccessPermissionKey) => mockGranted.has(permission),
+};
 jest.mock('@/components/access-control/permissions-context', () => ({
-  usePermissions: () => ({
-    hasPermission: (permission: AccessPermissionKey) => mockGranted.has(permission),
-  }),
+  usePermissions: () => mockPermissions,
 }));
 
 const api = inventoryApi.myUnit as jest.Mocked<typeof inventoryApi.myUnit>;
