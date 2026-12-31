@@ -948,7 +948,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     expect(goneObject.status()).toBe(404);
   });
 
-  test('CA-7 (spec 2026-11-10 §3.4): avisa, aplaza con motivo y tope, y borra los archivos a mano', async ({
+  test('CA-7 (spec 2026-11-10 §3.4): avisa, aplaza con motivo y tope, borra los archivos a mano y revierte', async ({
     page,
   }) => {
     // Corre después de los casos anteriores (serial): reutiliza sus equivalencias de plan y etiqueta.
@@ -1105,6 +1105,17 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     const [subscriberId] = await listSubscriberIds();
     const documentsBefore = await listDocuments(`&subscriberId=${subscriberId}`);
     expect(documentsBefore).toHaveLength(3);
+    const subscriberPayloadLength = async () =>
+      (
+        (await withTenantDb((query) =>
+          query(
+            `SELECT length(payload_encrypted) AS n FROM migration_staging_records
+              WHERE batch_id = $1 AND entity = 'SUSCRIPTOR'`,
+            [batchId],
+          ),
+        )) as Array<{ n: number }>
+      )[0]!.n;
+    const payloadBefore = await subscriberPayloadLength();
     await page.getByRole('button', { name: 'Borrar archivos ahora' }).click();
     const confirm = page.getByRole('alertdialog', {
       name: '¿Borrar los archivos de este lote ahora?',
@@ -1155,6 +1166,60 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     expect(trail.map((row) => row.action)).toEqual(
       expect.arrayContaining(['APLAZAR_BORRADO', 'BORRAR_ARCHIVOS']),
     );
+    // Regla «Revertir sin archivos» (ADR-110 v1.7 D7/D10; spec §3.4): la purga borra las
+    // intermedias salvo la fila del titular creado, vaciada, con lo que lee la reversión
+    // (`REVERT_META_KEYS` de `migration-purge.service.ts`).
+    const revertMetaKeys = [
+      'partyId',
+      'partyCreated',
+      'mode',
+      'subscriberId',
+      'linkedExternalId',
+      'filled',
+      'contactIds',
+    ];
+    const kept = (await withTenantDb((query) =>
+      query(
+        `SELECT entity, status, promotion_meta FROM migration_staging_records WHERE batch_id = $1`,
+        [batchId],
+      ),
+    )) as Array<{ entity: string; status: string; promotion_meta: Record<string, unknown> }>;
+    expect(kept.map(({ entity, status }) => ({ entity, status }))).toEqual([
+      { entity: 'SUSCRIPTOR', status: 'PROMOVIDO' },
+    ]);
+    const keptKeys = Object.keys(kept[0]!.promotion_meta);
+    expect(keptKeys.filter((key) => !revertMetaKeys.includes(key))).toEqual([]);
+    expect(keptKeys).toEqual(expect.arrayContaining(['partyId', 'partyCreated']));
+    expect(await subscriberPayloadLength(), 'La carga de la fila queda vaciada').toBeLessThan(
+      payloadBefore,
+    );
+
+    // ── Revertir con los archivos ya borrados (spec §3.4 «Revertir sin archivos») ──
+    await page.goto(detailUrl);
+    await expect(
+      page.getByText('Los archivos de este lote ya se eliminaron', { exact: true }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Revertir' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Revertir el lote' })
+      .getByRole('button', { name: 'Revertir', exact: true })
+      .click();
+    await expect(
+      page.getByText('Lote revertido. Lo que trajo ya no está en iWana.', { exact: true }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Revertido', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Revertir' })).toHaveCount(0);
+    expect(await readBatch()).toMatchObject({ status: 'REVERTIDO', purgedAt: after.purgedAt });
+    expect(await listSubscriberIds()).toEqual([]);
+    const gone = await api!.fetch(`${API_PREFIX}/crm/subscribers/${subscriberId}`, {
+      headers: tenantHeaders(),
+    });
+    expect(gone.status()).toBe(404);
+    expect(await listDocuments(`&subscriberId=${subscriberId}`)).toEqual([]);
+    const gonePdf = await api!.fetch(`${API_PREFIX}/billing/documents/${withPdf.id}/pdf`, {
+      headers: tenantHeaders(),
+    });
+    expect(gonePdf.status()).toBe(404);
     const staging = await withTenantDb((query) =>
       query('SELECT count(*)::int AS n FROM migration_staging_records WHERE batch_id = $1', [
         batchId,
