@@ -21,12 +21,14 @@ import { REDIS_CLIENT } from '../../redis/redis.module';
  * - lightweight-read: 120 req/min
  * - sensitive-command: 20 req/min
  * - evidence-media: 10 req/min
+ * - tasks-search: 60 req/min
  */
 const BUCKET_LIMITS: Record<string, number> = {
   'eo-lightweight-read': 120,
   'eo-sensitive-command': 20,
   'eo-evidence-media': 10,
   'network-provisioning-command': 30,
+  'tasks-search': 60,
 };
 
 const WINDOW_MS = 60_000; // 1 minuto
@@ -63,6 +65,7 @@ type HttpResponse = {
  * Carpetas:
  * - lightweight-read: 120 req/min (GET, también la lista de evidencias)
  * - sensitive-command: 20 req/min (POST mutaciones)
+ * - tasks-search: 60 req/min (`POST /tasks/search`, una lectura que no gasta cupo de comandos)
  * - evidence-media: 10 req/min (subir, registrar, consultar el estado y descargar evidencias)
  */
 @Injectable()
@@ -166,13 +169,18 @@ export class TenantAwareThrottlerGuard implements CanActivate {
   private resolveBucket(req: { url?: string; method?: string }): string {
     const url = req.url ?? '';
     const method = req.method ?? 'GET';
+    const path = url.split('?')[0]!;
+
+    // Por método y ruta exacta: la query no puede mover otra petición a este cupo.
+    if (method === 'POST' && /^(?:\/api\/v1)?\/tasks\/search\/?$/i.test(path)) {
+      return 'tasks-search';
+    }
 
     if (url.includes('/network/provisioning/') && method !== 'GET') {
       return 'network-provisioning-command';
     }
 
     // La lista de evidencias solo trae datos: es una lectura ligera.
-    const path = url.split('?')[0]!;
     if ((method === 'GET' || method === 'HEAD') && /\/evidences\/?$/.test(path)) {
       return 'eo-lightweight-read';
     }

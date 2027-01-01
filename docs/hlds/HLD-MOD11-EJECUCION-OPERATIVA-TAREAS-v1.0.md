@@ -242,8 +242,10 @@ Base path: `/api/v1/tasks`.
 | Metodo | Ruta | Servicio |
 | --- | --- | --- |
 | GET | `/tasks` | `TasksService.list()` |
+| POST | `/tasks/search` | `TasksService.search()` |
 | POST | `/tasks` | `TasksService.create()` |
 | GET | `/tasks/:id` | `TasksService.getById()` |
+| GET | `/tasks/:id/links` | `TaskLinksService.resolve()` |
 | PATCH | `/tasks/:id` | `TasksService.update()` |
 | POST | `/tasks/:id/assign` | `TaskAssignmentService.assign()` |
 | POST | `/tasks/:id/transition` | `TasksService.transitionStatus()` |
@@ -345,7 +347,7 @@ La arquitectura objetivo agrega:
 - plantillas publicadas inmutables con snapshot por OT;
 - evaluación determinista del gate de cierre;
 - terminales append-only e inmutables;
-- seguimiento mediante nueva OT vinculada;
+- seguimiento devolviendo la visita a programación; la OT nueva nace al agendarla (ADR-068, enmienda 2027-01-01);
 - referencia a movimientos confirmados por MOD12, nunca escritura directa de inventario;
 - reconciliador de OT, proyecciones y movimientos pendientes.
 
@@ -354,7 +356,6 @@ Persistencia minima:
 - constraint único `(tenant_id, schedule_event_id)` y retry de colisión;
 - `version` monotona para `If-Match`;
 - numerador OT con constraint/retry o asignador transaccional;
-- `followUpOfExecutionOrderId`/`supersedesExecutionOrderId` sin FK cross-module;
 - snapshot de plantilla y requisitos aplicados;
 - outbox owner, inbox/procesados por consumidor e idempotency record con hash;
 - settlement de inventario append-only y estado derivado de conciliacion;

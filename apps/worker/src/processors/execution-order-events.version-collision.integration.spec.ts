@@ -112,7 +112,8 @@ describe('Proyección MOD11: cierre frente a evento de inventario con la misma v
     await database.query(`
       CREATE TABLE "${schemaName}".execution_orders (
         id UUID NOT NULL, tenant_id UUID NOT NULL, schedule_event_id UUID,
-        work_type VARCHAR(40) NOT NULL, task_id VARCHAR(80)
+        work_type VARCHAR(40) NOT NULL, task_id VARCHAR(80),
+        is_annulled BOOLEAN NOT NULL DEFAULT FALSE
       )
     `);
     await database.query(

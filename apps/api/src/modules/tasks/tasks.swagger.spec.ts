@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { TASK_DUE_FILTERS, TASK_QUEUES, TaskPriority } from '@iwana/shared';
 import { TasksController } from './tasks.controller';
 import { ExecutionOrdersController } from './execution-orders.controller';
 import { ExecutionOrderTemplatesController } from './execution-order-templates.controller';
@@ -13,6 +14,7 @@ import { ExecutionOrderAccessGuard } from './guards/execution-order-access.guard
 import { TenantAwareThrottlerGuard } from './guards/tenant-aware-throttler.guard';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { TaskAssignmentService } from './services/task-assignment.service';
+import { TaskLinksService } from './services/task-links.service';
 import { TaskTimelineService } from './services/task-timeline.service';
 import { TasksService } from './services/tasks.service';
 
@@ -37,6 +39,7 @@ describe('TasksController Swagger', () => {
         { provide: TasksService, useValue: {} },
         { provide: TaskAssignmentService, useValue: {} },
         { provide: TaskTimelineService, useValue: {} },
+        { provide: TaskLinksService, useValue: {} },
         { provide: ExecutionOrdersService, useValue: {} },
         {
           provide: EffectivePermissionsService,
@@ -92,6 +95,50 @@ describe('TasksController Swagger', () => {
     expect(transitionTask?.summary).toBe('Transicionar estado de la tarea');
   });
 
+  it('documenta POST /tasks/search y no declara search en GET /tasks', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Tasks Test').setVersion('1.0').build(),
+    );
+    const search = document.paths['/tasks/search']?.post;
+
+    expect(Object.keys(search?.responses ?? {})).toEqual(
+      expect.arrayContaining(['200', '400', '422', '429', '503']),
+    );
+    const body = document.components?.schemas?.['SearchTasksDto'] as {
+      properties: Record<string, unknown>;
+      required?: string[];
+    };
+    expect(body.required).toEqual(['search']);
+    expect(Object.keys(body.properties)).toEqual(
+      expect.arrayContaining(['search', 'queue', 'priority', 'due', 'page', 'limit', 'sortBy']),
+    );
+    const listParams = (document.paths['/tasks']?.get?.parameters ?? []) as Array<{ name: string }>;
+    expect(listParams.map((param) => param.name)).not.toContain('search');
+  });
+
+  it('documenta las colas, los filtros y el orden de GET /tasks', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Swagger Tasks Test').setVersion('1.0').build(),
+    );
+    const listTasks = document.paths['/tasks']?.get;
+    const params = (listTasks?.parameters ?? []) as Array<{
+      name: string;
+      schema?: { enum?: string[] };
+    }>;
+    const enumOf = (name: string) => params.find((p) => p.name === name)?.schema?.enum;
+
+    expect(enumOf('queue')).toEqual([...TASK_QUEUES]);
+    expect(enumOf('due')).toEqual([...TASK_DUE_FILTERS]);
+    expect(enumOf('priority')).toEqual(Object.values(TaskPriority));
+    expect(params.map((p) => p.name)).toContain('sortBy');
+    expect(params.map((p) => p.name)).not.toContain('search');
+    expect(Object.keys(listTasks?.responses ?? {})).toEqual(
+      expect.arrayContaining(['200', '400', '503']),
+    );
+  });
+
   it('verifica que los principales contratos REST estan documentados', () => {
     const document = SwaggerModule.createDocument(
       app,
@@ -107,6 +154,7 @@ describe('TasksController Swagger', () => {
       '/tasks/{id}/link-work-order',
       '/tasks/{id}/timeline',
       '/tasks/{id}/assignment-history',
+      '/tasks/{id}/links',
     ];
 
     for (const path of requiredPaths) {
@@ -141,7 +189,7 @@ describe('TasksController Swagger', () => {
       };
     };
     expect(published.openapi).toBe('3.0.3');
-    expect(published.info.version).toBe('1.6.0');
+    expect(published.info.version).toBe('1.7.0');
     // v1.6.0 (contrato shared v1.8): enlaces de la consola, opcionales y nulables.
     const detail = published.components?.schemas?.['ExecutionOrderDetail'];
     for (const field of ['subscriber', 'sourceTicket', 'visit']) {
@@ -183,7 +231,14 @@ describe('TasksController Swagger', () => {
     expect(pub.required).toContain('annulled');
     expect(live.required).toContain('annulled');
     expect(resolve(published as never, pub.properties!['annulled']!).type).toBe('boolean');
-    for (const field of ['template', 'allowedActions', 'subscriber', 'sourceTicket', 'visit']) {
+    for (const field of [
+      'template',
+      'allowedActions',
+      'subscriber',
+      'sourceTicket',
+      'visit',
+      'lastBlock',
+    ]) {
       const effective = resolve(published as never, pub.properties![field]!);
       expect({ field, ...effective, hasRefSibling: effective.hasRefSibling }).toMatchObject({
         field,
@@ -227,6 +282,8 @@ describe('TasksController Swagger', () => {
       '/tasks/execution-orders/{id}/evidence-assets/{mediaAssetId}',
       '/tasks/execution-orders/{id}/block',
       '/tasks/execution-orders/{id}/unblock',
+      '/tasks/execution-orders/{id}/unblock-supervised',
+      '/tasks/execution-orders/{id}/annul',
       '/tasks/execution-orders/{id}/follow-ups',
     ])
       expect(published.paths[path]).toBeDefined();
@@ -285,6 +342,7 @@ describe('ExecutionOrders list Swagger (MOD11 F1)', () => {
         { provide: TasksService, useValue: {} },
         { provide: TaskAssignmentService, useValue: {} },
         { provide: TaskTimelineService, useValue: {} },
+        { provide: TaskLinksService, useValue: {} },
         { provide: ExecutionOrdersService, useValue: {} },
         {
           provide: EffectivePermissionsService,

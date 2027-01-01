@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { pressKey } from '../lib/keyboard-testing';
 import { DatePicker } from './DatePicker';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './Dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './DropdownMenu';
 import { OperationalSidePeek } from './OperationalSidePeek';
 import { Select } from './Select';
 
@@ -80,16 +86,16 @@ function TechnicianSelect({
 
 type Layer = 'Dialog' | 'OperationalSidePeek';
 
-function inLayer(layer: Layer, children: ReactNode) {
+function inLayer(layer: Layer, children: ReactNode, onClose: () => void = () => undefined) {
   return (
     <>
       <button type="button">Fuera</button>
-      {layerOf(layer, children)}
+      {layerOf(layer, children, onClose)}
     </>
   );
 }
 
-function layerOf(layer: Layer, children: ReactNode) {
+function layerOf(layer: Layer, children: ReactNode, onClose: () => void) {
   return layer === 'Dialog' ? (
     <Dialog defaultOpen>
       <DialogContent size="md">
@@ -100,7 +106,7 @@ function layerOf(layer: Layer, children: ReactNode) {
       </DialogContent>
     </Dialog>
   ) : (
-    <OperationalSidePeek open onOpenChange={() => undefined} title="Despacho">
+    <OperationalSidePeek open onOpenChange={onClose} title="Despacho">
       {children}
     </OperationalSidePeek>
   );
@@ -306,6 +312,38 @@ describe.each<Layer>(['Dialog', 'OperationalSidePeek'])('%s: teclado del DatePic
 
     expect(document.querySelector('[role="grid"]')).toBeNull();
     expect(document.activeElement).toBe(field);
+    expect(layerOpen()).toBe(true);
+  });
+});
+
+describe.each<Layer>(['Dialog', 'OperationalSidePeek'])('%s: teclado del menú', (layer) => {
+  it('Escape cierra solo el menú y devuelve el foco a su botón', () => {
+    // El panel es controlado: si recibiera el Escape, pediría cerrarse.
+    const onClose = jest.fn();
+    render(
+      inLayer(
+        layer,
+        <DropdownMenu>
+          <DropdownMenuTrigger>Más acciones</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Anular</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+        onClose,
+      ),
+    );
+    runFrames();
+    const button = document.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    act(() => button.focus());
+    pressKey('ArrowDown');
+    runFrames();
+    expect(labelOf(document.activeElement)).toBe('Anular');
+
+    pressKey('Escape');
+
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(onClose).not.toHaveBeenCalled();
     expect(layerOpen()).toBe(true);
   });
 });

@@ -3,33 +3,19 @@
 // Consultas de los bloques del detalle. El detalle se monta por tarea (`key`), así que una
 // respuesta en vuelo nunca pinta datos de otra.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessPermissionKey, WorkOrderSourceContext } from '@iwana/shared';
-import {
-  EXECUTION_ORDERS_READ_PERMISSIONS,
-  hasAnyOf,
-} from '@/components/access-control/permission-groups';
-import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  tasksApi,
-  wfmApi,
-  type ExecutionOrderListItem,
-  type OperationalTaskRecord,
-  type WfmVisitRequest,
-} from '@/lib/api-client';
+import { ScheduleEventStatus, VisitRequestStatus } from '@iwana/shared';
+import { tasksApi, type OperationalTaskRecord, type TaskLinks } from '@/lib/api-client';
 import { isTerminalStatus } from './execution-order-moment';
-import { taskTypeAllowsVisit, type TaskLinkState } from './task-detail-actions';
+import type { TaskWorkState } from './task-detail-actions';
 import { buildTaskHistory, type TaskHistoryEntry } from './task-history';
 
-const LINKS_LIMIT = 20;
-
 export interface BlockQuery<T> {
-  /** `off`: sin permiso o sin nada que consultar; no se llamó a la API. */
-  status: 'off' | 'loading' | 'ready' | 'error';
+  status: 'loading' | 'ready' | 'error';
   data: T | null;
   reload: () => void;
 }
 
-function useBlockQuery<T>(enabled: boolean, fetcher: () => Promise<T>): BlockQuery<T> {
+function useBlockQuery<T>(fetcher: () => Promise<T>): BlockQuery<T> {
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; data: T | null }>({
     status: 'loading',
     data: null,
@@ -52,105 +38,126 @@ function useBlockQuery<T>(enabled: boolean, fetcher: () => Promise<T>): BlockQue
   }, []);
 
   useEffect(() => {
-    if (enabled) reload();
+    reload();
     return () => {
       requestRef.current += 1;
     };
-  }, [enabled, reload]);
+  }, [reload]);
 
-  return enabled ? { ...state, reload } : { status: 'off', data: null, reload };
+  return { ...state, reload };
 }
 
-/** Estados de solicitud que ya no tienen trabajo pendiente. */
-const CLOSED_VISIT_STATUSES: ReadonlySet<string> = new Set([
-  'CLOSED',
-  'CANCELLED',
-  'REJECTED',
-  'EXPIRED',
+export type TaskLinkKey = keyof TaskLinks;
+
+/** Cada vínculo de `GET /tasks/:id/links`, con su propia carga. */
+export type TaskLinkBlocks = {
+  // `retry`: se está repitiendo un bloque que falló, y sigue a la vista.
+  [K in TaskLinkKey]: TaskLinks[K] | { state: 'LOADING'; retry?: boolean };
+};
+
+const LINK_KEYS: readonly TaskLinkKey[] = ['visit', 'executionOrder', 'supportTicket'];
+
+const LOADING_LINKS: TaskLinkBlocks = {
+  visit: { state: 'LOADING' },
+  executionOrder: { state: 'LOADING' },
+  supportTicket: { state: 'LOADING' },
+};
+
+function useTaskLinks(taskId: string) {
+  const [blocks, setBlocks] = useState<TaskLinkBlocks>(LOADING_LINKS);
+  const requestRef = useRef<Partial<Record<TaskLinkKey, number>>>({});
+  const sequenceRef = useRef(0);
+
+  /** Reintentar un bloque no vuelve a poner en carga los demás. */
+  const reload = useCallback(
+    (keys: readonly TaskLinkKey[] = LINK_KEYS) => {
+      const requestId = ++sequenceRef.current;
+      for (const key of keys) requestRef.current[key] = requestId;
+      const apply = (links: Partial<TaskLinks>) =>
+        setBlocks((previous) => {
+          const next: Record<string, unknown> = { ...previous };
+          for (const key of keys) {
+            if (requestRef.current[key] === requestId) {
+              next[key] = links[key] ?? { state: 'UNAVAILABLE' };
+            }
+          }
+          return next as TaskLinkBlocks;
+        });
+      setBlocks((previous) => {
+        const next: Record<string, unknown> = { ...previous };
+        for (const key of keys) {
+          const block = previous[key];
+          const retry = block.state === 'UNAVAILABLE' || (block.state === 'LOADING' && block.retry);
+          next[key] = retry ? { state: 'LOADING', retry: true } : { state: 'LOADING' };
+        }
+        return next as TaskLinkBlocks;
+      });
+      tasksApi
+        .links(taskId)
+        .then(apply)
+        .catch(() => apply({}));
+    },
+    [taskId],
+  );
+
+  useEffect(() => reload(), [reload]);
+
+  return { blocks, reload };
+}
+
+const CLOSED_VISIT_REQUESTS: ReadonlySet<VisitRequestStatus> = new Set([
+  VisitRequestStatus.CLOSED,
+  VisitRequestStatus.CANCELLED,
+  VisitRequestStatus.REJECTED,
+  VisitRequestStatus.EXPIRED,
 ]);
 
-// atajo: una solicitud agendada cuenta como abierta aunque su cita ya haya terminado (el listado no
-// trae el estado del evento); se resuelve con el resumen de visita del paso 2.
-export function isOpenVisit(visit: Pick<WfmVisitRequest, 'status'>): boolean {
-  return !CLOSED_VISIT_STATUSES.has(visit.status);
+/** `HIDDEN` y `UNAVAILABLE` quedan en `unknown`: nunca se afirma que no hay visita. */
+export function getVisitWorkState(link: TaskLinkBlocks['visit']): TaskWorkState {
+  if (link.state === 'LOADING') return 'loading';
+  if (link.state === 'NONE') return 'none';
+  if (link.state !== 'FOUND') return 'unknown';
+  const { requestStatus, appointmentStatus } = link;
+  if (appointmentStatus === ScheduleEventStatus.COMPLETED) return 'none';
+  if (requestStatus) return CLOSED_VISIT_REQUESTS.has(requestStatus) ? 'none' : 'open';
+  // Cita creada sin solicitud: solo cuenta mientras siga pendiente.
+  return appointmentStatus &&
+    appointmentStatus !== ScheduleEventStatus.CANCELLED &&
+    appointmentStatus !== ScheduleEventStatus.NO_SHOW
+    ? 'open'
+    : 'none';
 }
 
-export interface TaskOrders {
-  /** La vigente: la primera sin terminar o, si no hay, la primera de la respuesta. */
-  current: ExecutionOrderListItem | null;
-  total: number;
+export function getOrderWorkState(link: TaskLinkBlocks['executionOrder']): TaskWorkState {
+  if (link.state === 'LOADING') return 'loading';
+  if (link.state === 'NONE') return 'none';
+  if (link.state !== 'FOUND') return 'unknown';
+  return isTerminalStatus(link.status) ? 'none' : 'open';
 }
 
 export interface TaskDetailData {
   history: BlockQuery<TaskHistoryEntry[]>;
-  visit: BlockQuery<WfmVisitRequest | null>;
-  orders: BlockQuery<TaskOrders>;
-  visitState: TaskLinkState;
-  orderState: TaskLinkState;
+  links: TaskLinkBlocks;
+  reloadLinks: (keys?: readonly TaskLinkKey[]) => void;
+  visitState: TaskWorkState;
+  orderState: TaskWorkState;
 }
 
 export function useTaskDetailData(task: OperationalTaskRecord): TaskDetailData {
-  const { status, hasPermission } = usePermissions();
-  const ready = status === 'ready';
-  const allowsVisit = taskTypeAllowsVisit(task.type);
-
-  const history = useBlockQuery(true, async () => {
+  const history = useBlockQuery(async () => {
     const [events, assignments] = await Promise.all([
       tasksApi.timeline(task.id),
       tasksApi.assignmentHistory(task.id),
     ]);
     return buildTaskHistory(events, assignments);
   });
+  const { blocks, reload } = useTaskLinks(task.id);
 
-  const visit = useBlockQuery(
-    ready && allowsVisit && hasPermission(AccessPermissionKey.WFM_DISPATCH_READ),
-    async () => {
-      const response = await wfmApi.visitRequests.list({
-        originContext: WorkOrderSourceContext.TASKS,
-        originRef: task.id,
-        page: 1,
-        limit: LINKS_LIMIT,
-      });
-      const newestFirst = [...response.items].sort(
-        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
-      );
-      return newestFirst.find(isOpenVisit) ?? newestFirst[0] ?? null;
-    },
-  );
-
-  const orders = useBlockQuery(
-    ready && hasAnyOf(hasPermission, EXECUTION_ORDERS_READ_PERMISSIONS),
-    async () => {
-      const response = await tasksApi.executionOrders.list({
-        taskId: task.id,
-        limit: LINKS_LIMIT,
-      });
-      return {
-        current:
-          response.data.find((order) => !isTerminalStatus(order.status)) ??
-          response.data[0] ??
-          null,
-        total: response.meta?.total ?? response.data.length,
-      };
-    },
-  );
-
-  let visitState: TaskLinkState = allowsVisit ? 'unknown' : 'none';
-  if (status === 'loading' || visit.status === 'loading') visitState = 'loading';
-  else if (visit.status === 'ready') {
-    visitState = visit.data && isOpenVisit(visit.data) ? 'open' : 'none';
-  }
-
-  let orderState: TaskLinkState = 'unknown';
-  if (status === 'loading' || orders.status === 'loading') orderState = 'loading';
-  else if (orders.status === 'ready' && orders.data) {
-    const { current } = orders.data;
-    if (current && !isTerminalStatus(current.status)) orderState = 'open';
-    // Con alcance reducido no llegar ninguna no prueba que no exista.
-    else if (hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ)) {
-      orderState = 'none';
-    }
-  }
-
-  return { history, visit, orders, visitState, orderState };
+  return {
+    history,
+    links: blocks,
+    reloadLinks: reload,
+    visitState: getVisitWorkState(blocks.visit),
+    orderState: getOrderWorkState(blocks.executionOrder),
+  };
 }

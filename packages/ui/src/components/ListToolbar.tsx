@@ -119,6 +119,7 @@ export interface ListToolbarProps {
   /**
    * Listado cargando: deshabilita «Más filtros», orden y densidad. El buscador y los chips no se
    * deshabilitan: el primero perdería el foco al teclear y los conteos se conservan (§3.15).
+   * «Ordenar» usa `aria-disabled`: no abre, pero conserva el foco de quien acaba de ordenar.
    */
   busy?: boolean;
   /**
@@ -193,6 +194,7 @@ function SearchField({ search, size }: { search: ListToolbarSearch; size: 'md' |
 function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
   const [open, setOpen] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -203,14 +205,28 @@ function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
   }, [open]);
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenu open={open} onOpenChange={(next) => setOpen(next && !busy)}>
+      {/* Ocupado: `aria-disabled` y no `disabled`, que le quitaría el foco a quien acaba de
+          ordenar. El menú no abre. */}
+      <DropdownMenuTrigger
+        asChild
+        ref={triggerRef}
+        onClick={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onKeyDown={(event) => {
+          // Solo las teclas que abren: Escape y los atajos siguen su camino.
+          const opens = ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key);
+          const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+          if (busy && opens && !modified) event.preventDefault();
+        }}
+      >
         <Button
           type="button"
           variant="secondary"
           size="md"
-          disabled={busy}
-          className="max-md:hidden"
+          aria-disabled={busy || undefined}
+          className="max-md:hidden aria-disabled:pointer-events-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           Ordenar
           <ChevronDown aria-hidden="true" />
@@ -224,7 +240,11 @@ function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
               key={option.value}
               role="menuitemradio"
               aria-checked={checked}
-              onClick={() => sort.onValueChange(option.value)}
+              onClick={() => {
+                sort.onValueChange(option.value);
+                // La opción se desmonta con el menú: el foco vuelve a «Ordenar».
+                triggerRef.current?.focus();
+              }}
             >
               {option.label}
               {checked ? <Check aria-hidden="true" className="ml-auto" /> : null}

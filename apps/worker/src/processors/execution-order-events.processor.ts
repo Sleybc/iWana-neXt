@@ -9,6 +9,7 @@ import { isValidSchemaName, summarizeErrorForLog } from '@iwana/db';
 import {
   OPERATIONS_EXECUTION_EVENTS_QUEUE,
   OPERATIONS_EXECUTION_DLQ,
+  OPERATION_PROJECTION_CONSUMER,
   INVENTORY_EXECUTION_REQUESTS_QUEUE,
   NETWORK_EXECUTION_EVENTS_QUEUE,
   BILLING_INSTALLATION_EVENTS_QUEUE,
@@ -55,6 +56,12 @@ const SCHEDULE_PROJECTED_EXECUTION_EVENTS: ReadonlySet<OperationalEventTypeV1> =
   'ExecutionOrderFollowUpRequiredV1',
 ]);
 
+/** Ponen la visita en curso: son los que una anulación simultánea podría cruzar. */
+const START_OR_BLOCK_EVENTS: ReadonlySet<OperationalEventTypeV1> = new Set([
+  'ExecutionOrderStartedV1',
+  'ExecutionOrderBlockedV1',
+]);
+
 const INVENTORY_EVENT_TYPES: ReadonlySet<OperationalEventTypeV1> = new Set([
   'InventoryConsumptionRequestedV1',
   'InventoryConsumptionRequestedV2',
@@ -78,7 +85,6 @@ const CRM_INSTALLATION_VISIT_EVENTS: ReadonlySet<OperationalEventTypeV1> = new S
 // Solo los eventos de estado fijan la marca de agua de versión. Los de inventario
 // llevan la versión de su solicitud (rescan y respuestas de MOD12), no la del estado,
 // así que se deduplican en un consumidor propio que el filtro de orden no lee.
-const OPERATION_PROJECTION_CONSUMER = 'mod11-operation-projection';
 const INVENTORY_PROJECTION_CONSUMER = 'mod11-inventory-projection';
 /**
  * Una visita en pendientes (ADR-076 D7) está borrada lógicamente en `SCHEDULED`: si su orden avanza en
@@ -431,15 +437,27 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
 
       let scheduleEventId: string | null = null;
       let executionOrderWorkType: string | null = null;
+      let executionOrderAnnulled = false;
       if (SCHEDULE_PROJECTED_EXECUTION_EVENTS.has(envelope.eventType)) {
         // El lookup de la proyección debe usar el mismo agregado validado en
         // el payload, antes de consultar cualquier vínculo de agenda.
         this.assertPayload(envelope, true);
+        if (START_OR_BLOCK_EVENTS.has(envelope.eventType)) {
+          // Anular bloquea visita → solicitud → orden. Con la visita bloqueada antes de leer la orden,
+          // una anulación en curso o ya se ve aquí o espera a que esta proyección termine.
+          await client.query(
+            `SELECT 1 FROM schedule_events
+             WHERE tenant_id = $1 AND execution_order_id = $2
+             FOR UPDATE`,
+            [tenantId, envelope.aggregateId],
+          );
+        }
         const orders = await client.query<{
           schedule_event_id: string | null;
           work_type: string | null;
+          is_annulled: boolean;
         }>(
-          `SELECT schedule_event_id, work_type FROM execution_orders
+          `SELECT schedule_event_id, work_type, is_annulled FROM execution_orders
            WHERE id = $1 AND tenant_id = $2`,
           [envelope.aggregateId, tenantId],
         );
@@ -449,6 +467,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
         }
         scheduleEventId = order.schedule_event_id;
         executionOrderWorkType = order.work_type;
+        executionOrderAnnulled = order.is_annulled;
         if (scheduleEventId === null) {
           // CA-13: NULL es el estado normal de toda OT despachada sin cita
           // (ADR-091 §D5), por lo que la omisión es de nivel `debug` y no
@@ -484,10 +503,15 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
           this.assertPayload(event, true);
           return Promise.resolve();
         },
+        // Anulada antes de proyectarse: la agenda ya quedó como debe y este aviso tardío no la mueve.
         ExecutionOrderStartedV1: (e) =>
-          this.applyExecutionOrderStarted(client, tenantId, e, scheduleEventId),
+          executionOrderAnnulled
+            ? Promise.resolve()
+            : this.applyExecutionOrderStarted(client, tenantId, e, scheduleEventId),
         ExecutionOrderBlockedV1: (e) =>
-          this.applyExecutionOrderBlocked(client, tenantId, e, scheduleEventId),
+          executionOrderAnnulled
+            ? Promise.resolve()
+            : this.applyExecutionOrderBlocked(client, tenantId, e, scheduleEventId),
         InventoryConsumptionRequestedV1: (event) => {
           this.assertPayload(event, true);
           // MOD12 consumirá este evento desde el outbox y procesará el

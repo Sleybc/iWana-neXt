@@ -105,6 +105,22 @@ function visitMatches(
   );
 }
 
+/**
+ * Completada con observaciones y ya devuelta a Programación: la solicitud espera otra fecha o ya
+ * apunta a la orden nueva, y la tarea sigue a la visita nueva, no a esta orden.
+ */
+function returnedToScheduling(
+  status: string,
+  result: string | null,
+  visitStatus: string | null,
+): boolean {
+  return (
+    status === 'COMPLETED_WITH_OBSERVATIONS' &&
+    (visitStatus === null ||
+      (visitStatus === 'REQUIRES_RESCHEDULE' && result !== 'REQUIRES_FOLLOW_UP'))
+  );
+}
+
 @Injectable()
 export class ExecutionOrderProjectionConvergenceService {
   private readonly logger = new Logger(ExecutionOrderProjectionConvergenceService.name);
@@ -309,7 +325,7 @@ export class ExecutionOrderProjectionConvergenceService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       // Estado canónico de MOD11
       const order = (await qr.query(
-        `SELECT id, status, result::text, schedule_event_id
+        `SELECT id, status, result::text, schedule_event_id, is_annulled
          FROM execution_orders
          WHERE id = $1 AND tenant_id = $2`,
         [executionOrderId, tenantId],
@@ -318,6 +334,7 @@ export class ExecutionOrderProjectionConvergenceService {
         status: string;
         result: string | null;
         schedule_event_id: string | null;
+        is_annulled: boolean;
       }>;
 
       if (order.length === 0) {
@@ -374,11 +391,15 @@ export class ExecutionOrderProjectionConvergenceService {
       );
 
       const expectedScheduleStatus = order[0]!.schedule_event_id ? expectedSchedule : null;
+      const visitStatus = visit[0]?.status ?? null;
+      // La anulada no proyecta nada: su visita y su solicitud ya no dependen de ella.
       const hasDiscrepancy =
-        (order[0]!.schedule_event_id !== null &&
+        !order[0]!.is_annulled &&
+        ((order[0]!.schedule_event_id !== null &&
           !scheduleMatches(schedule[0]?.status ?? null, expectedSchedule)) ||
-        !visitMatches(visit[0]?.status ?? null, expectedVisit, schedule[0]?.removed ?? false) ||
-        taskStatus !== expectedTask;
+          (!returnedToScheduling(eoStatus, eoResult, visitStatus) &&
+            (!visitMatches(visitStatus, expectedVisit, schedule[0]?.removed ?? false) ||
+              taskStatus !== expectedTask)));
 
       if (hasDiscrepancy) {
         this.logger.warn(
@@ -544,7 +565,7 @@ export class ExecutionOrderProjectionConvergenceService {
        ) visit ON TRUE
        LEFT JOIN operational_tasks task
          ON task.id::text = eo.task_id AND task.tenant_id = eo.tenant_id
-       WHERE eo.tenant_id = $1`,
+       WHERE eo.tenant_id = $1 AND NOT eo.is_annulled`,
       [tenantId],
     )) as Array<{
       execution_order_status: string;
@@ -565,8 +586,13 @@ export class ExecutionOrderProjectionConvergenceService {
         row.schedule_event_id !== null &&
         !scheduleMatches(row.schedule_status, expected.expectedSchedule);
       const otherProjectionDiffers =
-        !visitMatches(row.visit_status, expected.expectedVisit, row.schedule_removed) ||
-        row.task_status !== expected.expectedTask;
+        !returnedToScheduling(
+          row.execution_order_status,
+          row.execution_order_result,
+          row.visit_status,
+        ) &&
+        (!visitMatches(row.visit_status, expected.expectedVisit, row.schedule_removed) ||
+          row.task_status !== expected.expectedTask);
       return count + (scheduleDiffers || otherProjectionDiffers ? 1 : 0);
     }, 0);
   }

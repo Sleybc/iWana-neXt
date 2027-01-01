@@ -320,6 +320,10 @@ describe('ExecutionOrdersController HTTP', () => {
       status: 'QUEUED',
     }),
     getSyncState: jest.fn().mockResolvedValue('IN_SYNC' as const),
+    getLastBlock: jest.fn().mockResolvedValue(null),
+    getSupervisionContext: jest
+      .fn()
+      .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
     getCompletion: jest.fn().mockResolvedValue({ progress: 40, completed: 2, total: 5 }),
     computeAllowedActions: jest.fn().mockReturnValue(['START', 'REGISTER_ACTIVITY'] as const),
   });
@@ -966,6 +970,12 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
       status: ExecutionOrderStatus.IN_PROGRESS,
       version: 2,
     }),
+    unblockSupervised: jest.fn().mockResolvedValue({
+      id: ORDER_UUID,
+      status: ExecutionOrderStatus.IN_PROGRESS,
+      version: 2,
+      serviceAddress: 'Dirección sintética',
+    }),
     createEvidenceAssetReceipt: jest.fn().mockResolvedValue({
       intentId: 'intent-001',
       mediaAssetId: 'media-001',
@@ -992,6 +1002,10 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
       status: 'QUEUED',
     }),
     getSyncState: jest.fn().mockResolvedValue('IN_SYNC' as const),
+    getLastBlock: jest.fn().mockResolvedValue(null),
+    getSupervisionContext: jest
+      .fn()
+      .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
     getCompletion: jest.fn().mockResolvedValue({ progress: 0, completed: 0, total: 0 }),
     computeAllowedActions: jest.fn().mockReturnValue(['START', 'REGISTER_ACTIVITY'] as const),
   });
@@ -1078,11 +1092,11 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
       },
       {
         path: `/api/v1/tasks/execution-orders/${ORDER_UUID}/block`,
-        body: { reasonCode: 'WEATHER' },
+        body: { reasonCode: 'SITE_ACCESS' },
       },
       {
         path: `/api/v1/tasks/execution-orders/${ORDER_UUID}/unblock`,
-        body: { resolutionCode: 'CLEARED' },
+        body: { resolutionCode: 'ACCESS_RESTORED' },
       },
       {
         path: `/api/v1/tasks/execution-orders/${ORDER_UUID}/close`,
@@ -1136,6 +1150,63 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
         .set('Idempotency-Key', 'coord-assign-00000001')
         .send({ assigneeType: 'TECHNICIAN', assigneeId: '11111111-1111-4111-8111-111111111111' })
         .expect(200);
+    });
+  });
+
+  describe('POST :id/unblock-supervised (C4)', () => {
+    const unblock = (token: string, body: object) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/tasks/execution-orders/${ORDER_UUID}/unblock-supervised`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('If-Match', '1')
+        .set('Idempotency-Key', `unblock-supervised-${Date.now()}`)
+        .send(body);
+    const valid = { resolutionCode: 'ACCESS_RESTORED', note: 'Nota sintética' };
+
+    it('con supervise responde solo el recibo', async () => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      ]);
+
+      const response = await unblock('coordinator-token', valid).expect(200);
+
+      expect(response.body).toEqual({
+        id: ORDER_UUID,
+        status: ExecutionOrderStatus.IN_PROGRESS,
+        version: 2,
+      });
+    });
+
+    it('sin supervise responde 403 y con execute solo no basta', async () => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
+      ]);
+      await unblock('tech-token', valid).expect(403);
+      expect(serviceMock.unblockSupervised).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { resolutionCode: 'ACCESS_RESTORED' },
+      { resolutionCode: 'ACCESS_RESTORED', note: '   ' },
+      { resolutionCode: 'OTRO_CODIGO', note: 'Nota sintética' },
+      { ...valid, note: 'x'.repeat(501) },
+    ])('cuerpo no válido responde 400 (%#)', async (body) => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      ]);
+      await unblock('coordinator-token', body).expect(400);
+      expect(serviceMock.unblockSupervised).not.toHaveBeenCalled();
+    });
+
+    it('un error de la nota llega en `details.fieldErrors.note`: el portal lo pinta en el campo', async () => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      ]);
+      const response = await unblock('coordinator-token', {
+        ...valid,
+        note: 'x'.repeat(501),
+      }).expect(400);
+      expect(response.body.details.fieldErrors).toEqual({ note: [expect.any(String)] });
     });
   });
 
@@ -1824,6 +1895,10 @@ describe('ExecutionOrdersController HTTP — puerta de despacho (E2)', () => {
               })),
               getCompletion: jest.fn().mockResolvedValue({ progress: 0, completed: 0, total: 0 }),
               getSyncState: jest.fn().mockResolvedValue('IN_SYNC' as const),
+              getLastBlock: jest.fn().mockResolvedValue(null),
+              getSupervisionContext: jest
+                .fn()
+                .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
               computeAllowedActions: jest.fn().mockReturnValue(['ASSIGN'] as const),
             };
             return serviceMock;
@@ -2036,12 +2111,13 @@ describe('ExecutionOrdersController HTTP — anulación por error (T2)', () => {
       .expect(403);
   });
 
-  it('POST /:id/annul sin motivo responde 400 (CA-10)', async () => {
-    await request(app.getHttpServer())
+  it('POST /:id/annul sin motivo responde 400 con el error en `reason` (CA-10)', async () => {
+    const response = await request(app.getHttpServer())
       .post(`/api/v1/tasks/execution-orders/${ORDER_UUID}/annul`)
       .set('Authorization', 'Bearer coordinator-token')
       .set(commandHeaders('annul-key-003'))
       .send({ reason: '   ' })
       .expect(400);
+    expect(response.body.details.fieldErrors).toEqual({ reason: [expect.any(String)] });
   });
 });

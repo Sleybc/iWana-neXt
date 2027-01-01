@@ -32,6 +32,8 @@ export const OPERATIONS_EXECUTION_EVENTS_QUEUE = 'operations-execution-events';
 export const OPERATIONS_EXECUTION_RELAY_QUEUE = 'operations-execution-relay';
 export const OPERATIONS_EXECUTION_TOMBSTONE_QUEUE = 'operations-execution-tombstone';
 export const OPERATIONS_EXECUTION_DLQ = 'operations-execution-dlq';
+/** Consumidor con que el worker registra en la bandeja de entrada las proyecciones de la orden. */
+export const OPERATION_PROJECTION_CONSUMER = 'mod11-operation-projection';
 
 /** Solicitudes V2 firmadas de consumo de inventario emitidas por MOD11. */
 export const INVENTORY_EXECUTION_REQUESTS_QUEUE = 'inventory-execution-requests';

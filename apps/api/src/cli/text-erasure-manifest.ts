@@ -1305,6 +1305,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
   },
   {
     t: 'execution_order_status_transitions',
+    c: 'note',
+    k: 'CUBIERTA',
+    d: 'ExecutionOrderTitularErasureParticipant (null)',
+  },
+  {
+    t: 'execution_order_status_transitions',
     c: 'reason',
     k: 'CUBIERTA',
     d: 'ExecutionOrderTitularErasureParticipant (null)',

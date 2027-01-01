@@ -10,7 +10,8 @@ import { z } from 'zod';
  * porque aquel declara "no modificar sin versionar" y este listado es un
  * contrato nuevo (spec 2026-09-13 §4.7.1, aprobada por el CTO). Este archivo
  * es la fuente de verdad del contrato de listado (v1.1 desde 2026-11-19:
- * colas y búsqueda por número); un cambio posterior se versiona y se notifica a AI-EM-ARCH, nunca se parchea en silencio
+ * colas y búsqueda por número; v1.2 desde 2027-01-01: cola `OVERDUE` y orden
+ * por cola); un cambio posterior se versiona y se notifica a AI-EM-ARCH, nunca se parchea en silencio
  * (protocolo multiagente §3bis regla 1).
  *
  * La proyección es deliberadamente más pobre que `ExecutionOrderDetail`:
@@ -83,6 +84,13 @@ export interface ExecutionOrderListItem {
  * - `TODAY`: ventana que empieza hoy en la zona horaria del tenant, en
  *   cualquier estado (D3: lo vencido no entra).
  * - `MINE`: activa y asignada como técnico a quien consulta (`sub` del JWT).
+ * - `OVERDUE` (v1.2, spec 2027-01-01 §6 B7): activa cuya ventana ya terminó
+ *   (`planned_window_end_at` anterior a este instante); sin ventana no entra.
+ *
+ * Orden (v1.2), siempre con desempate por `id` ascendente: `OVERDUE` por fin de
+ * ventana ascendente; `ACTIVE`, `MINE`, `UNASSIGNED` y `TODAY` por inicio
+ * ascendente, sin ventana al final; `TO_SCHEDULE` por creación ascendente.
+ * `ALL` y sin `queue`: inicio descendente, sin ventana primero.
  */
 export const EXECUTION_ORDER_QUEUES = [
   'ALL',
@@ -91,6 +99,7 @@ export const EXECUTION_ORDER_QUEUES = [
   'UNASSIGNED',
   'TODAY',
   'MINE',
+  'OVERDUE',
 ] as const;
 export type ExecutionOrderQueue = (typeof EXECUTION_ORDER_QUEUES)[number];
 export const ExecutionOrderQueueSchema = z.enum(EXECUTION_ORDER_QUEUES);

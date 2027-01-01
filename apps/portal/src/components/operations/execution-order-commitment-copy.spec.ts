@@ -169,13 +169,19 @@ describe('copy por rol y estado (verbatim tabla AI-PROD-UX)', () => {
       assigneePresent: true,
     });
     expect(supervision.title).toBe(BLOCKED_ALERT_TITLE);
-    expect(supervision.description).toBe(
-      'Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.',
-    );
+    // Supervisión también puede desbloquear: el texto ya no dice que no.
+    expect(supervision.description).toBe('Coordina el siguiente paso.');
     for (const copy of [executorAssigned, executorPool, supervision]) {
       expect(`${copy.title} ${copy.description}`).not.toMatch(/motivo/i);
     }
   });
+
+  it.each([['ANNUL'], ['UNBLOCK_SUPERVISED']] as const)(
+    '%s da la lente de supervisión sin permiso leído aparte',
+    (action) => {
+      expect(getCommitmentLens([action])).toBe('supervision');
+    },
+  );
 
   it('bloqueada con UNBLOCK invita a desbloquear en vez de pedir acordarlo', () => {
     const copy = getBlockedCopy({

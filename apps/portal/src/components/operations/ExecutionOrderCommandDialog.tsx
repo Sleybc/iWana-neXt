@@ -2,9 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
+  EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH,
+  EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
+  ExecutionOrderStatus,
+} from '@iwana/shared';
+import {
   Alert,
   AlertDescription,
   Button,
+  ConfirmDialog,
   Dialog,
   DialogBody,
   DialogContent,
@@ -27,6 +33,7 @@ import {
   EXECUTION_ORDER_BLOCK_REASONS,
   EXECUTION_ORDER_BLOCK_RESOLUTIONS,
   EXECUTION_ORDER_COMMAND_COPY,
+  EXECUTION_ORDER_PRIVACY_HELP,
   describeExecutionOrderCommandError,
   type ExecutionOrderCommand,
   type ExecutionOrderCommandFailure,
@@ -45,40 +52,27 @@ export interface ExecutionOrderCommandDialogProps {
   returnFocusFallbackRef: RefObject<HTMLElement | null>;
 }
 
-type PeopleState =
-  | { status: 'loading' | 'error'; items: ExecutionOrderAssignee[] }
-  | { status: 'ready'; items: ExecutionOrderAssignee[] };
+/** Comandos que se confirman en un `ConfirmDialog`; el resto pide datos en un formulario. */
+type ConfirmKind = 'annul' | 'followUp';
+type FormKind = Exclude<ExecutionOrderCommandKind, ConfirmKind>;
 
-export function ExecutionOrderCommandDialog({
+/** Envío común: una sola petición en vuelo, su clave, el rechazo y qué deja hacer la orden. */
+function useExecutionOrderCommandSubmit({
   kind,
   order,
   offline,
   onSubmit,
   onClose,
-  returnFocusFallbackRef,
 }: ExecutionOrderCommandDialogProps) {
-  const copy = EXECUTION_ORDER_COMMAND_COPY[kind];
-  const needsPerson = kind === 'assign' || kind === 'reassign';
-  const [choice, setChoice] = useState('');
-  const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<ExecutionOrderCommandFailure | null>(null);
-  const [people, setPeople] = useState<PeopleState>({ status: 'loading', items: [] });
   const inFlightRef = useRef(false);
   // La clave se conserva al reintentar y cambia con los datos o la versión.
   const attemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
-  const loadPeople = useCallback(() => {
-    setPeople({ status: 'loading', items: [] });
-    loadExecutionOrderAssignees()
-      .then((items) => setPeople({ status: 'ready', items }))
-      .catch(() => setPeople({ status: 'error', items: [] }));
-  }, []);
-  useEffect(() => {
-    if (needsPerson) loadPeople();
-  }, [needsPerson, loadPeople]);
-
-  const gone = !submitting && order.allowedActions?.includes(copy.action) !== true;
+  const gone =
+    !submitting &&
+    order.allowedActions?.includes(EXECUTION_ORDER_COMMAND_COPY[kind].action) !== true;
   // Un rechazo definitivo explica más que «ya no disponible».
   const closeOnly = gone || failure?.closeOnly === true;
   const message = failure?.closeOnly
@@ -92,23 +86,10 @@ export function ExecutionOrderCommandDialog({
       ? `${syncCopy(toSummarySyncState(order.syncState))}. Solo puedes consultar o actualizar el detalle.`
       : null;
 
-  const currentId = order.assignee?.id;
-  const selectable = people.items.filter((person) => closeOnly || person.id !== currentId);
-  const person = selectable.find((entry) => entry.id === choice);
-  const ready = needsPerson ? person !== undefined : choice !== '';
-  const fieldsLocked = submitting || closeOnly;
-
-  const buildCommand = (): ExecutionOrderCommand => {
-    if (kind === 'block') return { kind, reasonCode: choice };
-    if (kind === 'unblock') return { kind, resolutionCode: choice };
-    const note = kind === 'reassign' ? reason.trim() : '';
-    return { kind, assigneeId: choice, ...(note ? { reason: note } : {}) };
-  };
-
-  const submit = async () => {
-    if (inFlightRef.current || !ready || blocked || closeOnly) return;
+  /** `true` si el servidor rechazó y la persona elegida dejó de ser elegible. */
+  const submit = async (command: ExecutionOrderCommand, personName = 'Esa persona') => {
+    if (inFlightRef.current || blocked || closeOnly) return false;
     inFlightRef.current = true;
-    const command = buildCommand();
     const fingerprint = JSON.stringify([order.id, order.version, command]);
     if (attemptRef.current?.fingerprint !== fingerprint) {
       attemptRef.current = { fingerprint, key: crypto.randomUUID() };
@@ -119,56 +100,234 @@ export function ExecutionOrderCommandDialog({
       await onSubmit(command, attemptRef.current.key);
       onClose();
     } catch (error) {
-      const next = describeExecutionOrderCommandError(error, person?.name ?? 'Esa persona');
+      const next = describeExecutionOrderCommandError(error, personName);
       setFailure(next);
-      if (next.reloadPeople) {
-        setChoice('');
-        loadPeople();
-      }
       setSubmitting(false);
+      return next.reloadPeople === true;
     } finally {
       inFlightRef.current = false;
     }
+    return false;
   };
+
+  return { submitting, failure, setFailure, closeOnly, message, blocked, submit };
+}
+
+export function ExecutionOrderCommandDialog(props: ExecutionOrderCommandDialogProps) {
+  const { kind } = props;
+  return kind === 'annul' || kind === 'followUp' ? (
+    <ConfirmCommandDialog {...props} kind={kind} />
+  ) : (
+    <FormCommandDialog {...props} kind={kind} />
+  );
+}
+
+function CommandBlockedAlert({ message }: { message: string }) {
+  return (
+    <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
+function ConfirmCommandDialog(props: ExecutionOrderCommandDialogProps & { kind: ConfirmKind }) {
+  const { kind, order, onClose, returnFocusFallbackRef } = props;
+  const copy = EXECUTION_ORDER_COMMAND_COPY[kind];
+  const { submitting, closeOnly, message, blocked, submit } = useExecutionOrderCommandSubmit(props);
+  // Lo último enviado: el motivo sigue a la vista, para copiarlo, si ya no se puede confirmar.
+  const [sentReason, setSentReason] = useState('');
+  const annul = kind === 'annul';
+  const title = annul ? `¿Anular la orden ${order.number}?` : '¿Devolver la visita a programación?';
+  const errorAlert = message ? (
+    <Alert variant="error" icon={<AlertCircle />}>
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  ) : null;
+
+  // `ConfirmDialog` siempre ofrece confirmar: sin acción posible queda solo «Cerrar».
+  if (closeOnly) {
+    return (
+      <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <DialogContent returnFocusFallbackRef={returnFocusFallbackRef}>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            {errorAlert}
+            {sentReason ? <Textarea label="Motivo" value={sentReason} readOnly /> : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={title}
+      description={
+        annul
+          ? 'Úsalo solo si esta orden no debió existir. No es cancelar la visita: una cancelación cuenta como trabajo que no se hará. No se puede deshacer.'
+          : 'La orden sigue cerrada como está. La solicitud de visita vuelve a la lista por reprogramar y, al agendarla, se crea una orden nueva.'
+      }
+      {...(annul
+        ? {
+            tone: 'destructive' as const,
+            reason: { helperText: EXECUTION_ORDER_PRIVACY_HELP },
+            note: (
+              <>
+                {order.schedule.eventId ? (
+                  <span className="block">
+                    Si la visita sigue abierta, se cancela y su solicitud vuelve a quedar por
+                    programar.
+                  </span>
+                ) : null}
+                <span className="block">
+                  El material ya registrado no vuelve solo al inventario.
+                </span>
+              </>
+            ),
+          }
+        : {})}
+      confirmLabel={copy.confirm}
+      loading={submitting}
+      returnFocusFallbackRef={returnFocusFallbackRef}
+      onConfirm={(reason) => {
+        setSentReason(reason);
+        void submit(annul ? { kind: 'annul', reason } : { kind: 'followUp' });
+      }}
+    >
+      {errorAlert || blocked ? (
+        <div className="space-y-3">
+          {errorAlert}
+          {/* `ConfirmDialog` no apaga «confirmar»: el envío se ignora y aquí se dice por qué. */}
+          {blocked ? <CommandBlockedAlert message={blocked} /> : null}
+        </div>
+      ) : null}
+    </ConfirmDialog>
+  );
+}
+
+type PeopleState =
+  | { status: 'loading' | 'error'; items: ExecutionOrderAssignee[] }
+  | { status: 'ready'; items: ExecutionOrderAssignee[] };
+
+function FormCommandDialog(props: ExecutionOrderCommandDialogProps & { kind: FormKind }) {
+  const { kind, order, onClose, returnFocusFallbackRef } = props;
+  const copy = EXECUTION_ORDER_COMMAND_COPY[kind];
+  const needsPerson = kind === 'assign' || kind === 'reassign';
+  const [choice, setChoice] = useState('');
+  /** Motivo al reasignar; nota al bloquear y desbloquear. */
+  const [text, setText] = useState('');
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const [people, setPeople] = useState<PeopleState>({ status: 'loading', items: [] });
+  const { submitting, failure, setFailure, closeOnly, message, blocked, submit } =
+    useExecutionOrderCommandSubmit(props);
+
+  const loadPeople = useCallback(() => {
+    setPeople({ status: 'loading', items: [] });
+    loadExecutionOrderAssignees()
+      .then((items) => setPeople({ status: 'ready', items }))
+      .catch(() => setPeople({ status: 'error', items: [] }));
+  }, []);
+  useEffect(() => {
+    if (needsPerson) loadPeople();
+  }, [needsPerson, loadPeople]);
+
+  const currentId = order.assignee?.id;
+  const selectable = people.items.filter((person) => closeOnly || person.id !== currentId);
+  const person = selectable.find((entry) => entry.id === choice);
+  const options =
+    kind === 'block' ? EXECUTION_ORDER_BLOCK_REASONS : EXECUTION_ORDER_BLOCK_RESOLUTIONS;
+  const textField = kind === 'reassign' ? 'reason' : kind === 'assign' ? null : 'note';
+  const keepsBlocked = kind === 'reassign' && order.status === ExecutionOrderStatus.BLOCKED;
+  const textRequired =
+    keepsBlocked || kind === 'unblockSupervised' || (textField === 'note' && choice === 'OTHER');
+  const trimmed = text.trim();
+  const ready =
+    (needsPerson ? person !== undefined : choice !== '') && (!textRequired || trimmed !== '');
+  const fieldsLocked = submitting || closeOnly;
+  // Un rechazo del texto se dice en su campo y no se repite arriba.
+  const fieldError =
+    !closeOnly && textField !== null && failure?.field === textField ? failure.message : undefined;
+
+  useEffect(() => {
+    if (fieldError && !submitting) textRef.current?.focus();
+  }, [fieldError, submitting]);
+
+  /** `undefined` si lo elegido no está en la lista cerrada. */
+  const buildCommand = (): ExecutionOrderCommand | undefined => {
+    const note = trimmed ? { note: trimmed } : {};
+    if (kind === 'block') {
+      const reasonCode = EXECUTION_ORDER_BLOCK_REASONS.find(({ value }) => value === choice)?.value;
+      return reasonCode && { kind, reasonCode, ...note };
+    }
+    if (kind === 'unblock' || kind === 'unblockSupervised') {
+      const resolutionCode = EXECUTION_ORDER_BLOCK_RESOLUTIONS.find(
+        ({ value }) => value === choice,
+      )?.value;
+      if (!resolutionCode) return undefined;
+      return kind === 'unblock'
+        ? { kind, resolutionCode, ...note }
+        : { kind, resolutionCode, note: trimmed };
+    }
+    const reason = kind === 'reassign' && trimmed ? { reason: trimmed } : {};
+    return { kind, assigneeId: choice, ...reason };
+  };
+
+  const send = async () => {
+    const command = ready ? buildCommand() : undefined;
+    if (!command) return;
+    if (await submit(command, person?.name)) {
+      setChoice('');
+      loadPeople();
+    }
+  };
+
+  const descriptions = [
+    keepsBlocked ? 'La orden sigue bloqueada hasta que alguien la desbloquee.' : null,
+    needsPerson && order.schedule.eventId
+      ? 'Si la visita sigue abierta, también pasa a la agenda de la nueva persona.'
+      : null,
+  ].filter((line): line is string => line !== null);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent busy={submitting} returnFocusFallbackRef={returnFocusFallbackRef}>
         <DialogHeader>
           <DialogTitle>{copy.title}</DialogTitle>
-          {needsPerson && order.schedule.eventId ? (
+          {descriptions.length > 0 ? (
             <DialogDescription>
-              Si la visita sigue abierta, también pasa a la agenda de la nueva persona.
+              {descriptions.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
             </DialogDescription>
           ) : null}
         </DialogHeader>
         <DialogBody className="space-y-3">
-          {message ? (
+          {message && !fieldError ? (
             <Alert variant="error" icon={<AlertCircle />}>
               <AlertDescription>{message}</AlertDescription>
             </Alert>
           ) : null}
-          {blocked && !closeOnly ? (
-            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
-              <AlertDescription>{blocked}</AlertDescription>
-            </Alert>
-          ) : null}
+          {blocked && !closeOnly ? <CommandBlockedAlert message={blocked} /> : null}
 
           {!needsPerson ? (
             <Select
               id="eo-command-choice"
               label={kind === 'block' ? 'Motivo' : 'Solución'}
               placeholder="Selecciona una opción"
-              options={
-                kind === 'block' ? EXECUTION_ORDER_BLOCK_REASONS : EXECUTION_ORDER_BLOCK_RESOLUTIONS
-              }
+              options={options}
               value={choice}
               disabled={fieldsLocked}
-              {...(kind === 'block'
-                ? {
-                    helperText: 'El motivo todavía no se muestra en la orden. Avisa a supervisión.',
-                  }
-                : {})}
               onChange={(event) => setChoice(event.target.value)}
             />
           ) : people.status === 'error' ? (
@@ -201,16 +360,40 @@ export function ExecutionOrderCommandDialog({
             />
           )}
 
-          {kind === 'reassign' ? (
+          {textField ? (
             <Textarea
-              label="Motivo (opcional)"
-              helperText="El motivo todavía no se muestra en la orden. No escribas nombres, documentos, teléfonos ni direcciones de clientes."
-              // El servidor guarda 255 y corta sin avisar.
-              maxLength={255}
+              ref={textRef}
+              label={
+                textRequired
+                  ? textField === 'reason'
+                    ? 'Motivo'
+                    : 'Nota'
+                  : textField === 'reason'
+                    ? 'Motivo (opcional)'
+                    : 'Nota (opcional)'
+              }
+              requiredIndicator={textRequired}
+              required={textRequired}
+              helperText={
+                textField === 'reason'
+                  ? `El motivo todavía no se muestra en la orden. ${EXECUTION_ORDER_PRIVACY_HELP}`
+                  : EXECUTION_ORDER_PRIVACY_HELP
+              }
+              // El servidor corta o rechaza lo que pase de estos topes.
+              maxLength={
+                textField === 'reason'
+                  ? EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH
+                  : EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH
+              }
               showCount
-              value={reason}
+              value={text}
               readOnly={fieldsLocked}
-              onChange={(event) => setReason(event.target.value)}
+              error={fieldError}
+              errorOrigin="submit"
+              onChange={(event) => {
+                setText(event.target.value);
+                if (fieldError) setFailure(null);
+              }}
             />
           ) : null}
         </DialogBody>
@@ -228,7 +411,7 @@ export function ExecutionOrderCommandDialog({
                 type="button"
                 loading={submitting}
                 disabled={submitting || !ready || blocked !== null}
-                onClick={() => void submit()}
+                onClick={() => void send()}
               >
                 {copy.confirm}
               </Button>

@@ -61,6 +61,7 @@ const EXECUTION_ORDERS_PATH = '/dashboard/operations/execution-orders';
  */
 const QUEUE_CHIPS: ReadonlyArray<{ value: ExecutionOrderQueue; label: string }> = [
   { value: 'ACTIVE', label: 'Activas' },
+  { value: 'OVERDUE', label: 'Atrasadas' },
   { value: 'TO_SCHEDULE', label: EXECUTION_ORDER_TO_SCHEDULE_LABEL },
   { value: 'UNASSIGNED', label: 'Sin asignar' },
   { value: 'TODAY', label: 'Hoy' },

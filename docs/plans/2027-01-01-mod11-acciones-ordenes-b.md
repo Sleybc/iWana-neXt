@@ -1,0 +1,48 @@
+# MOD11 Operaciones · Entrega B de las órdenes · Plan de orquestación
+
+**Spec:** [2027-01-01-mod11-acciones-ordenes-ux](../specs/2027-01-01-mod11-acciones-ordenes-ux.md) §2, §3 B, §4 y §6 (aprobada; D1–D6 resueltas) · **Entrega A:** [plan](2027-01-01-mod11-acciones-ordenes.md)
+**Autorización:** el usuario pidió empezar la entrega B el 2027-01-01. Sin commit ni push hasta que lo pida.
+
+## Decisiones de construcción
+
+| #   | Regla                                                                                                                                                                                                                                                                      | Motivo                                                                                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | `allowedActions` recibe del controlador si el actor supervisa la sede de la orden. Sin ese alcance no salen `ASSIGN`, `REASSIGN`, `ANNUL`, `UNBLOCK_SUPERVISED` ni `CREATE_FOLLOW_UP`                                                                                      | La pantalla y el comando aplican la misma regla (B1, B2)                                                                                                        |
+| C2  | Anular cancela la visita en la misma transacción, por el puerto de la agenda: la visita queda cancelada y su solicitud vuelve a quedar por programar, igual que al cancelar desde la agenda. Una visita vencida no se toca: espera su decisión (ADR-077 D7)                | D3. La necesidad del cliente no se pierde porque la orden estuviera mal creada                                                                                  |
+| C3  | La tarea vinculada no cambia al anular                                                                                                                                                                                                                                     | La orden sobra, el trabajo no                                                                                                                                   |
+| C4  | Supervisión desbloquea por su propia ruta, `POST :id/unblock-supervised`, con permiso de supervisión, sede y nota obligatoria; la acción es `UNBLOCK_SUPERVISED`. Quien ejecuta sigue con `unblock`                                                                        | D4 sin abrir la ruta de ejecución a quien no ejecuta. Quien supervisa no cuenta como técnico de campo, aunque tenga la orden asignada: desbloquea por esta ruta |
+| C5  | Reasignar una Bloqueada exige motivo y **la deja Bloqueada**, con su hora de inicio                                                                                                                                                                                        | Volver a Asignada perdería el inicio y el bloqueo                                                                                                               |
+| C6  | Estados admitidos: `assign` en Creada, Asignada, En ruta y Bloqueada; `start` en Creada, Asignada y En ruta; `block` en En progreso; `unblock` en Bloqueada. Fuera de ellos, 409 `EXECUTION_ORDER_STATUS_NOT_ALLOWED`                                                      | B6                                                                                                                                                              |
+| C7  | La nota va en una columna propia del asiento de transición (máximo 500), fuera de eventos, logs, auditoría y recibos. El detalle publica `lastBlock`: motivo, nota, fecha y quién, y su solución si ya se desbloqueó                                                       | B4. Un campo, no un historial nuevo                                                                                                                             |
+| C8  | «Devolver a programación» conserva la acción `CREATE_FOLLOW_UP` y su evento. Solo en «Ejecutada con observaciones» (con o sin «Requiere seguimiento»), no anulada, con una solicitud de visita que siga cerrada y apunte a esta orden, y sin otra devolución por proyectar | D1 (a): restringe lo que existe, sin evento nuevo                                                                                                               |
+| C9  | `assign`, `annul`, `block` y los dos desbloqueos devuelven `{ id, status, version }`                                                                                                                                                                                       | B9. El detalle se relee siempre                                                                                                                                 |
+| C10 | Con `queue`, el orden es el de la spec §6; sin `queue`, la respuesta no cambia                                                                                                                                                                                             | B7, CA-16                                                                                                                                                       |
+
+La nota no tiene borrado automático: entra en la supresión del titular y su plazo queda por decidir con privacidad.
+
+## Reglas
+
+- `main`, sin ramas ni worktrees. La sesión de tareas trabaja a la vez en `tasks.controller.ts`, `tasks.service.ts`, `task-*`, su contrato de `packages/shared` y un puerto de lectura de `wfm`: esos archivos no se tocan y el turno se acuerda antes de editar.
+- Todo en serie; Jest con 2 procesos; un solo build del portal a la vez, anotado en las notas compartidas.
+- Cero PII en pruebas y logs. La migración lleva `up` y `down` y se prueba en una base desechable.
+
+## Bloques
+
+| Bloque                                                                                                             | Agente                                                               | Skills obligatorias                                                                                                | De apoyo                            |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| **K1** Contrato, migración 256, comandos, `allowedActions`, puertos de la agenda (C1–C9)                           | `sr-backend` (Opus high: transacciones entre módulos e idempotencia) | `nestjs-expert`, `backend-security-coder`, `iwana-tenant-migration`, `openapi-spec-generation`, `testing-patterns` | `postgresql`, `iwana-queue-inspect` |
+| **K2** Cola «Atrasadas» y orden por cola (C10)                                                                     | `sr-backend` (Sonnet medium)                                         | `nestjs-expert`, `testing-patterns`, `openapi-spec-generation`                                                     | `postgresql`                        |
+| **R2** Seguridad, límites y contratos                                                                              | `sec-eng`, `boundary-reviewer`, `contract-drift-reviewer`            | `security-auditor`                                                                                                 | —                                   |
+| **F1** Pantallas: anular, devolver, desbloqueo de supervisión, notas, último bloqueo, «Atrasadas», Escape del menú | `fe-platform` (high)                                                 | `frontend-dev-guidelines`, `frontend-security-coder`, `system-vocabulary-review`, `testing-patterns`               | `core-components`                   |
+| **Q2** CA-14 a CA-16 y regresión de la A                                                                           | `sr-qa`                                                              | `e2e-testing-patterns`, `iwana-test-evidence`, `wcag-audit-patterns`                                               | `testing-patterns`                  |
+| **R3** Expectativas existentes que cambien                                                                         | `test-change-reviewer`                                               | `requesting-code-review`                                                                                           | —                                   |
+
+Orden: turno con tareas → K1 → K2 → R2 → F1 → Q2 → R3 → informe (se actualiza el de la fase).
+
+## Gates
+
+CA-14 a CA-16 con evidencia; `tasks`, `wfm`, `architecture`, `access-control`, `audit` y los specs del portal en verde; integraciones PostgreSQL de anular, bloquear, devolver y colas; migración reversible; lint y typecheck de los paquetes tocados; conteos no inferiores a la línea base sin justificar.
+
+## Línea base de pruebas
+
+2027-01-01 sobre `14e53705` más los cambios ajenos del árbol, `--no-cache`: `src/modules/tasks`, `src/modules/wfm` y `src/architecture` de la API, **100 suites / 1953 tests** en verde. Portal, suites de órdenes: 42 / 959.

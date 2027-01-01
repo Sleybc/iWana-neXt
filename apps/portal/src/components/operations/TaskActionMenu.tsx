@@ -36,9 +36,10 @@ interface MenuControl {
   triggerRef: RefObject<HTMLButtonElement | null>;
 }
 
-/** Escape y Tab cierran solo el menú y devuelven el foco al botón, sin llegar al panel. */
+/** Tab cierra el menú y devuelve el foco al botón, sin llegar a la trampa del panel. Escape ya
+ *  lo resuelve `DropdownMenu`. */
 function closeOnKey(event: KeyboardEvent, { open, onClose, triggerRef }: MenuControl) {
-  if (!open || (event.key !== 'Escape' && event.key !== 'Tab')) return;
+  if (!open || event.key !== 'Tab') return;
   event.preventDefault();
   event.stopPropagation();
   onClose();

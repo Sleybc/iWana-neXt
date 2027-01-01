@@ -19,6 +19,7 @@ import { ExecutionOrderCommandDialog } from './ExecutionOrderCommandDialog';
 import type { ExecutionOrderCommandKind } from './execution-order-command-copy';
 import { ExecutionOrderCommitmentSection } from './ExecutionOrderCommitmentSection';
 import { ExecutionOrderContractStep } from './ExecutionOrderContractStep';
+import { ExecutionOrderLastBlock } from './ExecutionOrderLastBlock';
 import {
   ExecutionOrderRequirementIndex,
   PROVISIONING_BODY_HEADING_ID,
@@ -322,6 +323,8 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
                 headingRef={nextStepHeadingRef}
               />
             )}
+
+            {order.lastBlock ? <ExecutionOrderLastBlock block={order.lastBlock} /> : null}
 
             <ExecutionOrderRequirementIndex
               order={order}

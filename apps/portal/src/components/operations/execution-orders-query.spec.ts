@@ -170,9 +170,17 @@ describe('execution-orders-query — colas y búsqueda (v1.1)', () => {
   });
 
   describe('readExecutionOrderQueueCounts', () => {
-    const complete = { ALL: 9, ACTIVE: 5, TO_SCHEDULE: 2, UNASSIGNED: 1, TODAY: 3, MINE: 0 };
+    const complete = {
+      ALL: 9,
+      ACTIVE: 5,
+      TO_SCHEDULE: 2,
+      UNASSIGNED: 1,
+      TODAY: 3,
+      MINE: 0,
+      OVERDUE: 4,
+    };
 
-    it('acepta los seis conteos enteros no negativos', () => {
+    it('acepta los siete conteos enteros no negativos', () => {
       expect(readExecutionOrderQueueCounts(complete)).toEqual(complete);
     });
 

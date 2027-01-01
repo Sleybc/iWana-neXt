@@ -5,7 +5,7 @@
 **Fecha:** 2027-01-01
 **Emisor:** AI-PROD-UX · **Alcance:** consola de la orden (`?executionOrderId=`) y `/dashboard/operations/execution-orders` del portal.
 **Complementa:** [bandeja con colas](2026-11-19-mod11-bandeja-ordenes-colas-ux.md) · [consola por requisito](2026-10-05-mod11-consola-ot-requisito-ux.md) · [ADR-068](../adrs/ADR-068-Sincronizacion-OT-Ejecucion-Proyecciones-Operativas.md) · [ADR-090](../adrs/ADR-090-Correccion-de-OT-Dueno-del-Dato-y-Anulacion-por-Error.md) · [ADR-091](../adrs/ADR-091-Origen-de-la-OT-Despacho-y-Agenda-Actos-Separados.md)
-**Enmienda:** consola §4, §4.1 y §5 (con acción hay botón y no alerta; «Compromiso» pasa a «Siguiente paso») y bandeja §3 C y D (filtros y etiqueta única).
+**Enmienda:** [consola](2026-10-05-mod11-consola-ot-requisito-ux.md) §4, §4.1 y §5 (con acción hay botón y no alerta; «Compromiso» pasa a «Siguiente paso») y [bandeja](2026-11-19-mod11-bandeja-ordenes-colas-ux.md) §3 C y D (filtros y etiqueta única).
 **Fuera de alcance:** cuadrillas, agendar desde la fila, búsqueda por cliente (fuga F-4 sin cambio), reversa de consumos, la doble etiqueta «Estado no disponible» de aprovisionamiento y la [bandeja de tareas](2027-01-01-mod11-bandeja-tareas-ux.md) (de ella depende quitar la descripción del encabezado compartido).
 **Principio:** el portal pinta una acción solo si llega en `allowedActions`; no deduce permisos por rol, estado ni identidad.
 
@@ -13,17 +13,17 @@
 
 Una acción principal visible. Las demás van en «Más acciones»; si solo hay una secundaria, se pinta como botón. «Anular orden» va siempre dentro del menú, separada.
 
-| Acción (botón)        | Se ofrece con                                | Dónde                       | Pide                            | Confirmación                        | Éxito                   | Entrega     |
-| --------------------- | -------------------------------------------- | --------------------------- | ------------------------------- | ----------------------------------- | ----------------------- | ----------- |
-| Asignar responsable   | `ASSIGN` (supervisión, Creada)               | Principal                   | Persona                         | El propio diálogo, «Asignar»        | «Responsable asignado.» | A           |
-| Reasignar responsable | `REASSIGN` (supervisión, Asignada o En ruta) | Botón                       | Persona; motivo opcional (≤255) | El propio diálogo, «Reasignar»      | «Responsable cambiado.» | A           |
-| Iniciar ejecución     | `START`                                      | Principal, como hoy         | —                               | —                                   | Como hoy                | Existe      |
-| Reportar bloqueo      | `BLOCK` (quien ejecuta, En progreso)         | Botón secundario            | Motivo de la lista (§3)         | El propio diálogo, «Bloquear orden» | «Orden bloqueada.»      | A           |
-| Desbloquear orden     | `UNBLOCK` (quien ejecuta, Bloqueada)         | Principal                   | Solución de la lista (§3)       | El propio diálogo, «Desbloquear»    | «Orden desbloqueada.»   | A           |
-| Anular orden          | `ANNUL` (no existe hoy)                      | «Más acciones», destructiva | Motivo obligatorio              | `ConfirmDialog` destructivo         | «Orden anulada.»        | B           |
-| Seguimiento           | — (se ignora `CREATE_FOLLOW_UP`)             | No se pinta                 | —                               | —                                   | —                       | Decisión D1 |
+| Acción (botón)          | Se ofrece con                                                     | Dónde                                 | Pide                                                      | Confirmación                        | Éxito                             | Entrega |
+| ----------------------- | ----------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------- | ----------------------------------- | --------------------------------- | ------- |
+| Asignar responsable     | `ASSIGN` (supervisión, Creada)                                    | Principal                             | Persona                                                   | El propio diálogo, «Asignar»        | «Responsable asignado.»           | A       |
+| Reasignar responsable   | `REASSIGN` (supervisión; Asignada, En ruta o, en la B, Bloqueada) | Botón                                 | Persona; motivo opcional (≤255), obligatorio en Bloqueada | El propio diálogo, «Reasignar»      | «Responsable cambiado.»           | A       |
+| Iniciar ejecución       | `START`                                                           | Principal, como hoy                   | —                                                         | —                                   | Como hoy                          | Existe  |
+| Reportar bloqueo        | `BLOCK` (quien ejecuta, En progreso)                              | Botón secundario                      | Motivo de la lista (§3)                                   | El propio diálogo, «Bloquear orden» | «Orden bloqueada.»                | A       |
+| Desbloquear orden       | `UNBLOCK` (quien ejecuta, Bloqueada)                              | Principal                             | Solución de la lista (§3)                                 | El propio diálogo, «Desbloquear»    | «Orden desbloqueada.»             | A       |
+| Anular orden            | `ANNUL` (supervisión, no cerrada)                                 | «Más acciones», destructiva           | Motivo obligatorio                                        | `ConfirmDialog` destructivo         | «Orden anulada.»                  | B       |
+| Devolver a programación | `CREATE_FOLLOW_UP` (supervisión; §4)                              | «Más acciones» o botón si es la única | Ninguno                                                   | Confirmación                        | «Visita devuelta a programación.» | B       |
 
-Bloquear y desbloquear salen juntos. `UNBLOCK` no puede depender de `canInteract`, que devuelve falso en Bloqueada (`execution-order-moment.ts`). Se retiran «Desbloqueo no disponible» y «Bloqueo no disponible». Supervisión ante una Bloqueada (A) lee: «Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.» La vista de supervisión no puede depender de `CREATE_FOLLOW_UP` (`getCommitmentLens`): si la API lo quita, supervisión vería los textos del técnico.
+Bloquear y desbloquear salen juntos. `UNBLOCK` no puede depender de `canInteract`, que devuelve falso en Bloqueada (`execution-order-moment.ts`). Se retiran «Desbloqueo no disponible» y «Bloqueo no disponible». Supervisión ante una Bloqueada (A) lee: «Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.»; en la B, ver §3. La vista de supervisión no puede depender de `CREATE_FOLLOW_UP` (`getCommitmentLens`): si la API lo quita, supervisión vería los textos del técnico.
 
 **Elegir persona.** Fuente: `GET /wfm/eligible-assignees` (`wfm.planning.read`), la de la agenda; `/users/search` exige `users.read`, que la plantilla de monitoreo no tiene. Trae cualquier persona activa de la empresa: primero los recursos operativos, cada uno con su cargo; sin cuadrillas ni la persona actual. El filtro «Asignado a» la usa cuando falta `users.read`.
 Sin `wfm.planning.read` no hay botón: «Para asignar desde aquí necesitas acceso a la planificación de la agenda. Pídelo a quien administra los accesos.» Lista vacía: «No hay otras personas que puedan recibir visitas.»; error: «No pudimos cargar las personas.» y «Reintentar». Con visita vinculada: «Si la visita sigue abierta, también pasa a la agenda de la nueva persona.»
@@ -48,7 +48,7 @@ Sin `wfm.planning.read` no hay botón: «Para asignar desde aquí necesitas acce
 
 El portal muestra «Anular orden» solo cuando la API publique `ANNUL` (§6 B1). Hasta entonces no hay botón.
 
-Título «¿Anular la orden {número}?»; botones «Anular orden» y «Cancelar»; campo «Motivo», obligatorio, con el mínimo 10 y máximo 500 de `ConfirmDialog`. Descripción: «Úsalo solo si esta orden no debió existir. No es cancelar la visita: una cancelación cuenta como trabajo que no se hará. No se puede deshacer.» Nota: «El material ya registrado no vuelve solo al inventario.» y, con visita, «La visita se cancela y su solicitud vuelve a quedar por programar.»
+Título «¿Anular la orden {número}?»; botones «Anular orden» y «Cancelar»; campo «Motivo», obligatorio, con el mínimo 10 y máximo 500 de `ConfirmDialog`. Descripción: «Úsalo solo si esta orden no debió existir. No es cancelar la visita: una cancelación cuenta como trabajo que no se hará. No se puede deshacer.» Nota: «El material ya registrado no vuelve solo al inventario.» y, con visita, «Si la visita sigue abierta, se cancela y su solicitud vuelve a quedar por programar.» (una visita vencida no se toca)
 
 **Anulada abierta por enlace** (`annulled: true`; no sale en la bandeja): etiqueta «Anulada», nunca «Cancelada»; aviso «Orden anulada porque no debió existir. Solo puedes consultarla.»; sin acciones ni bloque «Cierre».
 
@@ -66,11 +66,14 @@ Listas aprobadas (D2). El código viaja en `reasonCode` o `resolutionCode` y nun
 | Se necesita apoyo de otra persona         | `SUPPORT_NEEDED`       |                                          |                      |
 | Otro motivo                               | `OTHER`                |                                          |                      |
 
-Con la API de hoy la nota se descarta (`transitionExecutionOrder` guarda solo el código, sin lectura HTTP) y el detalle no dice por qué está bloqueada.
+Antes de la B, la nota se descartaba (`transitionExecutionOrder` guardaba solo el código, sin lectura HTTP) y el detalle no decía por qué estaba bloqueada.
 
 - **Entrega A:** sin campo de nota; ayuda «El motivo todavía no se muestra en la orden. Avisa a supervisión.»; la consola dice «Orden bloqueada», sin motivo.
 - **Entrega B:** nota opcional (máximo 500), obligatoria con «Otro motivo» u «Otra solución»; la consola muestra motivo, nota, fecha y quién. Ayuda de la nota: «No escribas nombres, documentos, teléfonos ni direcciones de clientes.»
 - **Supervisión sobre una Bloqueada (D4):** «Desbloquear orden» con solución y nota obligatoria, y «Reasignar responsable» con motivo obligatorio. Al reasignar, la orden sigue bloqueada; el diálogo lo dice: «La orden sigue bloqueada hasta que alguien la desbloquee.»
+- **Último bloqueo:** bloque «Último bloqueo» con «Motivo», «Nota», «Bloqueada» (fecha · persona) y, si se resolvió, «Solución», «Nota de la solución» y «Desbloqueada». Sin dato: «Sin motivo registrado», «Sin solución registrada», «Sin nombre disponible».
+- **Ayuda de supervisión en una Bloqueada (B):** «Coordina el siguiente paso.» Sustituye a «Solo quien la ejecuta puede desbloquearla», que era de la entrega A.
+- **Errores de la B:** «La orden cambió y esta acción ya no está disponible.» si el estado ya no la admite; «Escribe el motivo: la orden está bloqueada.» al reasignar sin motivo.
 
 Si la visita ya no se hará, se cierra como «No ejecutada», no se bloquea.
 
@@ -78,7 +81,7 @@ Si la visita ya no se hará, se cierra como «No ejecutada», no se bloquea.
 
 No se ofrece ni se promete hasta decidir D1. Textos de supervisión en `execution-order-commitment-copy.ts`: Antes de iniciar: «Asigna o cambia el responsable desde aquí. El inicio lo registra el técnico en campo.» En curso: «La ejecución está en curso. Sigue el avance en la lista de requisitos.» Cerrada: «La orden está cerrada. Puedes consultar el resultado, los requisitos y el historial.» Quien ejecuta, en Bloqueada y con `UNBLOCK`: «Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.»
 
-Según el código (no probado en ejecución), hoy la API no crea ninguna orden: avisa a la agenda, que completa la visita, deja la solicitud por reprogramar y la tarea en pendiente interno; la orden no cambia. Además lo ofrece en tres estados donde responde 409.
+La API no crea ninguna orden: avisa a la agenda, que completa la visita, deja la solicitud por reprogramar y la tarea en pendiente interno; la orden no cambia. Antes de la B lo ofrecía en tres estados donde respondía 409.
 
 | Opción                                          | Qué es                                                                                                     | Coste y riesgo                                                         |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -127,20 +130,20 @@ El filtro Estado dice «Ejecutada con observaciones», no «Completada con obser
 
 La cabecera conserva tipo de trabajo, etiqueta única, enlaces, cliente, dirección, sitio, ventana, responsable y plantilla. «Compromiso» pasa a «Siguiente paso»: solo ayuda o aviso y acciones; sin contenido, no se pinta. «Cierre» terminal dice «La orden está cerrada y solo puede consultarse.», sin repetir la etiqueta.
 
-## 6. Contrato de API propuesto (dueño `sr-backend`; no se construye aún)
+## 6. Contrato de API (dueño `sr-backend`; construido en la entrega B)
 
-| #   | Cambio                                                                                                                                                                                                                                                                             | Mientras no exista, el portal          |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| B1  | `ANNUL` en `allowedActions`: supervisión con alcance en la sede, orden no terminal y visita resuelta (D3). Hoy anular no toca la visita, y la agenda después no puede cancelarla ni reprogramarla                                                                                  | No muestra «Anular orden»              |
-| B2  | `ASSIGN`, `REASSIGN` y `ANNUL` solo con alcance en la sede (sin sede, ninguna)                                                                                                                                                                                                     | Muestra el texto de 404                |
-| B3  | Quitar `CREATE_FOLLOW_UP` donde hoy da 409; entra junto con B1                                                                                                                                                                                                                     | Ignora la acción                       |
-| B4  | Guardar la nota de bloqueo y desbloqueo; el detalle publica motivo, nota, fecha y quién. Su retención se valida con privacidad                                                                                                                                                     | «Orden bloqueada», sin motivo          |
-| B5  | Supervisión desbloquea o reasigna una Bloqueada (**decisión D4**)                                                                                                                                                                                                                  | Texto informativo de §1                |
-| B6  | Validar estado en `assign`, `block`, `unblock` y `start`: hoy aceptan cualquier orden no terminal, más de lo que ofrecen                                                                                                                                                           | Solo ofrece `allowedActions`           |
-| B7  | Orden por cola y cola «Atrasadas» (contrato de listado v1.2)                                                                                                                                                                                                                       | Seis colas y orden de hoy              |
-| B8  | Si D1 es (a): restringir estados, exigir solicitud de visita, no repetir, y publicarlo en `allowedActions`. Revisar que cerrar con «Requiere seguimiento» hoy deja la visita cerrada                                                                                               | No muestra seguimiento                 |
-| B9  | Los comandos devuelven la orden completa: dejar un recibo mínimo (id, estado, versión). La auditoría ya no guarda nombre del cliente ni textos libres desde el 2027-01-01; lo ya escrito lo decide el usuario ([informe](../informes/INFORME-MOD11-GATE-CIERRE-RESULTADO-v1.0.md)) | Ignora la respuesta y relee el detalle |
-| B10 | `reasonCode` y `resolutionCode` como lista cerrada en el servidor (hoy, texto libre de 64)                                                                                                                                                                                         | Envía solo los de §3                   |
+| #   | Cambio                                                                                                                                                                                                                                                                                                              | Mientras no exista, el portal          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| B1  | `ANNUL` en `allowedActions`: supervisión con alcance en la sede, orden no terminal y visita resuelta (D3). Hoy anular no toca la visita, y la agenda después no puede cancelarla ni reprogramarla                                                                                                                   | No muestra «Anular orden»              |
+| B2  | `ASSIGN`, `REASSIGN`, `ANNUL`, `UNBLOCK_SUPERVISED` y `CREATE_FOLLOW_UP` solo con alcance en la sede (sin sede, ninguna)                                                                                                                                                                                            | Muestra el texto de 404                |
+| B3  | Quitar `CREATE_FOLLOW_UP` donde hoy da 409; entra junto con B1                                                                                                                                                                                                                                                      | Ignora la acción                       |
+| B4  | Guardar la nota de bloqueo y desbloqueo; el detalle publica motivo, nota, fecha y quién. Su retención se valida con privacidad                                                                                                                                                                                      | «Orden bloqueada», sin motivo          |
+| B5  | Supervisión desbloquea o reasigna una Bloqueada (**decisión D4**)                                                                                                                                                                                                                                                   | Texto informativo de §1                |
+| B6  | Validar estado en `assign`, `block`, `unblock` y `start`: hoy aceptan cualquier orden no terminal, más de lo que ofrecen                                                                                                                                                                                            | Solo ofrece `allowedActions`           |
+| B7  | Orden por cola y cola «Atrasadas» (contrato de listado v1.2)                                                                                                                                                                                                                                                        | Seis colas y orden de hoy              |
+| B8  | Si D1 es (a): restringir estados, exigir solicitud de visita, no repetir, y publicarlo en `allowedActions`. Revisar que cerrar con «Requiere seguimiento» hoy deja la visita cerrada                                                                                                                                | No muestra seguimiento                 |
+| B9  | `assign`, `annul`, `block` y los dos desbloqueos devuelven un recibo mínimo (id, estado, versión), no la orden completa. La auditoría ya no guarda nombre del cliente ni textos libres desde el 2027-01-01; lo ya escrito lo decide el usuario ([informe](../informes/INFORME-MOD11-GATE-CIERRE-RESULTADO-v1.0.md)) | Ignora la respuesta y relee el detalle |
+| B10 | `reasonCode` y `resolutionCode` como lista cerrada en el servidor (hoy, texto libre de 64)                                                                                                                                                                                                                          | Envía solo los de §3                   |
 
 **Condiciones de seguridad (S1, 2027-01-01):** la comprobación de sede es la misma en `allowedActions` y en el comando. Anular y cancelar la visita van en una transacción. El motivo de anulación no viaja en `ExecutionOrderAnnulledV1` ni queda en la auditoría por `closeNotes`. La nota de bloqueo va en campo propio, fuera de eventos, logs y auditoría, y entra en la supresión del titular. Sobre una Bloqueada, supervisión actúa con sede y motivo obligatorio, sin recibir el permiso de ejecutar.
 
@@ -163,28 +166,28 @@ La cabecera conserva tipo de trabajo, etiqueta única, enlaces, cliente, direcci
 ## 8. Entregas
 
 - **A, solo portal, al aprobar:** §1 sin anular, §3 entrega A y textos de §4, §5 y §7. Salen **Asignar, Reasignar, Reportar bloqueo y Desbloquear**.
-- **B, requiere API:** §2, §3 entrega B y §6. Esperan **Anular**; según D1, Devolver a programación; según D4, las acciones de supervisión en Bloqueada.
+- **B, con API y migración 256:** §2, §3 entrega B, §4 entrega B y §6: Anular, Devolver a programación, acciones de supervisión en Bloqueada, notas y «Atrasadas».
 
 ## 9. Criterios de aceptación
 
-| #     | Entrega | Criterio                                                                                                                                  |
-| ----- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| CA-1  | A       | Por estado y `allowedActions` se pintan exactamente las acciones de §1; no hay alerta de «no disponible»                                  |
-| CA-2  | A       | Quien ejecuta bloquea y desbloquea la misma orden desde la consola                                                                        |
-| CA-3  | A       | Un doble clic envía una sola petición, con `Idempotency-Key` e `If-Match`                                                                 |
-| CA-4  | A       | Ante `VERSION_CONFLICT` el diálogo sigue abierto, con lo escrito y el detalle releído                                                     |
-| CA-5  | A       | Cada caso de §1.1 muestra su texto, sin códigos                                                                                           |
-| CA-6  | A       | Tras cada éxito cambian detalle, bandeja y conteos, y el foco no se pierde                                                                |
-| CA-7  | A       | Un perfil de monitoreo sin `users.read` asigna; sin `wfm.planning.read` ve el texto de §1 y ningún botón                                  |
-| CA-8  | A       | Ningún texto de consola o bandeja ofrece seguimiento                                                                                      |
-| CA-9  | A       | Cada fila de §5.2 pinta una sola etiqueta en tabla, tarjeta y consola; tipo y resultado no se repiten                                     |
-| CA-10 | A       | A 1440 y 1280 ningún filtro ni valor sale cortado; los siete siguen accesibles, con los mismos parámetros y chips que se quitan uno a uno |
-| CA-11 | A       | A 375×812 la primera tarjeta se ve completa sin desplazar, y no hay desplazamiento lateral de página                                      |
-| CA-12 | A       | Diálogos, menú y filtros funcionan con teclado; axe sin violaciones en claro y oscuro                                                     |
-| CA-13 | A       | Una anulada abierta por enlace dice «Anulada», sin «Cierre» ni acciones                                                                   |
-| CA-14 | B       | «Anular orden» aparece solo con `ANNUL`, exige motivo y no deja una visita que no se pueda gestionar                                      |
-| CA-15 | B       | El motivo y la nota de un bloqueo se leen en la consola                                                                                   |
-| CA-16 | B       | El conteo de «Atrasadas» coincide con su lista; cada cola respeta §6 y sin `queue` la respuesta no cambia                                 |
+| #     | Entrega | Criterio                                                                                                                                               |
+| ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CA-1  | A       | Por estado y `allowedActions` se pintan exactamente las acciones de §1; no hay alerta de «no disponible»                                               |
+| CA-2  | A       | Quien ejecuta bloquea y desbloquea la misma orden desde la consola                                                                                     |
+| CA-3  | A       | Un doble clic envía una sola petición, con `Idempotency-Key` e `If-Match`                                                                              |
+| CA-4  | A       | Ante `VERSION_CONFLICT` el diálogo sigue abierto, con lo escrito y el detalle releído                                                                  |
+| CA-5  | A       | Cada caso de §1.1 muestra su texto, sin códigos                                                                                                        |
+| CA-6  | A       | Tras cada éxito cambian detalle, bandeja y conteos, y el foco no se pierde                                                                             |
+| CA-7  | A       | Un perfil de monitoreo sin `users.read` asigna; sin `wfm.planning.read` ve el texto de §1 y ningún botón                                               |
+| CA-8  | A       | Ningún texto de consola o bandeja ofrece seguimiento                                                                                                   |
+| CA-9  | A       | Cada fila de §5.2 pinta una sola etiqueta en tabla, tarjeta y consola; tipo y resultado no se repiten                                                  |
+| CA-10 | A       | A 1440 y 1280 ningún filtro ni valor sale cortado; los siete siguen accesibles, con los mismos parámetros y chips que se quitan uno a uno              |
+| CA-11 | A       | A 375×812 la primera tarjeta se ve completa sin desplazar, y no hay desplazamiento lateral de página. Con siete filtros activos puede quedar más abajo |
+| CA-12 | A       | Diálogos, menú y filtros funcionan con teclado; axe sin violaciones en claro y oscuro                                                                  |
+| CA-13 | A       | Una anulada abierta por enlace dice «Anulada», sin «Cierre» ni acciones                                                                                |
+| CA-14 | B       | «Anular orden» aparece solo con `ANNUL`, exige motivo y no deja una visita que no se pueda gestionar                                                   |
+| CA-15 | B       | El motivo y la nota de un bloqueo se leen en la consola                                                                                                |
+| CA-16 | B       | El conteo de «Atrasadas» coincide con su lista; cada cola respeta §6 y sin `queue` la respuesta no cambia                                              |
 
 ## 10. Decisiones del usuario
 

@@ -12,10 +12,15 @@ export interface ReassignLinkedEventInput {
   timezone: string | null;
 }
 
+export interface CancelLinkedEventInput {
+  scheduleEventId: string;
+  executionOrderId: string;
+}
+
 /**
- * Puerto público MOD11→MOD09: al asignar una orden desde su consola, la visita activa vinculada
- * cambia de persona en la misma transacción, con el mismo bloqueo y las mismas comprobaciones
- * que cualquier otro cambio de persona en la agenda. Módulo fino aparte, sin importar `WfmModule`.
+ * Puerto público MOD11→MOD09: al asignar o anular una orden desde su consola, la visita activa
+ * vinculada cambia en la misma transacción, con el mismo bloqueo y las mismas comprobaciones que
+ * cualquier otro cambio en la agenda. Módulo fino aparte, sin importar `WfmModule`.
  */
 export abstract class WfmEventAssignmentPort {
   /** Abre su propia conexión: se llama antes de abrir la transacción. `null` si falla. */
@@ -31,4 +36,27 @@ export abstract class WfmEventAssignmentPort {
     input: ReassignLinkedEventInput,
     actor: JwtPayload,
   ): Promise<void>;
+
+  /**
+   * Cancela la visita abierta de una orden que se anula y devuelve su solicitud a «por programar».
+   * Bloquea la visita antes que la orden y no llama de vuelta a MOD11. No toca las que ya se
+   * cerraron o vencieron (ADR-077 D7). Rechaza con 409 `EXECUTION_ORDER_EVENT_MISMATCH`.
+   */
+  abstract cancelLinkedEventWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    input: CancelLinkedEventInput,
+    actor: Pick<JwtPayload, 'sub'>,
+  ): Promise<void>;
+
+  /**
+   * ¿La orden tiene una solicitud de visita cerrada que todavía apunta a ella? Con `lock` retiene
+   * la fila, para que dos devoluciones simultáneas no pasen a la vez.
+   */
+  abstract hasClosedVisitRequestWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    executionOrderId: string,
+    options?: { lock?: boolean },
+  ): Promise<boolean>;
 }

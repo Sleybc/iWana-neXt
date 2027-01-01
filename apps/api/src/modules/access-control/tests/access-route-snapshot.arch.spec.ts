@@ -139,6 +139,12 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route GET /access-control/me/effective-permissions :: @Roles',
       'route GET /tasks/execution-order-templates/in-use :: added',
       'route POST /tasks/execution-order-templates/publications :: added',
+      // MOD11, bandeja de tareas: los vínculos de una tarea y la búsqueda (POST por el texto),
+      // con las mismas claves de lectura que `GET /tasks`, solo `added`.
+      'route GET /tasks/:id/links :: added',
+      'route POST /tasks/search :: added',
+      // MOD11, órdenes: desbloquear supervisando, con `operations.execution_orders.supervise`.
+      'route POST /tasks/execution-orders/:id/unblock-supervised :: added',
       'route PATCH /assurance/sla-policies/:id :: added',
       'route POST /inventory/movements/execution-order :: removed',
       'route POST /inventory/refurbishments :: added',

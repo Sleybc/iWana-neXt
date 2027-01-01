@@ -1,8 +1,8 @@
 // apps/portal/src/components/operations/TasksToolbar.tsx
-// Colas y filtros de la bandeja de tareas (spec 2027-01-01 §3, paso 1): colas sin conteo, «Más
-// filtros» en panel lateral con aplicar, «Actualizar» y la franja de filtros activos. El estado vive
-// en la URL (ADR-065 §9) y lo escribe el contenedor. El enlace `?ticketId=` se ve como chip del
-// caso: no hay campo que pida un identificador.
+// Colas, buscador, orden y filtros de la bandeja de tareas (spec 2027-01-01 §3): colas del servidor
+// con conteo, «Más filtros» en panel lateral con aplicar, «Actualizar» y la franja de filtros
+// activos. Bajo `md` el orden vive en el panel. El estado está en la URL (ADR-065 §9), salvo el texto
+// buscado, y lo escribe el contenedor. El enlace `?ticketId=` se ve como chip del caso.
 'use client';
 
 import { useRef, useState } from 'react';
@@ -14,13 +14,31 @@ import {
   Radio,
   RadioGroup,
   TableResultsStrip,
+  useMediaQuery,
   type TableActiveFilter,
 } from '@iwana/ui';
-import { AccessPermissionKey, TaskStatus, TaskType } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  TASK_DUE_FILTERS,
+  TASK_QUEUES,
+  TASK_SEARCH_MAX_LENGTH,
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+  type TaskDueFilter,
+  type TaskQueue,
+  type TaskQueueCounts,
+} from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { OperationsUserPicker } from './OperationsUserPicker';
-import { getTaskStatusLabel, getTaskTypeLabel } from './operations-labels';
-import { resolveTaskQueue, taskQueueFilters, type TaskQueue } from './tasks-query';
+import {
+  getTaskPriorityLabel,
+  getTaskStatusLabel,
+  getTaskTypeLabel,
+  TASK_DUE_FILTER_LABELS,
+  TASK_QUEUE_LABELS,
+} from './operations-labels';
+import type { TaskSort } from './tasks-query';
 import { useTaskCaseNumber } from './use-task-case';
 
 export interface TasksToolbarFilters {
@@ -28,13 +46,21 @@ export interface TasksToolbarFilters {
   type: TaskType | '';
   responsibleRefId: string;
   ticketId: string;
+  priority: TaskPriority | '';
+  due: TaskDueFilter | '';
 }
 
 export interface TasksToolbarProps {
   filters: TasksToolbarFilters;
-  /** Usuario de la sesión: define la cola «Mías». */
-  userId: string | null;
-  onFilterChange: (patch: Partial<TasksToolbarFilters>) => void;
+  queue: TaskQueue;
+  /** `null`: el servidor no los dio; no se pinta ningún número. */
+  queueCounts: TaskQueueCounts | null;
+  sort: TaskSort;
+  /** Texto tecleado; vive solo en memoria. */
+  search: string;
+  onQueueChange: (queue: TaskQueue) => void;
+  onSearchChange: (search: string) => void;
+  onFilterChange: (patch: Partial<TasksToolbarFilters> & { sortBy?: TaskSort }) => void;
   onClearFilters: () => void;
   onRefresh: () => void;
   isRefreshing?: boolean;
@@ -44,21 +70,29 @@ export interface TasksToolbarProps {
   hasResults: boolean;
 }
 
-const QUEUES: ReadonlyArray<{ value: TaskQueue; label: string }> = [
-  { value: 'ALL', label: 'Todas' },
-  { value: 'MINE', label: 'Mías' },
-  { value: 'IN_PROGRESS', label: 'En progreso' },
-  { value: 'BLOCKED', label: 'Bloqueadas' },
+const SORT_OPTIONS: ReadonlyArray<{ value: TaskSort; label: string }> = [
+  { value: 'dueAt', label: 'Vencen primero' },
+  { value: 'createdAt', label: 'Más recientes primero' },
 ];
 
-/** Paso 1: el listado no ofrece ordenar; este es el orden con que responde. */
-const SORT_LABEL = 'Más recientes primero';
+type PanelDraft = Omit<TasksToolbarFilters, 'ticketId'> & { sortBy: TaskSort };
 
-type PanelDraft = Pick<TasksToolbarFilters, 'status' | 'type' | 'responsibleRefId'>;
+const EMPTY_PANEL_FILTERS = {
+  status: '',
+  type: '',
+  responsibleRefId: '',
+  priority: '',
+  due: '',
+} as const;
 
 export function TasksToolbar({
   filters,
-  userId,
+  queue,
+  queueCounts,
+  sort,
+  search,
+  onQueueChange,
+  onSearchChange,
   onFilterChange,
   onClearFilters,
   onRefresh,
@@ -66,6 +100,7 @@ export function TasksToolbar({
   responsibleLabel,
   hasResults,
 }: TasksToolbarProps) {
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const { status: permissionsStatus, hasPermission } = usePermissions();
   const canSearchUsers =
     permissionsStatus === 'ready' && hasPermission(AccessPermissionKey.USERS_READ);
@@ -76,25 +111,21 @@ export function TasksToolbar({
   const [edits, setEdits] = useState<PanelDraft | null>(null);
   const [picked, setPicked] = useState<{ id: string; label: string } | null>(null);
 
-  const draft: PanelDraft = edits ?? {
+  const current: PanelDraft = {
     status: filters.status,
     type: filters.type,
     responsibleRefId: filters.responsibleRefId,
+    priority: filters.priority,
+    due: filters.due,
+    sortBy: sort,
   };
-  const activeQueue = resolveTaskQueue(
-    {
-      ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.responsibleRefId ? { responsibleRefId: filters.responsibleRefId } : {}),
-    },
-    userId,
-  );
+  const draft = edits ?? current;
   const nameOf = (id: string) =>
     (id === filters.responsibleRefId ? responsibleLabel : null) ??
     (picked?.id === id ? picked.label : null);
 
-  // Lo que ya dice la cola pulsada no se repite como chip.
   const chips: TableActiveFilter[] = [];
-  if (activeQueue === 'ALL' && filters.status) {
+  if (filters.status) {
     chips.push({
       key: 'status',
       label: `Estado: ${getTaskStatusLabel(filters.status)}`,
@@ -108,11 +139,25 @@ export function TasksToolbar({
       onRemove: () => onFilterChange({ type: '' }),
     });
   }
-  if (activeQueue === 'ALL' && filters.responsibleRefId) {
+  if (filters.responsibleRefId) {
     chips.push({
       key: 'responsibleRefId',
       label: `Responsable: ${nameOf(filters.responsibleRefId) ?? 'Responsable asignado'}`,
       onRemove: () => onFilterChange({ responsibleRefId: '' }),
+    });
+  }
+  if (filters.priority) {
+    chips.push({
+      key: 'priority',
+      label: `Prioridad: ${getTaskPriorityLabel(filters.priority)}`,
+      onRemove: () => onFilterChange({ priority: '' }),
+    });
+  }
+  if (filters.due) {
+    chips.push({
+      key: 'due',
+      label: `Vence: ${TASK_DUE_FILTER_LABELS[filters.due]}`,
+      onRemove: () => onFilterChange({ due: '' }),
     });
   }
   const panelCount = chips.length;
@@ -132,37 +177,68 @@ export function TasksToolbar({
 
   const draftName = draft.responsibleRefId ? nameOf(draft.responsibleRefId) : null;
 
+  // `aria-disabled` y no `disabled`: quien acaba de pulsarlo conserva el foco.
+  const refreshButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      aria-disabled={isRefreshing || undefined}
+      className="aria-disabled:pointer-events-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      onClick={() => {
+        if (!isRefreshing) onRefresh();
+      }}
+    >
+      {isRefreshing ? 'Actualizando…' : 'Actualizar'}
+    </Button>
+  );
+  const moreFilters = {
+    activeCount: panelCount,
+    onOpen: () => setOpen(true),
+    buttonRef: moreFiltersRef,
+  };
+
   return (
     <div>
-      {/* Una sola fila cuando caben; si no, los botones bajan y las colas se desplazan. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pt-3 pb-2 md:px-5">
+      <div className="flex flex-col gap-2 px-4 pt-3 pb-2 md:px-5">
         <div className="max-w-full min-w-0 overflow-x-auto overscroll-x-contain py-1">
           <div role="group" aria-label="Colas de tareas" className="flex w-max flex-nowrap gap-2">
-            {QUEUES.filter((queue) => queue.value !== 'MINE' || userId).map((queue) => (
+            {TASK_QUEUES.map((value) => (
               <FilterChip
-                key={queue.value}
+                key={value}
                 className="shrink-0"
-                pressed={activeQueue === queue.value}
-                onClick={() => onFilterChange(taskQueueFilters(queue.value, userId))}
+                pressed={queue === value}
+                count={queueCounts?.[value]}
+                onClick={() => onQueueChange(value)}
               >
-                {queue.label}
+                {TASK_QUEUE_LABELS[value]}
               </FilterChip>
             ))}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+        <div className="flex flex-wrap items-center gap-2">
           <ListToolbar
-            className="p-0 md:px-0"
-            moreFilters={{
-              activeCount: panelCount,
-              onOpen: () => setOpen(true),
-              buttonRef: moreFiltersRef,
+            className="min-w-0 basis-full p-0 md:flex-1 md:basis-0 md:px-0"
+            search={{
+              value: search,
+              onSearchChange,
+              label: 'Buscar tarea',
+              placeholder: 'Número, título o destinatario',
+              maxLength: TASK_SEARCH_MAX_LENGTH,
             }}
+            {...(isDesktop
+              ? {
+                  moreFilters,
+                  sort: {
+                    options: SORT_OPTIONS,
+                    value: sort,
+                    onValueChange: (value: string) => onFilterChange({ sortBy: value as TaskSort }),
+                  },
+                }
+              : {})}
           />
-          <Button type="button" variant="secondary" onClick={onRefresh} disabled={isRefreshing}>
-            {isRefreshing ? 'Actualizando…' : 'Actualizar'}
-          </Button>
+          {isDesktop ? null : <ListToolbar className="p-0 md:px-0" moreFilters={moreFilters} />}
+          {refreshButton}
         </div>
       </div>
 
@@ -170,7 +246,7 @@ export function TasksToolbar({
         <TableResultsStrip
           activeFilters={chips}
           onClearFilters={onClearFilters}
-          sortLabel={SORT_LABEL}
+          sortLabel={SORT_OPTIONS.find((option) => option.value === sort)!.label}
           focusAfterClear={moreFiltersRef}
           focusAfterLastRemove={moreFiltersRef}
         />
@@ -189,7 +265,7 @@ export function TasksToolbar({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setEdits({ status: '', type: '', responsibleRefId: '' })}
+              onClick={() => setEdits({ ...EMPTY_PANEL_FILTERS, sortBy: sort })}
             >
               Limpiar
             </Button>
@@ -197,7 +273,9 @@ export function TasksToolbar({
               type="button"
               variant="primary"
               onClick={() => {
-                onFilterChange(draft);
+                // El orden solo viaja si se cambió: si no, manda el de la cola.
+                const { sortBy, ...applied } = draft;
+                onFilterChange(sortBy === sort ? applied : { ...applied, sortBy });
                 close();
               }}
             >
@@ -207,6 +285,18 @@ export function TasksToolbar({
         }
       >
         <div className="flex min-w-0 flex-col gap-5">
+          {isDesktop ? null : (
+            <RadioGroup
+              legend="Ordenar"
+              appearance="chip"
+              value={draft.sortBy}
+              onValueChange={(value) => setEdits({ ...draft, sortBy: value as TaskSort })}
+            >
+              {SORT_OPTIONS.map((option) => (
+                <Radio key={option.value} value={option.value} label={option.label} />
+              ))}
+            </RadioGroup>
+          )}
           <RadioGroup
             legend="Estado"
             appearance="chip"
@@ -231,6 +321,32 @@ export function TasksToolbar({
             <Radio value="" label="Todos los tipos" />
             {Object.values(TaskType).map((value) => (
               <Radio key={value} value={value} label={getTaskTypeLabel(value)} />
+            ))}
+          </RadioGroup>
+          <RadioGroup
+            legend="Prioridad"
+            appearance="chip"
+            value={draft.priority}
+            onValueChange={(value) =>
+              setEdits({ ...draft, priority: value as TasksToolbarFilters['priority'] })
+            }
+          >
+            <Radio value="" label="Todas las prioridades" />
+            {Object.values(TaskPriority).map((value) => (
+              <Radio key={value} value={value} label={getTaskPriorityLabel(value)} />
+            ))}
+          </RadioGroup>
+          <RadioGroup
+            legend="Vence"
+            appearance="chip"
+            value={draft.due}
+            onValueChange={(value) =>
+              setEdits({ ...draft, due: value as TasksToolbarFilters['due'] })
+            }
+          >
+            <Radio value="" label="Cualquier fecha" />
+            {TASK_DUE_FILTERS.map((value) => (
+              <Radio key={value} value={value} label={TASK_DUE_FILTER_LABELS[value]} />
             ))}
           </RadioGroup>
           {canSearchUsers ? (

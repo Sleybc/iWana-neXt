@@ -81,6 +81,13 @@ export class ExecutionOrderStatusTransition {
   @Column({ name: 'reason', type: 'varchar', length: 255, nullable: true })
   reason: string | null;
 
+  /**
+   * Nota libre del bloqueo o del desbloqueo (migración 256). Puede nombrar al cliente: no sale en
+   * eventos, logs, recibos ni `audit_logs`, y la supresión del titular la borra.
+   */
+  @Column({ name: 'note', type: 'varchar', length: 500, nullable: true })
+  note: string | null;
+
   @Column({ name: 'correction_of_id', type: 'uuid', nullable: true })
   correctionOfId: string | null;
 

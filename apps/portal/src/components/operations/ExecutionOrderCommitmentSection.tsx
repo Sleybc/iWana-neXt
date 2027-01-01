@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@iwana/ui';
 
@@ -28,7 +29,13 @@ import {
   getStartAlertDescription,
   shouldRenderStartAlert,
 } from './execution-order-commitment-copy';
-import { canInteract, canSendCommand, getExecutionOrderMoment } from './execution-order-moment';
+import {
+  canInteract,
+  canReachServer,
+  canSendCommand,
+  getExecutionOrderMoment,
+  isTerminalStatus,
+} from './execution-order-moment';
 import { Info } from 'lucide-react';
 
 // B0 — bloque «Siguiente paso» (spec 2027-01-01 §1 y §5.3): solo ayuda o aviso
@@ -65,9 +72,15 @@ export function ExecutionOrderCommitmentSection({
   const canListPeople = hasPermission(AccessPermissionKey.WFM_PLANNING_READ);
   const moment = getExecutionOrderMoment(order.status);
   const interactive = canInteract(order, offline);
-  const commandable = onOpenCommand !== undefined && canSendCommand(order, offline);
+  // El estado solo retira: devolver a programación es de órdenes cerradas y el resto, de vivas.
+  const reachable = (action: ExecutionOrderAllowedAction) =>
+    action === 'CREATE_FOLLOW_UP'
+      ? isTerminalStatus(order.status) && canReachServer(order, offline)
+      : canSendCommand(order, offline);
   const offered = (action: ExecutionOrderAllowedAction) =>
-    commandable && order.allowedActions?.includes(action) === true;
+    onOpenCommand !== undefined &&
+    reachable(action) &&
+    order.allowedActions?.includes(action) === true;
 
   const commandAction = (kind: ExecutionOrderCommandKind): NextStepAction[] =>
     offered(EXECUTION_ORDER_COMMAND_COPY[kind].action)
@@ -91,8 +104,10 @@ export function ExecutionOrderCommitmentSection({
           },
         ]
       : [];
+  // Nadie recibe las dos; si llegaran, manda la de quien ejecuta.
+  const unblockAction = commandAction('unblock');
   const primaries = [
-    ...commandAction('unblock'),
+    ...(unblockAction.length > 0 ? unblockAction : commandAction('unblockSupervised')),
     ...startAction,
     ...(canListPeople ? commandAction('assign') : []),
   ];
@@ -101,7 +116,13 @@ export function ExecutionOrderCommitmentSection({
     ...primaries.slice(1),
     ...(canListPeople ? commandAction('reassign') : []),
     ...commandAction('block'),
+    ...commandAction('followUp'),
   ];
+  // Destructiva: siempre dentro del menú, separada de las demás.
+  const annul = commandAction('annul')[0];
+  const hasActions = primary !== undefined || secondaries.length > 0 || annul !== undefined;
+  const single = secondaries.length === 1 ? secondaries[0] : undefined;
+  const menuItems = single ? [] : secondaries;
   const needsPlanning = !canListPeople && (offered('ASSIGN') || offered('REASSIGN'));
 
   const context = commitmentContextOf(order, canSupervise);
@@ -111,12 +132,7 @@ export function ExecutionOrderCommitmentSection({
     moment === 'pre-start' && interactive && !needsPlanning ? getPreStartHelp(context) : null;
   const blockedCopy = moment === 'blocked' ? getBlockedCopy(context) : null;
   const visible =
-    blockedCopy !== null ||
-    primary !== undefined ||
-    secondaries.length > 0 ||
-    needsPlanning ||
-    showStartAlert ||
-    preStartHelp !== null;
+    blockedCopy !== null || hasActions || needsPlanning || showStartAlert || preStartHelp !== null;
 
   return (
     <>
@@ -144,7 +160,7 @@ export function ExecutionOrderCommitmentSection({
               {EXECUTION_ORDER_ASSIGN_NEEDS_PLANNING}
             </p>
           ) : null}
-          {primary || secondaries.length > 0 ? (
+          {hasActions ? (
             <div className="mt-3 flex flex-wrap gap-2">
               {primary ? (
                 <Button
@@ -157,17 +173,18 @@ export function ExecutionOrderCommitmentSection({
                   {primary.label}
                 </Button>
               ) : null}
-              {secondaries.length === 1 ? (
+              {single ? (
                 <Button
-                  key={secondaries[0]!.key}
+                  key={single.key}
                   type="button"
                   variant="secondary"
                   disabled={isSubmitting}
-                  onClick={secondaries[0]!.run}
+                  onClick={single.run}
                 >
-                  {secondaries[0]!.label}
+                  {single.label}
                 </Button>
-              ) : secondaries.length > 1 ? (
+              ) : null}
+              {menuItems.length > 0 || annul ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button type="button" variant="secondary" disabled={isSubmitting}>
@@ -175,11 +192,19 @@ export function ExecutionOrderCommitmentSection({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
-                    {secondaries.map((action) => (
+                    {menuItems.map((action) => (
                       <DropdownMenuItem key={action.key} onClick={action.run}>
                         {action.label}
                       </DropdownMenuItem>
                     ))}
+                    {annul ? (
+                      <>
+                        {menuItems.length > 0 ? <DropdownMenuSeparator /> : null}
+                        <DropdownMenuItem variant="danger" onClick={annul.run}>
+                          {annul.label}
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}

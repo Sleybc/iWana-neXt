@@ -142,6 +142,8 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
     canSuperviseExecutionOrder: jest.fn().mockResolvedValue(allowed),
   });
 
+  const cancelLinkedEventWithManager = jest.fn(async () => undefined);
+
   const buildService = (
     reliability?: unknown,
     scopeAllowed: boolean | null = true,
@@ -161,6 +163,9 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
     (built as unknown as { eventAssignment: unknown }).eventAssignment = {
       resolveTimezone: async () => null,
       reassignLinkedEventWithManager: async () => undefined,
+      cancelLinkedEventWithManager,
+      // Solicitud siempre devolvible: si algo impide el seguimiento, es la orden.
+      hasClosedVisitRequestWithManager: async () => true,
     };
     return built;
   };
@@ -273,6 +278,19 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
   it('CA-10: el schema rechaza la anulación sin motivo', () => {
     expect(AnnulExecutionOrderSchema.safeParse({}).success).toBe(false);
     expect(AnnulExecutionOrderSchema.safeParse({ reason: '   ' }).success).toBe(false);
+    // De 10 a 500 caracteres, contados ya sin espacios alrededor.
+    for (const [length, accepted] of [
+      [9, false],
+      [10, true],
+      [500, true],
+      [501, false],
+    ] as const) {
+      const reason = `  ${'a'.repeat(length)}  `;
+      expect([length, AnnulExecutionOrderSchema.safeParse({ reason }).success]).toEqual([
+        length,
+        accepted,
+      ]);
+    }
     expect(
       AnnulExecutionOrderSchema.safeParse({ reason: 'Error de captura al despachar' }).success,
     ).toBe(true);
@@ -442,10 +460,9 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
       aggregateId: 'eo-001',
       tenantId: 'tenant-001',
     });
-    expect(appended[0]?.['payload']).toMatchObject({
-      executionOrderId: 'eo-001',
-      reason: 'Error de captura al despachar',
-    });
+    expect(appended[0]?.['payload']).toMatchObject({ executionOrderId: 'eo-001' });
+    // C7/v1.10: el motivo es texto libre y se queda en la orden.
+    expect(JSON.stringify(appended[0])).not.toContain('Error de captura al despachar');
   });
 
   // ─── Inercia de la anulada ─────────────────────────────────────────────
@@ -466,15 +483,30 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
       .catch((e) => e);
     expect(error).toBeInstanceOf(ConflictException);
     expect(errorCode(error)).toBe('FOLLOW_UP_NOT_ALLOWED');
-
-    const order = buildOrder({
-      status: ExecutionOrderStatus.CANCELLED,
-      isAnnulled: true,
-    }) as never;
-    expect(
-      service.computeAllowedActions(order, supervisor, permissionsFor(supervisor)),
-    ).not.toContain('CREATE_FOLLOW_UP');
   });
+
+  // El estado y la anulación se prueban por separado: cada uno basta para no ofrecerlo.
+  it.each([
+    [ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS, false, true],
+    [ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS, true, false],
+    [ExecutionOrderStatus.CANCELLED, false, false],
+    [ExecutionOrderStatus.CANCELLED, true, false],
+  ])(
+    'T2: con la sede supervisada y la solicitud cerrada, %s (anulada = %s) ofrece seguimiento = %s',
+    async (status, isAnnulled, offered) => {
+      const order = buildOrder({ status, isAnnulled }) as never;
+      runWith(buildManager(order));
+      const service = buildService();
+
+      const supervision = await service.getSupervisionContext(order, supervisor);
+      expect(supervision.supervisesSite).toBe(true);
+      expect(
+        service
+          .computeAllowedActions(order, supervisor, permissionsFor(supervisor), false, supervision)
+          .includes('CREATE_FOLLOW_UP'),
+      ).toBe(offered);
+    },
+  );
 
   it('T2: assign() no persiste el discriminador (doctrina opt-in T0)', async () => {
     const sets: Array<Record<string, unknown>> = [];

@@ -8,7 +8,7 @@
 //
 //   pre-inicio  CREATED | ASSIGNED | EN_ROUTE  -> índice en lectura; nada de captura (CA-10)
 //   en progreso IN_PROGRESS                     -> índice activo; cada acción nace del requisito
-//   bloqueada   BLOCKED                         -> estado sin motivo (adenda A1) y todo en lectura
+//   bloqueada   BLOCKED                         -> motivo en «Último bloqueo» y requisitos en lectura
 //   terminal    COMPLETED | ... | CANCELLED     -> resultado y expediente en lectura
 import { ExecutionOrderStatus } from '@iwana/shared';
 import type { ExecutionOrderTemplateRequirement } from '@iwana/shared';
@@ -36,21 +36,25 @@ export function getExecutionOrderMoment(status: ExecutionOrderStatus): Execution
   return 'in-progress';
 }
 
+/** Nada se envía sin conexión, sin sincronizar o sin `allowedActions` publicado. */
+export function canReachServer(
+  order: Pick<ExecutionOrderDetailResponse, 'syncState' | 'allowedActions'>,
+  offline: boolean,
+): boolean {
+  return !offline && order.allowedActions !== null && order.syncState === 'IN_SYNC';
+}
+
 /**
- * Un comando de la orden (asignar, bloquear, desbloquear) exige conexión, orden
- * sincronizada, no terminal y `allowedActions` publicado. No mira el bloqueo:
- * desbloquear ocurre justamente sobre una orden bloqueada.
+ * Un comando sobre una orden viva (asignar, anular, bloquear, desbloquear) exige
+ * además que no sea terminal. No mira el bloqueo: desbloquear ocurre justamente
+ * sobre una orden bloqueada. Devolver a programación es de órdenes cerradas y
+ * solo pide `canReachServer`.
  */
 export function canSendCommand(
   order: Pick<ExecutionOrderDetailResponse, 'status' | 'syncState' | 'allowedActions'>,
   offline: boolean,
 ): boolean {
-  return (
-    !isTerminalStatus(order.status) &&
-    !offline &&
-    order.allowedActions !== null &&
-    order.syncState === 'IN_SYNC'
-  );
+  return !isTerminalStatus(order.status) && canReachServer(order, offline);
 }
 
 /**

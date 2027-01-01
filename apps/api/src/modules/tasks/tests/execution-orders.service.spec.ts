@@ -2033,15 +2033,24 @@ describe('ExecutionOrdersService', () => {
           who,
           permissionsFor(who),
           true,
+          { supervisesSite: true, canReturnToScheduling: true },
         );
       for (const status of [
         ExecutionOrderStatus.CREATED,
         ExecutionOrderStatus.ASSIGNED,
         ExecutionOrderStatus.IN_PROGRESS,
-        ExecutionOrderStatus.COMPLETED,
+        ExecutionOrderStatus.BLOCKED,
+        ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
       ]) {
         const forSupport = offered(support, status);
-        for (const action of ['REVERSE_ITEM_USAGE', 'CREATE_FOLLOW_UP', 'ASSIGN', 'REASSIGN']) {
+        for (const action of [
+          'REVERSE_ITEM_USAGE',
+          'CREATE_FOLLOW_UP',
+          'ASSIGN',
+          'REASSIGN',
+          'ANNUL',
+          'UNBLOCK_SUPERVISED',
+        ]) {
           expect(forSupport).not.toContain(action);
         }
       }
@@ -2049,7 +2058,7 @@ describe('ExecutionOrdersService', () => {
         expect.arrayContaining(['REVERSE_ITEM_USAGE', 'ASSIGN']),
       );
       expect(offered(noc, ExecutionOrderStatus.ASSIGNED)).toEqual(
-        expect.arrayContaining(['REASSIGN', 'CREATE_FOLLOW_UP']),
+        expect.arrayContaining(['REASSIGN', 'ANNUL']),
       );
     });
 
@@ -2153,12 +2162,17 @@ describe('ExecutionOrdersService', () => {
           findOne: jest.fn().mockResolvedValue({
             id: 'eo-001',
             tenantId: 'tenant-001',
+            organizationSiteId: 'site-001',
             status,
           }),
         };
         mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
           fn({ manager } as never),
         );
+
+        (
+          service as unknown as { organizationOperationalAccessPort: unknown }
+        ).organizationOperationalAccessPort = { canSuperviseExecutionOrder: async () => true };
 
         await expect(
           service.assign(
@@ -2913,13 +2927,14 @@ describe('ExecutionOrdersService — redrive y seguimiento', () => {
     const order = {
       id: 'eo-001',
       tenantId: 'tenant-001',
-      status: ExecutionOrderStatus.COMPLETED,
+      status: ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
       version: 3,
       organizationSiteId: 'site-001',
     };
     const savedPayloads: unknown[] = [];
     const manager = {
       findOne: jest.fn().mockResolvedValue(order),
+      query: jest.fn().mockResolvedValue([{ pending: false }]),
       save: jest.fn().mockImplementation(async (_entity, payload) => {
         savedPayloads.push(payload);
         return payload;
@@ -2947,6 +2962,10 @@ describe('ExecutionOrdersService — redrive y seguimiento', () => {
       undefined,
       undefined,
       { canSuperviseExecutionOrder: jest.fn().mockResolvedValue(true) } as never,
+      undefined,
+      undefined,
+      undefined,
+      { hasClosedVisitRequestWithManager: jest.fn().mockResolvedValue(true) } as never,
     );
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
 
@@ -2980,15 +2999,30 @@ describe('ExecutionOrdersService — redrive y seguimiento', () => {
     expect(savedPayloads[0]).toMatchObject({ version: 4 });
   });
 
-  it('rechaza seguimiento sobre una OT activa que no está bloqueada', async () => {
+  it.each([
+    [{ status: ExecutionOrderStatus.IN_PROGRESS }, {}],
+    [{ status: ExecutionOrderStatus.BLOCKED }, {}],
+    [{ status: ExecutionOrderStatus.COMPLETED }, {}],
+    [{ status: ExecutionOrderStatus.NOT_EXECUTED }, {}],
+    [{ status: ExecutionOrderStatus.CANCELLED, isAnnulled: true }, {}],
+    // Reagendada o todavía sin cerrar: la solicitud no está cerrada apuntando a esta orden.
+    [{ status: ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS }, { closedRequest: false }],
+    // Otra devolución espera al worker.
+    [{ status: ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS }, { pending: true }],
+  ])('rechaza devolver a programación con %j y %j', async (overrides, world) => {
+    const { closedRequest = true, pending = false } = world as {
+      closedRequest?: boolean;
+      pending?: boolean;
+    };
     const manager = {
       findOne: jest.fn().mockResolvedValue({
         id: 'eo-001',
         tenantId: 'tenant-001',
         organizationSiteId: 'site-001',
-        status: ExecutionOrderStatus.IN_PROGRESS,
         version: 1,
+        ...overrides,
       }),
+      query: jest.fn().mockResolvedValue([{ pending }]),
     };
     const reliability = {
       beginIdempotent: jest.fn().mockResolvedValue({
@@ -3009,6 +3043,10 @@ describe('ExecutionOrdersService — redrive y seguimiento', () => {
       undefined,
       undefined,
       { canSuperviseExecutionOrder: jest.fn().mockResolvedValue(true) } as never,
+      undefined,
+      undefined,
+      undefined,
+      { hasClosedVisitRequestWithManager: jest.fn().mockResolvedValue(closedRequest) } as never,
     );
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
 

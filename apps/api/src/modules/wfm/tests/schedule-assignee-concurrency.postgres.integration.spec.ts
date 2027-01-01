@@ -301,6 +301,8 @@ describeWithDb('WFM — sin dobles reservas por concurrencia (PostgreSQL real)',
       undefined,
       assignment,
     );
+    // Estas órdenes no llevan sede; el alcance por sede se prueba en execution-orders.console-actions.
+    (executionOrders as unknown as { supervisesSite: unknown }).supervisesSite = async () => true;
     visitRequests = new VisitRequestsService(
       dataSource,
       tenantSettings,

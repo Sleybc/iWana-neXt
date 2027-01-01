@@ -8,10 +8,11 @@
 //
 // Fin del crawl (spec §4.8): el directorio de usuarios desaparece; el
 // responsable se muestra con `responsibleLabel` proyectado por el backend
-// (F1) y el filtro usa el typeahead `GET /users/search` con degradación 403
+// y el filtro usa el typeahead `GET /users/search` con degradación 403
 // visible (D-P1, Salida 2).
 //
-// Colas, vacíos y error según la spec 2027-01-01 §3 y §7. Deep link `?taskId=`
+// Colas del servidor, búsqueda, vacíos y error según la spec 2027-01-01 §3 y §7. El texto buscado
+// vive solo en memoria: puede ser el nombre de un cliente y se pierde al recargar (C6-8). Deep link `?taskId=`
 // (spec §4.6) con cierre no destructivo (CA-06). El detalle lee sus propios
 // bloques; aquí solo vive la tarea abierta.
 'use client';
@@ -28,8 +29,8 @@ import {
   EmptyState,
   ErrorState,
 } from '@iwana/ui';
-import { TaskStatus, TaskType } from '@iwana/shared';
-import type { OperationalTaskRecord } from '@/lib/api-client';
+import { TaskSearchTermSchema, type TaskQueue, type TaskQueueCounts } from '@iwana/shared';
+import type { ListTasksQuery, OperationalTaskRecord } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
 import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
@@ -42,10 +43,15 @@ import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { TasksTable } from './TasksTable';
-import { TasksToolbar } from './TasksToolbar';
+import { TasksToolbar, type TasksToolbarProps } from './TasksToolbar';
 import { mapOperationsError } from './execution-order-requirements';
+import { isRetryableTaskError, mapTaskCodeError } from './task-errors';
+import { isUuid } from '@/components/assurance/assurance-ticket-links';
 import {
+  defaultTaskSort,
   parseTasksInboxQuery,
+  queueAfterFilter,
+  readTaskQueueCounts,
   resolveTaskQueue,
   serializeTasksInboxQuery,
   type TasksInboxQuery,
@@ -81,12 +87,26 @@ function TasksInbox() {
     [searchString],
   );
 
+  const activeQueue = resolveTaskQueue(query);
+  const activeSort = query.sortBy ?? defaultTaskSort(activeQueue);
+  const [search, setSearch] = useState('');
+  // Fuera de 2 a 100 caracteres no hay búsqueda: se ve el listado normal.
+  const parsedSearch = TaskSearchTermSchema.safeParse(search);
+  const searchTerm = parsedSearch.success ? parsedSearch.data : '';
+
   const [tasks, setTasks] = useState<OperationalTaskRecord[]>([]);
+  const [queueCounts, setQueueCounts] = useState<TaskQueueCounts | null>(null);
   const [tasksMeta, setTasksMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    text: string;
+    /** Texto propio del código de la API; `null`: error sin código conocido. */
+    known: string | null;
+    retryable: boolean;
+    duringSearch: boolean;
+  } | null>(null);
   const [selectedTask, setSelectedTask] = useState<OperationalTaskRecord | null>(null);
   // Deep link `?taskId=` inexistente o sin acceso (UX spec §6.3, estado E7):
   // redacción genérica que no confirma la existencia del recurso.
@@ -124,14 +144,21 @@ function TasksInbox() {
 
       setError(null);
       try {
-        const response = await tasksApi.list({
+        const params: ListTasksQuery = {
+          queue: activeQueue,
           ...(query.status ? { status: query.status } : {}),
           ...(query.type ? { type: query.type } : {}),
           ...(query.responsibleRefId ? { responsibleRefId: query.responsibleRefId } : {}),
           ...(query.ticketId ? { ticketId: query.ticketId } : {}),
+          ...(query.priority ? { priority: query.priority } : {}),
+          ...(query.due ? { due: query.due } : {}),
+          ...(activeSort === 'dueAt' ? { sortBy: 'dueAt', sortDir: 'asc' as const } : {}),
           page: nextPage,
           limit,
-        });
+        };
+        const response = searchTerm
+          ? await tasksApi.search({ ...params, search: searchTerm })
+          : await tasksApi.list(params);
         if (requestId !== listRequestRef.current) {
           return;
         }
@@ -141,13 +168,21 @@ function TasksInbox() {
         });
         metaRef.current = meta;
         setTasksMeta(meta);
+        setQueueCounts(readTaskQueueCounts(response.queueCounts));
         setTasks((prev) => (append ? [...prev, ...response.data] : response.data));
         hasLoadedRef.current = true;
       } catch (loadError) {
         if (requestId !== listRequestRef.current) {
           return;
         }
-        setError(mapOperationsError(loadError));
+        const known = mapTaskCodeError(loadError);
+        // Sin código conocido, texto propio: nunca el mensaje de la API.
+        setError({
+          text: known ?? 'Revisa tu conexión e inténtalo de nuevo.',
+          known,
+          retryable: isRetryableTaskError(loadError),
+          duringSearch: Boolean(searchTerm),
+        });
         // Contrato de componente v1.1 §6.7: la tabla conserva el último dato
         // válido. Solo se limpia la grilla cuando nunca hubo una carga exitosa:
         // sin filas previas el error sustituye a la composición vacía.
@@ -164,7 +199,7 @@ function TasksInbox() {
         }
       }
     },
-    [query],
+    [query, activeQueue, activeSort, searchTerm],
   );
 
   const loadTasksRef = useRef(loadTasks);
@@ -187,7 +222,7 @@ function TasksInbox() {
   /** Escribe la bandeja en la URL (el detalle `taskId` viaja en la query). */
   const updateQuery = useCallback(
     (patch: TasksInboxQueryPatch, history: 'push' | 'replace') => {
-      const serialized = serializeTasksInboxQuery({ ...query, ...patch });
+      const serialized = serializeTasksInboxQuery({ ...query, queue: activeQueue, ...patch });
       const href = withSearchParams(TASKS_PATH, serialized);
       if (history === 'push') {
         router.push(href, { scroll: false });
@@ -195,33 +230,50 @@ function TasksInbox() {
         router.replace(href, { scroll: false });
       }
     },
-    [query, router],
+    [activeQueue, query, router],
   );
 
   // ADR-065 §9: página → push (Atrás vuelve); filtro/tamaño → replace + página 1.
-  const handleFilterChange = useCallback(
-    (
-      patch: Partial<{
-        status: TaskStatus | '';
-        type: TaskType | '';
-        responsibleRefId: string;
-        ticketId: string;
-      }>,
-    ) => {
+  const handleFilterChange: TasksToolbarProps['onFilterChange'] = (patch) => {
+    const changed = <K extends 'status' | 'responsibleRefId'>(key: K) =>
+      patch[key] && patch[key] !== query[key] ? patch[key] : undefined;
+    updateQuery(
+      {
+        queue: queueAfterFilter(activeQueue, {
+          status: changed('status') || undefined,
+          responsibleRefId: changed('responsibleRefId'),
+        }),
+        // Un filtro vacío se retira de la URL.
+        ...(Object.fromEntries(
+          Object.entries(patch).map(([key, value]) => [key, value || undefined]),
+        ) as TasksInboxQueryPatch),
+        page: undefined,
+      },
+      'replace',
+    );
+  };
+  /** Una cola reemplaza estado y responsable; conserva tipo, caso, prioridad y vencimiento. */
+  const handleQueueChange = useCallback(
+    (queue: TaskQueue) => {
       updateQuery(
         {
-          ...(patch.status !== undefined ? { status: patch.status || undefined } : {}),
-          ...(patch.type !== undefined ? { type: patch.type || undefined } : {}),
-          ...(patch.responsibleRefId !== undefined
-            ? { responsibleRefId: patch.responsibleRefId || undefined }
-            : {}),
-          ...(patch.ticketId !== undefined ? { ticketId: patch.ticketId || undefined } : {}),
+          queue,
+          status: undefined,
+          responsibleRefId: undefined,
+          sortBy: undefined,
           page: undefined,
         },
         'replace',
       );
     },
     [updateQuery],
+  );
+  const handleSearchChange = useCallback(
+    (value: string) => {
+      setSearch(value);
+      if (query.page) updateQuery({ page: undefined }, 'replace');
+    },
+    [query.page, updateQuery],
   );
   const handlePageChange = useCallback(
     (page: number) => {
@@ -236,12 +288,15 @@ function TasksInbox() {
     [updateQuery],
   );
   const handleClearFilters = useCallback(() => {
+    setSearch('');
     updateQuery(
       {
         status: undefined,
         type: undefined,
         responsibleRefId: undefined,
         ticketId: undefined,
+        priority: undefined,
+        due: undefined,
         page: undefined,
       },
       'replace',
@@ -275,7 +330,13 @@ function TasksInbox() {
       };
 
   const hasActiveFilters = Boolean(
-    query.status || query.type || query.responsibleRefId || query.ticketId,
+    query.status ||
+    query.type ||
+    query.responsibleRefId ||
+    query.ticketId ||
+    query.priority ||
+    query.due ||
+    searchTerm,
   );
 
   // M3.1 (UX spec §5.4): el alta desde la bandeja lleva su estado vigente como
@@ -311,6 +372,11 @@ function TasksInbox() {
     if (selectedTask?.id === taskIdParam || closingTaskIdRef.current === taskIdParam) {
       return;
     }
+    // Un `taskId` que no es UUID no llega a la API: es un enlace roto (E7).
+    if (!isUuid(taskIdParam)) {
+      setDetailLinkError('invalid');
+      return;
+    }
     let cancelled = false;
     setDetailLinkError(null);
     tasksApi
@@ -344,32 +410,18 @@ function TasksInbox() {
     [router, searchParams],
   );
 
-  // Las respuestas de cambio no traen el nombre del responsable: se conserva si no cambió. Una
-  // respuesta tardía de otra tarea refresca la bandeja, pero no el detalle abierto.
+  // Una respuesta tardía de otra tarea refresca la bandeja, pero no el detalle abierto.
   const handleTaskChange = useCallback((updated: OperationalTaskRecord) => {
-    const merge = (previous: OperationalTaskRecord): OperationalTaskRecord =>
-      previous.id !== updated.id
-        ? previous
-        : {
-            ...updated,
-            responsibleLabel:
-              updated.responsibleLabel ??
-              (previous.responsibleRefId === updated.responsibleRefId
-                ? (previous.responsibleLabel ?? null)
-                : null),
-          };
-    setSelectedTask((previous) => (previous ? merge(previous) : previous));
-    setTasks((previous) => previous.map(merge));
+    const swap = (previous: OperationalTaskRecord) =>
+      previous.id === updated.id ? updated : previous;
+    setSelectedTask((previous) => (previous ? swap(previous) : previous));
+    setTasks((previous) => previous.map(swap));
     void loadTasksRef.current();
   }, []);
 
-  /** Nombre del responsable para el detalle: el de la fila, «Tú» o el genérico; nunca el id. */
+  /** Nombre del responsable para el detalle: el del servidor, «Tú» o el genérico; nunca el id. */
   function responsibleName(task: OperationalTaskRecord): string {
-    const known =
-      task.responsibleLabel ??
-      tasks.find((row) => row.responsibleRefId === task.responsibleRefId && row.responsibleLabel)
-        ?.responsibleLabel;
-    if (known) return known;
+    if (task.responsibleLabel) return task.responsibleLabel;
     return task.responsibleRefId === userId ? 'Tú' : 'Responsable asignado';
   }
 
@@ -400,8 +452,21 @@ function TasksInbox() {
         Limpiar filtros
       </Button>
     );
-    const queue = resolveTaskQueue(query, userId);
-    if (query.ticketId) {
+    const otherFilters = Boolean(
+      query.status ||
+      query.type ||
+      query.responsibleRefId ||
+      query.ticketId ||
+      query.priority ||
+      query.due ||
+      searchTerm,
+    );
+    // Sin conteos, solo una cola elegida puede asegurar que hay tareas en otras.
+    const emptyQueue =
+      activeQueue === 'MINE'
+        ? !otherFilters
+        : activeQueue !== 'ALL' && (queueCounts ? queueCounts.ALL > 0 : query.queue !== undefined);
+    if (!emptyQueue && query.ticketId) {
       return (
         <EmptyState
           variant="block"
@@ -412,19 +477,21 @@ function TasksInbox() {
         />
       );
     }
-    if (queue !== 'ALL' && !query.type) {
+    if (emptyQueue) {
       return (
         <EmptyState
           variant="block"
           icon={<Info />}
-          title={queue === 'MINE' ? 'No tienes tareas asignadas' : 'No hay tareas en esta cola'}
+          title={
+            activeQueue === 'MINE' ? 'No tienes tareas asignadas' : 'No hay tareas en esta cola'
+          }
           message="Las demás están en «Todas»."
           action={
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handleFilterChange({ status: '', responsibleRefId: '' })}
+              onClick={() => handleQueueChange('ALL')}
             >
               Ver todas
             </Button>
@@ -469,14 +536,30 @@ function TasksInbox() {
           variant="error"
           icon={<AlertCircle />}
           live="polite"
-          action={
-            <Button type="button" variant="secondary" size="sm" onClick={() => void retryLoad()}>
-              Reintentar
-            </Button>
-          }
+          {...(error.retryable
+            ? {
+                action: (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void retryLoad()}
+                  >
+                    Reintentar
+                  </Button>
+                ),
+              }
+            : {})}
         >
-          <AlertTitle>No pudimos cargar la información</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertTitle>
+            {error.duringSearch ? 'No pudimos buscar' : 'No pudimos cargar la información'}
+          </AlertTitle>
+          <AlertDescription>
+            {error.text}
+            {error.duringSearch
+              ? ' Abajo sigue la lista anterior: no es el resultado de esta búsqueda.'
+              : null}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -510,8 +593,15 @@ function TasksInbox() {
             type: query.type ?? '',
             responsibleRefId: query.responsibleRefId ?? '',
             ticketId: query.ticketId ?? '',
+            priority: query.priority ?? '',
+            due: query.due ?? '',
           }}
-          userId={userId}
+          queue={activeQueue}
+          queueCounts={queueCounts}
+          sort={activeSort}
+          search={search}
+          onQueueChange={handleQueueChange}
+          onSearchChange={handleSearchChange}
           onFilterChange={handleFilterChange}
           onClearFilters={handleClearFilters}
           onRefresh={() => void loadTasks()}
@@ -525,9 +615,9 @@ function TasksInbox() {
             {/* El error sin filas previas sustituye al vacío (contrato de componente §6.7). */}
             {error ? (
               <ErrorState
-                message="No pudimos cargar la información"
+                message={error.known ?? 'No pudimos cargar la información'}
                 retryLabel="Reintentar"
-                onRetry={() => void retryLoad()}
+                onRetry={error.retryable ? () => void retryLoad() : undefined}
                 isRetrying={isRefreshing}
               />
             ) : (

@@ -7,7 +7,7 @@ import {
 } from './execution-orders-list';
 import * as shared from '../../index';
 
-describe('execution-orders-list contrato v1.1 (spec 2026-11-19 MOD11 colas §3 H–J)', () => {
+describe('execution-orders-list contrato v1.2 (specs MOD11 colas 2026-11-19 §3 H–J y 2027-01-01 §6 B7)', () => {
   it('congela los literales de cola en orden', () => {
     expect(EXECUTION_ORDER_QUEUES).toEqual([
       'ALL',
@@ -16,6 +16,7 @@ describe('execution-orders-list contrato v1.1 (spec 2026-11-19 MOD11 colas §3 H
       'UNASSIGNED',
       'TODAY',
       'MINE',
+      'OVERDUE',
     ]);
     for (const queue of EXECUTION_ORDER_QUEUES) {
       expect(ExecutionOrderQueueSchema.safeParse(queue).success).toBe(true);
@@ -23,7 +24,7 @@ describe('execution-orders-list contrato v1.1 (spec 2026-11-19 MOD11 colas §3 H
   });
 
   it('rechaza colas fuera de la lista y en minúsculas', () => {
-    for (const bad of ['active', 'OVERDUE', '', 'ALL ']) {
+    for (const bad of ['active', 'LATE', '', 'ALL ']) {
       expect(ExecutionOrderQueueSchema.safeParse(bad).success).toBe(false);
     }
   });

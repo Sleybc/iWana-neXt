@@ -32,6 +32,7 @@ const BASE: TaskActionInput = {
   can: NONE,
   visit: 'none',
   order: 'none',
+  canOpenOrder: true,
 };
 
 const name = (action: TaskAction) => (action.kind === 'transition' ? action.to : action.kind);
@@ -132,6 +133,17 @@ describe('getTaskActions', () => {
     expect(summary({ ...BASE, status: TaskStatus.PENDING_EXTERNAL, order: 'open' })).toBe(
       'openOrder | - | -',
     );
+  });
+
+  it('una orden abierta sin enlace no quita la transición primaria', () => {
+    expect(
+      getTaskActions({
+        ...all,
+        status: TaskStatus.IN_PROGRESS,
+        order: 'open',
+        canOpenOrder: false,
+      }).primary,
+    ).toEqual({ kind: 'transition', to: TaskStatus.RESOLVED });
   });
 
   it.each([TaskStatus.OPEN, TaskStatus.READY])(

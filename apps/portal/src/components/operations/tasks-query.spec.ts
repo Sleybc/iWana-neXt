@@ -6,9 +6,11 @@
 import { TaskStatus, TaskType } from '@iwana/shared';
 import {
   parseTasksInboxQuery,
+  defaultTaskSort,
+  queueAfterFilter,
+  readTaskQueueCounts,
   resolveTaskQueue,
   serializeTasksInboxQuery,
-  taskQueueFilters,
 } from './tasks-query';
 
 describe('tasks-query', () => {
@@ -124,29 +126,70 @@ describe('tasks-query', () => {
     });
   });
 
-  describe('colas del paso 1', () => {
-    it.each([
-      [{}, 'ALL'],
-      [{ status: TaskStatus.IN_PROGRESS }, 'IN_PROGRESS'],
-      [{ status: TaskStatus.BLOCKED }, 'BLOCKED'],
-      [{ responsibleRefId: 'me' }, 'MINE'],
-      [{ status: TaskStatus.RESOLVED }, 'ALL'],
-      [{ responsibleRefId: 'other' }, 'ALL'],
-      [{ responsibleRefId: 'me', status: TaskStatus.BLOCKED }, 'ALL'],
-    ])('%o deja pulsada %s', (query, queue) => {
-      expect(resolveTaskQueue(query, 'me')).toBe(queue);
+  describe('colas del servidor', () => {
+    it('sin parámetros abre «Activas» (D1); página, detalle y orden no son filtros', () => {
+      expect(resolveTaskQueue({})).toBe('ACTIVE');
+      expect(resolveTaskQueue(parseTasksInboxQuery(new URLSearchParams('page=2&taskId=t')))).toBe(
+        'ACTIVE',
+      );
+      expect(resolveTaskQueue(parseTasksInboxQuery(new URLSearchParams('sortBy=createdAt')))).toBe(
+        'ACTIVE',
+      );
     });
 
-    it('cada cola reemplaza estado y responsable, y se vuelve a derivar igual', () => {
-      for (const queue of ['ALL', 'MINE', 'IN_PROGRESS', 'BLOCKED'] as const) {
-        const { status, responsibleRefId } = taskQueueFilters(queue, 'me');
-        expect(
-          resolveTaskQueue(
-            { ...(status ? { status } : {}), ...(responsibleRefId ? { responsibleRefId } : {}) },
-            'me',
-          ),
-        ).toBe(queue);
-      }
+    it.each([
+      'status=IN_PROGRESS',
+      'status=RESOLVED',
+      'responsibleRefId=me',
+      'ticketId=t-1',
+      'type=COLLECTION',
+      'priority=HIGH',
+      'due=OVERDUE',
+    ])('el enlace %s no se reinterpreta: abre en «Todas»', (search) => {
+      const query = parseTasksInboxQuery(new URLSearchParams(search));
+      expect(resolveTaskQueue(query)).toBe('ALL');
+      // Y no se le añade nada a la URL.
+      expect(serializeTasksInboxQuery(query)).toBe(search);
+    });
+
+    it('escribe la cola solo cuando no es la que implica la URL', () => {
+      expect(serializeTasksInboxQuery({ queue: 'ACTIVE' })).toBe('');
+      expect(serializeTasksInboxQuery({ queue: 'ALL' })).toBe('queue=ALL');
+      expect(serializeTasksInboxQuery({ queue: 'ACTIVE', type: TaskType.COLLECTION })).toBe(
+        'queue=ACTIVE&type=COLLECTION',
+      );
+      expect(serializeTasksInboxQuery({ queue: 'ALL', type: TaskType.COLLECTION })).toBe(
+        'type=COLLECTION',
+      );
+    });
+
+    it('el orden por defecto depende de la cola y solo el elegido viaja en la URL', () => {
+      expect(defaultTaskSort('ACTIVE')).toBe('dueAt');
+      expect(defaultTaskSort('ALL')).toBe('createdAt');
+      expect(serializeTasksInboxQuery({ queue: 'ACTIVE', sortBy: 'dueAt' })).toBe('');
+      expect(serializeTasksInboxQuery({ queue: 'ACTIVE', sortBy: 'createdAt' })).toBe(
+        'sortBy=createdAt',
+      );
+      expect(serializeTasksInboxQuery({ queue: 'ALL', sortBy: 'dueAt' })).toBe(
+        'queue=ALL&sortBy=dueAt',
+      );
+    });
+
+    it.each([
+      ['ACTIVE', { status: TaskStatus.RESOLVED }, 'ALL'],
+      ['ACTIVE', { status: TaskStatus.BLOCKED }, 'ACTIVE'],
+      ['BLOCKED', { status: TaskStatus.IN_PROGRESS }, 'ALL'],
+      ['MINE', { responsibleRefId: 'u' }, 'ALL'],
+      ['OVERDUE', { responsibleRefId: 'u' }, 'OVERDUE'],
+    ] as const)('en %s, elegir %o deja %s', (queue, chosen, expected) => {
+      expect(queueAfterFilter(queue, chosen)).toBe(expected);
+    });
+
+    it('conteos: completos o ninguno, nunca un cero inventado', () => {
+      const counts = { ACTIVE: 1, MINE: 0, OVERDUE: 0, DUE_TODAY: 0, BLOCKED: 0, ALL: 2 };
+      expect(readTaskQueueCounts(counts)).toEqual(counts);
+      expect(readTaskQueueCounts({ ACTIVE: 1 })).toBeNull();
+      expect(readTaskQueueCounts(undefined)).toBeNull();
     });
   });
 });

@@ -357,6 +357,10 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
         .fn()
         .mockResolvedValue({ progress: 0, completed: 0, total: 0, requirements: [] }),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
+      getLastBlock: jest.fn().mockResolvedValue(null),
+      getSupervisionContext: jest
+        .fn()
+        .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
       computeAllowedActions: jest.fn().mockReturnValue(null),
     } as unknown as ExecutionOrdersService;
     const usersService = options.labels
@@ -440,6 +444,10 @@ describe('GET :id resuelve el responsable (C1, CA-01/CA-02)', () => {
         ],
       }),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
+      getLastBlock: jest.fn().mockResolvedValue(null),
+      getSupervisionContext: jest
+        .fn()
+        .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
       computeAllowedActions: jest.fn().mockReturnValue(null),
     } as unknown as ExecutionOrdersService;
     const controller = new ExecutionOrdersController(

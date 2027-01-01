@@ -2,11 +2,13 @@
 // Detalle de la tarea: cierre visible (UX spec §8.2/§11.3), hora de la empresa y las reglas de la
 // spec 2027-01-01 §6.
 import type { ReactNode } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AccessPermissionKey,
   ExecutionOrderStatus,
+  ScheduleEventStatus,
+  TASK_BLOCK_REASON_MAX_LENGTH,
   TaskExecutionMode,
   TaskStatus,
   TaskType,
@@ -14,7 +16,7 @@ import {
 } from '@iwana/shared';
 import { CompanyZoneProvider } from '@/components/shared/company-zone';
 import { createTaskVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { ApiError, assuranceApi, tasksApi, usersApi, wfmApi } from '@/lib/api-client';
+import { ApiError, tasksApi, usersApi, wfmApi, type TaskLinks } from '@/lib/api-client';
 import { TaskDetailDrawer, type TaskDetailDrawerProps } from './TaskDetailDrawer';
 
 const mockPush = jest.fn();
@@ -51,16 +53,15 @@ jest.mock('@/lib/api-client', () => ({
       super(message);
     }
   },
-  assuranceApi: { tickets: { get: jest.fn() } },
   usersApi: { searchForPicker: jest.fn() },
-  wfmApi: { agendaSettings: jest.fn(), visitRequests: { list: jest.fn() } },
+  wfmApi: { agendaSettings: jest.fn() },
   tasksApi: {
     timeline: jest.fn(),
     assignmentHistory: jest.fn(),
     transition: jest.fn(),
     update: jest.fn(),
     assign: jest.fn(),
-    executionOrders: { list: jest.fn() },
+    links: jest.fn(),
   },
 }));
 
@@ -113,17 +114,37 @@ const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   return within(await screen.findByRole('menu'));
 };
 
-const visitList = (status?: VisitRequestStatus) =>
-  jest.mocked(wfmApi.visitRequests.list).mockResolvedValue({
-    items: status
-      ? [{ id: 'visit', status, scheduleEventId: null, createdAt: '2026-12-01T00:00:00.000Z' }]
-      : [],
-  } as never);
+const NO_LINKS: TaskLinks = {
+  visit: { state: 'NONE' },
+  executionOrder: { state: 'NONE' },
+  supportTicket: { state: 'NONE' },
+};
+const HIDDEN_LINKS: TaskLinks = {
+  visit: { state: 'HIDDEN' },
+  executionOrder: { state: 'HIDDEN' },
+  supportTicket: { state: 'HIDDEN' },
+};
+const OPEN_ORDER: TaskLinks['executionOrder'] = {
+  state: 'FOUND',
+  id: ORDER_ID,
+  number: 'OTE-0007',
+  status: ExecutionOrderStatus.IN_PROGRESS,
+  total: 1,
+};
+const visitFound = (
+  patch: Partial<Extract<TaskLinks['visit'], { state: 'FOUND' }>> = {},
+): TaskLinks['visit'] => ({
+  state: 'FOUND',
+  requestStatus: VisitRequestStatus.SCHEDULED,
+  appointmentStatus: null,
+  scheduledStartAt: null,
+  visitRequestId: null,
+  scheduleEventId: null,
+  ...patch,
+});
 
-const orderList = (status?: ExecutionOrderStatus) =>
-  jest.mocked(tasksApi.executionOrders.list).mockResolvedValue({
-    data: status ? [{ id: ORDER_ID, number: 'OTE-0007', status, annulled: false }] : [],
-  } as never);
+const links = (patch: Partial<TaskLinks> = {}) =>
+  jest.mocked(tasksApi.links).mockResolvedValue({ ...NO_LINKS, ...patch });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -131,8 +152,7 @@ beforeEach(() => {
   jest.mocked(wfmApi.agendaSettings).mockResolvedValue({ timezone: 'America/Bogota' } as never);
   jest.mocked(tasksApi.timeline).mockResolvedValue([]);
   jest.mocked(tasksApi.assignmentHistory).mockResolvedValue([]);
-  visitList();
-  orderList();
+  links();
 });
 
 describe('TaskDetailDrawer — cierre visible (OLA 4.1)', () => {
@@ -223,14 +243,13 @@ describe('TaskDetailDrawer — hora de la empresa (CA-3)', () => {
 });
 
 describe('TaskDetailDrawer — permisos y consultas', () => {
-  it('sin permisos solo lee el historial y no muestra identificadores', async () => {
+  it('sin permisos lee historial y vínculos, y no muestra identificadores', async () => {
+    jest.mocked(tasksApi.links).mockResolvedValue(HIDDEN_LINKS);
     renderDrawer({ ticketId: TICKET_ID });
 
     expect(await screen.findByText('Sin eventos registrados.')).toBeInTheDocument();
-    expect(screen.getByText('Caso vinculado')).toBeInTheDocument();
-    expect(wfmApi.visitRequests.list).not.toHaveBeenCalled();
-    expect(tasksApi.executionOrders.list).not.toHaveBeenCalled();
-    expect(assuranceApi.tickets.get).not.toHaveBeenCalled();
+    expect(await screen.findByText('Caso vinculado')).toBeInTheDocument();
+    expect(tasksApi.links).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Más acciones' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Resolver' })).not.toBeInTheDocument();
     expect(screen.getByRole('dialog').textContent).not.toMatch(UUID);
@@ -248,12 +267,8 @@ describe('TaskDetailDrawer — permisos y consultas', () => {
 
   it('con orden abierta ofrece «Abrir orden» y avisa al resolver', async () => {
     const user = userEvent.setup();
-    granted = [
-      K.OPERATIONS_TASKS_TRANSITION,
-      K.OPERATIONS_EXECUTION_ORDERS_READ,
-      K.WFM_DISPATCH_READ,
-    ];
-    orderList(ExecutionOrderStatus.IN_PROGRESS);
+    granted = [K.OPERATIONS_TASKS_TRANSITION, K.OPERATIONS_EXECUTION_ORDERS_READ];
+    links({ executionOrder: OPEN_ORDER });
     renderDrawer();
 
     expect(await screen.findAllByRole('link', { name: 'Abrir orden' })).toHaveLength(2);
@@ -273,6 +288,7 @@ describe('TaskDetailDrawer — permisos y consultas', () => {
   it('cancelar sin poder consultar avisa, con el foco en «Mantener la tarea»', async () => {
     const user = userEvent.setup();
     granted = [K.OPERATIONS_TASKS_TRANSITION];
+    jest.mocked(tasksApi.links).mockResolvedValue(HIDDEN_LINKS);
     renderDrawer();
 
     await user.click((await openMenu(user)).getByRole('menuitem', { name: 'Cancelar tarea' }));
@@ -298,29 +314,33 @@ describe('TaskDetailDrawer — permisos y consultas', () => {
       await user.click((await openMenu(user)).getByRole('menuitem', { name: action }));
       return within(screen.getByRole('alertdialog'));
     };
+    const reason = status === TaskStatus.BLOCKED ? 'Falta material en bodega' : null;
 
     await user.click((await choose()).getByRole('button', { name: dismiss }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(tasksApi.transition).not.toHaveBeenCalled();
 
-    await user.click((await choose()).getByRole('button', { name: action }));
+    const confirm = await choose();
+    if (reason) {
+      await user.type(confirm.getByRole('textbox', { name: /Motivo del bloqueo/u }), reason);
+    }
+    await user.click(confirm.getByRole('button', { name: action }));
     await waitFor(() => expect(tasksApi.transition).toHaveBeenCalledTimes(1));
-    expect(tasksApi.transition).toHaveBeenCalledWith(TASK_ID, { status });
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(tasksApi.transition).toHaveBeenCalledWith(TASK_ID, {
+      status,
+      ...(reason ? { notes: reason } : {}),
+    });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 
   it('sin nada abierto resuelve directo y dice a qué estado pasó', async () => {
     const user = userEvent.setup();
-    granted = [
-      K.OPERATIONS_TASKS_TRANSITION,
-      K.OPERATIONS_EXECUTION_ORDERS_READ,
-      K.WFM_DISPATCH_READ,
-    ];
+    granted = [K.OPERATIONS_TASKS_TRANSITION];
     jest
       .mocked(tasksApi.transition)
       .mockResolvedValue({ ...TASK, status: TaskStatus.RESOLVED } as never);
     const { onTaskChange } = renderDrawer();
-    await waitFor(() => expect(wfmApi.visitRequests.list).toHaveBeenCalled());
+    await waitFor(() => expect(tasksApi.links).toHaveBeenCalled());
 
     await user.click(await screen.findByRole('button', { name: 'Resolver' }));
 
@@ -340,7 +360,8 @@ describe('TaskDetailDrawer — permisos y consultas', () => {
       .mockRejectedValue(new ApiError(400, 'BAD_REQUEST', 'La transición A -> B'));
     const { onTaskChange } = renderDrawer({ status: TaskStatus.OPEN });
 
-    await user.click(screen.getByRole('button', { name: 'Marcar en progreso' }));
+    // La primaria espera a saber si hay una orden abierta.
+    await user.click(await screen.findByRole('button', { name: 'Marcar en progreso' }));
 
     expect(
       await screen.findByText(/No se cambió nada: la tarea sigue en «Abierta»/u),
@@ -387,23 +408,370 @@ describe('TaskDetailDrawer — permisos y consultas', () => {
 
   it('con una solicitud ya agendada no ofrece pedir visita', async () => {
     granted = [K.WFM_SCHEDULE_MANAGE, K.WFM_DISPATCH_READ];
-    visitList(VisitRequestStatus.SCHEDULED);
+    links({ visit: visitFound() });
     renderDrawer({ status: TaskStatus.OPEN });
 
     expect(await screen.findByText('Agendada')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pedir visita' })).not.toBeInTheDocument();
   });
 
-  it('si la consulta de visita falla lo dice y no la ofrece', async () => {
-    const user = userEvent.setup();
-    granted = [K.WFM_SCHEDULE_MANAGE, K.WFM_DISPATCH_READ];
-    jest.mocked(wfmApi.visitRequests.list).mockRejectedValue(new Error('red'));
-    renderDrawer({ status: TaskStatus.OPEN });
+  describe('vínculos (GET /tasks/:id/links)', () => {
+    beforeEach(() => {
+      granted = [K.WFM_SCHEDULE_MANAGE, K.WFM_DISPATCH_READ, K.WFM_SCHEDULE_READ];
+    });
 
-    expect(await screen.findByText('No pudimos consultar la visita')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pedir visita' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(wfmApi.visitRequests.list).toHaveBeenCalledTimes(2);
+    it.each<[string, TaskLinks['visit'], string | null, boolean]>([
+      ['FOUND', visitFound(), 'Agendada', false],
+      ['NONE', { state: 'NONE' }, 'Sin solicitud', true],
+      ['HIDDEN', { state: 'HIDDEN' }, null, false],
+      ['UNAVAILABLE', { state: 'UNAVAILABLE' }, 'No pudimos consultar la visita', false],
+    ])('visita %s: qué dice y si deja pedirla', async (_state, visit, text, offers) => {
+      links({ visit });
+      renderDrawer({ status: TaskStatus.OPEN });
+      await waitFor(() => expect(tasksApi.links).toHaveBeenCalled());
+      await act(async () => {});
+
+      expect(screen.queryByRole('button', { name: 'Pedir visita' }) !== null).toBe(offers);
+      if (text) expect(screen.getByText(text)).toBeInTheDocument();
+      else {
+        expect(screen.queryByText('Visita', { selector: 'dt' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Sin solicitud')).not.toBeInTheDocument();
+      }
+    });
+
+    it('reintentar repite solo el bloque que falló', async () => {
+      const user = userEvent.setup();
+      granted.push(K.OPERATIONS_EXECUTION_ORDERS_READ);
+      links({ visit: { state: 'UNAVAILABLE' }, executionOrder: OPEN_ORDER });
+      renderDrawer({ status: TaskStatus.OPEN });
+      await screen.findByText('OTE-0007');
+      links({ visit: visitFound(), executionOrder: { state: 'NONE' } });
+
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+      expect(await screen.findByText('Agendada')).toBeInTheDocument();
+      expect(screen.getByText('OTE-0007')).toBeInTheDocument();
+    });
+
+    it('si toda la consulta falla no ofrece pedir visita', async () => {
+      jest.mocked(tasksApi.links).mockRejectedValue(new Error('red'));
+      renderDrawer({ status: TaskStatus.OPEN });
+
+      expect(await screen.findByText('No pudimos consultar la visita')).toBeInTheDocument();
+      expect(screen.getByText('No pudimos consultar la orden')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pedir visita' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Sin solicitud')).not.toBeInTheDocument();
+    });
+
+    it('cita terminada con solicitud agendada ya no cuenta como abierta', async () => {
+      links({
+        visit: visitFound({ appointmentStatus: ScheduleEventStatus.COMPLETED }),
+      });
+      renderDrawer({ status: TaskStatus.OPEN });
+
+      expect(await screen.findByRole('button', { name: 'Pedir visita' })).toBeInTheDocument();
+    });
+
+    it('solo es enlace lo que trae identificador', async () => {
+      granted.push(K.OPERATIONS_EXECUTION_ORDERS_READ, K.OPERATIONS_TASKS_TRANSITION);
+      links({
+        visit: visitFound(),
+        executionOrder: { ...OPEN_ORDER, id: null } as TaskLinks['executionOrder'],
+        supportTicket: { state: 'FOUND', id: TICKET_ID, number: 'TCK-0003' },
+      });
+      renderDrawer({ ticketId: TICKET_ID });
+
+      expect(await screen.findByRole('link', { name: 'TCK-0003' })).toHaveAttribute(
+        'href',
+        expect.stringContaining(TICKET_ID),
+      );
+      expect(screen.queryByRole('link', { name: 'Ver visita' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Abrir orden' })).not.toBeInTheDocument();
+      // Sin enlace a la orden, la transición sigue siendo la primaria.
+      expect(screen.getByRole('button', { name: 'Resolver' })).toBeInTheDocument();
+    });
+
+    it('orden y visita abiertas sin identificador: «Resolver» avisa sin enlaces', async () => {
+      const user = userEvent.setup();
+      granted.push(K.OPERATIONS_EXECUTION_ORDERS_READ, K.OPERATIONS_TASKS_TRANSITION);
+      links({
+        visit: visitFound(),
+        executionOrder: { ...OPEN_ORDER, id: null } as TaskLinks['executionOrder'],
+      });
+      renderDrawer();
+      await screen.findByText('OTE-0007');
+
+      // Sin enlace a la orden, «Resolver» es la primaria.
+      await user.click(screen.getByRole('button', { name: 'Resolver' }));
+
+      const confirm = within(screen.getByRole('alertdialog'));
+      expect(
+        confirm.getByText(/La visita y la orden de esta tarea siguen abiertas/u),
+      ).toBeInTheDocument();
+      expect(confirm.queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('una solicitud cancelada deja pedir visita', async () => {
+      links({ visit: visitFound({ requestStatus: VisitRequestStatus.CANCELLED }) });
+      renderDrawer({ status: TaskStatus.OPEN });
+
+      expect(await screen.findByRole('button', { name: 'Pedir visita' })).toBeInTheDocument();
+    });
+
+    it('una cita sin solicitud no deja pedir otra', async () => {
+      links({
+        visit: visitFound({
+          requestStatus: null,
+          appointmentStatus: ScheduleEventStatus.SCHEDULED,
+        }),
+      });
+      renderDrawer({ status: TaskStatus.OPEN });
+      await screen.findByText('Visita', { selector: 'dt' });
+      await act(async () => {});
+
+      expect(screen.queryByRole('button', { name: 'Pedir visita' })).not.toBeInTheDocument();
+    });
+
+    it('una orden terminada no avisa al resolver', async () => {
+      const user = userEvent.setup();
+      granted.push(K.OPERATIONS_EXECUTION_ORDERS_READ, K.OPERATIONS_TASKS_TRANSITION);
+      links({
+        executionOrder: {
+          ...OPEN_ORDER,
+          status: ExecutionOrderStatus.COMPLETED,
+        } as TaskLinks['executionOrder'],
+      });
+      jest
+        .mocked(tasksApi.transition)
+        .mockResolvedValue({ ...TASK, status: TaskStatus.RESOLVED } as never);
+      renderDrawer();
+      await screen.findByText('OTE-0007');
+
+      await user.click(screen.getByRole('button', { name: 'Resolver' }));
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(tasksApi.transition).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolver con visita y orden abiertas avisa y enlaza (CA-9)', async () => {
+      const user = userEvent.setup();
+      granted.push(K.OPERATIONS_EXECUTION_ORDERS_READ, K.OPERATIONS_TASKS_TRANSITION);
+      links({
+        visit: visitFound({
+          appointmentStatus: ScheduleEventStatus.SCHEDULED,
+          scheduleEventId: ORDER_ID,
+        }),
+        executionOrder: OPEN_ORDER,
+      });
+      renderDrawer();
+      await screen.findByText('OTE-0007');
+
+      await user.click((await openMenu(user)).getByRole('menuitem', { name: 'Resolver' }));
+
+      const confirm = within(screen.getByRole('alertdialog'));
+      expect(
+        confirm.getByText(/La visita y la orden de esta tarea siguen abiertas/u),
+      ).toBeInTheDocument();
+      expect(confirm.getByRole('link', { name: 'Ver visita' })).toBeInTheDocument();
+      expect(confirm.getByRole('link', { name: 'Abrir orden' })).toBeInTheDocument();
+    });
+  });
+
+  describe('reintentar no pierde el foco (CA-11, spec §7)', () => {
+    const row = (label: string) =>
+      (screen.queryByText(label, { selector: 'dt' })?.nextElementSibling ??
+        null) as HTMLElement | null;
+
+    /** Falla una vez y deja la segunda consulta en manos de la prueba. */
+    async function retry(
+      user: ReturnType<typeof userEvent.setup>,
+      key: keyof TaskLinks,
+      label: string,
+    ) {
+      let answer: (value: TaskLinks) => void = () => {};
+      links({ [key]: { state: 'UNAVAILABLE' } });
+      renderDrawer({ status: TaskStatus.OPEN });
+      const button = await screen.findByRole('button', { name: 'Reintentar' });
+      jest.mocked(tasksApi.links).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      button.focus();
+      await user.keyboard('{Enter}');
+      // Mientras carga, el bloque sigue a la vista con el foco.
+      expect(row(label)).toHaveTextContent('Cargando…');
+      expect(row(label)).toHaveAttribute('aria-busy', 'true');
+      expect(row(label)).toHaveFocus();
+      return (block: TaskLinks[keyof TaskLinks]) =>
+        act(async () => answer({ ...NO_LINKS, [key]: block }));
+    }
+
+    beforeEach(() => {
+      granted = [K.OPERATIONS_EXECUTION_ORDERS_READ, K.WFM_SCHEDULE_MANAGE, K.WFM_DISPATCH_READ];
+    });
+
+    it('si vuelve a fallar, queda en «Reintentar»', async () => {
+      const answer = await retry(userEvent.setup(), 'executionOrder', 'Orden de trabajo');
+      await answer({ state: 'UNAVAILABLE' });
+
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toHaveFocus();
+    });
+
+    it('si carga, pasa al enlace del bloque', async () => {
+      const answer = await retry(userEvent.setup(), 'executionOrder', 'Orden de trabajo');
+      await answer(OPEN_ORDER);
+
+      expect(
+        within(row('Orden de trabajo')!).getByRole('link', { name: 'Abrir orden' }),
+      ).toHaveFocus();
+    });
+
+    it('si carga sin enlace, se queda en la fila', async () => {
+      const answer = await retry(userEvent.setup(), 'visit', 'Visita');
+      await answer(visitFound());
+
+      expect(row('Visita')).toHaveTextContent('Agendada');
+      expect(row('Visita')).toHaveFocus();
+    });
+
+    it('una visita sin solicitud conserva la fila y el foco', async () => {
+      const answer = await retry(userEvent.setup(), 'visit', 'Visita');
+      await answer({ state: 'NONE' });
+
+      expect(row('Visita')).toHaveTextContent('Sin solicitud');
+      expect(row('Visita')).toHaveFocus();
+    });
+
+    it.each(['NONE', 'HIDDEN'] as const)(
+      'si resulta %s y la fila se va, pasa al título del detalle',
+      async (state) => {
+        const answer = await retry(userEvent.setup(), 'executionOrder', 'Orden de trabajo');
+        await answer({ state });
+
+        expect(row('Orden de trabajo')).toBeNull();
+        expect(screen.getByRole('heading', { name: TASK.title })).toHaveFocus();
+      },
+    );
+
+    it('no roba el foco a quien ya se movió a otra cosa', async () => {
+      const answer = await retry(userEvent.setup(), 'executionOrder', 'Orden de trabajo');
+      const close = screen.getByRole('button', { name: 'Cerrar detalle de la tarea' });
+      close.focus();
+      await answer(OPEN_ORDER);
+
+      expect(close).toHaveFocus();
+    });
+
+    it('en la primera carga no reserva la fila de una orden que quizá no exista', async () => {
+      jest.mocked(tasksApi.links).mockReturnValue(new Promise(() => {}));
+      renderDrawer({ status: TaskStatus.OPEN });
+      await act(async () => {});
+
+      expect(row('Visita')).toHaveTextContent('Cargando…');
+      expect(row('Orden de trabajo')).toBeNull();
+    });
+
+    it.each([
+      ['carga', true],
+      ['vuelve a fallar', false],
+    ])('el historial, cuando %s, no deja el foco en la página', async (_, succeeds) => {
+      const user = userEvent.setup();
+      jest.mocked(tasksApi.timeline).mockRejectedValueOnce(new Error('red'));
+      renderDrawer();
+      const button = await screen.findByRole('button', { name: 'Reintentar' });
+      let settle: () => void = () => {};
+      jest.mocked(tasksApi.timeline).mockReturnValue(
+        new Promise((resolve, reject) => {
+          settle = () => (succeeds ? resolve([]) : reject(new Error('red')));
+        }),
+      );
+
+      button.focus();
+      await user.keyboard('{Enter}');
+      const region = screen.getByRole('group', { name: 'Historial' });
+      expect(region).toHaveFocus();
+      await act(async () => settle());
+
+      if (succeeds) expect(region).toHaveFocus();
+      else expect(screen.getByRole('button', { name: 'Reintentar' })).toHaveFocus();
+    });
+  });
+
+  describe('motivo del bloqueo (CA-14, C10-7)', () => {
+    async function openBlock(user: ReturnType<typeof userEvent.setup>) {
+      granted = [K.OPERATIONS_TASKS_TRANSITION];
+      const handlers = renderDrawer();
+      await user.click((await openMenu(user)).getByRole('menuitem', { name: 'Bloquear' }));
+      const dialog = within(screen.getByRole('alertdialog'));
+      return {
+        ...handlers,
+        dialog,
+        field: dialog.getByRole('textbox', { name: /Motivo del bloqueo/u }),
+        confirm: dialog.getByRole('button', { name: 'Bloquear' }),
+      };
+    }
+
+    it('lo exige, pide no escribir datos del cliente y topa en el máximo del contrato', async () => {
+      const user = userEvent.setup();
+      const { dialog, field, confirm } = await openBlock(user);
+
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field).toHaveAttribute('maxlength', String(TASK_BLOCK_REASON_MAX_LENGTH));
+      expect(dialog.getByText(/No escribas datos del cliente/u)).toBeInTheDocument();
+      await user.click(confirm);
+      expect(tasksApi.transition).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [400, 'UNKNOWN', /no tenga datos personales/u],
+      [429, 'RATE_LIMIT_EXCEEDED', /muchas consultas seguidas/u],
+    ])('un %i se explica, conserva lo escrito y no ofrece «Reintentar»', async (st, code, text) => {
+      const user = userEvent.setup();
+      jest.mocked(tasksApi.transition).mockRejectedValue(new ApiError(st, code, 'detalle interno'));
+      const { dialog, field, confirm, onTaskChange } = await openBlock(user);
+
+      await user.type(field, 'Falta material en bodega');
+      await user.click(confirm);
+
+      expect(await dialog.findByText(text)).toBeInTheDocument();
+      expect(field).toHaveValue('Falta material en bodega');
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+      expect(screen.queryByText('detalle interno')).not.toBeInTheDocument();
+      expect(onTaskChange).not.toHaveBeenCalled();
+    });
+
+    it('el motivo, el autor y los nombres se ven en el historial', async () => {
+      jest.mocked(tasksApi.timeline).mockResolvedValue([
+        {
+          id: 'ev-2',
+          eventType: 'BLOCKED',
+          occurredAt: '2026-09-14T10:00:00.000Z',
+          payload: { to: 'BLOCKED', notes: 'Falta material en bodega' },
+          actorUserId: TASK_ID,
+          actorLabel: 'Ana Gil',
+        },
+      ] as never);
+      jest.mocked(tasksApi.assignmentHistory).mockResolvedValue([
+        {
+          id: 'h-1',
+          newResponsibleRefId: TICKET_ID,
+          reason: null,
+          createdAt: '2026-09-13T10:00:00.000Z',
+          actorLabel: null,
+          previousResponsibleLabel: null,
+          newResponsibleLabel: 'Laura Ruiz',
+        },
+      ] as never);
+      renderDrawer();
+
+      expect(await screen.findByText('Motivo: Falta material en bodega')).toBeInTheDocument();
+      expect(screen.getByText('Por Ana Gil')).toBeInTheDocument();
+      expect(
+        screen.getByText('Antes: Responsable asignado · Ahora: Laura Ruiz'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('dialog').textContent).not.toMatch(UUID);
+    });
   });
 
   it('el fallo del historial no bloquea el resto', async () => {
@@ -495,7 +863,7 @@ describe('TaskDetailDrawer — editar y reasignar', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('reasigna con motivo y conserva el nombre elegido', async () => {
+  it('reasigna con motivo, usa el nombre del servidor y vuelve a pedir los vínculos', async () => {
     const user = userEvent.setup();
     granted = [K.OPERATIONS_TASKS_MANAGE, K.USERS_READ];
     jest.mocked(usersApi.searchForPicker).mockResolvedValue({
@@ -505,7 +873,11 @@ describe('TaskDetailDrawer — editar y reasignar', () => {
     jest
       .mocked(tasksApi.assign)
       .mockRejectedValueOnce(new ApiError(400, 'BAD_REQUEST', 'detalle interno'))
-      .mockResolvedValue({ ...TASK, responsibleRefId: 'user-002' } as never);
+      .mockResolvedValue({
+        ...TASK,
+        responsibleRefId: 'user-002',
+        responsibleLabel: 'Ana María Gil',
+      } as never);
     const { onTaskChange } = renderDrawer();
 
     await user.click((await openMenu(user)).getByRole('menuitem', { name: 'Reasignar' }));
@@ -516,6 +888,8 @@ describe('TaskDetailDrawer — editar y reasignar', () => {
 
     expect(await screen.findByText('No pudimos reasignar la tarea')).toBeInTheDocument();
     expect(screen.queryByText('detalle interno')).not.toBeInTheDocument();
+    expect(screen.getByText(/revisa que el motivo no tenga datos personales/u)).toBeInTheDocument();
+    expect(screen.getByText(/No escribas datos del cliente/u)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Reasignar' }));
     expect(await screen.findByText('Tarea reasignada.')).toBeInTheDocument();
@@ -525,7 +899,8 @@ describe('TaskDetailDrawer — editar y reasignar', () => {
       reason: 'Turno',
     });
     expect(onTaskChange).toHaveBeenCalledWith(
-      expect.objectContaining({ responsibleLabel: 'Ana Gil' }),
+      expect.objectContaining({ responsibleLabel: 'Ana María Gil' }),
     );
+    expect(tasksApi.links).toHaveBeenCalledTimes(2);
   });
 });

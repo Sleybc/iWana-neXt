@@ -223,6 +223,8 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
     UNASSIGNED: ['pool', 'searchOther'],
     TODAY: ['doneToday', 'mineToday'],
     MINE: ['mineToday'],
+    // Terminó antes de NOW: otherYesterday. mineToday acaba después (05:30Z).
+    OVERDUE: ['otherYesterday'],
   };
 
   it.each(EXECUTION_ORDER_QUEUES)(
@@ -235,7 +237,7 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
     },
   );
 
-  it('los seis conteos de una petición coinciden con los totales de cada cola', async () => {
+  it('los conteos de una petición coinciden con los totales de cada cola', async () => {
     const { queueCounts } = await list({ queue: 'ACTIVE' });
     for (const queue of EXECUTION_ORDER_QUEUES) {
       const res = await list({ queue });
@@ -262,6 +264,7 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
       UNASSIGNED: 1,
       TODAY: 1,
       MINE: 1,
+      OVERDUE: 0,
     });
   });
 
@@ -275,6 +278,8 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
       UNASSIGNED: ['searchOther'],
       TODAY: ['doneToday', 'mineToday'],
       MINE: ['mineToday'],
+      // otherYesterday es de otro técnico: fuera del alcance.
+      OVERDUE: [],
     };
     for (const queue of EXECUTION_ORDER_QUEUES) {
       const res = await list({ queue }, tech);
@@ -315,5 +320,219 @@ describeWithDb('Bandeja de OT — colas y búsqueda por número contra PostgreSQ
     expect(Object.keys(res).sort()).toEqual(['data', 'meta']);
     expect(res).not.toHaveProperty('queueCounts');
     expect(idsOf(res)).toEqual(expectedAdmin.ALL);
+  });
+
+  describe('orden por cola y «Atrasadas» (contrato v1.2, spec 2027-01-01 §6 B7, CA-16)', () => {
+    // Prefijo y sede propios: no alteran los conteos de los casos anteriores.
+    const orderPrefix = `OTS${randomUUID().slice(0, 8).toUpperCase()}`;
+    const siteC = randomUUID();
+    const byKey = new Map<string, string>();
+    // Ids ordenados por clave para que el desempate esperado sea legible.
+    const sortedIds = Array.from({ length: 12 }, () => randomUUID()).sort();
+
+    interface Row {
+      key: string;
+      status: ExecutionOrderStatus;
+      start?: string;
+      end?: string;
+      createdAt: string;
+      tech?: string;
+      annulled?: boolean;
+      tenant?: string;
+    }
+
+    const at = (day: number, hour: number) =>
+      `2026-11-${day}T${String(hour).padStart(2, '0')}:00:00Z`;
+    const { ASSIGNED, IN_PROGRESS, BLOCKED, COMPLETED, CANCELLED } = ExecutionOrderStatus;
+    // El orden de esta lista fija el de los ids (empates: tieA < tieB, poolA < poolB).
+    const orderRows: Row[] = [
+      {
+        key: 'tieA',
+        status: ASSIGNED,
+        start: at(19, 10),
+        end: at(19, 11),
+        createdAt: at(10, 9),
+        tech: me,
+      },
+      {
+        key: 'tieB',
+        status: ASSIGNED,
+        start: at(19, 10),
+        end: at(19, 11),
+        createdAt: at(10, 8),
+        tech: otherTech,
+      },
+      // Empieza antes que todas pero termina de último entre las atrasadas.
+      {
+        key: 'longLate',
+        status: IN_PROGRESS,
+        start: at(17, 8),
+        end: at(20, 1),
+        createdAt: at(10, 7),
+        tech: me,
+      },
+      {
+        key: 'blockedLate',
+        status: BLOCKED,
+        start: at(18, 10),
+        end: at(18, 11),
+        createdAt: at(10, 6),
+      },
+      // Termina exactamente ahora: todavía no está atrasada.
+      {
+        key: 'endsNow',
+        status: IN_PROGRESS,
+        start: at(20, 3),
+        end: NOW.toISOString(),
+        createdAt: at(10, 5),
+        tech: me,
+      },
+      {
+        key: 'future',
+        status: ASSIGNED,
+        start: at(21, 10),
+        end: at(21, 11),
+        createdAt: at(10, 4),
+        tech: me,
+      },
+      { key: 'poolA', status: ASSIGNED, createdAt: at(10, 3) },
+      { key: 'poolB', status: ASSIGNED, createdAt: at(10, 3) },
+      { key: 'poolOld', status: ASSIGNED, createdAt: at(9, 3) },
+      {
+        key: 'done',
+        status: COMPLETED,
+        start: at(16, 10),
+        end: at(16, 11),
+        createdAt: at(10, 2),
+        tech: me,
+      },
+      {
+        key: 'annulled',
+        status: CANCELLED,
+        start: at(16, 10),
+        end: at(16, 11),
+        createdAt: at(10, 1),
+        annulled: true,
+      },
+      {
+        key: 'foreign',
+        status: ASSIGNED,
+        start: at(16, 10),
+        end: at(16, 11),
+        createdAt: at(10, 0),
+        tenant: randomUUID(),
+      },
+    ];
+
+    beforeAll(async () => {
+      await TenantContext.run(ctx(), () =>
+        runInTenantSchema(dataSource, schemaName, async (qr) => {
+          for (const [n, row] of orderRows.entries()) {
+            const id = sortedIds[n]!;
+            await qr.query(
+              `INSERT INTO execution_orders (
+                 id, tenant_id, execution_order_number, organization_site_id,
+                 assigned_technician_id, origin_context, origin_ref_id,
+                 customer_display_label, work_type, work_summary,
+                 planned_window_start_at, planned_window_end_at, status, is_annulled, created_at)
+               VALUES ($1,$2,$3,$4,$5,'MANUAL',$6,'Cliente orden',$7,'Prueba orden',$8,$9,$10,$11,$12)`,
+              [
+                id,
+                row.tenant ?? tenantId,
+                `${orderPrefix}-${String(n).padStart(2, '0')}`,
+                siteC,
+                row.tech ?? null,
+                `${orderPrefix}-${row.key}`,
+                WfmWorkType.SUPPORT,
+                row.start ?? null,
+                row.end ?? null,
+                row.status,
+                row.annulled ?? false,
+                row.createdAt,
+              ],
+            );
+            byKey.set(id, row.key);
+            createdIds.push(id);
+          }
+        }),
+      );
+    });
+
+    const inOrder = (query: Record<string, unknown>, actor?: JwtPayload) =>
+      list({ number: orderPrefix, organizationSiteId: siteC, ...query }, actor);
+    const keysOf = (res: ListExecutionOrdersResponse) => res.data.map((row) => byKey.get(row.id));
+
+    const expectedOrder: Record<Exclude<ExecutionOrderQueue, 'ALL' | 'TODAY'>, string[]> = {
+      OVERDUE: ['blockedLate', 'tieA', 'tieB', 'longLate'],
+      ACTIVE: [
+        'longLate',
+        'blockedLate',
+        'tieA',
+        'tieB',
+        'endsNow',
+        'future',
+        'poolA',
+        'poolB',
+        'poolOld',
+      ],
+      MINE: ['longLate', 'tieA', 'endsNow', 'future'],
+      UNASSIGNED: ['blockedLate', 'poolA', 'poolB', 'poolOld'],
+      TO_SCHEDULE: ['poolOld', 'poolA', 'poolB'],
+    };
+
+    it.each(Object.entries(expectedOrder))(
+      'cola %s: orden, total = conteo y páginas sin repetidos',
+      async (queue, expected) => {
+        const full = await inOrder({ queue });
+        expect(keysOf(full)).toEqual(expected);
+        expect(full.meta.total).toBe(expected.length);
+        expect(full.queueCounts?.[queue as ExecutionOrderQueue]).toBe(expected.length);
+
+        const paged: Array<string | undefined> = [];
+        for (let page = 1; page <= Math.ceil(expected.length / 2); page += 1) {
+          const res = await inOrder({ queue, page, limit: 2 });
+          expect(res.meta.total).toBe(expected.length);
+          paged.push(...keysOf(res));
+        }
+        expect(paged).toEqual(expected);
+      },
+    );
+
+    it('TODAY: inicio ascendente', async () => {
+      // 19-nov en Bogotá: solo las que empiezan ese día (endsNow empieza el 19 a las 22:00).
+      expect(keysOf(await inOrder({ queue: 'TODAY' }))).toEqual(['tieA', 'tieB', 'endsNow']);
+    });
+
+    it('ALL y sin cola conservan inicio descendente, sin ventana primero, id descendente', async () => {
+      const expected = [
+        'poolOld',
+        'poolB',
+        'poolA',
+        'future',
+        'endsNow',
+        'tieB',
+        'tieA',
+        'blockedLate',
+        'longLate',
+        'done',
+      ];
+      expect(keysOf(await inOrder({ queue: 'ALL' }))).toEqual(expected);
+      expect(keysOf(await inOrder({}))).toEqual(expected);
+    });
+
+    it('«Atrasadas» respeta el alcance de quien solo ve lo asignado', async () => {
+      const res = await inOrder({ queue: 'OVERDUE' }, technician());
+      // Suyas y pool; tieB es de otro técnico.
+      expect(keysOf(res)).toEqual(['blockedLate', 'tieA', 'longLate']);
+      expect(res.meta.total).toBe(3);
+      expect(res.queueCounts?.OVERDUE).toBe(3);
+    });
+
+    it('«Atrasadas» no incluye otra sede ni otra empresa', async () => {
+      const otherSite = await inOrder({ queue: 'OVERDUE', organizationSiteId: siteB });
+      expect(otherSite.meta.total).toBe(0);
+      const tenantWide = await inOrder({ queue: 'OVERDUE', organizationSiteId: undefined });
+      expect(keysOf(tenantWide)).toEqual(expectedOrder.OVERDUE);
+    });
   });
 });

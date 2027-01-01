@@ -79,6 +79,7 @@ describe('ExecutionOrderEventsProcessor', () => {
   };
   let dlqQueue: { add: jest.Mock };
   let inventoryRequestsQueue: { add: jest.Mock };
+  let lockVisit: jest.Mock;
 
   beforeEach(() => {
     poolClient = {
@@ -94,9 +95,19 @@ describe('ExecutionOrderEventsProcessor', () => {
       inventoryRequestsQueue as unknown as Queue,
     );
 
-    // Reemplazar el pool interno para testing
+    // Reemplazar el pool interno para testing. El bloqueo de la visita se responde aparte para no
+    // correr las respuestas encadenadas de cada prueba.
+    lockVisit = jest.fn().mockResolvedValue({ rows: [] });
     (processor as unknown as { pool: { connect: jest.Mock } }).pool = {
-      connect: jest.fn().mockResolvedValue(poolClient),
+      connect: jest.fn().mockResolvedValue({
+        query: (sql: string, params?: unknown[]) =>
+          /FROM schedule_events[\s\S]*FOR UPDATE/u.test(sql)
+            ? lockVisit(sql, params)
+            : params
+              ? poolClient.query(sql, params)
+              : poolClient.query(sql),
+        release: poolClient.release,
+      }),
     } as never;
   });
 
@@ -122,6 +133,44 @@ describe('ExecutionOrderEventsProcessor', () => {
     expect(warn.mock.calls.flat().join(' ')).not.toContain('TSK-123');
     warn.mockRestore();
   });
+
+  it.each(['ExecutionOrderStartedV1', 'ExecutionOrderBlockedV1'] as const)(
+    '%s tardío de una orden ya anulada no toca la agenda ni la tarea y queda procesado',
+    async (eventType) => {
+      poolClient.query
+        .mockResolvedValueOnce({ rows: [{ schema_name: 'tenant_test001' }] } as never)
+        .mockResolvedValueOnce(undefined) // BEGIN
+        .mockResolvedValueOnce(undefined) // SET LOCAL
+        .mockResolvedValueOnce({ rows: [] }) // inbox
+        .mockResolvedValueOnce({ rows: [{ id: 'inv-001' }], rowCount: 1 }) // INSERT inbox
+        .mockResolvedValueOnce({
+          rows: [
+            { schedule_event_id: LINKED_TASK_ID, work_type: 'MAINTENANCE', is_annulled: true },
+          ],
+        })
+        .mockResolvedValue({ rows: [], rowCount: 1 } as never);
+
+      await processor.process({
+        data: {
+          tenantId: 't0000000-0000-4000-8000-000000000001',
+          envelope: makeEnvelope({ aggregateVersion: 1, eventType }),
+        },
+      } as Job<{ tenantId: string; envelope: OperationalEventEnvelopeV1 }>);
+
+      const queries = poolClient.query.mock.calls.map((call: unknown[]) => String(call[0]));
+      // Visita bloqueada antes de leer la orden: el mismo orden que usa la anulación.
+      const orderRead = queries.findIndex((sql) => sql.includes('is_annulled'));
+      expect(lockVisit).toHaveBeenCalledTimes(1);
+      expect(lockVisit.mock.invocationCallOrder[0]).toBeLessThan(
+        poolClient.query.mock.invocationCallOrder[orderRead]!,
+      );
+      for (const table of ['schedule_events', 'visit_requests', 'operational_tasks']) {
+        expect(queries.some((sql) => sql.includes(`UPDATE ${table}`))).toBe(false);
+      }
+      expect(queries.some((sql) => sql.includes('SET processed_at = NOW()'))).toBe(true);
+      expect(queries).toContain('COMMIT');
+    },
+  );
 
   describe('deduplicación por inbox', () => {
     it('no procesa eventos fuera de orden (versión antigua después de nueva)', async () => {
@@ -891,6 +940,7 @@ describe('ExecutionOrderEventsProcessor', () => {
           .mockResolvedValueOnce(undefined)
           .mockResolvedValueOnce({ rows: [] })
           .mockResolvedValueOnce({ rows: [{ id: 'inv-001' }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [] }) // bloqueo de la visita
           .mockResolvedValueOnce({
             rows: [{ schedule_event_id: 's0000000-0000-4000-8000-000000000001' }],
           })

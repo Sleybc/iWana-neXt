@@ -25,7 +25,7 @@ const REASON_MAX_LENGTH = 500;
 export interface TaskReassignDialogProps {
   task: OperationalTaskRecord;
   onClose: () => void;
-  onReassigned: (task: OperationalTaskRecord, responsibleLabel: string) => void;
+  onReassigned: (task: OperationalTaskRecord) => void;
 }
 
 /** Se monta al abrirlo: cada apertura empieza en blanco. */
@@ -54,12 +54,12 @@ export function TaskReassignDialog({ task, onClose, onReassigned }: TaskReassign
         responsibleRefId: person.id,
         reason: reason.trim() || null,
       });
-      onReassigned(updated, person.label);
+      onReassigned(updated);
     } catch (assignError) {
       setError(
         mapTaskActionError(
           assignError,
-          'No se puede asignar a esa persona, o la tarea ya está cerrada. Elige a otra.',
+          'No se cambió nada. Elige a otra persona y revisa que el motivo no tenga datos personales, como identificación o teléfono. También puede que la tarea ya esté cerrada.',
         ),
       );
       setSaving(false);
@@ -96,6 +96,7 @@ export function TaskReassignDialog({ task, onClose, onReassigned }: TaskReassign
             <Textarea
               id="task-reassign-reason"
               label="Motivo (opcional)"
+              helperText="No escribas datos del cliente. Queda en el historial de la tarea."
               rows={3}
               maxLength={REASON_MAX_LENGTH}
               value={reason}

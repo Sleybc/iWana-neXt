@@ -25,7 +25,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiQuery,
@@ -38,6 +41,8 @@ import {
   ExecutionOrderResult,
   ExecutionOrderStatus,
   WfmWorkType,
+  type ExecutionOrderBlockActor,
+  type ExecutionOrderLastBlock,
 } from '@iwana/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -62,6 +67,7 @@ import {
   DispatchExecutionOrderInput,
   DispatchExecutionOrderReceiptDto,
   DispatchExecutionOrderSchema,
+  ExecutionOrderCommandReceiptDto,
   ExecutionOrderDetailResponseDto,
   RegisterExecutionOrderItemUsageDto,
   ReverseExecutionOrderItemUsageDto,
@@ -76,6 +82,8 @@ import {
   BlockExecutionOrderSchema,
   UnblockExecutionOrderDto,
   UnblockExecutionOrderSchema,
+  UnblockSupervisedExecutionOrderDto,
+  UnblockSupervisedExecutionOrderSchema,
   RegisterEvidenceDto,
   RegisterEvidenceSchema,
   ListExecutionOrderEvidencesQueryDto,
@@ -115,6 +123,21 @@ import { ExecutionOrderResponseHeadersInterceptor } from './interceptors/executi
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 import { documentRoutePermissions } from '../access-control/decorators/document-route-permissions';
+
+const BLOCK_CONFLICT_DESCRIPTION =
+  'EXECUTION_ORDER_STATUS_NOT_ALLOWED: bloquear exige la orden en progreso y desbloquear, bloqueada. ' +
+  'TERMINAL_EXECUTION_ORDER: ya está cerrada. VERSION_CONFLICT: otro actor la modificó.';
+
+/** La auditoría guarda la respuesta: sin recortarla quedarían la dirección y las notas del cliente. */
+const toCommandReceipt = (order: {
+  id: string;
+  status: ExecutionOrderStatus;
+  version: number;
+}): ExecutionOrderCommandReceiptDto => ({
+  id: order.id,
+  status: order.status,
+  version: order.version,
+});
 
 @ApiTags('tasks-execution-orders')
 /**
@@ -225,7 +248,7 @@ export class ExecutionOrdersController {
     required: false,
     enum: EXECUTION_ORDER_QUEUES,
     description:
-      'Cola de la bandeja (v1.1), combinable con los demás filtros. Con cola la respuesta incluye `queueCounts`; sin ella la respuesta no cambia.',
+      'Cola de la bandeja (v1.1), combinable con los demás filtros. Con cola la respuesta incluye `queueCounts`; sin ella la respuesta no cambia. v1.2: `OVERDUE` (activa con la ventana ya terminada) y orden por cola, con desempate por id: `OVERDUE` por fin de ventana ascendente; `ACTIVE`, `MINE`, `UNASSIGNED` y `TODAY` por inicio ascendente, sin ventana al final; `TO_SCHEDULE` por creación ascendente; `ALL` y sin cola, inicio descendente, sin ventana primero.',
   })
   @ApiQuery({
     name: 'number',
@@ -332,6 +355,15 @@ export class ExecutionOrdersController {
       typeof this.executionOrdersService.hasReversibleItemUsage === 'function'
         ? await this.executionOrdersService.hasReversibleItemUsage(order.id)
         : false;
+    const supervision = permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
+      ? await this.executionOrdersService.getSupervisionContext(order, actor)
+      : undefined;
+    const lastBlock = await this.executionOrdersService.getLastBlock(order.id);
+    const labels = await this.resolveDisplayLabels([order.assignedTechnicianId]);
+    const names = await this.resolveDisplayLabels(
+      [lastBlock?.blockedBy?.id, lastBlock?.resolution?.resolvedBy?.id],
+      'findDisplayNamesByIds',
+    );
     const startedAt = this.dateOrString(order.startedAt);
     const closedAt = this.dateOrString(order.closedAt);
     // MOD11 E2 (contrato shared v1.3): el detalle tolera la OT sin cita y
@@ -354,7 +386,7 @@ export class ExecutionOrdersController {
         window:
           windowStartAt && windowEndAt ? { startAt: windowStartAt, endAt: windowEndAt } : null,
       },
-      ...(await this.buildAssigneeView(order)),
+      ...this.buildAssigneeView(order, labels),
       // H-1 (contrato v1.8): solo el municipio; sin caer al nombre del cliente
       // guardado en la OT, que puede ser de un titular bloqueado o suprimido.
       site: { id: order.id, label: order.municipality ?? null },
@@ -375,7 +407,9 @@ export class ExecutionOrdersController {
         actor,
         permissions,
         hasReversibleUsage,
+        supervision,
       ),
+      lastBlock: this.labelLastBlock(lastBlock, names),
       createdAt: this.dateOrString(order.createdAt) ?? '',
       updatedAt: this.dateOrString(order.updatedAt) ?? '',
       ...(this.consoleLinksService
@@ -422,6 +456,11 @@ export class ExecutionOrdersController {
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Iniciar OT de ejecución' })
+  @ApiConflictResponse({
+    description:
+      'EXECUTION_ORDER_STATUS_NOT_ALLOWED: solo desde creada, asignada o en ruta. ' +
+      'TERMINAL_EXECUTION_ORDER: ya está cerrada. VERSION_CONFLICT: otro actor la modificó.',
+  })
   start(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(StartExecutionOrderSchema)) dto: StartExecutionOrderDto,
@@ -589,8 +628,22 @@ export class ExecutionOrdersController {
   @Post(':id/annul')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Anular OT por error de creación (supervisión + motivo)' })
-  annul(
+  @ApiOperation({
+    summary: 'Anular OT por error de creación (supervisión + motivo)',
+    description:
+      'Cancela la visita abierta y devuelve su solicitud a «por programar» en la misma transacción. Una visita vencida no cambia. La tarea vinculada tampoco.',
+  })
+  @ApiOkResponse({ type: ExecutionOrderCommandReceiptDto })
+  @ApiBadRequestResponse({
+    description: 'Motivo de menos de 10 o más de 500 caracteres, o con datos personales.',
+  })
+  @ApiNotFoundResponse({ description: 'La orden no existe o el actor no supervisa su sede.' })
+  @ApiConflictResponse({
+    description:
+      'TERMINAL_EXECUTION_ORDER: ya está cerrada o anulada. VERSION_CONFLICT: otro actor la modificó. ' +
+      'EXECUTION_ORDER_EVENT_MISMATCH: la visita ya no apunta a esta orden.',
+  })
+  async annul(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(AnnulExecutionOrderSchema))
     dto: AnnulExecutionOrderDto & AnnulExecutionOrderInput,
@@ -598,31 +651,51 @@ export class ExecutionOrdersController {
     @Headers('if-match') ifMatch?: string,
     @Headers('idempotency-key') key?: string,
     @Headers('x-correlation-id') correlationId?: string,
-  ) {
-    return this.executionOrdersService.annul(
-      id,
-      dto,
-      actor,
-      this.commandContext(ifMatch, key, correlationId),
+  ): Promise<ExecutionOrderCommandReceiptDto> {
+    return toCommandReceipt(
+      await this.executionOrdersService.annul(
+        id,
+        dto,
+        actor,
+        this.commandContext(ifMatch, key, correlationId),
+      ),
     );
   }
 
   @Post(':id/assign')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.OK)
-  assign(
+  @ApiOperation({
+    summary: 'Asignar o reasignar OT de ejecución (supervisión)',
+    description:
+      'Solo creada, asignada, en ruta o bloqueada. La bloqueada sigue bloqueada, conserva su hora de inicio y exige motivo.',
+  })
+  @ApiOkResponse({ type: ExecutionOrderCommandReceiptDto })
+  @ApiBadRequestResponse({
+    description: 'REASSIGN_REASON_REQUIRED: falta el motivo al reasignar una orden bloqueada.',
+  })
+  @ApiNotFoundResponse({ description: 'La orden no existe o el actor no supervisa su sede.' })
+  @ApiConflictResponse({
+    description:
+      'EXECUTION_ORDER_STATUS_NOT_ALLOWED: el estado no lo admite. TERMINAL_EXECUTION_ORDER: ya está ' +
+      'cerrada. VERSION_CONFLICT: otro actor la modificó. SCHEDULE_EVENT_CONFLICT: la persona ya ' +
+      'tiene una visita en ese horario. EXECUTION_ORDER_EVENT_MISMATCH: la visita no es de esta orden.',
+  })
+  async assign(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(AssignExecutionOrderSchema)) dto: AssignExecutionOrderDto,
     @CurrentUser() actor: JwtPayload,
     @Headers('if-match') ifMatch?: string,
     @Headers('idempotency-key') key?: string,
     @Headers('x-correlation-id') correlationId?: string,
-  ) {
-    return this.executionOrdersService.assign(
-      id,
-      dto,
-      actor,
-      this.commandContext(ifMatch, key, correlationId),
+  ): Promise<ExecutionOrderCommandReceiptDto> {
+    return toCommandReceipt(
+      await this.executionOrdersService.assign(
+        id,
+        dto,
+        actor,
+        this.commandContext(ifMatch, key, correlationId),
+      ),
     );
   }
 
@@ -712,44 +785,100 @@ export class ExecutionOrdersController {
   @Post(':id/block')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
-  block(
+  @ApiOperation({ summary: 'Bloquear OT en progreso (quien la ejecuta)' })
+  @ApiOkResponse({ type: ExecutionOrderCommandReceiptDto })
+  @ApiBadRequestResponse({
+    description: 'Motivo fuera de la lista, nota ausente con OTHER o nota con datos personales.',
+  })
+  @ApiConflictResponse({ description: BLOCK_CONFLICT_DESCRIPTION })
+  async block(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(BlockExecutionOrderSchema)) dto: BlockExecutionOrderDto,
     @CurrentUser() actor: JwtPayload,
     @Headers('if-match') ifMatch?: string,
     @Headers('idempotency-key') key?: string,
     @Headers('x-correlation-id') correlationId?: string,
-  ) {
-    return this.executionOrdersService.block(
-      id,
-      dto,
-      actor,
-      this.commandContext(ifMatch, key, correlationId),
+  ): Promise<ExecutionOrderCommandReceiptDto> {
+    return toCommandReceipt(
+      await this.executionOrdersService.block(
+        id,
+        dto,
+        actor,
+        this.commandContext(ifMatch, key, correlationId),
+      ),
     );
   }
 
   @Post(':id/unblock')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
-  unblock(
+  @ApiOperation({ summary: 'Desbloquear OT (quien la ejecuta)' })
+  @ApiOkResponse({ type: ExecutionOrderCommandReceiptDto })
+  @ApiBadRequestResponse({
+    description: 'Solución fuera de la lista, nota ausente con OTHER o nota con datos personales.',
+  })
+  @ApiConflictResponse({ description: BLOCK_CONFLICT_DESCRIPTION })
+  async unblock(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(UnblockExecutionOrderSchema)) dto: UnblockExecutionOrderDto,
     @CurrentUser() actor: JwtPayload,
     @Headers('if-match') ifMatch?: string,
     @Headers('idempotency-key') key?: string,
     @Headers('x-correlation-id') correlationId?: string,
-  ) {
-    return this.executionOrdersService.unblock(
-      id,
-      dto,
-      actor,
-      this.commandContext(ifMatch, key, correlationId),
+  ): Promise<ExecutionOrderCommandReceiptDto> {
+    return toCommandReceipt(
+      await this.executionOrdersService.unblock(
+        id,
+        dto,
+        actor,
+        this.commandContext(ifMatch, key, correlationId),
+      ),
+    );
+  }
+
+  @Post(':id/unblock-supervised')
+  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Desbloquear OT por supervisión de la sede (nota obligatoria)' })
+  @ApiOkResponse({ type: ExecutionOrderCommandReceiptDto })
+  @ApiBadRequestResponse({
+    description: 'Solución fuera de la lista, nota ausente o nota con datos personales.',
+  })
+  @ApiNotFoundResponse({ description: 'La orden no existe o el actor no supervisa su sede.' })
+  @ApiConflictResponse({ description: BLOCK_CONFLICT_DESCRIPTION })
+  async unblockSupervised(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(UnblockSupervisedExecutionOrderSchema))
+    dto: UnblockSupervisedExecutionOrderDto,
+    @CurrentUser() actor: JwtPayload,
+    @Headers('if-match') ifMatch?: string,
+    @Headers('idempotency-key') key?: string,
+    @Headers('x-correlation-id') correlationId?: string,
+  ): Promise<ExecutionOrderCommandReceiptDto> {
+    return toCommandReceipt(
+      await this.executionOrdersService.unblockSupervised(
+        id,
+        dto,
+        actor,
+        this.commandContext(ifMatch, key, correlationId),
+      ),
     );
   }
 
   @Post(':id/follow-ups')
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Devolver la visita a programación (supervisión)',
+    description:
+      'Solo desde una orden completada con observaciones cuya solicitud de visita siga cerrada y apunte a ella. Al agendar de nuevo nace otra orden.',
+  })
+  @ApiCreatedResponse({ description: 'Devolución aceptada; se proyecta en segundo plano.' })
+  @ApiNotFoundResponse({ description: 'La orden no existe o el actor no supervisa su sede.' })
+  @ApiConflictResponse({
+    description:
+      'FOLLOW_UP_NOT_ALLOWED: la orden o su solicitud de visita no lo admiten, o ya hay una devolución en curso.',
+  })
   createFollowUp(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(FollowUpSchema)) dto: FollowUpDto,
@@ -814,20 +943,13 @@ export class ExecutionOrdersController {
    * Si la etiqueta no se puede resolver, el assignee se emite igualmente con
    * su id: degradar a "sin responsable" es el defecto que esta fase corrige.
    */
-  private async buildAssigneeView(order: {
-    assignedTechnicianId: string | null;
-    assignedCrewId: string | null;
-  }): Promise<Pick<ExecutionOrderDetailResponseDto, 'assignee'>> {
+  private buildAssigneeView(
+    order: { assignedTechnicianId: string | null; assignedCrewId: string | null },
+    labels: ReadonlyMap<string, string>,
+  ): Pick<ExecutionOrderDetailResponseDto, 'assignee'> {
     const technicianId = order.assignedTechnicianId;
     if (technicianId) {
-      const displayLabel = await this.resolveTechnicianDisplayLabel(technicianId);
-      return {
-        assignee: {
-          type: 'TECHNICIAN',
-          id: technicianId,
-          ...(displayLabel ? { displayLabel } : {}),
-        },
-      };
+      return { assignee: { type: 'TECHNICIAN', ...this.withLabel(technicianId, labels) } };
     }
     if (order.assignedCrewId) {
       return { assignee: { type: 'CREW', id: order.assignedCrewId } };
@@ -835,24 +957,50 @@ export class ExecutionOrdersController {
     return {};
   }
 
-  private async resolveTechnicianDisplayLabel(technicianId: string): Promise<string | undefined> {
+  private labelLastBlock(
+    lastBlock: ExecutionOrderLastBlock | null,
+    labels: ReadonlyMap<string, string>,
+  ): ExecutionOrderLastBlock | null {
+    if (!lastBlock) return null;
+    const { blockedBy, resolution } = lastBlock;
+    return {
+      ...lastBlock,
+      blockedBy: blockedBy && this.withLabel(blockedBy.id, labels),
+      resolution: resolution && {
+        ...resolution,
+        resolvedBy: resolution.resolvedBy && this.withLabel(resolution.resolvedBy.id, labels),
+      },
+    };
+  }
+
+  private withLabel(id: string, labels: ReadonlyMap<string, string>): ExecutionOrderBlockActor {
+    const displayLabel = labels.get(id);
+    return { id, ...(displayLabel ? { displayLabel } : {}) };
+  }
+
+  private async resolveDisplayLabels(
+    candidates: ReadonlyArray<string | null | undefined>,
+    // `findDisplayNamesByIds` nunca da el correo: quien no tiene nombre queda solo con su id.
+    lookup: 'findDisplayLabelsByIds' | 'findDisplayNamesByIds' = 'findDisplayLabelsByIds',
+  ): Promise<ReadonlyMap<string, string>> {
+    const ids = [...new Set(candidates.filter((id): id is string => Boolean(id)))];
+    if (ids.length === 0) return new Map();
     if (!this.usersService) {
       // P2: el directorio de usuarios no está disponible en el módulo. La
       // etiqueta es enriquecimiento, no núcleo: se degrada al id sin romper
       // el detalle, pero con señal para no reintroducir A1 en silencio.
       this.logger.warn(
-        'Directorio de usuarios no disponible en el módulo: el detalle emite el assignee sin displayLabel.',
+        'Directorio de usuarios no disponible en el módulo: el detalle emite a las personas sin displayLabel.',
       );
-      return undefined;
+      return new Map();
     }
     try {
-      const labels = await this.usersService.findDisplayLabelsByIds([technicianId]);
-      return labels.get(technicianId);
+      return await this.usersService[lookup](ids);
     } catch {
       // La etiqueta es enriquecimiento, no núcleo: un fallo del directorio no
       // puede convertir el detalle en 500 ni en "sin responsable".
-      this.logger.warn('No se pudo resolver la etiqueta del responsable del detalle.');
-      return undefined;
+      this.logger.warn('No se pudo resolver la etiqueta de una persona del detalle.');
+      return new Map();
     }
   }
 

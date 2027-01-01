@@ -1,7 +1,7 @@
 # Spec UX — MOD11 Operaciones · Bandeja y detalle de tareas
 
 **Versión:** 1.0
-**Estado:** Aprobado (G0) por el usuario en sesión el 2027-01-01 · D1–D4 resueltas con la recomendación · Plan: [2027-01-01-mod11-bandeja-tareas](../plans/2027-01-01-mod11-bandeja-tareas.md)
+**Estado:** Aprobado (G0) por el usuario en sesión el 2027-01-01 · D1–D4 resueltas con la recomendación · ajustes posteriores del paso 2 en §3, §6.2 y §6.3, listados en el [informe](../informes/INFORME-MOD11-BANDEJA-TAREAS-v1.0.md) §4 y confirmados por el usuario el mismo día · Planes: [paso 1](../plans/2027-01-01-mod11-bandeja-tareas.md) y [paso 2](../plans/2027-01-01-mod11-bandeja-tareas-api.md)
 **Fecha:** 2027-01-01
 **Alcance:** `/dashboard/operations/tasks` en el portal: marco, bandeja y detalle. No cambia «Nueva tarea» ni las órdenes.
 **Complementa:** [subrutas y bandeja](2026-09-13-mod11-operaciones-subrutas-bandeja-ot-ux.md) · [tablas operativas](2026-09-13-mod11-operaciones-tablas-operativas-contrato-componente.md) · [lenguaje visual](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.12, §3.15, §3.28 · patrón: [bandeja de órdenes](2026-11-19-mod11-bandeja-ordenes-colas-ux.md)
@@ -44,11 +44,11 @@ Colas en fila de `FilterChip`, como en órdenes (una línea; a 375 px se desplaz
 
 - **Mías** (para cualquier usuario, también quien administra): tareas cuyo responsable es el usuario de la sesión. Paso 1: `responsibleRefId`, incluye terminadas. Paso 2: solo activas.
 - **Activas:** ni resueltas ni canceladas. **Vencidas:** activas con día límite anterior a hoy. **Vencen hoy:** activas con día límite hoy. Siempre el día de la empresa.
-- Un enlace con filtros explícitos no se reinterpreta (`?status=RESOLVED` abre en Todas).
+- Un enlace con filtros explícitos no se reinterpreta (`?status=RESOLVED` abre en Todas). En el paso 2, elegir un estado o responsable que la cola no puede contener pasa a Todas.
 
 Filtros con la composición de §3.15: `ListToolbar` con «Más filtros» (`OperationalSidePeek`, grupos de radios: Estado, Tipo, Responsable; en el paso 2 también Prioridad y Vence) y «Actualizar»; `TableResultsStrip` con los chips activos, «Limpiar filtros» y el orden vigente. «Responsable» solo se pinta con permiso de consultar usuarios (`users.read`). A 375 px no hay selectores a la vista. El chip del enlace dice «Caso {número}» si se puede leer el caso; si no, «Caso vinculado». «Vence» ofrece «Vencidas», «Vencen hoy», «En los próximos 7 días» y «Sin fecha».
 
-Paso 2: buscador «Buscar tarea» («Número, título o destinatario») y «Ordenar»: «Vencen primero» (por defecto en colas activas, sin fecha al final) o «Más recientes primero» (Todas). Los encabezados siguen sin ordenar. En el paso 1 no hay buscador, «Ordenar» ni conteos.
+Paso 2: buscador «Buscar tarea» («Número, título o destinatario») y «Ordenar»: «Vencen primero» (por defecto en colas activas, sin fecha al final) o «Más recientes primero» (Todas). Los encabezados siguen sin ordenar. A 375 px «Ordenar» va dentro de «Más filtros». El texto buscado no va en la URL ni se guarda: se pierde al recargar. En el paso 1 no hay buscador, «Ordenar» ni conteos.
 
 ```
 Operaciones                                                          [ Nueva tarea ]
@@ -163,12 +163,12 @@ Reglas que cambian la primaria:
 
 ### 6.2 Confirmaciones
 
-| Acción         | Diálogo                                                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cancelar tarea | «¿Cancelar «{número}»?» · «La tarea pasará a «Cancelada» y ya no podrá cambiar de estado.» · «Mantener la tarea» (foco inicial) / «Cancelar tarea» (peligro). Sin motivo                                    |
-| Bloquear       | «¿Bloquear esta tarea?» · «La tarea pasará a «Bloqueada» y quedará detenida hasta que se reanude.» · «Bloquear». Paso 2: «Motivo del bloqueo» obligatorio, 500 caracteres, con la ayuda y el error de §3.28 |
-| Resolver       | Directo, salvo visita u orden posible: «¿Resolver «{número}»?» con el aviso siguiente                                                                                                                       |
-| Resto          | Directo                                                                                                                                                                                                     |
+| Acción         | Diálogo                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cancelar tarea | «¿Cancelar «{número}»?» · «La tarea pasará a «Cancelada» y ya no podrá cambiar de estado.» · «Mantener la tarea» (foco inicial) / «Cancelar tarea» (peligro). Sin motivo                                                 |
+| Bloquear       | «¿Bloquear esta tarea?» · «La tarea pasará a «Bloqueada» y quedará detenida hasta que se reanude.» · «Bloquear». Paso 2: «Motivo del bloqueo» obligatorio, de 10 a 500 caracteres, con el error común de `ConfirmDialog` |
+| Resolver       | Directo, salvo visita u orden posible: «¿Resolver «{número}»?» con el aviso siguiente                                                                                                                                    |
+| Resto          | Directo                                                                                                                                                                                                                  |
 
 **Visita u orden abierta al resolver o cancelar (D2):** se permite y el diálogo lo dice: «La visita y la orden de esta tarea siguen abiertas. {Resolver/Cancelar} la tarea no las cierra; si la orden se cierra después, actualizará el estado de la tarea.», con «Abrir orden» o «Ver visita». Si solo consta una, se nombra solo esa: «La visita de esta tarea sigue abierta. {Resolver/Cancelar} la tarea no la cierra.» o «La orden de trabajo de esta tarea sigue abierta. {Resolver/Cancelar} la tarea no la cierra; si se cierra después, actualizará el estado de la tarea.» Si el tipo admite visita y no se pueden consultar: «Si tiene una visita o una orden abierta, seguirán abiertas.»
 
@@ -177,10 +177,8 @@ Reglas que cambian la primaria:
 - **Editar:** formulario dentro del mismo panel (título, descripción, prioridad, destinatario, vencimiento solo con «Con fecha límite»). «Guardar cambios» / «Descartar», con aviso si se sale con cambios. No edita tipo, modo ni responsable. Límite conocido: sin control de edición simultánea ni registro en el historial.
 - **Reasignar:** diálogo con «Nuevo responsable» y «Motivo (opcional)», hasta 500 caracteres. Un rechazo de la API se muestra en el diálogo.
 - **Pedir visita:** solo si el tipo la admite (no Cobranza, Trámite administrativo ni Revisión), la tarea es programada o de campo, no está terminada y no consta visita abierta. Menú «Agendar ahora» / «Enviar a pendientes»; usa `createTaskVisitRequestAndRoute`, que reutiliza la solicitud si ya hay trabajo activo.
-- **Visita:** `visitRequests.list` por origen Tareas y la tarea. Solo con `wfm.dispatch.read` (con solo `wfm.visit_requests.read` responde 403, `visit-requests.service.ts:241-247`); sin él no se pinta la fila. Vigente: la abierta; si no hay, la más reciente. «Ver visita» según `getTicketVisitHref`.
-- **Orden:** `executionOrders.list({ taskId })` con permiso de lectura de órdenes. Vigente: la primera no terminada; si no hay, la primera de la respuesta. Con más de una, «Ver las {n} órdenes» (`?queue=ALL&taskId=`). Con alcance reducido, si no llega ninguna no se afirma «Sin orden»: la fila no se pinta.
-- **Caso:** número y enlace si se puede leer; si no, «Caso vinculado».
-- **Historial:** una sola lista, de lo más reciente a lo más antiguo; reemplaza «Timeline» e «Historial de reasignaciones». `LifecycleTimeline` con «Más reciente», nombre accesible, carga y error de §3.28. «Reasignada» muestra motivo y fecha; en paso 1, sin nombres.
+- **Visita, orden y caso:** un solo `GET /tasks/:id/links` (paso 2; sustituye las tres consultas del paso 1). Ven el resumen quien es responsable de la tarea y quien tiene el permiso completo; la orden, también quien puede abrirla (D4). Solo es enlace lo que se puede abrir. Visita con su estado y la fecha vigente; orden no anulada sin terminar o, si no hay, la más reciente, con «Ver las {n} órdenes» si hay más; caso con número o «Caso vinculado». Si no se puede ver, la fila no se pinta; si no se pudo consultar, se avisa y se reintenta solo ese bloque. Ninguno de los dos casos afirma que no exista ni ofrece «Pedir visita».
+- **Historial:** una sola lista, de lo más reciente a lo más antiguo; reemplaza «Timeline» e «Historial de reasignaciones». `LifecycleTimeline` con «Más reciente», nombre accesible, carga y error de §3.28. «Reasignada» muestra motivo, fecha y, en el paso 2, los nombres; «Bloqueada», su motivo. Un autor sin nombre se omite.
 - **Nombres en paso 1:** el de la fila ya cargada (se conserva tras cambiar el estado); si la responsable es la persona de la sesión, «Tú»; si no, «Responsable asignado».
 
 ## 7. Estados y copy
@@ -208,7 +206,7 @@ Vocabulario: «Historial» (no «Timeline»), «Trámite administrativo» (no «
 | Pedir una cola                          | Parámetro de cola en `GET /tasks`; sin él, la respuesta no cambia                                                     |
 | Conteo por cola                         | Conteos relativos al alcance de quien consulta, con el mismo criterio que el listado                                  |
 | Vencidas y Vencen hoy                   | Corte por día en la zona de la empresa                                                                                |
-| Buscar                                  | Texto sobre número, título y etiqueta del destinatario, dentro del alcance                                            |
+| Buscar                                  | Texto sobre número, título y etiqueta del destinatario, dentro del alcance; sin distinguir mayúsculas ni tildes       |
 | Ordenar por vencimiento                 | `dueAt` en la lista blanca de orden, sin fecha al final                                                               |
 | Filtrar por prioridad y por vencimiento | Filtros de prioridad y de rango de vencimiento en el listado                                                          |
 | Destinos válidos                        | Una sola fuente compartida o expuesta por la API (con fe-platform)                                                    |

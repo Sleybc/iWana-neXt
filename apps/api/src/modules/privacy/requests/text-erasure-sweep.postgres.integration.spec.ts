@@ -965,14 +965,15 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
     );
     await dataSource.query(
       `INSERT INTO ${q}.execution_order_status_transitions
-        (id, tenant_id, execution_order_id, from_status, to_status, changed_at, changed_by, reason)
-       VALUES ($1, $2, $3, 'CREATED', 'ASSIGNED', now(), $4, $5)`,
+        (id, tenant_id, execution_order_id, from_status, to_status, changed_at, changed_by, reason, note)
+       VALUES ($1, $2, $3, 'CREATED', 'ASSIGNED', now(), $4, $5, $6)`,
       [
         randomUUID(),
         ids.tenantId,
         ids.executionOrderMain,
         ids.actorId,
         canary('execution_order_status_transitions', 'reason', 'EO-TRANS'),
+        canary('execution_order_status_transitions', 'note', 'EO-TRANS-NOTE'),
       ],
     );
     // R-12: reverso ligado a la OT principal.

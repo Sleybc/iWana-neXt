@@ -48,11 +48,13 @@ const SECONDARY_TEXT = 'text-sm text-iwana-neutral-800 dark:text-iwana-neutral-3
 export function TaskHistory({ query }: { query: BlockQuery<TaskHistoryEntry[]> }) {
   const timeZone = useOptionalCompanyTimeZone();
   const retryRef = useRef<HTMLButtonElement>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
   const loading = query.status === 'loading';
 
   useEffect(() => {
-    // Solo si el foco se perdió: no se roba de lo que la persona esté usando.
-    if (query.status === 'error' && document.activeElement === document.body) {
+    // Solo si el foco se perdió o sigue donde lo dejó el reintento: no se roba.
+    const active = document.activeElement;
+    if (query.status === 'error' && (active === document.body || active === regionRef.current)) {
       retryRef.current?.focus();
     }
   }, [query.status]);
@@ -63,7 +65,14 @@ export function TaskHistory({ query }: { query: BlockQuery<TaskHistoryEntry[]> }
         <h3 className="mb-2 text-sm font-semibold text-iwana-primary dark:text-white/90">
           Historial
         </h3>
-        <div aria-busy={loading || undefined}>
+        <div
+          ref={regionRef}
+          role="group"
+          aria-label="Historial"
+          tabIndex={-1}
+          aria-busy={loading || undefined}
+          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
           {loading && !query.data ? (
             <>
               <span role="status" className="sr-only">
@@ -83,7 +92,11 @@ export function TaskHistory({ query }: { query: BlockQuery<TaskHistoryEntry[]> }
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={query.reload}
+                  onClick={() => {
+                    // El botón se desmonta al cargar: el foco espera en el bloque.
+                    regionRef.current?.focus();
+                    query.reload();
+                  }}
                 >
                   Reintentar
                 </Button>
@@ -108,7 +121,18 @@ export function TaskHistory({ query }: { query: BlockQuery<TaskHistoryEntry[]> }
                         </span>
                       ) : null}
                     </p>
+                    {entry.responsibles ? (
+                      <p className={SECONDARY_TEXT}>
+                        Antes: {entry.responsibles.previous} · Ahora: {entry.responsibles.next}
+                      </p>
+                    ) : null}
                     {entry.reason ? <p className={SECONDARY_TEXT}>{entry.reason}</p> : null}
+                    {entry.blockReason ? (
+                      <p className={`whitespace-pre-wrap break-words ${SECONDARY_TEXT}`}>
+                        Motivo: {entry.blockReason}
+                      </p>
+                    ) : null}
+                    {entry.actor ? <p className={SECONDARY_TEXT}>Por {entry.actor}</p> : null}
                     <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       {formatTaskDateTime(entry.at, timeZone)}
                     </p>

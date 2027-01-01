@@ -9,7 +9,7 @@
 **Autor:** AI-EM-ARCH
 **Módulos:** MOD11 Ejecución Operativa · MOD09 Programación
 **Relacionado:** [ADR-068](ADR-068-Sincronizacion-OT-Ejecucion-Proyecciones-Operativas.md) (Aprobado) — este ADR **implementa la frontera que aquel declaró** y no la modifica · [ADR-046](ADR-046-Bounded-Context-Tasks-Ejecucion-Operativa.md) (Aprobado) · [ADR-047](ADR-047-Separacion-Programacion-y-OT-Ejecucion.md) (Aprobado) · [ADR-089](ADR-089-Linea-de-Tiempo-de-la-OT-de-Ejecucion.md) (Aprobado)
-**Enmendado por:** [ADR-091](ADR-091-Origen-de-la-OT-Despacho-y-Agenda-Actos-Separados.md) (Aprobado) — acota el alcance de §D1 al caso de la OT agendada
+**Enmendado por:** [ADR-091](ADR-091-Origen-de-la-OT-Despacho-y-Agenda-Actos-Separados.md) (Aprobado) — acota el alcance de §D1 al caso de la OT agendada · [ADR-068](ADR-068-Sincronizacion-OT-Ejecucion-Proyecciones-Operativas.md), enmienda 2027-01-01 — define qué hace §D3 con la visita
 **Spec que lo desarrolla:** `docs/specs/2026-09-14-mod11-correccion-ot-design.md`
 
 ---

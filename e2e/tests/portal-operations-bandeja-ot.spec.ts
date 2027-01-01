@@ -22,6 +22,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import type { TaskLinks } from '../../packages/shared/src/contracts/operations/tasks-detail';
 import { mockCompanyZone } from './helpers/company-time';
 import { seedPortalSession } from './helpers/portal-session';
 import { expectShellInert } from './helpers/shell-inert';
@@ -99,9 +100,14 @@ function buildOrder(pageNumber: number, index: number) {
   };
 }
 
+/** El portal solo pide una tarea por URL si el identificador es un UUID. */
+const taskUuid = (pageNumber: number, index: number) =>
+  `aaaaaaaa-0000-4000-8${String(pageNumber).padStart(3, '0')}-${String(index).padStart(12, '0')}`;
+const GHOST_TASK_ID = taskUuid(999, 0);
+
 function buildTask(pageNumber: number, index: number) {
   return {
-    id: `task-p${pageNumber}-${index}`,
+    id: taskUuid(pageNumber, index),
     taskNumber: `TSK-P${pageNumber}-${index}`,
     type: 'INTERNAL_OPERATION',
     status: 'OPEN',
@@ -417,12 +423,19 @@ async function setupMocks(page: Page, state: MockState) {
     if (/\/tasks\/[^/]+\/(timeline|assignment-history)$/.test(pathname) && method === 'GET') {
       return json([]);
     }
+    if (/\/tasks\/[^/]+\/links$/.test(pathname) && method === 'GET') {
+      return json({
+        visit: { state: 'NONE' },
+        executionOrder: { state: 'NONE' },
+        supportTicket: { state: 'NONE' },
+      } satisfies TaskLinks);
+    }
 
-    // Detalle de tarea por deep link (`?taskId=`): `task-ghost` simula el
+    // Detalle de tarea por deep link (`?taskId=`): `GHOST_TASK_ID` simula el
     // enlace vencido del estado E7; el resto devuelve el registro pedido.
     if (/\/tasks\/[^/]+$/.test(pathname) && method === 'GET') {
       const taskId = pathname.split('/').pop() ?? '';
-      if (taskId === 'task-ghost') {
+      if (taskId === GHOST_TASK_ID) {
         return json({ statusCode: 404, message: 'Tarea no encontrada' }, 404);
       }
       return json({ ...buildTask(1, 0), id: taskId });
@@ -619,7 +632,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await expect(page.getByRole('button', { name: 'Tarea P2-0' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Tarea P2-0' }).click();
-    await expect(page).toHaveURL(/taskId=task-p2-0/);
+    await expect(page).toHaveURL(new RegExp(`taskId=${taskUuid(2, 0)}`, 'u'));
     await expect(page.getByRole('heading', { name: 'Tarea P2-0' })).toBeVisible();
 
     // El drawer del detalle de tarea cierra con Escape (Dialog accesible).
@@ -679,7 +692,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await seedSession(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/dashboard/operations/tasks?taskId=task-ghost');
+    await page.goto(`/dashboard/operations/tasks?taskId=${GHOST_TASK_ID}`);
 
     await expect(page.getByText('No pudimos abrir esta tarea')).toBeVisible();
     await page.getByRole('link', { name: 'Ver todas las tareas' }).click();
@@ -779,7 +792,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await seedSession(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/dashboard/operations/tasks?taskId=task-p1-0&status=OPEN');
+    await page.goto(`/dashboard/operations/tasks?taskId=${taskUuid(1, 0)}&status=OPEN`);
     await expect(page.getByRole('heading', { name: 'Tarea P1-0' })).toBeVisible();
 
     const close = page.getByRole('button', { name: 'Cerrar detalle de la tarea' });

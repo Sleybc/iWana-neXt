@@ -21,6 +21,9 @@ import { ExecutionOrderStatus } from '../../enums/operations';
  *   corrección. Nada de v1 cambia ni se renombra; la lógica de corrección es
  *   B2 (fuera de alcance de esta adenda).
  *
+ * Posterior a v2, sin cambio de forma (2027-01-01): `deriveBlockedMs` no reinicia
+ * un tramo ya abierto con un asiento BLOCKED → BLOCKED.
+ *
  * Fuentes normativas: ADR-089 (D1/D2/D3) y spec 2026-09-14 §4.1/§4.2/§4.3.
  *
  * Lo que este contrato NO contiene, a propósito:
@@ -102,7 +105,8 @@ export function deriveBlockedMs(
     const at = Date.parse(entry.changedAt);
     if (!Number.isFinite(at)) continue;
     if (entry.toStatus === ExecutionOrderStatus.BLOCKED) {
-      blockedSince = at;
+      // Reasignar una orden bloqueada asienta BLOCKED → BLOCKED: el tramo sigue abierto.
+      blockedSince ??= at;
     } else if (entry.fromStatus === ExecutionOrderStatus.BLOCKED && blockedSince !== null) {
       total += Math.max(0, at - blockedSince);
       blockedSince = null;

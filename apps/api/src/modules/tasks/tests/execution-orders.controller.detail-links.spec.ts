@@ -50,6 +50,10 @@ describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () =
       getCompletion: jest.fn().mockResolvedValue({ progress: 0, completed: 0, total: 0 }),
       hasReversibleItemUsage: jest.fn().mockResolvedValue(false),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
+      getLastBlock: jest.fn().mockResolvedValue(null),
+      getSupervisionContext: jest
+        .fn()
+        .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
       computeAllowedActions: jest.fn().mockReturnValue([]),
     }) as unknown as ExecutionOrdersService;
 
@@ -133,7 +137,9 @@ describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () =
       actor,
       new Set(),
       false,
+      undefined,
     );
+    expect(service.getSupervisionContext).not.toHaveBeenCalled();
     expect(detail.allowedActions).toEqual([]);
     expect(detail.subscriber).toBeNull();
     expect(detail.sourceTicket).toBeNull();

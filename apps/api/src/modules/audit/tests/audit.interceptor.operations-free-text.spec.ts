@@ -11,6 +11,7 @@ import { ExecutionOrder } from '@iwana/db';
 import { ExecutionOrderResult, ExecutionOrderStatus } from '@iwana/shared';
 import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { ExecutionOrdersController } from '../../tasks/execution-orders.controller';
+import { TasksService } from '../../tasks/services/tasks.service';
 import { TasksController } from '../../tasks/tasks.controller';
 import { WfmController } from '../../wfm/wfm.controller';
 import {
@@ -52,7 +53,7 @@ const fullTask = () => ({
   taskNumber: 'TSK-0001',
   status: 'OPEN',
   responsibleRefId: ID,
-  ...marked('title', 'description', 'recipientLabel'),
+  ...marked('title', 'description', 'recipientLabel', 'responsibleLabel'),
 });
 
 const fullEvent = () => ({
@@ -86,11 +87,9 @@ describe('AuditInterceptor — órdenes de ejecución sin datos del cliente ni t
   const ORDER_ROUTES: Array<[string, unknown[]]> = [
     ['start', [ID, {}, actor]],
     ['close', [ID, {}, actor]],
-    ['annul', [ID, {}, actor]],
-    ['assign', [ID, {}, actor]],
-    ['block', [ID, {}, actor]],
-    ['unblock', [ID, {}, actor]],
   ];
+  /** Comandos que responden `{ id, status, version }` (contrato v1.10). */
+  const RECEIPT_ROUTES = ['annul', 'assign', 'block', 'unblock', 'unblockSupervised'];
   /** Rutas que no devuelven la orden: recibos, ids y actividades (`description` ya se omite). */
   const OTHER_MUTATIONS = [
     'createEvidenceAsset',
@@ -160,9 +159,19 @@ describe('AuditInterceptor — órdenes de ejecución sin datos del cliente ni t
     },
   );
 
+  it.each(RECEIPT_ROUTES)('%s guarda solo el recibo, igual que responde', async (name) => {
+    const controller = new ExecutionOrdersController(answering(fullOrder()), {} as never);
+
+    const { newValue, response } = await auditedValue(controller, name, 'POST', [ID, {}, actor]);
+
+    const receipt = { id: ID, status: ExecutionOrderStatus.COMPLETED, version: 3 };
+    expect(newValue).toEqual(receipt);
+    expect(response).toEqual(receipt);
+  });
+
   it('toda mutación del controlador está clasificada y se audita', () => {
     expect(mutationHandlers(ExecutionOrdersController).sort()).toEqual(
-      [...ORDER_ROUTES.map(([name]) => name), ...OTHER_MUTATIONS].sort(),
+      [...ORDER_ROUTES.map(([name]) => name), ...RECEIPT_ROUTES, ...OTHER_MUTATIONS].sort(),
     );
     expect(
       mutationHandlers(ExecutionOrdersController).filter((name) =>
@@ -197,6 +206,56 @@ describe('AuditInterceptor — tareas sin destinatario ni texto libre', () => {
 
     expect(newValue).toMatchObject({ id: ID, status: 'OPEN' });
     expect(JSON.stringify(newValue)).not.toContain(MARK);
+  });
+
+  it('bloquear no copia el motivo ni los nombres de las respuestas a la auditoría', async () => {
+    // Servicio real sobre una base doble: la respuesta es la que él arma con el motivo recibido,
+    // así que si lo devolviera llegaría a la auditoría.
+    const manager = {
+      findOne: async () => ({
+        ...fullTask(),
+        tenantId: ID,
+        status: 'IN_PROGRESS',
+        responsibleType: 'USER',
+        ...marked('actorLabel', 'previousResponsibleLabel', 'newResponsibleLabel'),
+      }),
+      save: async (_entity: unknown, value: unknown) => value,
+    };
+    const noop = async () => undefined;
+    const dataSource = {
+      createQueryRunner: () => ({
+        connect: noop,
+        startTransaction: noop,
+        commitTransaction: noop,
+        rollbackTransaction: noop,
+        release: noop,
+        query: noop,
+        manager,
+      }),
+    };
+    const recordWithManager = jest.fn();
+    const service = new TasksService(
+      dataSource as never,
+      { recordWithManager } as never,
+      { findDisplayNamesByIds: async () => new Map([[ID, mark('nombre')]]) } as never,
+      { getOrThrow: () => 'x'.repeat(40) } as never,
+    );
+    const controller = new TasksController(service, {} as never, {} as never);
+
+    const { newValue, response } = await auditedValue(controller, 'transition', 'POST', [
+      ID,
+      { status: 'BLOCKED', notes: mark('motivo') },
+      actor,
+      'ALL',
+    ]);
+
+    expect(recordWithManager.mock.calls[0]![1].payload).toMatchObject({ notes: mark('motivo') });
+    expect(response).toMatchObject({ responsibleLabel: mark('nombre') });
+    expect(JSON.stringify(response)).not.toContain(mark('motivo'));
+    expect(newValue).toMatchObject({ id: ID, status: 'BLOCKED' });
+    expect(JSON.stringify(newValue)).not.toContain(mark('motivo'));
+    expect(JSON.stringify(newValue)).not.toContain(mark('nombre'));
+    expect(JSON.stringify(newValue)).not.toContain(mark('actorLabel'));
   });
 });
 

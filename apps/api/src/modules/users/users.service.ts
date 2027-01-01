@@ -9,6 +9,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { ConfigService } from '@nestjs/config';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -887,6 +888,30 @@ export class UsersService {
       }
       return labels;
     });
+  }
+
+  /**
+   * Como `findDisplayLabelsByIds`, pero solo nombre y apellido (MOD11, C8-1): sin nombre, la
+   * cuenta queda fuera del mapa; nunca el correo. Las eliminadas tampoco salen.
+   */
+  async findDisplayNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    const distinct = [...new Set(ids.filter((id) => isUUID(id)))];
+    if (distinct.length === 0) {
+      return new Map();
+    }
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const users = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.manager.find(User, {
+        where: { id: In(distinct), tenantId },
+        select: ['id', 'firstName', 'lastName'],
+      }),
+    );
+    const names = new Map<string, string>();
+    for (const user of users) {
+      const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
+      if (name) names.set(user.id, name);
+    }
+    return names;
   }
 
   /**

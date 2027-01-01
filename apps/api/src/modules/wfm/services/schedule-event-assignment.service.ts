@@ -1,17 +1,19 @@
 import { ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { ScheduleEvent } from '@iwana/db';
+import { ScheduleEvent, VisitRequest } from '@iwana/db';
 import {
   AuditAction,
   RESCHEDULE_VISIT_ERROR_CODE,
   ScheduleEventStatus,
+  VisitRequestStatus,
   WfmWorkType,
 } from '@iwana/shared';
-import type { EntityManager } from 'typeorm';
+import { In, type EntityManager } from 'typeorm';
 import { AuditService } from '../../audit/audit.service';
 import { UsersService } from '../../users/users.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import {
   WfmEventAssignmentPort,
+  type CancelLinkedEventInput,
   type ReassignLinkedEventInput,
 } from '../ports/wfm-event-assignment.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
@@ -21,9 +23,9 @@ import { isParkedEvent, scheduleEventAuditSnapshot } from './parked-visit';
 import { lockScheduleAssignee } from './schedule-assignee-lock';
 import { assertSchedulableAssignee } from './schedulable-assignee';
 import { ScheduleConflictService } from './schedule-conflict.service';
-import { reassignOpenWorkOrder } from './work-orders.service';
+import { cancelOpenWorkOrder, reassignOpenWorkOrder } from './work-orders.service';
 
-/** Visitas que ocupan al responsable: las que se mueven junto con su orden. */
+/** Visitas que ocupan al responsable: las que se mueven o se cancelan junto con su orden. */
 const MOVABLE_STATUSES = new Set<ScheduleEventStatus>([
   ScheduleEventStatus.DRAFT,
   ScheduleEventStatus.SCHEDULED,
@@ -31,6 +33,16 @@ const MOVABLE_STATUSES = new Set<ScheduleEventStatus>([
   ScheduleEventStatus.EN_ROUTE,
   ScheduleEventStatus.IN_PROGRESS,
 ]);
+
+/** Solicitudes que siguen vivas: las cerradas o rechazadas no vuelven a «por programar». */
+const OPEN_REQUEST_STATUSES = [
+  VisitRequestStatus.PENDING,
+  VisitRequestStatus.NEEDS_CONTEXT,
+  VisitRequestStatus.READY_TO_SCHEDULE,
+  VisitRequestStatus.SCHEDULED,
+  VisitRequestStatus.IN_EXECUTION,
+  VisitRequestStatus.REQUIRES_RESCHEDULE,
+];
 
 /**
  * Adaptador del puerto MOD11→MOD09 de asignación. Sin `WfmModule`: lo cablea un módulo fino para
@@ -69,22 +81,14 @@ export class ScheduleEventAssignmentService extends WfmEventAssignmentPort {
     // Cambiar el técnico de la orden exige una persona activa de la empresa, con o sin visita.
     if (input.technicianChanged) await ensureEligible();
     if (!input.scheduleEventId) return;
-    const event = await manager.findOne(ScheduleEvent, {
-      where: { id: input.scheduleEventId, tenantId },
-      withDeleted: true,
-      lock: { mode: 'pessimistic_write' },
-    });
-    const parked = event !== null && isParkedEvent(event);
-    // Visita borrada: no hay nada que mover, salvo la que está en pendientes (ADR-076 D7).
-    if (!event || (event.deletedAt && !parked)) return;
-    if (event.executionOrderId !== input.executionOrderId) {
-      throw new ConflictException({
-        code: 'EXECUTION_ORDER_EVENT_MISMATCH',
-        message: 'La orden de trabajo no pertenece al evento de agenda indicado.',
-      });
-    }
-    // Cerrada o vencida: no se reactiva; la vencida espera su decisión (ADR-077 D7).
-    if (!MOVABLE_STATUSES.has(event.status)) return;
+    const event = await this.lockOpenLinkedEvent(
+      manager,
+      tenantId,
+      input.scheduleEventId,
+      input.executionOrderId,
+    );
+    if (!event) return;
+    const parked = isParkedEvent(event);
     // Misma persona: no hay cambio, así que un cruce previo no la rechaza.
     if (event.assignedUserId.toLowerCase() === input.assigneeUserId.toLowerCase()) return;
 
@@ -111,6 +115,99 @@ export class ScheduleEventAssignmentService extends WfmEventAssignmentPort {
       },
       manager,
     );
+  }
+
+  async cancelLinkedEventWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    input: CancelLinkedEventInput,
+    actor: Pick<JwtPayload, 'sub'>,
+  ): Promise<void> {
+    const event = await this.lockOpenLinkedEvent(
+      manager,
+      tenantId,
+      input.scheduleEventId,
+      input.executionOrderId,
+    );
+    if (!event) return;
+
+    const parked = isParkedEvent(event);
+    if (event.workOrderId) {
+      await cancelOpenWorkOrder(manager, tenantId, event.workOrderId, actor.sub);
+    }
+    await manager.update(
+      ScheduleEvent,
+      { id: event.id, tenantId },
+      { status: ScheduleEventStatus.CANCELLED, updatedBy: actor.sub },
+    );
+    if (!parked) await manager.softDelete(ScheduleEvent, { id: event.id, tenantId });
+
+    const before = scheduleEventAuditSnapshot(event);
+    await this.auditService.logWithin(
+      {
+        action: parked ? AuditAction.UPDATE : AuditAction.DELETE,
+        entityType: 'ScheduleEvent',
+        entityId: event.id,
+        userId: actor.sub,
+        oldValue: before,
+        newValue: parked
+          ? { ...before, status: ScheduleEventStatus.CANCELLED, fields: ['status'] }
+          : null,
+      },
+      manager,
+    );
+    await manager.update(
+      VisitRequest,
+      { tenantId, scheduleEventId: event.id, status: In(OPEN_REQUEST_STATUSES) },
+      {
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        scheduleEventId: null,
+        workOrderId: null,
+        executionOrderId: null,
+        scheduledByUserId: null,
+        scheduledAt: null,
+      },
+    );
+  }
+
+  async hasClosedVisitRequestWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    executionOrderId: string,
+    options: { lock?: boolean } = {},
+  ): Promise<boolean> {
+    const request = await manager.findOne(VisitRequest, {
+      select: { id: true },
+      where: { tenantId, executionOrderId, status: VisitRequestStatus.CLOSED },
+      ...(options.lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
+    return request !== null;
+  }
+
+  /**
+   * Bloquea la visita de la orden y la devuelve si sigue abierta. `null` si no existe, si ya se
+   * borró (salvo la que está en pendientes, ADR-076 D7), si se cerró o si venció: la vencida
+   * espera su decisión (ADR-077 D7).
+   */
+  private async lockOpenLinkedEvent(
+    manager: EntityManager,
+    tenantId: string,
+    scheduleEventId: string,
+    executionOrderId: string,
+  ): Promise<ScheduleEvent | null> {
+    const event = await manager.findOne(ScheduleEvent, {
+      where: { id: scheduleEventId, tenantId },
+      withDeleted: true,
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!event || (event.deletedAt && !isParkedEvent(event))) return null;
+    if (event.executionOrderId !== executionOrderId) {
+      throw new ConflictException({
+        code: 'EXECUTION_ORDER_EVENT_MISMATCH',
+        message: 'La orden de trabajo no pertenece al evento de agenda indicado.',
+      });
+    }
+    return MOVABLE_STATUSES.has(event.status) ? event : null;
   }
 
   /** Horario operativo (instalaciones) y agenda de la nueva persona. */

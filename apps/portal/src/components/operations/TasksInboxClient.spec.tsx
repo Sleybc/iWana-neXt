@@ -8,7 +8,7 @@
 // QA-49 se conserva íntegro. Se mantienen los dos casos de acreditación del
 // deep link `?taskId=` (spec 2026-09-13 §4.6).
 import type { ReactNode } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey, TaskExecutionMode, TaskStatus } from '@iwana/shared';
 import { emptyPageListMeta } from '@/lib/list-meta';
@@ -74,6 +74,8 @@ jest.mock('@/lib/api-client', () => ({
   assuranceApi: { tickets: { get: jest.fn() } },
   tasksApi: {
     list: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 }),
+    search: jest.fn(),
+    links: jest.fn().mockResolvedValue({}),
     get: jest.fn(),
     create: jest.fn(),
     timeline: jest.fn().mockResolvedValue([]),
@@ -91,9 +93,13 @@ jest.mock('@/lib/api-client', () => ({
 
 const TASKS_PATH = '/dashboard/operations/tasks';
 
+const taskUuid = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const DEEP_ID = taskUuid(901);
+const GHOST_ID = taskUuid(902);
+
 function buildTask(index: number) {
   return {
-    id: `task-${index}`,
+    id: taskUuid(index),
     taskNumber: `TSK-${String(index).padStart(3, '0')}`,
     type: 'INTERNAL_OPERATION',
     status: TaskStatus.OPEN,
@@ -239,7 +245,7 @@ describe('TasksInboxClient', () => {
       limit: 20,
       meta: buildPageMeta({ total: 0 }),
     } as never);
-    searchParamsMock = new URLSearchParams({ taskId: 'task-1', status: 'OPEN' });
+    searchParamsMock = new URLSearchParams({ taskId: taskUuid(1), status: 'OPEN' });
     rerender(<TasksInboxClient />);
     await waitFor(() => expect(screen.queryByRole('table')).not.toBeInTheDocument());
 
@@ -248,7 +254,7 @@ describe('TasksInboxClient', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Tareas' })).toHaveFocus());
   });
 
-  it('un cambio de estado sin `responsibleLabel` en la respuesta conserva el nombre', async () => {
+  it('tras un cambio de estado manda el nombre que devuelve el servidor', async () => {
     const user = userEvent.setup();
     mockUsePermissions.mockReturnValue({
       status: 'ready',
@@ -256,18 +262,17 @@ describe('TasksInboxClient', () => {
         permission === AccessPermissionKey.OPERATIONS_TASKS_TRANSITION,
       hasAnyPermission: () => false,
     });
-    // Responsable ajeno: sin la etiqueta conservada se vería el genérico.
     const row = { ...buildTask(1), responsibleRefId: 'user-777' };
     const page = { data: [row], total: 1, meta: buildPageMeta({ total: 1 }) };
     jest.mocked(tasksApi.list).mockResolvedValue(page as never);
     jest.mocked(tasksApi.transition).mockResolvedValue({
       ...row,
       status: TaskStatus.IN_PROGRESS,
-      responsibleLabel: undefined,
+      responsibleLabel: 'Ana Gil',
     } as never);
     render(<TasksInboxClient />);
     await user.click(await findInTable('Tarea operativa 1'));
-    // La recarga posterior no responde: no puede devolver el nombre que la mezcla perdió.
+    // La recarga posterior no responde: el nombre sale de la respuesta del cambio.
     jest.mocked(tasksApi.list).mockReturnValue(new Promise(() => {}) as never);
 
     await user.click(await screen.findByRole('button', { name: 'Marcar en progreso' }));
@@ -276,7 +281,7 @@ describe('TasksInboxClient', () => {
     expect(
       await drawer.findByText('La tarea pasó de «Abierta» a «En progreso».'),
     ).toBeInTheDocument();
-    expect(drawer.getByText('Laura Ruiz')).toBeInTheDocument();
+    expect(drawer.getByText('Ana Gil')).toBeInTheDocument();
     expect(drawer.queryByText('Responsable asignado')).not.toBeInTheDocument();
   });
 
@@ -286,13 +291,13 @@ describe('TasksInboxClient', () => {
     const { rerender } = render(<TasksInboxClient />);
     await findInTable('Tarea operativa 1');
 
-    await user.click(screen.getByRole('button', { name: 'En progreso' }));
+    await user.click(screen.getByRole('button', { name: 'Bloqueadas' }));
     rerender(<TasksInboxClient />);
 
     await waitFor(() => {
       expect(tasksApi.list).toHaveBeenCalledWith(
         expect.objectContaining({
-          status: TaskStatus.IN_PROGRESS,
+          queue: 'BLOCKED',
           type: 'COLLECTION',
           page: 1,
           limit: 20,
@@ -300,12 +305,12 @@ describe('TasksInboxClient', () => {
       );
     });
     expect(mockReplace).toHaveBeenCalledWith(
-      '/dashboard/operations/tasks?status=IN_PROGRESS&type=COLLECTION',
+      '/dashboard/operations/tasks?queue=BLOCKED&type=COLLECTION',
       expect.objectContaining({ scroll: false }),
     );
   });
 
-  it('la cola «Mías» filtra por el usuario de la sesión', async () => {
+  it('la cola «Mías» la resuelve el servidor: no viaja el identificador', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<TasksInboxClient />);
     await findInTable('Tarea operativa 1');
@@ -314,16 +319,15 @@ describe('TasksInboxClient', () => {
     rerender(<TasksInboxClient />);
 
     await waitFor(() => {
-      expect(tasksApi.list).toHaveBeenCalledWith(
-        expect.objectContaining({ responsibleRefId: 'user-123' }),
-      );
+      expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ queue: 'MINE' }));
     });
+    expect(jest.mocked(tasksApi.list).mock.calls.at(-1)![0]).not.toHaveProperty('responsibleRefId');
     expect(screen.getByRole('button', { name: 'Mías' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it.each([
-    [{ status: 'BLOCKED' }, 'No hay tareas en esta cola'],
-    [{ responsibleRefId: 'user-123' }, 'No tienes tareas asignadas'],
+    [{ queue: 'BLOCKED' }, 'No hay tareas en esta cola'],
+    [{ queue: 'MINE' }, 'No tienes tareas asignadas'],
   ])('cola vacía %o: lo dice y ofrece «Ver todas»', async (params, title) => {
     const user = userEvent.setup();
     jest.mocked(tasksApi.list).mockResolvedValue({
@@ -338,7 +342,10 @@ describe('TasksInboxClient', () => {
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByText('Las demás están en «Todas».')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ver todas' }));
-    expect(mockReplace).toHaveBeenCalledWith('/dashboard/operations/tasks', expect.anything());
+    expect(mockReplace).toHaveBeenCalledWith(
+      '/dashboard/operations/tasks?queue=ALL',
+      expect.anything(),
+    );
   });
 
   it('E2: un filtro que no es de ninguna cola queda en «Todas» con «Limpiar filtros»', async () => {
@@ -458,8 +465,8 @@ describe('TasksInboxClient', () => {
     render(<TasksInboxClient />);
     await findInTable('Tarea operativa 1');
 
-    // Cambio de filtro: dispara la recarga de la lista sin tocar storage.
-    await user.click(screen.getByRole('button', { name: 'En progreso' }));
+    // Cambio de cola: dispara la recarga de la lista sin tocar storage.
+    await user.click(screen.getByRole('button', { name: 'Bloqueadas' }));
 
     expect(setItem).not.toHaveBeenCalled();
     expect(removeItem).not.toHaveBeenCalled();
@@ -470,6 +477,289 @@ describe('TasksInboxClient', () => {
     removeItem.mockRestore();
     clear.mockRestore();
     open?.mockRestore();
+  });
+
+  const page = (rows: unknown[], extra: Record<string, unknown> = {}) =>
+    ({
+      data: rows,
+      total: rows.length,
+      meta: buildPageMeta({ total: rows.length }),
+      ...extra,
+    }) as never;
+  const COUNTS = { ACTIVE: 18, MINE: 4, OVERDUE: 3, DUE_TODAY: 2, BLOCKED: 1, ALL: 52 };
+  const lastList = () => jest.mocked(tasksApi.list).mock.calls.at(-1)![0];
+  const searchBox = () => screen.getByRole('searchbox', { name: 'Buscar tarea' });
+
+  describe('colas del servidor (CA-5, CA-13)', () => {
+    it('sin parámetros abre «Activas», lo que vence primero', async () => {
+      render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      expect(lastList()).toEqual({
+        queue: 'ACTIVE',
+        sortBy: 'dueAt',
+        sortDir: 'asc',
+        page: 1,
+        limit: 20,
+      });
+      expect(screen.getByRole('button', { name: 'Activas' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
+
+    it.each([
+      [{ status: 'IN_PROGRESS' }, { status: 'IN_PROGRESS' }],
+      [{ responsibleRefId: 'user-123' }, { responsibleRefId: 'user-123' }],
+      [{ ticketId: 'TCK-1' }, { ticketId: 'TCK-1' }],
+    ])('el enlace %o sigue filtrando en «Todas», sin reinterpretarse', async (url, params) => {
+      searchParamsMock = new URLSearchParams(url as Record<string, string>);
+      render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      expect(lastList()).toEqual({ ...params, queue: 'ALL', page: 1, limit: 20 });
+    });
+
+    it('los conteos se conservan mientras recarga y se ocultan si no llegan', async () => {
+      const user = userEvent.setup();
+      jest.mocked(tasksApi.list).mockResolvedValue(page([buildTask(1)], { queueCounts: COUNTS }));
+      render(<TasksInboxClient />);
+      expect(await screen.findByRole('button', { name: /^Activas\s*18$/u })).toBeInTheDocument();
+
+      let respond: (value: never) => void = () => {};
+      jest.mocked(tasksApi.list).mockReturnValue(
+        new Promise((resolve) => {
+          respond = resolve;
+        }) as never,
+      );
+      await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+      expect(screen.getByRole('button', { name: /^Activas\s*18$/u })).toBeInTheDocument();
+
+      respond(page([buildTask(1)]));
+      expect(await screen.findByRole('button', { name: 'Activas' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /\d$/u, pressed: true })).not.toBeInTheDocument();
+    });
+  });
+
+  it('«Mías» con un filtro sin resultados no dice que no tengas tareas', async () => {
+    searchParamsMock = new URLSearchParams({ queue: 'MINE', priority: 'HIGH' });
+    jest.mocked(tasksApi.list).mockResolvedValue(page([]));
+    render(<TasksInboxClient />);
+
+    expect(await screen.findByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
+    expect(screen.queryByText('No tienes tareas asignadas')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ status: 'RESOLVED', priority: 'HIGH' }],
+    [{ responsibleRefId: 'user-123', priority: 'HIGH' }],
+  ])(
+    'pulsar «Activas» desde %o quita el filtro de la cola y conserva la prioridad',
+    async (url) => {
+      const user = userEvent.setup();
+      searchParamsMock = new URLSearchParams(url);
+      const { rerender } = render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      await user.click(screen.getByRole('button', { name: 'Activas' }));
+      rerender(<TasksInboxClient />);
+
+      expect(mockReplace).toHaveBeenLastCalledWith(
+        '/dashboard/operations/tasks?queue=ACTIVE&priority=HIGH',
+        expect.anything(),
+      );
+      await waitFor(() => expect(lastList()).toMatchObject({ queue: 'ACTIVE', priority: 'HIGH' }));
+      expect(lastList()).not.toHaveProperty('status');
+      expect(lastList()).not.toHaveProperty('responsibleRefId');
+    },
+  );
+
+  it('elegir «Estado: Resuelta» desde «Activas» pasa a «Todas»', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<TasksInboxClient />);
+    await findInTable('Tarea operativa 1');
+
+    await user.click(screen.getByRole('button', { name: 'Más filtros' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+    await user.click(panel.getByRole('radio', { name: 'Resuelta' }));
+    await user.click(panel.getByRole('button', { name: 'Aplicar' }));
+    rerender(<TasksInboxClient />);
+
+    await waitFor(() =>
+      expect(lastList()).toMatchObject({ queue: 'ALL', status: TaskStatus.RESOLVED }),
+    );
+    expect(screen.getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    [0, 'Aún no hay tareas'],
+    [5, 'No hay tareas en esta cola'],
+  ])('sin parámetros y sin filas, con ALL %i dice «%s»', async (all, title) => {
+    const counts = { ACTIVE: 0, MINE: 0, OVERDUE: 0, DUE_TODAY: 0, BLOCKED: 0, ALL: all };
+    jest.mocked(tasksApi.list).mockResolvedValue(page([], { queueCounts: counts }));
+    render(<TasksInboxClient />);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
+  it('un error sin código usa el texto de la bandeja, nunca el de la API', async () => {
+    const user = userEvent.setup();
+    render(<TasksInboxClient />);
+    await findInTable('Tarea operativa 1');
+    jest.mocked(tasksApi.list).mockRejectedValue(new ApiError(500, 'UNKNOWN', 'detalle interno'));
+
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+
+    expect(await screen.findByText('Revisa tu conexión e inténtalo de nuevo.')).toBeInTheDocument();
+    expect(screen.queryByText(/detalle interno/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/lista anterior/u)).not.toBeInTheDocument();
+  });
+
+  it('una búsqueda fallida con filas dice que la lista es la anterior', async () => {
+    const user = userEvent.setup();
+    const failure = new ApiError(503, 'TASK_SEARCH_HOLDER_CHECK_UNAVAILABLE', 'x');
+    Object.assign(failure, { code: 'TASK_SEARCH_HOLDER_CHECK_UNAVAILABLE' });
+    jest.mocked(tasksApi.search).mockRejectedValue(failure);
+    render(<TasksInboxClient />);
+    await findInTable('Tarea operativa 1');
+
+    await user.type(searchBox(), 'caja');
+
+    expect(await screen.findByText('No pudimos buscar')).toBeInTheDocument();
+    expect(screen.getByText(/Abajo sigue la lista anterior/u)).toBeInTheDocument();
+    expect(screen.queryByText(/no hay resultados/iu)).not.toBeInTheDocument();
+  });
+
+  it('un 503 de zona horaria en la primera carga muestra su texto y «Reintentar»', async () => {
+    const user = userEvent.setup();
+    const failure = new ApiError(503, 'TASK_TIMEZONE_UNAVAILABLE', 'x');
+    Object.assign(failure, { code: 'TASK_TIMEZONE_UNAVAILABLE' });
+    jest.mocked(tasksApi.list).mockRejectedValueOnce(failure);
+    render(<TasksInboxClient />);
+
+    expect(await screen.findByText(/zona horaria de la empresa/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await findInTable('Tarea operativa 1')).toBeInTheDocument();
+  });
+
+  it('un `taskId` que no es UUID avisa del enlace roto sin pedirlo', async () => {
+    searchParamsMock = new URLSearchParams({ taskId: '../users' });
+    render(<TasksInboxClient />);
+
+    expect(await screen.findByText('No pudimos abrir esta tarea')).toBeInTheDocument();
+    expect(tasksApi.get).not.toHaveBeenCalled();
+  });
+
+  describe('buscador (C6-8)', () => {
+    beforeEach(() => {
+      jest.mocked(tasksApi.search).mockReset();
+      jest.mocked(tasksApi.search).mockResolvedValue(page([buildTask(2)]));
+    });
+
+    it('con un carácter sigue el listado; desde dos busca, sin URL ni almacenamiento', async () => {
+      const user = userEvent.setup();
+      const setItem = jest.spyOn(Storage.prototype, 'setItem');
+      render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      await user.type(searchBox(), 'c');
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      expect(tasksApi.search).not.toHaveBeenCalled();
+
+      await user.type(searchBox(), 'aja ');
+      expect(await findInTable('Tarea operativa 2')).toBeInTheDocument();
+      expect(tasksApi.search).toHaveBeenLastCalledWith({
+        search: 'caja',
+        queue: 'ACTIVE',
+        sortBy: 'dueAt',
+        sortDir: 'asc',
+        page: 1,
+        limit: 20,
+      });
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(setItem).not.toHaveBeenCalled();
+      setItem.mockRestore();
+    });
+
+    it('combina con la cola y vuelve a la página 1', async () => {
+      const user = userEvent.setup();
+      searchParamsMock = new URLSearchParams({ queue: 'OVERDUE', page: '3' });
+      const { rerender } = render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      await user.type(searchBox(), 'caja');
+      await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+      rerender(<TasksInboxClient />);
+
+      expect(mockReplace).toHaveBeenLastCalledWith(
+        '/dashboard/operations/tasks?queue=OVERDUE',
+        expect.anything(),
+      );
+      await waitFor(() =>
+        expect(tasksApi.search).toHaveBeenLastCalledWith(
+          expect.objectContaining({ search: 'caja', queue: 'OVERDUE', page: 1 }),
+        ),
+      );
+    });
+
+    it('descarta la respuesta atrasada', async () => {
+      const user = userEvent.setup();
+      let resolveFirst: (value: never) => void = () => {};
+      jest.mocked(tasksApi.search).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }) as never,
+      );
+      render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      await user.type(searchBox(), 'ca');
+      await waitFor(() => expect(tasksApi.search).toHaveBeenCalledTimes(1));
+      await user.type(searchBox(), 'ja');
+      await findInTable('Tarea operativa 2');
+      resolveFirst(page([buildTask(3)]));
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByText('Tarea operativa 3')).not.toBeInTheDocument();
+    });
+
+    it('«Limpiar filtros» borra también el texto', async () => {
+      const user = userEvent.setup();
+      jest.mocked(tasksApi.search).mockResolvedValue(page([]));
+      render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      await user.type(searchBox(), 'nada');
+      await user.click(await screen.findByRole('button', { name: 'Limpiar filtros' }));
+
+      expect(searchBox()).toHaveValue('');
+      expect(await findInTable('Tarea operativa 1')).toBeInTheDocument();
+    });
+
+    it.each([
+      [422, 'TASK_SEARCH_TOO_BROAD', /demasiadas coincidencias/u, false],
+      [503, 'TASK_SEARCH_HOLDER_CHECK_UNAVAILABLE', /comprobar los datos de los clientes/u, true],
+      [503, 'TASK_SEARCH_TIMEOUT', /tardó demasiado/u, true],
+      [500, 'TASK_SEARCH_FAILED', /No pudimos completar la búsqueda/u, true],
+      [503, 'TASK_TIMEZONE_UNAVAILABLE', /zona horaria de la empresa/u, true],
+      [429, 'RATE_LIMIT_EXCEEDED', /muchas consultas seguidas/u, true],
+    ])('%i %s: texto propio y filas conservadas', async (status, code, text, retry) => {
+      const user = userEvent.setup();
+      const failure = new ApiError(status, code, 'mensaje de la API');
+      Object.assign(failure, { status, code });
+      jest.mocked(tasksApi.search).mockRejectedValue(failure);
+      render(<TasksInboxClient />);
+      await findInTable('Tarea operativa 1');
+
+      await user.type(searchBox(), 'caja');
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText('mensaje de la API')).not.toBeInTheDocument();
+      expect(screen.getByRole('table')).toHaveTextContent('Tarea operativa 1');
+      expect(screen.queryByRole('button', { name: 'Reintentar' }) !== null).toBe(retry);
+    });
   });
 
   describe('deep link ?taskId=', () => {
@@ -487,11 +777,11 @@ describe('TasksInboxClient', () => {
         } as never);
         jest.mocked(tasksApi.get).mockResolvedValue({
           ...buildTask(9),
-          id: 'task-deep-009',
+          id: DEEP_ID,
           responsibleRefId: id,
           responsibleLabel: undefined,
         } as never);
-        searchParamsMock = new URLSearchParams({ taskId: 'task-deep-009' });
+        searchParamsMock = new URLSearchParams({ taskId: DEEP_ID });
 
         render(<TasksInboxClient />);
 
@@ -502,24 +792,24 @@ describe('TasksInboxClient', () => {
     );
 
     it('abre el detalle de la tarea llegada por deep link resolviéndola por id', async () => {
-      const linked = { ...buildTask(9), id: 'task-deep-001' };
+      const linked = { ...buildTask(9), id: DEEP_ID };
       jest.mocked(tasksApi.get).mockResolvedValue(linked as never);
-      searchParamsMock = new URLSearchParams({ taskId: 'task-deep-001' });
+      searchParamsMock = new URLSearchParams({ taskId: DEEP_ID });
 
       render(<TasksInboxClient />);
 
       await waitFor(() => {
-        expect(tasksApi.get).toHaveBeenCalledWith('task-deep-001');
+        expect(tasksApi.get).toHaveBeenCalledWith(DEEP_ID);
       });
       // El drawer controlado por props se abre sobre la bandeja.
       expect(await screen.findByText('Tarea operativa 9')).toBeInTheDocument();
-      expect(tasksApi.timeline).toHaveBeenCalledWith('task-deep-001');
-      expect(tasksApi.assignmentHistory).toHaveBeenCalledWith('task-deep-001');
+      expect(tasksApi.timeline).toHaveBeenCalledWith(DEEP_ID);
+      expect(tasksApi.assignmentHistory).toHaveBeenCalledWith(DEEP_ID);
     });
 
     it('muestra la alerta E7 con acción cuando la tarea del enlace no está disponible', async () => {
       jest.mocked(tasksApi.get).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No disponible'));
-      searchParamsMock = new URLSearchParams({ taskId: 'task-ghost' });
+      searchParamsMock = new URLSearchParams({ taskId: GHOST_ID });
 
       render(<TasksInboxClient />);
 
@@ -530,7 +820,7 @@ describe('TasksInboxClient', () => {
 
     it('PROD-UX #4: la alerta E7 cede cuando «Ver todas las tareas» retira el parámetro', async () => {
       jest.mocked(tasksApi.get).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No disponible'));
-      searchParamsMock = new URLSearchParams({ taskId: 'task-ghost' });
+      searchParamsMock = new URLSearchParams({ taskId: GHOST_ID });
 
       const { rerender } = render(<TasksInboxClient />);
       expect(await screen.findByText('No pudimos abrir esta tarea')).toBeInTheDocument();
@@ -546,9 +836,9 @@ describe('TasksInboxClient', () => {
 
     it('PROD-UX #1: el detalle ofrece un control «Cerrar» visible de 44 px que cierra el drawer', async () => {
       const user = userEvent.setup();
-      const linked = { ...buildTask(9), id: 'task-deep-001' };
+      const linked = { ...buildTask(9), id: DEEP_ID };
       jest.mocked(tasksApi.get).mockResolvedValue(linked as never);
-      searchParamsMock = new URLSearchParams({ taskId: 'task-deep-001' });
+      searchParamsMock = new URLSearchParams({ taskId: DEEP_ID });
 
       render(<TasksInboxClient />);
       await screen.findByRole('heading', { name: 'Tarea operativa 9' });
@@ -569,9 +859,9 @@ describe('TasksInboxClient', () => {
 
     it('PROD-UX #1: el cierre no reabre el detalle mientras la URL aún trae `taskId`', async () => {
       const user = userEvent.setup();
-      const linked = { ...buildTask(9), id: 'task-deep-001' };
+      const linked = { ...buildTask(9), id: DEEP_ID };
       jest.mocked(tasksApi.get).mockResolvedValue(linked as never);
-      searchParamsMock = new URLSearchParams({ taskId: 'task-deep-001' });
+      searchParamsMock = new URLSearchParams({ taskId: DEEP_ID });
 
       jest.mocked(tasksApi.get).mockClear();
       // El router real aplica `router.replace` después de que el cierre vacía el
@@ -595,7 +885,7 @@ describe('TasksInboxClient', () => {
       // deep link se resuelve de nuevo.
       searchParamsMock = new URLSearchParams();
       rerender(<TasksInboxClient />);
-      searchParamsMock = new URLSearchParams({ taskId: 'task-deep-001' });
+      searchParamsMock = new URLSearchParams({ taskId: DEEP_ID });
       rerender(<TasksInboxClient />);
       expect(await screen.findByRole('heading', { name: 'Tarea operativa 9' })).toBeInTheDocument();
       expect(tasksApi.get).toHaveBeenCalledTimes(2);
@@ -603,9 +893,9 @@ describe('TasksInboxClient', () => {
 
     it('PROD-UX #7: al cerrar por deep link el foco aterriza en el encabezado de resultados', async () => {
       const user = userEvent.setup();
-      const linked = { ...buildTask(9), id: 'task-deep-001' };
+      const linked = { ...buildTask(9), id: DEEP_ID };
       jest.mocked(tasksApi.get).mockResolvedValue(linked as never);
-      searchParamsMock = new URLSearchParams({ taskId: 'task-deep-001' });
+      searchParamsMock = new URLSearchParams({ taskId: DEEP_ID });
 
       render(<TasksInboxClient />);
       await screen.findByRole('heading', { name: 'Tarea operativa 9' });

@@ -2,7 +2,7 @@
 
 **Fecha:** 2027-01-01 · **Autor:** AI-EM-ARCH
 **Spec:** [2027-01-01-mod11-acciones-ordenes-ux](../specs/2027-01-01-mod11-acciones-ordenes-ux.md) (aprobada por el usuario) · **Plan:** [2027-01-01-mod11-acciones-ordenes](../plans/2027-01-01-mod11-acciones-ordenes.md)
-**Veredicto:** entrega A (solo portal) construida y verificada en local con la API simulada. Sin commit: faltan el commit, la corrida de CI y G6.5. La entrega B (API) no ha empezado.
+**Veredicto:** entregas A (portal) y B (API y pantallas, [plan](../plans/2027-01-01-mod11-acciones-ordenes-b.md)) construidas y verificadas en local. La A está en git desde `592c0f49`; la B, en el commit que añade esta línea, junto con el paso 2 de tareas; sin push. Faltan la corrida de CI y G6.5.
 
 ---
 
@@ -36,32 +36,50 @@ Primera fila a 1440×900: de 498 a 426 px.
 | Revisión de seguridad (`sec-eng`)                   | GO. Dos defectos bajos, corregidos: motivo limitado a los 255 caracteres que guarda el servidor, y texto propio para el 403 |
 | Expectativas cambiadas (`test-change-reviewer`)     | Ninguna regresión oculta; los dos huecos de cobertura quedaron cubiertos                                                    |
 
-CA-1 a CA-11 y CA-13 cumplen; CA-11, salvo con siete filtros activos (§3). CA-12 es parcial por la deuda del menú (§3).
+CA-1 a CA-11 y CA-13 cumplen. CA-11 se acotó en la spec: con siete filtros activos la primera tarjeta queda más abajo (§3). CA-12 quedó completo en la B, al corregir Escape en los menús.
 
 ## 3. Deuda y límites
 
-| Tipo                  | Detalle                                                                                                                                                                                                                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Componente compartido | Con «Más acciones» abierto, Escape cierra también la consola (`packages/ui/src/lib/layer-stack.ts`). Hoy no es alcanzable: la API nunca ofrece dos acciones secundarias. **Condición previa de «Anular orden»**. La prueba «deuda: Escape…» afirma lo que pasa hoy y fallará al corregirlo |
-| Límite de la API      | El motivo de bloqueo y el de reasignación se guardan, pero no se pueden leer en la orden; el diálogo lo dice. Llega con B4                                                                                                                                                                 |
-| Menor                 | En el celular, con siete filtros activos los chips sacan la primera tarjeta de la pantalla                                                                                                                                                                                                 |
-| Menor, previo         | «Aprovisionamiento certificado» muestra dos veces «Estado no disponible»; una anulada conserva sus requisitos como «Pendiente»                                                                                                                                                             |
+| Tipo             | Detalle                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Límite de la API | El motivo de reasignación se guarda, pero no se puede leer en la orden; el diálogo lo dice                                     |
+| Menor            | En el celular, con siete filtros activos los chips sacan la primera tarjeta de la pantalla                                     |
+| Menor, previo    | «Aprovisionamiento certificado» muestra dos veces «Estado no disponible»; una anulada conserva sus requisitos como «Pendiente» |
 
 ## 4. Entrega B
 
-Los cambios de la API que esperaba ya están en git (`14e53705`). Empieza con el visto bueno del usuario y tras acordar el turno en `apps/api/src/modules/tasks` con la sesión de tareas. Contrato en la spec §6 (B1 a B10):
+| Antes                                                                                                            | Después                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Anular no tocaba la visita, y la agenda ya no podía cancelarla                                                   | «Anular orden» cancela la visita abierta en la misma transacción y su solicitud vuelve a quedar por programar |
+| `CREATE_FOLLOW_UP` se ofrecía donde daba 409                                                                     | «Devolver a programación», solo en «Ejecutada con observaciones» y una sola vez                               |
+| Solo quien ejecuta podía desbloquear; la nota se descartaba                                                      | Supervisión desbloquea con nota o reasigna sin perder el bloqueo; la orden muestra «Último bloqueo»           |
+| La pantalla ofrecía acciones que la API rechazaba por sede, y la API aceptaba estados que la pantalla no ofrecía | La misma regla de sede y de estado en `allowedActions` y en cada comando                                      |
+| Sin forma de ver lo vencido                                                                                      | Cola «Atrasadas» y orden propio en cada cola                                                                  |
+| Escape con «Más acciones» abierto cerraba también la consola                                                     | Cierra solo el menú, en todos los menús de web y portal                                                       |
 
-- **Anular orden:** hoy anular no toca la visita y la agenda ya no puede cancelarla después. Ambas cosas irán en una transacción (D3).
-- **Devolver a programación** (D1): exige enmendar ADR-068 decisión 11, el PRD y el HLD de MOD11.
-- **Supervisión sobre Bloqueada** (D4), cola «Atrasadas» (D5), orden por cola y motivos legibles.
-- **Estados sin validar:** `assign`, `block`, `unblock` y `start` aceptan por llamada directa estados que la pantalla no ofrece.
+Contratos: órdenes v1.10, listado v1.2, OpenAPI 1.7.0 y migración tenant 256 (columna `note`, reversible).
 
-Los datos de clientes en la auditoría de órdenes se corrigieron aparte: [INFORME-MOD11-GATE-CIERRE-RESULTADO](INFORME-MOD11-GATE-CIERRE-RESULTADO-v1.0.md). Ese arreglo (`14e53705`) debe instalarse antes o junto con esta entrega.
+| Gate                                                                | Resultado                                                                                                                                                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API: `tasks`, `wfm` y `architecture`, sin caché                     | 106 suites, 2190 pruebas, 0 omitidas. Línea base: 100 y 1953. Incluye las de la sesión de tareas                                                                                                     |
+| `audit`, `access-control`, `network`, `privacy`, `crm` y worker     | 24/344, 37/593, 25/383, 44/303, 137/2387 y 33/382, en verde                                                                                                                                          |
+| Integración PostgreSQL                                              | Acciones de la consola 32, colas 24, migración 256 `up` → `down` → `up`; las de órdenes, agenda, supresión, red, inventario, soporte y clientes, en verde salvo las omitidas (§5, «No verificado»)   |
+| Portal: operaciones, agenda, arquitectura y `api-client`, sin caché | 126 suites, 2241 pruebas                                                                                                                                                                             |
+| `@iwana/ui`                                                         | 120 suites, 1761 pruebas                                                                                                                                                                             |
+| E2E con la API simulada                                             | 156 de 156 (órdenes, campo y paginador) y 219 de 219 en las pantallas con menús. Acciones de la orden: de 52 a 101. Manifiesto: 93 specs y 1366                                                      |
+| Accesibilidad                                                       | axe sin hallazgos en claro y oscuro; 320 px y controles de 44 px                                                                                                                                     |
+| Lint y typecheck                                                    | 0 errores en los paquetes tocados                                                                                                                                                                    |
+| `sec-eng`, `boundary-reviewer` y `contract-drift-reviewer`          | GO. Corregido: rastro de a quién se asignó, nombre en vez de correo, sede al asignar, visita vencida que un aviso tardío reactivaba, falsas discrepancias de sincronización y errores sin documentar |
+| `test-change-reviewer`                                              | Sin regresiones ocultas; una aserción vacía y dos huecos, corregidos                                                                                                                                 |
+
+CA-14, CA-15 y CA-16 cumplen. «Atrasadas» recorre la tabla entera: 6,9 ms con 50 000 órdenes; si crece mucho, índice parcial por fin de ventana.
 
 ## 5. Pendiente
 
-1. Commit, cuando lo pida el usuario. El filtro del caso usa `use-task-case.ts`, de la [bandeja de tareas](INFORME-MOD11-BANDEJA-TAREAS-v1.0.md): ese trabajo va antes o junto. Comparten además `api-client.ts`, `r41-shards.json` y specs E2E: se recomienda un solo commit.
-2. Corrida de CI y G6.5.
-3. Entrega B, con plan propio.
+1. **Decisión del usuario:** plazo de la nota de bloqueo. A los 24 meses del cierre el sistema anonimiza el motivo y el autor del bloqueo, pero no la nota. Si se incluye, hace falta otra migración, que limpie también lo ya anonimizado.
+2. Push, cuando lo pida el usuario. **La API y las pantallas se publican juntas**: con una API antigua la bandeja se queda sin conteos, y con pantallas antiguas «Otro motivo» da error. En la instalación, la migración va primero, y va junto con `14e53705` o después.
+3. Corrida de CI y G6.5.
 
-**No verificado:** nada se probó contra la API real ni con lector de pantalla. En particular, si tras una acción la orden queda un momento pendiente de sincronizar, los botones desaparecen hasta actualizar (el aviso trae «Actualizar detalle»). Los E2E `*-live` se ajustaron por el cambio de textos, pero no se ejecutaron. **Riesgo:** esos textos pueden dar un rojo en la primera corrida de R4.1.
+**Deuda menor:** sin conexión, «Anular orden» y «Devolver a programación» no deshabilitan el botón, aunque no envían y lo explican (`ConfirmDialog` no lo permite); se aparta de la spec §1. El motivo interno de `follow-ups` sigue siendo texto libre para llamadas directas a la API. El control de sincronización lee tablas de la agenda sin puerto, desde antes.
+
+**No verificado:** el navegador contra la API real, lector de pantalla y los E2E `*-live`. En local no corrieron las pruebas que piden un Redis de pruebas o la base compartida: nueve del worker, `network-execution-event.postgres`, cinco casos de `inventory-execution-rejection-projection`, `billing-installation-breakdown` y las que se omiten por su propia guarda. El CI prepara esos servicios. **Riesgo:** un rojo en la primera corrida por esas pruebas o por los textos que cambiaron en los `*-live`. Las órdenes anuladas antes de esta entrega con la visita abierta no se reparan solas; no había botón para anular, así que se esperan pocas o ninguna.

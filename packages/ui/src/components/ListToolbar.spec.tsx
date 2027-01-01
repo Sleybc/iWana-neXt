@@ -353,6 +353,71 @@ describe('ListToolbar · orden', () => {
     expect(menu()).toBeNull();
   });
 
+  it.each([false, true])(
+    'elegir con teclado deja el foco en «Ordenar» (busy tras elegir: %s)',
+    (busy) => {
+      const props = (isBusy: boolean) => ({ busy: isBusy, sort: sort() });
+      render(props(false));
+      act(() => button('Ordenar').focus());
+      act(() => button('Ordenar').click());
+      settle();
+      expect(document.activeElement).toBe(radios()[1]);
+
+      // Intro o Espacio sobre la opción llegan como clic.
+      act(() => (document.activeElement as HTMLElement).click());
+      render(props(busy));
+
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(button('Ordenar'));
+      // Un botón `disabled` perdería el foco en el navegador.
+      expect(button('Ordenar').disabled).toBe(false);
+      expect(button('Ordenar').getAttribute('aria-disabled')).toBe(busy ? 'true' : null);
+    },
+  );
+
+  it('ocupado, «Ordenar» no abre con clic ni con las flechas', () => {
+    render({ busy: true, sort: sort() });
+
+    act(() => button('Ordenar').click());
+    for (const key of ['ArrowDown', 'ArrowUp']) {
+      act(() => {
+        button('Ordenar').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      });
+    }
+    settle();
+
+    expect(menu()).toBeNull();
+    expect(button('Ordenar').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('ocupado, cancela solo las teclas que abren: Escape y los atajos pasan', () => {
+    render({ busy: true, sort: sort() });
+    const cancelled = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      act(() => {
+        button('Ordenar').dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+
+    for (const key of ['ArrowDown', 'ArrowUp', 'Enter', ' ']) {
+      expect(cancelled({ key })).toBe(true);
+    }
+    for (const init of [
+      { key: 'Escape' },
+      { key: 'Tab' },
+      { key: 'F5' },
+      { key: 'f', ctrlKey: true },
+      { key: 'Enter', ctrlKey: true },
+    ]) {
+      expect(cancelled(init)).toBe(false);
+    }
+    // Aun con modificador, ocupado no abre.
+    cancelled({ key: 'ArrowDown', altKey: true });
+    settle();
+    expect(menu()).toBeNull();
+  });
+
   it('bajo md ofrece un Select «Ordenar por» con las mismas opciones', () => {
     const onValueChange = jest.fn();
     render({ sort: sort(onValueChange) });
@@ -403,7 +468,7 @@ describe('ListToolbar · densidad y carga', () => {
     });
 
     expect(button('Más filtros').disabled).toBe(true);
-    expect(button('Ordenar').disabled).toBe(true);
+    expect(button('Ordenar').getAttribute('aria-disabled')).toBe('true');
     expect(container.querySelector<HTMLButtonElement>('[role="combobox"]')!.disabled).toBe(true);
     expect(
       Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]')).every(

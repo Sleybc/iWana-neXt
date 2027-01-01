@@ -2,14 +2,26 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource, EntityManager, QueryFailedError } from 'typeorm';
-import { OperationalTask, TenantContext, runInTenantSchema } from '@iwana/db';
+import { Brackets, DataSource, EntityManager, QueryFailedError, SelectQueryBuilder } from 'typeorm';
+import { OperationalTask, TenantContext, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
 import {
+  isValidTimeZone,
+  TASK_ASSIGNEE_TARGET_STATUSES,
+  TASK_QUEUES,
+  TASK_LIST_ERROR_CODES,
+  TASK_SEARCH_ERROR_CODES,
+  TASK_STATUS_TRANSITIONS,
+  TASK_TERMINAL_STATUSES,
   TaskExecutionMode,
   TaskOriginContext,
   TaskRecipientType,
@@ -19,6 +31,9 @@ import {
   TaskType,
   UserRole,
   UserStatus,
+  type TaskAssignmentHistoryEntry,
+  type TaskQueueCounts,
+  type TaskTimelineEntry,
 } from '@iwana/shared';
 import {
   CreateTaskInput,
@@ -30,11 +45,15 @@ import {
   ListTaskQueryInput,
   ListTaskQuerySchema,
   ListTasksResponseDto,
+  SearchTasksInput,
+  SearchTasksSchema,
   TransitionTaskInput,
   TransitionTaskSchema,
   UpdateTaskInput,
+  TaskRecipientSchema,
   UpdateTaskSchema,
 } from '../dto';
+import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import {
   scopeIncludesAssigned,
@@ -42,7 +61,21 @@ import {
   type ReadAccessScope,
 } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { UsersService } from '../../users/users.service';
+import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
+import { applyPortalSearchStatementTimeout } from '../../search/ports/portal-search-provider.port';
+import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
+import {
+  buildTaskDuePredicate,
+  buildTaskQueuePredicate,
+  type TaskQueueContext,
+} from './task-queues';
+import { applyTaskSearch, sqlStateOf, TASK_SEARCH_STATEMENT_TIMEOUT_MS } from './task-search';
 import { TaskTimelineService } from './task-timeline.service';
+import {
+  withResponsibleLabel,
+  withResponsibleLabels,
+  type LabeledTask,
+} from './task-responsible-labels';
 import { beginTaskIdempotency, recordTaskIdempotency } from './task-create-idempotency';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import { applySort } from '../../../common/pagination/apply-sort';
@@ -53,11 +86,9 @@ const DEFAULT_LIMIT = 25;
 const MAX_TASK_NUMBER_RETRIES = 3;
 
 /**
- * Campos ordenables del recurso OperationalTask.
- * Vacío hasta Ola 2 (creación de índices compuestos).
- * ADR-065 Ola 1.
+ * Lista blanca de orden (ADR-065). Solo se publica en `meta` si la petición trae `queue`.
  */
-const SORTABLE_FIELDS: string[] = [];
+const SORTABLE_FIELDS: string[] = ['dueAt'];
 
 const ALLOWED_RESPONSIBLE_ROLES = new Set<UserRole>([
   UserRole.ADMIN,
@@ -73,56 +104,6 @@ const SALES_ALLOWED_RECIPIENT_TYPES = new Set<TaskRecipientType>([
   TaskRecipientType.PROSPECT,
 ]);
 
-const TERMINAL_STATUSES = new Set<TaskStatus>([TaskStatus.RESOLVED, TaskStatus.CANCELLED]);
-
-const STATUS_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
-  [TaskStatus.OPEN]: [
-    TaskStatus.READY,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.PENDING_INTERNAL,
-    TaskStatus.PENDING_EXTERNAL,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.READY]: [
-    TaskStatus.SCHEDULED,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.SCHEDULED]: [TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED, TaskStatus.CANCELLED],
-  [TaskStatus.IN_PROGRESS]: [
-    TaskStatus.PENDING_INTERNAL,
-    TaskStatus.PENDING_EXTERNAL,
-    TaskStatus.BLOCKED,
-    TaskStatus.RESOLVED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.PENDING_INTERNAL]: [
-    TaskStatus.READY,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.PENDING_EXTERNAL]: [
-    TaskStatus.READY,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.BLOCKED]: [TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED],
-  [TaskStatus.RESOLVED]: [],
-  [TaskStatus.CANCELLED]: [],
-};
-
-const TECHNICIAN_ALLOWED_TARGET_STATUSES = new Set<TaskStatus>([
-  TaskStatus.IN_PROGRESS,
-  TaskStatus.PENDING_INTERNAL,
-  TaskStatus.PENDING_EXTERNAL,
-  TaskStatus.BLOCKED,
-  TaskStatus.RESOLVED,
-]);
-
 /** Tarea con el usuario como responsable (alcance `ASSIGNED`). */
 const isAssignedTo = (task: OperationalTask, actor: JwtPayload): boolean =>
   task.responsibleType === TaskResponsibleType.USER && task.responsibleRefId === actor.sub;
@@ -135,6 +116,7 @@ const isOwnCrmInstallation = (task: OperationalTask, actor: JwtPayload): boolean
 
 @Injectable()
 export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
   private readonly idempotencySecret: string;
 
   constructor(
@@ -142,6 +124,8 @@ export class TasksService {
     private readonly timelineService: TaskTimelineService,
     private readonly usersService: UsersService,
     config: ConfigService,
+    private readonly tenantSettingsReadPort?: SettingsPriorityTenantReadPort,
+    @Optional() private readonly crm?: CrmSubscriberReadPort,
   ) {
     // Como en OT, falla al arrancar si falta el secreto, no en la primera petición.
     this.idempotencySecret = config.getOrThrow<string>('TASK_IDEMPOTENCY_SECRET');
@@ -269,10 +253,57 @@ export class TasksService {
     actor: JwtPayload,
     scope: ReadAccessScope,
   ): Promise<ListTasksResponseDto> {
+    return this.listPage(ListTaskQuerySchema.parse(query), actor, scope);
+  }
+
+  /**
+   * `POST /tasks/search`: el listado con texto. Ningún error ni log lleva el texto buscado; por
+   * eso un fallo de la base no sale tal cual (arrastra los parámetros de la consulta).
+   */
+  async search(
+    input: SearchTasksInput,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<ListTasksResponseDto> {
+    const { search, ...query } = SearchTasksSchema.parse(input);
+    try {
+      return await this.listPage(query, actor, scope, search);
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      if (sqlStateOf(error) === '57014') {
+        throw new ServiceUnavailableException({
+          code: TASK_SEARCH_ERROR_CODES.TIMEOUT,
+          message: 'La búsqueda tardó demasiado. Escribe un texto más preciso.',
+        });
+      }
+      this.logger.error(`Falló la búsqueda de tareas: ${summarizeErrorForLog(error)}`);
+      throw new InternalServerErrorException({
+        code: TASK_SEARCH_ERROR_CODES.FAILED,
+        message: 'No fue posible completar la búsqueda.',
+      });
+    }
+  }
+
+  private async listPage(
+    validated: ReturnType<typeof ListTaskQuerySchema.parse>,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+    search?: string,
+  ): Promise<ListTasksResponseDto> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const validated = ListTaskQuerySchema.parse(query);
+
+    // La zona de la empresa solo se lee si algún predicado corta por día.
+    const needsTimezone = Boolean(validated.queue) || (validated.due ?? 'NONE') !== 'NONE';
+    const queueContext: TaskQueueContext = {
+      actorSub: actor.sub,
+      timezone: needsTimezone ? await this.resolveTenantTimezone(tenantId) : undefined,
+      now: this.currentInstant(),
+    };
 
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      if (search !== undefined) {
+        await applyPortalSearchStatementTimeout(qr, TASK_SEARCH_STATEMENT_TIMEOUT_MS);
+      }
       const qb = qr.manager
         .createQueryBuilder(OperationalTask, 'task')
         .where('task.tenant_id = :tenantId', { tenantId })
@@ -318,6 +349,28 @@ export class TasksService {
       if (validated.ticketId) {
         qb.andWhere('task.ticket_id = :ticketId', { ticketId: validated.ticketId });
       }
+      if (validated.priority) {
+        qb.andWhere('task.priority = :priority', { priority: validated.priority });
+      }
+      if (validated.due) {
+        const predicate = buildTaskDuePredicate(validated.due, queueContext);
+        qb.andWhere(predicate.sql, predicate.params);
+      }
+
+      if (search !== undefined) {
+        await applyTaskSearch(qb, search, this.crm, qr);
+      }
+
+      // CA-12: los conteos salen de un clon con todo el WHERE anterior (tenant, alcance, filtros y
+      // búsqueda); cualquier filtro nuevo va antes de este punto.
+      let queueCounts: TaskQueueCounts | undefined;
+      if (validated.queue) {
+        queueCounts = await this.countQueues(qb, queueContext);
+        if (validated.queue !== 'ALL') {
+          const predicate = buildTaskQueuePredicate(validated.queue, queueContext);
+          qb.andWhere(predicate.sql, predicate.params);
+        }
+      }
 
       const { page, limit } = clampPage(
         validated.page ?? DEFAULT_PAGE,
@@ -327,24 +380,20 @@ export class TasksService {
 
       // Orden dinámico tras el default (patrón O-7(b); applySort puede reemplazar).
       const sortResult = applySort(qb, SORTABLE_FIELDS, validated.sortBy, validated.sortDir);
+      // `applySort` no fija los nulos: las tareas sin fecha van al final en ambos sentidos.
+      if (sortResult.appliedSortDir) {
+        const dir = sortResult.appliedSortDir === 'asc' ? 'ASC' : 'DESC';
+        qb.orderBy('task.due_at', dir, 'NULLS LAST').addOrderBy('task.id', dir);
+      }
 
       const [data, total] = await qb.getManyAndCount();
-      return { data, total, page, limit, sortResult };
+      return { data, total, page, limit, sortResult, queueCounts };
     });
 
-    // F1 (spec §4.7.4): etiqueta de responsable aditiva y opcional, resuelta
-    // con un lookup batch por página (una query, no por fila). Los IDs no
-    // resolubles proyectan null; la forma base no cambia.
-    const responsibleLabels = await this.resolveResponsibleLabels(result.data);
+    const data = await withResponsibleLabels(this.usersService, result.data);
 
     return {
-      data: result.data.map((task) => ({
-        ...task,
-        responsibleLabel:
-          task.responsibleType === TaskResponsibleType.USER
-            ? (responsibleLabels.get(task.responsibleRefId) ?? null)
-            : null,
-      })),
+      data,
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -353,34 +402,60 @@ export class TasksService {
         page: result.page,
         limit: result.limit,
         randomAccess: true,
-        sortableFields: SORTABLE_FIELDS,
+        sortableFields: validated.queue ? SORTABLE_FIELDS : [],
         sortBy: result.sortResult.appliedSortBy ?? undefined,
         sortDir: result.sortResult.appliedSortDir ?? undefined,
       }),
+      ...(result.queueCounts ? { queueCounts: result.queueCounts } : {}),
     };
   }
 
-  /**
-   * Lookup batch de etiquetas de responsable (una query por página).
-   * Solo se consultan responsables de tipo USER con IDs distintos; el resto
-   * proyecta null en el caller. Nunca lanza por IDs legacy no-UUID
-   * (`findDisplayLabelsByIds` los filtra).
-   */
-  private async resolveResponsibleLabels(tasks: OperationalTask[]): Promise<Map<string, string>> {
-    const ids = [
-      ...new Set(
-        tasks
-          .filter((task) => task.responsibleType === TaskResponsibleType.USER)
-          .map((task) => task.responsibleRefId),
-      ),
-    ];
-    if (ids.length === 0) {
-      return new Map();
+  /** Una sola consulta agregada sobre un clon de la consulta del listado. */
+  private async countQueues(
+    qb: SelectQueryBuilder<OperationalTask>,
+    context: TaskQueueContext,
+  ): Promise<TaskQueueCounts> {
+    const countsQb = qb.clone().orderBy().select('COUNT(*)::int', 'ALL');
+    for (const queue of TASK_QUEUES) {
+      if (queue === 'ALL') continue;
+      const predicate = buildTaskQueuePredicate(queue, context);
+      countsQb
+        .addSelect(`COUNT(*) FILTER (WHERE ${predicate.sql})::int`, queue)
+        .setParameters(predicate.params);
     }
-    return this.usersService.findDisplayLabelsByIds(ids);
+    const raw = (await countsQb.getRawOne<Record<string, unknown>>()) ?? {};
+    return Object.fromEntries(
+      TASK_QUEUES.map((queue) => [queue, Number(raw[queue] ?? 0)]),
+    ) as TaskQueueCounts;
   }
 
-  async getById(id: string, actor: JwtPayload, scope: ReadAccessScope): Promise<OperationalTask> {
+  /** Instante de referencia de «hoy»; aislado para las pruebas. */
+  protected currentInstant(): Date {
+    return new Date();
+  }
+
+  /** Zona de la empresa. Sin puerto, sin zona o con zona inválida: 503, nunca la del servidor. */
+  private async resolveTenantTimezone(tenantId: string): Promise<string> {
+    const timezone = (await this.tenantSettingsReadPort?.getSnapshot({ tenantId }))?.timezone;
+    if (typeof timezone !== 'string' || !isValidTimeZone(timezone)) {
+      throw new ServiceUnavailableException({
+        code: TASK_LIST_ERROR_CODES.TIMEZONE_UNAVAILABLE,
+        message: 'Zona horaria del tenant no disponible',
+      });
+    }
+    return timezone;
+  }
+
+  async getById(id: string, actor: JwtPayload, scope: ReadAccessScope): Promise<LabeledTask> {
+    return withResponsibleLabel(this.usersService, await this.findReadableTask(id, actor, scope));
+  }
+
+  /** La tarea si existe y está en el alcance (404 o 403), sin consultar nada más. */
+  async findReadableTask(
+    id: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<OperationalTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -393,28 +468,108 @@ export class TasksService {
     });
   }
 
-  async update(id: string, input: UpdateTaskInput, actor: JwtPayload): Promise<OperationalTask> {
+  /** Historial de cambios con el nombre del autor, resuelto al leer y fuera de `payload`. */
+  async listTimeline(
+    id: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<Array<Omit<TaskTimelineEntry, 'occurredAt'> & { occurredAt: Date }>> {
+    await this.findReadableTask(id, actor, scope);
+    const events = await this.timelineService.listTimeline(id);
+    const names = await this.findNames(events.map((event) => event.actorUserId));
+    return events.map((event) => ({
+      ...event,
+      actorLabel: names.get(event.actorUserId ?? '') ?? null,
+    }));
+  }
+
+  /** Historial de responsables con los nombres del autor, el anterior y el nuevo. */
+  async listAssignmentHistory(
+    id: string,
+    actor: JwtPayload,
+    scope: ReadAccessScope,
+  ): Promise<Array<Omit<TaskAssignmentHistoryEntry, 'createdAt'> & { createdAt: Date }>> {
+    await this.findReadableTask(id, actor, scope);
+    const rows = await this.timelineService.listAssignmentHistory(id);
+    const userRef = (type: TaskResponsibleType, refId: string) =>
+      type === TaskResponsibleType.USER ? refId : null;
+    const names = await this.findNames(
+      rows.flatMap((row) => [
+        row.actorUserId,
+        userRef(row.previousResponsibleType, row.previousResponsibleRefId),
+        userRef(row.newResponsibleType, row.newResponsibleRefId),
+      ]),
+    );
+    const nameOf = (refId: string | null) => names.get(refId ?? '') ?? null;
+    return rows.map((row) => ({
+      ...row,
+      actorLabel: nameOf(row.actorUserId),
+      previousResponsibleLabel: nameOf(
+        userRef(row.previousResponsibleType, row.previousResponsibleRefId),
+      ),
+      newResponsibleLabel: nameOf(userRef(row.newResponsibleType, row.newResponsibleRefId)),
+    }));
+  }
+
+  /** Nombres de una respuesta entera en una sola consulta. */
+  private async findNames(ids: Array<string | null>): Promise<ReadonlyMap<string, string>> {
+    const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+    return wanted.length ? this.usersService.findDisplayNamesByIds(wanted) : new Map();
+  }
+
+  async update(id: string, input: UpdateTaskInput, actor: JwtPayload): Promise<LabeledTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateTaskSchema.parse(input);
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const task = await qr.manager.findOne(OperationalTask, { where: { id, tenantId } });
+    const saved = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const task = await qr.manager.findOne(OperationalTask, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
-      if (TERMINAL_STATUSES.has(task.status)) {
+      if (TASK_TERMINAL_STATUSES.includes(task.status)) {
         throw new BadRequestException('No puedes editar una tarea cerrada o cancelada.');
       }
 
-      await this.assertRecipientIsAllowed(
-        validated.recipientType ?? task.recipientType,
+      // Con otro tipo de destinatario, la referencia y la etiqueta anteriores no valen.
+      const typeChanged =
+        validated.recipientType !== undefined && validated.recipientType !== task.recipientType;
+      const recipientRefId =
         validated.recipientRefId !== undefined
-          ? (validated.recipientRefId ?? null)
-          : task.recipientRefId,
-      );
+          ? validated.recipientRefId
+          : typeChanged
+            ? null
+            : task.recipientRefId;
+      const recipientLabel =
+        validated.recipientLabel !== undefined
+          ? validated.recipientLabel
+          : typeChanged
+            ? null
+            : task.recipientLabel;
+
+      const recipientType = validated.recipientType ?? task.recipientType;
+      // La regla de la creación, solo si se toca el destinatario: uno viejo incompleto no impide
+      // editar otros campos.
+      if (
+        typeChanged ||
+        validated.recipientRefId !== undefined ||
+        validated.recipientLabel !== undefined
+      ) {
+        new ZodValidationPipe(TaskRecipientSchema).transform({
+          recipientType,
+          recipientRefId,
+          recipientLabel,
+        });
+      }
+
+      await this.assertRecipientIsAllowed(recipientType, recipientRefId, qr.manager);
 
       Object.assign(task, {
         ...validated,
+        recipientRefId,
+        recipientLabel,
         dueAt:
           validated.dueAt !== undefined
             ? validated.dueAt
@@ -425,6 +580,7 @@ export class TasksService {
 
       return qr.manager.save(OperationalTask, task);
     });
+    return withResponsibleLabel(this.usersService, saved);
   }
 
   async transitionStatus(
@@ -432,13 +588,14 @@ export class TasksService {
     input: TransitionTaskInput,
     actor: JwtPayload,
     scope: ReadAccessScope,
-  ): Promise<OperationalTask> {
+  ): Promise<LabeledTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = TransitionTaskSchema.parse(input);
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const saved = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       return this.transitionStatusWithManager(qr.manager, tenantId, id, validated, actor, scope);
     });
+    return withResponsibleLabel(this.usersService, saved);
   }
 
   private async transitionStatusWithManager(
@@ -449,14 +606,28 @@ export class TasksService {
     actor: JwtPayload,
     scope: ReadAccessScope,
   ): Promise<OperationalTask> {
-    const task = await manager.findOne(OperationalTask, { where: { id, tenantId } });
+    // Bloquea la fila: dos cambios a la vez no parten del mismo estado (no reabre una resuelta).
+    const task = await manager.findOne(OperationalTask, {
+      where: { id, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!task) {
       throw new NotFoundException('Tarea no encontrada');
     }
     this.assertTaskAccess(task, actor, scope);
     this.assertTransitionAllowed(task, input.status, scope !== 'ALL');
+    // Repetir «Bloqueada» no crea otro evento ni otro motivo (C10-6).
+    if (task.status === TaskStatus.BLOCKED && input.status === TaskStatus.BLOCKED) return task;
 
-    return this.persistStatusWithManager(manager, task, input.status, actor);
+    // El motivo vive solo en el evento `BLOCKED` (C10-1); con otro destino no se guarda.
+    const notes = input.status === TaskStatus.BLOCKED ? input.notes?.trim() : undefined;
+    return this.persistStatusWithManager(
+      manager,
+      task,
+      input.status,
+      actor,
+      notes ? { notes } : {},
+    );
   }
 
   /**
@@ -471,7 +642,11 @@ export class TasksService {
     closure: { status: TaskStatus; executionOrderId: string },
     actor: JwtPayload,
   ): Promise<OperationalTask | null> {
-    const task = await manager.findOne(OperationalTask, { where: { id: taskId, tenantId } });
+    // El llamante ya retiene la orden: el orden de bloqueo es siempre orden y después tarea.
+    const task = await manager.findOne(OperationalTask, {
+      where: { id: taskId, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!task || task.status === closure.status) return task;
 
     return this.persistStatusWithManager(manager, task, closure.status, actor, {
@@ -484,7 +659,7 @@ export class TasksService {
     task: OperationalTask,
     status: TaskStatus,
     actor: JwtPayload,
-    origin: { executionOrderId?: string } = {},
+    detail: { executionOrderId?: string; notes?: string } = {},
   ): Promise<OperationalTask> {
     task.status = status;
     task.resolvedAt = status === TaskStatus.RESOLVED ? new Date() : null;
@@ -496,7 +671,7 @@ export class TasksService {
       taskId: task.id,
       tenantId: task.tenantId,
       eventType: this.mapTransitionEventType(status),
-      payload: { to: status, ...origin },
+      payload: { to: status, ...detail },
       actorUserId: actor.sub,
     });
 
@@ -512,7 +687,10 @@ export class TasksService {
     const validated = LinkScheduleEventSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const task = await qr.manager.findOne(OperationalTask, { where: { id, tenantId } });
+      const task = await qr.manager.findOne(OperationalTask, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
@@ -555,7 +733,10 @@ export class TasksService {
     const validated = LinkTaskWorkOrderSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const task = await qr.manager.findOne(OperationalTask, { where: { id, tenantId } });
+      const task = await qr.manager.findOne(OperationalTask, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
@@ -646,15 +827,22 @@ export class TasksService {
     }
   }
 
+  /** Dentro de una transacción se pasa su `manager`: así no se abre otra conexión. */
   private async assertRecipientIsAllowed(
     recipientType: TaskRecipientType,
     recipientRefId: string | null,
+    manager?: EntityManager,
   ): Promise<void> {
     if (recipientType !== TaskRecipientType.INTERNAL_USER || !recipientRefId) {
       return;
     }
 
-    const user = await this.usersService.findOne(recipientRefId);
+    const user = manager
+      ? await this.usersService.findAccountStateWithManager(manager, recipientRefId)
+      : await this.usersService.findOne(recipientRefId);
+    if (!user) {
+      throw new NotFoundException(`Usuario ${recipientRefId} no encontrado.`);
+    }
     if (user.status !== UserStatus.ACTIVE) {
       throw new BadRequestException('El destinatario interno seleccionado no está activo.');
     }
@@ -669,13 +857,13 @@ export class TasksService {
       return;
     }
 
-    if (!STATUS_TRANSITIONS[task.status].includes(nextStatus)) {
+    if (!TASK_STATUS_TRANSITIONS[task.status].includes(nextStatus)) {
       throw new BadRequestException(
         `La transición ${task.status} -> ${nextStatus} no está permitida para esta tarea.`,
       );
     }
 
-    if (restrictTargets && !TECHNICIAN_ALLOWED_TARGET_STATUSES.has(nextStatus)) {
+    if (restrictTargets && !TASK_ASSIGNEE_TARGET_STATUSES.includes(nextStatus)) {
       throw new ForbiddenException('Con este permiso no puedes ejecutar esta transición.');
     }
   }

@@ -28,6 +28,8 @@ export type CommitmentLens = 'executor' | 'supervision' | 'observer';
 const SUPERVISION_ACTIONS: readonly ExecutionOrderAllowedAction[] = [
   'ASSIGN',
   'REASSIGN',
+  'ANNUL',
+  'UNBLOCK_SUPERVISED',
   'CREATE_FOLLOW_UP',
 ];
 
@@ -85,17 +87,14 @@ const IN_PROGRESS_POOL_HELP =
 const IN_PROGRESS_SUPERVISION_HELP =
   'La ejecución está en curso. Sigue el avance en la lista de requisitos.';
 
-// B0 (UX v1.1 §2 y §5, adenda A1): la orden bloqueada se muestra SIN motivo —no hay
-// fuente de lectura aprobada— y el copy nombra a quién acudir, nunca el dato
-// ausente. Sustituye los tres textos de OLA 1 que pedían «revisar el motivo».
-// Ejecutor (con o sin asignación) y supervisión son las dos celdas vigentes.
+// El motivo del bloqueo se lee en «Último bloqueo»; estos textos solo dicen qué
+// sigue. Ejecutor (con o sin asignación) y supervisión son las dos celdas vigentes.
 export const BLOCKED_ALERT_TITLE = 'Orden bloqueada';
 const BLOCKED_EXECUTOR_DESCRIPTION =
   'La orden está bloqueada. Contacta a supervisión para acordar cómo continuar.';
 const BLOCKED_CAN_UNBLOCK_DESCRIPTION =
   'Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.';
-const BLOCKED_SUPERVISION_DESCRIPTION =
-  'Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.';
+const BLOCKED_SUPERVISION_DESCRIPTION = 'Coordina el siguiente paso.';
 
 const TERMINAL_ASSIGNED_HELP =
   'La orden está cerrada. Puedes consultar el resumen, los requisitos y el historial.';

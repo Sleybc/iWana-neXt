@@ -48,9 +48,11 @@ import { EXECUTION_ORDER_SCHEDULING_PORT } from './ports/execution-order-schedul
 import { EVIDENCE_ASSET_PORT } from './ports/evidence-asset.port';
 import { TaskAssignmentService } from './services/task-assignment.service';
 import { TaskTimelineService } from './services/task-timeline.service';
+import { TaskLinksService } from './services/task-links.service';
 import { TasksService } from './services/tasks.service';
 import { ExecutionOrdersPortalSearchProvider } from './execution-orders-portal-search.provider';
 import { WfmVisitRequestTitularReadModule } from '../wfm/wfm-visit-request-titular-read.module';
+import { WfmTaskVisitReadModule } from '../wfm/wfm-task-visit-read.module';
 import { WfmEventAssignmentModule } from '../wfm/wfm-event-assignment.module';
 import { WfmNonRealizationCauseReadModule } from '../wfm/wfm-non-realization-cause-read.module';
 import { TasksPrivacyModule } from './privacy/tasks-privacy.module';
@@ -69,6 +71,8 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     WfmEventAssignmentModule,
     // El cierre «No ejecutada» valida la causa contra el catálogo de MOD09 (ADR-099 D2).
     WfmNonRealizationCauseReadModule,
+    // Visita de una tarea (`GET /tasks/:id/links`).
+    WfmTaskVisitReadModule,
     UsersModule,
     AccessControlModule,
     AuditModule,
@@ -118,6 +122,7 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     ExecutionOrdersPortalSearchProvider,
     TaskTimelineService,
     TaskAssignmentService,
+    TaskLinksService,
     ExecutionOrderInventoryService,
     ExecutionOrderInventoryReconciliationService,
     ExecutionOrdersService,

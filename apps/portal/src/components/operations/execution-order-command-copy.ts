@@ -1,16 +1,26 @@
 // Comandos de la orden desde la consola (spec 2027-01-01 §1, §1.1 y §3): qué
 // acción de `allowedActions` los habilita, sus textos y la lectura de sus
 // errores. Ni códigos ni mensajes del servidor llegan a la pantalla.
-import type { ExecutionOrderAllowedAction } from '@iwana/shared';
+import {
+  EXECUTION_ORDER_BLOCK_REASON_CODES,
+  EXECUTION_ORDER_BLOCK_RESOLUTION_CODES,
+  type ExecutionOrderAllowedAction,
+  type ExecutionOrderBlockReasonCode,
+  type ExecutionOrderBlockResolutionCode,
+} from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
 
 export type ExecutionOrderCommand =
   | { kind: 'assign' | 'reassign'; assigneeId: string; reason?: string }
-  | { kind: 'block'; reasonCode: string }
-  | { kind: 'unblock'; resolutionCode: string };
+  | { kind: 'block'; reasonCode: ExecutionOrderBlockReasonCode; note?: string }
+  | { kind: 'unblock'; resolutionCode: ExecutionOrderBlockResolutionCode; note?: string }
+  | { kind: 'unblockSupervised'; resolutionCode: ExecutionOrderBlockResolutionCode; note: string }
+  | { kind: 'annul'; reason: string }
+  | { kind: 'followUp' };
 
 export type ExecutionOrderCommandKind = ExecutionOrderCommand['kind'];
 
+/** `title` es el rótulo del botón y, salvo en las confirmaciones, el del diálogo. */
 export const EXECUTION_ORDER_COMMAND_COPY: Readonly<
   Record<
     ExecutionOrderCommandKind,
@@ -41,26 +51,59 @@ export const EXECUTION_ORDER_COMMAND_COPY: Readonly<
     confirm: 'Desbloquear',
     success: 'Orden desbloqueada.',
   },
+  unblockSupervised: {
+    action: 'UNBLOCK_SUPERVISED',
+    title: 'Desbloquear orden',
+    confirm: 'Desbloquear',
+    success: 'Orden desbloqueada.',
+  },
+  annul: {
+    action: 'ANNUL',
+    title: 'Anular orden',
+    confirm: 'Anular orden',
+    success: 'Orden anulada.',
+  },
+  followUp: {
+    action: 'CREATE_FOLLOW_UP',
+    title: 'Devolver a programación',
+    confirm: 'Devolver a programación',
+    success: 'Visita devuelta a programación.',
+  },
 };
 
-/** Listas aprobadas (D2): el valor viaja a la API y nunca se ve. */
-export const EXECUTION_ORDER_BLOCK_REASONS = [
-  { value: 'CUSTOMER_UNAVAILABLE', label: 'Cliente ausente o no permite el ingreso' },
-  { value: 'SITE_ACCESS', label: 'Sin acceso al sitio o al punto de trabajo' },
-  { value: 'MISSING_MATERIAL', label: 'Falta material o equipo' },
-  { value: 'UNSAFE_CONDITIONS', label: 'Condiciones inseguras o de clima' },
-  { value: 'NETWORK_UNAVAILABLE', label: 'Falla en la red' },
-  { value: 'SUPPORT_NEEDED', label: 'Se necesita apoyo de otra persona' },
-  { value: 'OTHER', label: 'Otro motivo' },
-];
+/** Único motivo que envía «Devolver a programación»; nunca se ve. */
+export const EXECUTION_ORDER_RETURN_REASON_CODE = 'RETURN_TO_SCHEDULING';
 
-export const EXECUTION_ORDER_BLOCK_RESOLUTIONS = [
-  { value: 'CUSTOMER_AVAILABLE', label: 'El cliente atendió o permitió el ingreso' },
-  { value: 'ACCESS_RESTORED', label: 'Ya hay acceso al sitio' },
-  { value: 'RESOURCE_AVAILABLE', label: 'Llegó el material, el equipo o el apoyo' },
-  { value: 'CONDITIONS_OK', label: 'Las condiciones ya permiten trabajar' },
-  { value: 'OTHER', label: 'Otra solución' },
-];
+export const EXECUTION_ORDER_PRIVACY_HELP =
+  'No escribas nombres, documentos, teléfonos ni direcciones de clientes.';
+
+/** Listas aprobadas (D2): el valor viaja a la API y nunca se ve. */
+const BLOCK_REASON_LABELS: Readonly<Record<ExecutionOrderBlockReasonCode, string>> = {
+  CUSTOMER_UNAVAILABLE: 'Cliente ausente o no permite el ingreso',
+  SITE_ACCESS: 'Sin acceso al sitio o al punto de trabajo',
+  MISSING_MATERIAL: 'Falta material o equipo',
+  UNSAFE_CONDITIONS: 'Condiciones inseguras o de clima',
+  NETWORK_UNAVAILABLE: 'Falla en la red',
+  SUPPORT_NEEDED: 'Se necesita apoyo de otra persona',
+  OTHER: 'Otro motivo',
+};
+
+const BLOCK_RESOLUTION_LABELS: Readonly<Record<ExecutionOrderBlockResolutionCode, string>> = {
+  CUSTOMER_AVAILABLE: 'El cliente atendió o permitió el ingreso',
+  ACCESS_RESTORED: 'Ya hay acceso al sitio',
+  RESOURCE_AVAILABLE: 'Llegó el material, el equipo o el apoyo',
+  CONDITIONS_OK: 'Las condiciones ya permiten trabajar',
+  OTHER: 'Otra solución',
+};
+
+export const EXECUTION_ORDER_BLOCK_REASONS = EXECUTION_ORDER_BLOCK_REASON_CODES.map((value) => ({
+  value,
+  label: BLOCK_REASON_LABELS[value],
+}));
+
+export const EXECUTION_ORDER_BLOCK_RESOLUTIONS = EXECUTION_ORDER_BLOCK_RESOLUTION_CODES.map(
+  (value) => ({ value, label: BLOCK_RESOLUTION_LABELS[value] }),
+);
 
 export const EXECUTION_ORDER_ASSIGN_NEEDS_PLANNING =
   'Para asignar desde aquí necesitas acceso a la planificación de la agenda. Pídelo a quien administra los accesos.';
@@ -75,16 +118,31 @@ export interface ExecutionOrderCommandFailure {
   closeOnly?: boolean;
   /** La persona elegida dejó de ser elegible: la lista se vuelve a pedir. */
   reloadPeople?: boolean;
+  /** El mensaje va en este campo de texto, no en el aviso del diálogo. */
+  field?: 'note' | 'reason';
 }
 
 /** Errores que dejan vieja la orden en pantalla: hay que releerla antes de explicar. */
 export function executionOrderCommandNeedsReread(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    ['VERSION_CONFLICT', 'TERMINAL_EXECUTION_ORDER', 'EXECUTION_ORDER_EVENT_MISMATCH'].includes(
-      error.code,
-    )
+    [
+      'VERSION_CONFLICT',
+      'TERMINAL_EXECUTION_ORDER',
+      'EXECUTION_ORDER_EVENT_MISMATCH',
+      'EXECUTION_ORDER_STATUS_NOT_ALLOWED',
+      'REASSIGN_REASON_REQUIRED',
+      'FOLLOW_UP_NOT_ALLOWED',
+    ].includes(error.code)
   );
+}
+
+/** El servidor solo rechaza por contenido el texto libre que trae datos de clientes. */
+function rejectedTextField(details: unknown): 'note' | 'reason' | undefined {
+  if (typeof details !== 'object' || details === null) return undefined;
+  const fields: unknown = Reflect.get(details, 'fieldErrors');
+  if (typeof fields !== 'object' || fields === null) return undefined;
+  return (['note', 'reason'] as const).find((field) => field in fields);
 }
 
 export function describeExecutionOrderCommandError(
@@ -100,6 +158,17 @@ export function describeExecutionOrderCommandError(
       };
     case 'TERMINAL_EXECUTION_ORDER':
       return { message: 'La orden ya está cerrada y no admite cambios.', closeOnly: true };
+    case 'EXECUTION_ORDER_STATUS_NOT_ALLOWED':
+    case 'FOLLOW_UP_NOT_ALLOWED':
+      return { message: EXECUTION_ORDER_ACTION_GONE, closeOnly: true };
+    case 'REASSIGN_REASON_REQUIRED':
+      return { message: 'Escribe el motivo: la orden está bloqueada.', field: 'reason' };
+    case 'VALIDATION_ERROR': {
+      const field = rejectedTextField(error.details);
+      return field
+        ? { message: EXECUTION_ORDER_PRIVACY_HELP, field }
+        : { message: GENERIC_FAILURE };
+    }
     case 'SCHEDULE_EVENT_CONFLICT':
       return {
         message: `${personName} ya tiene una visita a esa hora. Elige otra persona o cambia el horario en la agenda.`,

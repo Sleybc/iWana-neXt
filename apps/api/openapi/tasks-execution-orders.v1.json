@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "iWana Operations Execution Orders API",
-    "description": "Contrato v1.6.0 aditivo para MOD11 — OT de ejecución. Fuentes: ADR-068 y docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md. v1.5.0 (2026-10-06): RegisterItemUsageCommand acepta requirementKey opcional para consumos nuevos; ExecutionOrderItemUsage responde requirementKey como string nullable explícito. Los consumos históricos permanecen null y no se atribuye procedencia retrospectiva. v1.6.0 (2026-11-18, spec 2026-11-18 MOD11 consola §4): ExecutionOrderDetail gana subscriber, sourceTicket y visit, opcionales y nulables; null sin el permiso del módulo destino (crm.subscribers.read, list o read_assigned; assurance.tickets.read o read_assigned; wfm.schedule.read), con titular bloqueado o suprimido, o sin origen. Sin teléfono ni documento.",
-    "version": "1.6.0"
+    "description": "Contrato v1.7.0 para MOD11 — OT de ejecución. Fuentes: ADR-068 y docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md. v1.5.0 (2026-10-06): RegisterItemUsageCommand acepta requirementKey opcional para consumos nuevos; ExecutionOrderItemUsage responde requirementKey como string nullable explícito. Los consumos históricos permanecen null y no se atribuye procedencia retrospectiva. v1.6.0 (2026-11-18, spec 2026-11-18 MOD11 consola §4): ExecutionOrderDetail gana subscriber, sourceTicket y visit, opcionales y nulables; null sin el permiso del módulo destino (crm.subscribers.read, list o read_assigned; assurance.tickets.read o read_assigned; wfm.schedule.read), con titular bloqueado o suprimido, o sin origen. Sin teléfono ni documento. v1.7.0 (2027-01-01, contrato compartido v1.10): acciones ANNUL y UNBLOCK_SUPERVISED, rutas annul y unblock-supervised, lastBlock en ExecutionOrderDetail, listas cerradas de motivos y soluciones del bloqueo, y recibo ExecutionOrderCommandReceipt en lugar del detalle al asignar, anular, bloquear y desbloquear.",
+    "version": "1.7.0"
   },
   "servers": [{ "url": "/api/v1" }],
   "tags": [{ "name": "tasks-execution-orders" }],
@@ -176,6 +176,11 @@
               "NOT_FOUND",
               "VERSION_CONFLICT",
               "EXECUTION_ORDER_NOT_STARTED",
+              "EXECUTION_ORDER_STATUS_NOT_ALLOWED",
+              "TERMINAL_EXECUTION_ORDER",
+              "EXECUTION_ORDER_EVENT_MISMATCH",
+              "REASSIGN_REASON_REQUIRED",
+              "FOLLOW_UP_NOT_ALLOWED",
               "IDEMPOTENCY_CONFLICT",
               "IDEMPOTENCY_EXPIRED",
               "TRANSITION_CONFLICT",
@@ -205,6 +210,8 @@
           "REGISTER_EVIDENCE",
           "BLOCK",
           "UNBLOCK",
+          "UNBLOCK_SUPERVISED",
+          "ANNUL",
           "CLOSE",
           "CREATE_FOLLOW_UP",
           "OPEN"
@@ -379,6 +386,11 @@
             "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderVisitLink" }],
             "nullable": true,
             "description": "v1.6.0. Nulo sin wfm.schedule.read o sin evento de agenda."
+          },
+          "lastBlock": {
+            "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderLastBlock" }],
+            "nullable": true,
+            "description": "v1.7.0. Último bloqueo y su solución; nulo si la orden nunca se bloqueó."
           }
         }
       },
@@ -415,7 +427,12 @@
         "properties": {
           "assigneeType": { "type": "string", "enum": ["TECHNICIAN", "CREW"] },
           "assigneeId": { "type": "string" },
-          "reason": { "type": "string", "maxLength": 1000 }
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true,
+            "description": "Obligatorio al reasignar una orden bloqueada."
+          }
         }
       },
       "StartExecutionOrderCommand": {
@@ -495,8 +512,24 @@
         "additionalProperties": false,
         "required": ["reasonCode"],
         "properties": {
-          "reasonCode": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "note": { "type": "string", "maxLength": 2000 }
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER_UNAVAILABLE",
+              "SITE_ACCESS",
+              "MISSING_MATERIAL",
+              "UNSAFE_CONDITIONS",
+              "NETWORK_UNAVAILABLE",
+              "SUPPORT_NEEDED",
+              "OTHER"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Obligatoria con OTHER. Sin datos personales."
+          }
         }
       },
       "UnblockExecutionOrderCommand": {
@@ -504,8 +537,141 @@
         "additionalProperties": false,
         "required": ["resolutionCode"],
         "properties": {
-          "resolutionCode": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "note": { "type": "string", "maxLength": 2000 }
+          "resolutionCode": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER_AVAILABLE",
+              "ACCESS_RESTORED",
+              "RESOURCE_AVAILABLE",
+              "CONDITIONS_OK",
+              "OTHER"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Obligatoria con OTHER. Sin datos personales."
+          }
+        }
+      },
+      "UnblockSupervisedExecutionOrderCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resolutionCode", "note"],
+        "properties": {
+          "resolutionCode": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER_AVAILABLE",
+              "ACCESS_RESTORED",
+              "RESOURCE_AVAILABLE",
+              "CONDITIONS_OK",
+              "OTHER"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Siempre obligatoria. Sin datos personales."
+          }
+        }
+      },
+      "AnnulExecutionOrderCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "properties": {
+          "reason": { "type": "string", "minLength": 10, "maxLength": 500 }
+        }
+      },
+      "ExecutionOrderCommandReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "version"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CREATED",
+              "ASSIGNED",
+              "EN_ROUTE",
+              "IN_PROGRESS",
+              "BLOCKED",
+              "COMPLETED",
+              "COMPLETED_WITH_OBSERVATIONS",
+              "NOT_EXECUTED",
+              "CANCELLED"
+            ]
+          },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "ExecutionOrderBlockActor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "displayLabel": { "type": "string" }
+        }
+      },
+      "ExecutionOrderBlockResolution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resolutionCode", "note", "resolvedAt", "resolvedBy"],
+        "properties": {
+          "resolutionCode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "CUSTOMER_AVAILABLE",
+              "ACCESS_RESTORED",
+              "RESOURCE_AVAILABLE",
+              "CONDITIONS_OK",
+              "OTHER",
+              null
+            ]
+          },
+          "note": { "type": "string", "nullable": true },
+          "resolvedAt": { "type": "string", "format": "date-time" },
+          "resolvedBy": {
+            "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderBlockActor" }],
+            "nullable": true
+          }
+        }
+      },
+      "ExecutionOrderLastBlock": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reasonCode", "note", "blockedAt", "blockedBy", "resolution"],
+        "properties": {
+          "reasonCode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "CUSTOMER_UNAVAILABLE",
+              "SITE_ACCESS",
+              "MISSING_MATERIAL",
+              "UNSAFE_CONDITIONS",
+              "NETWORK_UNAVAILABLE",
+              "SUPPORT_NEEDED",
+              "OTHER",
+              null
+            ]
+          },
+          "note": { "type": "string", "nullable": true },
+          "blockedAt": { "type": "string", "format": "date-time" },
+          "blockedBy": {
+            "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderBlockActor" }],
+            "nullable": true
+          },
+          "resolution": {
+            "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderBlockResolution" }],
+            "nullable": true
+          }
         }
       },
       "CloseExecutionOrderCommand": {
@@ -1319,7 +1485,7 @@
             "description": "OT asignada.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ExecutionOrderDetail" }
+                "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }
               }
             }
           },
@@ -1396,7 +1562,7 @@
             "description": "OT bloqueada.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ExecutionOrderDetail" }
+                "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }
               }
             }
           },
@@ -1435,7 +1601,85 @@
             "description": "OT desbloqueada.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ExecutionOrderDetail" }
+                "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/tasks/execution-orders/{id}/unblock-supervised": {
+      "post": {
+        "tags": ["tasks-execution-orders"],
+        "operationId": "unblockExecutionOrderSupervised",
+        "summary": "Desbloquear OT por supervisión",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.supervise"] },
+        "parameters": [
+          { "$ref": "#/components/parameters/ExecutionOrderId" },
+          { "$ref": "#/components/parameters/IfMatch" },
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/CorrelationId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UnblockSupervisedExecutionOrderCommand" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OT desbloqueada.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/tasks/execution-orders/{id}/annul": {
+      "post": {
+        "tags": ["tasks-execution-orders"],
+        "operationId": "annulExecutionOrder",
+        "summary": "Anular OT por error y cancelar su visita",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.supervise"] },
+        "parameters": [
+          { "$ref": "#/components/parameters/ExecutionOrderId" },
+          { "$ref": "#/components/parameters/IfMatch" },
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/CorrelationId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AnnulExecutionOrderCommand" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OT anulada.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }
               }
             }
           },
@@ -1533,7 +1777,8 @@
       "post": {
         "tags": ["tasks-execution-orders"],
         "operationId": "createExecutionOrderFollowUp",
-        "summary": "Crear seguimiento vinculado a la OT",
+        "summary": "Devolver la visita a programación",
+        "description": "Solo desde una orden completada con observaciones cuya solicitud de visita siga cerrada y apunte a ella; si no, 409 FOLLOW_UP_NOT_ALLOWED. Al agendar de nuevo nace otra orden.",
         "x-required-permissions": { "allOf": ["operations.execution_orders.supervise"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },
@@ -1550,7 +1795,7 @@
         },
         "responses": {
           "201": {
-            "description": "Seguimiento creado.",
+            "description": "Devolución aceptada; se proyecta en segundo plano.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/FollowUpReceipt" }

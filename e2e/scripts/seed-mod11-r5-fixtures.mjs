@@ -221,7 +221,7 @@ async function createAssignedOrder(
   const order = orderResult.body?.data ?? orderResult.body;
   const validStatus =
     fixtureKey === 'NVDA-BLOCKED'
-      ? ['ASSIGNED', 'BLOCKED'].includes(order.status)
+      ? ['ASSIGNED', 'IN_PROGRESS', 'BLOCKED'].includes(order.status)
       : order.status === 'ASSIGNED';
   assert(validStatus, `Unexpected ${fixtureKey} order status (${order.status}).`);
   return {
@@ -515,6 +515,21 @@ async function main() {
       'NVDA-BLOCKED',
       27,
     );
+    // Solo se bloquea una orden en progreso: primero se inicia y se usa la versión nueva.
+    if (blocked.status === 'ASSIGNED') {
+      const startResponse = await api(`/tasks/execution-orders/${blocked.id}/start`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${techToken}`,
+          'content-type': 'application/json',
+          'If-Match': String(blocked.version),
+          'Idempotency-Key': `srqa-r5-start-${blocked.id}`,
+        },
+        body: JSON.stringify({}),
+      });
+      assert(startResponse.response.ok, `Start API failed (${startResponse.response.status}).`);
+      blocked.version = Number((startResponse.body?.data ?? startResponse.body).version);
+    }
     if (blocked.status !== 'BLOCKED') {
       const blockResponse = await api(`/tasks/execution-orders/${blocked.id}/block`, {
         method: 'POST',
@@ -525,7 +540,7 @@ async function main() {
           'Idempotency-Key': `srqa-r5-block-${blocked.id}`,
         },
         body: JSON.stringify({
-          reasonCode: 'SIN_ACCESO',
+          reasonCode: 'SITE_ACCESS',
           note: 'Fixture sintético para guion NVDA R5.',
         }),
       });

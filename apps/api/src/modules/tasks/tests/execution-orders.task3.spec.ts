@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { HttpException, ConflictException } from '@nestjs/common';
 import { runInTenantSchema, ExecutionOrderOutboxEvent } from '@iwana/db';
 import {
+  AccessPermissionKey,
   ExecutionOrderItemAction,
   ExecutionOrderResult,
   ExecutionOrderStatus,
@@ -213,86 +214,64 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
   // ── Supervisor actions ────────────────────────────────────────────────────
 
   describe('supervisor — todos los estados', () => {
-    it('estado CREATED: ASSIGN', () => {
-      const order = mockOrder({ status: ExecutionOrderStatus.CREATED });
-      const actions = service.computeAllowedActions(
-        order as never,
+    const offered = (
+      overrides: Record<string, unknown>,
+      supervision?: { supervisesSite: boolean; canReturnToScheduling: boolean },
+    ) =>
+      service.computeAllowedActions(
+        mockOrder({ assignedTechnicianId: 'tech-001', ...overrides }) as never,
         supervisorActor(),
         permissionsFor(supervisorActor()),
+        false,
+        supervision,
       );
-      expect(actions).toContain('ASSIGN');
-      expect(actions).not.toContain('REASSIGN');
-      expect(actions).not.toContain('START');
+    const site = { supervisesSite: true, canReturnToScheduling: false };
+    const returnable = { supervisesSite: true, canReturnToScheduling: true };
+
+    it.each([
+      [ExecutionOrderStatus.CREATED, ['ASSIGN', 'ANNUL']],
+      [ExecutionOrderStatus.ASSIGNED, ['REASSIGN', 'ANNUL']],
+      [ExecutionOrderStatus.EN_ROUTE, ['REASSIGN', 'ANNUL']],
+      [ExecutionOrderStatus.IN_PROGRESS, ['ANNUL']],
+      [ExecutionOrderStatus.BLOCKED, ['UNBLOCK_SUPERVISED', 'REASSIGN', 'ANNUL']],
+    ])('estado %s: %j', (status, expected) => {
+      expect(offered({ status }, site)).toEqual(expected);
+      // «Devolver a programación» solo sale de una orden cerrada.
+      expect(offered({ status }, returnable)).toEqual(expected);
     });
 
-    it('estado ASSIGNED: REASSIGN, CREATE_FOLLOW_UP', () => {
-      const order = mockOrder({
-        status: ExecutionOrderStatus.ASSIGNED,
-        assignedTechnicianId: 'tech-001',
-      });
-      const actions = service.computeAllowedActions(
-        order as never,
-        supervisorActor(),
-        permissionsFor(supervisorActor()),
-      );
-      expect(actions).toContain('REASSIGN');
-      expect(actions).toContain('CREATE_FOLLOW_UP');
-      expect(actions).not.toContain('ASSIGN');
+    it.each(terminalStatuses)('estado %s: solo devolver a programación, si procede', (status) => {
+      expect(offered({ status }, returnable)).toEqual(['CREATE_FOLLOW_UP']);
+      expect(offered({ status }, site)).toEqual([]);
     });
 
-    it('estado EN_ROUTE: REASSIGN, CREATE_FOLLOW_UP', () => {
-      const order = mockOrder({
-        status: ExecutionOrderStatus.EN_ROUTE,
-        assignedTechnicianId: 'tech-001',
-      });
-      const actions = service.computeAllowedActions(
-        order as never,
-        supervisorActor(),
-        permissionsFor(supervisorActor()),
-      );
-      expect(actions).toContain('REASSIGN');
-      expect(actions).toContain('CREATE_FOLLOW_UP');
-    });
-
-    it('estado IN_PROGRESS: CREATE_FOLLOW_UP', () => {
-      const order = mockOrder({
-        status: ExecutionOrderStatus.IN_PROGRESS,
-        assignedTechnicianId: 'tech-001',
-      });
-      const actions = service.computeAllowedActions(
-        order as never,
-        supervisorActor(),
-        permissionsFor(supervisorActor()),
-      );
-      expect(actions).toContain('CREATE_FOLLOW_UP');
-      expect(actions).not.toContain('REASSIGN');
-      expect(actions).not.toContain('START');
-    });
-
-    it('estado BLOCKED: CREATE_FOLLOW_UP', () => {
-      const order = mockOrder({
-        status: ExecutionOrderStatus.BLOCKED,
-        assignedTechnicianId: 'tech-001',
-      });
-      const actions = service.computeAllowedActions(
-        order as never,
-        supervisorActor(),
-        permissionsFor(supervisorActor()),
-      );
-      expect(actions).toContain('CREATE_FOLLOW_UP');
-    });
-
-    terminalStatuses.forEach((status) => {
-      it(`estado ${status}: CREATE_FOLLOW_UP`, () => {
-        const order = mockOrder({ status, assignedTechnicianId: 'tech-001' });
-        const actions = service.computeAllowedActions(
-          order as never,
-          supervisorActor(),
-          permissionsFor(supervisorActor()),
+    it.each(Object.values(ExecutionOrderStatus))(
+      'estado %s sin supervisar la sede: ninguna acción de supervisión',
+      (status) => {
+        expect(offered({ status })).toEqual([]);
+        expect(offered({ status }, { supervisesSite: false, canReturnToScheduling: true })).toEqual(
+          [],
         );
-        expect(actions).toContain('CREATE_FOLLOW_UP');
-        expect(actions).not.toContain('START');
-      });
+      },
+    );
+
+    it('asignado con las claves de ejecutar y supervisar: solo desbloqueo por supervisión', () => {
+      const actions = service.computeAllowedActions(
+        mockOrder({
+          status: ExecutionOrderStatus.BLOCKED,
+          assignedTechnicianId: 'sup-001',
+        }) as never,
+        supervisorActor(),
+        new Set([
+          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
+          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+          AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+        ]),
+        false,
+        site,
+      );
+      // `/unblock` le responde 404 (D-3: quien supervisa no ejecuta), así que no se le ofrece.
+      expect(actions).toEqual(['UNBLOCK_SUPERVISED', 'REASSIGN', 'ANNUL']);
     });
   });
 
@@ -371,9 +350,11 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         order as never,
         supervisorActor('admin-001', UserRole.ADMIN),
         permissionsFor(supervisorActor('admin-001', UserRole.ADMIN)),
+        false,
+        { supervisesSite: true, canReturnToScheduling: false },
       );
       // ADMIN gets supervise actions only
-      expect(actions).toContain('CREATE_FOLLOW_UP');
+      expect(actions).toContain('ANNUL');
       const executeActions: ExecutionOrderAllowedAction[] = [
         'START',
         'REGISTER_ACTIVITY',
@@ -412,7 +393,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.CREATED,
         assignedTech: false,
         role: UserRole.NOC,
-        expected: ['ASSIGN'],
+        expected: ['ASSIGN', 'ANNUL'],
       },
       {
         status: ExecutionOrderStatus.ASSIGNED,
@@ -424,7 +405,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.ASSIGNED,
         assignedTech: false,
         role: UserRole.NOC,
-        expected: ['REASSIGN', 'CREATE_FOLLOW_UP'],
+        expected: ['REASSIGN', 'ANNUL'],
       },
       {
         status: ExecutionOrderStatus.EN_ROUTE,
@@ -436,7 +417,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.EN_ROUTE,
         assignedTech: false,
         role: UserRole.NOC,
-        expected: ['REASSIGN', 'CREATE_FOLLOW_UP'],
+        expected: ['REASSIGN', 'ANNUL'],
       },
       {
         status: ExecutionOrderStatus.IN_PROGRESS,
@@ -454,7 +435,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.IN_PROGRESS,
         assignedTech: false,
         role: UserRole.NOC,
-        expected: ['CREATE_FOLLOW_UP'],
+        expected: ['ANNUL'],
       },
       {
         status: ExecutionOrderStatus.BLOCKED,
@@ -466,7 +447,7 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
         status: ExecutionOrderStatus.BLOCKED,
         assignedTech: false,
         role: UserRole.NOC,
-        expected: ['CREATE_FOLLOW_UP'],
+        expected: ['REASSIGN', 'UNBLOCK_SUPERVISED', 'ANNUL'],
       },
       {
         status: ExecutionOrderStatus.COMPLETED,
@@ -537,7 +518,13 @@ describe('ExecutionOrdersService — allowedActions computation (Task 3.4)', () 
           jti: 'jti-user',
           type: 'tenant',
         };
-        const actions = service.computeAllowedActions(order as never, actor, permissionsFor(actor));
+        const actions = service.computeAllowedActions(
+          order as never,
+          actor,
+          permissionsFor(actor),
+          false,
+          { supervisesSite: true, canReturnToScheduling: true },
+        );
         // Orden no importa; validar subconjunto exacto
         expect(actions.sort()).toEqual(expected.sort());
       });

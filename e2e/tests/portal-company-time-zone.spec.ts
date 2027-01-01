@@ -5,6 +5,7 @@
  * es la pared de la empresa, nunca la del navegador. HTTP simulado; sin PII.
  */
 import { expect, test, type Page, type Request } from '@playwright/test';
+import type { TaskLinks } from '../../packages/shared/src/contracts/operations/tasks-detail';
 import {
   COMPANY_TIME_ZONE,
   companyDay,
@@ -162,7 +163,7 @@ test.describe('CA-3 · tarea con vencimiento 09:00 en la empresa, navegador en L
 
     const created: Record<string, unknown> = {};
     const task = () => ({
-      id: 'task-ca3',
+      id: 'aaaaaaaa-0000-4000-8000-000000000003',
       taskNumber: 'TSK-CA3',
       type: 'INTERNAL_OPERATION',
       status: 'OPEN',
@@ -186,10 +187,20 @@ test.describe('CA-3 · tarea con vencimiento 09:00 en la empresa, navegador en L
         }),
       ),
     );
-    await page.route(/\/api\/v1\/tasks\/task-ca3\/(timeline|assignment-history)$/, (route) =>
-      route.fulfill(json([])),
+    await page.route(
+      /\/api\/v1\/tasks\/aaaaaaaa-0000-4000-8000-000000000003\/(timeline|assignment-history)$/,
+      (route) => route.fulfill(json([])),
     );
-    await page.route(/\/api\/v1\/tasks\/task-ca3(\?.*)?$/, (route) =>
+    await page.route(/\/api\/v1\/tasks\/aaaaaaaa-0000-4000-8000-000000000003\/links$/, (route) =>
+      route.fulfill(
+        json({
+          visit: { state: 'NONE' },
+          executionOrder: { state: 'NONE' },
+          supportTicket: { state: 'NONE' },
+        } satisfies TaskLinks),
+      ),
+    );
+    await page.route(/\/api\/v1\/tasks\/aaaaaaaa-0000-4000-8000-000000000003(\?.*)?$/, (route) =>
       route.request().method() === 'GET' ? route.fulfill(json(task())) : route.fallback(),
     );
     await page.route(/\/api\/v1\/tasks(\?.*)?$/, async (route) => {
@@ -228,7 +239,9 @@ test.describe('CA-3 · tarea con vencimiento 09:00 en la empresa, navegador en L
     await expect.poll(() => created['dueAt']).toBe(expectedInstant);
 
     // La tarea abre su detalle sobre la bandeja; al cerrarlo, «Vence» lleva 09:00 de la empresa.
-    await expect(page).toHaveURL(/\/dashboard\/operations\/tasks\?.*taskId=task-ca3/);
+    await expect(page).toHaveURL(
+      /\/dashboard\/operations\/tasks\?.*taskId=aaaaaaaa-0000-4000-8000-000000000003/,
+    );
     const drawer = page.getByRole('dialog');
     await expect(drawer.getByText('Revisar nodo CA3')).toBeVisible();
     await page.keyboard.press('Escape');

@@ -2,6 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Allow } from 'class-validator';
 import { z } from 'zod';
 import {
+  EXECUTION_ORDER_ANNUL_REASON_MAX_LENGTH,
+  EXECUTION_ORDER_ANNUL_REASON_MIN_LENGTH,
+  EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH,
+  EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
+  EXECUTION_ORDER_BLOCK_REASON_CODES,
+  EXECUTION_ORDER_BLOCK_RESOLUTION_CODES,
   EXECUTION_ORDER_NUMBER_SEARCH_MAX_LENGTH,
   EXECUTION_ORDER_QUEUES,
   ExecutionOrderItemAction,
@@ -16,6 +22,10 @@ import {
 import type {
   ExecutionOrderQueue,
   ExecutionOrderAllowedAction,
+  ExecutionOrderBlockReasonCode,
+  ExecutionOrderBlockResolutionCode,
+  ExecutionOrderCommandReceipt,
+  ExecutionOrderLastBlock,
   ExecutionOrderTemplateRequirement,
   InventoryReversalRejectionReasonCode,
 } from '@iwana/shared';
@@ -261,19 +271,24 @@ export class CloseExecutionOrderDto {
  */
 export const AnnulExecutionOrderSchema = z
   .object({
-    // `safeTextField` recorta pero no exige mínimo: el motivo vacío (o solo
-    // espacios) se rechaza aquí, no en el servicio. El servicio conserva su
-    // propio cinturón para llamantes internos que eludan el schema.
-    reason: safeTextField(2000).refine((value) => value.length > 0, {
-      message: 'La anulación por error exige el motivo.',
-    }),
+    // El mínimo se mide ya recortado. El servicio conserva su propio cinturón para llamantes
+    // internos que eludan el schema.
+    reason: safeTextField(EXECUTION_ORDER_ANNUL_REASON_MAX_LENGTH).refine(
+      (value) => value.length >= EXECUTION_ORDER_ANNUL_REASON_MIN_LENGTH,
+      {
+        message: `El motivo exige al menos ${EXECUTION_ORDER_ANNUL_REASON_MIN_LENGTH} caracteres.`,
+      },
+    ),
   })
   .strict();
 
 export type AnnulExecutionOrderInput = z.infer<typeof AnnulExecutionOrderSchema>;
 
 export class AnnulExecutionOrderDto {
-  @ApiProperty({ maxLength: 2000 })
+  @ApiProperty({
+    minLength: EXECUTION_ORDER_ANNUL_REASON_MIN_LENGTH,
+    maxLength: EXECUTION_ORDER_ANNUL_REASON_MAX_LENGTH,
+  })
   @Allow()
   reason!: string;
 }
@@ -282,7 +297,7 @@ export const AssignExecutionOrderSchema = z
   .object({
     assigneeType: z.enum(['TECHNICIAN', 'CREW']),
     assigneeId: z.string().guid(),
-    reason: safeTextField(1000).optional().nullable(),
+    reason: safeTextField(EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH).optional().nullable(),
   })
   .strict();
 
@@ -291,32 +306,100 @@ export type AssignExecutionOrderInput = z.infer<typeof AssignExecutionOrderSchem
 export class AssignExecutionOrderDto {
   @ApiProperty({ enum: ['TECHNICIAN', 'CREW'] }) @Allow() assigneeType!: 'TECHNICIAN' | 'CREW';
   @ApiProperty() @Allow() assigneeId!: string;
-  @ApiPropertyOptional() @Allow() reason?: string;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH,
+    description: 'Obligatorio al reasignar una orden bloqueada.',
+  })
+  @Allow()
+  reason?: string | null;
 }
 
-export class BlockExecutionOrderDto {
-  @ApiProperty() @Allow() reasonCode!: string;
-  @ApiPropertyOptional() @Allow() note?: string;
-}
+/** Nota del bloqueo o del desbloqueo: texto libre, con el filtro de datos personales. */
+const blockNoteField = safeTextField(EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH);
+const BLOCK_NOTE_REQUIRED = { path: ['note'], message: 'Escribe una nota que explique el caso.' };
 
 export const BlockExecutionOrderSchema = z
   .object({
-    reasonCode: z.string().trim().min(1).max(64),
-    note: safeTextField(2000).optional().nullable(),
+    reasonCode: z.enum(EXECUTION_ORDER_BLOCK_REASON_CODES),
+    note: blockNoteField.optional().nullable(),
   })
-  .strict();
+  .strict()
+  .refine((value) => value.reasonCode !== 'OTHER' || Boolean(value.note), BLOCK_NOTE_REQUIRED);
 
-export class UnblockExecutionOrderDto {
-  @ApiProperty() @Allow() resolutionCode!: string;
-  @ApiPropertyOptional() @Allow() note?: string;
+export class BlockExecutionOrderDto {
+  @ApiProperty({ enum: EXECUTION_ORDER_BLOCK_REASON_CODES })
+  @Allow()
+  reasonCode!: ExecutionOrderBlockReasonCode;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
+    description: 'Obligatoria con OTHER. Sin datos personales.',
+  })
+  @Allow()
+  note?: string | null;
 }
 
 export const UnblockExecutionOrderSchema = z
   .object({
-    resolutionCode: z.string().trim().min(1).max(64),
-    note: safeTextField(2000).optional().nullable(),
+    resolutionCode: z.enum(EXECUTION_ORDER_BLOCK_RESOLUTION_CODES),
+    note: blockNoteField.optional().nullable(),
+  })
+  .strict()
+  .refine((value) => value.resolutionCode !== 'OTHER' || Boolean(value.note), BLOCK_NOTE_REQUIRED);
+
+export class UnblockExecutionOrderDto {
+  @ApiProperty({ enum: EXECUTION_ORDER_BLOCK_RESOLUTION_CODES })
+  @Allow()
+  resolutionCode!: ExecutionOrderBlockResolutionCode;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
+    description: 'Obligatoria con OTHER. Sin datos personales.',
+  })
+  @Allow()
+  note?: string | null;
+}
+
+export const UnblockSupervisedExecutionOrderSchema = z
+  .object({
+    resolutionCode: z.enum(EXECUTION_ORDER_BLOCK_RESOLUTION_CODES),
+    note: blockNoteField.refine((value) => value.length > 0, {
+      message: BLOCK_NOTE_REQUIRED.message,
+    }),
   })
   .strict();
+
+export class UnblockSupervisedExecutionOrderDto {
+  @ApiProperty({ enum: EXECUTION_ORDER_BLOCK_RESOLUTION_CODES })
+  @Allow()
+  resolutionCode!: ExecutionOrderBlockResolutionCode;
+
+  @ApiProperty({
+    minLength: 1,
+    maxLength: EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
+    description: 'Siempre obligatoria. Sin datos personales.',
+  })
+  @Allow()
+  note!: string;
+}
+
+/** Recibo de asignar, anular, bloquear y desbloquear (contrato v1.10). */
+export class ExecutionOrderCommandReceiptDto implements ExecutionOrderCommandReceipt {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ enum: ExecutionOrderStatus })
+  status!: ExecutionOrderStatus;
+
+  @ApiProperty({ minimum: 1 })
+  version!: number;
+}
 
 export const RegisterEvidenceSchema = z
   .object({
@@ -652,6 +735,56 @@ export class ExecutionOrderVisitLinkResponseDto {
   scheduleEventId!: string;
 }
 
+/** Quién bloqueó o desbloqueó la orden (contrato v1.10). */
+export class ExecutionOrderBlockActorResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiPropertyOptional()
+  displayLabel?: string;
+}
+
+/** Solución del último bloqueo (contrato v1.10). */
+export class ExecutionOrderBlockResolutionResponseDto {
+  @ApiProperty({ enum: EXECUTION_ORDER_BLOCK_RESOLUTION_CODES, nullable: true })
+  resolutionCode!: ExecutionOrderBlockResolutionCode | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  note!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  resolvedAt!: string;
+
+  @ApiProperty({ type: ExecutionOrderBlockActorResponseDto, nullable: true })
+  resolvedBy!: ExecutionOrderBlockActorResponseDto | null;
+}
+
+/** Último bloqueo de la orden (contrato v1.10). */
+export class ExecutionOrderLastBlockResponseDto implements ExecutionOrderLastBlock {
+  @ApiProperty({
+    enum: EXECUTION_ORDER_BLOCK_REASON_CODES,
+    nullable: true,
+    description: 'Nulo en bloqueos anteriores a la lista cerrada de motivos.',
+  })
+  reasonCode!: ExecutionOrderBlockReasonCode | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  note!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  blockedAt!: string;
+
+  @ApiProperty({ type: ExecutionOrderBlockActorResponseDto, nullable: true })
+  blockedBy!: ExecutionOrderBlockActorResponseDto | null;
+
+  @ApiProperty({
+    type: ExecutionOrderBlockResolutionResponseDto,
+    nullable: true,
+    description: 'Nula mientras no se haya desbloqueado.',
+  })
+  resolution!: ExecutionOrderBlockResolutionResponseDto | null;
+}
+
 /** Respuesta tipada del detalle de una OT; una OT puede no tener plantilla. */
 export class ExecutionOrderDetailResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -736,6 +869,13 @@ export class ExecutionOrderDetailResponseDto {
     description: 'Nulo sin wfm.schedule.read o si la OT no tiene evento de agenda.',
   })
   visit?: ExecutionOrderVisitLinkResponseDto | null;
+
+  @ApiPropertyOptional({
+    type: ExecutionOrderLastBlockResponseDto,
+    nullable: true,
+    description: 'Último bloqueo y su solución; nulo si la orden nunca se bloqueó.',
+  })
+  lastBlock?: ExecutionOrderLastBlockResponseDto | null;
 }
 
 export class EvidenceAssetUploadIntentDto {
@@ -873,7 +1013,7 @@ export class ListExecutionOrdersQueryDto {
   @ApiPropertyOptional({
     enum: EXECUTION_ORDER_QUEUES,
     description:
-      'Cola de la bandeja, combinable con los demás filtros. Con cola la respuesta incluye `queueCounts`.',
+      'Cola de la bandeja, combinable con los demás filtros. Con cola la respuesta incluye `queueCounts` y ordena según la cola.',
   })
   @Allow()
   queue?: ExecutionOrderQueue;
@@ -1005,6 +1145,7 @@ export class ExecutionOrderQueueCountsDto implements Record<ExecutionOrderQueue,
   @ApiProperty({ minimum: 0 }) UNASSIGNED!: number;
   @ApiProperty({ minimum: 0 }) TODAY!: number;
   @ApiProperty({ minimum: 0 }) MINE!: number;
+  @ApiProperty({ minimum: 0 }) OVERDUE!: number;
 }
 
 export class ExecutionOrderListPageDto {

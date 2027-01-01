@@ -12,6 +12,7 @@
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { TaskLinks } from '../../packages/shared/src/contracts/operations/tasks-detail';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedSession, setupMocks } from './helpers/consola-ot-fixtures';
 import {
@@ -129,7 +130,7 @@ interface TaskMocks {
 
 function taskRecord(body: Record<string, unknown>) {
   return {
-    id: 'task-pagina-001',
+    id: 'aaaaaaaa-0000-4000-8000-000000000001',
     taskNumber: 'TSK-PAG-001',
     status: 'OPEN',
     scheduledRequired: false,
@@ -162,7 +163,16 @@ async function installTaskMocks(
   await page.route(/\/api\/v1\/tasks\/[^/]+\/(timeline|assignment-history)$/, (route) =>
     route.fulfill(json([])),
   );
-  await page.route(/\/api\/v1\/tasks\/task-pagina-001(\?.*)?$/, (route) =>
+  await page.route(/\/api\/v1\/tasks\/[^/]+\/links$/, (route) =>
+    route.fulfill(
+      json({
+        visit: { state: 'NONE' },
+        executionOrder: { state: 'NONE' },
+        supportTicket: { state: 'NONE' },
+      } satisfies TaskLinks),
+    ),
+  );
+  await page.route(/\/api\/v1\/tasks\/aaaaaaaa-0000-4000-8000-000000000001(\?.*)?$/, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill(json(taskRecord(state.created.at(-1) ?? {})))
       : route.fallback(),
@@ -241,7 +251,9 @@ test.describe('Nueva tarea', () => {
     await fillTask(page);
     await page.getByRole('button', { name: 'Crear tarea' }).click();
 
-    await expect(page).toHaveURL(/\/dashboard\/operations\/tasks\?.*taskId=task-pagina-001/u);
+    await expect(page).toHaveURL(
+      /\/dashboard\/operations\/tasks\?.*taskId=aaaaaaaa-0000-4000-8000-000000000001/u,
+    );
     await expect(page.getByText('Tarea creada.')).toBeVisible();
     await expect(page.getByRole('dialog').getByText('Revisar nodo de pruebas')).toBeVisible();
     // El payload a la API es el de hoy (CA-TR-07).
@@ -319,7 +331,7 @@ test.describe('Nueva tarea', () => {
   }) => {
     await installTaskMocks(page);
     const saved = {
-      id: 'task-noc-001',
+      id: 'aaaaaaaa-0000-4000-8000-000000000002',
       taskNumber: 'TSK-NOC-001',
       title: 'Revisar enlace troncal',
       status: 'OPEN',
@@ -330,7 +342,7 @@ test.describe('Nueva tarea', () => {
       recipientLabel: 'NOC',
       responsibleLabel: 'Ana Responsable',
     };
-    await page.route(/\/api\/v1\/tasks\/task-noc-001(\?.*)?$/, (route) =>
+    await page.route(/\/api\/v1\/tasks\/aaaaaaaa-0000-4000-8000-000000000002(\?.*)?$/, (route) =>
       route.request().method() === 'GET' ? route.fulfill(json(saved)) : route.fallback(),
     );
     await page.route(/\/api\/v1\/tasks(\?.*)?$/, (route) =>
@@ -354,7 +366,7 @@ test.describe('Nueva tarea', () => {
     await expect(row.getByText(/Monitoreo operativo/u).filter({ visible: true })).toHaveCount(1);
     await expect(row.getByText('NOC', { exact: true })).toHaveCount(0);
 
-    await page.goto('/dashboard/operations/tasks?taskId=task-noc-001');
+    await page.goto('/dashboard/operations/tasks?taskId=aaaaaaaa-0000-4000-8000-000000000002');
     const detail = page.getByRole('dialog');
     await expect(detail.getByText('Revisar enlace troncal').first()).toBeVisible();
     await expect(detail.getByText('Monitoreo operativo')).toBeVisible();
@@ -377,7 +389,9 @@ test.describe('Nueva tarea', () => {
     await page.goto(url);
     await fillTask(page, 'Seguimiento del caso');
     await page.getByRole('button', { name: 'Crear tarea' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/operations\/tasks\?.*taskId=task-pagina-001/u);
+    await expect(page).toHaveURL(
+      /\/dashboard\/operations\/tasks\?.*taskId=aaaaaaaa-0000-4000-8000-000000000001/u,
+    );
     expect(state.created[0]).toMatchObject({ ticketId: TICKET_ID, originContext: 'ASSURANCE' });
   });
 

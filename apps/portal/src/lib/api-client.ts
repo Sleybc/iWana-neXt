@@ -215,6 +215,9 @@ import {
   type AssignExecutionOrderCommand,
   type BlockExecutionOrderCommand,
   type UnblockExecutionOrderCommand,
+  type UnblockSupervisedExecutionOrderCommand,
+  type ExecutionOrderCommandReceipt,
+  type FollowUpReceipt,
   type EvidenceAssetReceipt,
   type ExecutionOrderTemplateVersion,
   type ExecutionOrderTemplateInUse,
@@ -8329,6 +8332,12 @@ export const billingApi = {
 export type {
   OperationalTaskRecord,
   ListOperationalTasksParams,
+  ListTasksQuery,
+  ListTasksResponse,
+  SearchTasksRequest,
+  TaskLinks,
+  TaskTimelineEntry,
+  TaskAssignmentHistoryEntry,
   ListOperationalTasksResponse,
   CreateOperationalTaskDto,
   AssignOperationalTaskDto,
@@ -8352,6 +8361,12 @@ export type {
 import type {
   OperationalTaskRecord,
   ListOperationalTasksParams,
+  ListTasksQuery,
+  ListTasksResponse,
+  SearchTasksRequest,
+  TaskLinks,
+  TaskTimelineEntry,
+  TaskAssignmentHistoryEntry,
   ListOperationalTasksResponse,
   CreateOperationalTaskDto,
   AssignOperationalTaskDto,
@@ -8474,21 +8489,37 @@ function buildExecutionOrderEntriesPath(
 }
 
 export const tasksApi = {
-  list: (params?: ListOperationalTasksParams, tenantSlug?: string) => {
+  list: (params?: ListTasksQuery, tenantSlug?: string) => {
     const searchParams = new URLSearchParams();
     if (params?.status) searchParams.set('status', params.status);
     if (params?.type) searchParams.set('type', params.type);
     if (params?.responsibleRefId) searchParams.set('responsibleRefId', params.responsibleRefId);
     if (params?.ticketId) searchParams.set('ticketId', params.ticketId);
+    if (params?.queue) searchParams.set('queue', params.queue);
+    if (params?.priority) searchParams.set('priority', params.priority);
+    if (params?.due) searchParams.set('due', params.due);
+    if (params?.sortBy) searchParams.set('sortBy', params.sortBy);
+    if (params?.sortDir) searchParams.set('sortDir', params.sortDir);
     if (params?.page) searchParams.set('page', String(params.page));
     if (params?.limit) searchParams.set('limit', String(params.limit));
     const query = searchParams.toString();
-    return request<ListOperationalTasksResponse>(
+    return request<ListTasksResponse>(
       `/tasks${query ? `?${query}` : ''}`,
       { returnFullResponse: true },
       tenantSlug,
     );
   },
+
+  /** El texto va en el cuerpo, nunca en la URL (C6-8): puede ser el nombre de un cliente. */
+  search: (body: SearchTasksRequest, tenantSlug?: string) =>
+    request<ListTasksResponse>(
+      '/tasks/search',
+      { method: 'POST', body: JSON.stringify(body), returnFullResponse: true },
+      tenantSlug,
+    ),
+
+  links: (id: string, tenantSlug?: string) =>
+    request<TaskLinks>(`/tasks/${id}/links`, { returnFullResponse: true }, tenantSlug),
 
   get: (id: string, tenantSlug?: string) =>
     request<OperationalTaskRecord>(`/tasks/${id}`, { returnFullResponse: true }, tenantSlug),
@@ -8541,14 +8572,10 @@ export const tasksApi = {
     ),
 
   timeline: (id: string, tenantSlug?: string) =>
-    request<OperationalTaskTimelineEvent[]>(
-      `/tasks/${id}/timeline`,
-      { returnFullResponse: true },
-      tenantSlug,
-    ),
+    request<TaskTimelineEntry[]>(`/tasks/${id}/timeline`, { returnFullResponse: true }, tenantSlug),
 
   assignmentHistory: (id: string, tenantSlug?: string) =>
-    request<OperationalTaskAssignmentHistoryRecord[]>(
+    request<TaskAssignmentHistoryEntry[]>(
       `/tasks/${id}/assignment-history`,
       { returnFullResponse: true },
       tenantSlug,
@@ -8780,7 +8807,7 @@ export const tasksApi = {
       idempotencyKey: string,
       tenantSlug?: string,
     ) =>
-      request<ExecutionOrderRecord>(
+      request<ExecutionOrderCommandReceipt>(
         `/tasks/execution-orders/${id}/assign`,
         {
           method: 'POST',
@@ -8798,7 +8825,7 @@ export const tasksApi = {
       idempotencyKey: string,
       tenantSlug?: string,
     ) =>
-      request<ExecutionOrderRecord>(
+      request<ExecutionOrderCommandReceipt>(
         `/tasks/execution-orders/${id}/block`,
         {
           method: 'POST',
@@ -8816,11 +8843,65 @@ export const tasksApi = {
       idempotencyKey: string,
       tenantSlug?: string,
     ) =>
-      request<ExecutionOrderRecord>(
+      request<ExecutionOrderCommandReceipt>(
         `/tasks/execution-orders/${id}/unblock`,
         {
           method: 'POST',
           headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
+
+    unblockSupervised: (
+      id: string,
+      dto: UnblockSupervisedExecutionOrderCommand,
+      currentVersion: number,
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<ExecutionOrderCommandReceipt>(
+        `/tasks/execution-orders/${id}/unblock-supervised`,
+        {
+          method: 'POST',
+          headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
+
+    annul: (
+      id: string,
+      dto: { reason: string },
+      currentVersion: number,
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<ExecutionOrderCommandReceipt>(
+        `/tasks/execution-orders/${id}/annul`,
+        {
+          method: 'POST',
+          headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
+
+    /** «Devolver a programación»: la ruta no lee `If-Match`. */
+    createFollowUp: (
+      id: string,
+      dto: { reasonCode: string },
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<FollowUpReceipt>(
+        `/tasks/execution-orders/${id}/follow-ups`,
+        {
+          method: 'POST',
+          headers: { 'Idempotency-Key': idempotencyKey },
           body: JSON.stringify(dto),
           returnFullResponse: true,
         },

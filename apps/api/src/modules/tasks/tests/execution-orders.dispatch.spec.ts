@@ -532,7 +532,10 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       ).not.toContain('START');
 
       expect(
-        service.computeAllowedActions(order, supervisor, permissionsFor(supervisor)),
+        service.computeAllowedActions(order, supervisor, permissionsFor(supervisor), false, {
+          supervisesSite: true,
+          canReturnToScheduling: false,
+        }),
       ).toContain('ASSIGN');
     },
   );

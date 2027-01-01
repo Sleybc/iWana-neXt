@@ -207,7 +207,15 @@ describe('ExecutionOrdersClient', () => {
       });
     }
 
-    const COUNTS = { ALL: 12, ACTIVE: 7, TO_SCHEDULE: 2, UNASSIGNED: 3, TODAY: 4, MINE: 1 };
+    const COUNTS = {
+      ALL: 12,
+      ACTIVE: 7,
+      TO_SCHEDULE: 2,
+      UNASSIGNED: 3,
+      TODAY: 4,
+      MINE: 1,
+      OVERDUE: 5,
+    };
 
     function mockListWithCounts(queueCounts: unknown) {
       const base = jest.mocked(tasksApi.executionOrders.list).getMockImplementation();
@@ -230,6 +238,7 @@ describe('ExecutionOrdersClient', () => {
         'aria-pressed',
         'true',
       );
+      expect(queueButton(/^Atrasadas\s*5$/)).toHaveAttribute('aria-pressed', 'false');
       expect(queueButton(/^Por programar\s*2$/)).toHaveAttribute('aria-pressed', 'false');
       expect(queueButton(/^Sin asignar\s*3$/)).toHaveAttribute('aria-pressed', 'false');
       expect(queueButton(/^Hoy\s*4$/)).toHaveAttribute('aria-pressed', 'false');
@@ -239,6 +248,22 @@ describe('ExecutionOrdersClient', () => {
           name: /Mías/,
         }),
       ).toBeNull();
+    });
+
+    it('CA-16: «Atrasadas» se pide al servidor con queue=OVERDUE', async () => {
+      const user = userEvent.setup();
+      mockListWithCounts(COUNTS);
+      render(<ExecutionOrdersClient />);
+      await screen.findByRole('button', { name: /^Atrasadas\s*5$/ });
+
+      await user.click(queueButton(/^Atrasadas/));
+
+      expect(mockReplace).toHaveBeenLastCalledWith(`${CANONICAL_PATH}?queue=OVERDUE`, {
+        scroll: false,
+      });
+      cleanup();
+      render(<ExecutionOrdersClient />);
+      expect(lastListParams()).toEqual(expect.objectContaining({ queue: 'OVERDUE' }));
     });
 
     it('H: sin queueCounts (o malformado) las colas se muestran sin conteo', async () => {

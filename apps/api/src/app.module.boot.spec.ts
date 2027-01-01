@@ -56,6 +56,7 @@ import { ContractAutoCreationPort } from './modules/crm/ports/contract-auto-crea
 import { ExpedienteService } from './modules/crm/expedientes/expediente.service';
 import { PortalSearchProviderRegistry } from './modules/search/portal/portal-search-provider.registry';
 import { ExecutionOrdersService } from './modules/tasks/services/execution-orders.service';
+import { TasksService } from './modules/tasks/services/tasks.service';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { ScheduleEventsService } from './modules/wfm/services/schedule-events.service';
 import { VisitRequestsService } from './modules/wfm/services/visit-requests.service';
@@ -151,6 +152,14 @@ describe('AppModule boot', () => {
       >;
       expect(service['ticketReferenceReadPort']).toBeDefined();
     }
+    // Puertos @Optional de TasksService: sin el de CRM la búsqueda da 503 y sin el de ajustes,
+    // las colas.
+    const operationalTasks = moduleRef.get(TasksService, { strict: false }) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(operationalTasks['crm']).toBeDefined();
+    expect(operationalTasks['tenantSettingsReadPort']).toBeDefined();
     // Hay dos instancias de órdenes: solo la de Tareas despacha.
     const dispatcher = moduleRef
       .select(TasksModule)

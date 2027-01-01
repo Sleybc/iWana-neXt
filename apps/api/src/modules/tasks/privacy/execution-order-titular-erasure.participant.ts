@@ -36,7 +36,10 @@ const EVIDENCE_RULES: FieldRule[] = [
   { column: 'notes', kind: 'null' },
   { column: 'file_name', kind: 'null' },
 ];
-const STATUS_TRANSITION_RULES: FieldRule[] = [{ column: 'reason', kind: 'null' }];
+const STATUS_TRANSITION_RULES: FieldRule[] = [
+  { column: 'reason', kind: 'null' },
+  { column: 'note', kind: 'null' },
+];
 
 function uuidMembership(
   table: string,

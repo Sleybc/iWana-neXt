@@ -1,8 +1,8 @@
-// Colas y filtros de la bandeja de tareas (spec 2027-01-01 §3, paso 1).
+// Colas, orden y filtros de la bandeja de tareas (spec 2027-01-01 §3).
 import type { ComponentProps } from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AccessPermissionKey, TaskStatus, TaskType } from '@iwana/shared';
+import { AccessPermissionKey, TaskPriority, TaskStatus, TaskType } from '@iwana/shared';
 import { assuranceApi, usersApi } from '@/lib/api-client';
 import { TasksToolbar, type TasksToolbarFilters } from './TasksToolbar';
 
@@ -28,6 +28,8 @@ const EMPTY_FILTERS: TasksToolbarFilters = {
   type: '',
   responsibleRefId: '',
   ticketId: '',
+  priority: '',
+  due: '',
 };
 
 function renderToolbar(
@@ -35,6 +37,8 @@ function renderToolbar(
   props: Partial<ComponentProps<typeof TasksToolbar>> = {},
 ) {
   const handlers = {
+    onQueueChange: jest.fn(),
+    onSearchChange: jest.fn(),
     onFilterChange: jest.fn(),
     onClearFilters: jest.fn(),
     onRefresh: jest.fn(),
@@ -42,7 +46,10 @@ function renderToolbar(
   render(
     <TasksToolbar
       filters={{ ...EMPTY_FILTERS, ...filters }}
-      userId="user-me"
+      queue="ALL"
+      queueCounts={null}
+      sort="createdAt"
+      search=""
       responsibleLabel={null}
       hasResults
       {...handlers}
@@ -61,41 +68,74 @@ describe('TasksToolbar', () => {
     jest.mocked(usersApi.searchForPicker).mockResolvedValue({ data: [], total: 0 } as never);
   });
 
-  it('pinta las colas en orden, sin conteos, y sin selectores ni campo de ticket', () => {
+  it('pinta las colas en orden, sin conteo si no llega, con buscador y sin campo de ticket', () => {
     renderToolbar();
 
     expect(
       queues()
         .getAllByRole('button')
         .map((chip) => chip.textContent),
-    ).toEqual(['Todas', 'Mías', 'En progreso', 'Bloqueadas']);
+    ).toEqual(['Activas', 'Mías', 'Vencidas', 'Vencen hoy', 'Bloqueadas', 'Todas']);
     expect(queues().getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Buscar tarea' })).toHaveAttribute(
+      'maxlength',
+      '100',
+    );
     expect(screen.queryByLabelText('Ticket')).not.toBeInTheDocument();
     expect(screen.getByText('Orden: Más recientes primero')).toBeInTheDocument();
   });
 
-  it.each([
-    ['Todas', { status: '', responsibleRefId: '' }],
-    ['Mías', { status: '', responsibleRefId: 'user-me' }],
-    ['En progreso', { status: TaskStatus.IN_PROGRESS, responsibleRefId: '' }],
-    ['Bloqueadas', { status: TaskStatus.BLOCKED, responsibleRefId: '' }],
-  ])('«%s» reemplaza estado y responsable', async (name, patch) => {
-    const user = userEvent.setup();
-    const { onFilterChange } = renderToolbar({ status: TaskStatus.RESOLVED });
+  it('con conteos los muestra, incluidos los ceros del servidor', () => {
+    renderToolbar(
+      {},
+      {
+        queue: 'ACTIVE',
+        sort: 'dueAt',
+        queueCounts: { ACTIVE: 18, MINE: 4, OVERDUE: 0, DUE_TODAY: 2, BLOCKED: 1, ALL: 52 },
+      },
+    );
 
-    await user.click(queues().getByRole('button', { name }));
-
-    expect(onFilterChange).toHaveBeenCalledWith(patch);
+    expect(
+      queues()
+        .getAllByRole('button')
+        .map((chip) => chip.textContent),
+    ).toEqual(['Activas18', 'Mías4', 'Vencidas0', 'Vencen hoy2', 'Bloqueadas1', 'Todas52']);
+    expect(screen.getByText('Orden: Vencen primero')).toBeInTheDocument();
   });
 
-  it('lo que ya dice la cola no se repite como chip', () => {
-    renderToolbar({ status: TaskStatus.BLOCKED, type: TaskType.BACKOFFICE });
+  it('pulsar una cola la pide al contenedor', async () => {
+    const user = userEvent.setup();
+    const { onQueueChange } = renderToolbar();
 
-    const active = within(screen.getByRole('group', { name: 'Filtros activos' }));
-    expect(active.getByText('Tipo: Trámite administrativo')).toBeInTheDocument();
-    expect(active.queryByText(/^Estado:/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Más filtros.*1 activo/ })).toBeInTheDocument();
+    await user.click(queues().getByRole('button', { name: 'Vencidas' }));
+
+    expect(onQueueChange).toHaveBeenCalledWith('OVERDUE');
+  });
+
+  it('«Ordenar» ofrece los dos órdenes', async () => {
+    const user = userEvent.setup();
+    const { onFilterChange } = renderToolbar();
+
+    await user.click(screen.getByRole('button', { name: 'Ordenar' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Vencen primero' }));
+
+    expect(onFilterChange).toHaveBeenCalledWith({ sortBy: 'dueAt' });
+  });
+
+  it('prioridad y vencimiento salen como chips removibles', async () => {
+    const user = userEvent.setup();
+    const { onFilterChange } = renderToolbar({
+      priority: TaskPriority.HIGH,
+      due: 'NEXT_7_DAYS',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Quitar filtro: Prioridad: Alta' }));
+    expect(onFilterChange).toHaveBeenCalledWith({ priority: '' });
+    await user.click(
+      screen.getByRole('button', { name: 'Quitar filtro: Vence: En los próximos 7 días' }),
+    );
+    expect(onFilterChange).toHaveBeenCalledWith({ due: '' });
+    expect(screen.getByRole('button', { name: /Más filtros.*2 activos/u })).toBeInTheDocument();
   });
 
   it('un filtro fuera de las colas se ve como chip removible', async () => {
@@ -142,6 +182,8 @@ describe('TasksToolbar', () => {
     const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
     await user.click(panel.getByRole('radio', { name: 'Resuelta' }));
     await user.click(panel.getByRole('radio', { name: 'Visita de campo' }));
+    await user.click(panel.getByRole('radio', { name: 'Urgente' }));
+    await user.click(panel.getByRole('radio', { name: 'Sin fecha' }));
     expect(onFilterChange).not.toHaveBeenCalled();
     await user.click(panel.getByRole('button', { name: 'Aplicar' }));
 
@@ -149,6 +191,8 @@ describe('TasksToolbar', () => {
       status: TaskStatus.RESOLVED,
       type: TaskType.FIELD_VISIT,
       responsibleRefId: '',
+      priority: TaskPriority.URGENT,
+      due: 'NONE',
     });
   });
 
@@ -181,6 +225,8 @@ describe('TasksToolbar', () => {
       status: '',
       type: '',
       responsibleRefId: 'user-001',
+      priority: '',
+      due: '',
     });
   });
 
@@ -225,9 +271,23 @@ describe('TasksToolbar', () => {
     });
   });
 
-  it('«Actualizar» se deshabilita y rotula durante el refresco', () => {
-    renderToolbar({}, { isRefreshing: true });
+  it('«Actualizar» pide una vez y, mientras recarga, conserva el foco sin volver a pedir', async () => {
+    const user = userEvent.setup();
+    const idle = renderToolbar();
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(idle.onRefresh).toHaveBeenCalledTimes(1);
+    cleanup();
 
-    expect(screen.getByRole('button', { name: 'Actualizando…' })).toBeDisabled();
+    const { onRefresh } = renderToolbar({}, { isRefreshing: true });
+    const button = screen.getByRole('button', { name: 'Actualizando…' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // Un botón `disabled` perdería el foco en el navegador.
+    expect(button).toBeEnabled();
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+
+    expect(button).toHaveFocus();
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 });

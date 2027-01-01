@@ -1,5 +1,5 @@
-// Acciones de la orden (spec 2027-01-01 §1, §1.1, §3 A, §5.3 y §2 «anulada»):
-// asignar, reasignar, bloquear y desbloquear desde la consola real.
+// Acciones de la orden (spec 2027-01-01 §1 a §5.3): asignar, reasignar, bloquear,
+// desbloquear, anular y devolver a programación desde la consola real.
 import type { ReactNode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -61,6 +61,9 @@ jest.mock('@/lib/api-client', () => ({
       assign: jest.fn(),
       block: jest.fn(),
       unblock: jest.fn(),
+      unblockSupervised: jest.fn(),
+      annul: jest.fn(),
+      createFollowUp: jest.fn(),
     },
   },
 }));
@@ -127,6 +130,9 @@ beforeEach(() => {
   api.assign.mockResolvedValue({} as never);
   api.block.mockResolvedValue({} as never);
   api.unblock.mockResolvedValue({} as never);
+  api.unblockSupervised.mockResolvedValue({} as never);
+  api.annul.mockResolvedValue({} as never);
+  api.createFollowUp.mockResolvedValue({} as never);
   jest
     .mocked(wfmApi.eligibleAssignees.list)
     .mockResolvedValue([
@@ -191,7 +197,23 @@ describe('CA-1 · acciones según allowedActions (§1)', () => {
     [ExecutionOrderStatus.IN_PROGRESS, ['BLOCK'], ['Reportar bloqueo']],
     [ExecutionOrderStatus.BLOCKED, ['UNBLOCK'], ['Desbloquear orden']],
     [ExecutionOrderStatus.IN_PROGRESS, ['CREATE_FOLLOW_UP'], []],
-    [ExecutionOrderStatus.COMPLETED, ['CREATE_FOLLOW_UP'], []],
+    [
+      ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
+      ['CREATE_FOLLOW_UP'],
+      ['Devolver a programación'],
+    ],
+    [ExecutionOrderStatus.ASSIGNED, ['ANNUL'], ['Más acciones']],
+    [
+      ExecutionOrderStatus.ASSIGNED,
+      ['REASSIGN', 'ANNUL'],
+      ['Reasignar responsable', 'Más acciones'],
+    ],
+    [
+      ExecutionOrderStatus.BLOCKED,
+      ['UNBLOCK_SUPERVISED', 'REASSIGN', 'ANNUL'],
+      ['Desbloquear orden', 'Reasignar responsable', 'Más acciones'],
+    ],
+    [ExecutionOrderStatus.COMPLETED, ['ASSIGN', 'ANNUL', 'UNBLOCK_SUPERVISED'], []],
   ] as const)('%s con %j pinta %j', (status, actions, expected) => {
     mockPermissions = new Set([PLANNING]);
     renderSection([...actions], { status });
@@ -211,6 +233,22 @@ describe('CA-1 · acciones según allowedActions (§1)', () => {
     expect(onOpenCommand).toHaveBeenCalledWith('block');
   });
 
+  it('anular va siempre en el menú, separada de las demás', async () => {
+    const user = userEvent.setup();
+    mockPermissions = new Set([SUPERVISE, PLANNING]);
+    const onOpenCommand = renderSection(['START', 'REASSIGN', 'BLOCK', 'ANNUL']);
+    await user.click(screen.getByRole('button', { name: 'Más acciones' }));
+    const menu = within(screen.getByRole('menu'));
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Reasignar responsable',
+      'Reportar bloqueo',
+      'Anular orden',
+    ]);
+    expect(menu.getByRole('separator')).toBeInTheDocument();
+    await user.click(menu.getByRole('menuitem', { name: 'Anular orden' }));
+    expect(onOpenCommand).toHaveBeenCalledWith('annul');
+  });
+
   it('CA-7 · sin wfm.planning.read explica el motivo y no pinta botón de asignar', () => {
     mockPermissions = new Set([SUPERVISE]);
     renderSection(['ASSIGN'], { status: ExecutionOrderStatus.CREATED });
@@ -225,9 +263,7 @@ describe('CA-1 · acciones según allowedActions (§1)', () => {
 
   it('supervisión se reconoce por su permiso aunque la API no ofrezca seguimiento', () => {
     renderSection([], { status: ExecutionOrderStatus.BLOCKED });
-    expect(
-      screen.getByText('Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Coordina el siguiente paso.')).toBeInTheDocument();
   });
 
   it.each([
@@ -494,7 +530,7 @@ describe('Asignar y reasignar desde la consola', () => {
 });
 
 describe('CA-2 · bloquear y desbloquear la misma orden', () => {
-  it('envía el código elegido, sin nota, y ofrece el paso siguiente', async () => {
+  it('envía el código elegido, sin nota si queda vacía, y ofrece el paso siguiente', async () => {
     mockPermissions = new Set(['operations.execution_orders.read_assigned']);
     server = detail({ status: ExecutionOrderStatus.IN_PROGRESS, allowedActions: ['BLOCK'] });
     api.block.mockImplementation(async () => {
@@ -506,12 +542,10 @@ describe('CA-2 · bloquear y desbloquear la misma orden', () => {
       return {} as never;
     });
     const { user, dialog } = await openDialog('Reportar bloqueo');
-    expect(
-      within(dialog()).getByText(
-        'El motivo todavía no se muestra en la orden. Avisa a supervisión.',
-      ),
-    ).toBeInTheDocument();
-    expect(within(dialog()).queryByRole('textbox')).toBeNull();
+    expect(within(dialog()).queryByText(/todavía no se muestra/)).toBeNull();
+    const note = within(dialog()).getByRole('textbox', { name: 'Nota (opcional)' });
+    expect(note).toHaveAttribute('maxlength', '500');
+    expect(note).toHaveAccessibleDescription(expect.stringContaining(PRIVACY));
     expect(confirmButton('Bloquear orden')).toBeDisabled();
     await choose(user, 'Motivo', 'Falta material o equipo');
     await user.click(confirmButton('Bloquear orden'));
@@ -558,5 +592,369 @@ describe('CA-13 · anulada abierta por enlace', () => {
     expect(peek.queryByRole('heading', { name: 'Cierre' })).toBeNull();
     expect(peek.queryByText('Siguiente paso')).toBeNull();
     expect(peek.queryByRole('button', { name: /responsable|bloque|Anular/i })).toBeNull();
+  });
+});
+
+const note = (name: string) => screen.getByRole('textbox', { name });
+
+describe('Entrega B · notas del bloqueo (§3)', () => {
+  beforeEach(() => {
+    mockPermissions = new Set(['operations.execution_orders.read_assigned']);
+  });
+
+  it('«Otro motivo» exige la nota y la envía recortada', async () => {
+    server = detail({ status: ExecutionOrderStatus.IN_PROGRESS, allowedActions: ['BLOCK'] });
+    const { user } = await openDialog('Reportar bloqueo');
+    await choose(user, 'Motivo', 'Otro motivo');
+    expect(note('Nota')).toBeRequired();
+    expect(confirmButton('Bloquear orden')).toBeDisabled();
+    await user.type(note('Nota'), '  Calle cerrada  ');
+    await user.click(confirmButton('Bloquear orden'));
+
+    expect(api.block).toHaveBeenCalledWith(
+      'eo-1',
+      { reasonCode: 'OTHER', note: 'Calle cerrada' },
+      3,
+      expect.any(String),
+    );
+  });
+
+  it('una nota rechazada se explica en su campo y conserva lo escrito', async () => {
+    server = detail({ status: ExecutionOrderStatus.IN_PROGRESS, allowedActions: ['BLOCK'] });
+    api.block.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'mensaje crudo del servidor', {
+        formErrors: [],
+        fieldErrors: { note: ['mensaje crudo'] },
+      }),
+    );
+    const { user, dialog } = await openDialog('Reportar bloqueo');
+    await choose(user, 'Motivo', 'Falla en la red');
+    await user.type(note('Nota (opcional)'), 'Dato de prueba');
+    await user.click(confirmButton('Bloquear orden'));
+
+    await waitFor(() => expect(note('Nota (opcional)')).toHaveFocus());
+    expect(note('Nota (opcional)')).toHaveAttribute('aria-invalid', 'true');
+    expect(note('Nota (opcional)')).toHaveValue('Dato de prueba');
+    expect(dialog().textContent).not.toMatch(/mensaje crudo|No pudimos guardar/);
+  });
+
+  it('supervisión desbloquea por su ruta, con la nota obligatoria', async () => {
+    mockPermissions = new Set([SUPERVISE]);
+    server = detail({
+      status: ExecutionOrderStatus.BLOCKED,
+      allowedActions: ['UNBLOCK_SUPERVISED'],
+    });
+    const { user } = await openDialog('Desbloquear orden');
+    await choose(user, 'Solución', 'Ya hay acceso al sitio');
+    expect(confirmButton('Desbloquear')).toBeDisabled();
+    await user.type(note('Nota'), 'Confirmado por teléfono');
+    await user.click(confirmButton('Desbloquear'));
+
+    expect(api.unblockSupervised).toHaveBeenCalledWith(
+      'eo-1',
+      { resolutionCode: 'ACCESS_RESTORED', note: 'Confirmado por teléfono' },
+      3,
+      expect.any(String),
+    );
+    expect(api.unblock).not.toHaveBeenCalled();
+    expect(await screen.findByText('Orden desbloqueada.')).toBeInTheDocument();
+  });
+
+  it('reasignar una bloqueada exige el motivo y avisa que sigue bloqueada', async () => {
+    mockPermissions = new Set([SUPERVISE, PLANNING]);
+    server = detail({ status: ExecutionOrderStatus.BLOCKED, allowedActions: ['REASSIGN'] });
+    const { user, dialog } = await openDialog('Reasignar responsable');
+    expect(
+      within(dialog()).getByText('La orden sigue bloqueada hasta que alguien la desbloquee.'),
+    ).toBeInTheDocument();
+    await choose(user, 'Persona', FIELD);
+    expect(note('Motivo')).toBeRequired();
+    expect(confirmButton('Reasignar')).toBeDisabled();
+    await user.type(note('Motivo'), 'Cambio de turno');
+    await user.click(confirmButton('Reasignar'));
+
+    expect(api.assign).toHaveBeenCalledWith(
+      'eo-1',
+      { assigneeType: 'TECHNICIAN', assigneeId: 'field', reason: 'Cambio de turno' },
+      3,
+      expect.any(String),
+    );
+  });
+
+  it('REASSIGN_REASON_REQUIRED relee la orden y pide el motivo en su campo', async () => {
+    mockPermissions = new Set([SUPERVISE, PLANNING]);
+    server = detail({ allowedActions: ['REASSIGN'] });
+    api.assign.mockImplementationOnce(async () => {
+      server = detail({
+        version: 5,
+        status: ExecutionOrderStatus.BLOCKED,
+        allowedActions: ['REASSIGN'],
+      });
+      throw apiError(400, 'REASSIGN_REASON_REQUIRED');
+    });
+    const { user, dialog } = await openDialog('Reasignar responsable');
+    await choose(user, 'Persona', FIELD);
+    await user.click(confirmButton('Reasignar'));
+
+    expect(
+      await within(dialog()).findByText('Escribe el motivo: la orden está bloqueada.'),
+    ).toBeInTheDocument();
+    expect(note('Motivo')).toHaveAttribute('aria-invalid', 'true');
+    expect(dialog().textContent).not.toMatch(/mensaje crudo/);
+  });
+
+  it('EXECUTION_ORDER_STATUS_NOT_ALLOWED relee y deja solo «Cerrar»', async () => {
+    server = detail({ status: ExecutionOrderStatus.IN_PROGRESS, allowedActions: ['BLOCK'] });
+    api.block.mockRejectedValue(apiError(409, 'EXECUTION_ORDER_STATUS_NOT_ALLOWED'));
+    const { user, dialog } = await openDialog('Reportar bloqueo');
+    const reads = api.get.mock.calls.length;
+    await choose(user, 'Motivo', 'Falla en la red');
+    await user.click(confirmButton('Bloquear orden'));
+
+    expect(
+      await within(dialog()).findByText('La orden cambió y esta acción ya no está disponible.'),
+    ).toBeInTheDocument();
+    expect(api.get.mock.calls.length).toBeGreaterThan(reads);
+    expect(within(dialog()).queryByRole('button', { name: 'Bloquear orden' })).toBeNull();
+  });
+});
+
+const DOUBT =
+  'Úsalo solo si esta orden no debió existir. No es cancelar la visita: una cancelación cuenta como trabajo que no se hará. No se puede deshacer.';
+const VISIT_NOTE =
+  'Si la visita sigue abierta, se cancela y su solicitud vuelve a quedar por programar.';
+const MATERIAL_NOTE = 'El material ya registrado no vuelve solo al inventario.';
+const REASON = 'Orden creada dos veces';
+
+async function openAnnul() {
+  const user = userEvent.setup();
+  render(<ExecutionOrdersClient />);
+  await user.click(await screen.findByRole('button', { name: 'Más acciones' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Anular orden' }));
+  const dialog = () => screen.getByRole('alertdialog', { name: '¿Anular la orden OTE-ACC-001?' });
+  return { user, dialog };
+}
+
+describe('CA-14 · anular (§2)', () => {
+  beforeEach(() => {
+    server = detail({ allowedActions: ['ANNUL'] });
+  });
+
+  it('muestra las consecuencias, exige el motivo y anuncia el éxito', async () => {
+    api.annul.mockImplementation(async () => {
+      server = detail({
+        version: 4,
+        status: ExecutionOrderStatus.CANCELLED,
+        annulled: true,
+        allowedActions: [],
+      });
+      return {} as never;
+    });
+    const { user, dialog } = await openAnnul();
+    expect(dialog()).toHaveAccessibleDescription(
+      expect.stringMatching(
+        new RegExp(`${DOUBT.slice(0, 40)}[\\s\\S]*${VISIT_NOTE}[\\s\\S]*${MATERIAL_NOTE}`),
+      ),
+    );
+    const reason = within(dialog()).getByRole('textbox', { name: /Motivo/ });
+    expect(reason).toHaveAccessibleDescription(expect.stringContaining(PRIVACY));
+    await waitFor(() => expect(reason).toHaveFocus());
+
+    await user.type(reason, 'Corto');
+    await user.click(within(dialog()).getByRole('button', { name: 'Anular orden' }));
+    expect(api.annul).not.toHaveBeenCalled();
+    expect(reason).toHaveAttribute('aria-invalid', 'true');
+
+    await user.clear(reason);
+    await user.type(reason, REASON);
+    await user.click(within(dialog()).getByRole('button', { name: 'Anular orden' }));
+
+    expect(api.annul).toHaveBeenCalledWith('eo-1', { reason: REASON }, 3, expect.any(String));
+    expect(await screen.findByText('Orden anulada.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByText('Siguiente paso')).toBeNull();
+    // CA-6: el botón ya no existe y el foco se queda dentro del panel.
+    await waitFor(() =>
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement),
+    );
+  });
+
+  it('sin visita no habla de la visita y Escape devuelve el foco a «Más acciones»', async () => {
+    server = detail({ allowedActions: ['ANNUL'], schedule: { eventId: null, window: null } });
+    const { user, dialog } = await openAnnul();
+    expect(within(dialog()).getByText(MATERIAL_NOTE)).toBeInTheDocument();
+    expect(within(dialog()).queryByText(VISIT_NOTE)).toBeNull();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Más acciones' })).toHaveFocus());
+  });
+
+  it('si la orden ya está cerrada deja el motivo a la vista y solo «Cerrar»', async () => {
+    api.annul.mockRejectedValue(apiError(409, 'TERMINAL_EXECUTION_ORDER'));
+    const { user, dialog } = await openAnnul();
+    await user.type(within(dialog()).getByRole('textbox', { name: /Motivo/ }), REASON);
+    await user.click(within(dialog()).getByRole('button', { name: 'Anular orden' }));
+
+    const closing = await screen.findByRole('dialog', {
+      name: '¿Anular la orden OTE-ACC-001?',
+    });
+    expect(
+      within(closing).getByText('La orden ya está cerrada y no admite cambios.'),
+    ).toBeInTheDocument();
+    expect(within(closing).getByRole('textbox', { name: 'Motivo' })).toHaveValue(REASON);
+    expect(within(closing).queryByRole('button', { name: 'Anular orden' })).toBeNull();
+    await user.click(within(closing).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog', { name: '¿Anular la orden OTE-ACC-001?' })).toBeNull();
+  });
+
+  it('ante un rechazo pasajero conserva el motivo y reintenta con la misma clave', async () => {
+    api.annul.mockRejectedValue(new Error('network'));
+    const { user, dialog } = await openAnnul();
+    await user.type(within(dialog()).getByRole('textbox', { name: /Motivo/ }), REASON);
+    await user.click(within(dialog()).getByRole('button', { name: 'Anular orden' }));
+    expect(await within(dialog()).findByText(/No pudimos guardar el cambio/)).toBeInTheDocument();
+    await user.click(within(dialog()).getByRole('button', { name: 'Anular orden' }));
+
+    const keys = api.annul.mock.calls.map((call) => call[3]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(within(dialog()).getByRole('textbox', { name: /Motivo/ })).toHaveValue(REASON);
+  });
+
+  it('sin conexión dice por qué y no envía', async () => {
+    const { user, dialog } = await openAnnul();
+    await user.type(within(dialog()).getByRole('textbox', { name: /Motivo/ }), REASON);
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false });
+    fireEvent(window, new Event('offline'));
+
+    expect(
+      within(dialog()).getByText('Sin conexión; vuelve a intentar cuando recuperes la red.'),
+    ).toBeInTheDocument();
+    await user.click(within(dialog()).getByRole('button', { name: 'Anular orden' }));
+    expect(api.annul).not.toHaveBeenCalled();
+  });
+});
+
+describe('Devolver a programación (§4 B)', () => {
+  const TITLE = '¿Devolver la visita a programación?';
+
+  beforeEach(() => {
+    server = detail({
+      status: ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
+      allowedActions: ['CREATE_FOLLOW_UP'],
+    });
+  });
+
+  async function openFollowUp() {
+    const user = userEvent.setup();
+    render(<ExecutionOrdersClient />);
+    await user.click(await screen.findByRole('button', { name: 'Devolver a programación' }));
+    const dialog = () => screen.getByRole('alertdialog', { name: TITLE });
+    const confirm = () => within(dialog()).getByRole('button', { name: 'Devolver a programación' });
+    return { user, dialog, confirm };
+  }
+
+  it('confirma sin pedir datos, envía el motivo fijo solo con la clave y lo anuncia', async () => {
+    api.createFollowUp.mockImplementation(async () => {
+      server = detail({
+        version: 4,
+        status: ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
+        allowedActions: [],
+      });
+      return {} as never;
+    });
+    const { user, dialog, confirm } = await openFollowUp();
+    expect(dialog()).toHaveAccessibleDescription(
+      'La orden sigue cerrada como está. La solicitud de visita vuelve a la lista por reprogramar y, al agendarla, se crea una orden nueva.',
+    );
+    expect(within(dialog()).queryByRole('textbox')).toBeNull();
+    await user.click(confirm());
+
+    expect(api.createFollowUp).toHaveBeenCalledWith(
+      'eo-1',
+      { reasonCode: 'RETURN_TO_SCHEDULING' },
+      expect.any(String),
+    );
+    expect(await screen.findByText('Visita devuelta a programación.')).toBeInTheDocument();
+  });
+
+  it('FOLLOW_UP_NOT_ALLOWED relee la orden y deja solo «Cerrar», sin códigos', async () => {
+    api.createFollowUp.mockRejectedValue(apiError(409, 'FOLLOW_UP_NOT_ALLOWED'));
+    const { user, confirm } = await openFollowUp();
+    const reads = api.get.mock.calls.length;
+    await user.click(confirm());
+
+    const closing = await screen.findByRole('dialog', { name: TITLE });
+    expect(
+      within(closing).getByText('La orden cambió y esta acción ya no está disponible.'),
+    ).toBeInTheDocument();
+    expect(closing.textContent).not.toMatch(/[A-Z]{3,}_|mensaje crudo/);
+    expect(api.get.mock.calls.length).toBeGreaterThan(reads);
+    expect(within(closing).getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+  });
+});
+
+describe('CA-15 · último bloqueo en la consola', () => {
+  const block = {
+    reasonCode: 'MISSING_MATERIAL' as const,
+    note: 'Faltan dos <b>conectores</b>',
+    blockedAt: '2026-12-02T15:00:00.000Z',
+    blockedBy: { id: 'tech-current', displayLabel: 'Persona Actual' },
+    resolution: null,
+  };
+
+  async function peekLastBlock(overrides: Partial<ExecutionOrderDetailResponse>) {
+    server = detail(overrides);
+    render(<ExecutionOrdersClient />);
+    const heading = await screen.findByRole('heading', { name: 'Último bloqueo' });
+    return within(heading.closest('section')!);
+  }
+
+  it('dice motivo, nota como texto, fecha y quién', async () => {
+    const section = await peekLastBlock({
+      status: ExecutionOrderStatus.BLOCKED,
+      allowedActions: [],
+      lastBlock: block,
+    });
+    expect(section.getByText('Falta material o equipo')).toBeInTheDocument();
+    expect(section.getByText(block.note)).toBeInTheDocument();
+    expect(section.getByText(/2026.*· Persona Actual/)).toBeInTheDocument();
+    expect(section.queryByText('Solución')).toBeNull();
+    expect(section.queryByText('MISSING_MATERIAL')).toBeNull();
+  });
+
+  it('con solución la muestra; los registros antiguos tienen texto legible', async () => {
+    const section = await peekLastBlock({
+      status: ExecutionOrderStatus.IN_PROGRESS,
+      allowedActions: [],
+      lastBlock: {
+        ...block,
+        reasonCode: null,
+        note: null,
+        blockedBy: null,
+        resolution: {
+          resolutionCode: null,
+          note: 'Ya se pudo entrar',
+          resolvedAt: '2026-12-03T15:00:00.000Z',
+          resolvedBy: { id: 'someone' },
+        },
+      },
+    });
+    expect(section.getByText('Sin motivo registrado')).toBeInTheDocument();
+    expect(section.getByText('Sin solución registrada')).toBeInTheDocument();
+    expect(section.getByText('Ya se pudo entrar')).toBeInTheDocument();
+    expect(section.getAllByText(/· Sin nombre disponible/)).toHaveLength(2);
+    expect(section.queryByText('Nota')).toBeNull();
+  });
+
+  it('una anulada mientras estaba bloqueada lo conserva sin decir que sigue bloqueada', async () => {
+    const section = await peekLastBlock({
+      status: ExecutionOrderStatus.CANCELLED,
+      annulled: true,
+      allowedActions: [],
+      lastBlock: block,
+    });
+    expect(section.getByText('Falta material o equipo')).toBeInTheDocument();
+    expect(screen.queryByText('Orden bloqueada')).toBeNull();
   });
 });

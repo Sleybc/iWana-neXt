@@ -4,7 +4,7 @@ import { seedSession, setupMocks } from './helpers/consola-ot-fixtures';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { chooseSelectOption } from './helpers/select-option';
 
-// MOD11 · Acciones de la orden y bandeja (spec 2027-01-01, entrega A: CA-1 a CA-13).
+// MOD11 · Acciones de la orden y bandeja (spec 2027-01-01: CA-1 a CA-16).
 // API simulada con estado sobre las fixtures de la consola: las rutas de este archivo se
 // registran después de `setupMocks`, así que tienen prioridad. La matriz de textos por error
 // (§1.1) y la de acciones por estado viven en Jest; aquí solo lo que pide navegador real.
@@ -51,7 +51,35 @@ const PEOPLE = [
   },
 ];
 
-type Status = 'CREATED' | 'ASSIGNED' | 'IN_PROGRESS' | 'BLOCKED' | 'CANCELLED';
+type Status =
+  | 'CREATED'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'BLOCKED'
+  | 'COMPLETED_WITH_OBSERVATIONS'
+  | 'CANCELLED';
+
+interface BlockActor {
+  id: string;
+  displayLabel?: string;
+}
+
+/** `ExecutionOrderLastBlock` del contrato v1.10. */
+interface LastBlock {
+  reasonCode: string | null;
+  note: string | null;
+  blockedAt: string;
+  blockedBy: BlockActor | null;
+  resolution: {
+    resolutionCode: string | null;
+    note: string | null;
+    resolvedAt: string;
+    resolvedBy: BlockActor | null;
+  } | null;
+}
+
+const ADA: BlockActor = { id: 'person-ada', displayLabel: 'Ada Ficticia' };
+const BRUNO: BlockActor = { id: 'person-bruno', displayLabel: 'Bruno Ficticio' };
 
 interface SentCommand {
   command: string;
@@ -68,6 +96,11 @@ interface ApiState {
   version: number;
   /** Sustituye las acciones por estado. */
   actions?: string[];
+  /** La solicitud de visita puede volver a programación (orden cerrada). */
+  canReturn: boolean;
+  /** La orden nació sin cita. */
+  noVisit: boolean;
+  lastBlock: LastBlock | null;
   /** Respuestas de error que consumen los siguientes comandos, en orden. */
   failures: Array<{ status: number; code: string; bumpVersion?: boolean }>;
   commandDelayMs: number;
@@ -83,6 +116,9 @@ function apiState(partial: Partial<ApiState> = {}): ApiState {
     annulled: false,
     assigneeId: null,
     version: 1,
+    canReturn: false,
+    noVisit: false,
+    lastBlock: null,
     failures: [],
     commandDelayMs: 0,
     sent: [],
@@ -92,6 +128,7 @@ function apiState(partial: Partial<ApiState> = {}): ApiState {
   };
 }
 
+/** Como `computeAllowedActions` de la API, para un actor que supervisa la sede o ejecuta. */
 function actionsFor(state: ApiState): string[] {
   if (state.actions) return state.actions;
   if (state.permissions === CAMPO) {
@@ -101,9 +138,14 @@ function actionsFor(state: ApiState): string[] {
       return ['REGISTER_ACTIVITY', 'REGISTER_ITEM_USAGE', 'REGISTER_EVIDENCE', 'BLOCK', 'CLOSE'];
     return [];
   }
-  if (state.status === 'CREATED') return ['ASSIGN'];
-  if (state.status === 'ASSIGNED') return ['REASSIGN', 'CREATE_FOLLOW_UP'];
-  return ['CREATE_FOLLOW_UP'];
+  if (state.status === 'CANCELLED') return [];
+  if (state.status === 'COMPLETED_WITH_OBSERVATIONS') {
+    return state.canReturn ? ['CREATE_FOLLOW_UP'] : [];
+  }
+  if (state.status === 'CREATED') return ['ASSIGN', 'ANNUL'];
+  if (state.status === 'ASSIGNED') return ['REASSIGN', 'ANNUL'];
+  if (state.status === 'BLOCKED') return ['UNBLOCK_SUPERVISED', 'REASSIGN', 'ANNUL'];
+  return ['ANNUL'];
 }
 
 function assigneeOf(state: ApiState) {
@@ -150,6 +192,8 @@ function detailOf(state: ApiState) {
   ];
   return {
     ...row(ORDER_ID, ORDER_NUMBER, state.status),
+    ...(state.noVisit ? { schedule: { eventId: null, window: null } } : {}),
+    lastBlock: state.lastBlock,
     annulled: state.annulled,
     version: state.version,
     assignee: assigneeOf(state),
@@ -193,7 +237,13 @@ function meta(total: number, limit = 20) {
 async function openApi(
   page: Page,
   state: ApiState,
-  options: { rows?: Array<ReturnType<typeof row>>; total?: number } = {},
+  options: {
+    rows?: Array<ReturnType<typeof row>>;
+    total?: number;
+    /** Filas de la cola «Atrasadas», en el orden en que las devuelve la API. */
+    overdue?: Array<ReturnType<typeof row>>;
+    counts?: Partial<Record<string, number>>;
+  } = {},
 ) {
   await setupMocks(page);
   await seedSession(page);
@@ -218,22 +268,30 @@ async function openApi(
     const query = new URL(route.request().url()).searchParams;
     state.listQueries.push(query);
     const limit = Number(query.get('limit') ?? '20');
-    const data = options.rows ?? [
-      { ...row(ORDER_ID, ORDER_NUMBER, state.status), assignee: assigneeOf(state) },
-    ];
-    const total = options.total ?? data.length;
+    const overdue = options.overdue ?? [];
+    // La bandeja nunca lista anuladas.
+    const own = state.annulled
+      ? []
+      : [{ ...row(ORDER_ID, ORDER_NUMBER, state.status), assignee: assigneeOf(state) }];
+    const rows = options.rows ?? own;
+    const data = query.get('queue') === 'OVERDUE' ? overdue : rows;
+    const total =
+      query.get('queue') === 'OVERDUE' ? overdue.length : (options.total ?? data.length);
+    const all = options.total ?? rows.length;
     const unassigned = state.assigneeId ? 0 : 1;
     await route.fulfill(
       json({
         data,
         meta: meta(total, limit),
         queueCounts: {
-          ALL: total,
-          ACTIVE: total,
+          ALL: all,
+          ACTIVE: all,
           TO_SCHEDULE: 0,
           UNASSIGNED: unassigned,
           TODAY: 0,
           MINE: 0,
+          OVERDUE: overdue.length,
+          ...options.counts,
         },
       }),
     );
@@ -243,11 +301,16 @@ async function openApi(
     await route.fulfill(json(detailOf(state)));
   });
   await page.route(
-    /\/api\/v1\/tasks\/execution-orders\/eo-acc\/(assign|block|unblock)$/,
+    /\/api\/v1\/tasks\/execution-orders\/eo-acc\/(assign|block|unblock|unblock-supervised|annul|follow-ups)$/,
     async (route) => {
       const request = route.request();
       const command = new URL(request.url()).pathname.split('/').pop() ?? '';
-      const body = request.postDataJSON() as { assigneeId?: string };
+      const body = request.postDataJSON() as {
+        assigneeId?: string;
+        reasonCode?: string;
+        resolutionCode?: string;
+        note?: string;
+      };
       state.sent.push({
         command,
         ifMatch: request.headers()['if-match'],
@@ -265,19 +328,75 @@ async function openApi(
         );
         return;
       }
+      const actor = state.assigneeId === ADA.id ? ADA : BRUNO;
       if (command === 'assign') {
         state.assigneeId = body.assigneeId ?? null;
-        state.status = 'ASSIGNED';
+        // Reasignar una bloqueada la deja bloqueada (C5).
+        if (state.status !== 'BLOCKED') state.status = 'ASSIGNED';
       }
-      if (command === 'block') state.status = 'BLOCKED';
-      if (command === 'unblock') state.status = 'IN_PROGRESS';
+      if (command === 'block') {
+        state.status = 'BLOCKED';
+        state.lastBlock = {
+          reasonCode: body.reasonCode ?? null,
+          note: body.note ?? null,
+          blockedAt: '2027-01-05T14:30:00.000Z',
+          blockedBy: actor,
+          resolution: null,
+        };
+      }
+      if (command === 'unblock' || command === 'unblock-supervised') {
+        state.status = 'IN_PROGRESS';
+        if (state.lastBlock) {
+          state.lastBlock = {
+            ...state.lastBlock,
+            resolution: {
+              resolutionCode: body.resolutionCode ?? null,
+              note: body.note ?? null,
+              resolvedAt: '2027-01-05T15:10:00.000Z',
+              resolvedBy: command === 'unblock' ? actor : BRUNO,
+            },
+          };
+        }
+      }
+      if (command === 'annul') {
+        state.status = 'CANCELLED';
+        state.annulled = true;
+      }
+      if (command === 'follow-ups') {
+        state.canReturn = false;
+        await route.fulfill(
+          json(
+            { intentId: 'intent-1', resourceRef: ORDER_ID, status: 'ACCEPTED', version: 1 },
+            201,
+          ),
+        );
+        return;
+      }
       state.version += 1;
-      await route.fulfill(json({ id: ORDER_ID }, 201));
+      await route.fulfill(json({ id: ORDER_ID, status: state.status, version: state.version }));
     },
   );
 }
 
 const consola = (page: Page) => page.getByRole('dialog', { name: ORDER_NUMBER });
+const ANULAR_TITULO = `¿Anular la orden ${ORDER_NUMBER}?`;
+const DEVOLVER_TITULO = '¿Devolver la visita a programación?';
+const anular = (page: Page) => page.getByRole('alertdialog', { name: ANULAR_TITULO });
+const devolver = (page: Page) => page.getByRole('alertdialog', { name: DEVOLVER_TITULO });
+const ultimoBloqueo = (page: Page) => consola(page).getByRole('region', { name: 'Último bloqueo' });
+
+async function openAnnul(page: Page) {
+  await siguientePaso(page).getByRole('button', { name: 'Más acciones' }).click();
+  await page.getByRole('menuitem', { name: 'Anular orden' }).click();
+  await expect(anular(page)).toBeVisible();
+  return anular(page);
+}
+
+async function openFollowUp(page: Page) {
+  await siguientePaso(page).getByRole('button', { name: 'Devolver a programación' }).click();
+  await expect(devolver(page)).toBeVisible();
+  return devolver(page);
+}
 const dialogo = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
 const siguientePaso = (page: Page) => consola(page).getByRole('region', { name: 'Siguiente paso' });
 const anuncio = (page: Page, text: string) =>
@@ -314,7 +433,11 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
     await page.goto(CONSOLA);
 
     const trigger = siguientePaso(page).getByRole('button', { name: 'Asignar responsable' });
-    await expect(siguientePaso(page).getByRole('button')).toHaveCount(1);
+    // «Anular orden» va dentro del menú; asignar sigue siendo la principal.
+    await expect(siguientePaso(page).getByRole('button')).toHaveText([
+      'Asignar responsable',
+      'Más acciones',
+    ]);
     await trigger.focus();
     await page.keyboard.press('Enter');
     const assign = dialogo(page, 'Asignar responsable');
@@ -381,8 +504,8 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
       body: { assigneeType: 'TECHNICIAN', assigneeId: 'person-bruno', reason: 'Cambio de turno' },
     });
     expect(state.sent[1]?.key).not.toBe(state.sent[0]?.key);
-    // CA-8: ni consola ni bandeja ofrecen seguimiento, aunque llegue CREATE_FOLLOW_UP.
-    await expect(page.getByRole('button', { name: /seguimiento/i })).toHaveCount(0);
+    // CA-8: una orden viva no ofrece seguimiento ni devolución a programación.
+    await expect(page.getByRole('button', { name: /seguimiento|devolver/i })).toHaveCount(0);
 
     await consola(page)
       .getByRole('button', { name: `Cerrar detalle de ${ORDER_NUMBER}` })
@@ -408,7 +531,8 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
       await expect(siguientePaso(page)).toContainText(
         'Para asignar desde aquí necesitas acceso a la planificación de la agenda. Pídelo a quien administra los accesos.',
       );
-      await expect(siguientePaso(page).getByRole('button')).toHaveCount(0);
+      // Queda solo el menú con «Anular orden»; asignar y reasignar no salen.
+      await expect(siguientePaso(page).getByRole('button')).toHaveText(['Más acciones']);
     });
   }
 
@@ -420,10 +544,7 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
 
     await siguientePaso(page).getByRole('button', { name: 'Reportar bloqueo' }).click();
     const block = dialogo(page, 'Reportar bloqueo');
-    await expect(block).toContainText(
-      'El motivo todavía no se muestra en la orden. Avisa a supervisión.',
-    );
-    await expect(block.getByRole('textbox')).toHaveCount(0);
+    await expect(block.getByRole('textbox', { name: 'Nota (opcional)' })).toBeVisible();
     await expect(block.getByRole('button', { name: 'Bloquear orden' })).toBeDisabled();
     await chooseSelectOption(page, block, 'Motivo', 'Falta material o equipo');
     const readsBefore = state.listQueries.length;
@@ -500,8 +621,7 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
     expect(state.sent[2]?.key).not.toBe(state.sent[1]?.key);
   });
 
-  // «Más acciones» no aparece con la API de hoy (ejecutar y supervisar se excluyen); llega con
-  // «Anular orden» en la entrega B. Las acciones se fuerzan para probar el menú.
+  // Dos secundarias a la vez no las publica la API; se fuerzan para recorrer el menú.
   const withMenu = () =>
     apiState({
       status: 'ASSIGNED',
@@ -538,22 +658,68 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
     await expect(more).toBeFocused();
   });
 
-  // Deuda de `packages/ui` y condición previa de la entrega B («Anular orden» va en este menú):
-  // Escape cierra el menú y también la consola. No puede ir con `test.fail`: la puerta «E2E portal»
-  // solo admite `passed`. Por eso se afirma lo que pasa hoy; al corregirlo, esta prueba falla y se
-  // cambia por lo debido: consola visible y foco en «Más acciones».
-  test('deuda: Escape en «Más acciones» todavía cierra también la consola', async ({ page }) => {
-    await openApi(page, withMenu());
+  test('Escape con «Más acciones» abierto cierra solo el menú y el foco vuelve a su botón', async ({
+    page,
+  }) => {
+    await openApi(page, apiState({ status: 'ASSIGNED', assigneeId: 'person-ada' }));
+    await page.goto(CONSOLA);
+
+    const more = siguientePaso(page).getByRole('button', { name: 'Más acciones' });
+    // Sin entrar al menú (abierto con Enter) y con el foco en un ítem.
+    for (const enter of [false, true]) {
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('menu')).toBeVisible();
+      if (enter) {
+        await page.keyboard.press('ArrowDown');
+        await expect(page.getByRole('menuitem').first()).toBeFocused();
+      }
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(consola(page)).toBeVisible();
+      await expect(more).toBeFocused();
+      await expect(page).toHaveURL(/executionOrderId=/);
+    }
+    // Sin menú, Escape vuelve a ser de la consola.
+    await page.keyboard.press('Escape');
+    await expect(consola(page)).toHaveCount(0);
+  });
+
+  test('Escape en un diálogo abierto desde el menú cierra solo el diálogo', async ({ page }) => {
+    await openApi(page, apiState({ status: 'ASSIGNED', assigneeId: 'person-ada' }));
     await page.goto(CONSOLA);
 
     const more = siguientePaso(page).getByRole('button', { name: 'Más acciones' });
     await more.focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem').first()).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Anular orden' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const dialog = anular(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Motivo' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(consola(page)).toBeVisible();
+    await expect(more).toBeFocused();
+  });
+
+  test('Escape en el menú de usuario, fuera de la consola, lo cierra y devuelve el foco', async ({
+    page,
+  }) => {
+    await openApi(page, apiState());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BANDEJA}?queue=ALL`);
+    await expect(page.getByRole('button', { name: ORDER_NUMBER, exact: true })).toBeVisible();
+
+    const user = page.getByRole('button', { name: 'Menú de usuario' });
+    await user.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menu')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(consola(page), 'Deuda corregida: exigir consola visible y foco').toHaveCount(0);
+    await expect(user).toBeFocused();
+    await expect(page).toHaveURL(/queue=ALL/);
   });
 
   test('Escape con la lista de personas abierta cierra solo la lista y conserva lo escrito', async ({
@@ -596,6 +762,551 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
     await expect(consola(page).getByRole('region', { name: 'Cierre' })).toHaveCount(0);
     await expect(consola(page)).toContainText('Consulta los datos de la orden');
     await expect(consola(page)).not.toContainText('registra el trabajo realizado');
+  });
+});
+
+// ─── Entrega B: anular (CA-14) ──────────────────────────────────────────────
+
+const MOTIVO = 'Orden creada por error al agendar';
+
+test.describe('Anular la orden (HTTP simulado)', () => {
+  test('supervisión anula desde «Más acciones»: motivo de 10 a 500, una petición y queda Anulada', async ({
+    page,
+  }) => {
+    const state = apiState({ status: 'ASSIGNED', assigneeId: 'person-ada', commandDelayMs: 400 });
+    await openApi(page, state);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CONSOLA);
+
+    // «Anular orden» no es un botón a la vista: solo está dentro del menú.
+    await expect(siguientePaso(page).getByRole('button')).toHaveText([
+      'Reasignar responsable',
+      'Más acciones',
+    ]);
+    const dialog = await openAnnul(page);
+    await expect(dialog).toContainText(
+      'Úsalo solo si esta orden no debió existir. No es cancelar la visita: una cancelación cuenta como trabajo que no se hará. No se puede deshacer.',
+    );
+    await expect(dialog).toContainText(
+      'Si la visita sigue abierta, se cancela y su solicitud vuelve a quedar por programar.',
+    );
+    await expect(dialog).toContainText('El material ya registrado no vuelve solo al inventario.');
+    await expect(dialog).toContainText(
+      'No escribas nombres, documentos, teléfonos ni direcciones de clientes.',
+    );
+    const reason = dialog.getByRole('textbox', { name: 'Motivo' });
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAttribute('maxlength', '500');
+    const confirm = dialog.getByRole('button', { name: 'Anular orden' });
+
+    // Nueve caracteres útiles no bastan: error en el campo y nada se envía.
+    await reason.fill('   123456789   ');
+    await confirm.click();
+    await expect(dialog).toContainText('Escribe un motivo de 10 a 500 caracteres.');
+    await expect(reason).toBeFocused();
+    expect(state.sent).toHaveLength(0);
+
+    await reason.fill(`  ${MOTIVO}  `);
+    const readsBefore = state.listQueries.length;
+    await confirm.dblclick();
+    await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(anuncio(page, 'Orden anulada.')).toBeVisible();
+    expect(state.sent).toHaveLength(1);
+    expect(state.sent[0]).toMatchObject({ command: 'annul', ifMatch: '1' });
+    expect(state.sent[0]?.body).toEqual({ reason: MOTIVO });
+    expect(state.sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+
+    const summary = consola(page).getByRole('region', { name: 'Resumen de la orden de trabajo' });
+    await expect(summary.getByText('Anulada', { exact: true })).toBeVisible();
+    await expect(consola(page)).toContainText(
+      'Orden anulada porque no debió existir. Solo puedes consultarla.',
+    );
+    await expect(siguientePaso(page)).toHaveCount(0);
+    await expect(consola(page).getByRole('region', { name: 'Cierre' })).toHaveCount(0);
+    await expectFocusInsideConsole(page);
+    // La bandeja se relee y la anulada deja de salir.
+    await expect.poll(() => state.listQueries.length).toBeGreaterThan(readsBefore);
+    await consola(page)
+      .getByRole('button', { name: `Cerrar detalle de ${ORDER_NUMBER}` })
+      .click();
+    await expect(page.getByRole('button', { name: ORDER_NUMBER, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Todas\s*0$/ })).toBeVisible();
+  });
+
+  test('sin visita vinculada el diálogo no habla de la visita', async ({ page }) => {
+    await openApi(page, apiState({ noVisit: true }));
+    await page.goto(CONSOLA);
+
+    const dialog = await openAnnul(page);
+    await expect(dialog).toContainText('El material ya registrado no vuelve solo al inventario.');
+    await expect(dialog).not.toContainText('Si la visita sigue abierta');
+  });
+
+  const sinBoton: Array<[string, () => ApiState]> = [
+    ['quien ejecuta, Asignada', () => campo('ASSIGNED')()],
+    ['quien ejecuta, En progreso', () => campo('IN_PROGRESS')()],
+    ['quien ejecuta, Bloqueada', () => campo('BLOCKED')()],
+    ['supervisión de otra sede', () => apiState({ status: 'ASSIGNED', actions: [] })],
+    [
+      'orden cerrada, aunque llegara ANNUL',
+      () => apiState({ status: 'COMPLETED_WITH_OBSERVATIONS', actions: ['ANNUL'] }),
+    ],
+    ['orden anulada', () => apiState({ status: 'CANCELLED', annulled: true })],
+  ];
+  for (const [name, build] of sinBoton) {
+    test(`no ofrece «Anular orden» a ${name}`, async ({ page }) => {
+      await openApi(page, build());
+      await page.goto(CONSOLA);
+      await openConsole(page);
+
+      await expect(consola(page).getByRole('button', { name: 'Anular orden' })).toHaveCount(0);
+      await expect(consola(page).getByRole('button', { name: 'Más acciones' })).toHaveCount(0);
+    });
+  }
+
+  const rechazos = [
+    {
+      code: 'EXECUTION_ORDER_STATUS_NOT_ALLOWED',
+      status: 409,
+      text: 'La orden cambió y esta acción ya no está disponible.',
+    },
+    {
+      code: 'TERMINAL_EXECUTION_ORDER',
+      status: 409,
+      text: 'La orden ya está cerrada y no admite cambios.',
+    },
+    {
+      code: 'FORBIDDEN',
+      status: 403,
+      text: 'Ya no tienes permiso para hacer este cambio. Pídelo a quien administra los accesos.',
+    },
+  ];
+  for (const { code, status, text } of rechazos) {
+    test(`${code}: dice qué pasó, deja solo «Cerrar» y el motivo a la vista`, async ({ page }) => {
+      const state = apiState({ status: 'ASSIGNED', failures: [{ status, code }] });
+      await openApi(page, state);
+      await page.goto(CONSOLA);
+
+      const annul = await openAnnul(page);
+      await annul.getByRole('textbox', { name: 'Motivo' }).fill(MOTIVO);
+      await annul.getByRole('button', { name: 'Anular orden' }).click();
+
+      // Sin acción posible la confirmación pasa a ser un diálogo con solo «Cerrar».
+      const dialog = dialogo(page, ANULAR_TITULO);
+      await expect(dialog.getByRole('alert')).toHaveText(text);
+      await expect(dialog.getByRole('textbox', { name: 'Motivo' })).toHaveValue(MOTIVO);
+      await expect(dialog.getByRole('button', { name: 'Anular orden' })).toHaveCount(0);
+      await expect(dialog).not.toContainText(code);
+      await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(consola(page)).toBeVisible();
+      await expectFocusInsideConsole(page);
+      expect(state.sent).toHaveLength(1);
+    });
+  }
+
+  test('con conflicto de versión conserva el motivo y reintenta sobre la versión nueva', async ({
+    page,
+  }) => {
+    const state = apiState({
+      status: 'ASSIGNED',
+      failures: [{ status: 409, code: 'VERSION_CONFLICT', bumpVersion: true }],
+    });
+    await openApi(page, state);
+    await page.goto(CONSOLA);
+
+    const dialog = await openAnnul(page);
+    const reason = dialog.getByRole('textbox', { name: 'Motivo' });
+    await reason.fill(MOTIVO);
+    await dialog.getByRole('button', { name: 'Anular orden' }).click();
+    await expect(dialog).toContainText(
+      'La orden cambió mientras trabajabas. Ya cargamos la versión actual: revisa y vuelve a confirmar.',
+    );
+    await expect(reason).toHaveValue(MOTIVO);
+    await expect(dialog).not.toContainText('VERSION_CONFLICT');
+
+    await dialog.getByRole('button', { name: 'Anular orden' }).click();
+    await expect(anuncio(page, 'Orden anulada.')).toBeVisible();
+    expect(state.sent.map((entry) => entry.ifMatch)).toEqual(['1', '5']);
+    expect(state.sent[1]?.key).not.toBe(state.sent[0]?.key);
+  });
+
+  test('sin conexión conserva el motivo, lo dice y no envía nada', async ({ page, context }) => {
+    const state = apiState({ status: 'ASSIGNED' });
+    await openApi(page, state);
+    await page.goto(CONSOLA);
+
+    const dialog = await openAnnul(page);
+    const reason = dialog.getByRole('textbox', { name: 'Motivo' });
+    await reason.fill(MOTIVO);
+    await context.setOffline(true);
+    await expect(dialog).toContainText('Sin conexión; vuelve a intentar cuando recuperes la red.');
+    await dialog.getByRole('button', { name: 'Anular orden' }).click();
+    await expect(dialog).toBeVisible();
+    await expect(reason).toHaveValue(MOTIVO);
+    expect(state.sent).toHaveLength(0);
+    await context.setOffline(false);
+  });
+});
+
+// ─── Entrega B: devolver a programación ─────────────────────────────────────
+
+const cerrada = (partial: Partial<ApiState> = {}) =>
+  apiState({
+    status: 'COMPLETED_WITH_OBSERVATIONS',
+    assigneeId: 'person-ada',
+    canReturn: true,
+    ...partial,
+  });
+
+test.describe('Devolver a programación (HTTP simulado)', () => {
+  test('una orden cerrada con la acción devuelve la visita y sigue cerrada', async ({ page }) => {
+    const state = cerrada();
+    await openApi(page, state);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CONSOLA);
+
+    await expect(siguientePaso(page).getByRole('button')).toHaveText(['Devolver a programación']);
+    const dialog = await openFollowUp(page);
+    await expect(dialog).toContainText(
+      'La orden sigue cerrada como está. La solicitud de visita vuelve a la lista por reprogramar y, al agendarla, se crea una orden nueva.',
+    );
+    await dialog.getByRole('button', { name: 'Devolver a programación' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(anuncio(page, 'Visita devuelta a programación.')).toBeVisible();
+    expect(state.sent).toHaveLength(1);
+    expect(state.sent[0]).toMatchObject({ command: 'follow-ups' });
+    expect(state.sent[0]?.ifMatch).toBeUndefined();
+    expect(state.sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(state.sent[0]?.body).toEqual({ reasonCode: 'RETURN_TO_SCHEDULING' });
+    await expect(
+      consola(page).getByRole('button', { name: 'Devolver a programación' }),
+    ).toHaveCount(0);
+    const summary = consola(page).getByRole('region', { name: 'Resumen de la orden de trabajo' });
+    await expect(summary.getByText('Ejecutada con observaciones', { exact: true })).toBeVisible();
+    await expectFocusInsideConsole(page);
+  });
+
+  test('FOLLOW_UP_NOT_ALLOWED dice que ya no está disponible y deja solo «Cerrar»', async ({
+    page,
+  }) => {
+    const state = cerrada({ failures: [{ status: 409, code: 'FOLLOW_UP_NOT_ALLOWED' }] });
+    await openApi(page, state);
+    await page.goto(CONSOLA);
+
+    const confirmDialog = await openFollowUp(page);
+    const readsBefore = state.detailReads;
+    await confirmDialog.getByRole('button', { name: 'Devolver a programación' }).click();
+
+    const dialog = dialogo(page, DEVOLVER_TITULO);
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'La orden cambió y esta acción ya no está disponible.',
+    );
+    await expect(dialog).not.toContainText('FOLLOW_UP_NOT_ALLOWED');
+    await expect(dialog.getByRole('button', { name: 'Devolver a programación' })).toHaveCount(0);
+    expect(state.detailReads).toBeGreaterThan(readsBefore);
+    await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expectFocusInsideConsole(page);
+  });
+
+  test('una cerrada sin la acción no ofrece devolverla', async ({ page }) => {
+    await openApi(page, cerrada({ canReturn: false }));
+    await page.goto(CONSOLA);
+    await openConsole(page);
+
+    await expect(consola(page).getByRole('button', { name: /devolver/i })).toHaveCount(0);
+    await expect(siguientePaso(page)).toHaveCount(0);
+  });
+});
+
+// ─── Entrega B: bloquear, desbloquear y último bloqueo (CA-15) ──────────────
+
+const NOTA = 'Portería sin llaves del cuarto de equipos';
+const NOTA_SOLUCION = 'Se coordinó un ingreso alterno';
+
+test.describe('Bloqueo y último bloqueo (HTTP simulado)', () => {
+  test('«Otro motivo» y «Otra solución» exigen nota, y la consola muestra ambas', async ({
+    page,
+  }) => {
+    const state = apiState({ permissions: CAMPO, status: 'IN_PROGRESS', assigneeId: 'person-ada' });
+    await openApi(page, state);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CONSOLA);
+    await openConsole(page);
+    await expect(ultimoBloqueo(page)).toHaveCount(0);
+
+    await siguientePaso(page).getByRole('button', { name: 'Reportar bloqueo' }).click();
+    const block = dialogo(page, 'Reportar bloqueo');
+    await chooseSelectOption(page, block, 'Motivo', 'Otro motivo');
+    const confirm = block.getByRole('button', { name: 'Bloquear orden' });
+    await expect(confirm).toBeDisabled();
+    await block.getByRole('textbox', { name: 'Nota', exact: true }).fill(NOTA);
+    await confirm.click();
+
+    await expect(anuncio(page, 'Orden bloqueada.')).toBeVisible();
+    await expect(ultimoBloqueo(page).getByRole('definition')).toHaveText([
+      'Otro motivo',
+      NOTA,
+      /2027.*· Ada Ficticia$/,
+    ]);
+
+    await siguientePaso(page).getByRole('button', { name: 'Desbloquear orden' }).click();
+    const unblock = dialogo(page, 'Desbloquear orden');
+    await chooseSelectOption(page, unblock, 'Solución', 'Otra solución');
+    const release = unblock.getByRole('button', { name: 'Desbloquear', exact: true });
+    await expect(release).toBeDisabled();
+    await unblock.getByRole('textbox', { name: 'Nota', exact: true }).fill(NOTA_SOLUCION);
+    await release.click();
+
+    await expect(anuncio(page, 'Orden desbloqueada.')).toBeVisible();
+    await expect(ultimoBloqueo(page).getByRole('term')).toHaveText([
+      'Motivo',
+      'Nota',
+      'Bloqueada',
+      'Solución',
+      'Nota de la solución',
+      'Desbloqueada',
+    ]);
+    await expect(ultimoBloqueo(page).getByRole('definition').nth(3)).toHaveText('Otra solución');
+    await expect(ultimoBloqueo(page).getByRole('definition').nth(4)).toHaveText(NOTA_SOLUCION);
+    expect(state.sent.map(({ command, body }) => ({ command, body }))).toEqual([
+      { command: 'block', body: { reasonCode: 'OTHER', note: NOTA } },
+      { command: 'unblock', body: { resolutionCode: 'OTHER', note: NOTA_SOLUCION } },
+    ]);
+  });
+
+  const bloqueada = (partial: Partial<ApiState> = {}) =>
+    apiState({
+      status: 'BLOCKED',
+      assigneeId: 'person-ada',
+      lastBlock: {
+        reasonCode: 'SITE_ACCESS',
+        note: NOTA,
+        blockedAt: '2027-01-05T14:30:00.000Z',
+        blockedBy: ADA,
+        resolution: null,
+      },
+      ...partial,
+    });
+
+  test('supervisión desbloquea con nota obligatoria por su propia ruta', async ({ page }) => {
+    const state = bloqueada();
+    await openApi(page, state);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CONSOLA);
+
+    await expect(siguientePaso(page)).toContainText('Coordina el siguiente paso.');
+    await expect(siguientePaso(page).getByRole('button')).toHaveText([
+      'Desbloquear orden',
+      'Reasignar responsable',
+      'Más acciones',
+    ]);
+    await siguientePaso(page).getByRole('button', { name: 'Desbloquear orden' }).click();
+    const dialog = dialogo(page, 'Desbloquear orden');
+    const confirm = dialog.getByRole('button', { name: 'Desbloquear', exact: true });
+    await chooseSelectOption(page, dialog, 'Solución', 'Ya hay acceso al sitio');
+    await expect(confirm).toBeDisabled();
+    const note = dialog.getByRole('textbox', { name: 'Nota', exact: true });
+    await expect(note).toHaveAttribute('required', '');
+    await expect(note).toHaveAttribute('maxlength', '500');
+    await note.fill(NOTA_SOLUCION);
+    await confirm.click();
+
+    await expect(anuncio(page, 'Orden desbloqueada.')).toBeVisible();
+    expect(state.sent).toHaveLength(1);
+    expect(state.sent[0]).toMatchObject({ command: 'unblock-supervised', ifMatch: '1' });
+    expect(state.sent[0]?.body).toEqual({
+      resolutionCode: 'ACCESS_RESTORED',
+      note: NOTA_SOLUCION,
+    });
+    await expect(ultimoBloqueo(page)).toContainText(NOTA_SOLUCION);
+    await expect(ultimoBloqueo(page).getByRole('definition').last()).toHaveText(
+      /· Bruno Ficticio$/,
+    );
+    await expectFocusInsideConsole(page);
+  });
+
+  test('reasignar una Bloqueada exige motivo, avisa y la deja bloqueada', async ({ page }) => {
+    const state = bloqueada();
+    await openApi(page, state);
+    await page.goto(CONSOLA);
+
+    await siguientePaso(page).getByRole('button', { name: 'Reasignar responsable' }).click();
+    const dialog = dialogo(page, 'Reasignar responsable');
+    await expect(dialog).toContainText('La orden sigue bloqueada hasta que alguien la desbloquee.');
+    await chooseSelectOption(page, dialog, 'Persona', 'Bruno Ficticio · Coordinador');
+    const confirm = dialog.getByRole('button', { name: 'Reasignar', exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('textbox', { name: 'Motivo', exact: true }).fill('Cambio de turno');
+    await confirm.click();
+
+    await expect(anuncio(page, 'Responsable cambiado.')).toBeVisible();
+    expect(state.sent[0]?.body).toEqual({
+      assigneeType: 'TECHNICIAN',
+      assigneeId: 'person-bruno',
+      reason: 'Cambio de turno',
+    });
+    await expect(siguientePaso(page)).toContainText('Orden bloqueada');
+    await expect(ultimoBloqueo(page)).toContainText(NOTA);
+  });
+
+  const registros: Array<{
+    name: string;
+    state: Partial<ApiState>;
+    terms: string[];
+    values: Array<string | RegExp>;
+  }> = [
+    {
+      name: 'abierto',
+      state: {},
+      terms: ['Motivo', 'Nota', 'Bloqueada'],
+      values: ['Sin acceso al sitio o al punto de trabajo', NOTA, /· Ada Ficticia$/],
+    },
+    {
+      name: 'resuelto',
+      state: {
+        status: 'IN_PROGRESS',
+        lastBlock: {
+          reasonCode: 'MISSING_MATERIAL',
+          note: null,
+          blockedAt: '2027-01-05T14:30:00.000Z',
+          blockedBy: ADA,
+          resolution: {
+            resolutionCode: 'RESOURCE_AVAILABLE',
+            note: null,
+            resolvedAt: '2027-01-05T15:10:00.000Z',
+            resolvedBy: BRUNO,
+          },
+        },
+      },
+      terms: ['Motivo', 'Bloqueada', 'Solución', 'Desbloqueada'],
+      values: [
+        'Falta material o equipo',
+        /· Ada Ficticia$/,
+        'Llegó el material, el equipo o el apoyo',
+        /· Bruno Ficticio$/,
+      ],
+    },
+    {
+      name: 'antiguo, sin código ni persona',
+      state: {
+        status: 'IN_PROGRESS',
+        lastBlock: {
+          reasonCode: null,
+          note: null,
+          blockedAt: '2026-11-05T14:30:00.000Z',
+          blockedBy: null,
+          resolution: {
+            resolutionCode: null,
+            note: null,
+            resolvedAt: '2026-11-05T15:10:00.000Z',
+            resolvedBy: { id: 'person-x' },
+          },
+        },
+      },
+      terms: ['Motivo', 'Bloqueada', 'Solución', 'Desbloqueada'],
+      values: [
+        'Sin motivo registrado',
+        /· Sin nombre disponible$/,
+        'Sin solución registrada',
+        /· Sin nombre disponible$/,
+      ],
+    },
+    {
+      name: 'de una orden anulada mientras estaba bloqueada',
+      state: { status: 'CANCELLED', annulled: true },
+      terms: ['Motivo', 'Nota', 'Bloqueada'],
+      values: ['Sin acceso al sitio o al punto de trabajo', NOTA, /· Ada Ficticia$/],
+    },
+  ];
+  for (const record of registros) {
+    test(`«Último bloqueo» ${record.name}`, async ({ page }) => {
+      await openApi(page, bloqueada(record.state));
+      await page.goto(CONSOLA);
+
+      await expect(ultimoBloqueo(page).getByRole('term')).toHaveText(record.terms);
+      await expect(ultimoBloqueo(page).getByRole('definition')).toHaveText(record.values);
+      await expect(ultimoBloqueo(page)).not.toContainText(/[A-Z]{3,}_[A-Z_]+/);
+    });
+  }
+});
+
+// ─── Entrega B: cola «Atrasadas» (CA-16) ────────────────────────────────────
+
+test.describe('Cola «Atrasadas» (HTTP simulado)', () => {
+  // La API ordena (fin de ventana ascendente); el orden no coincide con el de los números.
+  const overdue = ['OTE-A-07', 'OTE-A-02', 'OTE-A-05'].map((number, index) =>
+    row(`eo-a${index}`, number, 'ASSIGNED'),
+  );
+
+  test('el conteo de la píldora es el total de su lista, con `queue=OVERDUE` y el orden de la API', async ({
+    page,
+  }) => {
+    const state = apiState();
+    await openApi(page, state, { overdue });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(BANDEJA);
+
+    const pill = page.getByRole('button', { name: /^Atrasadas\s*3$/ });
+    await expect(pill).toHaveAttribute('aria-pressed', 'false');
+    await pill.click();
+    await expect(page).toHaveURL(/queue=OVERDUE/);
+    await expect(pill).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => state.listQueries.at(-1)?.get('queue')).toBe('OVERDUE');
+    await expect(page.getByText('3 en total', { exact: true })).toBeVisible();
+    const rows = page.getByRole('table').locator('tbody tr');
+    await expect(rows).toHaveCount(3);
+    for (const [index, item] of overdue.entries()) {
+      await expect(rows.nth(index)).toContainText(item.number);
+    }
+  });
+
+  test('a 1280 las siete píldoras caben en una fila, también con conteos largos', async ({
+    page,
+  }) => {
+    // «Mías» solo la ve quien ejecuta: es el caso de siete.
+    await openApi(page, apiState({ permissions: CAMPO }), {
+      counts: {
+        ALL: 1284,
+        ACTIVE: 964,
+        OVERDUE: 128,
+        TO_SCHEDULE: 112,
+        UNASSIGNED: 104,
+        TODAY: 108,
+        MINE: 101,
+      },
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${BANDEJA}?queue=ALL`);
+
+    const pills = page.getByRole('group', { name: 'Colas de trabajo' }).getByRole('button');
+    await expect(pills).toHaveCount(7);
+    await expect(pills.filter({ hasText: /^Atrasadas128$/ })).toBeVisible();
+    const tops = await pills.evaluateAll((items) =>
+      items.map((item) => Math.round(item.getBoundingClientRect().top)),
+    );
+    expect(new Set(tops).size).toBe(1);
+    expect(
+      await pills.last().evaluate((item) => {
+        const row = item.closest('[role="group"]')!.getBoundingClientRect();
+        return item.getBoundingClientRect().right <= row.right;
+      }),
+    ).toBe(true);
+  });
+
+  test('sin órdenes atrasadas lo dice y ofrece ver todas', async ({ page }) => {
+    await openApi(page, apiState());
+    await page.goto(`${BANDEJA}?queue=OVERDUE`);
+
+    await expect(page.getByRole('button', { name: /^Atrasadas\s*0$/ })).toBeVisible();
+    await expect(page.getByText('No hay órdenes en esta cola')).toBeVisible();
+    await page.getByRole('button', { name: 'Ver todas' }).click();
+    await expect(page).toHaveURL(/queue=ALL/);
+    await expect(page.getByRole('button', { name: ORDER_NUMBER, exact: true })).toBeVisible();
   });
 });
 
@@ -914,6 +1625,73 @@ const SURFACES: Surface[] = [
       await dialog.getByRole('button', { name: 'Reasignar', exact: true }).click();
       await expect(dialog.getByRole('alert')).toBeVisible();
       return dialog;
+    },
+  },
+  {
+    name: 'diálogo anular',
+    state: assigned,
+    path: CONSOLA,
+    open: openAnnul,
+  },
+  {
+    name: 'diálogo anular rechazado',
+    state: () =>
+      apiState({
+        status: 'ASSIGNED',
+        failures: [{ status: 409, code: 'TERMINAL_EXECUTION_ORDER' }],
+      }),
+    path: CONSOLA,
+    open: async (page) => {
+      const annul = await openAnnul(page);
+      await annul.getByRole('textbox', { name: 'Motivo' }).fill('Orden creada por error');
+      await annul.getByRole('button', { name: 'Anular orden' }).click();
+      const dialog = dialogo(page, ANULAR_TITULO);
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      return dialog;
+    },
+  },
+  {
+    name: 'diálogo devolver a programación',
+    state: () => apiState({ status: 'COMPLETED_WITH_OBSERVATIONS', canReturn: true }),
+    path: CONSOLA,
+    open: openFollowUp,
+  },
+  {
+    name: 'consola bloqueada de supervisión con último bloqueo',
+    state: () =>
+      apiState({
+        status: 'BLOCKED',
+        assigneeId: 'person-ada',
+        lastBlock: {
+          reasonCode: 'OTHER',
+          note: 'Referencia-sin-espacios-'.repeat(8),
+          blockedAt: '2027-01-05T14:30:00.000Z',
+          blockedBy: ADA,
+          resolution: null,
+        },
+      }),
+    path: CONSOLA,
+    open: openConsole,
+  },
+  {
+    name: 'diálogo desbloquear de supervisión',
+    state: () => apiState({ status: 'BLOCKED', assigneeId: 'person-ada' }),
+    path: CONSOLA,
+    open: openDialog('Desbloquear orden'),
+  },
+  {
+    name: 'diálogo reasignar bloqueada',
+    state: () => apiState({ status: 'BLOCKED', assigneeId: 'person-ada' }),
+    path: CONSOLA,
+    open: openDialog('Reasignar responsable'),
+  },
+  {
+    name: 'bandeja «Atrasadas» vacía',
+    state: apiState,
+    path: `${BANDEJA}?queue=OVERDUE`,
+    open: async (page) => {
+      await expect(page.getByText('No hay órdenes en esta cola')).toBeVisible();
+      return page.getByRole('main');
     },
   },
   {

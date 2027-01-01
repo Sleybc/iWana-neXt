@@ -2297,8 +2297,8 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
       );
       await dataSource.query(
         `INSERT INTO ${q}.execution_order_status_transitions
-          (id, execution_order_id, reason, tenant_id, from_status, to_status, changed_at)
-         VALUES ($1, $2, 'fixture-transition-reason', $3, 'CREATED', 'ASSIGNED', now())`,
+          (id, execution_order_id, reason, note, tenant_id, from_status, to_status, changed_at)
+         VALUES ($1, $2, 'fixture-transition-reason', 'fixture-transition-note', $3, 'CREATED', 'ASSIGNED', now())`,
         [randomUUID(), executionOrderId, tenantId],
       );
       // task_origin_context no tiene TASKS (045) y recipient_type es NOT NULL: la tarea no CRM
@@ -2441,8 +2441,8 @@ describeWithDb('Anonymize titular — PostgreSQL real con schema sintético', ()
         await dataSource.query(`SELECT notes, file_name FROM ${q}.execution_order_evidence`),
       ).toEqual([{ notes: null, file_name: null }]);
       expect(
-        await dataSource.query(`SELECT reason FROM ${q}.execution_order_status_transitions`),
-      ).toEqual([{ reason: null }]);
+        await dataSource.query(`SELECT reason, note FROM ${q}.execution_order_status_transitions`),
+      ).toEqual([{ reason: null, note: null }]);
       expect(
         await dataSource.query(
           `SELECT id, title, description, recipient_label FROM ${q}.operational_tasks`,

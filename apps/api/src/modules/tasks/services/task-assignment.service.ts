@@ -8,8 +8,8 @@ import {
   runInTenantSchema,
 } from '@iwana/db';
 import {
+  TASK_TERMINAL_STATUSES,
   TaskResponsibleType,
-  TaskStatus,
   TaskTimelineEventType,
   UserRole,
   UserStatus,
@@ -18,6 +18,7 @@ import { AssignTaskInput, AssignTaskSchema } from '../dto';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { UsersService } from '../../users/users.service';
 import { TaskTimelineService } from './task-timeline.service';
+import { withResponsibleLabel, type LabeledTask } from './task-responsible-labels';
 
 const ASSIGNABLE_RESPONSIBLE_ROLES = new Set<UserRole>([
   UserRole.ADMIN,
@@ -36,20 +37,21 @@ export class TaskAssignmentService {
     private readonly usersService: UsersService,
   ) {}
 
-  async assign(id: string, input: AssignTaskInput, actor: JwtPayload): Promise<OperationalTask> {
+  async assign(id: string, input: AssignTaskInput, actor: JwtPayload): Promise<LabeledTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = AssignTaskSchema.parse(input);
     await this.assertResponsibleIsAllowed(validated.responsibleType, validated.responsibleRefId);
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const assigned = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const task = await qr.manager.findOne(OperationalTask, {
         where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!task) {
         throw new NotFoundException('Tarea no encontrada');
       }
-      if ([TaskStatus.RESOLVED, TaskStatus.CANCELLED].includes(task.status)) {
+      if (TASK_TERMINAL_STATUSES.includes(task.status)) {
         throw new BadRequestException('No puedes reasignar una tarea cerrada o cancelada.');
       }
 
@@ -94,6 +96,7 @@ export class TaskAssignmentService {
 
       return saved;
     });
+    return withResponsibleLabel(this.usersService, assigned);
   }
 
   private async assertResponsibleIsAllowed(

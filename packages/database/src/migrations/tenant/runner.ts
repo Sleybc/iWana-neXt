@@ -212,6 +212,7 @@ import { UniqueActiveSlaPolicyScope2520000000252 } from './252_unique_active_sla
 import { AddWarehouseUserRole2530000000253 } from './253_add_warehouse_user_role';
 import { PrivacyReviewTasks2540000000254 } from './254_privacy_review_tasks';
 import { MobileUnits2550000000255 } from './255_mobile_units';
+import { AddExecutionOrderTransitionNote2560000000256 } from './256_add_execution_order_transition_note';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -505,6 +506,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AddWarehouseUserRole2530000000253,
   PrivacyReviewTasks2540000000254,
   MobileUnits2550000000255,
+  AddExecutionOrderTransitionNote2560000000256,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

@@ -18,6 +18,7 @@ import { ExecutionOrderTemplatePublicationService } from '../services/execution-
 import { ExecutionOrderProjectionConvergenceService } from '../services/execution-order-projection-convergence.service';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { TaskAssignmentService } from '../services/task-assignment.service';
+import { TaskLinksService } from '../services/task-links.service';
 import { TaskTimelineService } from '../services/task-timeline.service';
 import { TasksService } from '../services/tasks.service';
 
@@ -82,6 +83,7 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
   });
   const listTemplates = jest.fn().mockResolvedValue([]);
   const getTaskById = jest.fn().mockResolvedValue({ id: TASK_UUID });
+  const searchTasks = jest.fn().mockResolvedValue({ data: [] });
   const getRelayHealth = jest.fn().mockResolvedValue({ status: 'OK' });
   const redriveEvent = jest.fn().mockResolvedValue({ eventId: TASK_UUID, status: 'QUEUED' });
 
@@ -91,9 +93,10 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: declaredControllers as never[],
       providers: [
-        { provide: TasksService, useValue: { getById: getTaskById } },
+        { provide: TasksService, useValue: { getById: getTaskById, search: searchTasks } },
         { provide: TaskAssignmentService, useValue: {} },
         { provide: TaskTimelineService, useValue: {} },
+        { provide: TaskLinksService, useValue: {} },
         { provide: ExecutionOrdersService, useValue: { list: listExecutionOrders, redriveEvent } },
         { provide: ExecutionOrderTemplatesService, useValue: { listTemplates } },
         { provide: ExecutionOrderTemplatePublicationService, useValue: {} },
@@ -180,6 +183,15 @@ describe('Módulo tasks — orden de registro de rutas (regresión DEF-F6-01)', 
 
     expect(response.status).toBe(200);
     expect(getTaskById).toHaveBeenCalledWith(TASK_UUID, undefined, 'ALL');
+  });
+
+  it('POST /api/v1/tasks/search llega a la búsqueda de tareas', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/tasks/search')
+      .send({ search: 'router' });
+
+    expect(response.status).toBe(200);
+    expect(searchTasks).toHaveBeenCalledTimes(1);
   });
 
   it('GET /api/v1/tasks/execution-orders/health/relay alcanza el relay sin sombreado (§13.1)', async () => {

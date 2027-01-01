@@ -55,7 +55,7 @@ describe('TasksService', () => {
   let service: TasksService;
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
   let timelineService: jest.Mocked<TaskTimelineService>;
-  let usersService: jest.Mocked<Pick<UsersService, 'findOne' | 'findDisplayLabelsByIds'>>;
+  let usersService: jest.Mocked<Pick<UsersService, 'findOne' | 'findDisplayNamesByIds'>>;
 
   const actor: JwtPayload = {
     sub: 'support-001',
@@ -81,7 +81,7 @@ describe('TasksService', () => {
         status: UserStatus.ACTIVE,
         isOperationalResource: false,
       }),
-      findDisplayLabelsByIds: jest.fn().mockResolvedValue(new Map()),
+      findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()),
     };
 
     service = new TasksService(
@@ -877,6 +877,7 @@ describe('TasksService', () => {
         }
         expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), {
           where: { id: 'task-001', tenantId: 'tenant-001' },
+          lock: { mode: 'pessimistic_write' },
         });
         expect(timelineService.recordWithManager).toHaveBeenCalledWith(manager, {
           taskId: 'task-001',
@@ -1127,15 +1128,15 @@ describe('TasksService', () => {
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
       fn({ manager: { createQueryBuilder: jest.fn().mockReturnValue(qb) } } as never),
     );
-    usersService.findDisplayLabelsByIds.mockResolvedValue(
+    usersService.findDisplayNamesByIds.mockResolvedValue(
       new Map([['11111111-1111-4111-8111-111111111111', 'Ana Torres']]),
     );
 
     const result = await service.list({}, actor, 'ALL');
 
     // Una sola llamada batch con los IDs distintos de la página.
-    expect(usersService.findDisplayLabelsByIds).toHaveBeenCalledTimes(1);
-    expect(usersService.findDisplayLabelsByIds).toHaveBeenCalledWith(
+    expect(usersService.findDisplayNamesByIds).toHaveBeenCalledTimes(1);
+    expect(usersService.findDisplayNamesByIds).toHaveBeenCalledWith(
       expect.arrayContaining([
         '11111111-1111-4111-8111-111111111111',
         '22222222-2222-4222-8222-222222222222',
@@ -1168,7 +1169,7 @@ describe('TasksService', () => {
 
     const result = await service.list({}, actor, 'ALL');
 
-    expect(usersService.findDisplayLabelsByIds).not.toHaveBeenCalled();
+    expect(usersService.findDisplayNamesByIds).not.toHaveBeenCalled();
     expect(result.data).toEqual([
       expect.objectContaining({ id: 'task-003', responsibleLabel: null }),
     ]);

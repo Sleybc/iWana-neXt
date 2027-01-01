@@ -1,15 +1,26 @@
 // apps/portal/src/components/operations/tasks-query.ts
-// URL ⇄ `ListOperationalTasksParams` para la bandeja de tareas (spec 2026-09-13
-// §4.5, ADR-065 §9: página, tamaño, filtros y detalle abierto viven en la URL).
-//
-// F2 extrae los helpers puros; su adopción completa por `TasksInboxClient`
-// (filtros y página en URL) es F5. En F2 el consumidor lee únicamente
-// `taskId` (deep link del detalle, spec §4.6).
-import { TaskStatus, TaskType } from '@iwana/shared';
-import type { ListOperationalTasksParams } from '@/lib/api-client';
+// URL ⇄ `ListTasksQuery` para la bandeja de tareas (spec 2027-01-01 §3, ADR-065 §9: cola, filtros,
+// orden, página, tamaño y detalle abierto viven en la URL). El texto buscado no: puede ser el nombre
+// de un cliente.
+import {
+  TASK_DUE_FILTERS,
+  TASK_QUEUES,
+  TASK_TERMINAL_STATUSES,
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+  type TaskDueFilter,
+  type TaskQueue,
+  type TaskQueueCounts,
+} from '@iwana/shared';
+import type { ListTasksQuery } from '@/lib/api-client';
+
+/** Orden de la bandeja: `createdAt` es el orden con que responde el servidor sin pedir otro. */
+export type TaskSort = 'dueAt' | 'createdAt';
 
 /** Parámetros de bandeja + detalle abierto (`?taskId=`). */
-export interface TasksInboxQuery extends ListOperationalTasksParams {
+export interface TasksInboxQuery extends Omit<ListTasksQuery, 'sortBy' | 'sortDir'> {
+  sortBy?: TaskSort;
   taskId?: string;
 }
 
@@ -42,36 +53,54 @@ function optionalPositiveInt(value: string | null): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-/** Colas de trabajo del paso 1; la activa se deriva de los filtros de la URL. */
-export type TaskQueue = 'ALL' | 'MINE' | 'IN_PROGRESS' | 'BLOCKED';
+type QueueSource = Pick<
+  TasksInboxQueryPatch,
+  'queue' | 'status' | 'type' | 'responsibleRefId' | 'ticketId' | 'priority' | 'due'
+>;
 
-/** Filtros que reemplaza pulsar una cola (tipo y caso se conservan). */
-export function taskQueueFilters(
-  queue: TaskQueue,
-  userId: string | null,
-): { status: TaskStatus | ''; responsibleRefId: string } {
-  return {
-    status:
-      queue === 'IN_PROGRESS'
-        ? TaskStatus.IN_PROGRESS
-        : queue === 'BLOCKED'
-          ? TaskStatus.BLOCKED
-          : '',
-    responsibleRefId: queue === 'MINE' ? (userId ?? '') : '',
-  };
+/** Un enlace con filtros explícitos no se reinterpreta: sin `queue`, abre en «Todas» (D1). */
+function defaultTaskQueue(query: QueueSource): TaskQueue {
+  return query.status ||
+    query.type ||
+    query.responsibleRefId ||
+    query.ticketId ||
+    query.priority ||
+    query.due
+    ? 'ALL'
+    : 'ACTIVE';
 }
 
-/** Una combinación que no es la de ninguna cola queda en «Todas», sin reinterpretarse. */
-export function resolveTaskQueue(
-  query: Pick<TasksInboxQuery, 'status' | 'responsibleRefId'>,
-  userId: string | null,
+export function resolveTaskQueue(query: QueueSource): TaskQueue {
+  return query.queue ?? defaultTaskQueue(query);
+}
+
+export function defaultTaskSort(queue: TaskQueue): TaskSort {
+  return queue === 'ALL' ? 'createdAt' : 'dueAt';
+}
+
+/**
+ * Cola tras elegir un estado o un responsable en los filtros: si la cola no puede contenerlos
+ * (las demás solo traen activas), pasa a «Todas» en vez de quedar vacía.
+ */
+export function queueAfterFilter(
+  queue: TaskQueue,
+  chosen: { status?: TaskStatus | undefined; responsibleRefId?: string | undefined },
 ): TaskQueue {
-  if (query.responsibleRefId) {
-    return query.responsibleRefId === userId && !query.status ? 'MINE' : 'ALL';
-  }
-  if (query.status === TaskStatus.IN_PROGRESS) return 'IN_PROGRESS';
-  if (query.status === TaskStatus.BLOCKED) return 'BLOCKED';
-  return 'ALL';
+  const { status, responsibleRefId } = chosen;
+  if (queue === 'ALL') return queue;
+  if (status && TASK_TERMINAL_STATUSES.includes(status)) return 'ALL';
+  if (status && queue === 'BLOCKED' && status !== TaskStatus.BLOCKED) return 'ALL';
+  if (responsibleRefId && queue === 'MINE') return 'ALL';
+  return queue;
+}
+
+/** `queueCounts` completo o nada: nunca se pinta un cero inventado. */
+export function readTaskQueueCounts(value: unknown): TaskQueueCounts | null {
+  if (!value || typeof value !== 'object') return null;
+  const counts = value as Record<string, unknown>;
+  return TASK_QUEUES.every((queue) => typeof counts[queue] === 'number')
+    ? (value as TaskQueueCounts)
+    : null;
 }
 
 /** Lee la query de la bandeja desde la URL, ignorando valores no válidos. */
@@ -84,7 +113,18 @@ export function parseTasksInboxQuery(params: URLSearchParams): TasksInboxQuery {
   const page = optionalPositiveInt(params.get('page'));
   const limit = optionalPositiveInt(params.get('limit'));
   const taskId = optionalNonEmptyText(params.get('taskId'));
+  const queue = optionalEnumValue<TaskQueue>(params.get('queue'), TASK_QUEUES);
+  const priority = optionalEnumValue<TaskPriority>(
+    params.get('priority'),
+    Object.values(TaskPriority),
+  );
+  const due = optionalEnumValue<TaskDueFilter>(params.get('due'), TASK_DUE_FILTERS);
+  const sortBy = optionalEnumValue<TaskSort>(params.get('sortBy'), ['dueAt', 'createdAt']);
 
+  if (queue) query.queue = queue;
+  if (priority) query.priority = priority;
+  if (due) query.due = due;
+  if (sortBy) query.sortBy = sortBy;
   if (status) query.status = status;
   if (type) query.type = type;
   if (responsibleRefId) query.responsibleRefId = responsibleRefId;
@@ -99,6 +139,11 @@ export function parseTasksInboxQuery(params: URLSearchParams): TasksInboxQuery {
  * Acepta el parche (con `undefined`) porque serializa solo valores definidos. */
 export function serializeTasksInboxQuery(query: TasksInboxQueryPatch): string {
   const next = new URLSearchParams();
+  const queue = resolveTaskQueue(query);
+  if (queue !== defaultTaskQueue(query)) next.set('queue', queue);
+  if (query.priority) next.set('priority', query.priority);
+  if (query.due) next.set('due', query.due);
+  if (query.sortBy && query.sortBy !== defaultTaskSort(queue)) next.set('sortBy', query.sortBy);
   if (query.status) next.set('status', query.status);
   if (query.type) next.set('type', query.type);
   if (query.responsibleRefId) next.set('responsibleRefId', query.responsibleRefId);

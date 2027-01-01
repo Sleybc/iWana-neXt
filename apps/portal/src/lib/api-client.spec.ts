@@ -631,7 +631,7 @@ describe('tasksApi execution order payloads', () => {
     );
     await tasksApi.executionOrders.unblock(
       'eo-001',
-      { resolutionCode: 'ACCESS_GRANTED' },
+      { resolutionCode: 'ACCESS_RESTORED' },
       5,
       'key-unblock',
       'isp-demo',
@@ -663,9 +663,63 @@ describe('tasksApi execution order payloads', () => {
       {
         path: '/tasks/execution-orders/eo-001/unblock',
         method: 'POST',
-        body: { resolutionCode: 'ACCESS_GRANTED' },
+        body: { resolutionCode: 'ACCESS_RESTORED' },
         ifMatch: expect.stringContaining('5'),
         key: 'key-unblock',
+      },
+    ]);
+  });
+
+  it('anula y desbloquea como supervisión con versión y clave; la devolución solo lleva la clave', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return createJsonResponse(200, { id: 'receipt-001' });
+    }) as unknown as typeof fetch;
+
+    const { tasksApi } = await import('./api-client');
+    const annul = { reason: 'Orden creada dos veces' };
+    const unblock = { resolutionCode: 'ACCESS_RESTORED' as const, note: 'Ya se puede entrar' };
+    const back = { reasonCode: 'RETURN_TO_SCHEDULING' };
+    await tasksApi.executionOrders.annul('eo-001', annul, 6, 'key-annul', 'isp-demo');
+    await tasksApi.executionOrders.unblockSupervised(
+      'eo-001',
+      unblock,
+      7,
+      'key-supervised',
+      'isp-demo',
+    );
+    await tasksApi.executionOrders.createFollowUp('eo-001', back, 'key-back', 'isp-demo');
+
+    expect(
+      calls.map(({ url, init }) => ({
+        path: url.slice(url.indexOf('/tasks/')),
+        method: init?.method,
+        body: JSON.parse(String(init?.body)),
+        ifMatch: new Headers(init?.headers).get('If-Match'),
+        key: new Headers(init?.headers).get('Idempotency-Key'),
+      })),
+    ).toEqual([
+      {
+        path: '/tasks/execution-orders/eo-001/annul',
+        method: 'POST',
+        body: annul,
+        ifMatch: expect.stringContaining('6'),
+        key: 'key-annul',
+      },
+      {
+        path: '/tasks/execution-orders/eo-001/unblock-supervised',
+        method: 'POST',
+        body: unblock,
+        ifMatch: expect.stringContaining('7'),
+        key: 'key-supervised',
+      },
+      {
+        path: '/tasks/execution-orders/eo-001/follow-ups',
+        method: 'POST',
+        body: back,
+        ifMatch: null,
+        key: 'key-back',
       },
     ]);
   });
@@ -1883,5 +1937,62 @@ describe('api-client cierre de sesión fallido', () => {
     await expect(authApi.logout('isp-demo')).resolves.toBeUndefined();
 
     expect(readStoredTenantSlug()).toBe('');
+  });
+});
+
+describe('tasksApi: bandeja y vínculos (spec 2027-01-01 §8)', () => {
+  // Otro bloque deja la sesión terminada en el módulo.
+  beforeEach(() => jest.resetModules());
+
+  function captureFetch() {
+    const fetchMock = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      createJsonResponse(200, { data: [], meta: {} }),
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  it('C6-8: el texto buscado va en el cuerpo, nunca en la URL, y conserva `meta`', async () => {
+    const fetchMock = captureFetch();
+    const { tasksApi } = await import('./api-client');
+
+    const response = await tasksApi.search(
+      { search: 'cliente ejemplo', queue: 'ACTIVE', page: 1, limit: 20 },
+      'isp-demo',
+    );
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toMatch(/\/tasks\/search$/u);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      search: 'cliente ejemplo',
+      queue: 'ACTIVE',
+      page: 1,
+      limit: 20,
+    });
+    expect(response).toHaveProperty('meta');
+  });
+
+  it('serializa cola, prioridad, vencimiento y orden en el listado', async () => {
+    const fetchMock = captureFetch();
+    const { tasksApi } = await import('./api-client');
+
+    await tasksApi.list(
+      { queue: 'OVERDUE', priority: 'HIGH' as never, due: 'NONE', sortBy: 'dueAt', sortDir: 'asc' },
+      'isp-demo',
+    );
+
+    expect(String(fetchMock.mock.calls[0]![0])).toMatch(
+      /\/tasks\?queue=OVERDUE&priority=HIGH&due=NONE&sortBy=dueAt&sortDir=asc$/u,
+    );
+  });
+
+  it('pide los vínculos de la tarea', async () => {
+    const fetchMock = captureFetch();
+    const { tasksApi } = await import('./api-client');
+
+    await tasksApi.links('task-1', 'isp-demo');
+
+    expect(String(fetchMock.mock.calls[0]![0])).toMatch(/\/tasks\/task-1\/links$/u);
   });
 });

@@ -12,7 +12,15 @@ import {
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, DeepPartial, EntityManager, QueryFailedError } from 'typeorm';
+import {
+  DataSource,
+  DeepPartial,
+  EntityManager,
+  IsNull,
+  MoreThanOrEqual,
+  Not,
+  QueryFailedError,
+} from 'typeorm';
 import {
   ExecutionOrder,
   ExecutionOrderActivity,
@@ -30,6 +38,7 @@ import {
   summarizeErrorForLog,
 } from '@iwana/db';
 import {
+  AuditAction,
   ExecutionOrderResult,
   ExecutionOrderStatus,
   InventoryDisposition,
@@ -41,6 +50,7 @@ import {
   OperationalEventTypeV1,
   type DispatchExecutionOrderReceipt,
   type ExecutionOrderAllowedAction,
+  type ExecutionOrderLastBlock,
   type ExecutionOrderCompletionView,
   type ExecutionOrderRequirementStatus,
   type ExecutionOrderTemplateRequirement,
@@ -54,10 +64,14 @@ import {
   type ServiceProvisioningStatus,
   type ListExecutionOrdersResponse,
   type Page,
+  EXECUTION_ORDER_BLOCK_REASON_CODES,
+  EXECUTION_ORDER_BLOCK_RESOLUTION_CODES,
   EXECUTION_ORDER_QUEUES,
   NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
+  OPERATION_PROJECTION_CONSUMER,
   type ExecutionOrderQueueCounts,
 } from '@iwana/shared';
+import { AuditService } from '../../audit/audit.service';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { applySort, buildPageMeta, clampPage } from '../../../common/pagination';
 import {
@@ -109,6 +123,7 @@ import { WfmEventAssignmentPort } from '../../wfm/ports/wfm-event-assignment.por
 import {
   buildExecutionOrderQueuePredicate,
   escapeLikePattern,
+  EXECUTION_ORDER_QUEUE_SORT,
   type ExecutionOrderQueueContext,
 } from './execution-order-queues';
 import {
@@ -223,6 +238,39 @@ interface TicketOrderSummaryRow {
   result: string | null;
   closed_at: Date | string | null;
 }
+
+/** Estados en que se admite cada comando; fuera de ellos, 409 `EXECUTION_ORDER_STATUS_NOT_ALLOWED`. */
+const COMMAND_STATUSES = {
+  assign: [
+    ExecutionOrderStatus.CREATED,
+    ExecutionOrderStatus.ASSIGNED,
+    ExecutionOrderStatus.EN_ROUTE,
+    ExecutionOrderStatus.BLOCKED,
+  ],
+  start: [
+    ExecutionOrderStatus.CREATED,
+    ExecutionOrderStatus.ASSIGNED,
+    ExecutionOrderStatus.EN_ROUTE,
+  ],
+  block: [ExecutionOrderStatus.IN_PROGRESS],
+  unblock: [ExecutionOrderStatus.BLOCKED],
+} as const satisfies Record<string, readonly ExecutionOrderStatus[]>;
+
+/** Autor de un asiento anonimizado por vencimiento (migración 134). */
+const TRANSITION_RETENTION_ANONYMIZED_SENTINEL = '00000000-0000-0000-0000-000000000000';
+
+/** Lo que `computeAllowedActions` necesita saber de la supervisión y no está en la orden. */
+export interface ExecutionOrderSupervisionContext {
+  /** El actor supervisa la sede de la orden. */
+  supervisesSite: boolean;
+  /** La solicitud de visita puede volver a programación (misma regla que `createFollowUp`). */
+  canReturnToScheduling: boolean;
+}
+
+const NO_SUPERVISION: ExecutionOrderSupervisionContext = {
+  supervisesSite: false,
+  canReturnToScheduling: false,
+};
 
 /** ADR-068 §Eventos mínimos: solo eventos cuyo owner es MOD11 son redriveables. */
 const REDRIVE_ALLOWED_EVENT_TYPES = new Set<OperationalEventTypeV1>([
@@ -430,6 +478,9 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     // Valida el ticket que escribe el despacho; el módulo fino de scheduling no despacha.
     @Optional()
     private readonly ticketReferenceReadPort?: AssuranceTicketReferenceReadPort,
+    // Rastro de quién tenía la orden y quién la recibe; el módulo fino de scheduling no asigna.
+    @Optional()
+    private readonly auditService?: AuditService,
   ) {}
 
   async getById(id: string): Promise<ExecutionOrder> {
@@ -1325,6 +1376,9 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         if (validated.queue && validated.queue !== 'ALL') {
           const predicate = buildExecutionOrderQueuePredicate(validated.queue, queueContext);
           qb.andWhere(predicate.sql, predicate.params);
+          // v1.2: cada cola trae su orden; reemplaza el default, con desempate por id.
+          const { column, nulls } = EXECUTION_ORDER_QUEUE_SORT[validated.queue];
+          qb.orderBy(column, 'ASC', nulls).addOrderBy('order.id', 'ASC');
         }
       }
 
@@ -1363,7 +1417,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     };
   }
 
-  /** Instante de referencia de la cola «Hoy»; aislado para las pruebas. */
+  /** Instante de referencia de las colas «Hoy» y «Atrasadas»; aislado para las pruebas. */
   protected currentInstant(): Date {
     return new Date();
   }
@@ -2200,7 +2254,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       );
       if (receipt?.replay) return order;
       this.assertVersion(order, context?.ifMatch);
-      this.assertMutable(order);
+      this.assertStatusAllowed(order, COMMAND_STATUSES.start);
 
       const expectedVersion = order.version ?? 1;
       const fromStatus = order.status;
@@ -2942,7 +2996,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
   async assign(
     id: string,
-    input: { assigneeType: 'TECHNICIAN' | 'CREW'; assigneeId: string; reason?: string },
+    input: { assigneeType: 'TECHNICIAN' | 'CREW'; assigneeId: string; reason?: string | null },
     actor: JwtPayload,
     context?: ExecutionOrderCommandContext,
   ): Promise<ExecutionOrder> {
@@ -2957,6 +3011,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     const timezone = (await this.eventAssignment?.resolveTimezone(tenantId)) ?? null;
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       let order = await this.requireOrder(qr.manager, tenantId, id);
+      await this.assertSupervisionScope(qr.manager, tenantId, order, actor);
       const receipt = await this.beginCommand(
         qr.manager,
         tenantId,
@@ -2967,20 +3022,14 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       );
       if (receipt?.replay) return order;
       this.assertVersion(order, context?.ifMatch);
-      this.assertMutable(order);
+      this.assertAssignable(order, input.reason);
       const linkedEventId = order.scheduleEventId;
       const technicianChanged =
         (order.assignedTechnicianId ?? '').toLowerCase() !== input.assigneeId.toLowerCase();
       // Una cuadrilla o un proveedor no son personas de la agenda: solo el técnico se valida y mueve la visita.
       if (input.assigneeType === 'TECHNICIAN' && (linkedEventId || technicianChanged)) {
-        if (!this.eventAssignment) {
-          throw new ServiceUnavailableException({
-            code: 'WFM_EVENT_ASSIGNMENT_PORT_UNAVAILABLE',
-            message: 'El puerto de asignación de visitas no está disponible.',
-          });
-        }
         // Orden único de bloqueos: persona de destino → visita (dentro del puerto) → orden.
-        await this.eventAssignment.reassignLinkedEventWithManager(
+        await this.requireEventAssignment().reassignLinkedEventWithManager(
           qr.manager,
           tenantId,
           {
@@ -2992,26 +3041,17 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
           },
           actor,
         );
-        // Lo leído antes de bloquear se vuelve a leer después.
-        const locked = await qr.manager.findOne(ExecutionOrder, {
-          where: { id, tenantId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!locked || locked.scheduleEventId !== linkedEventId) {
-          throw new ConflictException({
-            code: 'VERSION_CONFLICT',
-            message: 'La OT fue modificada por otro actor.',
-          });
-        }
-        order = locked;
+        order = await this.relockOrder(qr.manager, tenantId, id, linkedEventId);
         this.assertVersion(order, context?.ifMatch);
-        this.assertMutable(order);
+        this.assertAssignable(order, input.reason);
       }
       const expectedVersion = order.version ?? 1;
       const fromStatus = order.status;
+      const previousTechnicianId = order.assignedTechnicianId ?? null;
       if (input.assigneeType === 'TECHNICIAN') order.assignedTechnicianId = input.assigneeId;
       else order.assignedCrewId = input.assigneeId;
-      order.status = ExecutionOrderStatus.ASSIGNED;
+      // Una bloqueada sigue bloqueada, con su hora de inicio: quien la recibe resuelve el bloqueo.
+      if (fromStatus !== ExecutionOrderStatus.BLOCKED) order.status = ExecutionOrderStatus.ASSIGNED;
       order.version = expectedVersion + 1;
       order.updatedByUserId = actor.sub;
       // T0 (CA-01): la asignación se declara como campo persistible. Sin esta
@@ -3025,10 +3065,24 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       await this.recordStatusTransition(qr.manager, tenantId, {
         executionOrderId: order.id,
         fromStatus,
-        toStatus: ExecutionOrderStatus.ASSIGNED,
+        toStatus: order.status,
         actorUserId: actor.sub,
         reason: input.reason,
       });
+      // La respuesta es un recibo: sin esta entrada la auditoría no diría a quién se asignó.
+      await this.auditService?.logWithin(
+        {
+          tenantId,
+          schemaName,
+          userId: actor.sub,
+          action: AuditAction.UPDATE,
+          entityType: 'ExecutionOrders',
+          entityId: order.id,
+          oldValue: { assignedTechnicianId: previousTechnicianId },
+          newValue: { assignedTechnicianId: saved.assignedTechnicianId },
+        },
+        qr.manager,
+      );
       await this.finishCommand(
         qr.manager,
         tenantId,
@@ -3059,7 +3113,9 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
    *   `@Roles` + `SUPERVISE`; aquí se revalida el alcance como en
    *   `createFollowUp`, para que el servicio sea seguro ante llamantes
    *   internos).
-   * - Alcanza a la OT despachada sin cita: no exige evento ni asignación.
+   * - Alcanza a la OT despachada sin cita: no exige evento ni asignación. Si tiene visita abierta,
+   *   la cancela en la misma transacción y su solicitud vuelve a «por programar».
+   * - Conserva `scheduleEventId`: la revisión de causas de la agenda compara ese vínculo.
    * - No destruye rastro (D5): la fila permanece, con asiento de transición
    *   y hecho de dominio `ExecutionOrderAnnulledV1`.
    * - `result` queda intacto (normalmente null): la anulación no es un
@@ -3080,7 +3136,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     }
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const order = await this.requireOrder(qr.manager, tenantId, id);
+      let order = await this.requireOrder(qr.manager, tenantId, id);
       await this.assertSupervisionScope(qr.manager, tenantId, order, actor);
       const receipt = await this.beginCommand(
         qr.manager,
@@ -3095,6 +3151,19 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       // Terminal (incluida una OT ya cancelada o ya anulada) no se anula:
       // reescribir un cierre es el defecto CA-12 en otra puerta.
       this.assertMutable(order);
+      const linkedEventId = order.scheduleEventId;
+      if (linkedEventId) {
+        // Orden único de bloqueos: visita (dentro del puerto) → orden.
+        await this.requireEventAssignment().cancelLinkedEventWithManager(
+          qr.manager,
+          tenantId,
+          { scheduleEventId: linkedEventId, executionOrderId: order.id },
+          actor,
+        );
+        order = await this.relockOrder(qr.manager, tenantId, id, linkedEventId);
+        this.assertVersion(order, context?.ifMatch);
+        this.assertMutable(order);
+      }
       const expectedVersion = order.version ?? 1;
       const fromStatus = order.status;
       const now = new Date();
@@ -3128,8 +3197,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         saved.version,
         context,
         receipt,
+        // El motivo es texto libre: se queda en la orden y no viaja en el evento.
         'ExecutionOrderAnnulledV1',
-        { reason: motive },
       );
       this.logger.log(`OT ${id} anulada por error. Motivo registrado. Actor: ${actor.sub}`);
       return saved;
@@ -3138,7 +3207,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
   async block(
     id: string,
-    input: { reasonCode: string; note?: string },
+    input: { reasonCode: string; note?: string | null },
     actor: JwtPayload,
     context?: ExecutionOrderCommandContext,
   ): Promise<ExecutionOrder> {
@@ -3148,6 +3217,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       actor,
       context,
       'execution_order.block',
+      COMMAND_STATUSES.block,
       input,
       'ExecutionOrderBlockedV1',
     );
@@ -3155,7 +3225,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
   async unblock(
     id: string,
-    input: { resolutionCode: string; note?: string },
+    input: { resolutionCode: string; note?: string | null },
     actor: JwtPayload,
     context?: ExecutionOrderCommandContext,
   ): Promise<ExecutionOrder> {
@@ -3165,9 +3235,79 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       actor,
       context,
       'execution_order.unblock',
+      COMMAND_STATUSES.unblock,
       input,
       'ExecutionOrderStartedV1',
     );
+  }
+
+  /** Desbloqueo por quien supervisa la sede, sin ser quien ejecuta; la nota la exige el DTO. */
+  async unblockSupervised(
+    id: string,
+    input: { resolutionCode: string; note: string },
+    actor: JwtPayload,
+    context?: ExecutionOrderCommandContext,
+  ): Promise<ExecutionOrder> {
+    return this.transitionExecutionOrder(
+      id,
+      ExecutionOrderStatus.IN_PROGRESS,
+      actor,
+      context,
+      'execution_order.unblock_supervised',
+      COMMAND_STATUSES.unblock,
+      input,
+      'ExecutionOrderStartedV1',
+      { supervised: true },
+    );
+  }
+
+  /** Último bloqueo de la orden y su solución, sin etiquetas de persona (las pone el detalle). */
+  async getLastBlock(executionOrderId: string): Promise<ExecutionOrderLastBlock | null> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      // Un asiento BLOCKED → BLOCKED es una reasignación, no un bloqueo nuevo.
+      const block = await qr.manager.findOne(ExecutionOrderStatusTransition, {
+        where: {
+          tenantId,
+          executionOrderId,
+          toStatus: ExecutionOrderStatus.BLOCKED,
+          fromStatus: Not(ExecutionOrderStatus.BLOCKED),
+          correctionOfId: IsNull(),
+        },
+        order: { changedAt: 'DESC', createdAt: 'DESC' },
+      });
+      if (!block) return null;
+      const resolution = await qr.manager.findOne(ExecutionOrderStatusTransition, {
+        where: {
+          tenantId,
+          executionOrderId,
+          fromStatus: ExecutionOrderStatus.BLOCKED,
+          toStatus: ExecutionOrderStatus.IN_PROGRESS,
+          correctionOfId: IsNull(),
+          changedAt: MoreThanOrEqual(block.changedAt),
+        },
+        order: { changedAt: 'ASC', createdAt: 'ASC' },
+      });
+      const person = (userId: string | null) =>
+        userId && userId !== TRANSITION_RETENTION_ANONYMIZED_SENTINEL ? { id: userId } : null;
+      // Los registros anteriores a la lista cerrada guardaban texto libre: no se exponen.
+      return {
+        reasonCode: isOneOf(block.reason, EXECUTION_ORDER_BLOCK_REASON_CODES) ? block.reason : null,
+        note: block.note ?? null,
+        blockedAt: block.changedAt.toISOString(),
+        blockedBy: person(block.changedBy),
+        resolution: resolution
+          ? {
+              resolutionCode: isOneOf(resolution.reason, EXECUTION_ORDER_BLOCK_RESOLUTION_CODES)
+                ? resolution.reason
+                : null,
+              note: resolution.note ?? null,
+              resolvedAt: resolution.changedAt.toISOString(),
+              resolvedBy: person(resolution.changedBy),
+            }
+          : null,
+      };
+    });
   }
 
   /**
@@ -3690,6 +3830,10 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     return port.getSignedUrl(mediaAssetId, schemaName, 900);
   }
 
+  /**
+   * «Devolver a programación»: la solicitud de visita vuelve a pedir fecha al proyectarse el evento.
+   * Solo desde una orden completada con observaciones cuya solicitud siga cerrada y apunte a ella.
+   */
   async createFollowUp(
     id: string,
     input: { reasonCode: string; dueAt?: string | null },
@@ -3718,25 +3862,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         };
       }
 
-      const isTerminal = [
-        ExecutionOrderStatus.COMPLETED,
-        ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
-        ExecutionOrderStatus.NOT_EXECUTED,
-        ExecutionOrderStatus.CANCELLED,
-      ].includes(order.status);
-      if (!isTerminal && order.status !== ExecutionOrderStatus.BLOCKED) {
+      this.requireEventAssignment();
+      if (!(await this.canReturnToScheduling(qr.manager, tenantId, order, { lock: true }))) {
         throw new ConflictException({
           code: 'FOLLOW_UP_NOT_ALLOWED',
-          message: 'La OT solo admite seguimiento cuando está bloqueada o cerrada.',
-        });
-      }
-      // MOD11 T2: la OT anulada es inerte —no debió existir y no admite
-      // seguimiento— aunque su estado sea terminal. Sin esto, el supervisor
-      // podría abrir rastro nuevo sobre un registro muerto.
-      if (order.isAnnulled === true) {
-        throw new ConflictException({
-          code: 'FOLLOW_UP_NOT_ALLOWED',
-          message: 'La OT anulada por error no admite seguimiento.',
+          message:
+            'La orden no se puede devolver a programación: debe estar completada con observaciones y su solicitud de visita seguir cerrada.',
         });
       }
 
@@ -3889,15 +4020,19 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
   /**
    * Computa las acciones permitidas sobre una OT según estado, permisos del actor y asignación.
    * Una acción se ofrece solo si el actor tiene la clave de su ruta y el alcance sobre la OT (D-4):
-   * ejecutar pide `execute` como técnico de campo (`isFieldExecutor`), y asignar, reasignar,
-   * dar seguimiento o revertir un consumo piden `supervise`. Es política pura; no reemplaza la
-   * autorización por guardas.
+   * ejecutar pide `execute` como técnico de campo (`isFieldExecutor`), y revertir un consumo pide
+   * `supervise`. Asignar, reasignar, anular, desbloquear por supervisión y devolver a programación
+   * piden además supervisar la sede (`supervision`); sin ese dato no se ofrecen. Es política pura;
+   * no reemplaza la autorización por guardas.
+   *
+   * Nadie recibe a la vez `UNBLOCK` y `UNBLOCK_SUPERVISED`: `isFieldExecutor` excluye a quien supervisa.
    */
   computeAllowedActions(
     order: ExecutionOrder,
     actor: JwtPayload,
     permissions: ReadonlySet<string>,
     hasReversibleUsage = false,
+    supervision: ExecutionOrderSupervisionContext = NO_SUPERVISION,
   ): ExecutionOrderAllowedAction[] {
     const isAssigned = order.assignedTechnicianId === actor.sub;
     const isUnassigned = !order.assignedTechnicianId && !order.assignedCrewId;
@@ -3918,12 +4053,11 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
     if (isSupervisor && hasReversibleUsage) actions.push('REVERSE_ITEM_USAGE');
 
-    // ── Estados terminales: solo supervisión puede crear seguimiento ────
+    const supervisesSite = isSupervisor && supervision.supervisesSite;
+
+    // ── Estados terminales: solo devolver a programación (ver `createFollowUp`) ────
     if (isTerminal) {
-      // MOD11 T2: la anulada no ofrece ni seguimiento (ver `createFollowUp`).
-      if (isSupervisor && order.isAnnulled !== true) {
-        actions.push('CREATE_FOLLOW_UP');
-      }
+      if (supervisesSite && supervision.canReturnToScheduling) actions.push('CREATE_FOLLOW_UP');
       return actions;
     }
 
@@ -3952,23 +4086,38 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     }
 
     // ── Supervisión ─────────────────────────────────────────────────────
-    if (isSupervisor) {
+    if (supervisesSite) {
       switch (order.status) {
         case ExecutionOrderStatus.CREATED:
           actions.push('ASSIGN');
           break;
         case ExecutionOrderStatus.ASSIGNED:
         case ExecutionOrderStatus.EN_ROUTE:
-          actions.push('REASSIGN', 'CREATE_FOLLOW_UP');
+          actions.push('REASSIGN');
           break;
-        case ExecutionOrderStatus.IN_PROGRESS:
         case ExecutionOrderStatus.BLOCKED:
-          actions.push('CREATE_FOLLOW_UP');
+          actions.push('UNBLOCK_SUPERVISED', 'REASSIGN');
           break;
       }
+      actions.push('ANNUL');
     }
 
     return actions;
+  }
+
+  /** Lo que el detalle necesita para ofrecer las acciones de supervisión; una sola transacción. */
+  async getSupervisionContext(
+    order: ExecutionOrder,
+    actor: JwtPayload,
+  ): Promise<ExecutionOrderSupervisionContext> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      if (!(await this.supervisesSite(qr.manager, tenantId, order, actor))) return NO_SUPERVISION;
+      return {
+        supervisesSite: true,
+        canReturnToScheduling: await this.canReturnToScheduling(qr.manager, tenantId, order),
+      };
+    });
   }
 
   async hasReversibleItemUsage(executionOrderId: string): Promise<boolean> {
@@ -4057,12 +4206,17 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     actor: JwtPayload,
     context: ExecutionOrderCommandContext | undefined,
     operation: string,
-    input: { reasonCode?: string; resolutionCode?: string; note?: string },
+    allowedStatuses: readonly ExecutionOrderStatus[],
+    input: { reasonCode?: string; resolutionCode?: string; note?: string | null },
     eventType: OperationalEventTypeV1,
+    options: { supervised?: boolean } = {},
   ): Promise<ExecutionOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const order = await this.requireOrder(qr.manager, tenantId, id);
+      if (options.supervised) {
+        await this.assertSupervisionScope(qr.manager, tenantId, order, actor);
+      }
       const receipt = await this.beginCommand(
         qr.manager,
         tenantId,
@@ -4073,7 +4227,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       );
       if (receipt?.replay) return order;
       this.assertVersion(order, context?.ifMatch);
-      this.assertMutable(order);
+      this.assertStatusAllowed(order, allowedStatuses);
 
       const expectedVersion = order.version ?? 1;
       const fromStatus = order.status;
@@ -4088,7 +4242,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         fromStatus,
         toStatus: status,
         actorUserId: actor.sub,
-        reason: input.reasonCode ?? input.resolutionCode ?? input.note,
+        reason: input.reasonCode ?? input.resolutionCode,
+        note: input.note,
       });
       const payload =
         eventType === 'ExecutionOrderBlockedV1'
@@ -4637,21 +4792,96 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     order: ExecutionOrder,
     actor: JwtPayload,
   ): Promise<void> {
-    if (!order.organizationSiteId || !this.organizationOperationalAccessPort) {
+    if (!(await this.supervisesSite(manager, tenantId, order, actor))) {
       throw new NotFoundException('OT de ejecución no encontrada');
     }
+  }
 
-    const allowed = await this.organizationOperationalAccessPort.canSuperviseExecutionOrder(
-      manager,
-      {
-        tenantId,
-        userId: actor.sub,
-        organizationSiteId: order.organizationSiteId,
-      },
-    );
-    if (!allowed) {
-      throw new NotFoundException('OT de ejecución no encontrada');
+  private async supervisesSite(
+    manager: EntityManager,
+    tenantId: string,
+    order: ExecutionOrder,
+    actor: JwtPayload,
+  ): Promise<boolean> {
+    if (!order.organizationSiteId || !this.organizationOperationalAccessPort) return false;
+    return this.organizationOperationalAccessPort.canSuperviseExecutionOrder(manager, {
+      tenantId,
+      userId: actor.sub,
+      organizationSiteId: order.organizationSiteId,
+    });
+  }
+
+  private requireEventAssignment(): WfmEventAssignmentPort {
+    if (!this.eventAssignment) {
+      throw new ServiceUnavailableException({
+        code: 'WFM_EVENT_ASSIGNMENT_PORT_UNAVAILABLE',
+        message: 'El puerto de asignación de visitas no está disponible.',
+      });
     }
+    return this.eventAssignment;
+  }
+
+  /** Lo leído antes de bloquear la visita se vuelve a leer después, ya con la orden bloqueada. */
+  private async relockOrder(
+    manager: EntityManager,
+    tenantId: string,
+    id: string,
+    linkedEventId: string | null,
+  ): Promise<ExecutionOrder> {
+    const locked = await manager.findOne(ExecutionOrder, {
+      where: { id, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!locked || locked.scheduleEventId !== linkedEventId) {
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'La OT fue modificada por otro actor.',
+      });
+    }
+    return locked;
+  }
+
+  /**
+   * Regla única de «Devolver a programación», para ofrecerla y para ejecutarla. Con `lock` retiene
+   * la solicitud: la segunda de dos devoluciones simultáneas ya ve el evento de la primera.
+   */
+  private async canReturnToScheduling(
+    manager: EntityManager,
+    tenantId: string,
+    order: ExecutionOrder,
+    options: { lock?: boolean } = {},
+  ): Promise<boolean> {
+    if (
+      order.status !== ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS ||
+      order.isAnnulled === true ||
+      !(await this.eventAssignment?.hasClosedVisitRequestWithManager(
+        manager,
+        tenantId,
+        order.id,
+        options,
+      ))
+    ) {
+      return false;
+    }
+    // El worker proyecta en orden de versión: lo que supere la última aplicada sigue pendiente.
+    const rows = (await manager.query(
+      `SELECT EXISTS (
+         SELECT 1
+           FROM execution_order_outbox_events o
+          WHERE o.tenant_id = $1
+            AND o.aggregate_id = $2
+            AND o.event_type = 'ExecutionOrderFollowUpRequiredV1'
+            AND o.aggregate_version > COALESCE(
+                  (SELECT MAX(i.aggregate_version)
+                     FROM execution_order_inbox_events i
+                    WHERE i.tenant_id = $1
+                      AND i.aggregate_id = $2
+                      AND i.consumer = $3
+                      AND i.processed_at IS NOT NULL), 0)
+       ) AS pending`,
+      [tenantId, order.id, OPERATION_PROJECTION_CONSUMER],
+    )) as Array<{ pending: boolean }>;
+    return rows[0]?.pending !== true;
   }
 
   private assertRedriveEventShape(
@@ -4859,6 +5089,30 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     }
   }
 
+  private assertStatusAllowed(
+    order: ExecutionOrder,
+    allowed: readonly ExecutionOrderStatus[],
+  ): void {
+    this.assertMutable(order);
+    if (!allowed.includes(order.status)) {
+      throw new ConflictException({
+        code: 'EXECUTION_ORDER_STATUS_NOT_ALLOWED',
+        message: 'La orden no admite esta acción en su estado actual.',
+      });
+    }
+  }
+
+  /** Estado admitido y, si la orden está bloqueada, motivo de la reasignación. */
+  private assertAssignable(order: ExecutionOrder, reason: string | null | undefined): void {
+    this.assertStatusAllowed(order, COMMAND_STATUSES.assign);
+    if (order.status === ExecutionOrderStatus.BLOCKED && !reason?.trim()) {
+      throw new BadRequestException({
+        code: 'REASSIGN_REASON_REQUIRED',
+        message: 'Reasignar una orden bloqueada exige el motivo.',
+      });
+    }
+  }
+
   /**
    * Precondición de los comandos de registro (trabajo realizado, consumo y
    * evidencia): la ejecución debe estar iniciada. Pre-inicio (CREATED,
@@ -4897,6 +5151,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       changedAt?: Date;
       actorUserId: string;
       reason?: string | null | undefined;
+      note?: string | null | undefined;
     },
   ): Promise<void> {
     const seat: DeepPartial<ExecutionOrderStatusTransition> = {
@@ -4907,6 +5162,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       changedAt: input.changedAt ?? new Date(),
       changedBy: input.actorUserId,
       reason: this.toTransitionReason(input.reason),
+      note: input.note?.trim() || null,
       // Adenda B1c (spec §4.3): el registro B1 es siempre asiento original,
       // nunca corrección. La lógica de corrección aditiva es B2.
       correctionOfId: null,

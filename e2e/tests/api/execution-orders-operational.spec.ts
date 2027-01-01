@@ -358,8 +358,17 @@ function expectMutationHeaders(
     // contrato v1.3 + versión de la orden—, no el contador de concurrencia.
     // Subir el contrato invalida toda caché aunque ninguna OT cambie de versión.
     // `If-Match` sigue siendo el número de versión (concurrencia intacta).
-    expect(response.headers()['etag']).toBe(`"1.9-${expectedVersion}"`);
+    expect(response.headers()['etag']).toBe(`"1.10-${expectedVersion}"`);
   }
+}
+
+/** Asignar, anular, bloquear y desbloquear devuelven un recibo (v1.10): su ETag es la versión. */
+function expectReceiptHeaders(
+  response: { headers(): Record<string, string> },
+  expectedVersion: number,
+): void {
+  expectMutationHeaders(response);
+  expect(response.headers()['etag']).toBe(`"${expectedVersion}"`);
 }
 
 /**
@@ -1737,7 +1746,7 @@ test.describe('Execution Orders — flujo operativo E2E (P1-2)', () => {
         res.status(),
         `Asignación con supervisión: HTTP ${res.status()} orderId=${assignmentOrderId} siteId=${OPERATIONAL_SITE_ID} eventSite=${eventDetail.organizationSiteId ?? eventDetail.data?.organizationSiteId ?? ''} orderSite=${order.site?.id ?? ''} body=${JSON.stringify(body)}`,
       ).toBe(200);
-      expectMutationHeaders(res, body.version);
+      expectReceiptHeaders(res, body.version);
     });
   });
 

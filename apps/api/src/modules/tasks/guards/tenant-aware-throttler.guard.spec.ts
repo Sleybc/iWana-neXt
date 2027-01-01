@@ -225,6 +225,25 @@ describe('TenantAwareThrottlerGuard', () => {
       );
     });
 
+    it('agotar la búsqueda de tareas no gasta el cupo de las transiciones', async () => {
+      const { eval: evalMock } = createCountingRedis(false);
+      const guard = new TenantAwareThrottlerGuard({ eval: evalMock } as never);
+      const search = buildContext('actor-1', 'tenant-1', 'POST', '/api/v1/tasks/search');
+      const move = buildContext('actor-1', 'tenant-1', 'POST', '/api/v1/tasks/task-1/transition');
+
+      await TenantContext.run(
+        { tenantId: 'tenant-1', schemaName: 'tenant_1', tenantSlug: 'tenant-one' },
+        async () => {
+          for (let i = 0; i < 60; i += 1) {
+            await expect(guard.canActivate(search.context)).resolves.toBe(true);
+          }
+          await expect(guard.canActivate(search.context)).rejects.toMatchObject({ status: 429 });
+          await expect(guard.canActivate(move.context)).resolves.toBe(true);
+        },
+      );
+      expect(move.setHeader).toHaveBeenCalledWith('X-RateLimit-Remaining', '19');
+    });
+
     it('falla cerrado con 503 y sin headers cuando Redis no responde', async () => {
       const { eval: evalMock } = createCountingRedis(true);
       const guard = new TenantAwareThrottlerGuard({ eval: evalMock } as never);
@@ -280,6 +299,18 @@ describe('Autoridad de cuota en rutas operativas', () => {
     ['DELETE', '/1', 'eo-sensitive-command'],
   ])('%s %s usa %s', (method, path, bucket) => {
     expect(resolve({ method, url: `/api/v1/tasks/execution-orders${path}` })).toBe(bucket);
+  });
+
+  it.each([
+    ['POST', '/api/v1/tasks/search', 'tasks-search'],
+    ['POST', '/api/v1/tasks/search/', 'tasks-search'],
+    ['POST', '/tasks/search?x=/evidence', 'tasks-search'],
+    ['POST', '/api/v1/tasks/search?x=/network/provisioning/', 'tasks-search'],
+    ['GET', '/api/v1/tasks/search', 'eo-lightweight-read'],
+    ['POST', '/api/v1/tasks/task-1/transition?x=/tasks/search', 'eo-sensitive-command'],
+    ['POST', '/api/v1/tasks/execution-orders/tasks/search', 'eo-sensitive-command'],
+  ])('búsqueda de tareas: %s %s usa %s', (method, url, bucket) => {
+    expect(resolve({ method, url })).toBe(bucket);
   });
 
   it('aprovisionar red conserva su propio bucket', () => {

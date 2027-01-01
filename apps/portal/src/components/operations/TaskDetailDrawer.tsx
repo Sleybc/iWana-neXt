@@ -1,9 +1,9 @@
-// Detalle de la tarea (spec 2027-01-01 §6, paso 1). Se monta por tarea (`key`), así que los estados
+// Detalle de la tarea (spec 2027-01-01 §6). Se monta por tarea (`key`), así que los estados
 // y las respuestas en vuelo de una no pasan a otra.
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlarmClock } from 'lucide-react';
 import {
@@ -22,11 +22,16 @@ import {
   SkeletonBlock,
   useLeaveGuard,
 } from '@iwana/ui';
-import { AccessPermissionKey, TaskResponsibleType, TaskStatus } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  TASK_BLOCK_REASON_MAX_LENGTH,
+  TaskResponsibleType,
+  TaskStatus,
+} from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { getTicketExecutionOrderHref } from '@/components/assurance/assurance-ticket-links';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
-import { tasksApi, type OperationalTaskRecord } from '@/lib/api-client';
+import { ApiError, tasksApi, type OperationalTaskRecord } from '@/lib/api-client';
 import {
   formatTaskDateTime,
   getTaskPriorityLabel,
@@ -46,13 +51,13 @@ import {
   type TaskAction,
 } from './task-detail-actions';
 import { buildTaskDue } from './task-due';
+import { mapTaskCodeError } from './task-errors';
 import { TaskEditForm } from './TaskEditForm';
 import { TaskHistory } from './TaskHistory';
 import { getTaskVisitHref, TaskLink, TaskLinks } from './TaskLinks';
 import { TaskReassignDialog } from './TaskReassignDialog';
 import { getTaskRecipientLabel } from './task-recipient-label';
 import { TaskVisitRequestDialog } from './TaskVisitRequestDialog';
-import { useTaskCaseNumber } from './use-task-case';
 import { useTaskDetailData } from './use-task-detail-data';
 
 export interface TaskDetailDrawerProps {
@@ -68,7 +73,7 @@ export interface TaskDetailDrawerProps {
 
 type Notice =
   | { kind: 'success'; title?: string; text: string }
-  | { kind: 'statusError'; to: TaskStatus };
+  | { kind: 'statusError'; to: TaskStatus; text: string | null };
 
 type Confirmation = { to: TaskStatus; warning: OpenWorkWarning | null };
 
@@ -102,9 +107,9 @@ function TaskDetail({
     permissionsStatus === 'ready' && hasPermission(permission);
   const timeZone = useOptionalCompanyTimeZone();
   const data = useTaskDetailData(task);
-  const caseNumber = useTaskCaseNumber(task.ticketId);
   const editFormId = `task-edit-${useId()}`;
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useCallback(() => titleRef.current?.focus(), []);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -115,6 +120,8 @@ function TaskDetail({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // El rechazo del bloqueo se explica en su diálogo, que conserva el motivo escrito.
+  const [blockError, setBlockError] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   // El pie del panel es un nodo vacío y se pinta desde el cuerpo: así «Más acciones» va antes que su
   // menú en el árbol (el menú lo necesita para medirse) y el menú sigue dentro del diálogo.
@@ -133,6 +140,10 @@ function TaskDetail({
 
   const terminal = isTerminalTaskStatus(task.status);
   const manage = can(AccessPermissionKey.OPERATIONS_TASKS_MANAGE);
+  const order = data.links.executionOrder;
+  const orderHref =
+    order.state === 'FOUND' ? getTicketExecutionOrderHref(order.id, hasPermission) : null;
+  const visitHref = getTaskVisitHref(data.links.visit, hasPermission);
   const actions = getTaskActions({
     status: task.status,
     type: task.type,
@@ -148,22 +159,24 @@ function TaskDetail({
     },
     visit: data.visitState,
     order: data.orderState,
+    canOpenOrder: Boolean(orderHref),
   });
   const canRequestVisit =
     actions.primary?.kind === 'requestVisit' ||
     actions.menu.some((action) => action.kind === 'requestVisit');
   const hasMenu = actions.menu.length > 0 || actions.canCancel;
 
-  const order = data.orders.data?.current ?? null;
-  const orderHref = getTicketExecutionOrderHref(order?.id, hasPermission);
-  const visitHref = getTaskVisitHref(data.visit.data, hasPermission);
-
-  async function changeStatus(to: TaskStatus) {
+  async function changeStatus(to: TaskStatus, reason?: string) {
     const from = task.status;
+    const blocking = to === TaskStatus.BLOCKED;
     setBusy(true);
     setNotice(null);
+    setBlockError(null);
     try {
-      const updated = await tasksApi.transition(task.id, { status: to });
+      const updated = await tasksApi.transition(task.id, {
+        status: to,
+        ...(reason ? { notes: reason } : {}),
+      });
       onTaskChange(updated);
       setNotice({
         kind: 'success',
@@ -171,11 +184,23 @@ function TaskDetail({
         text: `La tarea pasó de «${getTaskStatusLabel(from)}» a «${getTaskStatusLabel(updated.status)}».`,
       });
       data.history.reload();
-    } catch {
-      setNotice({ kind: 'statusError', to });
+      if (blocking) setConfirmation(null);
+      restoreFocus();
+    } catch (transitionError) {
+      const text = mapTaskCodeError(transitionError);
+      if (blocking) {
+        setBlockError(
+          transitionError instanceof ApiError && transitionError.status === 400
+            ? `No se cambió nada. Revisa que el motivo no tenga datos personales, como identificación o teléfono, y que no pase de ${TASK_BLOCK_REASON_MAX_LENGTH} caracteres.`
+            : (text ??
+                `No se cambió nada: la tarea sigue en «${getTaskStatusLabel(from)}». Inténtalo de nuevo.`),
+        );
+      } else {
+        setNotice({ kind: 'statusError', to, text });
+        restoreFocus();
+      }
     } finally {
       setBusy(false);
-      restoreFocus();
     }
   }
 
@@ -216,7 +241,7 @@ function TaskDetail({
 
   function renderPrimary() {
     if (actions.pending) {
-      return <SkeletonBlock aria-hidden="true" className="h-10 w-40 rounded-full" />;
+      return <SkeletonBlock aria-hidden="true" className="h-10 w-full rounded-full" />;
     }
     const { primary } = actions;
     if (primary?.kind === 'openOrder') {
@@ -248,7 +273,8 @@ function TaskDetail({
     return null;
   }
 
-  const threeButtons = hasMenu && (actions.pending || actions.primary !== null);
+  const hasPrimary = actions.pending || actions.primary !== null;
+  const threeButtons = hasMenu && hasPrimary;
 
   const footer = editing ? (
     <div key="edit" className="flex flex-wrap justify-end gap-2">
@@ -280,7 +306,9 @@ function TaskDetail({
           Esta tarea está cerrada: ya no cambia de estado.
         </p>
       ) : (
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div
+          className={`ml-auto flex flex-wrap items-center gap-2 ${hasPrimary ? 'max-sm:flex-1' : ''}`}
+        >
           {hasMenu ? (
             <TaskActionMenuTrigger
               open={menuOpen}
@@ -289,7 +317,13 @@ function TaskDetail({
               busy={busy}
             />
           ) : null}
-          {renderPrimary()}
+          {/* Mismo ancho mientras carga y ya cargado: «Más acciones» no se mueve. En celular ocupa
+              el resto de la fila, y el rótulo parte en dos líneas si no cabe. */}
+          {hasPrimary ? (
+            <div className="grid min-w-0 flex-1 sm:min-w-44 sm:flex-none max-sm:*:min-w-0 max-sm:*:px-2 max-sm:*:text-center max-sm:*:whitespace-normal">
+              {renderPrimary()}
+            </div>
+          ) : null}
         </div>
       )}
     </div>
@@ -382,8 +416,8 @@ function TaskDetail({
                 >
                   <AlertTitle as="p">No pudimos cambiar el estado</AlertTitle>
                   <AlertDescription>
-                    No se cambió nada: la tarea sigue en «{getTaskStatusLabel(task.status)}».
-                    Inténtalo de nuevo.
+                    No se cambió nada: la tarea sigue en «{getTaskStatusLabel(task.status)}».{' '}
+                    {notice.text ?? 'Inténtalo de nuevo.'}
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -432,8 +466,8 @@ function TaskDetail({
             <TaskLinks
               task={task}
               data={data}
-              caseNumber={caseNumber}
               canRequestVisit={canRequestVisit}
+              onRowGone={focusTitle}
             />
             <TaskHistory query={data.history} />
           </div>
@@ -452,8 +486,20 @@ function TaskDetail({
       <ConfirmDialog
         open={confirmation !== null}
         onOpenChange={(next) => {
-          if (!next) setConfirmation(null);
+          if (next) return;
+          setConfirmation(null);
+          setBlockError(null);
         }}
+        {...(confirmation?.to === TaskStatus.BLOCKED
+          ? {
+              loading: busy,
+              reason: {
+                label: 'Motivo del bloqueo',
+                helperText:
+                  'Cuenta qué impide avanzar. No escribas datos del cliente. Queda en el historial de la tarea.',
+              },
+            }
+          : {})}
         title={
           confirmation?.to === TaskStatus.BLOCKED
             ? '¿Bloquear esta tarea?'
@@ -473,16 +519,22 @@ function TaskDetail({
         {...(confirmation?.to === TaskStatus.CANCELLED
           ? { cancelLabel: 'Mantener la tarea', tone: 'destructive' as const }
           : {})}
-        onConfirm={() => {
+        onConfirm={(reason) => {
           const target = confirmation?.to;
-          setConfirmation(null);
-          if (target) void changeStatus(target);
+          if (target !== TaskStatus.BLOCKED) setConfirmation(null);
+          if (target) void changeStatus(target, reason);
         }}
       >
-        {confirmation &&
-        confirmation.to !== TaskStatus.BLOCKED &&
-        confirmation.warning !== 'unknown' &&
-        (orderHref || visitHref) ? (
+        {confirmation?.to === TaskStatus.BLOCKED ? (
+          <div role="alert">
+            {blockError ? (
+              <Alert variant="error" live="off">
+                <AlertTitle as="p">No pudimos bloquear la tarea</AlertTitle>
+                <AlertDescription>{blockError}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+        ) : confirmation && confirmation.warning !== 'unknown' && (orderHref || visitHref) ? (
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             {data.orderState === 'open' && orderHref ? (
               <TaskLink href={orderHref}>Abrir orden</TaskLink>
@@ -501,11 +553,13 @@ function TaskDetail({
         <TaskReassignDialog
           task={task}
           onClose={() => setReassignOpen(false)}
-          onReassigned={(updated, responsibleLabel) => {
+          onReassigned={(updated) => {
             setReassignOpen(false);
-            onTaskChange({ ...updated, responsibleLabel });
+            onTaskChange(updated);
             setNotice({ kind: 'success', text: 'Tarea reasignada.' });
             data.history.reload();
+            // Lo que cada quien puede ver depende de quién es el responsable.
+            data.reloadLinks();
             restoreFocus();
           }}
         />

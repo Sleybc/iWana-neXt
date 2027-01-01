@@ -19,6 +19,79 @@ jest.mock('@iwana/db', () => ({
 /** `operational_tasks.id` es UUID: con otro valor no se consulta la tarea. */
 const LINKED_TASK_ID = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1';
 
+/** Orden completada con observaciones: devuelta a Programación (sin discrepancia) o mal proyectada. */
+const RETURNED_CASES = (
+  [
+    [
+      'cerrada sin devolver',
+      'EXECUTED_WITH_OBSERVATIONS',
+      'COMPLETED',
+      'CLOSED',
+      'RESOLVED',
+      false,
+    ],
+    [
+      'devuelta',
+      'EXECUTED_WITH_OBSERVATIONS',
+      'COMPLETED',
+      'REQUIRES_RESCHEDULE',
+      'PENDING_INTERNAL',
+      false,
+    ],
+    [
+      'devuelta y agendada otra vez',
+      'EXECUTED_WITH_OBSERVATIONS',
+      'COMPLETED',
+      null,
+      'SCHEDULED',
+      false,
+    ],
+    [
+      'con seguimiento y agendada otra vez',
+      'REQUIRES_FOLLOW_UP',
+      'COMPLETED',
+      null,
+      'SCHEDULED',
+      false,
+    ],
+    [
+      'con seguimiento y la tarea sin proyectar',
+      'REQUIRES_FOLLOW_UP',
+      'COMPLETED',
+      'REQUIRES_RESCHEDULE',
+      'RESOLVED',
+      true,
+    ],
+    [
+      'devuelta con la visita sin proyectar',
+      'EXECUTED_WITH_OBSERVATIONS',
+      'IN_PROGRESS',
+      'REQUIRES_RESCHEDULE',
+      'PENDING_INTERNAL',
+      true,
+    ],
+    [
+      'con la solicitud aún en curso',
+      'EXECUTED_WITH_OBSERVATIONS',
+      'COMPLETED',
+      'IN_EXECUTION',
+      'RESOLVED',
+      true,
+    ],
+    [
+      'cerrada con la tarea sin proyectar',
+      'EXECUTED_WITH_OBSERVATIONS',
+      'COMPLETED',
+      'CLOSED',
+      'IN_PROGRESS',
+      true,
+    ],
+  ] as const
+).map(
+  ([name, result, schedule, visit, task, discrepancy]) =>
+    [name, { result, schedule, visit, task }, discrepancy] as const,
+);
+
 describe('ExecutionOrderProjectionConvergenceService', () => {
   let service: ExecutionOrderProjectionConvergenceService;
   let queryRunner: { query: jest.Mock; manager: Record<string, unknown> };
@@ -181,6 +254,29 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
       },
     );
 
+    it('el conteo deja fuera las órdenes anuladas', async () => {
+      queryRunner.query.mockResolvedValue([]);
+      await service.getRelayHealth();
+      expect(queryRunner.query.mock.calls.at(-1)?.[0]).toMatch(
+        /FROM execution_orders eo[\s\S]*WHERE eo\.tenant_id = \$1 AND NOT eo\.is_annulled/,
+      );
+    });
+
+    it.each(RETURNED_CASES)('completada con observaciones: %s', async (_name, state, expected) => {
+      queryRunner.query.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          execution_order_status: 'COMPLETED_WITH_OBSERVATIONS',
+          execution_order_result: state.result,
+          schedule_event_id: 'event-001',
+          schedule_status: state.schedule,
+          schedule_removed: false,
+          visit_status: state.visit,
+          task_status: state.task,
+        },
+      ]);
+      expect((await service.getRelayHealth()).reconciliationDiscrepancies).toBe(expected ? 1 : 0);
+    });
+
     it('no cuenta como discrepancia una proyección de agenda no aplicable a una OT sin evento', async () => {
       dataSource.query.mockResolvedValueOnce([
         { id: 't0000000-0000-4000-8000-000000000001', schema_name: 'tenant_test001' },
@@ -333,6 +429,49 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
         expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(hasDiscrepancy);
       },
     );
+
+    it.each([
+      [true, false],
+      [false, true],
+    ])(
+      'cancelada con la visita vencida, anulada = %s: discrepancia = %s',
+      async (isAnnulled, hasDiscrepancy) => {
+        queryRunner.query
+          .mockResolvedValueOnce([
+            {
+              id: 'eo-001',
+              status: 'CANCELLED',
+              result: null,
+              schedule_event_id: 'event-001',
+              is_annulled: isAnnulled,
+            },
+          ])
+          .mockResolvedValueOnce([{ status: 'EXPIRED', removed: false }])
+          .mockResolvedValueOnce([{ status: 'READY_TO_SCHEDULE' }])
+          .mockResolvedValueOnce([{ task_id: null }]);
+
+        expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(hasDiscrepancy);
+      },
+    );
+
+    it.each(RETURNED_CASES)('completada con observaciones: %s', async (_name, state, expected) => {
+      queryRunner.query
+        .mockResolvedValueOnce([
+          {
+            id: 'eo-001',
+            status: 'COMPLETED_WITH_OBSERVATIONS',
+            result: state.result,
+            schedule_event_id: 'event-001',
+            is_annulled: false,
+          },
+        ])
+        .mockResolvedValueOnce([{ status: state.schedule, removed: false }])
+        .mockResolvedValueOnce(state.visit ? [{ status: state.visit }] : [])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
+        .mockResolvedValueOnce([{ status: state.task }]);
+
+      expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(expected);
+    });
 
     it('RESCHEDULED no encubre una discrepancia real: una orden en curso la sigue marcando', async () => {
       queryRunner.query

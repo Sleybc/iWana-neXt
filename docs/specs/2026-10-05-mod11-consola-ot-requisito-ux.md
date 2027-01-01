@@ -2,6 +2,7 @@
 
 **Versión:** 1.6<br>
 **Fecha:** 2026-12-15<br>
+**Enmendada por:** [acciones de la orden, 2027-01-01](2027-01-01-mod11-acciones-ordenes-ux.md) (§4, §4.1 y §5)<br>
 **Estado:** **Línea base v1.1 aprobada.** Las adendas v1.2 (§14) y v1.3 (§14.2 y §15) las **aprobó AI-EM-ARCH a posteriori el 2026-10-06** (plan v1.2, §Registro de bloqueos — Ola 2). La adenda v1.4 (§16) fue aprobada en U1. La adenda v1.5 (§17) fija la firma como último requisito en el orden visual de captura, sin alterar el snapshot ni el gate de cierre. La adenda v1.6 (§18) **supera** la retirada del arrastre de archivos de §5, §12 y §15, por decisión del dueño del 2026-12-15. **Corrección de §14.1:** la frase «no se cambia el gate de cierre» es inexacta. La API v1.5 hace que un consumo **con** clave satisfaga solo su requisito exacto, aplicando ADR-088 §D4. Para consumos sin clave se conserva el comportamiento anterior.<br>
 **Productora:** AI-PROD-UX (prod-ux)  
 **Alcance:** R0 de la consola + UX de E4 para OT sin ventana; adendas de producto §§14–17 para la deuda del historial de consumos R3, la ratificación de copy R2, la captura compacta de equipos y materiales y el orden de captura de la firma.

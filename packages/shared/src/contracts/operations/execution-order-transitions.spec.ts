@@ -131,6 +131,18 @@ describe('execution-order transitions contract v2 (adenda B1c, aditivo sobre v1)
     expect(deriveBlockedMs(transitions)).toBe(90 * 60 * 1000);
   });
 
+  it('reasignar una orden bloqueada (BLOCKED → BLOCKED) no reinicia el tramo', () => {
+    const at = (time: string) => `2026-09-14T${time}:00.000Z`;
+    const { IN_PROGRESS, BLOCKED } = ExecutionOrderStatus;
+    const transitions = [
+      entry({ fromStatus: IN_PROGRESS, toStatus: BLOCKED, changedAt: at('11:00') }),
+      entry({ fromStatus: BLOCKED, toStatus: BLOCKED, changedAt: at('12:00') }),
+      entry({ fromStatus: BLOCKED, toStatus: IN_PROGRESS, changedAt: at('12:30') }),
+    ];
+
+    expect(deriveBlockedMs(transitions)).toBe(90 * 60 * 1000);
+  });
+
   it('CA-03: el total sin descontar sigue siendo obtenible y convive con el bloqueado', () => {
     expect(deriveElapsedMs('2026-09-14T10:00:00.000Z', '2026-09-14T15:00:00.000Z')).toBe(
       5 * 60 * 60 * 1000,

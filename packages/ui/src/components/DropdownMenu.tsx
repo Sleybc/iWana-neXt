@@ -301,10 +301,12 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
       };
 
       document.addEventListener('mousedown', handlePointerDown);
-      document.addEventListener('keydown', handleKeyDown);
+      // En captura: la escucha del registro de capas va en burbuja y se registró antes. Así ve
+      // `defaultPrevented` y Escape no cierra también el panel o el diálogo que contiene el menú.
+      document.addEventListener('keydown', handleKeyDown, true);
       return () => {
         document.removeEventListener('mousedown', handlePointerDown);
-        document.removeEventListener('keydown', handleKeyDown);
+        document.removeEventListener('keydown', handleKeyDown, true);
       };
     }, [open, setOpen, triggerRef, contentRef]);
 

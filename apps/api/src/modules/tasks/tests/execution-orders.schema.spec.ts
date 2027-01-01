@@ -15,6 +15,7 @@ import {
   CloseExecutionOrderSchema,
   BlockExecutionOrderSchema,
   UnblockExecutionOrderSchema,
+  UnblockSupervisedExecutionOrderSchema,
   RegisterExecutionOrderItemUsageSchema,
   RedriveExecutionOrderEventSchema,
 } from '../dto/execution-orders.dto';
@@ -129,6 +130,18 @@ describe('ExecutionOrders Schema Validation (P1-1)', () => {
       });
       expect(result.assigneeType).toBe('CREW');
       expect(result.reason).toBeUndefined();
+    });
+
+    it('el motivo admite null y hasta 255 caracteres, los que guarda el asiento', () => {
+      const withReason = (reason: string | null) =>
+        AssignExecutionOrderSchema.safeParse({
+          assigneeType: 'TECHNICIAN',
+          assigneeId: '11111111-1111-4111-8111-111111111111',
+          reason,
+        }).success;
+      expect(withReason(null)).toBe(true);
+      expect(withReason('a'.repeat(255))).toBe(true);
+      expect(withReason('a'.repeat(256))).toBe(false);
     });
 
     it('rechaza assigneeType inválido', () => {
@@ -376,10 +389,32 @@ describe('ExecutionOrders Schema Validation (P1-1)', () => {
   describe('BlockExecutionOrderSchema', () => {
     it('acepta payload válido', () => {
       const result = BlockExecutionOrderSchema.parse({
-        reasonCode: 'MATERIAL_MISSING',
+        reasonCode: 'MISSING_MATERIAL',
         note: 'Falta fibra óptica',
       });
-      expect(result.reasonCode).toBe('MATERIAL_MISSING');
+      expect(result.reasonCode).toBe('MISSING_MATERIAL');
+    });
+
+    it.each(['MATERIAL_MISSING', 'missing_material', 'Cliente Sintético no estaba'])(
+      'rechaza el motivo fuera de la lista: %s',
+      (reasonCode) => {
+        expect(BlockExecutionOrderSchema.safeParse({ reasonCode }).success).toBe(false);
+      },
+    );
+
+    it.each([undefined, null, '', '   '])('con OTHER exige nota (%p)', (note) => {
+      const result = BlockExecutionOrderSchema.safeParse({ reasonCode: 'OTHER', note });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(['note']);
+    });
+
+    it('la nota admite 500 caracteres, no 501, y rechaza documentos y teléfonos', () => {
+      const parse = (note: string) =>
+        BlockExecutionOrderSchema.safeParse({ reasonCode: 'OTHER', note }).success;
+      expect(parse('x'.repeat(500))).toBe(true);
+      expect(parse('x'.repeat(501))).toBe(false);
+      expect(parse('Llamar al 3000000000')).toBe(false);
+      expect(parse('CC 10000000')).toBe(false);
     });
 
     it('rechaza reasonCode vacío', () => {
@@ -391,9 +426,27 @@ describe('ExecutionOrders Schema Validation (P1-1)', () => {
   describe('UnblockExecutionOrderSchema', () => {
     it('acepta payload válido', () => {
       const result = UnblockExecutionOrderSchema.parse({
-        resolutionCode: 'MATERIAL_DELIVERED',
+        resolutionCode: 'RESOURCE_AVAILABLE',
       });
-      expect(result.resolutionCode).toBe('MATERIAL_DELIVERED');
+      expect(result.resolutionCode).toBe('RESOURCE_AVAILABLE');
+    });
+
+    it('rechaza una solución fuera de la lista y OTHER sin nota', () => {
+      for (const body of [{ resolutionCode: 'MATERIAL_DELIVERED' }, { resolutionCode: 'OTHER' }]) {
+        expect(UnblockExecutionOrderSchema.safeParse(body).success).toBe(false);
+      }
+    });
+  });
+
+  describe('UnblockSupervisedExecutionOrderSchema', () => {
+    it('exige nota con cualquier solución', () => {
+      const parse = (note?: string) =>
+        UnblockSupervisedExecutionOrderSchema.safeParse({ resolutionCode: 'CONDITIONS_OK', note })
+          .success;
+      expect(parse('Nota sintética')).toBe(true);
+      expect(parse()).toBe(false);
+      expect(parse('   ')).toBe(false);
+      expect(parse('Llamar al 3000000000')).toBe(false);
     });
   });
 });

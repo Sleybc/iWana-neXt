@@ -317,7 +317,7 @@ describe('CA-10 — matriz de 4 momentos x 3 lentes (UX §4)', () => {
       { lens: LENSES[1], copy: EXECUTOR_COPY },
       {
         lens: LENSES[2],
-        copy: 'Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.',
+        copy: 'Coordina el siguiente paso.',
       },
     ])(
       'lente $lens.name: título único, copy de UX §5 y ninguna alusión a un motivo',

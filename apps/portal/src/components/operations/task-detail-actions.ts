@@ -1,57 +1,13 @@
 // Acciones del detalle de la tarea según estado, permisos y lo que consta de visita y orden
 // (spec 2027-01-01 §6.1 y §6.2). Funciones puras: la pantalla solo las pinta.
-import { mapTaskTypeToWfmWorkType, TaskExecutionMode, TaskStatus, TaskType } from '@iwana/shared';
-
-// atajo: copia de `STATUS_TRANSITIONS` y `TECHNICIAN_ALLOWED_TARGET_STATUSES` de
-// `apps/api/src/modules/tasks/services/tasks.service.ts`, que no las exporta; la fuente única llega
-// con el paso 2.
-export const TASK_STATUS_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
-  [TaskStatus.OPEN]: [
-    TaskStatus.READY,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.PENDING_INTERNAL,
-    TaskStatus.PENDING_EXTERNAL,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.READY]: [
-    TaskStatus.SCHEDULED,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.SCHEDULED]: [TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED, TaskStatus.CANCELLED],
-  [TaskStatus.IN_PROGRESS]: [
-    TaskStatus.PENDING_INTERNAL,
-    TaskStatus.PENDING_EXTERNAL,
-    TaskStatus.BLOCKED,
-    TaskStatus.RESOLVED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.PENDING_INTERNAL]: [
-    TaskStatus.READY,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.PENDING_EXTERNAL]: [
-    TaskStatus.READY,
-    TaskStatus.IN_PROGRESS,
-    TaskStatus.BLOCKED,
-    TaskStatus.CANCELLED,
-  ],
-  [TaskStatus.BLOCKED]: [TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED],
-  [TaskStatus.RESOLVED]: [],
-  [TaskStatus.CANCELLED]: [],
-};
-
-const ASSIGNEE_TARGETS: ReadonlySet<TaskStatus> = new Set([
-  TaskStatus.IN_PROGRESS,
-  TaskStatus.PENDING_INTERNAL,
-  TaskStatus.PENDING_EXTERNAL,
-  TaskStatus.BLOCKED,
-  TaskStatus.RESOLVED,
-]);
+import {
+  mapTaskTypeToWfmWorkType,
+  TASK_ASSIGNEE_TARGET_STATUSES,
+  TASK_STATUS_TRANSITIONS,
+  TaskExecutionMode,
+  TaskStatus,
+  TaskType,
+} from '@iwana/shared';
 
 /** Orden en que se listan en «Más acciones»; «Cancelar tarea» va aparte, tras el separador. */
 const MENU_ORDER: readonly TaskStatus[] = [
@@ -82,7 +38,7 @@ export function isTerminalTaskStatus(status: TaskStatus): boolean {
 }
 
 /** Lo que consta de la visita o la orden abierta; `unknown` = no se puede afirmar. */
-export type TaskLinkState = 'loading' | 'open' | 'none' | 'unknown';
+export type TaskWorkState = 'loading' | 'open' | 'none' | 'unknown';
 
 export interface TaskActionInput {
   status: TaskStatus;
@@ -97,8 +53,10 @@ export interface TaskActionInput {
     readUsers: boolean;
     requestVisit: boolean;
   };
-  visit: TaskLinkState;
-  order: TaskLinkState;
+  visit: TaskWorkState;
+  order: TaskWorkState;
+  /** La orden abierta tiene enlace para esta persona. */
+  canOpenOrder: boolean;
 }
 
 export type TaskAction =
@@ -129,7 +87,8 @@ export function getTaskActions(input: TaskActionInput): TaskActions {
 
   const mayReach = (to: TaskStatus) =>
     TASK_STATUS_TRANSITIONS[status].includes(to) &&
-    (can.transition || (can.transitionAssigned && input.isOwn && ASSIGNEE_TARGETS.has(to)));
+    (can.transition ||
+      (can.transitionAssigned && input.isOwn && TASK_ASSIGNEE_TARGET_STATUSES.includes(to)));
   const main = status === TaskStatus.IN_PROGRESS ? TaskStatus.RESOLVED : TaskStatus.IN_PROGRESS;
 
   const needsField =
@@ -143,7 +102,7 @@ export function getTaskActions(input: TaskActionInput): TaskActions {
   const pending = order === 'loading' || (needsField && visitFirst && visit === 'loading');
   let primary: TaskAction | null = null;
   if (!pending) {
-    if (order === 'open') primary = { kind: 'openOrder' };
+    if (order === 'open' && input.canOpenOrder) primary = { kind: 'openOrder' };
     else if (canRequestVisit && visitFirst) primary = { kind: 'requestVisit' };
     else if (mayReach(main)) primary = { kind: 'transition', to: main };
   }
@@ -168,8 +127,8 @@ export type OpenWorkWarning = 'both' | 'visit' | 'order' | 'unknown';
  */
 export function getOpenWorkWarning(
   type: TaskType,
-  visit: TaskLinkState,
-  order: TaskLinkState,
+  visit: TaskWorkState,
+  order: TaskWorkState,
 ): OpenWorkWarning | null {
   if (visit === 'open') return order === 'open' ? 'both' : 'visit';
   if (order === 'open') return 'order';

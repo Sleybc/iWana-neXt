@@ -19,6 +19,7 @@ import { EMPTY_LIST_META } from '@/lib/list-meta';
 import type { RequirementActionDescriptor } from './execution-order-actions';
 import {
   EXECUTION_ORDER_COMMAND_COPY,
+  EXECUTION_ORDER_RETURN_REASON_CODE,
   executionOrderCommandNeedsReread,
   type ExecutionOrderCommand,
 } from './execution-order-command-copy';
@@ -75,23 +76,39 @@ function sendExecutionOrderCommand(
   version: number,
   idempotencyKey: string,
 ) {
+  const api = tasksApi.executionOrders;
   switch (command.kind) {
     case 'block':
-      return tasksApi.executionOrders.block(
+      return api.block(
         id,
-        { reasonCode: command.reasonCode },
+        { reasonCode: command.reasonCode, ...(command.note ? { note: command.note } : {}) },
         version,
         idempotencyKey,
       );
     case 'unblock':
-      return tasksApi.executionOrders.unblock(
+      return api.unblock(
         id,
-        { resolutionCode: command.resolutionCode },
+        { resolutionCode: command.resolutionCode, ...(command.note ? { note: command.note } : {}) },
         version,
         idempotencyKey,
       );
+    case 'unblockSupervised':
+      return api.unblockSupervised(
+        id,
+        { resolutionCode: command.resolutionCode, note: command.note },
+        version,
+        idempotencyKey,
+      );
+    case 'annul':
+      return api.annul(id, { reason: command.reason }, version, idempotencyKey);
+    case 'followUp':
+      return api.createFollowUp(
+        id,
+        { reasonCode: EXECUTION_ORDER_RETURN_REASON_CODE },
+        idempotencyKey,
+      );
     default:
-      return tasksApi.executionOrders.assign(
+      return api.assign(
         id,
         {
           assigneeType: 'TECHNICIAN',
@@ -563,7 +580,7 @@ export function useExecutionOrderConsoleAdapter() {
   }
 
   /**
-   * Asignar, reasignar, bloquear y desbloquear. Rechaza con el error para que el
+   * Comandos de la orden (`ExecutionOrderCommand`). Rechaza con el error para que el
    * diálogo lo explique sin cerrarse; si la orden quedó vieja, antes la relee y,
    * de no poder releerla, rechaza como fallo genérico.
    */

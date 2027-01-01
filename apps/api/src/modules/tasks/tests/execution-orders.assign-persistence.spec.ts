@@ -99,6 +99,7 @@ function buildOrder(overrides: Record<string, unknown> = {}): Record<string, unk
   return {
     id: 'eo-001',
     tenantId: 'tenant-001',
+    organizationSiteId: 'site-001',
     scheduleEventId: '44444444-4444-4444-8444-444444444444',
     status: ExecutionOrderStatus.IN_PROGRESS,
     result: null,
@@ -187,6 +188,9 @@ describe('ExecutionOrdersService T0 — persistencia explícita por comando (CA-
       resolveTimezone: async () => null,
       reassignLinkedEventWithManager: async () => undefined,
     };
+    (
+      service as unknown as { organizationOperationalAccessPort: unknown }
+    ).organizationOperationalAccessPort = { canSuperviseExecutionOrder: async () => true };
     (service as unknown as { nonRealizationCauses: unknown }).nonRealizationCauses = {
       findActiveWithManager: async () => ({ requiresEvidence: false }),
     };
@@ -279,8 +283,8 @@ describe('ExecutionOrdersService T0 — persistencia explícita por comando (CA-
 
   it.each([
     ['start', () => service.start('eo-001', {}, technician)],
-    ['block', () => service.block('eo-001', { reasonCode: 'SIN_ACCESO' }, technician)],
-    ['unblock', () => service.unblock('eo-001', { resolutionCode: 'ACCESO_OK' }, technician)],
+    ['block', () => service.block('eo-001', { reasonCode: 'SITE_ACCESS' }, technician)],
+    ['unblock', () => service.unblock('eo-001', { resolutionCode: 'ACCESS_RESTORED' }, technician)],
     [
       'registerFieldWork',
       () =>
@@ -332,10 +336,14 @@ describe('ExecutionOrdersService T0 — persistencia explícita por comando (CA-
           technician,
         ),
     ],
-  ])('%s no persiste asignación aunque la OT la tenga en memoria (CA-03)', async (_name, run) => {
+  ])('%s no persiste asignación aunque la OT la tenga en memoria (CA-03)', async (name, run) => {
     // La OT lleva técnico en memoria: si el UPDATE lo escribiera sin
     // declararlo, aquí se vería la fuga (protección R1 del plan).
-    const order = buildOrder({ assignedTechnicianId: OLD_TECH });
+    const order = buildOrder({
+      assignedTechnicianId: OLD_TECH,
+      ...(name === 'start' ? { status: ExecutionOrderStatus.ASSIGNED } : {}),
+      ...(name === 'unblock' ? { status: ExecutionOrderStatus.BLOCKED } : {}),
+    });
     const { sets } = runWithOrder(order);
 
     await run();

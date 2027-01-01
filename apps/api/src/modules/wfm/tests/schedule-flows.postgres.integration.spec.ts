@@ -365,6 +365,8 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       undefined,
       assignment,
     );
+    // Estas órdenes no llevan sede; el alcance por sede se prueba en execution-orders.console-actions.
+    (executionOrders as unknown as { supervisesSite: unknown }).supervisesSite = async () => true;
     // Estas pruebas usan oportunidades mínimas; la regla de CRM se prueba en el pool y en CRM.
     const installationRules = { assertCanScheduleInstallation: async () => undefined } as never;
     visitRequests = new VisitRequestsService(

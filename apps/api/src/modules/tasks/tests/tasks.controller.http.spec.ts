@@ -18,13 +18,17 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { TasksController } from '../tasks.controller';
 import { TaskAssignmentService } from '../services/task-assignment.service';
+import { TaskLinksService } from '../services/task-links.service';
 import { TaskTimelineService } from '../services/task-timeline.service';
 import { TasksService } from '../services/tasks.service';
 import { permissionsFor } from '../../access-control/tests/role-permissions';
+import { READ_SCOPE_PERMISSIONS_KEY } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { TenantAwareThrottlerGuard } from '../guards/tenant-aware-throttler.guard';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { REDIS_CLIENT } from '../../redis/redis.module';
+import { createGlobalValidationPipe } from '../../../common/pipes/global-validation.pipe';
+import { skipsAudit } from '../../audit/tests/audited-controller';
 import { createVerifiedTenantContextMiddleware } from './tenant-context-test.middleware';
 
 jest.mock('../../auth/guards/jwt-auth.guard', () => ({
@@ -123,13 +127,20 @@ describe('TasksController HTTP', () => {
 
   const tasksServiceMock = {
     list: jest.fn(),
+    search: jest.fn(),
     create: jest.fn(),
     getById: jest.fn(),
     update: jest.fn(),
     transitionStatus: jest.fn(),
     linkScheduleEvent: jest.fn(),
     linkWorkOrder: jest.fn(),
+    listTimeline: jest.fn(),
+    listAssignmentHistory: jest.fn(),
+    findReadableTask: jest.fn(),
   };
+
+  const taskLinksServiceMock = { resolve: jest.fn() };
+  const effectivePermissions = jest.fn();
 
   const taskAssignmentServiceMock = {
     assign: jest.fn(),
@@ -149,6 +160,7 @@ describe('TasksController HTTP', () => {
         { provide: TasksService, useValue: tasksServiceMock },
         { provide: TaskAssignmentService, useValue: taskAssignmentServiceMock },
         { provide: TaskTimelineService, useValue: timelineServiceMock },
+        { provide: TaskLinksService, useValue: taskLinksServiceMock },
         Reflector,
         PermissionsGuard,
         TenantAwareThrottlerGuard,
@@ -157,9 +169,11 @@ describe('TasksController HTTP', () => {
           provide: EffectivePermissionsService,
           useValue: {
             // Plantilla de la categoría del token (`<rol>-001`); la autoridad es el permiso.
-            getEffectivePermissionsForUser: jest.fn(async (sub: string) => [
-              ...permissionsFor({ role: sub.replace(/-001$/u, '').toUpperCase() }),
-            ]),
+            getEffectivePermissionsForUser: effectivePermissions.mockImplementation(
+              async (sub: string) => [
+                ...permissionsFor({ role: sub.replace(/-001$/u, '').toUpperCase() }),
+              ],
+            ),
           },
         },
         JwtAuthGuard,
@@ -170,6 +184,8 @@ describe('TasksController HTTP', () => {
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api/v1');
     app.use(createVerifiedTenantContextMiddleware());
+    // Como en main.ts: el DTO debe admitir cada propiedad antes del esquema Zod.
+    app.useGlobalPipes(createGlobalValidationPipe());
     await app.init();
   });
 
@@ -323,5 +339,130 @@ describe('TasksController HTTP', () => {
       .set('Authorization', 'Bearer contractor-token')
       .send({ status: TaskStatus.IN_PROGRESS })
       .expect(403);
+  });
+
+  describe('POST /tasks/search', () => {
+    const search = (body: object, token = 'support-token') =>
+      request(app.getHttpServer())
+        .post('/api/v1/tasks/search')
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+
+    beforeEach(() => tasksServiceMock.search.mockResolvedValue({ data: [] }));
+
+    it('responde 200 sin caché, sin asiento de auditoría y con su propio cupo', async () => {
+      const response = await search({
+        search: '  router  ',
+        queue: 'MINE',
+        priority: 'HIGH',
+        due: 'NONE',
+        status: TaskStatus.OPEN,
+        type: TaskType.INSTALLATION,
+        responsibleRefId: 'user-1',
+        ticketId: 'ticket-1',
+        page: 2,
+        limit: 10,
+        sortBy: 'dueAt',
+        sortDir: 'desc',
+      }).expect(200);
+
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['x-ratelimit-limit']).toBe('60');
+      expect(tasksServiceMock.search.mock.calls[0]?.[0]).toMatchObject({
+        search: 'router',
+        queue: 'MINE',
+        page: 2,
+      });
+      expect(skipsAudit(TasksController, 'search')).toBe(true);
+    });
+
+    it.each([
+      ['sin texto', {}],
+      ['un carácter', { search: ' a ' }],
+      ['101 caracteres', { search: 'x'.repeat(101) }],
+      ['carácter nulo', { search: 'rou\u0000ter' }],
+      ['solo tildes sueltas', { search: '\u0301\u0301' }],
+      ['salto de línea', { search: 'rou\nter' }],
+      ['control C1', { search: 'rou\u0085ter' }],
+      ['clave desconocida', { search: 'router', tenantId: 'otro' }],
+      ['límite fuera de rango', { search: 'router', limit: 101 }],
+    ])('rechaza con 400 %s', async (_case, body) => {
+      await search(body).expect(400);
+      expect(tasksServiceMock.search).not.toHaveBeenCalled();
+    });
+
+    it.each([2, 100])('admite %i caracteres', async (length) => {
+      await search({ search: 'x'.repeat(length) }).expect(200);
+    });
+
+    it('el error de validación no repite el texto', async () => {
+      const response = await search({ search: 'SECRETO'.repeat(20) }).expect(400);
+      expect(JSON.stringify(response.body)).not.toContain('SECRETO');
+    });
+
+    it('exige el mismo permiso de lectura que el listado', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/tasks/search')
+        .send({ search: 'router' })
+        .expect(401);
+      effectivePermissions.mockResolvedValueOnce([]);
+      await search({ search: 'router' }).expect(403);
+      expect(tasksServiceMock.search).not.toHaveBeenCalled();
+    });
+
+    it('GET /tasks no admite search', async () => {
+      await request(app.getHttpServer())
+        .get('/api/v1/tasks?search=router')
+        .set('Authorization', 'Bearer support-token')
+        .expect(400);
+      expect(tasksServiceMock.list).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('alcance de las lecturas nuevas', () => {
+    const contractor = expect.objectContaining({ sub: 'contractor-001' });
+    const get = (path: string) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/tasks/${TASK_UUID}/${path}`)
+        .set('Authorization', 'Bearer contractor-token')
+        .expect(200);
+
+    it('búsqueda, historiales y vínculos reciben ASSIGNED y el sub del token', async () => {
+      for (const method of ['search', 'listTimeline', 'listAssignmentHistory'] as const) {
+        tasksServiceMock[method].mockResolvedValue([]);
+      }
+      tasksServiceMock.findReadableTask.mockResolvedValue({ id: TASK_UUID });
+      taskLinksServiceMock.resolve.mockResolvedValue({});
+
+      await request(app.getHttpServer())
+        .post('/api/v1/tasks/search')
+        .set('Authorization', 'Bearer contractor-token')
+        .send({ search: 'router' })
+        .expect(200);
+      await get('timeline');
+      await get('assignment-history');
+      await get('links');
+
+      expect(tasksServiceMock.search).toHaveBeenCalledWith(
+        expect.anything(),
+        contractor,
+        'ASSIGNED',
+      );
+      for (const method of ['listTimeline', 'listAssignmentHistory', 'findReadableTask'] as const) {
+        expect(tasksServiceMock[method]).toHaveBeenCalledWith(TASK_UUID, contractor, 'ASSIGNED');
+      }
+      expect(taskLinksServiceMock.resolve).toHaveBeenCalledWith(
+        { id: TASK_UUID },
+        contractor,
+        new Set(permissionsFor({ role: 'CONTRACTOR' })),
+      );
+    });
+
+    it.each(['search', 'getLinks'] as const)('%s exige los mismos permisos que list', (name) => {
+      const keys = (method: 'list' | 'search' | 'getLinks') =>
+        Reflect.getMetadata(READ_SCOPE_PERMISSIONS_KEY, TasksController.prototype[method]);
+      expect(keys('list')).toBeDefined();
+      expect(keys(name)).toEqual(keys('list'));
+    });
   });
 });

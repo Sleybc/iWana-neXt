@@ -11,6 +11,8 @@ import {
   ExecutionOrderStatus,
   ExecutionOrderResult,
   WfmWorkType,
+  type TaskDueFilter,
+  type TaskQueue,
 } from '@iwana/shared';
 import { formatInstantDateTime, TIME_UNAVAILABLE_LABEL } from '@/lib/agenda-time';
 
@@ -102,6 +104,22 @@ export const TASK_RECIPIENT_TYPE_LABELS: Record<TaskRecipientType, string> = {
   [TaskRecipientType.INTERNAL_AREA]: 'Área interna',
   [TaskRecipientType.CONTRACTOR]: 'Contratista',
   [TaskRecipientType.EXTERNAL_PARTY]: 'Tercero externo',
+};
+
+export const TASK_QUEUE_LABELS: Record<TaskQueue, string> = {
+  ACTIVE: 'Activas',
+  MINE: 'Mías',
+  OVERDUE: 'Vencidas',
+  DUE_TODAY: 'Vencen hoy',
+  BLOCKED: 'Bloqueadas',
+  ALL: 'Todas',
+};
+
+export const TASK_DUE_FILTER_LABELS: Record<TaskDueFilter, string> = {
+  OVERDUE: 'Vencidas',
+  TODAY: 'Vencen hoy',
+  NEXT_7_DAYS: 'En los próximos 7 días',
+  NONE: 'Sin fecha',
 };
 
 export const TASK_EXECUTION_MODE_LABELS: Record<TaskExecutionMode, string> = {

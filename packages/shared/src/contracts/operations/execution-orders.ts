@@ -16,7 +16,7 @@ import { z } from 'zod';
  * - ADR-068: Sincronización de OT de ejecución y proyecciones operativas.
  * - Spec API: docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md
  *
- * Este archivo es la fuente de verdad del contrato v1.9. Los DTOs del controlador
+ * Este archivo es la fuente de verdad del contrato v1.10. Los DTOs del controlador
  * y el OpenAPI máquina-legible se derivan de aquí. No modificar sin versionar.
  *
  * Historial:
@@ -61,6 +61,11 @@ import { z } from 'zod';
  *   producir `VisitScheduledV1` (la OT nace o se vincula con una cita) y
  *   `VisitWindowChangedV1` (reagendamiento), con `aggregateId` = OT. Los tipos ya existían
  *   sin productor: ningún campo cambia.
+ * - v1.10 (2027-01-01, MOD11 acciones de órdenes, entrega B): acciones `ANNUL` y
+ *   `UNBLOCK_SUPERVISED`; listas cerradas de motivos de bloqueo y de soluciones;
+ *   `ExecutionOrderDetail` gana `lastBlock`; asignar, anular, bloquear y desbloquear
+ *   devuelven `ExecutionOrderCommandReceipt`. `reason` de `ExecutionOrderAnnulledV1`
+ *   pasa a opcional y deja de emitirse: el motivo es texto libre y vive en la orden.
  */
 
 /** Acciones que el servidor puede ofrecer a la UI según política; no reemplazan la autorización. */
@@ -73,6 +78,8 @@ export type ExecutionOrderAllowedAction =
   | 'REGISTER_EVIDENCE'
   | 'BLOCK'
   | 'UNBLOCK'
+  | 'UNBLOCK_SUPERVISED'
+  | 'ANNUL'
   | 'CLOSE'
   | 'CREATE_FOLLOW_UP'
   | 'OPEN'
@@ -259,6 +266,70 @@ export interface ExecutionOrderVisitLink {
   scheduleEventId: string;
 }
 
+/** Motivos de bloqueo que acepta la API (v1.10). `OTHER` exige nota. */
+export const EXECUTION_ORDER_BLOCK_REASON_CODES = [
+  'CUSTOMER_UNAVAILABLE',
+  'SITE_ACCESS',
+  'MISSING_MATERIAL',
+  'UNSAFE_CONDITIONS',
+  'NETWORK_UNAVAILABLE',
+  'SUPPORT_NEEDED',
+  'OTHER',
+] as const;
+
+export type ExecutionOrderBlockReasonCode = (typeof EXECUTION_ORDER_BLOCK_REASON_CODES)[number];
+
+/** Soluciones de un bloqueo que acepta la API (v1.10). `OTHER` exige nota. */
+export const EXECUTION_ORDER_BLOCK_RESOLUTION_CODES = [
+  'CUSTOMER_AVAILABLE',
+  'ACCESS_RESTORED',
+  'RESOURCE_AVAILABLE',
+  'CONDITIONS_OK',
+  'OTHER',
+] as const;
+
+export type ExecutionOrderBlockResolutionCode =
+  (typeof EXECUTION_ORDER_BLOCK_RESOLUTION_CODES)[number];
+
+/** Longitud máxima de la nota de bloqueo o desbloqueo. */
+export const EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH = 500;
+
+/** Largo del motivo de anulación, ya recortado, y del de asignación. */
+export const EXECUTION_ORDER_ANNUL_REASON_MIN_LENGTH = 10;
+export const EXECUTION_ORDER_ANNUL_REASON_MAX_LENGTH = 500;
+export const EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH = 255;
+
+/** Quién bloqueó o desbloqueó; sin etiqueta si la persona ya no se puede resolver. */
+export interface ExecutionOrderBlockActor {
+  id: string;
+  displayLabel?: string;
+}
+
+/**
+ * Último bloqueo de la orden (v1.10). Los códigos son `null` en registros anteriores a la lista
+ * cerrada y la persona es `null` cuando el registro ya se anonimizó.
+ */
+export interface ExecutionOrderLastBlock {
+  reasonCode: ExecutionOrderBlockReasonCode | null;
+  note: string | null;
+  blockedAt: string;
+  blockedBy: ExecutionOrderBlockActor | null;
+  /** `null` mientras no se haya desbloqueado, y también si la orden se anuló estando bloqueada. */
+  resolution: {
+    resolutionCode: ExecutionOrderBlockResolutionCode | null;
+    note: string | null;
+    resolvedAt: string;
+    resolvedBy: ExecutionOrderBlockActor | null;
+  } | null;
+}
+
+/** Recibo de asignar, anular, bloquear y desbloquear (v1.10). */
+export interface ExecutionOrderCommandReceipt {
+  id: string;
+  status: ExecutionOrderStatus;
+  version: number;
+}
+
 export interface ExecutionOrderDetail {
   id: string;
   number: string;
@@ -289,12 +360,15 @@ export interface ExecutionOrderDetail {
   sourceTicket?: ExecutionOrderSourceTicketLink | null;
   /** v1.8: visita en Programación; `null` sin permiso o sin evento. */
   visit?: ExecutionOrderVisitLink | null;
+  /** v1.10: último bloqueo y su solución; `null` si la orden nunca se bloqueó. */
+  lastBlock?: ExecutionOrderLastBlock | null;
 }
 
 export interface AssignExecutionOrderCommand {
   assigneeType: 'TECHNICIAN' | 'CREW';
   assigneeId: string;
-  reason?: string;
+  /** Obligatorio al reasignar una orden bloqueada; en los demás casos puede faltar o ser `null`. */
+  reason?: string | null;
 }
 
 export interface StartExecutionOrderCommand {
@@ -345,13 +419,21 @@ export interface RegisterEvidenceCommand {
 }
 
 export interface BlockExecutionOrderCommand {
-  reasonCode: string;
+  reasonCode: ExecutionOrderBlockReasonCode;
+  /** Obligatoria con `OTHER`. */
   note?: string;
 }
 
 export interface UnblockExecutionOrderCommand {
-  resolutionCode: string;
+  resolutionCode: ExecutionOrderBlockResolutionCode;
+  /** Obligatoria con `OTHER`. */
   note?: string;
+}
+
+/** Desbloqueo por supervisión (v1.10): la nota siempre es obligatoria. */
+export interface UnblockSupervisedExecutionOrderCommand {
+  resolutionCode: ExecutionOrderBlockResolutionCode;
+  note: string;
 }
 
 export interface CloseExecutionOrderCommand {
@@ -372,6 +454,12 @@ export interface ExecutionOrderError {
     | 'FORBIDDEN'
     | 'NOT_FOUND'
     | 'VERSION_CONFLICT'
+    | 'EXECUTION_ORDER_NOT_STARTED'
+    | 'EXECUTION_ORDER_STATUS_NOT_ALLOWED'
+    | 'TERMINAL_EXECUTION_ORDER'
+    | 'EXECUTION_ORDER_EVENT_MISMATCH'
+    | 'REASSIGN_REASON_REQUIRED'
+    | 'FOLLOW_UP_NOT_ALLOWED'
     | 'IDEMPOTENCY_CONFLICT'
     | 'IDEMPOTENCY_EXPIRED'
     | 'TRANSITION_CONFLICT'
@@ -572,11 +660,12 @@ export interface ExecutionOrderCancelledV1 extends EventPayloadBase {
 
 /**
  * La anulación por error es hecho distinto de la cancelación (ADR-090 §D3):
- * la OT no debió existir. Viaja con su motivo; el discriminador vive en la
- * fila (`is_annulled`, migración 136), no en el tipo de evento.
+ * la OT no debió existir. El discriminador vive en la fila (`is_annulled`,
+ * migración 136), no en el tipo de evento.
  */
 export interface ExecutionOrderAnnulledV1 extends EventPayloadBase {
-  reason: string;
+  /** v1.10: ya no se emite; sobrevive para los eventos anteriores. */
+  reason?: string;
 }
 
 export interface ExecutionOrderFollowUpRequiredV1 extends EventPayloadBase {

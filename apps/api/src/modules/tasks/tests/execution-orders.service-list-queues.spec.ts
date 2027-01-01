@@ -14,6 +14,7 @@ import { ExecutionOrdersService } from '../services/execution-orders.service';
 import {
   buildExecutionOrderQueuePredicate,
   escapeLikePattern,
+  EXECUTION_ORDER_QUEUE_SORT,
 } from '../services/execution-order-queues';
 
 jest.mock('@iwana/db', () => ({
@@ -107,7 +108,7 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
     expect(sqls.some((sql) => /ILIKE|queue/u.test(sql))).toBe(false);
   });
 
-  it('con cola devuelve los seis conteos del clon y aplica el predicado DESPUÉS de clonar', async () => {
+  it('con cola devuelve los conteos de cada cola del clon y aplica el predicado DESPUÉS de clonar', async () => {
     const { qb, counts } = buildQb([order], {
       ALL: 9,
       ACTIVE: '7',
@@ -115,6 +116,7 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
       UNASSIGNED: 2,
       TODAY: 1,
       MINE: 0,
+      OVERDUE: '4',
     });
     const result = await buildService(port).list({ queue: 'ACTIVE' }, actor, 'ALL');
 
@@ -125,6 +127,7 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
       UNASSIGNED: 2,
       TODAY: 1,
       MINE: 0,
+      OVERDUE: 4,
     });
     expect(port.getSnapshot).toHaveBeenCalledWith({ tenantId: 'tenant-001' });
     expect(counts.orderBy).toHaveBeenCalledWith();
@@ -148,8 +151,43 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
       UNASSIGNED: 0,
       TODAY: 0,
       MINE: 0,
+      OVERDUE: 0,
     });
     expect(qb.andWhere.mock.calls.some((c) => /queue/u.test(String(c[0])))).toBe(false);
+  });
+
+  it.each(EXECUTION_ORDER_QUEUES.filter((queue) => queue !== 'ALL'))(
+    'cola %s: ordena ascendente con desempate por id',
+    async (queue) => {
+      const { qb } = buildQb([order], {});
+      await buildService(port).list({ queue }, actor, 'ALL');
+
+      const { column, nulls } = EXECUTION_ORDER_QUEUE_SORT[queue];
+      expect(qb.orderBy).toHaveBeenLastCalledWith(column, 'ASC', nulls);
+      expect(qb.addOrderBy).toHaveBeenLastCalledWith('order.id', 'ASC');
+    },
+  );
+
+  it('orden por cola según la spec 2027-01-01 §6', () => {
+    const start = { column: 'order.planned_window_start_at', nulls: 'NULLS LAST' };
+    expect(EXECUTION_ORDER_QUEUE_SORT).toEqual({
+      ACTIVE: start,
+      MINE: start,
+      UNASSIGNED: start,
+      TODAY: start,
+      TO_SCHEDULE: { column: 'order.created_at' },
+      OVERDUE: { column: 'order.planned_window_end_at' },
+    });
+  });
+
+  it.each([{}, { queue: 'ALL' as const }])('%p conserva el orden del listado', async (query) => {
+    const { qb } = buildQb([order], {});
+    await buildService(port).list(query, actor, 'ALL');
+
+    expect(qb.orderBy.mock.calls).toEqual([
+      ['order.planned_window_start_at', 'DESC', 'NULLS FIRST'],
+    ]);
+    expect(qb.addOrderBy.mock.calls).toEqual([['order.id', 'DESC']]);
   });
 
   it('falla cerrado (503) si no hay zona del tenant; nunca usa la del servidor', async () => {
@@ -186,7 +224,7 @@ describe('ListExecutionOrdersQuerySchema v1.1', () => {
     expect(ListExecutionOrdersQuerySchema.parse({ queue }).queue).toBe(queue);
   });
 
-  it.each(['active', 'OVERDUE', ''])('rechaza la cola %p', (queue) => {
+  it.each(['active', 'LATE', ''])('rechaza la cola %p', (queue) => {
     expect(ListExecutionOrdersQuerySchema.safeParse({ queue }).success).toBe(false);
   });
 
@@ -235,6 +273,17 @@ describe('buildExecutionOrderQueuePredicate', () => {
       queueTimezone: 'America/Bogota',
     });
     expect(predicate.sql).not.toContain('status');
+  });
+
+  it('OVERDUE: activa con el fin de ventana anterior al instante de referencia', () => {
+    const predicate = buildExecutionOrderQueuePredicate('OVERDUE', context);
+    expect(predicate.sql).toBe(
+      '(order.status NOT IN (:...queueTerminalStatuses) AND order.planned_window_end_at < CAST(:queueNow AS timestamptz))',
+    );
+    expect(predicate.params).toEqual({
+      queueTerminalStatuses: [...EXECUTION_ORDER_TERMINAL_STATUSES],
+      queueNow: '2026-11-20T04:30:00.000Z',
+    });
   });
 
   it('escapeLikePattern escapa barra, porcentaje y guion bajo', () => {

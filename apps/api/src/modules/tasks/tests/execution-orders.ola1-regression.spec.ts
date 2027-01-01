@@ -157,6 +157,10 @@ const buildController = (options: {
       .fn()
       .mockResolvedValue({ progress: 0, completed: 0, total: 0, requirements: [] }),
     getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
+    getLastBlock: jest.fn().mockResolvedValue(null),
+    getSupervisionContext: jest
+      .fn()
+      .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
     computeAllowedActions: jest.fn().mockReturnValue(null),
   } as unknown as ExecutionOrdersService;
   const usersService = options.labels
@@ -559,7 +563,7 @@ describe('OLA1 regresión backend — caso 11: política de acceso sin ampliaci�
 
   /** Pares @Roles/@Permissions en orden de aparición (23 rutas: 22 de Ola 1 + despacho E2). */
   /**
-   * ADR-120 ola 4: el permiso es la única autoridad de las 25 rutas, sin `@Roles`. Una por
+   * ADR-120 ola 4: el permiso es la única autoridad de las 26 rutas, sin `@Roles`. Una por
    * handler, en el orden del controlador; las de lectura por recurso aceptan `read` o
    * `read_assigned` (D-1) y las de coordinación piden `supervise` (D-3, D-4).
    */
@@ -585,6 +589,8 @@ describe('OLA1 regresión backend — caso 11: política de acceso sin ampliaci�
     'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
     'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
     'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE',
+    // POST :id/unblock-supervised (2027-01-01) y POST :id/follow-ups.
+    'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
     'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE',
     'AccessPermissionKey.OPERATIONS_EXECUTION_EVENTS_REDRIVE',
     'AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_RELAY_HEALTH_READ',
@@ -599,7 +605,7 @@ describe('OLA1 regresión backend — caso 11: política de acceso sin ampliaci�
     );
   };
 
-  it('R11a: los permisos de los endpoints coinciden con la política aprobada (25 rutas)', () => {
+  it('R11a: los permisos de los endpoints coinciden con la política aprobada (26 rutas)', () => {
     expect(readPolicy()).toEqual(EXPECTED_POLICY);
   });
 

@@ -18,6 +18,13 @@ export abstract class AssuranceTicketReferenceReadPort {
     ticketId: string,
     qr: QueryRunner,
   ): Promise<AssuranceTicketReference | null>;
+
+  /** Como la anterior, y `null` además si el ticket no está asignado a `userId` (MOD11). */
+  abstract findAssignedTicketReference(
+    ticketId: string,
+    userId: string,
+    qr: QueryRunner,
+  ): Promise<AssuranceTicketReference | null>;
 }
 
 /**

@@ -85,7 +85,8 @@ describe('DLQ de inventario con payload inválido deja rastro durable (PostgreSQ
     await database.query(`
       CREATE TABLE "${name}".execution_orders (
         id UUID NOT NULL, tenant_id UUID NOT NULL, schedule_event_id UUID,
-        work_type VARCHAR(40) NOT NULL, task_id VARCHAR(80)
+        work_type VARCHAR(40) NOT NULL, task_id VARCHAR(80),
+        is_annulled BOOLEAN NOT NULL DEFAULT FALSE
       )
     `);
     await database.query(

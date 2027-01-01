@@ -3,6 +3,7 @@
 **Versión:** 1.3
 **Estado:** Aprobado (G0) por el usuario en sesión el 2026-11-19 · D1–D4 resueltas con la recomendación · Plan: [2026-11-19-mod11-bandeja-ordenes-colas](../plans/2026-11-19-mod11-bandeja-ordenes-colas.md)
 **Fecha:** 2026-11-19
+**Enmendada por:** [acciones de la orden, 2027-01-01](2027-01-01-mod11-acciones-ordenes-ux.md) (§3 C y D, cola «Atrasadas» y orden por cola)
 **Cambios v1.1 (2026-11-19, decisiones del usuario en ejecución):** §3 D conserva las 8 columnas; §3 B reemplazado por colas Activas, Por programar, Sin asignar, Hoy, Mías y Todas con conteos (los estados pasan al filtro Estado); CA-2 aceptado con 6 filas. Detalle en [INFORME-MOD11-BANDEJA-ORDENES-COLAS-v1.0](../informes/INFORME-MOD11-BANDEJA-ORDENES-COLAS-v1.0.md) §5–§6.
 **Cambios v1.2 (2026-11-19, decisión del usuario):** §3 D pasa a **seis columnas, Cliente intacta**: «Orden» funde número y tipo de trabajo; «Estado» funde estado y resultado; Ventana, Asignado a, Cliente y Municipio siguen como columnas propias. Reemplaza el «8 columnas» de v1.1.
 **Cambios v1.3 (2026-12-15, decisión del dueño, a través del orquestador):** «Dos filas legibles (Recomendado)». §3 C: una fila desde 1440 px; por debajo, dos filas. Coste aceptado por el dueño, medido por sr-qa contra `bef07f66`: órdenes visibles a 1366×768 de 4 a 3, a 1280×800 de 4 a 3 y a 1280×720 de 3 a 2; a 1440×900 siguen 6. Ningún CA cuenta órdenes visibles por debajo de 1440 px (CA-2 es a 1440×900 y no cambia; CA-6 es a 375 px y solo mide desplazamiento).

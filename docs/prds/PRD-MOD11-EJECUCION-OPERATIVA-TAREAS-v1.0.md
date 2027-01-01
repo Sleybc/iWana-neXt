@@ -1,7 +1,7 @@
 # PRD - MOD11 Ejecucion Operativa / Tareas
 
 **Version:** 1.2  
-**Estado:** En revision — baseline v1.1 aprobado; ampliacion v1.2 sujeta a ADR-068 (propuesto)  
+**Estado:** En revision — baseline v1.1 aprobado; ampliacion v1.2 según ADR-068 (Aprobado, enmienda 2027-01-01)  
 **Fecha:** 2026-07-27  
 **Modo activo:** Mixto  
 **Autor:** AI-EM-ARCH  
@@ -211,8 +211,10 @@ Base path: `/api/v1/tasks`.
 | Metodo | Ruta | Uso | Roles |
 | --- | --- | --- | --- |
 | GET | `/tasks` | Listar tareas con filtros | ADMIN, SUPPORT, NOC, TECHNICIAN, CONTRACTOR |
+| POST | `/tasks/search` | Buscar por numero, titulo o destinatario; el texto va en el cuerpo | ADMIN, SUPPORT, NOC, TECHNICIAN, CONTRACTOR |
 | POST | `/tasks` | Crear tarea | ADMIN, SUPPORT, NOC, SALES |
 | GET | `/tasks/:id` | Detalle de tarea | ADMIN, SUPPORT, NOC, TECHNICIAN, CONTRACTOR |
+| GET | `/tasks/:id/links` | Resumen de visita, orden y caso vinculados | ADMIN, SUPPORT, NOC, TECHNICIAN, CONTRACTOR |
 | PATCH | `/tasks/:id` | Editar campos abiertos permitidos | ADMIN, SUPPORT, NOC |
 | POST | `/tasks/:id/assign` | Asignar o reasignar responsable | ADMIN, SUPPORT, NOC |
 | POST | `/tasks/:id/transition` | Cambiar estado | ADMIN, SUPPORT, NOC, TECHNICIAN |
@@ -283,7 +285,7 @@ Requisitos adicionales:
 - coordinador con permiso de supervision, sin privilegio implícito de ejecución;
 - comandos idempotentes y control optimista;
 - estados terminales inmutables;
-- correcciones mediante OT de seguimiento vinculada;
+- correcciones sin reabrir la OT: la visita se devuelve a programación y, al agendarla, nace una OT nueva (ADR-068, enmienda 2027-01-01);
 - inventario validado y confirmado por MOD12;
 - evidencia y firma sujetas a autorización, integridad, retención y validación Legal/Regulatorio.
 
@@ -296,6 +298,6 @@ Permisos canónicos:
 - `operations.execution_order_templates.manage`
 - `operations.execution_events.redrive`
 
-La ampliacion propone integrar MOD09 y MOD12 según ADR-068 (propuesto), mediante outbox/eventos tenant-aware y consumidores idempotentes. El alias legado `wfm.work_orders.execute` es transitorio, medible y deprecable.
+La ampliacion propone integrar MOD09 y MOD12 según ADR-068 (Aprobado), mediante outbox/eventos tenant-aware y consumidores idempotentes. El alias legado `wfm.work_orders.execute` es transitorio, medible y deprecable.
 
-**Gate:** no implementar la ampliación hasta promover ADR-068 (propuesto) a `Aprobado` y congelar contratos UX, DS, API y seguridad.
+**Gate:** ADR-068 ya está `Aprobado`; cada parte de la ampliación se implementa con sus contratos UX, DS, API y seguridad congelados.

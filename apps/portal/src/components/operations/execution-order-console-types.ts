@@ -99,7 +99,7 @@ export interface ExecutionOrderDrawerProps {
     payload: ReverseItemUsageCommand,
   ) => Promise<void | boolean>;
   onUploadEvidence: ExecutionOrderEvidenceUploadHandler;
-  /** Asignar, reasignar, bloquear y desbloquear; rechaza con el error de la API. */
+  /** Comandos de la orden; rechaza con el error de la API. */
   onRunCommand?: (command: ExecutionOrderCommand, idempotencyKey: string) => Promise<void>;
   onCloseOrder: (payload: CloseExecutionOrderDto) => Promise<void>;
   /** Opciones entregadas por el boundary de asignacion; no admite texto libre. */

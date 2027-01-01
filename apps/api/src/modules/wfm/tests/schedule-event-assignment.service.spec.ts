@@ -1,6 +1,6 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
-import { ScheduleEvent, WorkOrder } from '@iwana/db';
-import { ScheduleEventStatus, WfmWorkType } from '@iwana/shared';
+import { ScheduleEvent, VisitRequest, WorkOrder } from '@iwana/db';
+import { ScheduleEventStatus, VisitRequestStatus, WfmWorkType } from '@iwana/shared';
 import type { UsersService } from '../../users/users.service';
 import type { AuditService } from '../../audit/audit.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -279,5 +279,126 @@ describe('ScheduleEventAssignmentService.reassignLinkedEventWithManager', () => 
       });
       expect(conflicts.findConflictWithManager).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('ScheduleEventAssignmentService — anular y devolver la visita de una orden', () => {
+  let manager: { findOne: jest.Mock; update: jest.Mock; softDelete: jest.Mock };
+  let audit: { logWithin: jest.Mock };
+  let service: ScheduleEventAssignmentService;
+  const cancel = () =>
+    service.cancelLinkedEventWithManager(
+      manager as never,
+      TENANT,
+      { scheduleEventId: EVENT_ID, executionOrderId: ORDER_ID },
+      actor,
+    );
+
+  beforeEach(() => {
+    manager = {
+      findOne: jest.fn().mockResolvedValue(buildEvent()),
+      update: jest.fn().mockResolvedValue(undefined),
+      softDelete: jest.fn().mockResolvedValue(undefined),
+    };
+    audit = { logWithin: jest.fn().mockResolvedValue(undefined) };
+    service = new ScheduleEventAssignmentService(
+      {} as ScheduleConflictService,
+      {} as OperatingWindowResolverService,
+      {} as WfmTenantSettingsReadPort,
+      audit as unknown as AuditService,
+      {} as UsersService,
+    );
+  });
+
+  it.each([
+    ScheduleEventStatus.SCHEDULED,
+    ScheduleEventStatus.EN_ROUTE,
+    ScheduleEventStatus.IN_PROGRESS,
+  ])('cancela y retira la visita %s y devuelve la solicitud sin vínculos', async (status) => {
+    manager.findOne.mockResolvedValue(buildEvent({ status }));
+
+    await cancel();
+
+    expect(manager.update).toHaveBeenCalledWith(
+      ScheduleEvent,
+      { id: EVENT_ID, tenantId: TENANT },
+      { status: ScheduleEventStatus.CANCELLED, updatedBy: OLD_ID },
+    );
+    expect(manager.softDelete).toHaveBeenCalledWith(ScheduleEvent, {
+      id: EVENT_ID,
+      tenantId: TENANT,
+    });
+    expect(manager.update).toHaveBeenCalledWith(
+      VisitRequest,
+      expect.objectContaining({ tenantId: TENANT, scheduleEventId: EVENT_ID }),
+      {
+        status: VisitRequestStatus.READY_TO_SCHEDULE,
+        scheduleEventId: null,
+        workOrderId: null,
+        executionOrderId: null,
+        scheduledByUserId: null,
+        scheduledAt: null,
+      },
+    );
+    expect(audit.logWithin).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'DELETE', entityId: EVENT_ID }),
+      manager,
+    );
+  });
+
+  it('en pendientes conserva la fecha en que salió de la agenda', async () => {
+    manager.findOne.mockResolvedValue(buildEvent({ deletedAt: new Date() }));
+
+    await cancel();
+
+    expect(manager.softDelete).not.toHaveBeenCalled();
+    expect(audit.logWithin).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'UPDATE' }),
+      manager,
+    );
+  });
+
+  it.each([
+    ['vencida', buildEvent({ status: ScheduleEventStatus.EXPIRED })],
+    ['cerrada', buildEvent({ status: ScheduleEventStatus.COMPLETED })],
+    ['ya cancelada', buildEvent({ status: ScheduleEventStatus.CANCELLED, deletedAt: new Date() })],
+    ['inexistente', null],
+  ])('una visita %s no cambia, ni su solicitud', async (_name, event) => {
+    manager.findOne.mockResolvedValue(event);
+
+    await cancel();
+
+    expect(manager.update).not.toHaveBeenCalled();
+    expect(audit.logWithin).not.toHaveBeenCalled();
+  });
+
+  it('una visita que ya es de otra orden responde 409 sin escribir', async () => {
+    manager.findOne.mockResolvedValue(buildEvent({ executionOrderId: 'otra-orden' }));
+
+    await expect(cancel()).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'EXECUTION_ORDER_EVENT_MISMATCH' },
+    });
+    expect(manager.update).not.toHaveBeenCalled();
+  });
+
+  it('busca la solicitud cerrada de esta orden y empresa, y solo la bloquea si se pide', async () => {
+    const where = {
+      tenantId: TENANT,
+      executionOrderId: ORDER_ID,
+      status: VisitRequestStatus.CLOSED,
+    };
+    manager.findOne.mockResolvedValueOnce({ id: 'vr-1' }).mockResolvedValueOnce(null);
+
+    await expect(
+      service.hasClosedVisitRequestWithManager(manager as never, TENANT, ORDER_ID),
+    ).resolves.toBe(true);
+    await expect(
+      service.hasClosedVisitRequestWithManager(manager as never, TENANT, ORDER_ID, { lock: true }),
+    ).resolves.toBe(false);
+
+    const [plain, locked] = manager.findOne.mock.calls.map(([, options]) => options);
+    expect(plain).toEqual({ select: { id: true }, where });
+    expect(locked).toMatchObject({ where, lock: { mode: 'pessimistic_write' } });
   });
 });

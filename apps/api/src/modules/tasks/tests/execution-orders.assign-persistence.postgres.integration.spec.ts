@@ -182,6 +182,8 @@ describeWithDb('Execution Orders T0 — assign() persiste contra PostgreSQL real
       resolveTimezone: async () => null,
       reassignLinkedEventWithManager: async () => undefined,
     };
+    // Estas órdenes no llevan sede; el alcance por sede se prueba en execution-orders.console-actions.
+    (service as unknown as { supervisesSite: unknown }).supervisesSite = async () => true;
   });
 
   afterAll(async () => {

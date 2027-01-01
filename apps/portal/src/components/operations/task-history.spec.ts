@@ -48,4 +48,52 @@ describe('buildTaskHistory', () => {
 
     expect(entries.map((entry) => entry.title)).toEqual(['Cambio de estado', 'Reasignada']);
   });
+
+  it('pone autor y responsables anterior y nuevo; sin nombre, el texto de la spec', () => {
+    const [entry] = buildTaskHistory(
+      [
+        {
+          ...(event('e1', TaskTimelineEventType.REASSIGNED, '2026-12-29T10:00:00.000Z', {
+            newResponsibleRefId: 'u2',
+          }) as object),
+          actorLabel: 'Ana Gil',
+        } as never,
+      ],
+      [
+        {
+          id: 'h1',
+          newResponsibleRefId: 'u2',
+          reason: null,
+          createdAt: '2026-12-29T10:00:00.000Z',
+          previousResponsibleLabel: null,
+          newResponsibleLabel: 'Laura Ruiz',
+        },
+      ] as never,
+    );
+
+    expect(entry).toMatchObject({
+      actor: 'Ana Gil',
+      responsibles: { previous: 'Responsable asignado', next: 'Laura Ruiz' },
+    });
+  });
+
+  it('el motivo sale solo del evento de bloqueo', () => {
+    const entries = buildTaskHistory(
+      [
+        event('e1', TaskTimelineEventType.BLOCKED, '2026-12-30T10:00:00.000Z', {
+          to: 'BLOCKED',
+          notes: 'Falta material',
+        }),
+        event('e2', TaskTimelineEventType.STATUS_CHANGED, '2026-12-29T10:00:00.000Z', {
+          notes: 'x',
+        }),
+      ],
+      [],
+    );
+
+    expect(entries.map((entry) => [entry.blockReason, entry.actor])).toEqual([
+      ['Falta material', null],
+      [null, null],
+    ]);
+  });
 });

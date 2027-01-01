@@ -1,8 +1,8 @@
 import { EXECUTION_ORDER_TERMINAL_STATUSES, type ExecutionOrderQueue } from '@iwana/shared';
 
 /**
- * Colas de la bandeja de OT (contrato de listado v1.1, spec
- * 2026-11-19-mod11-bandeja-ordenes-colas-ux §3 H y §4).
+ * Colas de la bandeja de OT (contrato de listado v1.2, spec
+ * 2026-11-19-mod11-bandeja-ordenes-colas-ux §3 H y §4; 2027-01-01 §6 B7).
  *
  * Un único predicado por cola, usado tanto en el `andWhere` del listado como
  * en el `COUNT(*) FILTER (WHERE …)` de los conteos: así el conteo de cada cola
@@ -17,7 +17,7 @@ export interface ExecutionOrderQueueContext {
   actorSub: string;
   /** Zona IANA del tenant (R6): «Hoy» nunca usa la zona del servidor. */
   timezone: string;
-  /** Instante de referencia de «Hoy». */
+  /** Instante de referencia de «Hoy» y de «Atrasadas». */
   now: Date;
 }
 
@@ -66,8 +66,32 @@ export function buildExecutionOrderQueuePredicate(
         sql: `(${ACTIVE_SQL} AND order.assigned_technician_id = :queueActorSub)`,
         params: { ...terminal, queueActorSub: context.actorSub },
       };
+    case 'OVERDUE':
+      return {
+        sql: `(${ACTIVE_SQL} AND order.planned_window_end_at < CAST(:queueNow AS timestamptz))`,
+        params: { ...terminal, queueNow: context.now.toISOString() },
+      };
   }
 }
+
+export interface ExecutionOrderQueueSort {
+  column: string;
+  nulls?: 'NULLS LAST';
+}
+
+/** Orden ascendente propio de cada cola; `ALL` conserva el del listado. */
+export const EXECUTION_ORDER_QUEUE_SORT: Record<
+  Exclude<ExecutionOrderQueue, 'ALL'>,
+  ExecutionOrderQueueSort
+> = {
+  ACTIVE: { column: 'order.planned_window_start_at', nulls: 'NULLS LAST' },
+  MINE: { column: 'order.planned_window_start_at', nulls: 'NULLS LAST' },
+  UNASSIGNED: { column: 'order.planned_window_start_at', nulls: 'NULLS LAST' },
+  TODAY: { column: 'order.planned_window_start_at', nulls: 'NULLS LAST' },
+  TO_SCHEDULE: { column: 'order.created_at' },
+  // Sin ventana no entra en la cola: no hay nulos que ubicar.
+  OVERDUE: { column: 'order.planned_window_end_at' },
+};
 
 /** Escapa `\`, `%` y `_` para un `LIKE … ESCAPE '\'`. */
 export function escapeLikePattern(value: string): string {

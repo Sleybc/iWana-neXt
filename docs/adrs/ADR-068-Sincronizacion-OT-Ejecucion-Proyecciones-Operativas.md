@@ -39,7 +39,7 @@ La solucion debe preservar:
 8. La entrega es al menos una vez. Cada consumidor registra `eventId` y version aplicada; duplicados se reconocen sin repetir efectos. Los errores pasan a reintento y, agotada la politica, a una cola de intervencion operativa.
 9. Las lecturas de Agenda muestran el estado canonico de MOD11 o una proyeccion con version y fecha de sincronizacion. Si esta atrasada, la UI declara “Actualizacion pendiente” y bloquea decisiones terminales.
 10. Los campos y evidencias de una OT terminal son inmutables. Confirmaciones/rechazos tardios de inventario se anexan como settlement tecnico append-only y actualizan una proyeccion de conciliacion; no reescriben resultado, cierre, actividad ni evidencia.
-11. Una correccion crea una OT de seguimiento vinculada mediante `supersedesExecutionOrderId` o `followUpOfExecutionOrderId`; no reabre ni altera la evidencia original.
+11. Una correccion crea una OT de seguimiento vinculada mediante `supersedesExecutionOrderId` o `followUpOfExecutionOrderId`; no reabre ni altera la evidencia original. (Enmienda 2027-01-01: se devuelve la visita a programación; esos vínculos no existen.)
 12. La `WorkOrder` ligera se conserva durante la transicion, deja de ser visible como segunda OT y se retira solo cuando telemetria y reconciliacion demuestren que no tiene consumidores activos.
 13. Media/Assets (ADR-034/035) conserva el binario, metadata técnica, análisis y lifecycle; MOD11 conserva upload-intent y relación probatoria OT–asset. Auditoría recibe intents durables, pero no decide el resultado de dominio.
 
@@ -60,7 +60,7 @@ La solucion debe preservar:
 - Al crear la OT, MOD11 copia como asignación inicial el recurso elegible comunicado por MOD09.
 - Reprogramar o reasignar antes de iniciar actualiza la OT por evento idempotente.
 - Una visita en ejecución no se reasigna silenciosamente: MOD09 solicita excepción y MOD11 acepta/rechaza según estado y permiso.
-- Cancelar antes de iniciar cancela la OT; durante ejecución exige comando de excepción en MOD11; después del cierre genera seguimiento, nunca reapertura.
+- Cancelar antes de iniciar cancela la OT; durante ejecución exige comando de excepción en MOD11; después del cierre genera seguimiento, nunca reapertura (enmienda 2027-01-01).
 
 ## Eventos minimos
 
@@ -184,6 +184,15 @@ Aprobada por el CTO (dueño del producto) el 2027-01-01, al autorizar la correcc
 - **Tarea que no existe o referencia mal escrita:** la OT se cierra sin proyectar y queda un aviso en el registro, sin el texto de la referencia.
 - **Sin cambio:** la transición manual de una tarea conserva esas tres restricciones.
 - **Divergencia conocida, sin resolver aquí:** con «Requiere seguimiento», el cierre deja la tarea en `RESOLVED` y la matriz pide `PENDING_INTERNAL`. El portal no ofrece hoy ese resultado.
+
+## Enmienda 2027-01-01 — Qué es el seguimiento y qué hace anular con la visita
+
+Aprobada por el CTO (dueño del producto) el 2027-01-01 (D1 y D3 de la [spec de acciones de la orden](../specs/2027-01-01-mod11-acciones-ordenes-ux.md)).
+
+- **Decisión 11:** «crear una OT de seguimiento» se concreta en **devolver la visita a programación**. `ExecutionOrderFollowUpRequiredV1` deja la solicitud en `REQUIRES_RESCHEDULE`; la OT nueva nace cuando la agenda la programa de nuevo. La orden cerrada no se reabre ni se altera. Los vínculos `supersedesExecutionOrderId` y `followUpOfExecutionOrderId` no existen; si hacen falta, se añaden con otra decisión.
+- **Cuándo se admite:** orden `COMPLETED_WITH_OBSERVATIONS`, no anulada, con una solicitud de visita cerrada que todavía apunta a ella y sin otra devolución por proyectar. «No ejecutada» ya vuelve sola a programación.
+- **Anular (ADR-090 §D3):** cancela la visita en la misma transacción, por un puerto de MOD09, y su solicitud vuelve a quedar por programar. Alcanza también a la visita en camino o en curso, que la agenda no deja cancelar, y pide el permiso de supervisión de órdenes, no el de despacho de la agenda. Una visita vencida no se toca (ADR-077 D7) y la tarea vinculada no cambia.
+- **Motivo:** anular sin tocar la visita la dejaba sin salida, porque la agenda ya no podía cancelar una orden terminal.
 
 ## Referencias
 
