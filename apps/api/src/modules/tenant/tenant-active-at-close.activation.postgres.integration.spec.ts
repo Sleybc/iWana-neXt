@@ -19,7 +19,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { buildTenantStatusTransitionAudit, resolveMigrationDbCredentials } from '@iwana/db';
-import { TenantStatus } from '@iwana/shared';
+import { bogotaCivilDate, TenantStatus } from '@iwana/shared';
 import { PlatformAuditService } from '../audit/platform-audit.service';
 import { TENANT_STATUS_EVENT_ACTIONS, reconstructActiveAtClose } from './tenant-active-at-close';
 
@@ -30,7 +30,8 @@ const MONTHS = 6 as const;
 
 /** Día 10 a mediodía (Bogotá, UTC-5) de hace `back` meses. */
 function bogotaMidMonth(now: Date, back: number): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 10, 17));
+  const [year, month] = bogotaCivilDate(now).split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(year, month - 1 - back, 10, 17));
 }
 
 describeWithDb('Activas al cierre — activación auditada por el aprovisionador', () => {
