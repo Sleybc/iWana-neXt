@@ -18,7 +18,7 @@
 | C9  | `assign`, `annul`, `block` y los dos desbloqueos devuelven `{ id, status, version }`                                                                                                                                                                                       | B9. El detalle se relee siempre                                                                                                                                 |
 | C10 | Con `queue`, el orden es el de la spec §6; sin `queue`, la respuesta no cambia                                                                                                                                                                                             | B7, CA-16                                                                                                                                                       |
 
-La nota no tiene borrado automático: entra en la supresión del titular y su plazo queda por decidir con privacidad.
+La nota entra en la supresión del titular y vence con el motivo y el autor, a los 24 meses del cierre (migración 257, decisión del usuario).
 
 ## Reglas
 

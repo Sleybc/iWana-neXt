@@ -2,7 +2,7 @@
 
 **Fecha:** 2027-01-01 · **Autor:** AI-EM-ARCH
 **Spec:** [2027-01-01-mod11-bandeja-tareas-ux](../specs/2027-01-01-mod11-bandeja-tareas-ux.md) (aprobada por el usuario) · **Planes:** [paso 1, portal](../plans/2027-01-01-mod11-bandeja-tareas.md) · [paso 2, servidor y pantallas](../plans/2027-01-01-mod11-bandeja-tareas-api.md)
-**Veredicto:** paso 1 en git (commit local `592c0f49`, que incluye también la entrega A de órdenes). Paso 2 (servidor y pantallas) construido y verificado en local, sin commit. Faltan el push, la corrida de CI y G6.5.
+**Veredicto:** paso 1 en git (commit local `592c0f49`, que incluye también la entrega A de órdenes). Paso 2 (servidor y pantallas) en `4f150acd`. Publicado en `main`; G6.5 GO el 2027-01-01: corrida de CI [53208787222](https://github.com/Sleybc/iWana-neXt/actions/runs/53208787222) sobre `1b743f1c`, 23 de 23 jobs en verde. Instalada en el estable el 2027-01-01 (`c2877cfc` → `1b743f1c`, migración 256, unos 5 s sin servicio). CA-11 92/93: falla C7 porque Docker no puede leer entero el log de nginx (bytes nulos); con `--tail` no aparece ninguna IP de Docker. Falta recorrerlo con sesión y datos reales.
 
 ---
 
@@ -108,6 +108,6 @@ Sin migración. Las condiciones de seguridad C1-1 a C11-12 están en el plan, co
 
 ## 6. Pendiente
 
-1. Push y G6.5, al cerrar la fase. La revisión `docs-governance` se hizo el 2027-01-01; sus hallazgos quedaron corregidos o recogidos aquí. El paso 2 y la entrega B de órdenes van en el mismo commit y se publican juntos.
+1. Recorrer en el estable colas, búsqueda, bloqueo y vínculos. La revisión `docs-governance` se hizo el 2027-01-01; sus hallazgos quedaron corregidos o recogidos aquí.
 
 **No verificado:** las pantallas contra la API real y con datos reales, lector de pantalla, otros navegadores ni la suite E2E completa. **Riesgo:** el primer uso conjunto de pantallas y servidor será en el entorno estable; conviene recorrer ahí colas, búsqueda, bloqueo y vínculos.

@@ -15,16 +15,16 @@ La política de retención (24 meses post-cierre, dictamen B3) ya existía; falt
 
 ## 2. Bloques y veredicto
 
-| Bloque | R | Veredicto | Evidencia |
-| --- | --- | --- | --- |
-| B1 purga + migración | AI-SR-FULL | GO | Migración `134_anonymize_execution_order_transition_retention.ts` + spec 10/10 (`--ci --runInBand --no-cache`, sin `--passWithNoTests`) |
-| B2 verificación | AI-SR-QA | GO 10/10 CA | CA-01…CA-10 en verde con comandos corridos (ver §3) |
+| Bloque               | R          | Veredicto   | Evidencia                                                                                                                               |
+| -------------------- | ---------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 purga + migración | AI-SR-FULL | GO          | Migración `134_anonymize_execution_order_transition_retention.ts` + spec 10/10 (`--ci --runInBand --no-cache`, sin `--passWithNoTests`) |
+| B2 verificación      | AI-SR-QA   | GO 10/10 CA | CA-01…CA-10 en verde con comandos corridos (ver §3)                                                                                     |
 
 Decisión de diseño del tramo (§4.3 de la spec): **anonimizar, no borrar** — columna anulable + centinela nil-UUID para el vencido, NULL reservado a «nunca registrado» (CA-07). Terna terminal idéntica a `assertMutable`/`isTerminal` del servicio (`COMPLETED`, `COMPLETED_WITH_OBSERVATIONS`, `NOT_EXECUTED`, `CANCELLED` — verificado en `execution-orders.service.ts:1995` y `:2918`).
 
 ## 3. Evidencia de gates (verificada por AI-EM-ARCH, no autodeclarada)
 
-- **CA-02:** el paso 6 es `UPDATE` (`changed_by` → centinela, `reason` → NULL); `from_status`/`to_status`/`changed_at` intactos. Sin `DELETE FROM execution_order_status_transitions`.
+- **CA-02:** el paso 6 es `UPDATE` (`changed_by` → centinela, `reason` → NULL y, desde la migración 257 del 2027-01-01, `note` → NULL); `from_status`/`to_status`/`changed_at` intactos. Sin `DELETE FROM execution_order_status_transitions`.
 - **CA-03:** víctimas solo con `o.status IN (terminal)` y `COALESCE(MAX cierre no-corrección, closed_at) <= now − 24m`. OT abierta nunca vence.
 - **CA-05:** sin `actorName`/`metadataJson` en la entidad (solo mención en comentario); `correction_of_id` es vínculo id↔id intra-OT que vence junto — no reconstruye actor. Sin apartamiento del dictamen: no requiere re-dictamen de sec-eng.
 - **CA-07:** purga nunca escribe NULL ni toca NULLs (`t.changed_by IS NOT NULL AND <> centinela`).
@@ -34,13 +34,13 @@ Decisión de diseño del tramo (§4.3 de la spec): **anonimizar, no borrar** —
 
 ## 4. Gates del workflow (§3)
 
-| Gate | Estado |
-| --- | --- |
-| G1 (spec/plan) | **Pendiente CTO** — spec y plan en `Propuesto`. El despacho se ejecutó por orden expresa del tramo; si el CTO cambia la regla, el retrabajo está acotado a la 134. |
-| G4 | Cumplido — prompt de ejecución v1.0 emitido, sin contratos nuevos. |
-| G6 (calidad del tramo) | **GO** — B2 10/10, sin bloqueantes, sin desvío del dictamen. |
-| G6.5 | **Diferido por el CTO** hasta entorno Linux — no abordado, por orden. |
-| G7 | No aplica (sin despliegue en el tramo). |
+| Gate                   | Estado                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G1 (spec/plan)         | **Pendiente CTO** — spec y plan en `Propuesto`. El despacho se ejecutó por orden expresa del tramo; si el CTO cambia la regla, el retrabajo está acotado a la 134. |
+| G4                     | Cumplido — prompt de ejecución v1.0 emitido, sin contratos nuevos.                                                                                                 |
+| G6 (calidad del tramo) | **GO** — B2 10/10, sin bloqueantes, sin desvío del dictamen.                                                                                                       |
+| G6.5                   | **Diferido por el CTO** hasta entorno Linux — no abordado, por orden.                                                                                              |
+| G7                     | No aplica (sin despliegue en el tramo).                                                                                                                            |
 
 ## 5. Deuda por severidad
 

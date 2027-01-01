@@ -2,7 +2,7 @@
 
 **Fecha:** 2027-01-01 · **Autor:** AI-EM-ARCH
 **Spec:** [2027-01-01-mod11-acciones-ordenes-ux](../specs/2027-01-01-mod11-acciones-ordenes-ux.md) (aprobada por el usuario) · **Plan:** [2027-01-01-mod11-acciones-ordenes](../plans/2027-01-01-mod11-acciones-ordenes.md)
-**Veredicto:** entregas A (portal) y B (API y pantallas, [plan](../plans/2027-01-01-mod11-acciones-ordenes-b.md)) construidas y verificadas en local. La A está en git desde `592c0f49`; la B, en el commit que añade esta línea, junto con el paso 2 de tareas; sin push. Faltan la corrida de CI y G6.5.
+**Veredicto:** entregas A (portal) y B (API y pantallas, [plan](../plans/2027-01-01-mod11-acciones-ordenes-b.md)) construidas y verificadas en local. La A está en git desde `592c0f49`; la B, en `4f150acd`, junto con el paso 2 de tareas. Publicadas en `main`; G6.5 GO el 2027-01-01: corrida de CI [53208787222](https://github.com/Sleybc/iWana-neXt/actions/runs/53208787222) sobre `1b743f1c`, 23 de 23 jobs en verde. Instalada en el estable el 2027-01-01 (`c2877cfc` → `1b743f1c`, migración 256, unos 5 s sin servicio). CA-11 92/93: falla C7 porque Docker no puede leer entero el log de nginx (bytes nulos); con `--tail` no aparece ninguna IP de Docker. Faltan publicar e instalar la migración 257, que va en el commit que añade esta línea, y recorrer las acciones con sesión.
 
 ---
 
@@ -57,7 +57,7 @@ CA-1 a CA-11 y CA-13 cumplen. CA-11 se acotó en la spec: con siete filtros acti
 | Sin forma de ver lo vencido                                                                                      | Cola «Atrasadas» y orden propio en cada cola                                                                  |
 | Escape con «Más acciones» abierto cerraba también la consola                                                     | Cierra solo el menú, en todos los menús de web y portal                                                       |
 
-Contratos: órdenes v1.10, listado v1.2, OpenAPI 1.7.0 y migración tenant 256 (columna `note`, reversible).
+Contratos: órdenes v1.10, listado v1.2, OpenAPI 1.7.0 y migraciones tenant 256 (columna `note`) y 257 (la nota vence con el motivo), reversibles.
 
 | Gate                                                                | Resultado                                                                                                                                                                                            |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -76,9 +76,8 @@ CA-14, CA-15 y CA-16 cumplen. «Atrasadas» recorre la tabla entera: 6,9 ms con 
 
 ## 5. Pendiente
 
-1. **Decisión del usuario:** plazo de la nota de bloqueo. A los 24 meses del cierre el sistema anonimiza el motivo y el autor del bloqueo, pero no la nota. Si se incluye, hace falta otra migración, que limpie también lo ya anonimizado.
-2. Push, cuando lo pida el usuario. **La API y las pantallas se publican juntas**: con una API antigua la bandeja se queda sin conteos, y con pantallas antiguas «Otro motivo» da error. En la instalación, la migración va primero, y va junto con `14e53705` o después.
-3. Corrida de CI y G6.5.
+1. Push e instalación en el estable de la migración 257, cuando los pida el usuario. Por decisión suya (2027-01-01), la nota de bloqueo se borra con el motivo y el autor a los 24 meses del cierre. Integración 2/2, unitarios de migraciones 47/47 y mutación en rojo sin el cambio. Conviene instalarla con la 256: si la 257 se revierte y la purga corre, las notas de las órdenes que venzan entonces se quedan, porque la purga no vuelve sobre lo ya anonimizado. Si ese borrado lo debe aprobar una persona es una decisión aparte, para los tres datos.
+2. Recorrer en el estable anular, devolver a programación, bloqueo y desbloqueo con nota.
 
 **Deuda menor:** sin conexión, «Anular orden» y «Devolver a programación» no deshabilitan el botón, aunque no envían y lo explican (`ConfirmDialog` no lo permite); se aparta de la spec §1. El motivo interno de `follow-ups` sigue siendo texto libre para llamadas directas a la API. El control de sincronización lee tablas de la agenda sin puerto, desde antes.
 
