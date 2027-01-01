@@ -1,8 +1,8 @@
 // apps/portal/src/components/operations/TasksTable.tsx
 // Tabla operativa de la bandeja de tareas — contrato de componente
 // docs/specs/2026-09-13-mod11-operaciones-tablas-operativas-contrato-componente.md
-// v1.0 (AI-DS-OWNER, congelado): 7 columnas (§7.1) con «Vence» sustituyendo a
-// «Creada», un solo pie elegido por el discriminador `pagination.randomAccess`
+// v1.0 (AI-DS-OWNER, congelado), enmendado por la spec 2027-01-01 de la bandeja
+// (§4-§5: 6 columnas desde `md`, tarjetas `DataList` por debajo), un solo pie elegido por el discriminador `pagination.randomAccess`
 // (`OperationsTableFooter`, §5), skeleton con forma en carga inicial (§6.5),
 // `aria-busy` en refresco, sin strip de conteo (§3.2) y sin panel ni toolbar
 // propios (§3.1). Encabezados no ordenables mientras
@@ -19,8 +19,9 @@
 import { useEffect, useState } from 'react';
 import { AlarmClock } from 'lucide-react';
 import {
-  Badge,
   Button,
+  DataList,
+  DataListItem,
   Table,
   TableBody,
   TableCell,
@@ -29,95 +30,31 @@ import {
   TableRow,
   TableSkeletonRows,
 } from '@iwana/ui';
-import { addCivilDays, TaskStatus } from '@iwana/shared';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
-import {
-  dayKeyOf,
-  formatCivilDayRange,
-  formatInstant,
-  TIME_UNAVAILABLE_LABEL,
-  todayKey,
-} from '@/lib/agenda-time';
 import type { OperationalTaskRecord } from '@/lib/api-client';
 import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
 import { getTaskRecipientLabel } from './task-recipient-label';
-import {
-  formatTaskDateTime,
-  getTaskPriorityLabel,
-  getTaskStatusLabel,
-  getTaskTypeLabel,
-  TASK_STATUS_VARIANTS,
-} from './operations-labels';
+import { getTaskTypeLabel, TASK_RECIPIENT_TYPE_LABELS } from './operations-labels';
+import { TaskPriorityText, TaskStatusBadge } from './TaskBadges';
+import { isTerminalTaskStatus } from './task-detail-actions';
+import { buildTaskDue, type TaskDueTone } from './task-due';
 
 const TASKS_RESOURCE = { singular: 'tarea', plural: 'tareas' } as const;
-const TASKS_COLUMN_COUNT = 7;
+const TASKS_COLUMN_COUNT = 6;
+/**
+ * Con la tabla a menos de 1000 px, Prioridad (3.ª) y Destinatario (5.ª) se ocultan y reaparecen
+ * bajo Estado y Tarea; `display: none` evita que se lean dos veces.
+ */
+const NARROW_TABLE_CLASS_NAME =
+  'max-md:hidden @max-[62.5rem]:[&_tr>*:nth-child(3)]:hidden @max-[62.5rem]:[&_tr>*:nth-child(5)]:hidden';
+/** Con la tabla ancha, un nombre de unos 20 caracteres cabe en una línea. */
+const PERSON_CLASS_NAME = 'block min-w-24 @min-[62.5rem]:min-w-40';
+const MUTED_TEXT_CLASS_NAME = 'block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400';
 /** Tope de filas skeleton de la carga inicial (contrato §6.5). */
 const SKELETON_ROW_LIMIT = 8;
 
-const TERMINAL_TASK_STATUSES = new Set<TaskStatus>([TaskStatus.RESOLVED, TaskStatus.CANCELLED]);
-
-const SHORT_TIME = { hour: 'numeric', minute: '2-digit', hour12: true } as const;
-
-type DueCellTone = 'neutral' | 'attention' | 'overdue';
-
-interface DueCell {
-  text: string;
-  tone: DueCellTone;
-  withIcon: boolean;
-  /** Fecha y hora completas para el texto accesible (UX spec §7.3). */
-  fullLabel: string;
-}
-
-function buildDueCell(
-  task: OperationalTaskRecord,
-  now: Date | null,
-  timeZone: string | null,
-): DueCell {
-  if (!task.dueAt) {
-    return { text: '—', tone: 'neutral', withIcon: false, fullLabel: '' };
-  }
-  const due = new Date(task.dueAt);
-  if (Number.isNaN(due.getTime())) {
-    return { text: '—', tone: 'neutral', withIcon: false, fullLabel: '' };
-  }
-  // Sin la zona de la empresa no se pinta ni se compara con la hora del navegador.
-  if (!timeZone) {
-    return { text: TIME_UNAVAILABLE_LABEL, tone: 'neutral', withIcon: false, fullLabel: '' };
-  }
-  const dueDay = dayKeyOf(due, timeZone);
-  const plainDate = formatCivilDayRange(dueDay);
-  const fullLabel = formatTaskDateTime(task.dueAt, timeZone);
-  // Resuelta o cancelada: la fecha, sin énfasis — ya no ordena trabajo.
-  if (TERMINAL_TASK_STATUSES.has(task.status) || !now) {
-    return { text: plainDate, tone: 'neutral', withIcon: false, fullLabel };
-  }
-
-  // «Hoy» y «Mañana» son los de la empresa, no los del navegador.
-  const today = todayKey(timeZone, now);
-  if (dueDay < today) {
-    return { text: `Vencida · ${plainDate}`, tone: 'overdue', withIcon: true, fullLabel };
-  }
-  if (dueDay === today) {
-    return {
-      text: `Hoy · ${formatInstant(due, timeZone, SHORT_TIME)}`,
-      tone: 'attention',
-      withIcon: false,
-      fullLabel,
-    };
-  }
-  if (dueDay === addCivilDays(today, 1)) {
-    return {
-      text: `Mañana · ${formatInstant(due, timeZone, SHORT_TIME)}`,
-      tone: 'neutral',
-      withIcon: false,
-      fullLabel,
-    };
-  }
-  return { text: plainDate, tone: 'neutral', withIcon: false, fullLabel };
-}
-
-const DUE_TONE_CLASS_NAME: Record<DueCellTone, string> = {
+const DUE_TONE_CLASS_NAME: Record<TaskDueTone, string> = {
   neutral: 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
   attention: 'font-medium text-warning-700 dark:text-warning-400',
   overdue: 'font-medium text-error-700 dark:text-error-400',
@@ -160,67 +97,119 @@ export function TasksTable({
   }, []);
 
   const showPager = !isLoading && total > 0;
+  const showRows = !isLoading && tasks.length > 0;
 
   return (
     <div>
-      <Table
-        caption="Bandeja de tareas operativas"
-        wide
-        busy={refreshing}
-        busyLabel="Actualizando tareas…"
-      >
-        <TableHeader>
-          <TableRow>
-            <TableHead>Número</TableHead>
-            <TableHead>Título</TableHead>
-            <TableHead>Tipo</TableHead>
-            <TableHead>Estado</TableHead>
-            <TableHead>Prioridad</TableHead>
-            <TableHead>Destinatario</TableHead>
-            <TableHead>Vence</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {isLoading && tasks.length === 0 ? (
-            <TableSkeletonRows columns={TASKS_COLUMN_COUNT} rows={SKELETON_ROW_LIMIT} />
-          ) : null}
+      <div className="@container">
+        <Table
+          caption="Tareas"
+          className={NARROW_TABLE_CLASS_NAME}
+          busy={refreshing}
+          busyLabel="Actualizando tareas…"
+        >
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-full">Tarea</TableHead>
+              <TableHead>Estado</TableHead>
+              <TableHead>Prioridad</TableHead>
+              <TableHead>Responsable</TableHead>
+              <TableHead>Destinatario</TableHead>
+              <TableHead>Vence</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading && tasks.length === 0 ? (
+              <TableSkeletonRows columns={TASKS_COLUMN_COUNT} rows={SKELETON_ROW_LIMIT} />
+            ) : null}
 
-          {!isLoading &&
-            tasks.map((task) => {
-              const dueCell = buildDueCell(task, now, timeZone);
-              return (
-                <TableRow key={task.id} selected={activeRowId === task.id}>
-                  <TableCell>
-                    <span className="font-mono text-xs">{task.taskNumber}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Button type="button" variant="link" onClick={() => onOpenRow(task)}>
-                      {task.title}
-                    </Button>
-                  </TableCell>
-                  <TableCell>{getTaskTypeLabel(task.type)}</TableCell>
-                  <TableCell>
-                    <Badge variant={TASK_STATUS_VARIANTS[task.status]}>
-                      {getTaskStatusLabel(task.status)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{getTaskPriorityLabel(task.priority)}</TableCell>
-                  <TableCell>{getTaskRecipientLabel(task)}</TableCell>
-                  <TableCell {...(dueCell.fullLabel ? { title: dueCell.fullLabel } : {})}>
-                    <span
-                      className={`inline-flex items-center gap-1 font-mono text-xs ${DUE_TONE_CLASS_NAME[dueCell.tone]}`}
-                    >
-                      {dueCell.withIcon ? (
-                        <AlarmClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      ) : null}
-                      {dueCell.text}
-                    </span>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </Table>
+            {showRows
+              ? tasks.map((task) => (
+                  // La fila entera abre el detalle; el título sigue siendo el control de teclado y
+                  // recibe el foco para devolvérselo al cerrar.
+                  <TableRow
+                    key={task.id}
+                    selected={activeRowId === task.id}
+                    inactive={isTerminalTaskStatus(task.status)}
+                    onActivate={() => {
+                      document.getElementById(`task-row-${task.id}`)?.focus();
+                      onOpenRow(task);
+                    }}
+                  >
+                    <TableCell className="py-2">
+                      <div className="min-w-44">
+                        <TaskTitle id={`task-row-${task.id}`} task={task} onOpenRow={onOpenRow} />
+                        <TaskReference task={task} />
+                        <span className="mt-1 hidden @max-[62.5rem]:block">
+                          <span className={MUTED_TEXT_CLASS_NAME}>
+                            <span className="sr-only">Destinatario: </span>
+                            <RecipientInline task={task} />
+                          </span>
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <TaskStatusBadge status={task.status} />
+                      <span className="mt-1 hidden text-xs @max-[62.5rem]:block">
+                        <span className="sr-only">Prioridad: </span>
+                        <TaskPriorityText priority={task.priority} />
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <TaskPriorityText priority={task.priority} />
+                    </TableCell>
+                    <TableCell className="wrap-anywhere">
+                      <span className={PERSON_CLASS_NAME}>{responsibleName(task)}</span>
+                    </TableCell>
+                    <TableCell className="wrap-anywhere">
+                      <span className={PERSON_CLASS_NAME}>
+                        <RecipientValue task={task} />
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <DueValue task={task} now={now} timeZone={timeZone} />
+                    </TableCell>
+                  </TableRow>
+                ))
+              : null}
+          </TableBody>
+        </Table>
+      </div>
+
+      <DataList
+        label="Tareas"
+        loading={isLoading && tasks.length === 0}
+        loadingLabel="Cargando tareas…"
+      >
+        {showRows
+          ? tasks.map((task) => (
+              <DataListItem
+                key={task.id}
+                selected={activeRowId === task.id}
+                onActivate={() => {
+                  document.getElementById(`task-card-${task.id}`)?.focus();
+                  onOpenRow(task);
+                }}
+                title={<TaskTitle id={`task-card-${task.id}`} task={task} onOpenRow={onOpenRow} />}
+                subtitle={<TaskReference task={task} />}
+                meta={
+                  <>
+                    <TaskStatusBadge status={task.status} />
+                    <TaskPriorityText priority={task.priority} />
+                  </>
+                }
+                fields={[
+                  { label: 'Responsable', value: responsibleName(task) },
+                  { label: 'Destinatario', value: <RecipientValue task={task} /> },
+                  {
+                    label: 'Vence',
+                    value: <DueValue task={task} now={now} timeZone={timeZone} />,
+                  },
+                ]}
+              />
+            ))
+          : null}
+      </DataList>
 
       {/* Un solo pie: el discriminador `pagination.randomAccess` (contrato §5.2). */}
       {showPager ? (
@@ -234,5 +223,87 @@ export function TasksTable({
         />
       ) : null}
     </div>
+  );
+}
+
+/** Título completo en el nombre accesible; a la vista, dos líneas como máximo. */
+function TaskTitle({
+  id,
+  task,
+  onOpenRow,
+}: {
+  id: string;
+  task: OperationalTaskRecord;
+  onOpenRow: (task: OperationalTaskRecord) => void;
+}) {
+  return (
+    <Button
+      id={id}
+      type="button"
+      variant="link"
+      className="max-w-full justify-start text-left whitespace-normal"
+      onClick={() => onOpenRow(task)}
+    >
+      <span className="line-clamp-2 min-w-0 wrap-anywhere">{task.title}</span>
+    </Button>
+  );
+}
+
+function TaskReference({ task }: { task: OperationalTaskRecord }) {
+  return (
+    <span className={MUTED_TEXT_CLASS_NAME}>
+      <span className="font-mono whitespace-nowrap">{task.taskNumber}</span>
+      {' · '}
+      <span>{getTaskTypeLabel(task.type)}</span>
+    </span>
+  );
+}
+
+/** Nunca un identificador: sin nombre proyectado se dice que hay responsable. */
+function responsibleName(task: OperationalTaskRecord): string {
+  return task.responsibleLabel?.trim() || 'Responsable asignado';
+}
+
+function RecipientValue({ task }: { task: OperationalTaskRecord }) {
+  const label = getTaskRecipientLabel(task);
+  return (
+    <>
+      <span className="block">{label}</span>
+      {label === '—' ? null : (
+        <span className={MUTED_TEXT_CLASS_NAME}>
+          {TASK_RECIPIENT_TYPE_LABELS[task.recipientType]}
+        </span>
+      )}
+    </>
+  );
+}
+
+function RecipientInline({ task }: { task: OperationalTaskRecord }) {
+  const label = getTaskRecipientLabel(task);
+  return (
+    <span className="wrap-anywhere">
+      {label === '—' ? label : `${label} · ${TASK_RECIPIENT_TYPE_LABELS[task.recipientType]}`}
+    </span>
+  );
+}
+
+function DueValue({
+  task,
+  now,
+  timeZone,
+}: {
+  task: OperationalTaskRecord;
+  now: Date | null;
+  timeZone: string | null;
+}) {
+  const dueCell = buildTaskDue(task, now, timeZone);
+  return (
+    <span
+      className={`inline-flex items-center gap-1 font-mono text-xs ${DUE_TONE_CLASS_NAME[dueCell.tone]}`}
+      {...(dueCell.fullLabel ? { title: dueCell.fullLabel } : {})}
+    >
+      {dueCell.withIcon ? <AlarmClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+      {dueCell.text}
+    </span>
   );
 }

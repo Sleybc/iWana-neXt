@@ -5257,7 +5257,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await screen.getByRole('textbox', { name: /^Resumen de cierre/ }).fill('Equipo instalado');
         await chooseSelectOption(screen, screen, /^Referencia de evidencia/, /^Firma del cliente/);
         await chooseSelectOption(screen, screen, /^Forma de aceptación/, 'Firma');
-        await screen.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+        await screen.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
         const confirm = screen.getByRole('button', { name: 'Confirmar cierre' });
         await shoot(screen, 'cerrar-orden-con-rechazo', confirm);
         const closed = await submit(
@@ -5289,7 +5289,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
           .first()
           .check({ force: true });
         await screen.getByRole('textbox', { name: /^Resumen de cierre/ }).fill('No se instaló');
-        await screen.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+        await screen.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
         await shoot(screen, 'cerrar-no-ejecutada', confirm);
         const notDone = await submit(
           screen,
@@ -6497,7 +6497,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
             /^Firma del cliente/,
           );
           await chooseSelectOption(screen, screen, /^Forma de aceptación/, 'Firma');
-          await closing.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+          await closing.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
           await expect.soft(warning, 'el aviso sigue al confirmar').toBeVisible();
           await shoot(screen, 'cierre-con-aviso', warning);
           const reply = await submit(
@@ -6590,7 +6590,7 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await chooseSelectOption(screen, closing, /^Referencia de evidencia/, /^Firma del cliente/);
         await chooseSelectOption(screen, closing, /^Forma de aceptación/, 'Firma');
         await shoot(screen, 'cierre-evidencias-recuperadas', signature);
-        await closing.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+        await closing.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
         const reply = await submit(
           screen,
           closing.getByRole('button', { name: 'Confirmar cierre' }),

@@ -198,7 +198,7 @@ describe('consola de OT — paso «Contrato»', () => {
     expect(contractSigningApi.getLatestGeneration).toHaveBeenCalledWith('contract-c', 'eo-c');
     // El acta de conformidad y el cierre siguen en su lugar.
     expect(screen.getByRole('button', { name: /^Capturar firma del cliente/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeInTheDocument();
   });
 
   it('sin aprovisionamiento certificado queda deshabilitado con el motivo visible', async () => {

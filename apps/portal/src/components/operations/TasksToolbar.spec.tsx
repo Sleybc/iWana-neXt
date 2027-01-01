@@ -1,28 +1,27 @@
-// apps/portal/src/components/operations/TasksToolbar.spec.tsx
-// Toolbar de filtros de la bandeja de tareas (spec UX §7.1 — H5). Cubre CA-09
-// (filtros ampliados: tipo, responsable y ticket) y CA-04 (el patch de filtro
-// que el contenedor escribe con `replace` reiniciando a página 1).
+// Colas y filtros de la bandeja de tareas (spec 2027-01-01 §3, paso 1).
 import type { ComponentProps } from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { TaskStatus, TaskType } from '@iwana/shared';
-import { usersApi } from '@/lib/api-client';
-import { TasksToolbar } from './TasksToolbar';
-import type { TasksToolbarFilters } from './TasksToolbar';
+import { AccessPermissionKey, TaskStatus, TaskType } from '@iwana/shared';
+import { assuranceApi, usersApi } from '@/lib/api-client';
+import { TasksToolbar, type TasksToolbarFilters } from './TasksToolbar';
 
 jest.mock('@/lib/api-client', () => ({
-  ApiError: class ApiError extends Error {
-    status: number;
-    constructor(status: number, code: string, message: string) {
-      super(message);
-      this.status = status;
-      void code;
-    }
-  },
-  usersApi: {
-    searchForPicker: jest.fn().mockResolvedValue({ data: [], total: 0 }),
-  },
+  ApiError: class ApiError extends Error {},
+  assuranceApi: { tickets: { get: jest.fn() } },
+  usersApi: { searchForPicker: jest.fn() },
 }));
+
+let granted: AccessPermissionKey[] = [];
+const mockPermissions = {
+  status: 'ready',
+  hasPermission: (permission: AccessPermissionKey) => granted.includes(permission),
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
+
+const TICKET_ID = '6f1c2b4e-9a3d-4c7e-8f21-5b0d9e4a7c13';
 
 const EMPTY_FILTERS: TasksToolbarFilters = {
   status: '',
@@ -31,144 +30,204 @@ const EMPTY_FILTERS: TasksToolbarFilters = {
   ticketId: '',
 };
 
-function renderToolbar(props: Partial<ComponentProps<typeof TasksToolbar>> = {}) {
-  const onFilterChange = jest.fn();
-  const onClearFilters = jest.fn();
-  const onRefresh = jest.fn();
+function renderToolbar(
+  filters: Partial<TasksToolbarFilters> = {},
+  props: Partial<ComponentProps<typeof TasksToolbar>> = {},
+) {
+  const handlers = {
+    onFilterChange: jest.fn(),
+    onClearFilters: jest.fn(),
+    onRefresh: jest.fn(),
+  };
   render(
     <TasksToolbar
-      filters={EMPTY_FILTERS}
-      onFilterChange={onFilterChange}
-      onClearFilters={onClearFilters}
-      onRefresh={onRefresh}
+      filters={{ ...EMPTY_FILTERS, ...filters }}
+      userId="user-me"
       responsibleLabel={null}
+      hasResults
+      {...handlers}
       {...props}
     />,
   );
-  return { onFilterChange, onClearFilters, onRefresh };
+  return handlers;
 }
 
+const queues = () => within(screen.getByRole('group', { name: 'Colas de tareas' }));
+
 describe('TasksToolbar', () => {
-  // El typeahead de personas espera 300 ms de debounce (CA-PICK-02): reloj falso
-  // para que `findByRole` no dependa de la carga del runner (ver
-  // NewVisitClient.spec).
   beforeEach(() => {
-    jest.useFakeTimers();
     jest.clearAllMocks();
+    granted = [];
     jest.mocked(usersApi.searchForPicker).mockResolvedValue({ data: [], total: 0 } as never);
   });
 
-  afterEach(() => {
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
-  });
-
-  it('monta estado, tipo, responsable y ticket (filtros ampliados de F5)', () => {
+  it('pinta las colas en orden, sin conteos, y sin selectores ni campo de ticket', () => {
     renderToolbar();
 
-    expect(screen.getByRole('combobox', { name: 'Estado' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Tipo' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Responsable' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Ticket')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Actualizar' })).toBeInTheDocument();
-  });
-
-  it('el filtro de ticket nombra la referencia y no promete el número visible', () => {
-    renderToolbar();
-
-    expect(screen.getByLabelText('Ticket')).toHaveAttribute('placeholder', 'Referencia del ticket');
     expect(
-      screen.getByText(
-        'Filtra las tareas derivadas de un ticket de mesa de ayuda; usa la referencia del ticket.',
-      ),
-    ).toBeInTheDocument();
+      queues()
+        .getAllByRole('button')
+        .map((chip) => chip.textContent),
+    ).toEqual(['Todas', 'Mías', 'En progreso', 'Bloqueadas']);
+    expect(queues().getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Ticket')).not.toBeInTheDocument();
+    expect(screen.getByText('Orden: Más recientes primero')).toBeInTheDocument();
   });
 
-  it('emite el patch de estado y de tipo con los enums del contrato', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    const { onFilterChange } = renderToolbar();
+  it.each([
+    ['Todas', { status: '', responsibleRefId: '' }],
+    ['Mías', { status: '', responsibleRefId: 'user-me' }],
+    ['En progreso', { status: TaskStatus.IN_PROGRESS, responsibleRefId: '' }],
+    ['Bloqueadas', { status: TaskStatus.BLOCKED, responsibleRefId: '' }],
+  ])('«%s» reemplaza estado y responsable', async (name, patch) => {
+    const user = userEvent.setup();
+    const { onFilterChange } = renderToolbar({ status: TaskStatus.RESOLVED });
 
-    await user.click(screen.getByRole('combobox', { name: 'Estado' }));
-    await user.click(await screen.findByRole('option', { name: 'En progreso' }));
-    expect(onFilterChange).toHaveBeenCalledWith({ status: TaskStatus.IN_PROGRESS });
+    await user.click(queues().getByRole('button', { name }));
 
-    await user.click(screen.getByRole('combobox', { name: 'Tipo' }));
-    await user.click(await screen.findByRole('option', { name: 'Visita de campo' }));
-    expect(onFilterChange).toHaveBeenCalledWith({ type: TaskType.FIELD_VISIT });
+    expect(onFilterChange).toHaveBeenCalledWith(patch);
   });
 
-  it('el filtro de ticket es exacto: no emite al teclear, solo al confirmar con Enter', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  it('lo que ya dice la cola no se repite como chip', () => {
+    renderToolbar({ status: TaskStatus.BLOCKED, type: TaskType.BACKOFFICE });
+
+    const active = within(screen.getByRole('group', { name: 'Filtros activos' }));
+    expect(active.getByText('Tipo: Trámite administrativo')).toBeInTheDocument();
+    expect(active.queryByText(/^Estado:/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Más filtros.*1 activo/ })).toBeInTheDocument();
+  });
+
+  it('un filtro fuera de las colas se ve como chip removible', async () => {
+    const user = userEvent.setup();
+    const { onFilterChange, onClearFilters } = renderToolbar({ status: TaskStatus.RESOLVED });
+
+    await user.click(screen.getByRole('button', { name: 'Quitar filtro: Estado: Resuelta' }));
+    expect(onFilterChange).toHaveBeenCalledWith({ status: '' });
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    expect(onClearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it('el responsable sin nombre conocido no muestra el identificador', () => {
+    renderToolbar({ responsibleRefId: '6f1c2b4e-9a3d-4c7e-8f21-5b0d9e4a7c13' });
+
+    expect(screen.getByText('Responsable: Responsable asignado')).toBeInTheDocument();
+    expect(screen.queryByText(/6f1c2b4e/)).not.toBeInTheDocument();
+  });
+
+  it('con el nombre del responsable conocido lo dice en el chip y lo precarga sin buscar', async () => {
+    const user = userEvent.setup();
+    granted = [AccessPermissionKey.USERS_READ];
+    renderToolbar({ responsibleRefId: 'user-001' }, { responsibleLabel: 'Laura Ruiz' });
+
+    expect(screen.getByText('Responsable: Laura Ruiz')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Más filtros/u }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+
+    expect(panel.getByRole('combobox', { name: 'Responsable' })).toHaveValue('Laura Ruiz');
+    expect(usersApi.searchForPicker).not.toHaveBeenCalled();
+  });
+
+  it('sin filtros no ofrece «Limpiar filtros»', () => {
+    renderToolbar();
+
+    expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).not.toBeInTheDocument();
+  });
+
+  it('«Más filtros» aplica de una vez los radios de estado y tipo', async () => {
+    const user = userEvent.setup();
     const { onFilterChange } = renderToolbar();
 
-    const ticketInput = screen.getByLabelText('Ticket');
-    await user.type(ticketInput, 'TCK-0007');
+    await user.click(screen.getByRole('button', { name: 'Más filtros' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+    await user.click(panel.getByRole('radio', { name: 'Resuelta' }));
+    await user.click(panel.getByRole('radio', { name: 'Visita de campo' }));
     expect(onFilterChange).not.toHaveBeenCalled();
+    await user.click(panel.getByRole('button', { name: 'Aplicar' }));
 
-    await user.keyboard('{Enter}');
-    expect(onFilterChange).toHaveBeenCalledWith({ ticketId: 'TCK-0007' });
-  });
-
-  it('el filtro de ticket confirma al salir del campo y recorta espacios', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    const { onFilterChange } = renderToolbar();
-
-    const ticketInput = screen.getByLabelText('Ticket');
-    await user.type(ticketInput, '  TCK-0008  ');
-    await user.tab();
-
-    expect(onFilterChange).toHaveBeenCalledWith({ ticketId: 'TCK-0008' });
-  });
-
-  it('un deep link con ticketId prellena el borrador sin re-emitir el filtro', () => {
-    const { onFilterChange } = renderToolbar({
-      filters: { ...EMPTY_FILTERS, ticketId: 'TCK-0009' },
+    expect(onFilterChange).toHaveBeenCalledWith({
+      status: TaskStatus.RESOLVED,
+      type: TaskType.FIELD_VISIT,
+      responsibleRefId: '',
     });
-
-    expect(screen.getByLabelText('Ticket')).toHaveValue('TCK-0009');
-    expect(onFilterChange).not.toHaveBeenCalled();
   });
 
-  it('el responsable usa el typeahead y emite su id al seleccionar', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+  it('sin permiso de consultar usuarios no pinta «Responsable»', async () => {
+    const user = userEvent.setup();
+    renderToolbar();
+
+    await user.click(screen.getByRole('button', { name: 'Más filtros' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+
+    expect(panel.queryByRole('combobox', { name: 'Responsable' })).not.toBeInTheDocument();
+  });
+
+  it('con permiso busca personas y aplica el responsable elegido', async () => {
+    const user = userEvent.setup();
+    granted = [AccessPermissionKey.USERS_READ];
     jest.mocked(usersApi.searchForPicker).mockResolvedValue({
       data: [{ id: 'user-001', label: 'Laura Ruiz' }],
       total: 1,
     } as never);
     const { onFilterChange } = renderToolbar();
 
-    await user.type(screen.getByRole('combobox', { name: 'Responsable' }), 'lau');
+    await user.click(screen.getByRole('button', { name: 'Más filtros' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+    await user.type(panel.getByRole('combobox', { name: 'Responsable' }), 'lau');
     await user.click(await screen.findByRole('option', { name: 'Laura Ruiz' }));
+    await user.click(panel.getByRole('button', { name: 'Aplicar' }));
 
-    expect(onFilterChange).toHaveBeenCalledWith({ responsibleRefId: 'user-001' });
+    expect(onFilterChange).toHaveBeenCalledWith({
+      status: '',
+      type: '',
+      responsibleRefId: 'user-001',
+    });
   });
 
-  it('muestra la etiqueta del responsable filtrado (S0) sin lanzar búsqueda', () => {
-    renderToolbar({
-      filters: { ...EMPTY_FILTERS, responsibleRefId: 'user-001' },
-      responsibleLabel: 'Laura Ruiz',
+  describe('chip del caso (?ticketId=)', () => {
+    it('con permiso de leer casos dice su número', async () => {
+      granted = [AccessPermissionKey.ASSURANCE_TICKETS_READ];
+      jest
+        .mocked(assuranceApi.tickets.get)
+        .mockResolvedValue({ ticketNumber: 'TCK-0007' } as never);
+      renderToolbar({ ticketId: TICKET_ID });
+
+      expect(await screen.findByText('Caso TCK-0007')).toBeInTheDocument();
+      expect(assuranceApi.tickets.get).toHaveBeenCalledWith(TICKET_ID);
     });
 
-    expect(screen.getByRole('combobox', { name: 'Responsable' })).toHaveValue('Laura Ruiz');
-    expect(usersApi.searchForPicker).not.toHaveBeenCalled();
-  });
+    it('sin permiso no llama a la API y dice «Caso vinculado»', async () => {
+      const user = userEvent.setup();
+      const { onFilterChange } = renderToolbar({ ticketId: TICKET_ID });
 
-  it('«Limpiar filtros» aparece solo con filtros activos y emite onClearFilters', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    renderToolbar();
-    expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).not.toBeInTheDocument();
-
-    const { onClearFilters } = renderToolbar({
-      filters: { ...EMPTY_FILTERS, type: TaskType.COLLECTION },
+      expect(screen.getByText('Caso vinculado')).toBeInTheDocument();
+      expect(assuranceApi.tickets.get).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Quitar filtro: Caso vinculado' }));
+      expect(onFilterChange).toHaveBeenCalledWith({ ticketId: '' });
     });
-    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
-    expect(onClearFilters).toHaveBeenCalledTimes(1);
+
+    it('con la clave de asignados no lo consulta: la API puede negarlo', () => {
+      granted = [AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED];
+      renderToolbar({ ticketId: TICKET_ID });
+
+      expect(screen.getByText('Caso vinculado')).toBeInTheDocument();
+      expect(assuranceApi.tickets.get).not.toHaveBeenCalled();
+    });
+
+    it('si la consulta falla queda «Caso vinculado»', async () => {
+      granted = [AccessPermissionKey.ASSURANCE_TICKETS_READ];
+      jest.mocked(assuranceApi.tickets.get).mockRejectedValue(new Error('sin acceso'));
+      renderToolbar({ ticketId: TICKET_ID });
+
+      await waitFor(() => expect(assuranceApi.tickets.get).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.getByText('Caso vinculado')).toBeInTheDocument();
+    });
   });
 
   it('«Actualizar» se deshabilita y rotula durante el refresco', () => {
-    renderToolbar({ isRefreshing: true });
+    renderToolbar({}, { isRefreshing: true });
 
-    const refreshButton = screen.getByRole('button', { name: 'Actualizando…' });
-    expect(refreshButton).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Actualizando…' })).toBeDisabled();
   });
 });

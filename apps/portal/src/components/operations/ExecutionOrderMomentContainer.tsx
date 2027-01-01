@@ -15,6 +15,8 @@ import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisio
 
 import { ExecutionOrderProvisioningBody } from './ExecutionOrderProvisioningPanel';
 import { ExecutionOrderCloseSection } from './ExecutionOrderCloseSection';
+import { ExecutionOrderCommandDialog } from './ExecutionOrderCommandDialog';
+import type { ExecutionOrderCommandKind } from './execution-order-command-copy';
 import { ExecutionOrderCommitmentSection } from './ExecutionOrderCommitmentSection';
 import { ExecutionOrderContractStep } from './ExecutionOrderContractStep';
 import {
@@ -62,7 +64,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
     onOpenRequirementAction,
     onRefreshDetail,
     onStart,
-    onBlock,
+    onRunCommand,
     template = null,
     missingRequirements = [],
     evidenceState = 'available',
@@ -80,6 +82,16 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
     undefined,
   );
   const selectedActionRef = useRef<RequirementActionDescriptor | null>(null);
+  // El diálogo vive fuera del cuerpo: releer la orden no lo cierra.
+  const [commandKind, setCommandKind] = useState<ExecutionOrderCommandKind | null>(null);
+  const nextStepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // Tras el comando, el foco va al título del bloque y, si el bloque ya no se pinta, al cuerpo.
+  const [commandFocusFallbackRef] = useState(() => ({
+    get current(): HTMLElement | null {
+      return nextStepHeadingRef.current ?? bodyRef.current;
+    },
+  }));
   const previousOrderState = useRef({ id: order?.id, status: order?.status });
   useEffect(() => {
     const previous = previousOrderState.current;
@@ -94,7 +106,11 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
   useEffect(() => {
     setSignedContractId(null);
     setActiveRequirementKey(undefined);
+    setCommandKind(null);
   }, [order?.id]);
+  useEffect(() => {
+    if (!open) setCommandKind(null);
+  }, [open]);
   const closeForm = useExecutionOrderCloseForm({
     orderId: order?.id,
     itemUsage,
@@ -108,7 +124,9 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
   // D1: la lectura de aprovisionamiento vive aquí; el gate de cierre y el paso
   // «Contrato» no dependen de que su cuerpo esté montado. `active` reproduce el
   // ciclo de montaje del panel anterior (se relee al volver de la carga).
-  const isInstallation = order?.workType === WfmWorkType.INSTALLATION;
+  // Una anulada solo se consulta: sin aprovisionamiento, contrato ni cierre.
+  const annulled = order?.annulled === true;
+  const isInstallation = !annulled && order?.workType === WfmWorkType.INSTALLATION;
   const provisioning = useExecutionOrderProvisioning({
     executionOrderId: order?.id ?? null,
     active: open && !isLoading && order !== null && !forbidden && isInstallation,
@@ -167,245 +185,276 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
   ) : undefined;
 
   return (
-    <OperationalSidePeek
-      open={open}
-      onOpenChange={(next) => !next && onClose()}
-      title={forbidden ? 'Orden de trabajo' : (order?.number ?? 'Orden')}
-      // El × cierra el detalle; «Cerrar OT» (botón del cierre) finaliza la orden. Con el nombre por
-      // defecto, «Cerrar {número}» se leía casi igual y un lector de pantalla los confundía.
-      closeLabel={
-        forbidden || !order ? 'Cerrar detalle de la orden' : `Cerrar detalle de ${order.number}`
-      }
-      description="Consulta los requisitos y registra el trabajo realizado en la orden"
-      size="wide"
-      busy={isSubmitting}
-      footer={
-        showClosureBar && order ? (
-          <ExecutionOrderClosureBar
-            order={order}
-            template={template}
-            provisioning={
-              provisioningRequired
-                ? {
-                    known: provisioningSnapshot.enabled !== null,
-                    certified: provisioningSnapshot.certified === true,
-                  }
-                : null
-            }
-            onActivateRequirement={focusRequirementBody}
-            onGoToClose={focusCloseSection}
-          />
-        ) : undefined
-      }
-    >
-      {isLoading ? (
-        <div className="space-y-4" aria-busy="true" aria-label="Cargando orden">
-          <SkeletonBlock className="h-28" />
-          <SkeletonBlock className="h-16" />
-          <SkeletonBlock className="h-48" />
-        </div>
-      ) : !order ? (
-        error ? (
-          <Alert
-            variant="error"
-            icon={<AlertCircle />}
-            live="polite"
-            action={
-              onRefreshDetail ? (
-                <Button type="button" onClick={() => void onRefreshDetail()}>
-                  Reintentar
-                </Button>
-              ) : undefined
-            }
-          >
-            <AlertTitle>No pudimos cargar esta orden</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : (
-          <EmptyState
-            variant="block"
-            icon={<Info />}
-            title="Sin orden seleccionada"
-            message="Abre una orden de trabajo desde Agenda u Operaciones."
-          />
-        )
-      ) : forbidden ? (
-        <Alert variant="primary" icon={<Info />} live="polite">
-          <AlertTitle>Sin acceso</AlertTitle>
-          <AlertDescription>No tienes acceso a esta orden.</AlertDescription>
-        </Alert>
-      ) : (
-        <div className="space-y-3">
-          {error && !selectedAction ? (
-            <Alert variant="error" icon={<AlertCircle />} live="polite" action={refreshAction}>
-              <AlertTitle>No fue posible completar la operación</AlertTitle>
+    <>
+      <OperationalSidePeek
+        open={open}
+        onOpenChange={(next) => !next && onClose()}
+        title={forbidden ? 'Orden de trabajo' : (order?.number ?? 'Orden')}
+        // El × cierra el detalle; «Cerrar orden» (botón del cierre) finaliza la orden. Con el nombre por
+        // defecto, «Cerrar {número}» se leía casi igual y un lector de pantalla los confundía.
+        closeLabel={
+          forbidden || !order ? 'Cerrar detalle de la orden' : `Cerrar detalle de ${order.number}`
+        }
+        description={
+          annulled
+            ? 'Consulta los datos de la orden'
+            : 'Consulta los requisitos y registra el trabajo realizado en la orden'
+        }
+        size="wide"
+        busy={isSubmitting}
+        footer={
+          showClosureBar && order ? (
+            <ExecutionOrderClosureBar
+              order={order}
+              template={template}
+              provisioning={
+                provisioningRequired
+                  ? {
+                      known: provisioningSnapshot.enabled !== null,
+                      certified: provisioningSnapshot.certified === true,
+                    }
+                  : null
+              }
+              onActivateRequirement={focusRequirementBody}
+              onGoToClose={focusCloseSection}
+            />
+          ) : undefined
+        }
+      >
+        {isLoading ? (
+          <div className="space-y-4" aria-busy="true" aria-label="Cargando orden">
+            <SkeletonBlock className="h-28" />
+            <SkeletonBlock className="h-16" />
+            <SkeletonBlock className="h-48" />
+          </div>
+        ) : !order ? (
+          error ? (
+            <Alert
+              variant="error"
+              icon={<AlertCircle />}
+              live="polite"
+              action={
+                onRefreshDetail ? (
+                  <Button type="button" onClick={() => void onRefreshDetail()}>
+                    Reintentar
+                  </Button>
+                ) : undefined
+              }
+            >
+              <AlertTitle>No pudimos cargar esta orden</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
-          ) : null}
-
-          {successMessage ? (
-            <Alert variant="success" icon={<CheckCircle2 />} live="polite">
-              <AlertTitle>Operación completada</AlertTitle>
-              <AlertDescription>{successMessage}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {offline && (
-            <Alert variant="warning" icon={<AlertTriangle />} live="polite">
-              <AlertTitle>Sin conexión</AlertTitle>
-              <AlertDescription>
-                Sin conexión; vuelve a intentar cuando recuperes la red.
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {order.syncState !== 'IN_SYNC' && (
-            <Alert
-              variant={order.syncState === 'FAILED' ? 'error' : 'warning'}
-              icon={order.syncState === 'FAILED' ? <AlertCircle /> : <AlertTriangle />}
-              live="polite"
-            >
-              <AlertTitle>Sincronización</AlertTitle>
-              <AlertDescription>{`${syncCopy(toSummarySyncState(order.syncState))}. Solo puedes consultar o actualizar el detalle.`}</AlertDescription>
-            </Alert>
-          )}
-
-          <ExecutionOrderSummary
-            order={order}
-            syncState={toSummarySyncState(order.syncState)}
-            readonly={isTerminalStatus(order.status) || offline || order.syncState !== 'IN_SYNC'}
-            canOpen={false}
-            hideProgress
-            variant="console"
-          />
-
-          <ExecutionOrderCommitmentSection
-            order={order}
-            isSubmitting={isSubmitting}
-            offline={offline}
-            onStart={onStart}
-            onBlock={onBlock}
-          />
-
-          <ExecutionOrderRequirementIndex
-            order={order}
-            context={props}
-            selectedAction={selectedAction}
-            onSelectAction={selectAction}
-            {...(activeRequirementKey !== undefined ? { activeRequirementKey } : {})}
-            onActivateRequirement={activateRequirement}
-            {...(isInstallation
-              ? {
-                  provisioningRequirement: {
-                    enabled: provisioningSnapshot.enabled,
-                    certified: provisioningSnapshot.certified,
-                    required: provisioningRequired,
-                    // C: Aprovisionamiento es el cuerpo de su línea del índice; su
-                    // lectura vive en el contenedor (D1), así que puede no estar montado.
-                    body: (
-                      <ExecutionOrderProvisioningBody
-                        key={order.id}
-                        executionOrderId={order.id}
-                        state={provisioning}
-                        showOrderFacts={false}
-                        heading="Aprovisionamiento certificado"
-                      />
-                    ),
-                  },
-                }
-              : {})}
-          />
-          {order.workType === WfmWorkType.INSTALLATION &&
-          contractContext &&
-          (contractContext.status === 'DRAFT' ||
-            signedContractId === contractContext.contractId) ? (
-            <ExecutionOrderContractStep
-              key={`${order.id}:${contractContext.contractId}`}
-              executionOrderId={order.id}
-              contract={contractContext}
-              signed={signedContractId === contractContext.contractId}
-              onSigned={setSignedContractId}
-              disabledReason={contractStepDisabledReason({
-                inProgress: getExecutionOrderMoment(order.status) === 'in-progress',
-                canRegister: order.allowedActions?.includes('REGISTER_EVIDENCE') ?? false,
-                offline,
-                inSync: order.syncState === 'IN_SYNC',
-                provisioningStatus: contractContext.provisioningStatus,
-              })}
-            />
-          ) : null}
-          {getExecutionOrderMoment(order.status) !== 'pre-start' &&
-            missingRequirements.length > 0 && (
-              <div role="alert" aria-label="Requisitos pendientes">
-                <ul>
-                  {missingRequirements.map((requirement) => (
-                    <li key={requirement.requirementId}>
-                      <p>{requirement.label?.trim() || requirementKindLabel(requirement.kind)}</p>
-                      <p>
-                        {requirement.reason?.trim() ||
-                          'Completa el requisito pendiente antes de cerrar la orden.'}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          {!template && (
+          ) : (
             <EmptyState
               variant="block"
               icon={<Info />}
-              title="Requisitos no disponibles"
-              message="Revisa la plantilla aplicada antes de cerrar la orden."
-              action={refreshAction}
+              title="Sin orden seleccionada"
+              message="Abre una orden de trabajo desde Agenda u Operaciones."
             />
-          )}
-          {evidenceState === 'unavailable' &&
-            !template?.requirements.some((requirement) => requirement.kind === 'EVIDENCE') && (
+          )
+        ) : forbidden ? (
+          <Alert variant="primary" icon={<Info />} live="polite">
+            <AlertTitle>Sin acceso</AlertTitle>
+            <AlertDescription>No tienes acceso a esta orden.</AlertDescription>
+          </Alert>
+        ) : (
+          <div ref={bodyRef} tabIndex={-1} className="space-y-3 focus:outline-none">
+            {error && !selectedAction ? (
+              <Alert variant="error" icon={<AlertCircle />} live="polite" action={refreshAction}>
+                <AlertTitle>No fue posible completar la operación</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {successMessage ? (
+              <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+                <AlertTitle>Operación completada</AlertTitle>
+                <AlertDescription>{successMessage}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {offline && (
               <Alert variant="warning" icon={<AlertTriangle />} live="polite">
-                <AlertTitle>Evidencias no disponibles</AlertTitle>
+                <AlertTitle>Sin conexión</AlertTitle>
                 <AlertDescription>
-                  No pudimos consultar las evidencias en este momento.
+                  Sin conexión; vuelve a intentar cuando recuperes la red.
                 </AlertDescription>
               </Alert>
             )}
 
-          <ExecutionOrderCloseSection
-            order={order}
-            itemUsage={itemUsage}
-            onRefreshDetail={onRefreshDetail}
-            evidenceUnavailable={evidenceState === 'unavailable'}
-            template={template}
-            form={closeForm}
-            isSubmitting={isSubmitting}
-            offline={offline}
-            nonRealizationCauses={nonRealizationCauses}
-            provisioningRequired={provisioningRequired}
-            provisioningCertified={provisioningSnapshot.certified === true}
-            provisioningStatusKnown={provisioningSnapshot.enabled !== null}
-            closureGateError={
-              closeError?.message === NETWORK_PROVISIONING_COPY.closureGateIncomplete
-            }
-            closeError={closeError}
-            closeErrorAction={
-              closeError?.code === 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT' &&
-              installedUsageKey ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  onClick={() => focusRequirementBody(installedUsageKey)}
-                >
-                  Revisar materiales y equipos
-                </Button>
-              ) : (
-                refreshAction
-              )
-            }
-            onReviewProvisioning={() => focusRequirementBody(provisioningKey)}
-          />
-        </div>
-      )}
-    </OperationalSidePeek>
+            {order.syncState !== 'IN_SYNC' && (
+              <Alert
+                variant={order.syncState === 'FAILED' ? 'error' : 'warning'}
+                icon={order.syncState === 'FAILED' ? <AlertCircle /> : <AlertTriangle />}
+                live="polite"
+                // El aviso de error ya trae la acción: no se repite.
+                action={error && !selectedAction ? undefined : refreshAction}
+              >
+                <AlertTitle>Sincronización</AlertTitle>
+                <AlertDescription>{`${syncCopy(toSummarySyncState(order.syncState))}. Solo puedes consultar o actualizar el detalle.`}</AlertDescription>
+              </Alert>
+            )}
+
+            {annulled ? (
+              <Alert variant="primary" icon={<Info />} live="polite">
+                <AlertDescription>
+                  Orden anulada porque no debió existir. Solo puedes consultarla.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            <ExecutionOrderSummary
+              order={order}
+              syncState={toSummarySyncState(order.syncState)}
+              readonly={isTerminalStatus(order.status) || offline || order.syncState !== 'IN_SYNC'}
+              canOpen={false}
+              hideProgress
+              variant="console"
+            />
+
+            {annulled ? null : (
+              <ExecutionOrderCommitmentSection
+                order={order}
+                isSubmitting={isSubmitting}
+                offline={offline}
+                onStart={onStart}
+                onOpenCommand={onRunCommand ? setCommandKind : undefined}
+                headingRef={nextStepHeadingRef}
+              />
+            )}
+
+            <ExecutionOrderRequirementIndex
+              order={order}
+              context={props}
+              selectedAction={selectedAction}
+              onSelectAction={selectAction}
+              {...(activeRequirementKey !== undefined ? { activeRequirementKey } : {})}
+              onActivateRequirement={activateRequirement}
+              {...(isInstallation
+                ? {
+                    provisioningRequirement: {
+                      enabled: provisioningSnapshot.enabled,
+                      certified: provisioningSnapshot.certified,
+                      required: provisioningRequired,
+                      // C: Aprovisionamiento es el cuerpo de su línea del índice; su
+                      // lectura vive en el contenedor (D1), así que puede no estar montado.
+                      body: (
+                        <ExecutionOrderProvisioningBody
+                          key={order.id}
+                          executionOrderId={order.id}
+                          state={provisioning}
+                          showOrderFacts={false}
+                          heading="Aprovisionamiento certificado"
+                        />
+                      ),
+                    },
+                  }
+                : {})}
+            />
+            {isInstallation &&
+            contractContext &&
+            (contractContext.status === 'DRAFT' ||
+              signedContractId === contractContext.contractId) ? (
+              <ExecutionOrderContractStep
+                key={`${order.id}:${contractContext.contractId}`}
+                executionOrderId={order.id}
+                contract={contractContext}
+                signed={signedContractId === contractContext.contractId}
+                onSigned={setSignedContractId}
+                disabledReason={contractStepDisabledReason({
+                  inProgress: getExecutionOrderMoment(order.status) === 'in-progress',
+                  canRegister: order.allowedActions?.includes('REGISTER_EVIDENCE') ?? false,
+                  offline,
+                  inSync: order.syncState === 'IN_SYNC',
+                  provisioningStatus: contractContext.provisioningStatus,
+                })}
+              />
+            ) : null}
+            {getExecutionOrderMoment(order.status) !== 'pre-start' &&
+              missingRequirements.length > 0 && (
+                <div role="alert" aria-label="Requisitos pendientes">
+                  <ul>
+                    {missingRequirements.map((requirement) => (
+                      <li key={requirement.requirementId}>
+                        <p>{requirement.label?.trim() || requirementKindLabel(requirement.kind)}</p>
+                        <p>
+                          {requirement.reason?.trim() ||
+                            'Completa el requisito pendiente antes de cerrar la orden.'}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            {!template && !annulled && (
+              <EmptyState
+                variant="block"
+                icon={<Info />}
+                title="Requisitos no disponibles"
+                message="Revisa la plantilla aplicada antes de cerrar la orden."
+                action={refreshAction}
+              />
+            )}
+            {evidenceState === 'unavailable' &&
+              !template?.requirements.some((requirement) => requirement.kind === 'EVIDENCE') && (
+                <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+                  <AlertTitle>Evidencias no disponibles</AlertTitle>
+                  <AlertDescription>
+                    No pudimos consultar las evidencias en este momento.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+            {annulled ? null : (
+              <ExecutionOrderCloseSection
+                order={order}
+                itemUsage={itemUsage}
+                onRefreshDetail={onRefreshDetail}
+                evidenceUnavailable={evidenceState === 'unavailable'}
+                template={template}
+                form={closeForm}
+                isSubmitting={isSubmitting}
+                offline={offline}
+                nonRealizationCauses={nonRealizationCauses}
+                provisioningRequired={provisioningRequired}
+                provisioningCertified={provisioningSnapshot.certified === true}
+                provisioningStatusKnown={provisioningSnapshot.enabled !== null}
+                closureGateError={
+                  closeError?.message === NETWORK_PROVISIONING_COPY.closureGateIncomplete
+                }
+                closeError={closeError}
+                closeErrorAction={
+                  closeError?.code === 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT' &&
+                  installedUsageKey ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11"
+                      onClick={() => focusRequirementBody(installedUsageKey)}
+                    >
+                      Revisar materiales y equipos
+                    </Button>
+                  ) : (
+                    refreshAction
+                  )
+                }
+                onReviewProvisioning={() => focusRequirementBody(provisioningKey)}
+              />
+            )}
+          </div>
+        )}
+      </OperationalSidePeek>
+      {commandKind && order && onRunCommand ? (
+        <ExecutionOrderCommandDialog
+          kind={commandKind}
+          order={order}
+          offline={offline}
+          onSubmit={onRunCommand}
+          onClose={() => setCommandKind(null)}
+          returnFocusFallbackRef={commandFocusFallbackRef}
+        />
+      ) : null}
+    </>
   );
 }
 

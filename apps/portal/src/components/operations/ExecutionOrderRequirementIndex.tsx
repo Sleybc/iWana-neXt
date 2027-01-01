@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, type ReactNode } from 'react';
-import type { ExecutionOrderTemplateRequirement } from '@iwana/shared';
+import { AccessPermissionKey, type ExecutionOrderTemplateRequirement } from '@iwana/shared';
 import type { ExecutionOrderDetailResponse } from '@/lib/api-client';
 import {
   ExecutionOrderActivityAction,
@@ -20,6 +20,7 @@ import {
 import { RequirementActionSheet } from './RequirementActionSheet';
 import { RequirementChecklist, type RequirementChecklistItem } from './RequirementChecklist';
 import type { RequirementActionDescriptor } from './execution-order-actions';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { getInProgressHelpForOrder } from './execution-order-commitment-copy';
 import { getExecutionOrderMoment, resolveRequirementAction } from './execution-order-moment';
 import { getRequirementChecklistItems } from './execution-order-requirement-status';
@@ -159,6 +160,9 @@ export function ExecutionOrderRequirementIndex({
   activeRequirementKey,
   onActivateRequirement,
 }: ExecutionOrderRequirementIndexProps) {
+  const canSupervise = usePermissions().hasPermission(
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+  );
   const { template = null, isSubmitting, offline, error, successMessage = null } = context;
   const templateRequirements = template?.requirements ?? [];
   // La firma cierra la secuencia de captura; el resto conserva el orden del snapshot.
@@ -284,7 +288,7 @@ export function ExecutionOrderRequirementIndex({
     <RequirementChecklist
       items={checklistItems}
       progress={order.completion.progress}
-      description={getInProgressHelpForOrder(order)}
+      description={getInProgressHelpForOrder(order, canSupervise)}
       unattributedConsumptionHistory={unattributedHistory}
       historyFooter={historyFooter}
       mode={moment === 'in-progress' ? 'action' : 'readonly'}

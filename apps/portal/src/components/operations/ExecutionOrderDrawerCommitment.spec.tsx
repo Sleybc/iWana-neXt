@@ -198,7 +198,7 @@ describe('C3 — copy por rol derivado de allowedActions (CA-04)', () => {
       }),
     });
 
-    expect(screen.getByText(/asigna o reasigna/)).toBeInTheDocument();
+    expect(screen.getByText(/Asigna o cambia el responsable/)).toBeInTheDocument();
     expect(screen.queryByText('No puedes iniciar esta orden')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Iniciar ejecución' })).toBeNull();
     expect(screen.queryByText(/Solo el técnico asignado/)).toBeNull();
@@ -212,7 +212,7 @@ describe('C3 — copy por rol derivado de allowedActions (CA-04)', () => {
       }),
     });
 
-    expect(screen.getByText(/seguir el avance/)).toBeInTheDocument();
+    expect(screen.getByText(/Sigue el avance/)).toBeInTheDocument();
     expect(screen.queryByText('No puedes iniciar esta orden')).toBeNull();
   });
 });

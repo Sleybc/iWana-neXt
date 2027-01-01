@@ -11,25 +11,31 @@
 // (F1) y el filtro usa el typeahead `GET /users/search` con degradación 403
 // visible (D-P1, Salida 2).
 //
-// Estados vacíos E1–E3 con acción (UX spec §6.1). Deep link `?taskId=`
-// (spec §4.6) con cierre no destructivo (CA-06). `TaskDetailDrawer.tsx` no
-// cambia: sigue controlado por props.
+// Colas, vacíos y error según la spec 2027-01-01 §3 y §7. Deep link `?taskId=`
+// (spec §4.6) con cierre no destructivo (CA-06). El detalle lee sus propios
+// bloques; aquí solo vive la tarea abierta.
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Button, Panel, Alert, AlertTitle, AlertDescription, EmptyState } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+} from '@iwana/ui';
 import { TaskStatus, TaskType } from '@iwana/shared';
-import type {
-  OperationalTaskAssignmentHistoryRecord,
-  OperationalTaskRecord,
-  OperationalTaskTimelineEvent,
-} from '@/lib/api-client';
+import type { OperationalTaskRecord } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
 import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { useSessionUser } from '@/components/auth/use-session-user';
 import { CompanyZoneScope } from '@/components/shared/company-zone';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
@@ -40,6 +46,7 @@ import { TasksToolbar } from './TasksToolbar';
 import { mapOperationsError } from './execution-order-requirements';
 import {
   parseTasksInboxQuery,
+  resolveTaskQueue,
   serializeTasksInboxQuery,
   type TasksInboxQuery,
   type TasksInboxQueryPatch,
@@ -81,17 +88,11 @@ function TasksInbox() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<OperationalTaskRecord | null>(null);
-  const [timeline, setTimeline] = useState<OperationalTaskTimelineEvent[]>([]);
-  const [assignmentHistory, setAssignmentHistory] = useState<
-    OperationalTaskAssignmentHistoryRecord[]
-  >([]);
-  const [drawerError, setDrawerError] = useState<string | null>(null);
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   // Deep link `?taskId=` inexistente o sin acceso (UX spec §6.3, estado E7):
   // redacción genérica que no confirma la existencia del recurso.
   const [detailLinkError, setDetailLinkError] = useState<string | null>(null);
-  const detailRequestRef = useRef(0);
+  const { user } = useAuth();
+  const userId = useSessionUser(user, error !== null)?.id ?? null;
   const listRequestRef = useRef(0);
   const hasLoadedRef = useRef(false);
   const metaRef = useRef<ListMeta>(EMPTY_LIST_META);
@@ -112,7 +113,7 @@ function TasksInbox() {
       const append = options?.append === true;
       const currentPage = metaRef.current.page ?? 1;
       const nextPage = append ? currentPage + 1 : (query.page ?? 1);
-      const limit = metaRef.current.limit || query.limit || PORTAL_DEFAULT_PAGE_SIZE;
+      const limit = query.limit ?? PORTAL_DEFAULT_PAGE_SIZE;
       const requestId = ++listRequestRef.current;
 
       if (append) {
@@ -166,11 +167,22 @@ function TasksInbox() {
     [query],
   );
 
+  const loadTasksRef = useRef(loadTasks);
+  loadTasksRef.current = loadTasks;
+
   // Carga (y recarga) al cambiar el estado de la URL. El append del modo
   // «Cargar más» es explícito: no participa de este efecto.
   useEffect(() => {
     void loadTasks();
   }, [loadTasks]);
+
+  // El botón «Reintentar» desaparece con el error: el foco no se queda en `body`.
+  const retryLoad = useCallback(async () => {
+    await loadTasksRef.current();
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) resultsHeaderRef.current?.focus();
+    });
+  }, []);
 
   /** Escribe la bandeja en la URL (el detalle `taskId` viaja en la query). */
   const updateQuery = useCallback(
@@ -281,38 +293,6 @@ function TasksInbox() {
       null)
     : null;
 
-  const openTaskDetail = useCallback(async (task: OperationalTaskRecord) => {
-    const requestId = detailRequestRef.current + 1;
-    detailRequestRef.current = requestId;
-    setSelectedTask(task);
-    setDrawerError(null);
-    setTimeline([]);
-    setAssignmentHistory([]);
-    setIsLoadingDetail(true);
-    try {
-      const [timelineEvents, history] = await Promise.all([
-        tasksApi.timeline(task.id),
-        tasksApi.assignmentHistory(task.id),
-      ]);
-      if (detailRequestRef.current !== requestId) {
-        return;
-      }
-      setTimeline(timelineEvents);
-      setAssignmentHistory(history);
-    } catch (detailError) {
-      if (detailRequestRef.current !== requestId) {
-        return;
-      }
-      setDrawerError(mapOperationsError(detailError));
-      setTimeline([]);
-      setAssignmentHistory([]);
-    } finally {
-      if (detailRequestRef.current === requestId) {
-        setIsLoadingDetail(false);
-      }
-    }
-  }, []);
-
   // Deep link `?taskId=` (spec §4.6): resuelve el registro por id — la fila
   // puede no estar en la página actual de la bandeja. Si el detalle ya está
   // abierto para esa tarea (apertura por fila, que también escribe la URL),
@@ -333,64 +313,73 @@ function TasksInbox() {
     }
     let cancelled = false;
     setDetailLinkError(null);
-    setIsLoadingDetail(true);
     tasksApi
       .get(taskIdParam)
       .then((task) => {
         if (cancelled) {
           return;
         }
-        void openTaskDetail(task);
+        setSelectedTask(task);
       })
       .catch((detailError: unknown) => {
         if (cancelled) {
           return;
         }
-        setIsLoadingDetail(false);
         setDetailLinkError(mapOperationsError(detailError));
       });
     return () => {
       cancelled = true;
     };
-  }, [taskIdParam, openTaskDetail, selectedTask?.id]);
+  }, [taskIdParam, selectedTask?.id]);
 
   /** Apertura por fila: estado local inmediato + parámetro en la URL (spec §4.6). */
   const handleOpenRow = useCallback(
     (task: OperationalTaskRecord) => {
       openedFromRowRef.current = true;
       closingTaskIdRef.current = null;
-      void openTaskDetail(task);
+      setSelectedTask(task);
       const nextSearch = mergeUrlSearchParams(searchParams, { taskId: task.id });
       router.push(withSearchParams(TASKS_PATH, nextSearch), { scroll: false });
     },
-    [openTaskDetail, router, searchParams],
+    [router, searchParams],
   );
 
-  async function handleTransition(status: TaskStatus) {
-    if (!selectedTask) return;
-    setIsTransitioning(true);
-    setDrawerError(null);
-    try {
-      const updated = await tasksApi.transition(selectedTask.id, { status });
-      setSelectedTask(updated);
-      await loadTasks();
-      await openTaskDetail(updated);
-    } catch (transitionError) {
-      setDrawerError(mapOperationsError(transitionError));
-    } finally {
-      setIsTransitioning(false);
-    }
+  // Las respuestas de cambio no traen el nombre del responsable: se conserva si no cambió. Una
+  // respuesta tardía de otra tarea refresca la bandeja, pero no el detalle abierto.
+  const handleTaskChange = useCallback((updated: OperationalTaskRecord) => {
+    const merge = (previous: OperationalTaskRecord): OperationalTaskRecord =>
+      previous.id !== updated.id
+        ? previous
+        : {
+            ...updated,
+            responsibleLabel:
+              updated.responsibleLabel ??
+              (previous.responsibleRefId === updated.responsibleRefId
+                ? (previous.responsibleLabel ?? null)
+                : null),
+          };
+    setSelectedTask((previous) => (previous ? merge(previous) : previous));
+    setTasks((previous) => previous.map(merge));
+    void loadTasksRef.current();
+  }, []);
+
+  /** Nombre del responsable para el detalle: el de la fila, «Tú» o el genérico; nunca el id. */
+  function responsibleName(task: OperationalTaskRecord): string {
+    const known =
+      task.responsibleLabel ??
+      tasks.find((row) => row.responsibleRefId === task.responsibleRefId && row.responsibleLabel)
+        ?.responsibleLabel;
+    if (known) return known;
+    return task.responsibleRefId === userId ? 'Tú' : 'Responsable asignado';
   }
 
   function closeTaskDetail() {
-    const openedFromRow = openedFromRowRef.current;
+    // Sin fila a la que volver (enlace, o la tarea salió de la cola) va al encabezado.
+    const openedFromRow =
+      openedFromRowRef.current && tasks.some((row) => row.id === selectedTask?.id);
     openedFromRowRef.current = false;
     closingTaskIdRef.current = taskIdParam;
-    detailRequestRef.current += 1;
     setSelectedTask(null);
-    setTimeline([]);
-    setAssignmentHistory([]);
-    setIsLoadingDetail(false);
     // Cierre no destructivo (spec §4.6; CA-06): retira solo `taskId` y
     // preserva filtros, página y orden.
     router.replace(
@@ -405,15 +394,83 @@ function TasksInbox() {
     }
   }
 
+  function renderEmptyState() {
+    const clearAction = (
+      <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
+        Limpiar filtros
+      </Button>
+    );
+    const queue = resolveTaskQueue(query, userId);
+    if (query.ticketId) {
+      return (
+        <EmptyState
+          variant="block"
+          icon={<Info />}
+          title="No hay tareas para ese caso"
+          message="Limpia los filtros para ver todas las tareas."
+          action={clearAction}
+        />
+      );
+    }
+    if (queue !== 'ALL' && !query.type) {
+      return (
+        <EmptyState
+          variant="block"
+          icon={<Info />}
+          title={queue === 'MINE' ? 'No tienes tareas asignadas' : 'No hay tareas en esta cola'}
+          message="Las demás están en «Todas»."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handleFilterChange({ status: '', responsibleRefId: '' })}
+            >
+              Ver todas
+            </Button>
+          }
+        />
+      );
+    }
+    if (hasActiveFilters) {
+      return (
+        <EmptyState
+          variant="block"
+          icon={<Info />}
+          title="No hay tareas con estos filtros"
+          message="Prueba con otros filtros o límpialos para ver todas las tareas."
+          action={clearAction}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        variant="block"
+        icon={<Info />}
+        title="Aún no hay tareas"
+        message="Cuando se cree una tarea, aparecerá aquí con su estado y su fecha de vencimiento."
+        {...(canCreateTasks
+          ? {
+              action: (
+                <Button asChild={true} variant="primary" size="sm">
+                  <Link href={createTaskHref}>Nueva tarea</Link>
+                </Button>
+              ),
+            }
+          : {})}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {error && (
+      {error && tasks.length > 0 && (
         <Alert
           variant="error"
           icon={<AlertCircle />}
           live="polite"
           action={
-            <Button type="button" variant="secondary" size="sm" onClick={() => void loadTasks()}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void retryLoad()}>
               Reintentar
             </Button>
           }
@@ -441,123 +498,64 @@ function TasksInbox() {
         </Alert>
       )}
 
-      <Panel
-        title="Bandeja de tareas"
-        titleRef={resultsHeaderRef}
-        description="Filtra el trabajo activo y abre el detalle para transiciones, historial y vinculaciones."
-      >
-        <div className="space-y-4">
-          <TasksToolbar
-            filters={{
-              status: query.status ?? '',
-              type: query.type ?? '',
-              responsibleRefId: query.responsibleRefId ?? '',
-              ticketId: query.ticketId ?? '',
-            }}
-            onFilterChange={handleFilterChange}
-            onClearFilters={handleClearFilters}
-            onRefresh={() => void loadTasks()}
-            isRefreshing={isRefreshing}
-            responsibleLabel={responsibleLabel}
-          />
+      {/* Destino del foco al cerrar un detalle abierto por enlace (spec §2). */}
+      <h2 ref={resultsHeaderRef} tabIndex={-1} className="sr-only">
+        Tareas
+      </h2>
 
-          {/* Carga inicial: filas skeleton con forma de tabla dentro del shell
-              (contrato de componente §6.5); sin datos reales aún. */}
-          {!isLoading && tasks.length === 0 ? (
-            /* El error no co-renderiza el vacío (§6.7): sin filas previas, la
-               alerta superior ES el estado de la bandeja. */
-            error ? null : hasActiveFilters ? (
-              query.ticketId ? (
-                <EmptyState
-                  variant="block"
-                  icon={<Info />}
-                  title="No hay tareas para ese ticket"
-                  message="Revisa la referencia del ticket o limpia los filtros para ver todas las tareas."
-                  action={
-                    <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
-                      Limpiar filtros
-                    </Button>
-                  }
-                />
-              ) : (
-                <EmptyState
-                  variant="block"
-                  icon={<Info />}
-                  title="No hay tareas con estos filtros"
-                  message="Prueba con otros filtros o límpialos para ver todas las tareas."
-                  action={
-                    <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
-                      Limpiar filtros
-                    </Button>
-                  }
-                />
-              )
-            ) : (
-              <EmptyState
-                variant="block"
-                icon={<Info />}
-                title="Aún no hay tareas aquí"
-                message={
-                  canCreateTasks
-                    ? 'Las tareas que crees o te asignen aparecerán en esta bandeja.'
-                    : 'Cuando te asignen una tarea, la verás aquí.'
-                }
-                action={
-                  canCreateTasks ? (
-                    <Button asChild={true} variant="primary" size="sm">
-                      <Link href={createTaskHref}>Nueva tarea</Link>
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void loadTasks()}
-                    >
-                      Actualizar
-                    </Button>
-                  )
-                }
+      <Card padding="none" className="overflow-hidden">
+        <TasksToolbar
+          filters={{
+            status: query.status ?? '',
+            type: query.type ?? '',
+            responsibleRefId: query.responsibleRefId ?? '',
+            ticketId: query.ticketId ?? '',
+          }}
+          userId={userId}
+          onFilterChange={handleFilterChange}
+          onClearFilters={handleClearFilters}
+          onRefresh={() => void loadTasks()}
+          isRefreshing={isRefreshing}
+          responsibleLabel={responsibleLabel}
+          hasResults={tasks.length > 0}
+        />
+
+        {!isLoading && tasks.length === 0 ? (
+          <div className="border-t border-line-subtle p-4">
+            {/* El error sin filas previas sustituye al vacío (contrato de componente §6.7). */}
+            {error ? (
+              <ErrorState
+                message="No pudimos cargar la información"
+                retryLabel="Reintentar"
+                onRetry={() => void retryLoad()}
+                isRetrying={isRefreshing}
               />
-            )
-          ) : (
-            <TasksTable
-              tasks={tasks}
-              total={tasksMeta.total}
-              isLoading={isLoading}
-              refreshing={isRefreshing || isLoadingMore}
-              from={from}
-              to={to}
-              onOpenRow={handleOpenRow}
-              activeRowId={selectedTask?.id ?? taskIdParam}
-              pagination={pagination}
-            />
-          )}
-        </div>
-      </Panel>
+            ) : (
+              renderEmptyState()
+            )}
+          </div>
+        ) : (
+          <TasksTable
+            tasks={tasks}
+            total={tasksMeta.total}
+            isLoading={isLoading}
+            refreshing={isRefreshing || isLoadingMore}
+            from={from}
+            to={to}
+            onOpenRow={handleOpenRow}
+            activeRowId={selectedTask?.id ?? taskIdParam}
+            pagination={pagination}
+          />
+        )}
+      </Card>
 
       <TaskDetailDrawer
         open={Boolean(selectedTask)}
         task={selectedTask}
-        timeline={timeline}
-        assignmentHistory={assignmentHistory}
+        responsibleName={selectedTask ? responsibleName(selectedTask) : ''}
+        userId={userId}
         onClose={closeTaskDetail}
-        onTransition={handleTransition}
-        isTransitioning={isTransitioning}
-        isLoadingDetails={isLoadingDetail}
-        error={drawerError}
-        resolveResponsibleLabel={(value) => {
-          // Fin del crawl (spec §4.8): el responsable vigente usa la etiqueta
-          // proyectada por el backend (`responsibleLabel`, F1); el resto de
-          // referencias (historial) se muestran con su identificador.
-          if (!value) {
-            return 'Sin responsable';
-          }
-          if (value === selectedTask?.responsibleRefId) {
-            return selectedTask.responsibleLabel ?? value;
-          }
-          return value;
-        }}
+        onTaskChange={handleTaskChange}
       />
     </div>
   );

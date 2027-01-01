@@ -89,8 +89,7 @@ export function ExecutionOrderPendingConsumptionNotice({
           ))}
         </ul>
         <p className="mt-2">
-          Si lo rechaza después de cerrar, ya no podrás corregirlo en esta orden: tendrás que crear
-          una de seguimiento.
+          Si lo rechaza después de cerrar, ya no podrás corregirlo en esta orden.
         </p>
       </AlertDescription>
     </Alert>

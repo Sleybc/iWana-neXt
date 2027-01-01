@@ -333,7 +333,7 @@ describe('ExecutionOrderDrawer', () => {
     expect(EXECUTION_ORDER_RESULT_VARIANTS[ExecutionOrderResult.EXECUTED]).toBe('success');
   });
 
-  it('renderiza el estado completado en lima y el resultado con variante de éxito', () => {
+  it('una orden ejecutada pinta una sola etiqueta «Ejecutada» en tono de éxito (§5.2)', () => {
     renderDrawer({
       order: detailFactory({
         status: ExecutionOrderStatus.COMPLETED,
@@ -342,10 +342,8 @@ describe('ExecutionOrderDrawer', () => {
     });
 
     const executedBadges = screen.getAllByText('Ejecutada');
-    expect(executedBadges.some((badge) => badge.className.includes('bg-iwana-secondary-100'))).toBe(
-      true,
-    );
-    expect(executedBadges.some((badge) => badge.className.includes('bg-success-50'))).toBe(true);
+    expect(executedBadges).toHaveLength(1);
+    expect(executedBadges[0]!.className).toContain('bg-success-50');
   });
 
   const REQUIREMENT_LINES = {
@@ -383,8 +381,7 @@ describe('ExecutionOrderDrawer', () => {
         onRegisterActivity={jest.fn().mockResolvedValue(undefined)}
         onRegisterItemUsage={jest.fn().mockResolvedValue(undefined)}
         onUploadEvidence={jest.fn().mockResolvedValue(undefined)}
-        onBlock={jest.fn().mockResolvedValue(undefined)}
-        onUnblock={jest.fn().mockResolvedValue(undefined)}
+        onRunCommand={jest.fn().mockResolvedValue(undefined)}
         onCloseOrder={jest.fn().mockResolvedValue(undefined)}
         itemOptions={[
           {
@@ -450,7 +447,7 @@ describe('ExecutionOrderDrawer', () => {
 
       expect(screen.getByText('Operación completada')).toBeInTheDocument();
       expect(screen.getByText('La actividad quedó registrada.')).toBeInTheDocument();
-      expect(screen.getByText('Compromiso')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Requisitos' })).toBeInTheDocument();
     });
 
     it('shows offline banner when no connection', () => {
@@ -464,7 +461,7 @@ describe('ExecutionOrderDrawer', () => {
       renderDrawer({ order: detailFactory({ allowedActions: null }) });
       expect(screen.getByText(/No tienes acceso a esta orden/)).toBeInTheDocument();
       expect(screen.queryByText('Resumen de la OT')).not.toBeInTheDocument();
-      expect(screen.queryByText('Compromiso')).not.toBeInTheDocument();
+      expect(screen.queryByText('Siguiente paso')).not.toBeInTheDocument();
       expect(screen.queryByText('Equipos y materiales')).not.toBeInTheDocument();
     });
   });
@@ -480,9 +477,10 @@ describe('ExecutionOrderDrawer', () => {
       expect(screen.getAllByText('OTE-20260727-001')).toHaveLength(1);
     });
 
-    it('monta compromiso e índice por momento', () => {
+    it('monta «Siguiente paso» solo si tiene contenido, y siempre el índice', () => {
       renderDrawer({ order: detailFactory({ status }) });
-      expect(screen.getByText('Compromiso')).toBeInTheDocument();
+      // En terminal no hay ayuda, aviso ni acciones: el bloque no se pinta (§5.3).
+      expect(screen.queryAllByText('Siguiente paso')).toHaveLength(isTerminal ? 0 : 1);
       expect(screen.getByText('Requisitos')).toBeInTheDocument();
       const checklist = screen.getByRole('region', { name: 'Requisitos' });
       // Cinco requisitos de la plantilla más la línea de aprovisionamiento (bloque C).
@@ -506,9 +504,11 @@ describe('ExecutionOrderDrawer', () => {
         expect(screen.queryByRole('button', { name: 'Iniciar ejecución' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Registrar actividad' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Registrar material' })).toBeNull();
-        expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Crear seguimiento' })).toBeNull();
-        expect(screen.getByText(/La OT está cerrada/)).toBeInTheDocument();
+        expect(
+          screen.getByText('La orden está cerrada y solo puede consultarse.'),
+        ).toBeInTheDocument();
       });
     } else {
       it('shows editable controls matching allowedActions', () => {
@@ -560,18 +560,18 @@ describe('ExecutionOrderDrawer', () => {
   });
 
   // ----------------------------------------------------
-  // Block 1 — Compromiso (deduplicado: sitio/ventana/responsable viven en Resumen)
+  // Block 1 — Siguiente paso (deduplicado: los datos de la orden viven en Resumen)
   // ----------------------------------------------------
-  describe('Block 1 — Compromiso', () => {
-    it('shows site, window, responsible in Resumen and tipo/estado in Compromiso', () => {
+  describe('Block 1 — Siguiente paso', () => {
+    it('muestra los datos en Resumen y no los repite en «Siguiente paso»', () => {
       renderDrawer();
       // Sitio/responsable/plantilla están en el Resumen superior (no duplicados en Compromiso)
       expect(screen.getAllByText('Torre Norte').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Carlos López').length).toBeGreaterThanOrEqual(1);
-      const section = screen.getByRole('region', { name: 'Compromiso' });
-      expect(within(section).getByText(/Instalación/)).toBeInTheDocument();
-      // Compromiso ya no duplica sitio/ventana
-      expect(within(section).queryByText('Torre Norte')).not.toBeInTheDocument();
+      const section = screen.getByRole('region', { name: 'Siguiente paso' });
+      for (const repeated of [/^Instalación$/, 'Asignada', 'Torre Norte', 'Carlos López']) {
+        expect(within(section).queryByText(repeated)).not.toBeInTheDocument();
+      }
     });
 
     it('shows the OT number once (CA-6: the title is the OT number)', () => {
@@ -922,7 +922,7 @@ describe('ExecutionOrderDrawer', () => {
       const summary = screen.getByRole('textbox', { name: 'Resumen de cierre' });
       await user.clear(summary);
       await user.type(summary, 'Trabajo completado');
-      const closeButton = await screen.findByRole('button', { name: 'Cerrar OT' });
+      const closeButton = await screen.findByRole('button', { name: 'Cerrar orden' });
       await waitFor(() => expect(closeButton).not.toBeDisabled());
       await user.click(closeButton);
       await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
@@ -955,7 +955,7 @@ describe('ExecutionOrderDrawer', () => {
       await user.click(methodSelect);
       await user.click(screen.getByRole('option', { name: 'Firma' }));
       await waitFor(() => expect(methodSelect).toHaveTextContent('Firma'));
-      const closeButton = screen.getByRole('button', { name: 'Cerrar OT' });
+      const closeButton = screen.getByRole('button', { name: 'Cerrar orden' });
       await waitFor(() => expect(closeButton).not.toBeDisabled());
       await user.click(closeButton);
       await user.click(await screen.findByRole('button', { name: 'Confirmar cierre' }));
@@ -981,7 +981,7 @@ describe('ExecutionOrderDrawer', () => {
       await user.clear(closeSummary);
       await user.type(closeSummary, 'Trabajo completado');
       await waitFor(() => expect(closeSummary).toHaveValue('Trabajo completado'));
-      const closeButton = screen.getByRole('button', { name: 'Cerrar OT' });
+      const closeButton = screen.getByRole('button', { name: 'Cerrar orden' });
       await waitFor(() => expect(closeButton).toBeDisabled());
       const artifactSelect = screen.getByRole('combobox', { name: 'Referencia de evidencia' });
       await user.click(artifactSelect);
@@ -1016,7 +1016,7 @@ describe('ExecutionOrderDrawer', () => {
       await user.type(closeSummary, 'Trabajo completado');
       await waitFor(() => expect(closeSummary).toHaveValue('Trabajo completado'));
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Cerrar OT' })).not.toBeDisabled(),
+        expect(screen.getByRole('button', { name: 'Cerrar orden' })).not.toBeDisabled(),
       );
       expect(screen.getByRole('combobox', { name: 'Referencia de evidencia' })).toBeDisabled();
     });
@@ -1044,7 +1044,7 @@ describe('ExecutionOrderDrawer', () => {
         'Trabajo completado',
       );
       expect(onCloseOrder).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeDisabled();
       expect(screen.getByText(/firma de cliente disponible y validada/)).toBeInTheDocument();
     });
 
@@ -1060,7 +1060,7 @@ describe('ExecutionOrderDrawer', () => {
         'Trabajo completado',
       );
 
-      expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeDisabled();
       expect(
         screen.getByText(/No hay una firma de cliente disponible y validada/),
       ).toBeInTheDocument();
@@ -1402,7 +1402,7 @@ describe('ExecutionOrderDrawer', () => {
       expect(screen.getByRole('textbox', { name: 'Resumen de cierre' })).toBeInTheDocument();
       // NOT_EXECUTED no debe aparecer sin catálogo de causas
       expect(screen.queryByRole('option', { name: 'No ejecutada' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeInTheDocument();
     });
 
     it('muestra opción No ejecutada y selector de causas cuando el catálogo está disponible', async () => {
@@ -1447,7 +1447,7 @@ describe('ExecutionOrderDrawer', () => {
       });
 
       expect(screen.getAllByText('Plantilla no disponible').length).toBeGreaterThanOrEqual(1);
-      expect(screen.queryByRole('button', { name: 'Cerrar OT' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cerrar orden' })).not.toBeInTheDocument();
       expect(
         screen.getByText(/No es posible validar los requisitos de cierre/),
       ).toBeInTheDocument();
@@ -1513,8 +1513,10 @@ describe('ExecutionOrderDrawer', () => {
           completion: { progress: 100, closedAt: '2026-07-27T15:30:00.000Z' },
         }),
       });
-      expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
-      expect(screen.getByText(/La OT está cerrada/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
+      expect(
+        screen.getByText('La orden está cerrada y solo puede consultarse.'),
+      ).toBeInTheDocument();
     });
 
     it('shows confirmation dialog before closing', async () => {
@@ -1531,7 +1533,7 @@ describe('ExecutionOrderDrawer', () => {
       await user.type(textarea, 'Trabajo completado exitosamente');
 
       // Wait for the button to be enabled
-      const closeBtn = await screen.findByRole('button', { name: 'Cerrar OT' });
+      const closeBtn = await screen.findByRole('button', { name: 'Cerrar orden' });
       await waitFor(() => expect(closeBtn).not.toBeDisabled());
 
       // Click the close button to open confirmation
@@ -1576,7 +1578,7 @@ describe('ExecutionOrderDrawer', () => {
           );
         }
         await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
-        await user.click(await screen.findByRole('button', { name: 'Cerrar OT' }));
+        await user.click(await screen.findByRole('button', { name: 'Cerrar orden' }));
         await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
       }
 
@@ -1674,7 +1676,7 @@ describe('ExecutionOrderDrawer', () => {
   // Blocked state
   // ----------------------------------------------------
   describe('Blocked state', () => {
-    it('muestra el estado bloqueado sin motivo y la leyenda de desbloqueo no disponible', () => {
+    it('muestra el estado bloqueado sin motivo y ofrece desbloquear a quien ejecuta', () => {
       renderDrawer({
         order: detailFactory({
           status: ExecutionOrderStatus.BLOCKED,
@@ -1682,32 +1684,18 @@ describe('ExecutionOrderDrawer', () => {
         }),
         activities: activitiesFactory(),
       });
-      // The status badge should say "Bloqueada" (appears in ExecutionOrderSummary and Block 1)
-      const matches = screen.getAllByText('Bloqueada');
-      expect(matches.length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText('Desbloqueo no disponible')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Desbloquear OT' })).toBeNull();
+      // Etiqueta única en el resumen (§5.2).
+      expect(screen.getAllByText('Bloqueada')).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Desbloquear orden' })).toBeInTheDocument();
+      expect(screen.queryByText('Desbloqueo no disponible')).toBeNull();
     });
 
-    // UX v1.1 §4/§5 (adenda A1): si UNBLOCK está en allowedActions se declara «Desbloqueo no
-    // disponible» aunque el cliente no cablee el handler (en producción nunca se cablea);
-    // si UNBLOCK no se ofrece, la leyenda tampoco aparece. Nunca hay un botón ficticio.
-    it('declara el desbloqueo no disponible solo si UNBLOCK está ofrecido, sin controles ficticios', () => {
-      const { unmount } = renderDrawer({
-        order: detailFactory({ status: ExecutionOrderStatus.BLOCKED, allowedActions: ['UNBLOCK'] }),
-        onBlock: undefined as never,
-        onUnblock: undefined as never,
-      });
-
-      expect(screen.queryByRole('button', { name: 'Bloquear OT' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Desbloquear OT' })).toBeNull();
-      expect(screen.getByText('Desbloqueo no disponible')).toBeInTheDocument();
-      unmount();
-
+    it('sin UNBLOCK en allowedActions no hay botón de desbloqueo ni alerta', () => {
       renderDrawer({
         order: detailFactory({ status: ExecutionOrderStatus.BLOCKED, allowedActions: [] }),
       });
-      expect(screen.queryByText('Desbloqueo no disponible')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Desbloquear orden' })).toBeNull();
+      expect(screen.queryByText(/[Dd]esbloqueo no disponible/)).toBeNull();
     });
   });
 
@@ -1723,7 +1711,7 @@ describe('ExecutionOrderDrawer', () => {
     it('has labelled sections for each block', () => {
       renderDrawer();
       // Each section has an aria-labelledby pointing to its heading
-      const sectionLabels = ['Compromiso', 'Requisitos', 'Cierre'];
+      const sectionLabels = ['Siguiente paso', 'Requisitos', 'Cierre'];
       sectionLabels.forEach((label) => {
         expect(screen.getByRole('region', { name: label })).toBeInTheDocument();
       });
@@ -1753,7 +1741,7 @@ describe('ExecutionOrderDrawer', () => {
       expect(screen.getByRole('button', { name: /^Registrar actividad para / })).toBeDisabled();
       selectRequirementLine('Serial ONT');
       expect(screen.getByRole('button', { name: /^Registrar serial ONT para / })).toBeDisabled();
-      expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Crear seguimiento' })).toBeNull();
     });
   });
@@ -1780,7 +1768,7 @@ describe('ExecutionOrderDrawer', () => {
         expect(
           screen.queryByRole('button', { name: 'Registrar material' }),
         ).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Cerrar OT' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cerrar orden' })).not.toBeInTheDocument();
       },
     );
 
@@ -1991,7 +1979,12 @@ describe('ExecutionOrderDrawer', () => {
       const section = screen.getByRole('region', { name: 'Cierre' });
 
       expect(within(section).getByText(warning)).toBeInTheDocument();
-      expect(within(section).getByText(/crear una de seguimiento/)).toBeInTheDocument();
+      expect(
+        within(section).getByText(
+          'Si lo rechaza después de cerrar, ya no podrás corregirlo en esta orden.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(section).queryByText(/seguimiento/)).toBeNull();
       // Abrir la OT no consulta inventario: el nombre llega al empezar a cerrar.
       expect(inventoryApi.getItem).not.toHaveBeenCalled();
       fireEvent.change(within(section).getByLabelText(/Resumen de cierre/), {

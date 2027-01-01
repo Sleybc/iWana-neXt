@@ -179,7 +179,7 @@ describe('OLA1 regresión portal — caso 7: IN_PROGRESS sin alerta (CA-03)', ()
     });
 
     expect(screen.queryByText('No puedes iniciar esta orden')).toBeNull();
-    expect(screen.getByText(/seguir el avance/)).toBeInTheDocument();
+    expect(screen.getByText(/Sigue el avance/)).toBeInTheDocument();
   });
 
   it('R7-observador: la alerta no se renderiza para el observador en IN_PROGRESS', () => {
@@ -203,7 +203,7 @@ describe('OLA1 regresión portal — caso 8: supervisor sin copy de técnico (CA
       }),
     });
 
-    expect(screen.getByText(/asigna o reasigna/)).toBeInTheDocument();
+    expect(screen.getByText(/Asigna o cambia el responsable/)).toBeInTheDocument();
     expect(screen.queryByText('No puedes iniciar esta orden')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Iniciar ejecución' })).toBeNull();
     expect(screen.queryByText(/Solo el técnico asignado/)).toBeNull();

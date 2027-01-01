@@ -2,7 +2,8 @@
 // Tabla operativa de la bandeja de OT — contrato de componente
 // docs/specs/2026-09-13-mod11-operaciones-tablas-operativas-contrato-componente.md
 // v1.3 (enmienda 2026-11-19, decisión del usuario): 6 columnas — Orden
-// (número + tipo de trabajo) y Estado (+ resultado); Cliente intacta (CA-8).
+// (número + tipo de trabajo) y Estado (una sola etiqueta, spec 2027-01-01 §5.2);
+// Cliente intacta (CA-8).
 // v1.0 (AI-DS-OWNER, congelado): 8 columnas de la proyección
 // `ExecutionOrderListItem` (§7.2), un solo pie elegido por el discriminador
 // `pagination.randomAccess` (§5, `OperationsTableFooter`), skeleton con forma
@@ -40,18 +41,13 @@ import {
 import type { ExecutionOrderListItem } from '@/lib/api-client';
 import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
-import {
-  EXECUTION_ORDER_RESULT_LABELS,
-  EXECUTION_ORDER_RESULT_VARIANTS,
-  EXECUTION_ORDER_STATUS_LABELS,
-  EXECUTION_ORDER_STATUS_VARIANTS,
-  EXECUTION_ORDER_WORK_TYPE_LABELS,
-} from './operations-labels';
+import { EXECUTION_ORDER_WORK_TYPE_LABELS } from './operations-labels';
+import { getExecutionOrderStateLabel } from './execution-order-state-label';
 import { getExecutionOrderWindowAbsence } from './execution-order-window-copy';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatExecutionOrderWindow } from './execution-order-window-relative';
 
-const ORDERS_RESOURCE = { singular: 'orden de ejecución', plural: 'órdenes de ejecución' } as const;
+const ORDERS_RESOURCE = { singular: 'orden de trabajo', plural: 'órdenes de trabajo' } as const;
 const ORDERS_COLUMN_COUNT = 6;
 /** Tope de filas skeleton de la carga inicial (contrato §6.5). */
 const SKELETON_ROW_LIMIT = 8;
@@ -92,10 +88,10 @@ export function ExecutionOrdersTable({
       {/* F · Móvil (spec 2026-11-19 §3 F): desde `md` la tabla; por debajo, la
           misma lista como tarjetas (`DataList`), sin desplazamiento lateral. */}
       <Table
-        caption="Bandeja de órdenes de ejecución"
+        caption="Bandeja de órdenes de trabajo"
         className="max-md:hidden"
         busy={refreshing}
-        busyLabel="Actualizando órdenes de ejecución…"
+        busyLabel="Actualizando órdenes de trabajo…"
       >
         <TableHeader>
           <TableRow>
@@ -128,7 +124,7 @@ export function ExecutionOrdersTable({
                       {EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType]}
                     </span>
                   </TableCell>
-                  {/* Estado con su resultado al lado cuando existe. */}
+                  {/* Una sola etiqueta: estado, resultado y anulación (spec 2027-01-01 §5.2). */}
                   <TableCell className="whitespace-nowrap">
                     <OrderStatus order={order} />
                   </TableCell>
@@ -145,9 +141,9 @@ export function ExecutionOrdersTable({
       </Table>
 
       <DataList
-        label="Órdenes de ejecución"
+        label="Órdenes de trabajo"
         loading={isLoading && orders.length === 0}
-        loadingLabel="Cargando órdenes de ejecución…"
+        loadingLabel="Cargando órdenes de trabajo…"
       >
         {showRows
           ? orders.map((order) => (
@@ -157,7 +153,7 @@ export function ExecutionOrdersTable({
                 onActivate={() => onOpenRow(order)}
                 title={<OrderNumberLink order={order} onOpenRow={onOpenRow} />}
                 subtitle={`Tipo de trabajo: ${EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType]}`}
-                meta={<OrderStatus order={order} captioned />}
+                meta={<OrderStatus order={order} />}
                 fields={[
                   { label: 'Ventana', value: <WindowValue order={order} /> },
                   { label: 'Asignado a', value: order.assignee?.displayLabel ?? 'Sin asignar' },
@@ -198,29 +194,9 @@ function OrderNumberLink({
   );
 }
 
-/** `captioned`: en la tarjeta el rótulo «Resultado:» se ve; en la tabla lo da el encabezado. */
-function OrderStatus({
-  order,
-  captioned = false,
-}: {
-  order: ExecutionOrderListItem;
-  captioned?: boolean;
-}) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Badge variant={EXECUTION_ORDER_STATUS_VARIANTS[order.status]}>
-        {EXECUTION_ORDER_STATUS_LABELS[order.status]}
-      </Badge>
-      {order.result ? (
-        <>
-          <span className={captioned ? 'text-xs' : 'sr-only'}>Resultado:</span>
-          <Badge variant={EXECUTION_ORDER_RESULT_VARIANTS[order.result]}>
-            {EXECUTION_ORDER_RESULT_LABELS[order.result]}
-          </Badge>
-        </>
-      ) : null}
-    </span>
-  );
+function OrderStatus({ order }: { order: ExecutionOrderListItem }) {
+  const { label, variant } = getExecutionOrderStateLabel(order);
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 /**

@@ -4,7 +4,12 @@
 // Cubre CA-04 (Atrás restaura el estado) y CA-09 (filtros por tipo, responsable
 // y ticket) en su capa de serialización.
 import { TaskStatus, TaskType } from '@iwana/shared';
-import { parseTasksInboxQuery, serializeTasksInboxQuery } from './tasks-query';
+import {
+  parseTasksInboxQuery,
+  resolveTaskQueue,
+  serializeTasksInboxQuery,
+  taskQueueFilters,
+} from './tasks-query';
 
 describe('tasks-query', () => {
   describe('parseTasksInboxQuery', () => {
@@ -116,6 +121,32 @@ describe('tasks-query', () => {
 
       const parsed = parseTasksInboxQuery(new URLSearchParams(serializeTasksInboxQuery(source)));
       expect(parsed).toEqual(source);
+    });
+  });
+
+  describe('colas del paso 1', () => {
+    it.each([
+      [{}, 'ALL'],
+      [{ status: TaskStatus.IN_PROGRESS }, 'IN_PROGRESS'],
+      [{ status: TaskStatus.BLOCKED }, 'BLOCKED'],
+      [{ responsibleRefId: 'me' }, 'MINE'],
+      [{ status: TaskStatus.RESOLVED }, 'ALL'],
+      [{ responsibleRefId: 'other' }, 'ALL'],
+      [{ responsibleRefId: 'me', status: TaskStatus.BLOCKED }, 'ALL'],
+    ])('%o deja pulsada %s', (query, queue) => {
+      expect(resolveTaskQueue(query, 'me')).toBe(queue);
+    });
+
+    it('cada cola reemplaza estado y responsable, y se vuelve a derivar igual', () => {
+      for (const queue of ['ALL', 'MINE', 'IN_PROGRESS', 'BLOCKED'] as const) {
+        const { status, responsibleRefId } = taskQueueFilters(queue, 'me');
+        expect(
+          resolveTaskQueue(
+            { ...(status ? { status } : {}), ...(responsibleRefId ? { responsibleRefId } : {}) },
+            'me',
+          ),
+        ).toBe(queue);
+      }
     });
   });
 });

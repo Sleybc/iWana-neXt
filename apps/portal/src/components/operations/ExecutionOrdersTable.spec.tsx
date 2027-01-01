@@ -22,7 +22,6 @@ import { toZonedIso, todayKey } from '@/lib/agenda-time';
 import { ExecutionOrdersTable } from './ExecutionOrdersTable';
 
 const COMPANY_ZONE = 'America/Bogota';
-import { EXECUTION_ORDER_RESULT_LABELS, EXECUTION_ORDER_STATUS_LABELS } from './operations-labels';
 import type { OperationsTablePagination } from './operations-table-pagination';
 
 jest.mock('@/components/shared/company-zone', () =>
@@ -75,9 +74,9 @@ const loadMorePagination: OperationsTablePagination = {
   onLoadMore: jest.fn(),
 };
 
-const tableName = 'Bandeja de órdenes de ejecución';
+const tableName = 'Bandeja de órdenes de trabajo';
 const getTable = () => within(screen.getByRole('table', { name: tableName }));
-const getList = () => within(screen.getByRole('list', { name: 'Órdenes de ejecución' }));
+const getList = () => within(screen.getByRole('list', { name: 'Órdenes de trabajo' }));
 
 function renderTable(props: Partial<ComponentProps<typeof ExecutionOrdersTable>> = {}) {
   return render(
@@ -99,7 +98,7 @@ describe('ExecutionOrdersTable', () => {
     jest.clearAllMocks();
   });
 
-  it('pinta las 6 columnas (enmienda: Orden funde tipo de trabajo, Estado funde resultado) y los ocho datos', () => {
+  it('pinta las 6 columnas (Orden funde tipo de trabajo; Estado, una sola etiqueta) y sus datos', () => {
     renderTable();
 
     expect(getTable().getAllByRole('columnheader')).toHaveLength(6);
@@ -122,12 +121,12 @@ describe('ExecutionOrdersTable', () => {
     expect(getTable().getByText('Bogotá')).toBeInTheDocument();
   });
 
-  it('sin resultado ni municipio pinta «—» (contrato §7.2)', () => {
+  it('sin municipio pinta «—» (contrato §7.2)', () => {
     renderTable({
       orders: [buildOrder({ result: undefined, municipality: null })],
     });
 
-    // Sin resultado, Estado muestra solo el estado; el municipio vacío sigue en «—».
+    // El municipio vacío sigue en «—».
     const row = getTable().getByRole('row', { name: /OT-0001/ });
     const cells = within(row).getAllByRole('cell');
     expect(within(cells[5] as HTMLElement).getByText('—')).toBeInTheDocument();
@@ -135,27 +134,37 @@ describe('ExecutionOrdersTable', () => {
     expect(screen.queryByText('Resultado:')).not.toBeInTheDocument();
   });
 
-  it('con resultado, Estado pinta el estado y el resultado con su rótulo móvil', () => {
-    renderTable({
-      orders: [
-        buildOrder({
-          status: ExecutionOrderStatus.COMPLETED,
-          result: ExecutionOrderResult.EXECUTED,
-        }),
-      ],
-    });
+  // CA-9 (spec 2027-01-01 §5.2): una sola etiqueta en tabla y tarjeta.
+  it.each([
+    [ExecutionOrderStatus.CREATED, undefined, false, 'Creada'],
+    [ExecutionOrderStatus.ASSIGNED, undefined, false, 'Asignada'],
+    [ExecutionOrderStatus.EN_ROUTE, undefined, false, 'En ruta'],
+    [ExecutionOrderStatus.IN_PROGRESS, undefined, false, 'En progreso'],
+    [ExecutionOrderStatus.BLOCKED, undefined, false, 'Bloqueada'],
+    [ExecutionOrderStatus.COMPLETED, ExecutionOrderResult.EXECUTED, false, 'Ejecutada'],
+    [
+      ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
+      ExecutionOrderResult.EXECUTED_WITH_OBSERVATIONS,
+      false,
+      'Ejecutada con observaciones',
+    ],
+    [
+      ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
+      ExecutionOrderResult.REQUIRES_FOLLOW_UP,
+      false,
+      'Requiere seguimiento',
+    ],
+    [ExecutionOrderStatus.NOT_EXECUTED, ExecutionOrderResult.NOT_EXECUTED, false, 'No ejecutada'],
+    [ExecutionOrderStatus.CANCELLED, ExecutionOrderResult.CANCELLED, false, 'Cancelada'],
+    [ExecutionOrderStatus.CANCELLED, ExecutionOrderResult.CANCELLED, true, 'Anulada'],
+  ])('%s con resultado %s (anulada: %s) dice solo «%s»', (status, result, annulled, label) => {
+    renderTable({ orders: [buildOrder({ status, result, annulled })] });
 
     const row = getTable().getByRole('row', { name: /OT-0001/ });
-    const statusCell = within(row).getAllByRole('cell')[1] as HTMLElement;
-    expect(statusCell).toHaveTextContent(
-      EXECUTION_ORDER_STATUS_LABELS[ExecutionOrderStatus.COMPLETED],
-    );
-    expect(statusCell).toHaveTextContent(
-      EXECUTION_ORDER_RESULT_LABELS[ExecutionOrderResult.EXECUTED],
-    );
-    // En la tabla el rótulo es solo para lectores (lo da el encabezado); en la tarjeta se ve.
-    expect(within(statusCell).getByText('Resultado:').className).toMatch(/(^|\s)sr-only(\s|$)/);
-    expect(getList().getByText('Resultado:').className).not.toMatch(/sr-only/);
+    expect(within(row).getAllByRole('cell')[1]).toHaveTextContent(new RegExp(`^${label}$`));
+    expect(getList().getByText(label)).toBeInTheDocument();
+    expect(getList().queryAllByText(label)).toHaveLength(1);
+    expect(screen.queryByText('Resultado:')).not.toBeInTheDocument();
   });
 
   describe('ventana nula (E4, contrato v1.2 §7.2 col. 5)', () => {
@@ -354,7 +363,7 @@ describe('ExecutionOrdersTable', () => {
     const table = screen.getByRole('table', { name: tableName });
     expect(table.closest('div')?.className).toMatch(/max-md:hidden/);
     expect(table.className).not.toMatch(/(^|\s)min-w-/);
-    const list = screen.getByRole('list', { name: 'Órdenes de ejecución' });
+    const list = screen.getByRole('list', { name: 'Órdenes de trabajo' });
     expect(list.parentElement?.className).toMatch(/(^|\s)md:hidden(\s|$)/);
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
     // Sin scroll horizontal bajo `md`: el contenedor que scrollea es el de la tabla y está oculto allí.
@@ -435,9 +444,9 @@ describe('ExecutionOrdersTable', () => {
   it('CA-05 / ADR-065 §6: con randomAccess true monta SOLO el pager numerado', () => {
     renderTable({ pagination: pagedPagination });
 
-    expect(screen.getByText('Mostrando 21–40 de 45 órdenes de ejecución')).toBeInTheDocument();
+    expect(screen.getByText('Mostrando 21–40 de 45 órdenes de trabajo')).toBeInTheDocument();
     expect(
-      screen.getByRole('navigation', { name: 'Paginación de órdenes de ejecución' }),
+      screen.getByRole('navigation', { name: 'Paginación de órdenes de trabajo' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
   });
@@ -447,7 +456,7 @@ describe('ExecutionOrdersTable', () => {
 
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
     expect(
-      screen.queryByRole('navigation', { name: 'Paginación de órdenes de ejecución' }),
+      screen.queryByRole('navigation', { name: 'Paginación de órdenes de trabajo' }),
     ).not.toBeInTheDocument();
   });
 
@@ -459,7 +468,7 @@ describe('ExecutionOrdersTable', () => {
       total: 8,
     });
 
-    expect(screen.getByText('8 órdenes de ejecución')).toBeInTheDocument();
+    expect(screen.getByText('8 órdenes de trabajo')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Siguiente' })).not.toBeInTheDocument();
   });
 
@@ -468,7 +477,7 @@ describe('ExecutionOrdersTable', () => {
 
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('navigation', { name: 'Paginación de órdenes de ejecución' }),
+      screen.queryByRole('navigation', { name: 'Paginación de órdenes de trabajo' }),
     ).not.toBeInTheDocument();
   });
 

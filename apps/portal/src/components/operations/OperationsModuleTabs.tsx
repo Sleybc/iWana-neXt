@@ -36,7 +36,7 @@ const OPERATIONS_MODULE_TABS: readonly OperationsModuleTab[] = [
   },
   {
     href: '/dashboard/operations/execution-orders',
-    label: 'Órdenes de ejecución',
+    label: 'Órdenes de trabajo',
     permission: EXECUTION_ORDERS_READ_PERMISSIONS,
   },
 ];

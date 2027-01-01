@@ -126,7 +126,9 @@ Volver a subir su ZIP ya no lo crea: se reconoce por la huella del documento que
 | Seguridad · boundaries · pruebas ajustadas | GO en segunda pasada · sin violaciones · sin regresiones |
 | E2E con API real: importación y supresión (4 specs) | 13 de 13 en `0d6ae9b3` |
 | CI de `0d6ae9b3` (53018838105) | Rojo ajeno a esta entrega: `useOfferActivation.spec.ts` dependía del plazo de `waitFor`. Corregido en el commit siguiente |
-| Sin verificar | Recorrido en navegador de este caso |
+| G6.5 en `442f1cb7` | GO: CI 53022848991 (23/23) y smoke 53022848919 |
+| Estable | `442f1cb7` desde el 2026-12-31 14:28, corte de unos 20 s, CA-11 93/93, sin migraciones |
+| Sin verificar | Recorrido en navegador de este caso, y el caso con datos en el estable |
 
 | Deuda o riesgo aceptado | Gravedad |
 |---|---|

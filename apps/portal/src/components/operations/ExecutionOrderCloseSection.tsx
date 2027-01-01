@@ -2,14 +2,14 @@
 
 import type { ReactNode } from 'react';
 import { Camera, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
-import { ExecutionOrderResult } from '@iwana/shared';
+import { AccessPermissionKey, ExecutionOrderResult } from '@iwana/shared';
 import type { ExecutionOrderTemplateVersion } from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Input,
   RadioCardGroup,
@@ -25,11 +25,7 @@ import { getTerminalHelp } from './execution-order-commitment-copy';
 import type { ExecutionOrderCloseError } from './execution-order-console-types';
 import { canInteract, isTerminalStatus } from './execution-order-moment';
 import { getExecutionOrderCompletionDisplay } from './execution-order-view';
-import {
-  EXECUTION_ORDER_RESULT_LABELS,
-  EXECUTION_ORDER_RESULT_VARIANTS,
-  formatTaskDateTime,
-} from './operations-labels';
+import { formatTaskDateTime } from './operations-labels';
 import type { ExecutionOrderCloseForm } from './use-execution-order-close-form';
 import { ExecutionOrderPendingConsumptionNotice } from './ExecutionOrderPendingConsumptionNotice';
 import type { ExecutionOrderItemUsage } from '@iwana/shared';
@@ -82,6 +78,9 @@ export function ExecutionOrderCloseSection({
   evidenceUnavailable = false,
 }: ExecutionOrderCloseSectionProps) {
   const timeZone = useOptionalCompanyTimeZone();
+  const canSupervise = usePermissions().hasPermission(
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+  );
   const terminal = isTerminalStatus(order.status);
   const canClose = template !== null && order.allowedActions?.includes('CLOSE') === true;
   const completion = getExecutionOrderCompletionDisplay(order.completion);
@@ -157,7 +156,7 @@ export function ExecutionOrderCloseSection({
       {terminal ? (
         <div className="mt-3">
           <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            La OT está cerrada y solo puede consultarse.
+            La orden está cerrada y solo puede consultarse.
           </p>
           {closeErrorAlert}
           <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
@@ -165,15 +164,9 @@ export function ExecutionOrderCloseSection({
               status: order.status,
               allowedActions: order.allowedActions,
               assigneePresent,
+              canSupervise,
             })}
           </p>
-          {order.result && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Badge variant={EXECUTION_ORDER_RESULT_VARIANTS[order.result]}>
-                {EXECUTION_ORDER_RESULT_LABELS[order.result] ?? 'Resultado registrado'}
-              </Badge>
-            </div>
-          )}
           {order.completion.closedAt && (
             <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Cerrada el {formatTaskDateTime(order.completion.closedAt, timeZone)}
@@ -413,7 +406,7 @@ export function ExecutionOrderCloseSection({
                 form.setCloseConfirmOpen(true);
               }}
             >
-              Cerrar OT
+              Cerrar orden
             </Button>
           ) : (
             <Alert
@@ -445,7 +438,7 @@ export function ExecutionOrderCloseSection({
             >
               <AlertTitle>Confirmar cierre</AlertTitle>
               <AlertDescription>
-                Esta acción es definitiva. No podrás editar la OT después del cierre.
+                Esta acción es definitiva. No podrás editar la orden después del cierre.
               </AlertDescription>
               {form.closeValidationError && (
                 <p

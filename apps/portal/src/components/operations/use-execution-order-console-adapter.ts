@@ -17,6 +17,11 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import type { RequirementActionDescriptor } from './execution-order-actions';
+import {
+  EXECUTION_ORDER_COMMAND_COPY,
+  executionOrderCommandNeedsReread,
+  type ExecutionOrderCommand,
+} from './execution-order-command-copy';
 import type {
   ExecutionOrderCloseError,
   ExecutionOrderItemOption,
@@ -64,6 +69,41 @@ interface ExecutionOrderMutationContext {
 // 2. El efecto de montaje que leía `window.location.search` (:716-725) no se
 //    traslada: `ExecutionOrdersClient` lee `useSearchParams()` y dispara
 //    `openExecutionOrder` (dictamen G3 §3.3).
+function sendExecutionOrderCommand(
+  id: string,
+  command: ExecutionOrderCommand,
+  version: number,
+  idempotencyKey: string,
+) {
+  switch (command.kind) {
+    case 'block':
+      return tasksApi.executionOrders.block(
+        id,
+        { reasonCode: command.reasonCode },
+        version,
+        idempotencyKey,
+      );
+    case 'unblock':
+      return tasksApi.executionOrders.unblock(
+        id,
+        { resolutionCode: command.resolutionCode },
+        version,
+        idempotencyKey,
+      );
+    default:
+      return tasksApi.executionOrders.assign(
+        id,
+        {
+          assigneeType: 'TECHNICIAN',
+          assigneeId: command.assigneeId,
+          ...(command.reason ? { reason: command.reason } : {}),
+        },
+        version,
+        idempotencyKey,
+      );
+  }
+}
+
 /**
  * Los ~26 estados de OT + `offline` y los 12 handlers de la consola, extraídos
  * verbatim del monolito. El consumidor (`ExecutionOrdersClient`) monta el
@@ -522,6 +562,39 @@ export function useExecutionOrderConsoleAdapter() {
     }
   }
 
+  /**
+   * Asignar, reasignar, bloquear y desbloquear. Rechaza con el error para que el
+   * diálogo lo explique sin cerrarse; si la orden quedó vieja, antes la relee y,
+   * de no poder releerla, rechaza como fallo genérico.
+   */
+  async function handleRunExecutionOrderCommand(
+    command: ExecutionOrderCommand,
+    idempotencyKey: string,
+  ) {
+    if (!selectedExecutionOrder) return;
+    const context: ExecutionOrderMutationContext = {
+      order: selectedExecutionOrder,
+      requestSequence: executionOrderRequestSeqRef.current,
+    };
+    const { id, version } = context.order;
+    setExecutionOrderError(null);
+    setExecutionOrderSuccess(null);
+    try {
+      await sendExecutionOrderCommand(id, command, version, idempotencyKey);
+    } catch (error) {
+      if (executionOrderCommandNeedsReread(error)) {
+        const before = refreshedOrderRef.current;
+        await refreshExecutionOrder(id, 'command');
+        if (refreshedOrderRef.current === before) throw new Error('No se pudo releer la orden.');
+      }
+      throw error;
+    }
+    await refreshExecutionOrder(id, 'command');
+    if (isCurrentExecutionOrderMutation(context)) {
+      setExecutionOrderSuccess(EXECUTION_ORDER_COMMAND_COPY[command.kind].success);
+    }
+  }
+
   async function handleRegisterExecutionOrderFieldWork(payload: RegisterActivityCommand) {
     const context = beginExecutionOrderMutation();
     if (!context) return false;
@@ -849,6 +922,7 @@ export function useExecutionOrderConsoleAdapter() {
     loadMoreExecutionOrderEvidence,
     loadMoreExecutorCustody,
     handleStartExecutionOrder,
+    handleRunExecutionOrderCommand,
     handleRegisterExecutionOrderFieldWork,
     handleUpdateExecutionOrderFieldWork,
     handleDeleteExecutionOrderFieldWork,

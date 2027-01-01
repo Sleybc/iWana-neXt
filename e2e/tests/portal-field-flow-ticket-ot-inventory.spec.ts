@@ -1054,7 +1054,9 @@ async function runOperationsCloseFlow(page: import('@playwright/test').Page, sta
 
   await page.getByRole('button', { name: 'Iniciar ejecución' }).click();
   await expect(
-    page.getByRole('region', { name: 'Compromiso' }).getByText('En progreso', { exact: true }),
+    page
+      .getByRole('region', { name: 'Resumen de la orden de trabajo' })
+      .getByText('En progreso', { exact: true }),
   ).toBeVisible();
   expect(custodyRequests).toHaveLength(0);
 
@@ -1087,23 +1089,23 @@ async function runOperationsCloseFlow(page: import('@playwright/test').Page, sta
   await expect(page.getByText(/Cantidad: 1/)).toBeVisible();
   await expect(page.getByLabel('Referencia de evidencia')).toBeVisible();
   // La × de la capa de la OT y el botón que finaliza la orden (irreversible) tienen nombres
-  // distintos: «Cerrar detalle de OT-…» frente a «Cerrar OT».
+  // distintos: «Cerrar detalle de OT-…» frente a «Cerrar orden».
   await expect(page.getByRole('button', { name: /^Cerrar detalle de OT-/u })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Cerrar OT', exact: true })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Cerrar OT', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Cerrar orden', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Cerrar orden', exact: true })).toBeDisabled();
 
   await selectComboboxOption(page, 'Referencia de evidencia', /Firma del cliente/);
   await selectComboboxOption(page, 'Forma de aceptación', 'Firma');
   await page
     .getByLabel('Resumen de cierre')
     .fill('Instalación finalizada con validación del cliente.');
-  await page.getByRole('button', { name: 'Cerrar OT', exact: true }).click();
+  await page.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmar cierre' }).click();
 
   await expect(
     page
       .getByRole('region', { name: 'Cierre' })
-      .getByText('La OT está cerrada y solo puede consultarse.', { exact: true }),
+      .getByText('La orden está cerrada y solo puede consultarse.', { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Cierre' }).getByText(/Cerrada el/)).toBeVisible();
   expect(state.executionOrder.result).toBe('EXECUTED');
@@ -1163,7 +1165,7 @@ test('avisa del material sin confirmar antes de cerrar, sin bloquear ni desborda
   await selectComboboxOption(page, 'Forma de aceptación', 'Firma');
   await page.getByLabel('Resumen de cierre').fill('Instalación finalizada.');
   await expect(section.getByText('ONT Huawei HG8245 · serial ONT-FIELD-001')).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Cerrar OT' })).toBeEnabled();
+  await expect(section.getByRole('button', { name: 'Cerrar orden' })).toBeEnabled();
 
   const captures = process.env.IWANA_CAPTURES;
   for (const width of [1440, 390]) {

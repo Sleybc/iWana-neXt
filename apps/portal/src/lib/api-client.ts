@@ -212,6 +212,9 @@ import {
   type ReverseItemUsageCommand,
   type CloseExecutionOrderCommand,
   type RegisterEvidenceCommand,
+  type AssignExecutionOrderCommand,
+  type BlockExecutionOrderCommand,
+  type UnblockExecutionOrderCommand,
   type EvidenceAssetReceipt,
   type ExecutionOrderTemplateVersion,
   type ExecutionOrderTemplateInUse,
@@ -8769,6 +8772,60 @@ export const tasksApi = {
         tenantSlug,
       );
     },
+
+    assign: (
+      id: string,
+      dto: AssignExecutionOrderCommand,
+      currentVersion: number,
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<ExecutionOrderRecord>(
+        `/tasks/execution-orders/${id}/assign`,
+        {
+          method: 'POST',
+          headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
+
+    block: (
+      id: string,
+      dto: BlockExecutionOrderCommand,
+      currentVersion: number,
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<ExecutionOrderRecord>(
+        `/tasks/execution-orders/${id}/block`,
+        {
+          method: 'POST',
+          headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
+
+    unblock: (
+      id: string,
+      dto: UnblockExecutionOrderCommand,
+      currentVersion: number,
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<ExecutionOrderRecord>(
+        `/tasks/execution-orders/${id}/unblock`,
+        {
+          method: 'POST',
+          headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
 
     close: (id: string, dto: CloseExecutionOrderDto, currentVersion: number, tenantSlug?: string) =>
       request<ExecutionOrderRecord>(

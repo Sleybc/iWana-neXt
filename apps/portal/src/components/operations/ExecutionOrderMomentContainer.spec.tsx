@@ -317,7 +317,7 @@ describe('CA-10 — matriz de 4 momentos x 3 lentes (UX §4)', () => {
       { lens: LENSES[1], copy: EXECUTOR_COPY },
       {
         lens: LENSES[2],
-        copy: 'La orden está bloqueada. Coordina con el equipo de campo el siguiente paso.',
+        copy: 'Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.',
       },
     ])(
       'lente $lens.name: título único, copy de UX §5 y ninguna alusión a un motivo',
@@ -330,11 +330,12 @@ describe('CA-10 — matriz de 4 momentos x 3 lentes (UX §4)', () => {
       },
     );
 
-    it('con UNBLOCK ofrecido declara «Desbloqueo no disponible» y no crea una captura de motivo', () => {
+    it('con UNBLOCK y sin manejador no pinta botón, alerta ni captura de motivo', () => {
       renderDrawer({
         order: detail({ status: ExecutionOrderStatus.BLOCKED, allowedActions: ['UNBLOCK'] }),
       });
-      expect(screen.getByText('Desbloqueo no disponible')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Desbloquear orden' })).toBeNull();
+      expect(screen.queryByText('Desbloqueo no disponible')).toBeNull();
       expect(document.querySelector('form')).toBeNull();
       expect(screen.queryByRole('textbox')).toBeNull();
     });
@@ -342,8 +343,8 @@ describe('CA-10 — matriz de 4 momentos x 3 lentes (UX §4)', () => {
 
   it.each(MOMENTS[3].statuses)('terminal (%s): resultado y expediente en lectura', (status) => {
     renderDrawer({ order: detail({ status, allowedActions: [...REGISTER, 'CLOSE'] }) });
-    expect(screen.getByText('La OT está cerrada y solo puede consultarse.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+    expect(screen.getByText('La orden está cerrada y solo puede consultarse.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
     expect(screen.queryByLabelText('Resumen de cierre')).toBeNull();
     expect(document.querySelector('form')).toBeNull();
     // Las líneas del índice se pueden elegir para leer; ningún botón de captura.
@@ -451,7 +452,7 @@ describe('Checklist como índice con cuatro estados (UX §3.2)', () => {
     const optionalRequirement = screen.getByRole('listitem', { name: /^Material opcional:/ });
     expect(optionalRequirement).toHaveTextContent('Sin registrar');
     expect(optionalRequirement).toHaveTextContent('Opcional');
-    const closeButton = screen.getByRole('button', { name: 'Cerrar OT' });
+    const closeButton = screen.getByRole('button', { name: 'Cerrar orden' });
     expect(closeButton).toBeDisabled();
 
     selectRequirementLine('Material opcional');
@@ -462,7 +463,7 @@ describe('Checklist como índice con cuatro estados (UX §3.2)', () => {
     expect(screen.getByRole('listitem', { name: /^Material opcional:/ })).toHaveTextContent(
       'Sin registrar',
     );
-    expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeDisabled();
   });
 
   it('sin completion.requirements todo el índice queda «Estado no disponible», sin acciones', () => {
@@ -883,9 +884,9 @@ describe('Foco del índice: volver a pulsar la línea activa no roba el foco de 
   });
 });
 
-// Ola 4 · B6 H3 (v2.35 E1, WCAG 2.5.3): la × del panel y «Cerrar OT» conviven con nombres distintos.
-describe('Nombre accesible de la × frente a «Cerrar OT»', () => {
-  it('con la orden en progreso la × cierra el detalle y «Cerrar OT» sigue siendo otro botón', () => {
+// Ola 4 · B6 H3 (v2.35 E1, WCAG 2.5.3): la × del panel y «Cerrar orden» conviven con nombres distintos.
+describe('Nombre accesible de la × frente a «Cerrar orden»', () => {
+  it('con la orden en progreso la × cierra el detalle y «Cerrar orden» sigue siendo otro botón', () => {
     renderDrawer({
       order: detail({
         status: ExecutionOrderStatus.IN_PROGRESS,
@@ -894,14 +895,14 @@ describe('Nombre accesible de la × frente a «Cerrar OT»', () => {
     });
 
     const cross = screen.getByRole('button', { name: /^Cerrar detalle de OTE-B0-001/ });
-    const closeOrder = screen.getByRole('button', { name: 'Cerrar OT' });
+    const closeOrder = screen.getByRole('button', { name: 'Cerrar orden' });
     expect(cross).not.toBe(closeOrder);
 
-    // «Cerrar OT» (nombre exacto) no devuelve la ×: su nombre no coincide con /Cerrar OT/.
-    const matches = screen.getAllByRole('button', { name: /Cerrar OT/ });
+    // «Cerrar orden» (nombre exacto) no devuelve la ×: su nombre no coincide con /Cerrar orden/.
+    const matches = screen.getAllByRole('button', { name: /Cerrar orden/ });
     expect(matches).toContain(closeOrder);
     expect(matches).not.toContain(cross);
-    expect(cross).not.toHaveAccessibleName('Cerrar OT');
+    expect(cross).not.toHaveAccessibleName('Cerrar orden');
   });
 
   it('sin orden la × se llama «Cerrar detalle de la orden»', () => {
@@ -914,6 +915,28 @@ describe('Nombre accesible de la × frente a «Cerrar OT»', () => {
     renderDrawer({ order: detail({ allowedActions: null as never }) });
 
     expect(screen.getByRole('button', { name: 'Cerrar detalle de la orden' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Cerrar OT/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cerrar orden/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Aviso de sincronización', () => {
+  it('ofrece «Actualizar detalle»', () => {
+    const onRefreshDetail = jest.fn().mockResolvedValue(undefined);
+    renderDrawer({ order: detail({ syncState: 'PENDING' }), onRefreshDetail });
+
+    const notice = screen.getByText('Sincronización').closest('[role="status"]') as HTMLElement;
+    within(notice).getByRole('button', { name: 'Actualizar detalle' }).click();
+
+    expect(onRefreshDetail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Descripción del panel', () => {
+  it('en una orden anulada no invita a registrar trabajo', () => {
+    renderDrawer({ order: detail({ status: ExecutionOrderStatus.CANCELLED, annulled: true }) });
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      'Consulta los datos de la orden',
+    );
   });
 });

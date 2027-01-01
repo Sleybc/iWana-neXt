@@ -96,7 +96,8 @@ export function parseExecutionOrdersQuery(params: URLSearchParams): ListExecutio
   if (queue) query.queue = queue;
   if (number) query.number = number;
   if (page) query.page = page;
-  if (limit) query.limit = limit;
+  // Tope del contrato: un tamaño mayor haría fallar la bandeja entera.
+  if (limit && limit <= 100) query.limit = limit;
   return query;
 }
 
@@ -132,12 +133,9 @@ export function serializeExecutionOrdersQuery(query: ExecutionOrdersQueryPatch):
 /** Cola de entrada por defecto (spec 2026-11-19 §3 I). */
 export const DEFAULT_EXECUTION_ORDER_QUEUE: ExecutionOrderQueue = 'ACTIVE';
 
-/**
- * Parámetros que hacen «explícito» un enlace: si la URL trae cualquiera de
- * ellos y no trae `queue`, la bandeja no se reinterpreta como Activas (CA-10).
- * `page` y `limit` no cuentan: no filtran.
- */
-const EXPLICIT_LINK_PARAMS = [
+/** Parámetros que filtran la bandeja, incluidos los que solo llegan por enlace
+ * (ticket, tarea, visita). «Limpiar filtros» los quita todos. */
+export const EXECUTION_ORDER_FILTER_KEYS = [
   'status',
   'result',
   'workType',
@@ -149,8 +147,14 @@ const EXPLICIT_LINK_PARAMS = [
   'windowFrom',
   'windowTo',
   'number',
-  'executionOrderId',
 ] as const;
+
+/**
+ * Parámetros que hacen «explícito» un enlace: si la URL trae cualquiera de
+ * ellos y no trae `queue`, la bandeja no se reinterpreta como Activas (CA-10).
+ * `page` y `limit` no cuentan: no filtran.
+ */
+const EXPLICIT_LINK_PARAMS = [...EXECUTION_ORDER_FILTER_KEYS, 'executionOrderId'] as const;
 
 /**
  * Cola efectiva de la bandeja (§3 I y CA-10):

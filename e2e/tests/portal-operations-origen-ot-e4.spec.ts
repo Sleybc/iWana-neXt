@@ -125,7 +125,7 @@ test.describe('E4-portal: OT sin ventana (HTTP simulado)', () => {
     await setupE4(page);
     await page.goto('/dashboard/operations/execution-orders');
 
-    const table = page.getByRole('table', { name: 'Bandeja de órdenes de ejecución' });
+    const table = page.getByRole('table', { name: 'Bandeja de órdenes de trabajo' });
     await expect(table).toBeVisible();
 
     const windowCell = (number: string) =>

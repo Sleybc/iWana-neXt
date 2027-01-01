@@ -51,7 +51,7 @@ describe('OperationsLandingRedirect', () => {
     });
   });
 
-  it('redirige a Órdenes de ejecución cuando solo ese permiso está permitido', async () => {
+  it('redirige a Órdenes de trabajo cuando solo ese permiso está permitido', async () => {
     mockUsePermissions.mockReturnValue(
       readyPermissions([AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ]),
     );

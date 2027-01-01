@@ -119,7 +119,7 @@ describe('copy por rol y estado (verbatim tabla AI-PROD-UX)', () => {
         allowedActions: ['ASSIGN'],
         assigneePresent: true,
       }),
-    ).toMatch(/asigna o reasigna/);
+    ).toMatch(/Asigna o cambia el responsable/);
   });
 
   it('en progreso cada lente ve su copy', () => {
@@ -136,7 +136,7 @@ describe('copy por rol y estado (verbatim tabla AI-PROD-UX)', () => {
         allowedActions: ['CREATE_FOLLOW_UP'],
         assigneePresent: true,
       }),
-    ).toMatch(/seguir el avance/);
+    ).toMatch(/Sigue el avance/);
     expect(
       getInProgressHelp({
         status: ExecutionOrderStatus.IN_PROGRESS,
@@ -170,11 +170,23 @@ describe('copy por rol y estado (verbatim tabla AI-PROD-UX)', () => {
     });
     expect(supervision.title).toBe(BLOCKED_ALERT_TITLE);
     expect(supervision.description).toBe(
-      'La orden está bloqueada. Coordina con el equipo de campo el siguiente paso.',
+      'Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.',
     );
     for (const copy of [executorAssigned, executorPool, supervision]) {
       expect(`${copy.title} ${copy.description}`).not.toMatch(/motivo/i);
     }
+  });
+
+  it('bloqueada con UNBLOCK invita a desbloquear en vez de pedir acordarlo', () => {
+    const copy = getBlockedCopy({
+      status: ExecutionOrderStatus.BLOCKED,
+      allowedActions: ['UNBLOCK'],
+      assigneePresent: true,
+    });
+    expect(copy.title).toBe(BLOCKED_ALERT_TITLE);
+    expect(copy.description).toBe(
+      'Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.',
+    );
   });
 
   it('terminal ofrece solo lectura por lente', () => {
@@ -191,6 +203,6 @@ describe('copy por rol y estado (verbatim tabla AI-PROD-UX)', () => {
         allowedActions: ['CREATE_FOLLOW_UP'],
         assigneePresent: true,
       }),
-    ).toMatch(/orden de seguimiento/);
+    ).toBe('La orden está cerrada. Puedes consultar el resultado, los requisitos y el historial.');
   });
 });

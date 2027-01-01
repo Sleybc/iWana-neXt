@@ -142,7 +142,7 @@ const CANONICAL_PATH = '/dashboard/operations/execution-orders';
 // Ola 4: la misma lista se pinta como tabla (desde md) y como tarjetas (bajo md); en jsdom
 // conviven, así que las consultas por fila van contra la tabla.
 const ordersTable = () =>
-  within(screen.getByRole('table', { name: 'Bandeja de órdenes de ejecución' }));
+  within(screen.getByRole('table', { name: 'Bandeja de órdenes de trabajo' }));
 const tableOrder = (number: string) => ordersTable().getByRole('button', { name: number });
 const findInTable = async (number: string) =>
   (await screen.findAllByRole('button', { name: number }))[0] as HTMLElement;
@@ -190,7 +190,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
 
       expect(
-        screen.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+        screen.getByRole('heading', { name: 'Bandeja de órdenes de trabajo' }),
       ).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Órdenes de ejecución' })).toBeNull();
       expect(
@@ -354,7 +354,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
 
       expect(await screen.findByText('No hay órdenes en esta cola')).toBeInTheDocument();
-      expect(screen.queryByText('Todavía no hay órdenes de ejecución')).toBeNull();
+      expect(screen.queryByText('Todavía no hay órdenes de trabajo')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Ver todas' }));
       expect(mockReplace).toHaveBeenLastCalledWith(`${CANONICAL_PATH}?queue=ALL`, {
         scroll: false,
@@ -365,7 +365,7 @@ describe('ExecutionOrdersClient', () => {
       searchParamsMock = new URLSearchParams('queue=ALL');
       render(<ExecutionOrdersClient />);
 
-      expect(await screen.findByText('Todavía no hay órdenes de ejecución')).toBeInTheDocument();
+      expect(await screen.findByText('Todavía no hay órdenes de trabajo')).toBeInTheDocument();
     });
 
     it('R3: ?queue=MINE de quien administra pide MINE al servidor sin chip activo y su vacío ofrece «Ver todas»', async () => {
@@ -455,7 +455,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
       const user = userEvent.setup();
       // La bandeja tiene su propio filtro «Resultado»: el del cierre es `eo-close-result`.
-      await screen.findByRole('button', { name: 'Cerrar OT' });
+      await screen.findByRole('button', { name: 'Cerrar orden' });
       const closeResult = screen
         .getAllByRole('combobox', { name: 'Resultado' })
         .find((element) => element.id === 'eo-close-result');
@@ -490,7 +490,7 @@ describe('ExecutionOrdersClient', () => {
       jest.mocked(wfmApi.nonRealizationCauses.list).mockImplementation(load as never);
       const options = await openClosableOrder();
       expect(options).toEqual(['Ejecutada', 'Ejecutada con observaciones']);
-      expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeInTheDocument();
       expect(screen.queryByText('Causas no disponibles')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
@@ -535,7 +535,7 @@ describe('ExecutionOrdersClient', () => {
       await user.click(screen.getByRole('option', { name: 'No ejecutada' }));
       await user.click(screen.getByText('El cliente no estaba'));
       await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
-      await user.click(screen.getByRole('button', { name: 'Cerrar OT' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
       await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
 
       expect(await screen.findByText(message)).toBeInTheDocument();
@@ -571,7 +571,7 @@ describe('ExecutionOrdersClient', () => {
       expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
       await user.upload(input, new File(['x'], 'sitio.jpg', { type: 'image/jpeg' }));
       await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
-      await user.click(screen.getByRole('button', { name: 'Cerrar OT' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
       await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
 
       expect(await screen.findByText(message)).toBeInTheDocument();
@@ -582,7 +582,7 @@ describe('ExecutionOrdersClient', () => {
     it('no pide el catálogo a quien no puede cerrar órdenes', async () => {
       mockCurrentUser = { id: 'tech-1', role: UserRole.TECHNICIAN };
       render(<ExecutionOrdersClient />);
-      await screen.findByRole('table', { name: 'Bandeja de órdenes de ejecución' });
+      await screen.findByRole('table', { name: 'Bandeja de órdenes de trabajo' });
       expect(wfmApi.nonRealizationCauses.list).not.toHaveBeenCalled();
     });
   });
@@ -714,7 +714,7 @@ describe('ExecutionOrdersClient', () => {
         ),
       ).toBeInTheDocument();
       // …el cierre queda habilitado…
-      expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeInTheDocument();
       // …y no se consulta el catálogo vivo de versiones de plantilla.
       expect(tasksApi.executionOrders.listTemplateVersions).not.toHaveBeenCalled();
     } finally {
@@ -783,7 +783,7 @@ describe('ExecutionOrdersClient', () => {
       expect((await screen.findAllByText('OT-TEMPLATE-ERROR')).length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Plantilla no disponible').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('Requisitos no disponibles')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Cerrar OT' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cerrar orden' })).not.toBeInTheDocument();
       // Sin snapshot no hay fallo de red: la OT se consulta en modo degradado.
       expect(screen.queryByText('No fue posible completar la operación')).not.toBeInTheDocument();
       expect(tasksApi.executionOrders.listTemplateVersions).not.toHaveBeenCalled();
@@ -848,10 +848,10 @@ describe('ExecutionOrdersClient', () => {
 
       render(<ExecutionOrdersClient />);
 
-      expect(await screen.findByText('1–1 de 1 orden de ejecución')).toBeInTheDocument();
+      expect(await screen.findByText('1–1 de 1 orden de trabajo')).toBeInTheDocument();
       // El total del tenant (21) no aparece por ninguna vía del pie.
       expect(screen.queryByText(/de 21/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/21 órdenes de ejecución/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/21 órdenes de trabajo/)).not.toBeInTheDocument();
     });
 
     it('un ADMIN ve el total del tenant: mismo cliente, distinto alcance', async () => {
@@ -872,7 +872,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
 
       expect(
-        await screen.findByText('Mostrando 1–20 de 21 órdenes de ejecución'),
+        await screen.findByText('Mostrando 1–20 de 21 órdenes de trabajo'),
       ).toBeInTheDocument();
     });
 
@@ -888,8 +888,8 @@ describe('ExecutionOrdersClient', () => {
 
       render(<ExecutionOrdersClient />);
 
-      expect(await screen.findByText('3 órdenes de ejecución')).toBeInTheDocument();
-      expect(screen.queryByText('1 orden de ejecución')).not.toBeInTheDocument();
+      expect(await screen.findByText('3 órdenes de trabajo')).toBeInTheDocument();
+      expect(screen.queryByText('1 orden de trabajo')).not.toBeInTheDocument();
     });
   });
 
@@ -934,6 +934,40 @@ describe('ExecutionOrdersClient', () => {
       };
     }
 
+    it('el tamaño de página manda desde la URL: primera carga, volver a 20 y Atrás', async () => {
+      const user = userEvent.setup();
+      jest.mocked(tasksApi.executionOrders.list).mockImplementation(async (params) => {
+        const limit = params?.limit ?? 20;
+        return {
+          data: [buildListOrder(1)],
+          meta: { ...buildListMeta(120), limit, totalPages: Math.ceil(120 / limit) },
+        } as never;
+      });
+      const requested = () => jest.mocked(tasksApi.executionOrders.list).mock.calls.at(-1)?.[0];
+      const footer = (to: number) =>
+        screen.findByText(`Mostrando 1–${to} de 120 órdenes de trabajo`);
+
+      searchParamsMock = new URLSearchParams('limit=50');
+      const view = render(<ExecutionOrdersClient />);
+      await waitFor(() => expect(tasksApi.executionOrders.list).toHaveBeenCalled());
+      expect(requested()).toEqual(expect.objectContaining({ limit: 50 }));
+      expect(await footer(50)).toBeInTheDocument();
+
+      // El selector escribe la URL; 20 es el valor por defecto y no viaja en ella.
+      await user.click(screen.getByRole('combobox', { name: /por página/i }));
+      await user.click(await screen.findByRole('option', { name: '20' }));
+      expect(mockReplace.mock.calls.at(-1)?.[0]).not.toContain('limit=');
+      view.rerender(<ExecutionOrdersClient />);
+      expect(await footer(20)).toBeInTheDocument();
+      expect(requested()).toEqual(expect.objectContaining({ limit: 20 }));
+
+      // Atrás: la URL vuelve a pedir 50.
+      searchParamsMock = new URLSearchParams('limit=50');
+      view.rerender(<ExecutionOrdersClient />);
+      expect(await footer(50)).toBeInTheDocument();
+      expect(requested()).toEqual(expect.objectContaining({ limit: 50 }));
+    });
+
     it('DS P1-1: un fallo de refresco conserva las filas y no co-renderiza el vacío', async () => {
       const user = userEvent.setup();
       jest.mocked(tasksApi.executionOrders.list).mockResolvedValue({
@@ -954,7 +988,7 @@ describe('ExecutionOrdersClient', () => {
 
       expect(await screen.findByText('No pudimos cargar la información')).toBeInTheDocument();
       expect(tableOrder('OT-OLA41-1')).toBeInTheDocument();
-      expect(screen.queryByText('Todavía no hay órdenes de ejecución')).not.toBeInTheDocument();
+      expect(screen.queryByText('Todavía no hay órdenes de trabajo')).not.toBeInTheDocument();
     });
 
     it('DS P1-1: sin filas previas el error sustituye la composición vacía y «Reintentar» recupera', async () => {
@@ -973,7 +1007,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
 
       expect(await screen.findByText('No pudimos cargar la información')).toBeInTheDocument();
-      expect(screen.queryByText('Todavía no hay órdenes de ejecución')).not.toBeInTheDocument();
+      expect(screen.queryByText('Todavía no hay órdenes de trabajo')).not.toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Reintentar' }));
       expect(await findInTable('OT-OLA41-1')).toBeInTheDocument();
@@ -992,7 +1026,7 @@ describe('ExecutionOrdersClient', () => {
         // El error de llegada es una alerta de contenedor, no el drawer
         // (UX spec §6.3 E6): sin superficie modal bloqueante.
         expect(
-          await screen.findByText('No pudimos abrir esta orden de ejecución'),
+          await screen.findByText('No pudimos abrir esta orden de trabajo'),
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
@@ -1001,7 +1035,7 @@ describe('ExecutionOrdersClient', () => {
           ),
         ).toBeInTheDocument();
         expect(
-          screen.getByRole('link', { name: 'Ver todas las órdenes de ejecución' }),
+          screen.getByRole('link', { name: 'Ver todas las órdenes de trabajo' }),
         ).toHaveAttribute('href', CANONICAL_PATH);
       } finally {
         searchParamsMock = new URLSearchParams();
@@ -1099,7 +1133,7 @@ describe('ExecutionOrdersClient', () => {
 
         await waitFor(() => {
           expect(
-            screen.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+            screen.getByRole('heading', { name: 'Bandeja de órdenes de trabajo' }),
           ).toHaveFocus();
         });
       } finally {
@@ -1143,7 +1177,7 @@ describe('ExecutionOrdersClient — filtro por fechas en la zona de la empresa (
 
     render(<ExecutionOrdersClient />);
 
-    await screen.findByRole('heading', { name: 'Bandeja de órdenes de ejecución' });
+    await screen.findByRole('heading', { name: 'Bandeja de órdenes de trabajo' });
     expect(tasksApi.executionOrders.list).not.toHaveBeenCalled();
   });
 
@@ -1166,7 +1200,7 @@ describe('ExecutionOrdersClient — filtro por fechas en la zona de la empresa (
     setTestCompanyZoneUnavailable(false);
     setTestCompanyTimeZone('America/Bogota');
     rerender(<ExecutionOrdersClient />);
-    await screen.findByRole('heading', { name: 'Bandeja de órdenes de ejecución' });
+    await screen.findByRole('heading', { name: 'Bandeja de órdenes de trabajo' });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(tasksApi.executionOrders.list).toHaveBeenCalledTimes(1);

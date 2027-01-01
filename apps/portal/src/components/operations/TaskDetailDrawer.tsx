@@ -1,142 +1,516 @@
+// Detalle de la tarea (spec 2027-01-01 §6, paso 1). Se monta por tarea (`key`), así que los estados
+// y las respuestas en vuelo de una no pasan a otra.
 'use client';
 
-import { Badge, Button, FormStatus, OperationalSidePeek } from '@iwana/ui';
-import { TaskStatus } from '@iwana/shared';
-import type {
-  OperationalTaskAssignmentHistoryRecord,
-  OperationalTaskRecord,
-  OperationalTaskTimelineEvent,
-} from '@/lib/api-client';
+import Link from 'next/link';
+import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AlarmClock } from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  DescriptionItem,
+  DescriptionList,
+  DropdownMenu,
+  OperationalSidePeek,
+  SkeletonBlock,
+  useLeaveGuard,
+} from '@iwana/ui';
+import { AccessPermissionKey, TaskResponsibleType, TaskStatus } from '@iwana/shared';
+import { usePermissions } from '@/components/access-control/permissions-context';
+import { getTicketExecutionOrderHref } from '@/components/assurance/assurance-ticket-links';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import { tasksApi, type OperationalTaskRecord } from '@/lib/api-client';
 import {
   formatTaskDateTime,
   getTaskPriorityLabel,
   getTaskStatusLabel,
   getTaskTypeLabel,
-  TASK_STATUS_VARIANTS,
+  TASK_EXECUTION_MODE_LABELS,
+  TASK_RECIPIENT_TYPE_LABELS,
 } from './operations-labels';
-import { TaskAssignmentHistory } from './TaskAssignmentHistory';
-import { TaskTimeline } from './TaskTimeline';
+import { TaskActionMenuContent, TaskActionMenuTrigger } from './TaskActionMenu';
+import { TaskPriorityText, TaskStatusBadge } from './TaskBadges';
+import {
+  getOpenWorkWarning,
+  getTaskActions,
+  isTerminalTaskStatus,
+  TASK_TRANSITION_LABELS,
+  type OpenWorkWarning,
+  type TaskAction,
+} from './task-detail-actions';
+import { buildTaskDue } from './task-due';
+import { TaskEditForm } from './TaskEditForm';
+import { TaskHistory } from './TaskHistory';
+import { getTaskVisitHref, TaskLink, TaskLinks } from './TaskLinks';
+import { TaskReassignDialog } from './TaskReassignDialog';
 import { getTaskRecipientLabel } from './task-recipient-label';
+import { TaskVisitRequestDialog } from './TaskVisitRequestDialog';
+import { useTaskCaseNumber } from './use-task-case';
+import { useTaskDetailData } from './use-task-detail-data';
 
 export interface TaskDetailDrawerProps {
   open: boolean;
   task: OperationalTaskRecord | null;
-  timeline: OperationalTaskTimelineEvent[];
-  assignmentHistory: OperationalTaskAssignmentHistoryRecord[];
+  /** Nombre visible del responsable; nunca un identificador. */
+  responsibleName: string;
+  userId: string | null;
   onClose: () => void;
-  onTransition?: (status: TaskStatus) => Promise<void>;
-  isTransitioning?: boolean;
-  isLoadingDetails?: boolean;
-  error?: string | null;
-  resolveResponsibleLabel?: (value: string | null | undefined) => string;
+  /** La tarea cambió en el servidor (estado, datos o responsable). */
+  onTaskChange: (task: OperationalTaskRecord) => void;
 }
 
-export function TaskDetailDrawer({
-  open,
+type Notice =
+  | { kind: 'success'; title?: string; text: string }
+  | { kind: 'statusError'; to: TaskStatus };
+
+type Confirmation = { to: TaskStatus; warning: OpenWorkWarning | null };
+
+function openWorkText(warning: OpenWorkWarning, verb: 'Resolver' | 'Cancelar'): string {
+  if (warning === 'visit') {
+    return `La visita de esta tarea sigue abierta. ${verb} la tarea no la cierra.`;
+  }
+  if (warning === 'order') {
+    return `La orden de trabajo de esta tarea sigue abierta. ${verb} la tarea no la cierra; si se cierra después, actualizará el estado de la tarea.`;
+  }
+  if (warning === 'both') {
+    return `La visita y la orden de esta tarea siguen abiertas. ${verb} la tarea no las cierra; si la orden se cierra después, actualizará el estado de la tarea.`;
+  }
+  return 'Si tiene una visita o una orden abierta, seguirán abiertas.';
+}
+
+export function TaskDetailDrawer({ open, task, ...props }: TaskDetailDrawerProps) {
+  if (!open || !task) return null;
+  return <TaskDetail key={task.id} task={task} {...props} />;
+}
+
+function TaskDetail({
   task,
-  timeline,
-  assignmentHistory,
+  responsibleName,
+  userId,
   onClose,
-  onTransition,
-  isTransitioning = false,
-  isLoadingDetails = false,
-  error,
-  resolveResponsibleLabel,
-}: TaskDetailDrawerProps) {
+  onTaskChange,
+}: Omit<TaskDetailDrawerProps, 'open' | 'task'> & { task: OperationalTaskRecord }) {
+  const { status: permissionsStatus, hasPermission } = usePermissions();
+  const can = (permission: AccessPermissionKey) =>
+    permissionsStatus === 'ready' && hasPermission(permission);
   const timeZone = useOptionalCompanyTimeZone();
-  if (!task) return null;
+  const data = useTaskDetailData(task);
+  const caseNumber = useTaskCaseNumber(task.ticketId);
+  const editFormId = `task-edit-${useId()}`;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [visitDialogOpen, setVisitDialogOpen] = useState(false);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+  // El pie del panel es un nodo vacío y se pinta desde el cuerpo: así «Más acciones» va antes que su
+  // menú en el árbol (el menú lo necesita para medirse) y el menú sigue dentro del diálogo.
+  const [footerNode, setFooterNode] = useState<HTMLDivElement | null>(null);
+  const leaveGuard = useLeaveGuard(editing && dirty);
+
+  // El foco que se perdió (el botón usado ya no está) vuelve a «Más acciones» o al título.
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      (menuTriggerRef.current ?? titleRef.current)?.focus();
+    }
+  }, [focusRequest]);
+  const restoreFocus = () => setFocusRequest((request) => request + 1);
+
+  const terminal = isTerminalTaskStatus(task.status);
+  const manage = can(AccessPermissionKey.OPERATIONS_TASKS_MANAGE);
+  const actions = getTaskActions({
+    status: task.status,
+    type: task.type,
+    executionMode: task.executionMode,
+    isOwn: task.responsibleType === TaskResponsibleType.USER && task.responsibleRefId === userId,
+    can: {
+      transition: can(AccessPermissionKey.OPERATIONS_TASKS_TRANSITION),
+      transitionAssigned: can(AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED),
+      manage,
+      readUsers: can(AccessPermissionKey.USERS_READ),
+      requestVisit:
+        can(AccessPermissionKey.WFM_SCHEDULE_MANAGE) && can(AccessPermissionKey.WFM_DISPATCH_READ),
+    },
+    visit: data.visitState,
+    order: data.orderState,
+  });
+  const canRequestVisit =
+    actions.primary?.kind === 'requestVisit' ||
+    actions.menu.some((action) => action.kind === 'requestVisit');
+  const hasMenu = actions.menu.length > 0 || actions.canCancel;
+
+  const order = data.orders.data?.current ?? null;
+  const orderHref = getTicketExecutionOrderHref(order?.id, hasPermission);
+  const visitHref = getTaskVisitHref(data.visit.data, hasPermission);
+
+  async function changeStatus(to: TaskStatus) {
+    const from = task.status;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const updated = await tasksApi.transition(task.id, { status: to });
+      onTaskChange(updated);
+      setNotice({
+        kind: 'success',
+        title: 'Estado cambiado',
+        text: `La tarea pasó de «${getTaskStatusLabel(from)}» a «${getTaskStatusLabel(updated.status)}».`,
+      });
+      data.history.reload();
+    } catch {
+      setNotice({ kind: 'statusError', to });
+    } finally {
+      setBusy(false);
+      restoreFocus();
+    }
+  }
+
+  function requestStatus(to: TaskStatus) {
+    if (busy) return;
+    const warning = getOpenWorkWarning(task.type, data.visitState, data.orderState);
+    const confirms =
+      to === TaskStatus.CANCELLED ||
+      to === TaskStatus.BLOCKED ||
+      (to === TaskStatus.RESOLVED && warning !== null);
+    if (confirms) setConfirmation({ to, warning });
+    else void changeStatus(to);
+  }
+
+  function selectAction(action: TaskAction) {
+    menuTriggerRef.current?.focus();
+    setNotice(null);
+    if (action.kind === 'transition') requestStatus(action.to);
+    else if (action.kind === 'requestVisit') setVisitDialogOpen(true);
+    else if (action.kind === 'edit') setEditing(true);
+    else if (action.kind === 'reassign') setReassignOpen(true);
+  }
+
+  function leaveEdit() {
+    setEditing(false);
+    setDirty(false);
+    setSaving(false);
+    restoreFocus();
+  }
+
+  const due = buildTaskDue(task, new Date(), timeZone);
+  const warningText = confirmation?.warning
+    ? openWorkText(
+        confirmation.warning,
+        confirmation.to === TaskStatus.CANCELLED ? 'Cancelar' : 'Resolver',
+      )
+    : null;
+
+  function renderPrimary() {
+    if (actions.pending) {
+      return <SkeletonBlock aria-hidden="true" className="h-10 w-40 rounded-full" />;
+    }
+    const { primary } = actions;
+    if (primary?.kind === 'openOrder') {
+      return orderHref ? (
+        <Button asChild variant="primary">
+          <Link href={orderHref}>Abrir orden</Link>
+        </Button>
+      ) : null;
+    }
+    if (primary?.kind === 'requestVisit') {
+      return (
+        <Button type="button" variant="primary" onClick={() => setVisitDialogOpen(true)}>
+          Pedir visita
+        </Button>
+      );
+    }
+    if (primary?.kind === 'transition') {
+      return (
+        <Button
+          type="button"
+          variant="primary"
+          loading={busy}
+          onClick={() => requestStatus(primary.to)}
+        >
+          {TASK_TRANSITION_LABELS[primary.to]}
+        </Button>
+      );
+    }
+    return null;
+  }
+
+  const threeButtons = hasMenu && (actions.pending || actions.primary !== null);
+
+  const footer = editing ? (
+    <div key="edit" className="flex flex-wrap justify-end gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={saving}
+        onClick={() => leaveGuard.guarded(leaveEdit)}
+      >
+        Descartar
+      </Button>
+      <Button type="submit" form={editFormId} variant="primary" loading={saving}>
+        Guardar cambios
+      </Button>
+    </div>
+  ) : (
+    <div key="view" className="flex flex-wrap items-center justify-between gap-2">
+      {/* En móvil, con tres botones no hay sitio: el × ya cierra. */}
+      <Button
+        type="button"
+        variant="secondary"
+        className={threeButtons && !terminal ? 'max-sm:hidden' : undefined}
+        onClick={onClose}
+      >
+        Cerrar
+      </Button>
+      {terminal ? (
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          Esta tarea está cerrada: ya no cambia de estado.
+        </p>
+      ) : (
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {hasMenu ? (
+            <TaskActionMenuTrigger
+              open={menuOpen}
+              onClose={() => setMenuOpen(false)}
+              triggerRef={menuTriggerRef}
+              busy={busy}
+            />
+          ) : null}
+          {renderPrimary()}
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    // §3.28: el detalle de la tarea es un side peek. El título es texto libre del usuario y suele
-    // empezar con un verbo («Resolver…», «Cancelar…»): el × lleva un nombre fijo que dice que
-    // cierra el detalle y no ejecuta nada.
-    <OperationalSidePeek
-      open={open}
-      onOpenChange={(next) => !next && onClose()}
-      title={task.title}
-      size="wide"
-      closeLabel="Cerrar detalle de la tarea"
-    >
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="neutral">{task.taskNumber}</Badge>
-          <Badge variant={TASK_STATUS_VARIANTS[task.status]}>
-            {getTaskStatusLabel(task.status)}
-          </Badge>
-          <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            {getTaskTypeLabel(task.type)}
-          </span>
-          <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            Prioridad: {getTaskPriorityLabel(task.priority)}
-          </span>
-        </div>
-
-        <dl className="grid gap-3 text-sm md:grid-cols-2">
-          <div>
-            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Responsable</dt>
-            <dd className="font-medium text-iwana-primary dark:text-white/90">
-              {resolveResponsibleLabel?.(task.responsibleRefId) ?? task.responsibleRefId}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Destinatario</dt>
-            <dd className="font-medium text-iwana-primary dark:text-white/90">
-              {getTaskRecipientLabel(task)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Creada</dt>
-            <dd>{formatTaskDateTime(task.createdAt, timeZone)}</dd>
-          </div>
-          {task.ticketId && (
-            <div>
-              <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Ticket vinculado
-              </dt>
-              <dd>{task.ticketId}</dd>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      {/* El título es texto libre y suele empezar con un verbo («Resolver…», «Cancelar…»): el × lleva
+          un nombre fijo que dice que cierra el detalle y no ejecuta nada. */}
+      <OperationalSidePeek
+        open
+        onOpenChange={(next) => !next && onClose()}
+        onBeforeClose={() => {
+          if (!editing || !dirty) return true;
+          leaveGuard.guarded(onClose);
+          return false;
+        }}
+        busy={saving}
+        title={task.title}
+        titleRef={titleRef}
+        description={
+          <>
+            <span className="font-mono">{task.taskNumber}</span> · {getTaskTypeLabel(task.type)}
+          </>
+        }
+        size="lg"
+        closeLabel="Cerrar detalle de la tarea"
+        footer={<div ref={setFooterNode} />}
+      >
+        {editing ? (
+          <TaskEditForm
+            id={editFormId}
+            task={task}
+            onDirtyChange={setDirty}
+            onSavingChange={setSaving}
+            onSaved={(updated) => {
+              leaveEdit();
+              if (!updated) return;
+              onTaskChange(updated);
+              setNotice({ kind: 'success', text: 'Cambios guardados.' });
+            }}
+          />
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <TaskStatusBadge status={task.status} size="md" />
+              <Badge
+                size="md"
+                variant={
+                  due.tone === 'overdue'
+                    ? 'error'
+                    : due.tone === 'attention'
+                      ? 'warning'
+                      : 'neutral'
+                }
+              >
+                {due.withIcon ? <AlarmClock aria-hidden="true" /> : null}
+                <span className="sr-only">Vence: </span>
+                {due.text}
+              </Badge>
+              <Badge size="md" variant="neutral">
+                Prioridad: {getTaskPriorityLabel(task.priority)}
+              </Badge>
             </div>
-          )}
-        </dl>
 
-        <FormStatus status={error ? 'error' : 'idle'} message={error ?? undefined} />
+            <div role="status">
+              {notice?.kind === 'success' ? (
+                <Alert variant="success" live="off" onClose={() => setNotice(null)}>
+                  {notice.title ? <AlertTitle as="p">{notice.title}</AlertTitle> : null}
+                  <AlertDescription>{notice.text}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
+            <div role="alert">
+              {notice?.kind === 'statusError' ? (
+                <Alert
+                  variant="error"
+                  live="off"
+                  action={
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={busy}
+                      onClick={() => void changeStatus(notice.to)}
+                    >
+                      Reintentar
+                    </Button>
+                  }
+                >
+                  <AlertTitle as="p">No pudimos cambiar el estado</AlertTitle>
+                  <AlertDescription>
+                    No se cambió nada: la tarea sigue en «{getTaskStatusLabel(task.status)}».
+                    Inténtalo de nuevo.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
 
-        {isLoadingDetails && (
-          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            Cargando trazabilidad de la tarea...
-          </p>
+            <Card className="@container">
+              <CardContent>
+                <h3 className="mb-3 text-sm font-semibold text-iwana-primary dark:text-white/90">
+                  Datos clave
+                </h3>
+                <DescriptionList>
+                  <DescriptionItem label="Responsable">{responsibleName}</DescriptionItem>
+                  <DescriptionItem
+                    label="Destinatario"
+                    secondary={TASK_RECIPIENT_TYPE_LABELS[task.recipientType]}
+                  >
+                    {getTaskRecipientLabel(task)}
+                  </DescriptionItem>
+                  <DescriptionItem label="Vence">
+                    {task.dueAt ? formatTaskDateTime(task.dueAt, timeZone) : 'Sin fecha'}
+                  </DescriptionItem>
+                  <DescriptionItem label="Modo de ejecución">
+                    {TASK_EXECUTION_MODE_LABELS[task.executionMode]}
+                  </DescriptionItem>
+                  <DescriptionItem label="Prioridad">
+                    <TaskPriorityText priority={task.priority} />
+                  </DescriptionItem>
+                  <DescriptionItem label="Creada">
+                    {formatTaskDateTime(task.createdAt, timeZone)}
+                  </DescriptionItem>
+                </DescriptionList>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent>
+                <h3 className="mb-2 text-sm font-semibold text-iwana-primary dark:text-white/90">
+                  Descripción
+                </h3>
+                <p className="whitespace-pre-wrap break-words text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {task.description?.trim() || 'Sin descripción'}
+                </p>
+              </CardContent>
+            </Card>
+
+            <TaskLinks
+              task={task}
+              data={data}
+              caseNumber={caseNumber}
+              canRequestVisit={canRequestVisit}
+            />
+            <TaskHistory query={data.history} />
+          </div>
         )}
-
-        {onTransition &&
-          task.status !== TaskStatus.RESOLVED &&
-          task.status !== TaskStatus.CANCELLED && (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="sm"
-                disabled={isTransitioning}
-                onClick={() => void onTransition(TaskStatus.IN_PROGRESS)}
-              >
-                Marcar en progreso
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={isTransitioning}
-                onClick={() => void onTransition(TaskStatus.RESOLVED)}
-              >
-                Resolver
-              </Button>
-            </div>
-          )}
-
-        <TaskTimeline events={timeline} />
-        <TaskAssignmentHistory
-          records={assignmentHistory}
-          resolveResponsibleLabel={resolveResponsibleLabel}
+        {footerNode ? createPortal(footer, footerNode) : null}
+        <TaskActionMenuContent
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          triggerRef={menuTriggerRef}
+          actions={actions.menu}
+          canCancel={actions.canCancel}
+          onSelect={selectAction}
         />
-      </div>
-    </OperationalSidePeek>
+      </OperationalSidePeek>
+
+      <ConfirmDialog
+        open={confirmation !== null}
+        onOpenChange={(next) => {
+          if (!next) setConfirmation(null);
+        }}
+        title={
+          confirmation?.to === TaskStatus.BLOCKED
+            ? '¿Bloquear esta tarea?'
+            : confirmation?.to === TaskStatus.CANCELLED
+              ? `¿Cancelar «${task.taskNumber}»?`
+              : `¿Resolver «${task.taskNumber}»?`
+        }
+        description={
+          confirmation?.to === TaskStatus.BLOCKED
+            ? 'La tarea pasará a «Bloqueada» y quedará detenida hasta que se reanude.'
+            : confirmation?.to === TaskStatus.CANCELLED
+              ? 'La tarea pasará a «Cancelada» y ya no podrá cambiar de estado.'
+              : warningText
+        }
+        note={confirmation?.to === TaskStatus.CANCELLED ? warningText : null}
+        confirmLabel={confirmation ? TASK_TRANSITION_LABELS[confirmation.to] : ''}
+        {...(confirmation?.to === TaskStatus.CANCELLED
+          ? { cancelLabel: 'Mantener la tarea', tone: 'destructive' as const }
+          : {})}
+        onConfirm={() => {
+          const target = confirmation?.to;
+          setConfirmation(null);
+          if (target) void changeStatus(target);
+        }}
+      >
+        {confirmation &&
+        confirmation.to !== TaskStatus.BLOCKED &&
+        confirmation.warning !== 'unknown' &&
+        (orderHref || visitHref) ? (
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {data.orderState === 'open' && orderHref ? (
+              <TaskLink href={orderHref}>Abrir orden</TaskLink>
+            ) : null}
+            {data.visitState === 'open' && visitHref ? (
+              <TaskLink href={visitHref}>Ver visita</TaskLink>
+            ) : null}
+          </div>
+        ) : null}
+      </ConfirmDialog>
+
+      {visitDialogOpen ? (
+        <TaskVisitRequestDialog task={task} onClose={() => setVisitDialogOpen(false)} />
+      ) : null}
+      {reassignOpen ? (
+        <TaskReassignDialog
+          task={task}
+          onClose={() => setReassignOpen(false)}
+          onReassigned={(updated, responsibleLabel) => {
+            setReassignOpen(false);
+            onTaskChange({ ...updated, responsibleLabel });
+            setNotice({ kind: 'success', text: 'Tarea reasignada.' });
+            data.history.reload();
+            restoreFocus();
+          }}
+        />
+      ) : null}
+      {leaveGuard.dialog}
+    </DropdownMenu>
   );
 }

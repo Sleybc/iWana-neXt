@@ -16,11 +16,7 @@ export function OperationsFrame({ children }: { children: ReactNode }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Operaciones"
-        description="Crea, despacha y sigue tareas con responsable y destinatario explícitos."
-        actions={<OperationsCreateTaskAction />}
-      />
+      <PageHeader title="Operaciones" actions={<OperationsCreateTaskAction />} />
       <OperationsModuleTabs />
       {children}
     </div>

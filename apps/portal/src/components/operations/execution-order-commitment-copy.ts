@@ -8,11 +8,11 @@
 // consuma sin duplicar lógica (DRY) y sin decidir permisos en el cliente.
 //
 // Reglas que implementa:
-// - El rol del espectador se deriva SOLO de `allowedActions` (calculadas por
-//   el backend con el `sub` del JWT, spec §4.4). Nunca se lee la identidad del
-//   usuario ni `assignee` para decidir permisos; `assignee` solo se usa como
-//   dato descriptivo de la orden (tiene responsable o no) para elegir entre
-//   las dos celdas de ejecutor que ya distingue la tabla.
+// - La lente se deriva de `allowedActions` (calculadas por el backend, spec
+//   §4.4) y, para supervisión, también de su permiso efectivo: en una orden en
+//   curso, bloqueada o cerrada la API puede no ofrecerle ninguna acción. Solo
+//   cambia textos, nunca qué botón se pinta. No se leen roles ni identidad;
+//   `assignee` solo es dato descriptivo (tiene responsable o no).
 // - La alerta de inicio vive SOLO en pre-inicio (CREATED, ASSIGNED, EN_ROUTE)
 //   y solo para quien ni puede iniciar ni tiene acciones de supervisión: en
 //   `IN_PROGRESS`, bloqueada y terminal no se renderiza para ningún rol
@@ -47,9 +47,15 @@ export function isPreStartStatus(status: ExecutionOrderStatus): boolean {
 
 export function getCommitmentLens(
   allowedActions: readonly ExecutionOrderAllowedAction[] | null | undefined,
+  canSupervise = false,
 ): CommitmentLens {
   if (allowedActions?.includes('START') === true) return 'executor';
-  if (SUPERVISION_ACTIONS.some((action) => allowedActions?.includes(action) === true)) {
+  // `UNBLOCK` solo lo recibe quien ejecuta.
+  if (allowedActions?.includes('UNBLOCK') === true) return 'executor';
+  if (
+    canSupervise ||
+    SUPERVISION_ACTIONS.some((action) => allowedActions?.includes(action) === true)
+  ) {
     return 'supervision';
   }
   return 'observer';
@@ -70,14 +76,14 @@ const PRE_START_ASSIGNED_HELP =
 const PRE_START_POOL_HELP =
   'Esta orden no tiene responsable. Si está disponible para tomar, puedes tomarla e iniciar la ejecución.';
 const PRE_START_SUPERVISION_HELP =
-  'Supervisa esta orden desde aquí: asigna o reasigna al responsable y crea órdenes de seguimiento cuando haga falta. El inicio lo registra el técnico en campo.';
+  'Asigna o cambia el responsable desde aquí. El inicio lo registra el técnico en campo.';
 
 const IN_PROGRESS_ASSIGNED_HELP =
   'La ejecución está en curso. Registra avances, evidencias y consumos desde la lista de requisitos.';
 const IN_PROGRESS_POOL_HELP =
   'La ejecución está en curso. Puedes registrar avances desde la lista de requisitos.';
 const IN_PROGRESS_SUPERVISION_HELP =
-  'La ejecución está en curso. Puedes seguir el avance en la lista de requisitos y crear una orden de seguimiento si hace falta.';
+  'La ejecución está en curso. Sigue el avance en la lista de requisitos.';
 
 // B0 (UX v1.1 §2 y §5, adenda A1): la orden bloqueada se muestra SIN motivo —no hay
 // fuente de lectura aprobada— y el copy nombra a quién acudir, nunca el dato
@@ -86,14 +92,16 @@ const IN_PROGRESS_SUPERVISION_HELP =
 export const BLOCKED_ALERT_TITLE = 'Orden bloqueada';
 const BLOCKED_EXECUTOR_DESCRIPTION =
   'La orden está bloqueada. Contacta a supervisión para acordar cómo continuar.';
+const BLOCKED_CAN_UNBLOCK_DESCRIPTION =
+  'Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.';
 const BLOCKED_SUPERVISION_DESCRIPTION =
-  'La orden está bloqueada. Coordina con el equipo de campo el siguiente paso.';
+  'Solo quien la ejecuta puede desbloquearla. Coordina el siguiente paso.';
 
 const TERMINAL_ASSIGNED_HELP =
   'La orden está cerrada. Puedes consultar el resumen, los requisitos y el historial.';
 const TERMINAL_POOL_HELP = 'La orden está cerrada. Puedes consultar el resumen y el historial.';
 const TERMINAL_SUPERVISION_HELP =
-  'La orden está cerrada. Puedes consultar el resultado y crear una orden de seguimiento si hace falta.';
+  'La orden está cerrada. Puedes consultar el resultado, los requisitos y el historial.';
 
 const START_ALERT_ASSIGNED_DESCRIPTION = 'El inicio lo registra el técnico en campo.';
 const START_ALERT_POOL_DESCRIPTION =
@@ -106,6 +114,8 @@ export interface CommitmentContext {
   allowedActions: readonly ExecutionOrderAllowedAction[] | null | undefined;
   /** La orden tiene responsable (técnico o cuadrilla). Dato descriptivo, no permiso. */
   assigneePresent: boolean;
+  /** Permiso efectivo de supervisión: solo elige el texto. */
+  canSupervise?: boolean | undefined;
 }
 
 /**
@@ -117,7 +127,7 @@ export interface CommitmentContext {
  */
 export function shouldRenderStartAlert(context: CommitmentContext): boolean {
   if (!isPreStartStatus(context.status)) return false;
-  return getCommitmentLens(context.allowedActions) === 'observer';
+  return getCommitmentLens(context.allowedActions, context.canSupervise) === 'observer';
 }
 
 export function getStartAlertDescription(assigneePresent: boolean): string {
@@ -126,7 +136,7 @@ export function getStartAlertDescription(assigneePresent: boolean): string {
 
 /** Ayuda pre-inicio junto al botón o a las acciones de supervisión. Null = la alerta cubre el caso. */
 export function getPreStartHelp(context: CommitmentContext): string | null {
-  const lens = getCommitmentLens(context.allowedActions);
+  const lens = getCommitmentLens(context.allowedActions, context.canSupervise);
   if (lens === 'supervision') return PRE_START_SUPERVISION_HELP;
   if (lens === 'executor') {
     return context.assigneePresent ? PRE_START_ASSIGNED_HELP : PRE_START_POOL_HELP;
@@ -135,30 +145,35 @@ export function getPreStartHelp(context: CommitmentContext): string | null {
 }
 
 /** Contexto de copy derivado de la orden (único sitio que lo arma). */
-export function commitmentContextOf(order: {
-  status: ExecutionOrderStatus;
-  allowedActions?: readonly ExecutionOrderAllowedAction[] | null;
-  assignee?: unknown;
-}): CommitmentContext {
+export function commitmentContextOf(
+  order: {
+    status: ExecutionOrderStatus;
+    allowedActions?: readonly ExecutionOrderAllowedAction[] | null;
+    assignee?: unknown;
+  },
+  canSupervise = false,
+): CommitmentContext {
   return {
     status: order.status,
     allowedActions: order.allowedActions,
     assigneePresent: order.assignee != null,
+    canSupervise,
   };
 }
 
 /** Ayuda en curso; se muestra en la fila del título de Requisitos (defecto 1, opción C). */
 export function getInProgressHelpForOrder(
   order: Parameters<typeof commitmentContextOf>[0],
+  canSupervise = false,
 ): string | null {
   return order.status === ExecutionOrderStatus.IN_PROGRESS
-    ? getInProgressHelp(commitmentContextOf(order))
+    ? getInProgressHelp(commitmentContextOf(order, canSupervise))
     : null;
 }
 
 /** Ayuda en curso bajo el checklist activo. Null = observador puro sin registro (solo "sin alerta"). */
 export function getInProgressHelp(context: CommitmentContext): string | null {
-  const lens = getCommitmentLens(context.allowedActions);
+  const lens = getCommitmentLens(context.allowedActions, context.canSupervise);
   if (lens === 'supervision') return IN_PROGRESS_SUPERVISION_HELP;
   if (lens === 'executor' || hasRegistrationActions(context.allowedActions)) {
     return context.assigneePresent ? IN_PROGRESS_ASSIGNED_HELP : IN_PROGRESS_POOL_HELP;
@@ -172,17 +187,21 @@ export interface BlockedCopy {
 }
 
 export function getBlockedCopy(context: CommitmentContext): BlockedCopy {
-  const lens = getCommitmentLens(context.allowedActions);
+  const lens = getCommitmentLens(context.allowedActions, context.canSupervise);
   return {
     title: BLOCKED_ALERT_TITLE,
-    description:
-      lens === 'supervision' ? BLOCKED_SUPERVISION_DESCRIPTION : BLOCKED_EXECUTOR_DESCRIPTION,
+    // Con `UNBLOCK` no se le manda a pedir lo que el botón ya le deja hacer.
+    description: context.allowedActions?.includes('UNBLOCK')
+      ? BLOCKED_CAN_UNBLOCK_DESCRIPTION
+      : lens === 'supervision'
+        ? BLOCKED_SUPERVISION_DESCRIPTION
+        : BLOCKED_EXECUTOR_DESCRIPTION,
   };
 }
 
 /** Ayuda terminal en el bloque de cierre de solo lectura. */
 export function getTerminalHelp(context: CommitmentContext): string {
-  const lens = getCommitmentLens(context.allowedActions);
+  const lens = getCommitmentLens(context.allowedActions, context.canSupervise);
   if (lens === 'supervision') return TERMINAL_SUPERVISION_HELP;
   return context.assigneePresent ? TERMINAL_ASSIGNED_HELP : TERMINAL_POOL_HELP;
 }

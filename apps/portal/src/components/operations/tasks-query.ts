@@ -42,6 +42,38 @@ function optionalPositiveInt(value: string | null): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+/** Colas de trabajo del paso 1; la activa se deriva de los filtros de la URL. */
+export type TaskQueue = 'ALL' | 'MINE' | 'IN_PROGRESS' | 'BLOCKED';
+
+/** Filtros que reemplaza pulsar una cola (tipo y caso se conservan). */
+export function taskQueueFilters(
+  queue: TaskQueue,
+  userId: string | null,
+): { status: TaskStatus | ''; responsibleRefId: string } {
+  return {
+    status:
+      queue === 'IN_PROGRESS'
+        ? TaskStatus.IN_PROGRESS
+        : queue === 'BLOCKED'
+          ? TaskStatus.BLOCKED
+          : '',
+    responsibleRefId: queue === 'MINE' ? (userId ?? '') : '',
+  };
+}
+
+/** Una combinación que no es la de ninguna cola queda en «Todas», sin reinterpretarse. */
+export function resolveTaskQueue(
+  query: Pick<TasksInboxQuery, 'status' | 'responsibleRefId'>,
+  userId: string | null,
+): TaskQueue {
+  if (query.responsibleRefId) {
+    return query.responsibleRefId === userId && !query.status ? 'MINE' : 'ALL';
+  }
+  if (query.status === TaskStatus.IN_PROGRESS) return 'IN_PROGRESS';
+  if (query.status === TaskStatus.BLOCKED) return 'BLOCKED';
+  return 'ALL';
+}
+
 /** Lee la query de la bandeja desde la URL, ignorando valores no válidos. */
 export function parseTasksInboxQuery(params: URLSearchParams): TasksInboxQuery {
   const query: TasksInboxQuery = {};

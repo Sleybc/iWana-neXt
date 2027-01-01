@@ -71,7 +71,7 @@ export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   [TaskType.INTERNAL_OPERATION]: 'Operación interna',
   [TaskType.INSTALLATION]: 'Instalación',
   [TaskType.FIELD_VISIT]: 'Visita de campo',
-  [TaskType.BACKOFFICE]: 'Backoffice',
+  [TaskType.BACKOFFICE]: 'Trámite administrativo',
   [TaskType.COLLECTION]: 'Cobranza',
   [TaskType.REVIEW]: 'Revisión',
 };
@@ -86,18 +86,6 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   [TaskStatus.BLOCKED]: 'Bloqueada',
   [TaskStatus.RESOLVED]: 'Resuelta',
   [TaskStatus.CANCELLED]: 'Cancelada',
-};
-
-export const TASK_STATUS_VARIANTS: Record<TaskStatus, OperationsBadgeVariant> = {
-  [TaskStatus.OPEN]: 'neutral',
-  [TaskStatus.READY]: 'primary',
-  [TaskStatus.SCHEDULED]: 'primary',
-  [TaskStatus.IN_PROGRESS]: 'warning',
-  [TaskStatus.PENDING_EXTERNAL]: 'neutral',
-  [TaskStatus.PENDING_INTERNAL]: 'neutral',
-  [TaskStatus.BLOCKED]: 'error',
-  [TaskStatus.RESOLVED]: 'success',
-  [TaskStatus.CANCELLED]: 'error',
 };
 
 export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
@@ -134,7 +122,7 @@ export const TASK_ORIGIN_CONTEXT_LABELS: Record<TaskOriginContext, string> = {
 
 export const TASK_TIMELINE_EVENT_LABELS: Record<TaskTimelineEventType, string> = {
   [TaskTimelineEventType.CREATED]: 'Creada',
-  [TaskTimelineEventType.TASK_CREATED_FROM_TICKET]: 'Creada desde ticket',
+  [TaskTimelineEventType.TASK_CREATED_FROM_TICKET]: 'Creada desde un caso',
   [TaskTimelineEventType.ASSIGNED]: 'Asignada',
   [TaskTimelineEventType.REASSIGNED]: 'Reasignada',
   [TaskTimelineEventType.STATUS_CHANGED]: 'Cambio de estado',

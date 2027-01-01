@@ -37,6 +37,23 @@ export function getExecutionOrderMoment(status: ExecutionOrderStatus): Execution
 }
 
 /**
+ * Un comando de la orden (asignar, bloquear, desbloquear) exige conexión, orden
+ * sincronizada, no terminal y `allowedActions` publicado. No mira el bloqueo:
+ * desbloquear ocurre justamente sobre una orden bloqueada.
+ */
+export function canSendCommand(
+  order: Pick<ExecutionOrderDetailResponse, 'status' | 'syncState' | 'allowedActions'>,
+  offline: boolean,
+): boolean {
+  return (
+    !isTerminalStatus(order.status) &&
+    !offline &&
+    order.allowedActions !== null &&
+    order.syncState === 'IN_SYNC'
+  );
+}
+
+/**
  * Superficie interactiva en general (inicio, cierre y actos de requisito): ni
  * bloqueada, ni terminal, ni sin conexión, ni fuera de sincronía, y con
  * `allowedActions` publicado. Es una condición necesaria, no suficiente: cada
@@ -46,13 +63,7 @@ export function canInteract(
   order: Pick<ExecutionOrderDetailResponse, 'status' | 'syncState' | 'allowedActions'>,
   offline: boolean,
 ): boolean {
-  return (
-    order.status !== ExecutionOrderStatus.BLOCKED &&
-    !isTerminalStatus(order.status) &&
-    !offline &&
-    order.allowedActions !== null &&
-    order.syncState === 'IN_SYNC'
-  );
+  return order.status !== ExecutionOrderStatus.BLOCKED && canSendCommand(order, offline);
 }
 
 /**

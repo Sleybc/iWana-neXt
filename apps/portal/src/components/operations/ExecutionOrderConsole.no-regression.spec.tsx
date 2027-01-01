@@ -210,7 +210,7 @@ describe('W0 consola de OT — pasos por momento', () => {
     expect(
       photo.compareDocumentPosition(signature) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeInTheDocument();
   });
 
   it('sin permisos de registro (supervisión) no hay pasos de captura ni cierre', () => {
@@ -221,7 +221,7 @@ describe('W0 consola de OT — pasos por momento', () => {
     for (const step of Object.values(STEP)) {
       expect(screen.queryByRole('button', { name: step })).toBeNull();
     }
-    expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
     expect(screen.getByText('No puedes cerrar esta orden.')).toBeInTheDocument();
   });
 
@@ -234,8 +234,8 @@ describe('W0 consola de OT — pasos por momento', () => {
       }),
     });
 
-    expect(screen.getByText('La OT está cerrada y solo puede consultarse.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+    expect(screen.getByText('La orden está cerrada y solo puede consultarse.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
     expect(screen.queryByRole('button', { name: STEP.signature })).toBeNull();
   });
 });
@@ -273,7 +273,7 @@ describe('W0 consola de OT — acta de conformidad firmada', () => {
     expect(
       screen.getByText(/No hay una firma de cliente disponible y validada/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeDisabled();
   });
 
   it('cierra la OT con el acta firmada: envía customerAcceptance SIGNATURE con la evidencia elegida', async () => {
@@ -288,7 +288,7 @@ describe('W0 consola de OT — acta de conformidad firmada', () => {
     const method = screen.getByRole('combobox', { name: 'Forma de aceptación' });
     await user.click(method);
     await user.click(screen.getByRole('option', { name: 'Firma' }));
-    const close = screen.getByRole('button', { name: 'Cerrar OT' });
+    const close = screen.getByRole('button', { name: 'Cerrar orden' });
     await waitFor(() => expect(close).toBeEnabled());
     await user.click(close);
     await user.click(await screen.findByRole('button', { name: 'Confirmar cierre' }));

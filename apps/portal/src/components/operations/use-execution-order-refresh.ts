@@ -22,6 +22,7 @@ import { joinLabels, mapOperationsError } from './execution-order-requirements';
 //
 //   mutación      lecturas posteriores
 //   start         detalle
+//   command       detalle (asignar, reasignar, bloquear, desbloquear)
 //   close         detalle
 //   activity      detalle + actividades
 //   consumption   detalle + consumos (+ custodia solo si el acto MATERIAL sigue abierto)
@@ -46,7 +47,13 @@ import { joinLabels, mapOperationsError } from './execution-order-requirements';
 //   durante el vuelo) y, entre dos refrescos solapados del mismo recurso, gana
 //   el último.
 
-export type ExecutionOrderMutation = 'start' | 'activity' | 'consumption' | 'evidence' | 'close';
+export type ExecutionOrderMutation =
+  | 'start'
+  | 'command'
+  | 'activity'
+  | 'consumption'
+  | 'evidence'
+  | 'close';
 export interface ExecutionOrderRefreshAdapter {
   openExecutionOrder: (executionOrderId: string) => Promise<void>;
   selectedExecutionOrder: ExecutionOrderDetailResponse | null;
@@ -77,6 +84,7 @@ export const EXECUTION_ORDER_REFRESH_PLAN: Readonly<
   Record<ExecutionOrderMutation, readonly ExecutionOrderRefreshResource[]>
 > = {
   start: ['detail'],
+  command: ['detail'],
   close: ['detail'],
   activity: ['detail', 'activities'],
   consumption: ['detail', 'itemUsage'],

@@ -496,7 +496,7 @@ async function setupMocks(page: Page, opts: MockOptions = {}) {
       return;
     }
 
-    // ── Operaciones: bandeja de órdenes de ejecución (pager numerado) ──
+    // ── Operaciones: bandeja de órdenes de trabajo (pager numerado) ──
     if (new URL(url).pathname.endsWith('/tasks/execution-orders') && method === 'GET') {
       const parsed = new URL(url);
       const pageNum = Number.parseInt(parsed.searchParams.get('page') ?? '1', 10) || 1;
@@ -1120,7 +1120,7 @@ test.describe('PortalTablePager — foco (v2-25) y a11y (v2-34)', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/tasks');
 
-    await expect(page.getByText('Tarea P1-0')).toBeVisible();
+    await expect(page.getByRole('table').getByText('Tarea P1-0')).toBeVisible();
     await expect(visiblePagerCount(page, 'Mostrando 1–20 de 45 tareas')).toBeVisible();
     await expect(page.locator('nav[aria-label*="Paginación"]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Cargar más' })).toHaveCount(0);
@@ -1133,7 +1133,7 @@ test.describe('PortalTablePager — foco (v2-25) y a11y (v2-34)', () => {
     expect(result.violations).toEqual([]);
   });
 
-  test('v2-34: axe-core no reporta violaciones en la bandeja de órdenes de ejecución', async ({
+  test('v2-34: axe-core no reporta violaciones en la bandeja de órdenes de trabajo', async ({
     page,
   }) => {
     await seedSession(page);
@@ -1143,9 +1143,7 @@ test.describe('PortalTablePager — foco (v2-25) y a11y (v2-34)', () => {
     await page.goto('/dashboard/operations/execution-orders');
 
     await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
-    await expect(
-      visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de ejecución'),
-    ).toBeVisible();
+    await expect(visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de trabajo')).toBeVisible();
     await expect(page.locator('nav[aria-label*="Paginación"]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Cargar más' })).toHaveCount(0);
     await page.waitForLoadState('networkidle');

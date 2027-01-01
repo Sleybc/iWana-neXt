@@ -61,6 +61,8 @@ describe('execution-orders-query', () => {
       );
 
       expect(query).toEqual({});
+      // Sobre el tope del contrato (100) el API rechazaría la bandeja entera.
+      expect(parseExecutionOrdersQuery(new URLSearchParams('limit=500'))).toEqual({});
     });
 
     it('recorta texto y descarta valores vacíos', () => {

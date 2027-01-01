@@ -5,7 +5,7 @@
 // CA-05 (un solo pie por `randomAccess`), CA-10 (§8.1: sin `aria-sort` con la
 // lista blanca vacía) y CA-04 (apertura de fila hacia el detalle en URL).
 import type { ComponentProps } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TaskPriority, TaskStatus, TaskType } from '@iwana/shared';
 import type { OperationalTaskRecord } from '@/lib/api-client';
@@ -66,34 +66,78 @@ function renderTable(props: Partial<ComponentProps<typeof TasksTable>> = {}) {
   );
 }
 
+// La tabla y las tarjetas conviven en jsdom: se alternan por CSS.
+const table = () => within(screen.getByRole('table'));
+const card = () => within(screen.getByRole('list', { name: 'Tareas' }));
+const dueCell = () => document.querySelectorAll('tbody td')[5];
+
 describe('TasksTable', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useRealTimers();
   });
 
-  it('pinta las 7 columnas del contrato §7.1, con «Vence» en lugar de «Creada»', () => {
+  it('pinta las 6 columnas de la spec, en orden, con número y tipo bajo el título', () => {
     renderTable();
 
-    for (const header of [
-      'Número',
-      'Título',
-      'Tipo',
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Tarea',
       'Estado',
       'Prioridad',
+      'Responsable',
       'Destinatario',
       'Vence',
-    ]) {
-      expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
-    }
-    expect(screen.queryByRole('columnheader', { name: 'Creada' })).not.toBeInTheDocument();
+    ]);
 
-    expect(screen.getByText('TSK-0001')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tarea operativa' })).toBeInTheDocument();
-    expect(screen.getByText('Operación interna')).toBeInTheDocument();
-    expect(screen.getByText('Abierta')).toBeInTheDocument();
-    expect(screen.getByText('Normal')).toBeInTheDocument();
-    expect(screen.getByText('Operaciones')).toBeInTheDocument();
+    expect(table().getByText('TSK-0001')).toHaveClass('whitespace-nowrap', 'font-mono');
+    expect(table().getByRole('button', { name: 'Tarea operativa' })).toBeInTheDocument();
+    expect(table().getByText('Operación interna')).toBeInTheDocument();
+    expect(table().getByText('Laura Ruiz')).toBeInTheDocument();
+    expect(table().getByText('Operaciones')).toBeInTheDocument();
+  });
+
+  it('estado y prioridad van con texto e icono', () => {
+    renderTable({
+      tasks: [buildTask({ status: TaskStatus.BLOCKED, priority: TaskPriority.URGENT })],
+    });
+
+    for (const label of ['Bloqueada', 'Urgente']) {
+      const [first] = table().getAllByText(label);
+      expect(first?.querySelector('svg')).not.toBeNull();
+    }
+  });
+
+  it('sin nombre del responsable no muestra el identificador', () => {
+    const userId = '6f1c2b4e-9a3d-4c7e-8f21-5b0d9e4a7c13';
+    const { container } = renderTable({
+      tasks: [buildTask({ responsibleRefId: userId, responsibleLabel: null })],
+    });
+
+    expect(table().getByText('Responsable asignado')).toBeInTheDocument();
+    expect(card().getByText('Responsable asignado')).toBeInTheDocument();
+    expect(container.innerHTML).not.toContain(userId);
+  });
+
+  it('bajo md la misma tarea es una tarjeta con sus datos y abre el detalle', async () => {
+    const user = userEvent.setup();
+    const onOpenRow = jest.fn();
+    renderTable({ onOpenRow, tasks: [buildTask({ recipientType: 'SUBSCRIBER' as never })] });
+
+    for (const text of ['TSK-0001', 'Abierta', 'Normal', 'Laura Ruiz', 'Suscriptor', 'Sin fecha']) {
+      expect(card().getByText(text)).toBeInTheDocument();
+    }
+    await user.click(card().getByRole('button', { name: 'Tarea operativa' }));
+    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ id: 'task-001' }));
+  });
+
+  it('un clic en cualquier celda abre el detalle', async () => {
+    const user = userEvent.setup();
+    const onOpenRow = jest.fn();
+    renderTable({ onOpenRow });
+
+    await user.click(table().getByText('Laura Ruiz'));
+
+    expect(onOpenRow).toHaveBeenCalledTimes(1);
   });
 
   it('el destinatario «NOC» guardado y el de etiqueta nula se ven con el nombre vigente del área', () => {
@@ -116,8 +160,8 @@ describe('TasksTable', () => {
       ],
     });
 
-    expect(screen.getByText('Monitoreo operativo')).toBeInTheDocument();
-    expect(screen.getByText('Operaciones')).toBeInTheDocument();
+    expect(table().getByText('Monitoreo operativo')).toBeInTheDocument();
+    expect(table().getByText('Operaciones')).toBeInTheDocument();
     expect(screen.queryByText('NOC')).not.toBeInTheDocument();
   });
 
@@ -126,7 +170,7 @@ describe('TasksTable', () => {
     const onOpenRow = jest.fn();
     renderTable({ onOpenRow });
 
-    await user.click(screen.getByRole('button', { name: 'Tarea operativa' }));
+    await user.click(table().getByRole('button', { name: 'Tarea operativa' }));
 
     expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ id: 'task-001' }));
   });
@@ -155,7 +199,7 @@ describe('TasksTable', () => {
       jest.setSystemTime(new Date('2026-09-14T23:30:00.000Z'));
       renderTable({ tasks: [buildTask({ dueAt: '2026-09-15T14:00:00.000Z' })] });
 
-      expect(screen.getByText('Hoy · 4:00 p. m.')).toBeInTheDocument();
+      expect(table().getByText('Hoy · 4:00 p. m.')).toBeInTheDocument();
     });
 
     it('a las 20:00 de Bogotá «hoy» sigue siendo el día de Bogotá, no el de UTC', () => {
@@ -174,8 +218,8 @@ describe('TasksTable', () => {
         ],
       });
 
-      expect(screen.getByText('Hoy · 6:00 p. m.')).toBeInTheDocument();
-      expect(screen.getByText('Mañana · 9:00 a. m.')).toBeInTheDocument();
+      expect(table().getByText('Hoy · 6:00 p. m.')).toBeInTheDocument();
+      expect(table().getByText('Mañana · 9:00 a. m.')).toBeInTheDocument();
       expect(screen.queryByText(/^Vencida/)).not.toBeInTheDocument();
     });
 
@@ -183,14 +227,14 @@ describe('TasksTable', () => {
       setTestCompanyZoneUnavailable(true);
       renderTable({ tasks: [buildTask({ dueAt: '2026-09-14T14:00:00.000Z' })] });
 
-      expect(screen.getByText('Hora no disponible')).toBeInTheDocument();
+      expect(table().getByText('Hora no disponible')).toBeInTheDocument();
       expect(screen.queryByText(/Hoy|Mañana|Vencida/)).not.toBeInTheDocument();
     });
 
-    it('sin fecha límite pinta «—»', () => {
+    it('sin fecha límite dice «Sin fecha»', () => {
       renderTable({ tasks: [buildTask({ dueAt: null })] });
 
-      expect(screen.getByText('—')).toBeInTheDocument();
+      expect(table().getByText('Sin fecha')).toBeInTheDocument();
     });
 
     it('vencida se señala con «Vencida ·» y texto (nunca solo color)', () => {
@@ -198,7 +242,7 @@ describe('TasksTable', () => {
         tasks: [buildTask({ dueAt: new Date(NOW.getTime() - 24 * 60 * 60 * 1000).toISOString() })],
       });
 
-      expect(screen.getByText(/^Vencida · /)).toBeInTheDocument();
+      expect(table().getByText(/^Vencida · /)).toBeInTheDocument();
     });
 
     it('con vencimiento hoy usa la escala de atención «Hoy ·»', () => {
@@ -206,7 +250,7 @@ describe('TasksTable', () => {
         tasks: [buildTask({ dueAt: new Date(NOW.getTime() + 60 * 60 * 1000).toISOString() })],
       });
 
-      expect(screen.getByText(/^Hoy · /)).toBeInTheDocument();
+      expect(table().getByText(/^Hoy · /)).toBeInTheDocument();
     });
 
     it('con vencimiento mañana usa la señal neutra «Mañana ·»', () => {
@@ -214,7 +258,7 @@ describe('TasksTable', () => {
         tasks: [buildTask({ dueAt: new Date(NOW.getTime() + 24 * 60 * 60 * 1000).toISOString() })],
       });
 
-      expect(screen.getByText(/^Mañana · /)).toBeInTheDocument();
+      expect(table().getByText(/^Mañana · /)).toBeInTheDocument();
     });
 
     it('una fecha futura lejana se pinta neutra, sin señales de vencimiento', () => {
@@ -224,7 +268,7 @@ describe('TasksTable', () => {
         ],
       });
 
-      const cell = document.querySelectorAll('tbody td')[6];
+      const cell = dueCell();
       expect(cell?.textContent).toBeTruthy();
       expect(cell?.textContent).not.toMatch(/Vencida|Hoy|Mañana/);
     });
@@ -239,7 +283,7 @@ describe('TasksTable', () => {
         ],
       });
 
-      const cell = document.querySelectorAll('tbody td')[6];
+      const cell = dueCell();
       expect(cell?.textContent).not.toMatch(/Vencida|Hoy|Mañana/);
     });
   });
@@ -277,7 +321,7 @@ describe('TasksTable', () => {
     expect(skeletonRows.length).toBe(8);
     skeletonRows.forEach((row) => {
       expect(row.getAttribute('aria-hidden')).toBe('true');
-      expect(row.querySelectorAll('td')).toHaveLength(7);
+      expect(row.querySelectorAll('td')).toHaveLength(6);
     });
   });
 
@@ -285,7 +329,7 @@ describe('TasksTable', () => {
     const { container } = renderTable({ refreshing: true });
 
     expect(container.querySelector('tbody[aria-busy="true"]')).not.toBeNull();
-    expect(screen.getByText('TSK-0001')).toBeInTheDocument();
+    expect(table().getByText('TSK-0001')).toBeInTheDocument();
   });
 
   it('CA-10 / contrato §8.1: sin aria-sort ni encabezado ordenable con la lista blanca vacía', () => {

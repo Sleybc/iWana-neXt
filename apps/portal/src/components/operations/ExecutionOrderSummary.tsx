@@ -12,14 +12,8 @@ import {
 } from '@iwana/ui';
 import { ExecutionOrderStatus } from '@iwana/shared';
 import type { ExecutionOrderDetailResponse, ExecutionOrderRecord } from '@/lib/api-client';
-import {
-  EXECUTION_ORDER_RESULT_LABELS,
-  EXECUTION_ORDER_RESULT_VARIANTS,
-  EXECUTION_ORDER_STATUS_LABELS,
-  EXECUTION_ORDER_STATUS_VARIANTS,
-  EXECUTION_ORDER_WORK_TYPE_LABELS,
-  formatTaskDateTime,
-} from './operations-labels';
+import { EXECUTION_ORDER_WORK_TYPE_LABELS, formatTaskDateTime } from './operations-labels';
+import { getExecutionOrderStateLabel } from './execution-order-state-label';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import {
   executionOrderSourceTicketHref,
@@ -200,7 +194,11 @@ export function ExecutionOrderSummary({
 
   const number = isDetail(order) ? order.number : order.executionOrderNumber;
   const status = order.status;
-  const result = order.result;
+  const state = getExecutionOrderStateLabel({
+    status,
+    result: order.result,
+    annulled: isDetail(order) && order.annulled,
+  });
   const workType = EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType] ?? 'Trabajo operativo';
   const window = isDetail(order)
     ? order.schedule.window
@@ -264,14 +262,7 @@ export function ExecutionOrderSummary({
           </Badge>
         )}
         <Badge variant="primary">{workType}</Badge>
-        <Badge variant={EXECUTION_ORDER_STATUS_VARIANTS[status]}>
-          {EXECUTION_ORDER_STATUS_LABELS[status]}
-        </Badge>
-        {result ? (
-          <Badge variant={EXECUTION_ORDER_RESULT_VARIANTS[result]}>
-            {EXECUTION_ORDER_RESULT_LABELS[result]}
-          </Badge>
-        ) : null}
+        <Badge variant={state.variant}>{state.label}</Badge>
         {ticketHref || visitHref ? (
           <span className="ml-auto flex flex-wrap items-center gap-x-4">
             {ticketHref && ticket ? (

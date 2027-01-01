@@ -6,7 +6,7 @@
 // nombre accesible, no posiciones ni conteos de nodos, para seguir valiendo
 // después del rediseño. La columna Cliente no se toca (F-4).
 import type { ReactNode } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ExecutionOrderResult, ExecutionOrderStatus, UserRole, WfmWorkType } from '@iwana/shared';
 import type { ExecutionOrderListItem } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
@@ -135,7 +135,7 @@ function mockList(
   } as never);
 }
 
-const PAGER_NAME = 'Paginación de órdenes de ejecución';
+const PAGER_NAME = 'Paginación de órdenes de trabajo';
 
 async function renderInbox() {
   render(<ExecutionOrdersClient />);
@@ -154,13 +154,19 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     await renderInbox();
     await screen.findAllByRole('button', { name: 'OT-INV-0001' });
 
+    // Spec 2027-01-01 §5: número, Estado y Asignado a en la fila; el resto en «Más filtros».
+    expect(screen.getByLabelText('Número de orden')).toBeInTheDocument();
     expect(screen.getByLabelText('Estado')).toBeInTheDocument();
-    expect(screen.getByLabelText('Resultado')).toBeInTheDocument();
-    expect(screen.getByLabelText('Tipo de trabajo')).toBeInTheDocument();
     expect(screen.getByLabelText('Asignado a')).toBeInTheDocument();
-    expect(screen.getByLabelText('Sede')).toBeInTheDocument();
-    expect(screen.getByLabelText('Desde')).toBeInTheDocument();
-    expect(screen.getByLabelText('Hasta')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actualizar' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Más filtros' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+    expect(panel.getByLabelText('Resultado')).toBeInTheDocument();
+    expect(panel.getByLabelText('Tipo de trabajo')).toBeInTheDocument();
+    expect(panel.getByLabelText('Sede')).toBeInTheDocument();
+    expect(panel.getByLabelText('Desde')).toBeInTheDocument();
+    expect(panel.getByLabelText('Hasta')).toBeInTheDocument();
   });
 
   it('cada filtro viaja en la URL y vuelve igual al leerla (enlaces compartibles)', () => {
@@ -179,11 +185,28 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     expect(parsed).toEqual(expect.objectContaining(filters));
   });
 
+  it('los filtros que llegan por enlace se pueden quitar: «Limpiar filtros» no los deja', async () => {
+    searchParamsMock = new URLSearchParams('ticketId=t-1&taskId=k-1&visitRequestId=v-1&queue=ALL');
+    mockList([], true);
+    await renderInbox();
+
+    expect(await screen.findByText('No hay órdenes con estos filtros')).toBeInTheDocument();
+    for (const chip of ['Caso vinculado', 'Tarea vinculada', 'Visita vinculada']) {
+      expect(screen.getByRole('button', { name: `Quitar filtro: ${chip}` })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0] as HTMLElement);
+
+    expect(mockRouter.replace).toHaveBeenLastCalledWith(
+      '/dashboard/operations/execution-orders?queue=ALL',
+      { scroll: false },
+    );
+  });
+
   it('conserva las columnas, incluida Cliente sin cambios, y la fila abre su consola', async () => {
     mockList(
       [
         buildOrder({
-          status: ExecutionOrderStatus.COMPLETED,
+          status: ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
           result: ExecutionOrderResult.REQUIRES_FOLLOW_UP,
         }),
       ],
@@ -191,9 +214,9 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     );
     await renderInbox();
 
-    const table = await screen.findByRole('table', { name: 'Bandeja de órdenes de ejecución' });
-    // Enmienda 6 columnas (2026-11-19): Número y Tipo de trabajo en «Orden»,
-    // Resultado en «Estado»; los ocho datos siguen en la fila.
+    const table = await screen.findByRole('table', { name: 'Bandeja de órdenes de trabajo' });
+    // Enmienda 6 columnas (2026-11-19): Número y Tipo de trabajo en «Orden»; estado y
+    // resultado en una sola etiqueta de «Estado» (spec 2027-01-01 §5.2).
     expect(within(table).getAllByRole('columnheader')).toHaveLength(6);
     for (const header of [
       'Orden',
@@ -214,7 +237,7 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
   it('ningún encabezado es ordenable ni lleva aria-sort (CA-5)', async () => {
     mockList([buildOrder()], true);
     await renderInbox();
-    const table = await screen.findByRole('table', { name: 'Bandeja de órdenes de ejecución' });
+    const table = await screen.findByRole('table', { name: 'Bandeja de órdenes de trabajo' });
 
     expect(table.querySelectorAll('[aria-sort]')).toHaveLength(0);
     for (const header of within(table).getAllByRole('columnheader')) {
@@ -284,7 +307,7 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     mockList([], true);
     await renderInbox();
 
-    expect(await screen.findByText('Todavía no hay órdenes de ejecución')).toBeInTheDocument();
+    expect(await screen.findByText('Todavía no hay órdenes de trabajo')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ir a Programación' })).toHaveAttribute(
       'href',
       '/dashboard/scheduling',
@@ -297,7 +320,7 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     await renderInbox();
 
     expect(
-      await screen.findByText('Cuando te asignen una orden de ejecución, la verás aquí.'),
+      await screen.findByText('Cuando te asignen una orden de trabajo, la verás aquí.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Ir a Programación' })).not.toBeInTheDocument();
   });
@@ -307,6 +330,6 @@ describe('Bandeja de OT — inventario de no regresión (CA-1)', () => {
     await renderInbox();
 
     expect(await screen.findByText('No pudimos cargar la información')).toBeInTheDocument();
-    expect(screen.queryByText('Todavía no hay órdenes de ejecución')).not.toBeInTheDocument();
+    expect(screen.queryByText('Todavía no hay órdenes de trabajo')).not.toBeInTheDocument();
   });
 });

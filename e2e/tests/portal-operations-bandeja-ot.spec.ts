@@ -327,6 +327,16 @@ async function setupMocks(page: Page, state: MockState) {
       return json({ data: [], meta: pageMeta(1, 100, 0) });
     }
 
+    // El detalle de una tarea consulta sus órdenes (`?taskId=`): ninguna, y no cuenta como
+    // listado de la bandeja de órdenes.
+    if (
+      pathname.endsWith('/tasks/execution-orders') &&
+      method === 'GET' &&
+      new URL(url).searchParams.has('taskId')
+    ) {
+      return json({ data: [], meta: pageMeta(1, 20, 0) });
+    }
+
     // ── Bandeja de OT ────────────────────────────────────────────
     if (pathname.endsWith('/tasks/execution-orders') && method === 'GET') {
       state.ordersListRequests += 1;
@@ -447,12 +457,10 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     // Listado con su marco de módulo y su pie numerado (alcance del API: 45).
     await expect(page.getByRole('heading', { name: 'Operaciones' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+      page.getByRole('heading', { name: 'Bandeja de órdenes de trabajo' }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
-    await expect(
-      visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de ejecución'),
-    ).toBeVisible();
+    await expect(visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de trabajo')).toBeVisible();
     expect(state.ordersListRequests).toBeGreaterThanOrEqual(1);
 
     // Filtro por estado: se refleja en la URL (replace) sin salir de la bandeja.
@@ -554,9 +562,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     // randomAccess: true → pager numerado, nunca «Cargar más».
     await page.goto('/dashboard/operations/execution-orders');
-    await expect(
-      visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de ejecución'),
-    ).toBeVisible();
+    await expect(visiblePagerCount(page, 'Mostrando 1–20 de 45 órdenes de trabajo')).toBeVisible();
     await expect(page.locator('nav[aria-label*="Paginación"]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Cargar más' })).toHaveCount(0);
 
@@ -634,9 +640,9 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.goto('/dashboard/operations/tasks/new');
 
     await expect(page.getByRole('heading', { name: 'Nueva tarea' })).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Bandeja de órdenes de trabajo' })).toHaveCount(
+      0,
+    );
     // El intake no consulta el listado de OT ni monta su bandeja.
     expect(state.ordersListRequests).toBe(0);
   });
@@ -655,14 +661,14 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-ghost');
 
-    await expect(page.getByText('No pudimos abrir esta orden de ejecución')).toBeVisible();
+    await expect(page.getByText('No pudimos abrir esta orden de trabajo')).toBeVisible();
     // El error de llegada es la alerta del contenedor, no un drawer bloqueante.
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Ver todas las órdenes de ejecución' }).click();
+    await page.getByRole('link', { name: 'Ver todas las órdenes de trabajo' }).click();
 
     await expect(page).toHaveURL(/\/dashboard\/operations\/execution-orders$/);
-    await expect(page.getByText('No pudimos abrir esta orden de ejecución')).toHaveCount(0);
+    await expect(page.getByText('No pudimos abrir esta orden de trabajo')).toHaveCount(0);
   });
 
   test('PROD-UX #4: la alerta E7 desaparece al ejecutar «Ver todas las tareas»', async ({
@@ -698,7 +704,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     await expect(page.getByText('No pudimos cargar la información')).toBeVisible();
     await expect(page.getByRole('button', { name: 'OT-P1-0', exact: true })).toBeVisible();
-    await expect(page.getByText('Todavía no hay órdenes de ejecución')).toHaveCount(0);
+    await expect(page.getByText('Todavía no hay órdenes de trabajo')).toHaveCount(0);
   });
 
   test('M3.1: cancelar el alta vuelve a la bandeja con su estado restaurado', async ({ page }) => {
@@ -736,7 +742,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     await expect(page).not.toHaveURL(/executionOrderId=/);
     await expect(
-      page.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
+      page.getByRole('heading', { name: 'Bandeja de órdenes de trabajo' }),
     ).toBeFocused();
   });
 
@@ -782,6 +788,6 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
 
     await expect(page).not.toHaveURL(/taskId=/);
     await expect(page).toHaveURL(/status=OPEN/);
-    await expect(page.getByRole('heading', { name: 'Bandeja de tareas' })).toBeFocused();
+    await expect(page.getByRole('heading', { level: 2, name: 'Tareas' })).toBeFocused();
   });
 });

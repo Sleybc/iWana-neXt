@@ -134,7 +134,7 @@ describe('useExecutionOrderRefresh — refresco selectivo por mutación (R4, CA-
       expect(context.openExecutionOrder).not.toHaveBeenCalled();
       expect(context.refreshOpenCustody).not.toHaveBeenCalled();
       expect(Object.keys(EXECUTION_ORDER_REFRESH_PLAN).sort()).toEqual(
-        ['activity', 'close', 'consumption', 'evidence', 'start'].sort(),
+        ['activity', 'close', 'command', 'consumption', 'evidence', 'start'].sort(),
       );
     });
 

@@ -48,7 +48,7 @@ describe('OperationsModuleTabs', () => {
     expect(nav).toBeInTheDocument();
 
     const tareas = screen.getByRole('link', { name: 'Tareas' });
-    const ordenes = screen.getByRole('link', { name: 'Órdenes de ejecución' });
+    const ordenes = screen.getByRole('link', { name: 'Órdenes de trabajo' });
     expect(tareas).toHaveAttribute('href', '/dashboard/operations/tasks');
     expect(ordenes).toHaveAttribute('href', '/dashboard/operations/execution-orders');
     expect(tareas).toHaveAttribute('aria-current', 'page');
@@ -60,7 +60,7 @@ describe('OperationsModuleTabs', () => {
   it.each([
     [AccessPermissionKey.OPERATIONS_TASKS_READ_ASSIGNED, 'Tareas'],
     [AccessPermissionKey.OPERATIONS_TASKS_READ_OWN, 'Tareas'],
-    [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED, 'Órdenes de ejecución'],
+    [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED, 'Órdenes de trabajo'],
   ])('con solo %s pinta la pestaña %s y ninguna otra (ola 4)', (key, label) => {
     mockUsePermissions.mockReturnValue(readyPermissions([key]));
 
@@ -79,7 +79,7 @@ describe('OperationsModuleTabs', () => {
 
     render(<OperationsModuleTabs />);
 
-    expect(screen.getByRole('link', { name: 'Órdenes de ejecución' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Órdenes de trabajo' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Tareas' })).not.toBeInTheDocument();
   });
 

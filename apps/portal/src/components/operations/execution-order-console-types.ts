@@ -26,6 +26,7 @@ import type {
   StockBalanceRecord,
 } from '@/lib/api-client';
 import type { RequirementActionDescriptor } from './execution-order-actions';
+import type { ExecutionOrderCommand } from './execution-order-command-copy';
 import type { ExecutionOrderMissingRequirement } from './execution-order-requirements';
 import type { ExecutionOrderEvidenceUploadHandler } from './use-execution-order-evidence';
 
@@ -98,8 +99,8 @@ export interface ExecutionOrderDrawerProps {
     payload: ReverseItemUsageCommand,
   ) => Promise<void | boolean>;
   onUploadEvidence: ExecutionOrderEvidenceUploadHandler;
-  onBlock?: (payload: { reasonCode: string; note?: string }) => Promise<void>;
-  onUnblock?: (payload: { resolutionCode: string; note?: string }) => Promise<void>;
+  /** Asignar, reasignar, bloquear y desbloquear; rechaza con el error de la API. */
+  onRunCommand?: (command: ExecutionOrderCommand, idempotencyKey: string) => Promise<void>;
   onCloseOrder: (payload: CloseExecutionOrderDto) => Promise<void>;
   /** Opciones entregadas por el boundary de asignacion; no admite texto libre. */
   custodyOptions?: ExecutionOrderCustodyOption[];

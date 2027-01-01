@@ -356,7 +356,7 @@ describe('CA-1 inventario — en progreso (IN_PROGRESS)', () => {
     expect(
       screen.getAllByRole('button', { name: 'Revisar aprovisionamiento' }).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cerrar orden' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Resumen de cierre' })).toBeInTheDocument();
   });
 
@@ -413,7 +413,7 @@ describe('CA-1 inventario — bloqueada (BLOCKED)', () => {
     await expectProvisioningData();
     expectPresent('Orden bloqueada');
     expect(screen.queryByRole('button', { name: /^Registrar actividad/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
   });
 });
 
@@ -432,8 +432,8 @@ describe('CA-1 inventario — terminal (COMPLETED)', () => {
     expectSummaryData(ExecutionOrderStatus.COMPLETED, ExecutionOrderResult.EXECUTED);
     expectRequirements();
     await expectProvisioningData();
-    expectPresent('La OT está cerrada y solo puede consultarse.');
-    expect(screen.queryByRole('button', { name: 'Cerrar OT' })).toBeNull();
+    expectPresent('La orden está cerrada y solo puede consultarse.');
+    expect(screen.queryByRole('button', { name: 'Cerrar orden' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Capturar firma del cliente/ })).toBeNull();
   });
 });

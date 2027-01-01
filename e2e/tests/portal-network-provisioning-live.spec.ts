@@ -1174,7 +1174,7 @@ test.describe('MOD13 · aprovisionamiento de red en tenant de prueba', () => {
     const summary = closingPage.getByLabel('Resumen de cierre');
     await waitForInteractive(summary, 'onChange');
     await summary.fill('Instalación sintética completada y validada.');
-    const closeButton = closingPage.getByRole('button', { name: 'Cerrar OT', exact: true });
+    const closeButton = closingPage.getByRole('button', { name: 'Cerrar orden', exact: true });
     await waitForInteractive(closeButton, 'onClick');
     await closeButton.click();
     const confirmClose = closingPage.getByRole('button', { name: 'Confirmar cierre', exact: true });

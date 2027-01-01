@@ -612,6 +612,64 @@ describe('tasksApi execution order payloads', () => {
     expect(new Headers(fetchCalls[0]?.[1]?.headers).get('X-Tenant-Slug')).toBe('isp-demo');
   });
 
+  it('asigna, bloquea y desbloquea con la versión y la clave que recibe', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return createJsonResponse(200, { id: 'receipt-001' });
+    }) as unknown as typeof fetch;
+
+    const { tasksApi } = await import('./api-client');
+    const assign = { assigneeType: 'TECHNICIAN' as const, assigneeId: 'person-001' };
+    await tasksApi.executionOrders.assign('eo-001', assign, 3, 'key-assign', 'isp-demo');
+    await tasksApi.executionOrders.block(
+      'eo-001',
+      { reasonCode: 'MISSING_MATERIAL' },
+      4,
+      'key-block',
+      'isp-demo',
+    );
+    await tasksApi.executionOrders.unblock(
+      'eo-001',
+      { resolutionCode: 'ACCESS_GRANTED' },
+      5,
+      'key-unblock',
+      'isp-demo',
+    );
+
+    expect(
+      calls.map(({ url, init }) => ({
+        path: url.slice(url.indexOf('/tasks/')),
+        method: init?.method,
+        body: JSON.parse(String(init?.body)),
+        ifMatch: new Headers(init?.headers).get('If-Match'),
+        key: new Headers(init?.headers).get('Idempotency-Key'),
+      })),
+    ).toEqual([
+      {
+        path: '/tasks/execution-orders/eo-001/assign',
+        method: 'POST',
+        body: assign,
+        ifMatch: expect.stringContaining('3'),
+        key: 'key-assign',
+      },
+      {
+        path: '/tasks/execution-orders/eo-001/block',
+        method: 'POST',
+        body: { reasonCode: 'MISSING_MATERIAL' },
+        ifMatch: expect.stringContaining('4'),
+        key: 'key-block',
+      },
+      {
+        path: '/tasks/execution-orders/eo-001/unblock',
+        method: 'POST',
+        body: { resolutionCode: 'ACCESS_GRANTED' },
+        ifMatch: expect.stringContaining('5'),
+        key: 'key-unblock',
+      },
+    ]);
+  });
+
   it('envía las formas exactas del contrato y autoriza multipart', async () => {
     const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
     const evidenceExpiresAt = '2026-08-01T00:00:00.000Z';

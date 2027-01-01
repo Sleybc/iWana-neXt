@@ -236,8 +236,9 @@ test.describe('CA-3 · tarea con vencimiento 09:00 en la empresa, navegador en L
     const due = page
       .getByRole('row', { name: /TSK-CA3/ })
       .getByRole('cell')
-      .last();
-    // El título de la celda es la fecha y hora completas en la zona de la empresa (el navegador diría 6:00 a. m.).
+      .last()
+      .locator('[title]');
+    // El título de «Vence» es la fecha y hora completas en la zona de la empresa (el navegador diría 6:00 a. m.).
     await expect(due).toHaveAttribute('title', /\b0?9:00\b/);
     await expect(due).not.toHaveAttribute('title', /\b0?6:00\b/);
   });

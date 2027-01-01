@@ -42,6 +42,7 @@ import { useExecutionOrderConsole } from './use-execution-order-console';
 import { mapOperationsError } from './execution-order-requirements';
 import { EXECUTION_ORDER_TO_SCHEDULE_LABEL } from './execution-order-window-copy';
 import {
+  EXECUTION_ORDER_FILTER_KEYS,
   parseExecutionOrdersQuery,
   readExecutionOrderQueueCounts,
   resolveExecutionOrderQueue,
@@ -192,7 +193,8 @@ function ExecutionOrdersInbox() {
       const append = options?.append === true;
       const currentPage = metaRef.current.page ?? 1;
       const nextPage = append ? currentPage + 1 : (query.page ?? 1);
-      const limit = metaRef.current.limit || query.limit || PORTAL_DEFAULT_PAGE_SIZE;
+      // El tamaño lo manda la URL (sin `limit` es 20), no lo que respondió la carga anterior.
+      const limit = query.limit || PORTAL_DEFAULT_PAGE_SIZE;
       const requestId = ++listRequestRef.current;
 
       // Los límites del día son los de la empresa: sin su zona no se consulta por fechas, y la
@@ -298,27 +300,17 @@ function ExecutionOrdersInbox() {
     [updateQuery],
   );
   const handleClearFilters = useCallback(() => {
-    updateQuery(
-      {
-        status: undefined,
-        result: undefined,
-        workType: undefined,
-        assigneeId: undefined,
-        organizationSiteId: undefined,
-        windowFrom: undefined,
-        windowTo: undefined,
-        number: undefined,
-        page: undefined,
-      },
-      'replace',
+    const cleared: ExecutionOrdersQueryPatch = Object.fromEntries(
+      EXECUTION_ORDER_FILTER_KEYS.map((key) => [key, undefined]),
     );
+    updateQuery({ ...cleared, page: undefined }, 'replace');
   }, [updateQuery]);
 
   // Receta del contrato §5: el modo lo calcula el contenedor desde `meta`.
   const randomAccess = ordersMeta.capabilities.randomAccess === true;
   const pageCount = ordersMeta.totalPages ?? (ordersMeta.total > 0 ? 1 : 0);
   const effectivePage = ordersMeta.page ?? query.page ?? 1;
-  const pageSize = ordersMeta.limit || query.limit || PORTAL_DEFAULT_PAGE_SIZE;
+  const pageSize = query.limit || PORTAL_DEFAULT_PAGE_SIZE;
   const { from, to } = listPageWindow({
     page: effectivePage,
     limit: pageSize,
@@ -341,16 +333,7 @@ function ExecutionOrdersInbox() {
     [activeQueue, router, searchParams],
   );
 
-  const hasActiveFilters = Boolean(
-    query.status ||
-    query.result ||
-    query.workType ||
-    query.assigneeId ||
-    query.organizationSiteId ||
-    query.windowFrom ||
-    query.windowTo ||
-    query.number,
-  );
+  const hasActiveFilters = EXECUTION_ORDER_FILTER_KEYS.some((key) => Boolean(query[key]));
 
   // E6 (UX spec §6.3): el enlace llegó con un identificador que no se pudo
   // abrir. La alerta la compone el contenedor —no el drawer— con la salida a la
@@ -440,11 +423,11 @@ function ExecutionOrdersInbox() {
           live="polite"
           action={
             <Button asChild={true} variant="secondary" size="sm">
-              <Link href={EXECUTION_ORDERS_PATH}>Ver todas las órdenes de ejecución</Link>
+              <Link href={EXECUTION_ORDERS_PATH}>Ver todas las órdenes de trabajo</Link>
             </Button>
           }
         >
-          <AlertTitle>No pudimos abrir esta orden de ejecución</AlertTitle>
+          <AlertTitle>No pudimos abrir esta orden de trabajo</AlertTitle>
           <AlertDescription>
             El enlace puede estar desactualizado o el elemento puede no estar disponible para ti.
           </AlertDescription>
@@ -453,7 +436,9 @@ function ExecutionOrdersInbox() {
 
       <Panel
         density="compact"
-        title="Bandeja de órdenes de ejecución"
+        title="Bandeja de órdenes de trabajo"
+        // Bajo `md` el título queda solo para lectores y la cabecera se compacta (spec §5).
+        className="max-md:[&>div:first-child]:py-2 max-md:[&>div:first-child_h2]:sr-only"
         titleRef={resultsHeaderRef}
         actions={
           isLoading ? null : (
@@ -532,10 +517,10 @@ function ExecutionOrdersInbox() {
               <EmptyState
                 variant="block"
                 icon={<Info />}
-                title="Todavía no hay órdenes de ejecución"
+                title="Todavía no hay órdenes de trabajo"
                 message={
                   isFieldRole
-                    ? 'Cuando te asignen una orden de ejecución, la verás aquí.'
+                    ? 'Cuando te asignen una orden de trabajo, la verás aquí.'
                     : 'Las órdenes nacen de las visitas programadas. Cuando Programación agende una visita, su orden aparecerá aquí.'
                 }
                 action={
@@ -635,6 +620,11 @@ function ExecutionOrdersInbox() {
           }
         }}
         onStart={orderConsole.handleStartExecutionOrder}
+        onRunCommand={async (command, idempotencyKey) => {
+          await orderConsole.handleRunExecutionOrderCommand(command, idempotencyKey);
+          // La bandeja y los conteos se releen sin retener el diálogo.
+          void loadOrders();
+        }}
         onRegisterActivity={orderConsole.handleRegisterExecutionOrderFieldWork}
         onUpdateActivity={orderConsole.handleUpdateExecutionOrderFieldWork}
         onDeleteActivity={orderConsole.handleDeleteExecutionOrderFieldWork}

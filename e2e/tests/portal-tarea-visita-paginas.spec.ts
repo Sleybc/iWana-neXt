@@ -350,7 +350,8 @@ test.describe('Nueva tarea', () => {
     await page.goto('/dashboard/operations/tasks');
     const row = page.getByRole('row').filter({ hasText: 'Revisar enlace troncal' });
     await expect(row).toBeVisible();
-    await expect(row.getByText('Monitoreo operativo')).toBeVisible();
+    // Con la tabla angosta el destinatario pasa bajo el título (spec 2027-01-01 §4): se ve una vez.
+    await expect(row.getByText(/Monitoreo operativo/u).filter({ visible: true })).toHaveCount(1);
     await expect(row.getByText('NOC', { exact: true })).toHaveCount(0);
 
     await page.goto('/dashboard/operations/tasks?taskId=task-noc-001');
