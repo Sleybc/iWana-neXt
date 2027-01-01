@@ -788,6 +788,9 @@ test.describe('Búsqueda de tareas', () => {
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    // El diálogo se va antes que `taskId`: se espera también la búsqueda del cierre (escribir, abrir, cerrar).
+    await expect(page).not.toHaveURL(/taskId=/u);
+    await expect.poll(() => backend.searchBodies.length).toBe(3);
 
     const kept = await page.evaluate(() =>
       JSON.stringify([
