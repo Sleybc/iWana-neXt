@@ -52,7 +52,7 @@ Decisiones del dueño del 2026-12-31: la ampliación de ADR-123 D11.
 **Después del cierre (2026-12-31):**
 
 - `6e50c39b`, permisos más fáciles de encontrar en Perfiles de acceso: G6.5 GO, run 52969737990, 23 de 23.
-- «Mi unidad» explica a quien gestiona unidades y no integra ninguna que la pantalla es personal, y enlaza a Unidades móviles. No cambia permisos.
+- «Mi unidad» explica a quien gestiona unidades y no integra ninguna que la pantalla es personal, y enlaza a Unidades móviles. No cambia permisos. `90dd78ce`, con sus pruebas corregidas en `23a058ef` y `c2877cfc`: G6.5 GO sobre `c2877cfc`, run 53032048856, 23 de 23; instalado en el estable.
 
 ## 3. Revisiones independientes
 

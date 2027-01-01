@@ -82,7 +82,8 @@ git stash list
 - **Dependencias:** `pnpm install --frozen-lockfile` sobre el índice.
 - **Antes de cada push:** un `pnpm prepush` por push, no por commit ni por agente, sobre el commit que se publica
   (`--head <sha>` si no es HEAD). Corre en una copia exportada del commit, en serie y acotado a lo que cambió frente a
-  `origin/main`. Aquí corre: lo estático (reparto R4.1, D-BT-10, `selectOption`, patrones inestables, `sync:*:check`,
+  `origin/main`. Si cambia el portal o lo que sus guardas leen, las `*.structure.spec` y `*.arch.spec` del portal corren
+  siempre completas, en una línea propia. Aquí corre: lo estático (reparto R4.1, D-BT-10, `selectOption`, patrones inestables, `sync:*:check`,
   auditorías), lint y typecheck de los paquetes tocados y sus dependientes, `test:tooling`, el unit **solo de lo
   relacionado** con los archivos cambiados (`jest --findRelatedTests`, también en los paquetes que dependen; un
   cambio de `jest.config` o `package.json` (sin contar el que solo sube `version`) no corre el paquete entero: AVISO «configuración cambiada: suite completa

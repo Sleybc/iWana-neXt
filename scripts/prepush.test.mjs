@@ -31,6 +31,8 @@ import {
   packagesForChanges,
   parseJestTotals,
   parseNameStatus,
+  PORTAL_GUARD_PATTERN,
+  portalGuardTrigger,
   routeFromAppFile,
 } from './lib/prepush-checks.mjs';
 
@@ -840,4 +842,34 @@ test('release-notes.json: Jest lo sigue y el recorte conserva release-notes.spec
   ]);
   assert.deepEqual(run, ['packages/shared/src/release/release-notes.spec.ts']);
   assert.equal(rest, 120);
+});
+
+test('guardas del portal: se disparan por el portal y lo que leen, con borrados y renombrados', () => {
+  const trigger = (text) => portalGuardTrigger(parseNameStatus(text));
+  assert.equal(trigger('M\tapps/portal/src/a.spec.tsx\n'), 'apps/portal/src/a.spec.tsx');
+  assert.equal(trigger('D\tapps/portal/src/a.tsx\n'), 'apps/portal/src/a.tsx');
+  assert.equal(
+    trigger('R090\tapps/portal/src/a.ts\tpackages/shared/src/a.ts\n'),
+    'apps/portal/src/a.ts',
+  );
+  assert.ok(trigger('M\tpackages/ui/src/index.ts\n'));
+  assert.ok(trigger('A\tapps/web/src/a.ts\n'));
+  assert.equal(trigger('M\tapps/api/src/a.ts\nM\te2e/tests/portal-x.spec.ts\n'), null);
+});
+
+test('guardas del portal: el patrón encuentra las del repo', () => {
+  const pattern = new RegExp(PORTAL_GUARD_PATTERN, 'u');
+  const found = readdirSync('apps/portal/src', { recursive: true })
+    .map((name) => name.replaceAll('\\', '/'))
+    .filter((name) => pattern.test(name));
+  for (const guard of [
+    'lib/jest-context-mocks-stable.structure.spec.ts',
+    'components/shared/z-layer-contract.structure.spec.ts',
+    'architecture/ui-reuse.arch.spec.ts',
+    'architecture/c3-no-token-storage.arch.spec.ts',
+    'components/scheduling/scheduling-no-role-access.arch.spec.ts',
+  ]) {
+    assert.ok(found.includes(guard), guard);
+  }
+  assert.equal(pattern.test('components/a.spec.tsx'), false);
 });

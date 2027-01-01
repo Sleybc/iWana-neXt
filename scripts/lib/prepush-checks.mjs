@@ -1050,6 +1050,21 @@ export function spreadConflicts(files, manifest) {
   });
 }
 
+// ── Guardas estructurales del portal ─────────────────────────────────────────
+
+// Leen el código con fs: `--findRelatedTests` no las relaciona y se corren siempre enteras.
+export const PORTAL_GUARD_PATTERN = String.raw`\.(?:structure|arch)\.spec\.tsx?$`;
+
+// Además del portal, lo que las guardas leen fuera: `apps/web/src` (c3-no-token-storage y
+// z-layer-contract) y `packages/ui/src` (z-layer-contract, ui-reuse y layout-server-imports).
+const PORTAL_GUARD_ROOTS = ['apps/portal/', 'apps/web/src/', 'packages/ui/src/'];
+
+/** Primer cambio (borrados y renombrados incluidos) que obliga a correrlas; `null` si ninguno. */
+export function portalGuardTrigger(changes) {
+  const paths = changes.flatMap((change) => [change.path, change.oldPath].filter(Boolean));
+  return paths.find((path) => PORTAL_GUARD_ROOTS.some((root) => path.startsWith(root))) ?? null;
+}
+
 const LIVE_UNIT_LIMIT = 100;
 
 /**

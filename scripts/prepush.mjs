@@ -12,6 +12,8 @@
  *                            specs cambiados y los que mencionan un texto visible de las líneas
  *                            tocadas de la UI, con API real (provisionador R4.1) incluidos.
  *                            El resto de los afectados por ruta queda para CI y se nombra.
+ *                            Si cambia el portal (o lo que leen), sus guardas `*.structure` y
+ *                            `*.arch.spec` corren siempre completas.
  *   pnpm prepush --quick     solo lo estático (< 1 min; lo corre el hook pre-push)
  *   pnpm prepush --full      alcance completo: unit de los paquetes tocados y sus dependientes
  *                            y todos los E2E afectados por ruta o por texto
@@ -64,6 +66,8 @@ import {
   parseNameStatus,
   parseProvisionerMarkers,
   parseUnifiedDiff,
+  PORTAL_GUARD_PATTERN,
+  portalGuardTrigger,
   selectE2E,
   spreadConflicts,
   unitPlan,
@@ -467,6 +471,30 @@ function unitRelated(root, plan, infos, env) {
   restNote('');
 }
 
+/** Guardas del portal, completas y aparte del recorte por relacionadas. Cero suites es fallo. */
+function portalGuards(root, env, { trigger, covered }) {
+  const label = 'guardas del portal';
+  if (!trigger) {
+    record(label, 'skip', 'sin cambios en el portal ni en lo que sus guardas leen');
+    return;
+  }
+  if (covered) {
+    record(label, 'skip', 'ya van en la suite completa del portal');
+    return;
+  }
+  const { status, output } = run('pnpm', ['exec', 'jest', PORTAL_GUARD_PATTERN, '--maxWorkers=2'], {
+    cwd: join(root, 'apps/portal'),
+    env,
+    capture: true,
+  });
+  const totals = parseJestTotals(output);
+  record(
+    label,
+    status === 0 && totals.suites > 0 ? 'ok' : 'fail',
+    `por ${trigger}: Suites ${totals.suites} (${totals.failedSuites} fallidas) · Tests ${totals.passed} passed, ${totals.failed} failed, ${totals.skipped} skipped, ${totals.total} total`,
+  );
+}
+
 function turboGates(root, changes, { full }) {
   const { all, names } = packagesForChanges(changes, packageDirs(root));
   if (!all && names.length === 0) {
@@ -503,8 +531,15 @@ function turboGates(root, changes, { full }) {
     (change) =>
       change.path !== 'eslint.config.js' && packagesForChanges([change], packageDirs(root)).all,
   );
+  const infos = packageInfos(root);
+  const guardTrigger = portalGuardTrigger(changes) ?? globalFile?.path;
   if (full) {
     turboTest(root, filters, env, 'unit (Jest)', scope);
+    // `--filter=...x` alcanza al portal si x es el portal o una de sus dependencias.
+    const reaches = (name) =>
+      names.includes(name) ||
+      Object.values(infos).some((info) => info.name === name && info.deps.some(reaches));
+    portalGuards(root, env, { trigger: guardTrigger, covered: all || reaches('@iwana/portal') });
     return;
   }
   if (globalFile) {
@@ -514,7 +549,6 @@ function turboGates(root, changes, { full }) {
       `cambio global (${globalFile.path}): suite completa en CI; aquí solo lo relacionado con el código cambiado`,
     );
   }
-  const infos = packageInfos(root);
   const plans = unitPlan(changes, infos).filter((plan) => plan.mode !== 'none' || plan.warn);
   if (plans.length === 0) record('unit (Jest)', 'skip', 'ningún paquete con pruebas afectado');
   for (const plan of plans) {
@@ -531,6 +565,8 @@ function turboGates(root, changes, { full }) {
     }
     if (plan.warn) record(`unit ${plan.name} — configuración`, 'warn', plan.warn);
   }
+  const covered = plans.some((plan) => plan.name === '@iwana/portal' && plan.mode === 'full');
+  portalGuards(root, env, { trigger: guardTrigger, covered });
 }
 
 function toolingGate(root, changedPaths) {
