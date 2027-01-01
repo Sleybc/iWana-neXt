@@ -441,54 +441,62 @@ export class TasksService {
     });
   }
 
-  /**
-   * `restrictTargets: false` solo lo usa el cierre de una OT (`ExecutionOrdersService.close`): la
-   * transición de la tarea vinculada es consecuencia del cierre, no una orden del actor, así que
-   * conserva el alcance (tarea propia) y no limita el destino a los de la ruta de transición.
-   */
-  async transitionStatusWithManager(
+  private async transitionStatusWithManager(
     manager: EntityManager,
     tenantId: string,
     id: string,
     input: TransitionTaskInput,
     actor: JwtPayload,
     scope: ReadAccessScope,
-    options: { restrictTargets?: boolean } = {},
   ): Promise<OperationalTask> {
-    const validated = TransitionTaskSchema.parse(input);
-
     const task = await manager.findOne(OperationalTask, { where: { id, tenantId } });
     if (!task) {
       throw new NotFoundException('Tarea no encontrada');
     }
     this.assertTaskAccess(task, actor, scope);
-    this.assertTransitionAllowed(
-      task,
-      validated.status,
-      options.restrictTargets ?? scope !== 'ALL',
-    );
+    this.assertTransitionAllowed(task, input.status, scope !== 'ALL');
 
-    task.status = validated.status;
-    if (validated.status === TaskStatus.RESOLVED) {
-      task.resolvedAt = new Date();
-      task.closedAt = null;
-    }
-    if (validated.status === TaskStatus.CANCELLED) {
-      task.closedAt = new Date();
-      task.resolvedAt = null;
-    }
-    if (![TaskStatus.RESOLVED, TaskStatus.CANCELLED].includes(validated.status)) {
-      task.resolvedAt = null;
-      task.closedAt = null;
-    }
+    return this.persistStatusWithManager(manager, task, input.status, actor);
+  }
+
+  /**
+   * ADR-068 §2: el cierre de una OT proyecta su resultado sobre la tarea. No es una orden del actor
+   * (ya autorizado sobre la OT), así que no aplica alcance ni la tabla de transiciones. Sin tarea en
+   * la empresa devuelve `null`: la referencia no puede impedir el cierre.
+   */
+  async applyExecutionOrderClosureWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    taskId: string,
+    closure: { status: TaskStatus; executionOrderId: string },
+    actor: JwtPayload,
+  ): Promise<OperationalTask | null> {
+    const task = await manager.findOne(OperationalTask, { where: { id: taskId, tenantId } });
+    if (!task || task.status === closure.status) return task;
+
+    return this.persistStatusWithManager(manager, task, closure.status, actor, {
+      executionOrderId: closure.executionOrderId,
+    });
+  }
+
+  private async persistStatusWithManager(
+    manager: EntityManager,
+    task: OperationalTask,
+    status: TaskStatus,
+    actor: JwtPayload,
+    origin: { executionOrderId?: string } = {},
+  ): Promise<OperationalTask> {
+    task.status = status;
+    task.resolvedAt = status === TaskStatus.RESOLVED ? new Date() : null;
+    task.closedAt = status === TaskStatus.CANCELLED ? new Date() : null;
 
     const saved = await manager.save(OperationalTask, task);
 
     await this.timelineService.recordWithManager(manager, {
-      taskId: id,
-      tenantId,
-      eventType: this.mapTransitionEventType(validated.status),
-      payload: { to: validated.status },
+      taskId: task.id,
+      tenantId: task.tenantId,
+      eventType: this.mapTransitionEventType(status),
+      payload: { to: status, ...origin },
       actorUserId: actor.sub,
     });
 

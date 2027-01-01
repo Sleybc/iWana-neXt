@@ -137,7 +137,10 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
   let tenantService: { getTimezone: jest.Mock };
   let operatingWindowResolver: { resolveWithManager: jest.Mock };
   let usersService: { findAccountStateWithManager: jest.Mock };
-  let executionOrdersService: { createFromSchedulingWithManager: jest.Mock };
+  let executionOrdersService: {
+    createFromSchedulingWithManager: jest.Mock;
+    taskReferenceExistsWithManager: jest.Mock;
+  };
 
   beforeEach(async () => {
     jest.useFakeTimers({ advanceTimers: true });
@@ -178,6 +181,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
 
     executionOrdersService = {
       createFromSchedulingWithManager: jest.fn(),
+      taskReferenceExistsWithManager: jest.fn().mockResolvedValue(true),
     };
 
     const module: TestingModule = await Test.createTestingModule({

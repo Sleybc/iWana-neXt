@@ -12,6 +12,7 @@ import {
 import type { OperationalEventEnvelopeV1 } from '@iwana/shared';
 import { REDIS_CLIENT } from '../../redis/redis.module';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_RELAY_SCAN_TIMESTAMP_KEY = 'iwana:platform:execution-order-relay:last-scan-at';
 
 export interface RelayHealth {
@@ -355,7 +356,8 @@ export class ExecutionOrderProjectionConvergenceService {
 
       let taskStatus: string | null = null;
       const taskId = orderTask[0]?.task_id;
-      if (taskId && /^[a-zA-Z0-9_-]+$/.test(taskId)) {
+      // `task_id` es texto libre: consultarlo sin ser UUID lanza 22P02.
+      if (taskId && UUID_PATTERN.test(taskId)) {
         const task = (await qr.query(
           `SELECT status FROM operational_tasks
            WHERE id = $1 AND tenant_id = $2

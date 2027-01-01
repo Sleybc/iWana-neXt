@@ -1,6 +1,10 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { DataSource, In } from 'typeorm';
+import { ExecutionContext, Logger } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { from, lastValueFrom } from 'rxjs';
+import { DataSource, EntityManager, In } from 'typeorm';
 import {
+  AuditLog,
   dataSourceOptions,
   ExecutionOrder,
   ExecutionOrderActivity,
@@ -17,8 +21,10 @@ import {
   ExecutionOrderTemplateVersion,
   NonRealizationCause,
   OperationalTask,
+  SupportTicket,
   TaskTimelineEvent,
   TenantContext,
+  TicketTimelineEvent,
   runInTenantSchema,
 } from '@iwana/db';
 import {
@@ -38,11 +44,16 @@ import {
   UserRole,
   WfmWorkType,
 } from '@iwana/shared';
+import { AuditInterceptor } from '../../audit/audit.interceptor';
+import { AuditService } from '../../audit/audit.service';
+import { ExecutionOrdersController } from '../execution-orders.controller';
+import { AssuranceExecutionOrderNotifierAdapter } from '../../assurance/ports/assurance-execution-order-notifier.adapter';
+import { SlaService } from '../../assurance/services/sla.service';
+import { TimelineService } from '../../assurance/services/timeline.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ClosureGateEvaluatorService } from '../services/closure-gate-evaluator.service';
 import { ExecutionOrderReliabilityService } from '../services/execution-order-reliability.service';
 import { ExecutionOrderTemplatesService } from '../services/execution-order-templates.service';
-import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { TaskTimelineService } from '../services/task-timeline.service';
 import { TasksService } from '../services/tasks.service';
@@ -69,6 +80,10 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
   const createdTaskIds: string[] = [];
   const createdCauseIds: string[] = [];
   let causeId: string;
+  const assuranceNotifier = {
+    notifyClosed: jest.fn(),
+    notifyClosedWithManager: jest.fn(),
+  };
 
   const tenantContext = () => ({
     tenantId,
@@ -110,6 +125,9 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         NonRealizationCause,
         OperationalTask,
         TaskTimelineEvent,
+        SupportTicket,
+        TicketTimelineEvent,
+        AuditLog,
       ],
       migrations: [],
       logging: false,
@@ -144,7 +162,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       dataSource,
       { getItemCategoryReceipt: async () => ({ categoryCode: 'CPE' }) } as never,
       tasksService,
-      undefined,
+      assuranceNotifier,
       reliabilityService,
       templatesService,
       new ClosureGateEvaluatorService(),
@@ -255,9 +273,21 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     await dataSource.destroy();
   });
 
-  const createStartedInstallation = async (
-    assignedTechnicianId: string | null = null,
-  ): Promise<{
+  const createStartedInstallation = async ({
+    assignedTechnicianId = null,
+    // Estado real al cerrar: el worker ya proyectó el inicio de la OT.
+    taskStatus = TaskStatus.IN_PROGRESS,
+    responsibleRefId = actor.sub,
+    linkedTaskId,
+    ticketId,
+  }: {
+    assignedTechnicianId?: string | null;
+    taskStatus?: TaskStatus;
+    responsibleRefId?: string;
+    /** Referencia que guarda la OT; por defecto, la tarea creada. */
+    linkedTaskId?: string;
+    ticketId?: string;
+  } = {}): Promise<{
     order: ExecutionOrder;
     taskId: string;
   }> => {
@@ -269,7 +299,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
           tenantId,
           taskNumber: `MOD11-RESULT-${taskId.slice(0, 8)}`,
           type: TaskType.INSTALLATION,
-          status: TaskStatus.BLOCKED,
+          status: taskStatus,
           priority: TaskPriority.NORMAL,
           title: 'Tarea sintética para cierre MOD11',
           description: null,
@@ -277,7 +307,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
           originRefId: null,
           ticketId: null,
           responsibleType: TaskResponsibleType.USER,
-          responsibleRefId: actor.sub,
+          responsibleRefId,
           recipientType: TaskRecipientType.SUBSCRIBER,
           recipientRefId: null,
           recipientLabel: null,
@@ -288,8 +318,8 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
           scheduleEventId: null,
           workOrderId: null,
           createdByUserId: actor.sub,
-          resolvedAt: null,
-          closedAt: null,
+          resolvedAt: taskStatus === TaskStatus.RESOLVED ? new Date() : null,
+          closedAt: taskStatus === TaskStatus.CANCELLED ? new Date() : null,
         });
         await qr.manager.save(OperationalTask, task);
       }),
@@ -316,6 +346,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
           originContext: 'MOD11_CLOSE_RESULT_TEST',
           originRefId: `close-result-${randomUUID()}`,
           taskId,
+          ticketId: ticketId ?? null,
           organizationSiteId: randomUUID(),
           customerDisplayLabel: 'Cliente de prueba MOD11',
           workType: WfmWorkType.INSTALLATION,
@@ -327,6 +358,13 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       );
     });
     createdOrderIds.push(order.id);
+    // Dato ya guardado: el alta no admite una referencia que no sea tarea, así que se escribe después.
+    if (linkedTaskId !== undefined) {
+      await dataSource.query(
+        `UPDATE "${schemaName}".execution_orders SET task_id = $2 WHERE id = $1`,
+        [order.id, linkedTaskId],
+      );
+    }
     await TenantContext.run(tenantContext(), () =>
       executionOrdersService.start(order.id, {}, actor),
     );
@@ -343,8 +381,20 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
           summary: 'No fue posible realizar la instalación.',
         },
         actor,
-        undefined,
-        permissionsFor(actor),
+      ),
+    );
+
+  const readTask = (taskId: string) =>
+    TenantContext.run(tenantContext(), () =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.manager.findOneOrFail(OperationalTask, { where: { id: taskId, tenantId } }),
+      ),
+    );
+
+  const readTaskTimeline = (taskId: string) =>
+    TenantContext.run(tenantContext(), () =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.manager.find(TaskTimelineEvent, { where: { taskId, tenantId } }),
       ),
     );
 
@@ -424,6 +474,274 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     expect(task?.status).toBe(TaskStatus.READY);
   });
 
+  it.each([
+    ['en progreso y de otro responsable', TaskStatus.IN_PROGRESS, randomUUID()],
+    ['que el worker aún no movió de abierta', TaskStatus.OPEN, actor.sub],
+  ])(
+    'cierra como EXECUTED una orden con la tarea %s y la deja RESOLVED (ADR-068 §2)',
+    async (_name, taskStatus, responsibleRefId) => {
+      const { order, taskId } = await createStartedInstallation({
+        assignedTechnicianId: actor.sub,
+        taskStatus,
+        responsibleRefId,
+      });
+      const usage = await registerInstalled(order.id, 'SN-ACEPTADO');
+      await project(usage.id, 'CONFIRMED');
+      const signature = await registerClosureEvidence(order.id);
+
+      await expect(closeExecuted(order.id, signature)).resolves.toMatchObject({
+        status: ExecutionOrderStatus.COMPLETED,
+      });
+
+      const task = await readTask(taskId);
+      expect(task.status).toBe(TaskStatus.RESOLVED);
+      expect(task.resolvedAt).toBeInstanceOf(Date);
+      expect(task.closedAt).toBeNull();
+      expect((await readTaskTimeline(taskId)).map((event) => event.payload)).toEqual([
+        { to: TaskStatus.RESOLVED, executionOrderId: order.id },
+      ]);
+    },
+  );
+
+  it.each([
+    ['cancelada', TaskStatus.CANCELLED],
+    ['resuelta', TaskStatus.RESOLVED],
+  ])(
+    'cierra como NOT_EXECUTED con la tarea %s y la devuelve a READY sin fechas de cierre',
+    async (_name, taskStatus) => {
+      const { order, taskId } = await createStartedInstallation({ taskStatus });
+
+      await closeNotExecuted(order.id);
+
+      const task = await readTask(taskId);
+      expect(task.status).toBe(TaskStatus.READY);
+      expect(task.resolvedAt).toBeNull();
+      expect(task.closedAt).toBeNull();
+      expect((await readTaskTimeline(taskId)).map((event) => event.payload)).toEqual([
+        { to: TaskStatus.READY, executionOrderId: order.id },
+      ]);
+    },
+  );
+
+  it.each([
+    ['que no es un UUID', 'referencia libre sintética'],
+    ['a una tarea que no existe', randomUUID()],
+  ])(
+    'cierra aunque la OT guarde una referencia %s y avisa sin volcarla',
+    async (_name, linkedTaskId) => {
+      const { order } = await createStartedInstallation({ linkedTaskId });
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        await expect(closeNotExecuted(order.id)).resolves.toMatchObject({
+          status: ExecutionOrderStatus.NOT_EXECUTED,
+        });
+        expect((await readOrder(order.id))?.status).toBe(ExecutionOrderStatus.NOT_EXECUTED);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(order.id));
+        expect(warn.mock.calls.flat().join(' ')).not.toContain(linkedTaskId);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it('si el cierre falla después de proyectar, revierte la orden, la tarea y su línea de tiempo', async () => {
+    const { order, taskId } = await createStartedInstallation({ ticketId: randomUUID() });
+    assuranceNotifier.notifyClosedWithManager.mockImplementationOnce(
+      async (manager: EntityManager) => {
+        // Dentro de la transacción la proyección ya está escrita.
+        const projected = await manager.findOneByOrFail(OperationalTask, { id: taskId, tenantId });
+        expect(projected.status).toBe(TaskStatus.READY);
+        expect(await manager.countBy(TaskTimelineEvent, { taskId, tenantId })).toBe(1);
+        throw new Error('Mesa de ayuda no disponible');
+      },
+    );
+
+    await expect(closeNotExecuted(order.id)).rejects.toThrow('Mesa de ayuda no disponible');
+
+    expect(await readOrder(order.id)).toMatchObject({
+      status: ExecutionOrderStatus.IN_PROGRESS,
+      result: null,
+      closedAt: null,
+    });
+    expect((await readTask(taskId)).status).toBe(TaskStatus.IN_PROGRESS);
+    expect(await readTaskTimeline(taskId)).toEqual([]);
+  });
+
+  it.each([
+    ['no es un UUID', 'TCK-sintético-0001'],
+    ['no corresponde a ningún ticket', randomUUID()],
+  ])(
+    'cierra con el notificador real una orden cuya referencia de ticket %s, sin historial',
+    async (_name, ticketId) => {
+      const real = new AssuranceExecutionOrderNotifierAdapter(
+        dataSource,
+        new TimelineService(dataSource),
+        new SlaService(dataSource, {} as never),
+      );
+      assuranceNotifier.notifyClosedWithManager.mockImplementationOnce((manager, input) =>
+        real.notifyClosedWithManager(manager, input),
+      );
+      const { order } = await createStartedInstallation({ ticketId });
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        const closed = await closeNotExecuted(order.id);
+
+        expect(closed.closedAt).not.toBeNull();
+        expect(closed.result).toBe(ExecutionOrderResult.NOT_EXECUTED);
+        expect(
+          await dataSource.query(
+            `SELECT id FROM "${schemaName}".ticket_timeline_events
+              WHERE payload->>'executionOrderId' = $1`,
+            [order.id],
+          ),
+        ).toEqual([]);
+        const messages = warn.mock.calls.flat().join(' ');
+        expect(messages).toContain(order.id);
+        expect(messages).not.toContain(ticketId);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it('cierra una orden CRM con un ticket de la empresa: deja historial y entrega tipo y oportunidad', async () => {
+    const real = new AssuranceExecutionOrderNotifierAdapter(
+      dataSource,
+      new TimelineService(dataSource),
+      new SlaService(dataSource, {} as never),
+    );
+    assuranceNotifier.notifyClosedWithManager.mockImplementationOnce((manager, input) =>
+      real.notifyClosedWithManager(manager, input),
+    );
+    const ticketId = randomUUID();
+    const expedienteId = randomUUID();
+    const table = `"${schemaName}".support_tickets`;
+    await dataSource.query(
+      `INSERT INTO ${table} (
+         id, tenant_id, ticket_number, type, status, priority, source, subject,
+         requester_type, subject_type, subject_ref_id,
+         sla_breach_status, field_decision, created_by_user_id
+       ) VALUES ($1, $2, $3, 'CUSTOMER_INCIDENT', 'OPEN', 'NORMAL', 'INTERNAL',
+                 'Ticket sintético', 'INTERNAL_USER', 'SUBSCRIBER', $4, 'OK', 'NOT_REQUIRED', $5)`,
+      [ticketId, tenantId, `IT-${ticketId.slice(0, 8)}`, randomUUID(), actor.sub],
+    );
+    try {
+      const { order } = await createStartedInstallation({ ticketId });
+      await dataSource.query(
+        `UPDATE "${schemaName}".execution_orders
+            SET origin_context = 'CRM', origin_ref_id = $2 WHERE id = $1`,
+        [order.id, expedienteId],
+      );
+
+      await closeNotExecuted(order.id);
+
+      expect(assuranceNotifier.notifyClosedWithManager).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ workType: WfmWorkType.INSTALLATION, expedienteId }),
+      );
+      expect(
+        await dataSource.query(
+          `SELECT ticket_id::text AS ticket_id FROM "${schemaName}".ticket_timeline_events
+            WHERE payload->>'executionOrderId' = $1`,
+          [order.id],
+        ),
+      ).toEqual([{ ticket_id: ticketId }]);
+    } finally {
+      await dataSource.query(
+        `DELETE FROM "${schemaName}".ticket_timeline_events WHERE ticket_id = $1`,
+        [ticketId],
+      );
+      await dataSource.query(`DELETE FROM ${table} WHERE id = $1`, [ticketId]);
+    }
+  });
+
+  it('el cierre auditado por el interceptor no guarda cliente ni texto libre en audit_logs', async () => {
+    const { order } = await createStartedInstallation();
+    const [{ version }] = (await dataSource.query(
+      `SELECT version FROM "${schemaName}".execution_orders WHERE id = $1`,
+      [order.id],
+    )) as [{ version: number }];
+    // `audit_logs` es inmutable: se escribe en una copia efímera para no dejar filas en el tenant.
+    const auditSchema = `tenant_audit_d13_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    await dataSource.query(`CREATE SCHEMA "${auditSchema}"`);
+    try {
+      await dataSource.query(
+        `CREATE TABLE "${auditSchema}".audit_logs (LIKE "${schemaName}".audit_logs INCLUDING DEFAULTS)`,
+      );
+      const auditService = new AuditService(dataSource, {} as never);
+      const written = jest.spyOn(auditService, 'log');
+      const interceptor = new AuditInterceptor(auditService, {} as never, new Reflector());
+      const controller = new ExecutionOrdersController(executionOrdersService, {} as never);
+      const context = {
+        getType: () => 'http',
+        getClass: () => ExecutionOrdersController,
+        getHandler: () => ExecutionOrdersController.prototype.close,
+        switchToHttp: () => ({
+          getRequest: () => ({
+            method: 'POST',
+            user: actor,
+            params: { id: order.id },
+            headers: {},
+            body: {},
+            socket: {},
+          }),
+        }),
+      } as unknown as ExecutionContext;
+
+      const response = await TenantContext.run(
+        { ...tenantContext(), schemaName: auditSchema },
+        () =>
+          lastValueFrom(
+            interceptor.intercept(context, {
+              handle: () =>
+                from(
+                  TenantContext.run(tenantContext(), () =>
+                    Promise.resolve(
+                      controller.close(
+                        order.id,
+                        {
+                          result: ExecutionOrderResult.NOT_EXECUTED,
+                          reasonCode: causeId,
+                          summary: 'SINTETICO-resumen del cierre',
+                        },
+                        actor,
+                        String(version),
+                        randomUUID(),
+                      ),
+                    ),
+                  ),
+                ),
+            }),
+          ),
+      );
+      await Promise.all(written.mock.results.map((result) => result.value as Promise<void>));
+
+      expect(response).toMatchObject({
+        customerDisplayLabel: 'Cliente de prueba MOD11',
+        closeNotes: 'SINTETICO-resumen del cierre',
+      });
+      const rows = (await dataSource.query(
+        `SELECT new_value FROM "${auditSchema}".audit_logs`,
+      )) as Array<{ new_value: Record<string, unknown> }>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.new_value).toMatchObject({
+        id: order.id,
+        status: ExecutionOrderStatus.NOT_EXECUTED,
+        result: ExecutionOrderResult.NOT_EXECUTED,
+      });
+      const stored = JSON.stringify(rows[0]!.new_value);
+      for (const value of [
+        'Cliente de prueba MOD11',
+        'Instalación de prueba para cierre por resultado',
+        'SINTETICO-resumen del cierre',
+      ]) {
+        expect(stored).not.toContain(value);
+      }
+    } finally {
+      await dataSource.query(`DROP SCHEMA IF EXISTS "${auditSchema}" CASCADE`);
+    }
+  });
+
   it('rechaza NOT_EXECUTED sin causa antes de cambiar la orden o crear un recibo', async () => {
     const { order, taskId } = await createStartedInstallation();
     const idempotencyKey = `mod11-no-reason-${randomUUID()}`;
@@ -466,7 +784,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       result: null,
       version: order.version + 1,
     });
-    expect(unchanged.task?.status).toBe(TaskStatus.BLOCKED);
+    expect(unchanged.task?.status).toBe(TaskStatus.IN_PROGRESS);
     expect(unchanged.receipt).toBeNull();
   });
 
@@ -527,34 +845,53 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     expect(closed.status).toBe(ExecutionOrderStatus.NOT_EXECUTED);
   });
 
+  const registerInstalled = (orderId: string, serialNumber: string) =>
+    TenantContext.run(tenantContext(), () =>
+      executionOrdersService.registerItemUsage(
+        orderId,
+        {
+          itemId: randomUUID(),
+          requirementKey: 'installed-equipment',
+          technicianCustodyId: actor.sub,
+          quantity: 1,
+          serialNumber,
+          action: ExecutionOrderItemAction.INSTALL,
+          finalDisposition: InventoryDisposition.INSTALLED_AT_CUSTOMER,
+        },
+        actor,
+      ),
+    );
+  /** Lo que el worker proyecta al llegar la respuesta de Inventario. */
+  const project = (usageId: string, status: string, reasonCode: string | null = null) =>
+    TenantContext.run(tenantContext(), () =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.query(
+          `UPDATE execution_order_item_usage
+              SET movement_status = $2, rejection_reason_code = $3 WHERE id = $1`,
+          [usageId, status, reasonCode],
+        ),
+      ),
+    );
+  const registerClosureEvidence = async (orderId: string): Promise<string> => {
+    await registerEvidence(orderId, 'PHOTO', 'service-test');
+    await registerEvidence(orderId, 'PHOTO', 'work-photo');
+    return registerEvidence(orderId, 'SIGNATURE', 'CUSTOMER_SIGNATURE');
+  };
+
+  const closeExecuted = (orderId: string, customerSignatureRef: string) =>
+    TenantContext.run(tenantContext(), () =>
+      executionOrdersService.close(
+        orderId,
+        {
+          result: ExecutionOrderResult.EXECUTED,
+          summary: 'Instalación terminada',
+          customerSignatureRef,
+        },
+        actor,
+      ),
+    );
+
   describe('consumo que Inventario rechazó', () => {
-    const registerInstalled = (orderId: string, serialNumber: string) =>
-      TenantContext.run(tenantContext(), () =>
-        executionOrdersService.registerItemUsage(
-          orderId,
-          {
-            itemId: randomUUID(),
-            requirementKey: 'installed-equipment',
-            technicianCustodyId: actor.sub,
-            quantity: 1,
-            serialNumber,
-            action: ExecutionOrderItemAction.INSTALL,
-            finalDisposition: InventoryDisposition.INSTALLED_AT_CUSTOMER,
-          },
-          actor,
-        ),
-      );
-    /** Lo que el worker proyecta al llegar la respuesta de Inventario. */
-    const project = (usageId: string, status: string, reasonCode: string | null = null) =>
-      TenantContext.run(tenantContext(), () =>
-        runInTenantSchema(dataSource, schemaName, (qr) =>
-          qr.query(
-            `UPDATE execution_order_item_usage
-                SET movement_status = $2, rejection_reason_code = $3 WHERE id = $1`,
-            [usageId, status, reasonCode],
-          ),
-        ),
-      );
     const equipmentSatisfied = async (orderId: string) =>
       (
         await TenantContext.run(tenantContext(), () =>
@@ -564,36 +901,13 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         ?.satisfied;
 
     it('se registra de nuevo y la orden cierra; la línea rechazada sigue a la vista', async () => {
-      const { order, taskId } = await createStartedInstallation(actor.sub);
-      await TenantContext.run(tenantContext(), () =>
-        runInTenantSchema(dataSource, schemaName, (qr) =>
-          qr.manager.update(OperationalTask, { id: taskId }, { status: TaskStatus.IN_PROGRESS }),
-        ),
-      );
+      const { order } = await createStartedInstallation({ assignedTechnicianId: actor.sub });
       const rejected = await registerInstalled(order.id, 'SN-RECHAZADO');
       await project(rejected.id, 'REJECTED', 'SUBSCRIBER_REQUIRED');
       expect(await equipmentSatisfied(order.id)).toBe(false);
 
-      await registerEvidence(order.id, 'PHOTO', 'service-test');
-      await registerEvidence(order.id, 'PHOTO', 'work-photo');
-      const customerSignatureRef = await registerEvidence(
-        order.id,
-        'SIGNATURE',
-        'CUSTOMER_SIGNATURE',
-      );
-      const closeExecuted = () =>
-        TenantContext.run(tenantContext(), () =>
-          executionOrdersService.close(
-            order.id,
-            {
-              result: ExecutionOrderResult.EXECUTED,
-              summary: 'Instalación terminada',
-              customerSignatureRef,
-            },
-            actor,
-          ),
-        );
-      await expect(closeExecuted()).rejects.toMatchObject({
+      const customerSignatureRef = await registerClosureEvidence(order.id);
+      await expect(closeExecuted(order.id, customerSignatureRef)).rejects.toMatchObject({
         response: {
           code: 'CLOSURE_GATE_INCOMPLETE',
           missingRequirements: ['Equipos instalados en el sitio del cliente'],
@@ -617,13 +931,13 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         [accepted.id, 'CONFIRMED', null],
       ]);
 
-      await expect(closeExecuted()).resolves.toMatchObject({
+      await expect(closeExecuted(order.id, customerSignatureRef)).resolves.toMatchObject({
         status: ExecutionOrderStatus.COMPLETED,
       });
     });
 
     it('no impide cerrar como no ejecutada; uno confirmado sí', async () => {
-      const { order } = await createStartedInstallation(actor.sub);
+      const { order } = await createStartedInstallation({ assignedTechnicianId: actor.sub });
       const rejected = await registerInstalled(order.id, 'SN-RECHAZADO');
       await project(rejected.id, 'REJECTED', 'SUBSCRIBER_REQUIRED');
       const confirmed = await registerInstalled(order.id, 'SN-ACEPTADO');

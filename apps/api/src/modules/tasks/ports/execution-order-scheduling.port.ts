@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { WfmWorkType } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -42,13 +43,29 @@ export interface CancelExecutionOrderFromScheduleOptions {
   acceptAlreadyUnperformed?: boolean;
 }
 
+/** 422 de la referencia de origen Tareas; el mensaje no repite lo recibido (el portal lo muestra). */
+export const taskReferenceNotFound = (): UnprocessableEntityException =>
+  new UnprocessableEntityException({
+    code: 'TASK_REFERENCE_NOT_FOUND',
+    message: 'No encontramos una tarea con esa referencia. Revísala antes de continuar.',
+  });
+
 /** Puerto tipado MOD09→MOD11; MOD09 no importa servicios ni entidades de MOD11. */
 export interface ExecutionOrderSchedulingPort {
+  /** `true` si la referencia es el id de una tarea de la empresa. */
+  taskReferenceExistsWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    reference: string,
+  ): Promise<boolean>;
+
   createFromSchedulingWithManager(
     manager: EntityManager,
     tenantId: string,
     input: CreateExecutionOrderFromSchedulingInput,
     actor: JwtPayload,
+    /** El 409 de duplicado solo trae id y número de la orden activa si quien llama lo autoriza. */
+    revealsDuplicate?: boolean,
   ): Promise<{ id: string; executionOrderNumber: string; status: string }>;
 
   /** Vincula por MOD11 una OT despachada a un evento ya creado por MOD09. */

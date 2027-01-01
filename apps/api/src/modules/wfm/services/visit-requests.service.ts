@@ -77,7 +77,11 @@ import { assertInstallationExpedientes } from './assert-installation-expedientes
 import { assertSchedulableAssignee, isSchedulableAssignee } from './schedulable-assignee';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { reassignOpenWorkOrder, WorkOrdersService } from './work-orders.service';
-import { seesAllDispatch, type WfmActorPermissions } from './wfm-actor-permissions';
+import {
+  seesAllDispatch,
+  TICKET_LINK_FORBIDDEN_MESSAGE,
+  type WfmActorPermissions,
+} from './wfm-actor-permissions';
 import { CrmExpedienteDisplayNameReadPort } from '../../crm/ports/crm-expediente-display-name-read.port';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
@@ -88,7 +92,12 @@ import {
   EXECUTION_ORDER_SCHEDULING_PORT,
   ExecutionOrderSchedulingPort,
 } from '../../tasks/ports/execution-order-scheduling.port';
+import {
+  AssuranceTicketReferenceReadPort,
+  requireTicketId,
+} from '../../assurance/ports/assurance-ticket-reference-read.port';
 import { clampPage } from '../../../common/pagination/clamp-page';
+import { assertTaskReference } from './assert-task-reference';
 
 const CRM_ONLY_MESSAGE =
   'Sin el permiso wfm.dispatch.read solo puedes operar solicitudes originadas desde CRM';
@@ -202,6 +211,8 @@ export class VisitRequestsService {
     @Optional()
     @Inject(EXECUTION_ORDER_SCHEDULING_PORT)
     private readonly executionOrdersService?: ExecutionOrderSchedulingPort,
+    @Optional()
+    private readonly ticketReferenceReadPort?: AssuranceTicketReferenceReadPort,
   ) {}
 
   /** El correo del personal sale solo con `users.read` (B-14); sin esa clave la respuesta no lo trae. */
@@ -500,6 +511,15 @@ export class VisitRequestsService {
       // F3.4: normalizar originRef antes de cualquier comparación o persistencia
       const normalizedOriginRef = validated.originRef?.trim() ?? null;
 
+      if (validated.originContext === WorkOrderSourceContext.TASKS) {
+        await assertTaskReference(
+          this.executionOrdersService,
+          qr.manager,
+          tenantId,
+          normalizedOriginRef,
+        );
+      }
+
       // F3.3 & F3.1: Guarda de unicidad con advisory lock al inicio de la transacción.
       // Si isAdditional=true, la guarda no aplica (ADR-076 D3: la segunda visita
       // legítima es un acto humano explícito con motivo obligatorio).
@@ -578,7 +598,9 @@ export class VisitRequestsService {
         longitude: validated.longitude ?? null,
         expedienteId: validated.expedienteId ?? null,
         subscriberId: validated.subscriberId ?? null,
-        ticketId: validated.ticketId ?? null,
+        ticketId: validated.ticketId?.trim()
+          ? await requireTicketId(this.ticketReferenceReadPort, validated.ticketId, qr)
+          : null,
         contractId: validated.contractId ?? null,
         scheduleEventId: null,
         workOrderId: null,
@@ -692,6 +714,15 @@ export class VisitRequestsService {
       const hasField = (field: keyof UpdateVisitRequestContextInput): boolean =>
         validated[field] !== undefined;
 
+      // Reenviar el mismo ticket no es un cambio; quitarlo sí. El 403 sale antes de buscarlo.
+      const nextTicket = validated.ticketId?.trim() || null;
+      const changesTicket =
+        hasField('ticketId') &&
+        nextTicket?.toLowerCase() !== (visitRequest.ticketId?.trim() || null)?.toLowerCase();
+      if (changesTicket && !seesAllDispatch(tenantPermissions)) {
+        throw new ForbiddenException(TICKET_LINK_FORBIDDEN_MESSAGE);
+      }
+
       const changesReferences = LINKED_REFERENCE_FIELDS.some(
         (field) =>
           hasField(field) && nullableUuid(validated[field]) !== nullableUuid(visitRequest[field]),
@@ -711,10 +742,18 @@ export class VisitRequestsService {
         ? (validated.organizationSiteId ?? null)
         : (visitRequest.organizationSiteId ?? null);
 
+      let ticketId = visitRequest.ticketId;
+      if (changesTicket) {
+        ticketId = nextTicket
+          ? await requireTicketId(this.ticketReferenceReadPort, nextTicket, qr)
+          : null;
+      }
+
       const mergedContext = {
         ...visitRequest,
         ...validated,
         organizationSiteId,
+        ticketId,
       };
 
       const updates: Partial<VisitRequest> = {
@@ -750,7 +789,7 @@ export class VisitRequestsService {
         subscriberId: hasField('subscriberId')
           ? (validated.subscriberId ?? null)
           : visitRequest.subscriberId,
-        ticketId: hasField('ticketId') ? (validated.ticketId ?? null) : visitRequest.ticketId,
+        ticketId,
         contractId: hasField('contractId')
           ? (validated.contractId ?? null)
           : visitRequest.contractId,
@@ -1141,6 +1180,7 @@ export class VisitRequestsService {
             plannedWindowEndAt: validated.scheduledEndAt,
           },
           actor,
+          seesAllDispatch(permissions),
         );
 
         if (executionOrder?.id) {

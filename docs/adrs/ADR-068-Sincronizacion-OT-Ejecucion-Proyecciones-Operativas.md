@@ -175,6 +175,16 @@ Aprobada por el CTO (dueño del producto) el 2026-12-22; ratificación confirmad
 
 La fila de convergencia de una orden no ejecutada espera la visita en `CANCELLED`, no en `COMPLETED`: alinea este ADR con ADR-077 (aprobado el 2026-08-05) y con lo que el worker ya proyectaba. No es una decisión nueva; la registró AI-EM-ARCH en la ola 4 de «MOD05 Cierre de oportunidad», pedida por el CTO.
 
+## Enmienda 2027-01-01 — El cierre de la OT proyecta sobre la tarea sin condiciones
+
+Aprobada por el CTO (dueño del producto) el 2027-01-01, al autorizar la corrección del cierre de órdenes con tarea vinculada.
+
+- **Regla:** al cerrar una OT, la tarea vinculada pasa al estado de la matriz de convergencia desde cualquier estado previo y sin exigir que quien cierra sea su responsable. La autorización se comprueba sobre la OT. Si la tarea ya está en ese estado, no se reescribe.
+- **Motivo:** el cierre trataba la proyección como una orden del usuario sobre la tarea. La tabla de transiciones manuales, el alcance «asignados» y los destinos del técnico (ADR-120) podían rechazarla y revertir el cierre, contra la decisión 2.
+- **Tarea que no existe o referencia mal escrita:** la OT se cierra sin proyectar y queda un aviso en el registro, sin el texto de la referencia.
+- **Sin cambio:** la transición manual de una tarea conserva esas tres restricciones.
+- **Divergencia conocida, sin resolver aquí:** con «Requiere seguimiento», el cierre deja la tarea en `RESOLVED` y la matriz pide `PENDING_INTERNAL`. El portal no ofrece hoy ese resultado.
+
 ## Referencias
 
 - `AGENTS.md`

@@ -32,18 +32,17 @@ const TIME_ZONE = 'America/Bogota';
 const DEFAULT_FILTERS = buildDefaultSchedulingFilters(TIME_ZONE, 'day');
 
 describe('scheduling-ui', () => {
-  it('las opciones de origen de entrada no incluyen MIGRATION (solo lo asigna la importación)', () => {
+  it('las opciones de origen de entrada no incluyen MIGRATION ni TASKS', () => {
     const values = WORK_ORDER_SOURCE_CONTEXT_OPTIONS.map((option) => option.value);
-    expect(values).not.toContain(WorkOrderSourceContext.MIGRATION);
-    expect(values).toEqual(
-      expect.arrayContaining(
-        Object.values(WorkOrderSourceContext).filter(
-          (value) => value !== WorkOrderSourceContext.MIGRATION,
-        ),
-      ),
-    );
-    // La etiqueta sigue disponible para mostrar OT importadas.
+    expect(values).toEqual([
+      WorkOrderSourceContext.CRM,
+      WorkOrderSourceContext.ASSURANCE,
+      WorkOrderSourceContext.PROVISIONING,
+      WorkOrderSourceContext.MANUAL,
+    ]);
+    // Las etiquetas siguen disponibles para mostrar registros existentes.
     expect(getWorkOrderSourceContextLabel(WorkOrderSourceContext.MIGRATION)).toBe('Importación');
+    expect(getWorkOrderSourceContextLabel(WorkOrderSourceContext.TASKS)).toBe('Tareas');
   });
 
   it('formatea la referencia corta del expediente para operaciones de campo', () => {

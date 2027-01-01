@@ -139,13 +139,40 @@ describe('ExecutionOrdersService — identidad por origen (E1)', () => {
         'tenant-001',
         buildInput({ scheduleEventId: '99999999-9999-4999-8999-999999999999' }),
         actor,
+        true,
       ),
     );
 
     expect(body['error']).toBe('DUPLICATE_ACTIVE_WORK');
     expect(body['originRef']).toBe('TCK-1');
     expect(body['activeExecutionOrderId']).toBe('eo-activa');
+    expect(body['executionOrderNumber']).toBe('OTE-20240101-001');
     expect(manager.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no lo indica', undefined],
+    ['lo niega', false],
+  ])('si quien llama %s, el 409 no identifica la orden activa', async (_name, reveals) => {
+    const manager = buildManager({
+      originDuplicate: {
+        id: 'eo-activa',
+        executionOrderNumber: 'OTE-20240101-001',
+        status: ExecutionOrderStatus.IN_PROGRESS,
+      },
+    });
+
+    const body = await conflictBody(
+      buildService().createFromSchedulingWithManager(
+        manager as never,
+        'tenant-001',
+        buildInput(),
+        actor,
+        reveals,
+      ),
+    );
+
+    expect(body).toEqual({ error: 'DUPLICATE_ACTIVE_WORK', originRef: 'TCK-1' });
   });
 
   it('CA-02: el nacimiento por agenda sigue idempotente por scheduleEventId', async () => {

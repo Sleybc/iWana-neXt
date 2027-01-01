@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { In, Not, type DataSource, type QueryRunner } from 'typeorm';
 import { runInTenantSchema, ScheduleEvent, VisitRequest, WorkOrder } from '@iwana/db';
 import {
+  AccessPermissionKey,
   NonRealizationCauseCategory,
   ScheduleEventStatus,
   UserStatus,
@@ -20,6 +21,7 @@ import type { OperatingWindowResolverService } from '../services/operating-windo
 import type { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import type { WorkOrdersService } from '../services/work-orders.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 jest.mock('@iwana/db', () => ({
   ...jest.requireActual('@iwana/db'),
@@ -109,6 +111,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
   let workOrders: { createWithinManager: jest.Mock };
   let eoPort: {
     createFromSchedulingWithManager: jest.Mock;
+    taskReferenceExistsWithManager: jest.Mock;
     linkFromSchedulingWithManager: jest.Mock;
     rescheduleFromSchedulingWithManager: jest.Mock;
     cancelFromSchedulingWithManager: jest.Mock;
@@ -120,6 +123,12 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       .mockResolvedValue({ status: UserStatus.ACTIVE, role: 'TECHNICIAN', deletedAt: null }),
   };
 
+  const TICKET_ID = '77777777-7777-4777-8777-777777777777';
+  const ticketPort = {
+    findTicketReference: jest.fn(async (id: string) =>
+      id.toLowerCase() === TICKET_ID ? { id: TICKET_ID, number: 'TCK-2026-0007' } : null,
+    ),
+  };
   const build = (withEoPort: boolean): ScheduleEventsService =>
     new ScheduleEventsService(
       {} as DataSource,
@@ -137,6 +146,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       withEoPort ? (eoPort as unknown as ExecutionOrderSchedulingPort) : undefined,
       eligibleUsers as unknown as UsersService,
       {} as never,
+      ticketPort as never,
     );
 
   beforeEach(() => {
@@ -162,6 +172,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     };
     workOrders = { createWithinManager: jest.fn().mockResolvedValue({ id: 'wo-new' }) };
     eoPort = {
+      taskReferenceExistsWithManager: jest.fn().mockResolvedValue(true),
       createFromSchedulingWithManager: jest.fn().mockResolvedValue({ id: 'eo-new' }),
       linkFromSchedulingWithManager: jest.fn().mockResolvedValue({ id: 'eo-linked' }),
       rescheduleFromSchedulingWithManager: jest.fn().mockResolvedValue({ id: 'eo-1' }),
@@ -174,6 +185,187 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     jest.useRealTimers();
   });
 
+  describe('create: orden de origen Tareas exige ver todo el despacho', () => {
+    const sales: JwtPayload = { ...actor, role: 'SALES' };
+    const salesKeys = [...permissionsFor(sales)];
+    const inputFrom = (sourceContext: WorkOrderSourceContext) =>
+      ({
+        type: WfmWorkType.SUPPORT,
+        title: 'Visita de soporte',
+        scheduledStartAt: '2026-06-01T14:00:00Z',
+        scheduledEndAt: '2026-06-01T16:00:00Z',
+        assignedUserId: USER_ID,
+        workOrder: {
+          summary: 'Trabajo sintético',
+          sourceContext,
+          sourceRef: '88888888-8888-4888-8888-888888888888',
+        },
+      }) as Parameters<ScheduleEventsService['create']>[0];
+
+    it('la plantilla de ventas agenda solicitudes pero no ve todo el despacho', () => {
+      expect(salesKeys).toContain(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE);
+      expect(salesKeys).not.toContain(AccessPermissionKey.WFM_DISPATCH_READ);
+    });
+
+    it.each([
+      ['la plantilla de ventas, con una tarea existente', salesKeys, true],
+      ['la plantilla de ventas, con una referencia inexistente', salesKeys, false],
+      ['un request sin permisos', undefined, true],
+    ])('responde 403 sin buscar la tarea ni abrir transacción: %s', async (_n, keys, exists) => {
+      eoPort.taskReferenceExistsWithManager.mockResolvedValue(exists);
+
+      await expect(
+        service.create(inputFrom(WorkOrderSourceContext.TASKS), sales, keys),
+      ).rejects.toMatchObject({
+        status: 403,
+        message:
+          'No tienes permiso para agendar trabajo originado en una tarea. Pídelo a quien coordina la agenda.',
+      });
+
+      expect(runMock).not.toHaveBeenCalled();
+      expect(eoPort.taskReferenceExistsWithManager).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('con la plantilla de despacho crea la orden ligada a la tarea', async () => {
+      await service.create(inputFrom(WorkOrderSourceContext.TASKS), actor, [
+        ...permissionsFor(actor),
+      ]);
+
+      expect(eoPort.createFromSchedulingWithManager).toHaveBeenCalledWith(
+        manager,
+        'tenant-001',
+        expect.objectContaining({ originContext: WorkOrderSourceContext.TASKS }),
+        actor,
+        true,
+      );
+    });
+
+    it.each([WorkOrderSourceContext.CRM, WorkOrderSourceContext.MANUAL])(
+      'ventas sigue creando con origen %s',
+      async (sourceContext) => {
+        await expect(
+          service.create(inputFrom(sourceContext), sales, salesKeys),
+        ).resolves.toMatchObject({ executionOrderId: 'eo-new' });
+      },
+    );
+  });
+
+  describe('create: enlazar una orden existente y ver el duplicado exigen ver todo el despacho', () => {
+    const roleActor = (role: string): JwtPayload => ({ ...actor, role });
+    const keysOf = (role: string) => [...permissionsFor({ role })];
+    const slot = {
+      type: WfmWorkType.SUPPORT,
+      title: 'Visita de soporte',
+      scheduledStartAt: '2026-06-01T14:00:00Z',
+      scheduledEndAt: '2026-06-01T16:00:00Z',
+      assignedUserId: USER_ID,
+    };
+    const linking = { ...slot, executionOrderId: '99999999-9999-4999-8999-999999999999' };
+
+    it.each([
+      ['la plantilla de ventas', keysOf('SALES')],
+      ['un request sin permisos', undefined],
+    ])('responde 403 sin abrir transacción ni tocar la orden: %s', async (_name, keys) => {
+      await expect(service.create(linking, roleActor('SALES'), keys)).rejects.toMatchObject({
+        status: 403,
+        message:
+          'No tienes permiso para agendar una orden de trabajo que ya existe. Pídelo a quien coordina la agenda.',
+      });
+
+      expect(runMock).not.toHaveBeenCalled();
+      expect(manager.findOne).not.toHaveBeenCalled();
+      expect(eoPort.linkFromSchedulingWithManager).not.toHaveBeenCalled();
+    });
+
+    it.each(['NOC', 'SUPPORT'])('con la plantilla %s enlaza la orden', async (role) => {
+      manager.findOne.mockResolvedValue(null);
+
+      await expect(service.create(linking, roleActor(role), keysOf(role))).resolves.toMatchObject({
+        executionOrderId: 'eo-linked',
+      });
+    });
+
+    it.each([
+      ['SALES', false],
+      ['NOC', true],
+    ])('al crear la orden, %s pide ver el duplicado: %s', async (role, reveals) => {
+      for (const input of [
+        slot,
+        {
+          ...slot,
+          workOrder: { summary: 'Trabajo sintético', sourceContext: WorkOrderSourceContext.CRM },
+        },
+      ]) {
+        eoPort.createFromSchedulingWithManager.mockClear();
+        await service.create(
+          input as Parameters<ScheduleEventsService['create']>[0],
+          roleActor(role),
+          keysOf(role),
+        );
+        expect(eoPort.createFromSchedulingWithManager.mock.calls[0][4]).toBe(reveals);
+      }
+    });
+  });
+
+  describe('create: el ticket que escribe el llamante', () => {
+    const keysOf = (role: string) => [...permissionsFor({ role })];
+    const withTicket = (ticketId: string) => ({
+      type: WfmWorkType.SUPPORT,
+      title: 'Visita de soporte',
+      scheduledStartAt: '2026-06-01T14:00:00Z',
+      scheduledEndAt: '2026-06-01T16:00:00Z',
+      assignedUserId: USER_ID,
+      ticketId,
+    });
+
+    beforeEach(() => ticketPort.findTicketReference.mockClear());
+
+    it.each([
+      ['ventas, con un ticket existente', keysOf('SALES'), TICKET_ID],
+      ['ventas, con un ticket inexistente', keysOf('SALES'), 'TCK-sintético'],
+      ['un request sin permisos', undefined, TICKET_ID],
+    ])('responde 403 antes de buscar el ticket: %s', async (_name, keys, ticketId) => {
+      await expect(service.create(withTicket(ticketId), actor, keys)).rejects.toMatchObject({
+        status: 403,
+        message:
+          'No tienes permiso para vincular o cambiar el ticket de una visita. Pídelo a quien coordina la agenda.',
+      });
+
+      expect(runMock).not.toHaveBeenCalled();
+      expect(ticketPort.findTicketReference).not.toHaveBeenCalled();
+    });
+
+    it('ventas sigue agendando con el ticket vacío', async () => {
+      await expect(service.create(withTicket('  '), actor, keysOf('SALES'))).resolves.toMatchObject(
+        {
+          ticketId: null,
+        },
+      );
+    });
+
+    it('con permiso guarda el id canónico en el evento y en la orden', async () => {
+      await service.create(withTicket(` ${TICKET_ID.toUpperCase()} `), actor, keysOf('NOC'));
+
+      expect(manager.create).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ticketId: TICKET_ID }),
+      );
+      expect(eoPort.createFromSchedulingWithManager.mock.calls[0][2]).toMatchObject({
+        ticketId: TICKET_ID,
+        originRefId: TICKET_ID,
+      });
+    });
+
+    it('con permiso, una referencia que no es un ticket responde 422 sin escribir', async () => {
+      await expect(
+        service.create(withTicket('TCK-sintético'), actor, keysOf('NOC')),
+      ).rejects.toMatchObject({ status: 422, response: { code: 'TICKET_REFERENCE_NOT_FOUND' } });
+
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('create: orden de ejecución', () => {
     const baseInput = {
       type: WfmWorkType.SUPPORT,
@@ -184,7 +376,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     };
 
     it('sin OT embebida crea una orden manual y la deja vinculada al evento', async () => {
-      const result = await service.create(baseInput, actor);
+      const result = await service.create(baseInput, actor, [...permissionsFor(actor)]);
 
       expect(eoPort.createFromSchedulingWithManager).toHaveBeenCalledWith(
         manager,
@@ -196,6 +388,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
           workSummary: 'Visita de soporte',
         }),
         actor,
+        true,
       );
       expect(result.executionOrderId).toBe('eo-new');
       expect(workOrders.createWithinManager).not.toHaveBeenCalled();
@@ -204,7 +397,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     it('sin el puerto de MOD11 el evento se crea igual, sin orden de ejecución', async () => {
       service = build(false);
 
-      const result = await service.create(baseInput, actor);
+      const result = await service.create(baseInput, actor, [...permissionsFor(actor)]);
 
       expect(result.executionOrderId).toBeNull();
       expect(eoPort.createFromSchedulingWithManager).not.toHaveBeenCalled();
@@ -223,6 +416,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
           },
         } as Parameters<ScheduleEventsService['create']>[0],
         actor,
+        [...permissionsFor(actor)],
       );
 
       expect(workOrders.createWithinManager).toHaveBeenCalledTimes(1);
@@ -235,6 +429,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
           taskId,
         }),
         actor,
+        true,
       );
       expect(result).toMatchObject({ workOrderId: 'wo-new', executionOrderId: 'eo-new' });
     });
@@ -247,13 +442,16 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
         service.create(
           { ...baseInput, executionOrderId: '99999999-9999-4999-8999-999999999999' },
           actor,
+          [...permissionsFor(actor)],
         ),
       ).rejects.toThrow(/EXECUTION_ORDER_SCHEDULING_PORT no está disponible/);
     });
 
     it('rechaza una duración menor a 15 minutos antes de abrir la transacción', async () => {
       await expect(
-        service.create({ ...baseInput, scheduledEndAt: '2026-06-01T14:05:00Z' }, actor),
+        service.create({ ...baseInput, scheduledEndAt: '2026-06-01T14:05:00Z' }, actor, [
+          ...permissionsFor(actor),
+        ]),
       ).rejects.toThrow('La duracion minima del evento es de 15 minutos');
       expect(runMock).not.toHaveBeenCalled();
     });

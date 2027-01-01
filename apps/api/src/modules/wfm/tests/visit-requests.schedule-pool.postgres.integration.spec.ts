@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   AuditLog,
@@ -9,6 +9,7 @@ import {
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
+  OperationalTask,
   OrganizationBusinessHoursException,
   OrganizationCompanyBusinessHours,
   resolveMigrationDbCredentials,
@@ -35,6 +36,13 @@ import {
   ConsentType,
   ExpedienteStatus,
   TechnicalViabilityResult,
+  TaskExecutionMode,
+  TaskOriginContext,
+  TaskPriority,
+  TaskRecipientType,
+  TaskResponsibleType,
+  TaskStatus,
+  TaskType,
 } from '@iwana/shared';
 import { AuditService } from '../../audit/audit.service';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -46,6 +54,7 @@ import { ExpedienteRecord } from '../../crm/expedientes/entities/expediente-reco
 import { StatusChange } from '../../crm/expedientes/entities/status-change.entity';
 import { ExpedienteService } from '../../crm/expedientes/expediente.service';
 import { ExecutionOrderTemplatesService } from '../../tasks/services/execution-order-templates.service';
+import { AssuranceTicketReferenceReadAdapter } from '../../assurance/ports/assurance-ticket-reference-read.adapter';
 import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
 import { UsersService } from '../../users/users.service';
 import {
@@ -61,6 +70,7 @@ import { ScheduleRecommendationsService } from '../services/schedule-recommendat
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
 import { WorkOrdersService } from '../services/work-orders.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -81,6 +91,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
   let visitRequests: VisitRequestsService;
   let scheduleEvents: ScheduleEventsService;
   let recommendations: ScheduleRecommendationsService;
+  let dispatcher: ExecutionOrdersService;
   const people = Array.from({ length: SIMULTANEOUS }, () => randomUUID());
   // Las pruebas de conexiones usan una oportunidad mínima: la regla real se enciende solo abajo.
   const realRules = new InstallationSchedulingReadAdapter();
@@ -157,6 +168,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
             assignedUserId,
           },
           actor,
+          [...permissionsFor(actor)],
         ),
       )
     ).id;
@@ -250,6 +262,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         ExecutionOrderTemplateRequirement,
         ExecutionOrderStatusTransition,
         ExecutionOrderTemplateVersion,
+        OperationalTask,
         ExpedienteRecord,
         OrganizationBusinessHoursException,
         OrganizationCompanyBusinessHours,
@@ -347,6 +360,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       new SiteBusinessHoursReadAdapter(),
     );
     const conflicts = new ScheduleConflictService(dataSource);
+    const tickets = new AssuranceTicketReferenceReadAdapter();
     const workOrders = new WorkOrdersService(dataSource);
     const executionOrders = new ExecutionOrdersService(
       dataSource,
@@ -370,6 +384,25 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       none,
       installationPort,
       executionOrders,
+      tickets,
+    );
+    // El despacho exige además el alcance de supervisión sobre la sede.
+    dispatcher = new ExecutionOrdersService(
+      dataSource,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new ExecutionOrderTemplatesService(dataSource),
+      undefined,
+      undefined,
+      { canSuperviseExecutionOrder: async () => true } as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      tickets,
     );
     recommendations = new ScheduleRecommendationsService(dataSource, tenantSettings, windows);
     scheduleEvents = new ScheduleEventsService(
@@ -383,6 +416,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       executionOrders,
       users,
       installationPort,
+      tickets,
     );
   }, 180_000);
 
@@ -758,6 +792,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
             ...link,
           } as never,
           actor,
+          [...permissionsFor(actor)],
         ),
       );
     const crmOrder = (expedienteId: string) => ({
@@ -959,5 +994,563 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         scheduleEventId: eventId,
       });
     });
+  });
+
+  describe('409 de duplicado de la orden de trabajo según quién pregunta', () => {
+    const roleActor = (role: UserRole): JwtPayload => ({ ...actor, role });
+    const keysOf = (role: UserRole) => [...permissionsFor({ role })];
+    const originRef = `OP-${randomUUID()}`;
+    const hidden = { error: 'DUPLICATE_ACTIVE_WORK', originRef };
+    let active: { id: string; number: string };
+
+    const dispatch = () =>
+      inTenant(() =>
+        dispatcher.dispatchFromCoordination(
+          {
+            originContext: WorkOrderSourceContext.CRM,
+            originRefId: originRef,
+            workType: WfmWorkType.SUPPORT,
+            organizationSiteId: randomUUID(),
+            customerDisplayLabel: 'Cliente sintético',
+            workSummary: 'Despacho sintético',
+          },
+          actor,
+        ),
+      );
+
+    const bodyOf = async (attempt: Promise<unknown>) =>
+      attempt.then(
+        () => null,
+        (error: unknown) => (error as ConflictException).getResponse(),
+      );
+
+    beforeAll(async () => {
+      active = await dispatch();
+    });
+
+    const revealed = () => ({
+      ...hidden,
+      activeExecutionOrderId: active.id,
+      executionOrderNumber: active.number,
+    });
+
+    it.each([
+      [UserRole.SALES, false, '07'],
+      [UserRole.NOC, true, '08'],
+    ])('al crear un evento de origen CRM, %s ve la orden activa: %s', async (role, sees, day) => {
+      const body = await bodyOf(
+        inTenant(() =>
+          scheduleEvents.create(
+            {
+              type: WfmWorkType.SUPPORT,
+              title: 'Evento duplicado sintético',
+              scheduledStartAt: `2099-11-${day}T15:00:00Z`,
+              scheduledEndAt: `2099-11-${day}T16:00:00Z`,
+              assignedUserId: people[0]!,
+              workOrder: {
+                summary: 'Trabajo sintético',
+                priority: WorkOrderPriority.NORMAL,
+                sourceContext: WorkOrderSourceContext.CRM,
+                sourceRef: originRef,
+              },
+            },
+            roleActor(role),
+            keysOf(role),
+          ),
+        ),
+      );
+
+      expect(body).toEqual(sees ? revealed() : hidden);
+    });
+
+    it('al agendar una solicitud CRM, ventas no ve la orden activa y NOC sí', async () => {
+      const visitId = await insertVisitRequest(null);
+      await dataSource.query(
+        `UPDATE ${q('visit_requests')} SET origin_ref = $2, work_type = 'SUPPORT' WHERE id = $1`,
+        [visitId, originRef],
+      );
+      const scheduleAs = (role: UserRole) =>
+        bodyOf(
+          inTenant(() =>
+            visitRequests.scheduleVisitRequest(
+              visitId,
+              {
+                assignedUserId: people[3]!,
+                scheduledStartAt: '2099-12-20T15:00:00Z',
+                scheduledEndAt: '2099-12-20T16:00:00Z',
+              },
+              roleActor(role),
+              keysOf(role),
+            ),
+          ),
+        );
+
+      expect(await scheduleAs(UserRole.SALES)).toEqual(hidden);
+      expect(await scheduleAs(UserRole.NOC)).toEqual(revealed());
+    });
+
+    it('el despacho identifica siempre la orden activa', async () => {
+      expect(await bodyOf(dispatch())).toEqual(revealed());
+    });
+  });
+
+  describe('referencia de ticket en las entradas que llegan a la orden', () => {
+    const keysOf = (role: UserRole) => [...permissionsFor({ role })];
+    const as = (role: UserRole): JwtPayload => ({ ...actor, role });
+    const notFound = { status: 422, response: { code: 'TICKET_REFERENCE_NOT_FOUND' } };
+    const badReferences = ['TCK-sintético-0001', randomUUID()];
+    let ticketId: string;
+
+    const insertTicket = async () => {
+      const id = randomUUID();
+      await dataSource.query(
+        `INSERT INTO ${q('support_tickets')} (
+           id, tenant_id, ticket_number, type, status, priority, source, subject,
+           requester_type, subject_type, subject_ref_id,
+           sla_breach_status, field_decision, created_by_user_id
+         ) VALUES ($1, $2, $3, 'CUSTOMER_INCIDENT', 'OPEN', 'NORMAL', 'INTERNAL',
+                   'Ticket sintético', 'INTERNAL_USER', 'SUBSCRIBER', $4, 'OK', 'NOT_REQUIRED', $5)`,
+        [id, tenantId, `IT-${id.slice(0, 8)}`, randomUUID(), actor.sub],
+      );
+      return id;
+    };
+
+    const event = (role: UserRole, reference: string, day: string, keys = keysOf(role)) =>
+      inTenant(() =>
+        scheduleEvents.create(
+          {
+            type: WfmWorkType.SUPPORT,
+            title: 'Evento con ticket sintético',
+            scheduledStartAt: `2099-08-${day}T15:00:00Z`,
+            scheduledEndAt: `2099-08-${day}T16:00:00Z`,
+            assignedUserId: people[4]!,
+            ticketId: reference,
+          },
+          as(role),
+          keys,
+        ),
+      );
+    const visit = (role: UserRole, reference: string) =>
+      inTenant(() =>
+        visitRequests.createVisitRequest(
+          {
+            originContext: WorkOrderSourceContext.CRM,
+            originRef: `OP-${randomUUID()}`,
+            workType: WfmWorkType.SUPPORT,
+            priority: WorkOrderPriority.NORMAL,
+            title: 'Visita con ticket sintético',
+            ticketId: reference,
+          },
+          as(role),
+          keysOf(role),
+        ),
+      );
+    const dispatch = (reference: string) =>
+      inTenant(() =>
+        dispatcher.dispatchFromCoordination(
+          {
+            originContext: WorkOrderSourceContext.MANUAL,
+            workType: WfmWorkType.SUPPORT,
+            organizationSiteId: randomUUID(),
+            customerDisplayLabel: 'Cliente sintético',
+            workSummary: 'Despacho con ticket sintético',
+            ticketId: reference,
+          },
+          actor,
+        ),
+      );
+    const patch = (role: UserRole, visitId: string, reference: string | null) =>
+      inTenant(() =>
+        visitRequests.updateVisitRequestContext(
+          visitId,
+          { ticketId: reference },
+          as(role),
+          keysOf(role),
+        ),
+      );
+
+    const ticketOf = async (table: string, column: string, value: string) =>
+      (
+        (await dataSource.query(`SELECT ticket_id FROM ${q(table)} WHERE ${column} = $1`, [
+          value,
+        ])) as Array<{ ticket_id: string | null }>
+      )[0]!.ticket_id;
+    const storedVisit = async (reference: string | null) => {
+      const id = await insertVisitRequest(null);
+      await dataSource.query(
+        `UPDATE ${q('visit_requests')} SET ticket_id = $2, work_type = 'SUPPORT' WHERE id = $1`,
+        [id, reference],
+      );
+      return id;
+    };
+    const totals = () =>
+      Promise.all(['visit_requests', 'schedule_events', 'execution_orders'].map(countRows));
+
+    beforeAll(async () => {
+      ticketId = await insertTicket();
+    });
+
+    it('sin ver todo el despacho, agendar con ticket da el mismo 403 exista o no', async () => {
+      const before = await totals();
+
+      const errors = await Promise.all(
+        [
+          () => event(UserRole.SALES, ticketId, '03'),
+          () => event(UserRole.SALES, randomUUID(), '03'),
+          () => event(UserRole.NOC, ticketId, '03', []),
+        ].map((attempt) => attempt().catch((error: unknown) => error)),
+      );
+
+      for (const error of errors) expect(error).toMatchObject({ status: 403 });
+      expect(new Set(errors.map((error) => (error as Error).message)).size).toBe(1);
+      expect(await totals()).toEqual(before);
+    });
+
+    it.each(badReferences)(
+      'rechaza con 422 agendar, crear visita y despachar con la referencia %s',
+      async (reference) => {
+        const before = await totals();
+
+        for (const attempt of [
+          () => event(UserRole.NOC, reference, '04'),
+          () => visit(UserRole.SALES, reference),
+          () => dispatch(reference),
+        ]) {
+          const error = await attempt().catch((caught: unknown) => caught);
+          expect(error).toMatchObject(notFound);
+          expect(JSON.stringify(error)).not.toContain(reference);
+        }
+
+        expect(await totals()).toEqual(before);
+      },
+    );
+
+    it('guarda el id canónico en las tres altas, y ventas sigue vinculándolo al crear su visita', async () => {
+      const written = ` ${ticketId.toUpperCase()} `;
+
+      const created = await event(UserRole.NOC, written, '05');
+      expect(await ticketOf('schedule_events', 'id', created.id)).toBe(ticketId);
+      expect(await ticketOf('execution_orders', 'id', created.executionOrderId!)).toBe(ticketId);
+
+      const request = await visit(UserRole.SALES, written);
+      expect(await ticketOf('visit_requests', 'id', request.id)).toBe(ticketId);
+
+      const receipt = await dispatch(written);
+      expect(await ticketOf('execution_orders', 'id', receipt.id)).toBe(ticketId);
+    });
+
+    it('sin ver todo el despacho no se cambia ni se quita el ticket de una visita', async () => {
+      const visitId = await storedVisit(ticketId);
+      const other = await insertTicket();
+
+      for (const reference of [other, randomUUID(), null]) {
+        await expect(patch(UserRole.SALES, visitId, reference)).rejects.toMatchObject({
+          status: 403,
+        });
+      }
+      // Reenviar el mismo valor no es un cambio, aunque llegue en mayúsculas.
+      await patch(UserRole.SALES, visitId, ticketId.toUpperCase());
+
+      expect(await ticketOf('visit_requests', 'id', visitId)).toBe(ticketId);
+    });
+
+    it('con permiso, cambiar el ticket de una visita exige que exista y permite quitarlo', async () => {
+      const visitId = await storedVisit(null);
+
+      await expect(patch(UserRole.NOC, visitId, randomUUID())).rejects.toMatchObject(notFound);
+      expect(await ticketOf('visit_requests', 'id', visitId)).toBeNull();
+
+      await patch(UserRole.NOC, visitId, ticketId.toUpperCase());
+      expect(await ticketOf('visit_requests', 'id', visitId)).toBe(ticketId);
+
+      await patch(UserRole.NOC, visitId, null);
+      expect(await ticketOf('visit_requests', 'id', visitId)).toBeNull();
+    });
+
+    it('una visita guardada con una referencia mala se reenvía y se agenda tal cual', async () => {
+      const visitId = await storedVisit('TCK-guardado-sintético');
+
+      await patch(UserRole.SALES, visitId, 'TCK-guardado-sintético');
+      await expect(
+        inTenant(() =>
+          visitRequests.scheduleVisitRequest(
+            visitId,
+            {
+              assignedUserId: people[5]!,
+              scheduledStartAt: '2099-08-10T15:00:00Z',
+              scheduledEndAt: '2099-08-10T16:00:00Z',
+            },
+            actor,
+            keysOf(UserRole.ADMIN),
+          ),
+        ),
+      ).resolves.toMatchObject({ status: VisitRequestStatus.SCHEDULED });
+
+      expect(await ticketOf('execution_orders', 'visit_request_id', visitId)).toBe(
+        'TCK-guardado-sintético',
+      );
+    });
+  });
+
+  describe('referencia de tarea de origen Tareas', () => {
+    const FREE_TEXT = 'referencia libre sintética';
+    const invalidReferences: Array<[string, string]> = [
+      ['no es un UUID', FREE_TEXT],
+      ['no corresponde a ninguna tarea', randomUUID()],
+    ];
+    const notFound = { status: 422, response: { code: 'TASK_REFERENCE_NOT_FOUND' } };
+
+    const insertTask = async (): Promise<string> => {
+      const id = randomUUID();
+      await inTenant(() =>
+        runInTenantSchema(dataSource, schemaName, (qr) =>
+          qr.manager.insert(OperationalTask, {
+            id,
+            tenantId,
+            taskNumber: `REF-${id.slice(0, 8)}`,
+            type: TaskType.INSTALLATION,
+            status: TaskStatus.OPEN,
+            priority: TaskPriority.NORMAL,
+            title: 'Tarea sintética',
+            originContext: TaskOriginContext.MANUAL,
+            responsibleType: TaskResponsibleType.USER,
+            responsibleRefId: actor.sub,
+            recipientType: TaskRecipientType.SUBSCRIBER,
+            executionMode: TaskExecutionMode.FIELD_SERVICE,
+            scheduledRequired: false,
+            createdByUserId: actor.sub,
+          }),
+        ),
+      );
+      return id;
+    };
+
+    const createVisit = (originRef?: string) =>
+      inTenant(() =>
+        visitRequests.createVisitRequest(
+          {
+            originContext: WorkOrderSourceContext.TASKS,
+            originRef,
+            workType: WfmWorkType.SUPPORT,
+            priority: WorkOrderPriority.NORMAL,
+            title: 'Visita de tarea sintética',
+          },
+          actor,
+          permissions,
+        ),
+      );
+
+    const createEventFromTask = (
+      sourceRef: string,
+      day: string,
+      as: JwtPayload = actor,
+      keys: readonly string[] = [...permissionsFor(as)],
+      sourceContext = WorkOrderSourceContext.TASKS,
+    ) =>
+      inTenant(() =>
+        scheduleEvents.create(
+          {
+            type: WfmWorkType.SUPPORT,
+            title: 'Evento de tarea sintético',
+            scheduledStartAt: `2099-11-${day}T15:00:00Z`,
+            scheduledEndAt: `2099-11-${day}T16:00:00Z`,
+            assignedUserId: people[0]!,
+            workOrder: {
+              summary: 'Trabajo sintético',
+              priority: WorkOrderPriority.NORMAL,
+              sourceContext,
+              sourceRef,
+            },
+          },
+          as,
+          keys,
+        ),
+      );
+
+    const createWithoutPermissions = (sourceRef: string) =>
+      scheduleEvents.create(
+        {
+          type: WfmWorkType.SUPPORT,
+          title: 'Evento sin permisos sintético',
+          scheduledStartAt: '2099-11-04T15:00:00Z',
+          scheduledEndAt: '2099-11-04T16:00:00Z',
+          assignedUserId: people[0]!,
+          workOrder: {
+            summary: 'Trabajo sintético',
+            priority: WorkOrderPriority.NORMAL,
+            sourceContext: WorkOrderSourceContext.TASKS,
+            sourceRef,
+          },
+        },
+        actor,
+        undefined,
+      );
+
+    const dispatch = (overrides: {
+      originContext: WorkOrderSourceContext;
+      originRefId: string;
+      taskId?: string;
+    }) =>
+      inTenant(() =>
+        dispatcher.dispatchFromCoordination(
+          {
+            workType: WfmWorkType.SUPPORT,
+            organizationSiteId: randomUUID(),
+            customerDisplayLabel: 'Cliente sintético',
+            workSummary: 'Despacho sintético',
+            ...overrides,
+          },
+          actor,
+        ),
+      );
+
+    const orderBy = async (column: 'id' | 'visit_request_id', value: string) =>
+      (
+        (await dataSource.query(
+          `SELECT id, task_id, origin_ref_id FROM ${q('execution_orders')} WHERE ${column} = $1`,
+          [value],
+        )) as Array<{ id: string; task_id: string | null; origin_ref_id: string | null }>
+      )[0]!;
+
+    const totals = () =>
+      Promise.all(
+        ['visit_requests', 'schedule_events', 'work_orders', 'execution_orders'].map(countRows),
+      );
+
+    it.each(invalidReferences)(
+      'rechaza crear visita, evento y despacho si la referencia %s, sin escribir ni repetirla',
+      async (_name, reference) => {
+        const before = await totals();
+
+        for (const attempt of [
+          () => createVisit(reference),
+          () => createEventFromTask(reference, '02'),
+          () => dispatch({ originContext: WorkOrderSourceContext.TASKS, originRefId: reference }),
+          () =>
+            dispatch({
+              originContext: WorkOrderSourceContext.ASSURANCE,
+              originRefId: `TK-${randomUUID()}`,
+              taskId: reference,
+            }),
+        ]) {
+          const error = await attempt().catch((caught: unknown) => caught);
+          expect(error).toMatchObject(notFound);
+          expect(JSON.stringify(error)).not.toContain(reference);
+        }
+
+        expect(await totals()).toEqual(before);
+      },
+    );
+
+    it('acepta una tarea de la empresa en las tres vías y la deja vinculada', async () => {
+      const [visitTask, eventTask, dispatchTask] = [
+        await insertTask(),
+        await insertTask(),
+        await insertTask(),
+      ];
+
+      await expect(createVisit(visitTask)).resolves.toMatchObject({ originRef: visitTask });
+      const event = await createEventFromTask(` ${eventTask} `, '03');
+      expect((await orderBy('id', event.executionOrderId!)).task_id).toBe(eventTask);
+      const receipt = await dispatch({
+        originContext: WorkOrderSourceContext.TASKS,
+        originRefId: dispatchTask,
+      });
+      expect((await orderBy('id', receipt.id)).task_id).toBe(dispatchTask);
+    });
+
+    it('guarda `task_id` en minúsculas y deja la referencia de origen como llegó', async () => {
+      const taskId = await insertTask();
+      const written = taskId.toUpperCase();
+      const receipt = await dispatch({
+        originContext: WorkOrderSourceContext.TASKS,
+        originRefId: written,
+      });
+
+      expect(await orderBy('id', receipt.id)).toMatchObject({
+        task_id: taskId,
+        origin_ref_id: written,
+      });
+    });
+
+    it('ventas no agenda trabajo de una tarea, exista o no, y sigue creando con CRM y manual', async () => {
+      const sales: JwtPayload = { ...actor, role: UserRole.SALES };
+      const salesKeys = [...permissionsFor(sales)];
+      expect(salesKeys).not.toContain(AccessPermissionKey.WFM_DISPATCH_READ);
+      const taskId = await insertTask();
+      const before = await totals();
+
+      const errors: unknown[] = [];
+      for (const attempt of [
+        () => createEventFromTask(taskId, '04', sales, salesKeys),
+        () => createEventFromTask(randomUUID(), '04', sales, salesKeys),
+        // Request sin permisos: se niega aunque el actor sea administrador.
+        () => inTenant(() => createWithoutPermissions(taskId)),
+      ]) {
+        errors.push(await attempt().catch((caught: unknown) => caught));
+      }
+
+      for (const error of errors) expect(error).toMatchObject({ status: 403 });
+      expect(new Set(errors.map((error) => (error as Error).message)).size).toBe(1);
+      expect(await totals()).toEqual(before);
+
+      // Días distintos: la misma persona no admite dos eventos en la misma franja.
+      for (const [sourceContext, day] of [
+        [WorkOrderSourceContext.CRM, '05'],
+        [WorkOrderSourceContext.MANUAL, '06'],
+      ] as const) {
+        await expect(
+          createEventFromTask(`REF-${day}`, day, sales, salesKeys, sourceContext),
+        ).resolves.toMatchObject({ executionOrderId: expect.any(String) });
+      }
+    });
+
+    it('deja crear la visita sin referencia, como antes', async () => {
+      await expect(createVisit()).resolves.toMatchObject({ originRef: null });
+      await expect(createVisit('   ')).resolves.toMatchObject({ originRef: '' });
+    });
+
+    // Distintas de las del rechazo: el origen activo es único por referencia y tipo de trabajo.
+    it.each([
+      ['no es un UUID', 'referencia guardada sintética', 1],
+      ['no corresponde a ninguna tarea', randomUUID(), 2],
+    ])(
+      'agenda una solicitud ya guardada cuya referencia %s: OT sin tarea y aviso solo con ids',
+      async (_name, reference, person) => {
+        const visitId = await insertVisitRequest(null);
+        await dataSource.query(
+          `UPDATE ${q('visit_requests')}
+              SET origin_context = 'TASKS', origin_ref = $2, work_type = 'SUPPORT' WHERE id = $1`,
+          [visitId, reference],
+        );
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        try {
+          // Diciembre: las franjas de octubre y noviembre ya las ocupan los casos anteriores.
+          await expect(
+            inTenant(() =>
+              visitRequests.scheduleVisitRequest(
+                visitId,
+                {
+                  assignedUserId: people[person]!,
+                  scheduledStartAt: '2099-12-15T15:00:00Z',
+                  scheduledEndAt: '2099-12-15T16:00:00Z',
+                },
+                actor,
+                permissions,
+              ),
+            ),
+          ).resolves.toMatchObject({ status: VisitRequestStatus.SCHEDULED });
+
+          const order = await orderBy('visit_request_id', visitId);
+          expect(order).toMatchObject({ task_id: null, origin_ref_id: reference });
+          const messages = warn.mock.calls.flat().join(' ');
+          expect(messages).toContain(order.id);
+          expect(messages).toContain(visitId);
+          expect(messages).not.toContain(reference);
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
   });
 });

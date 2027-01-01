@@ -44,6 +44,7 @@ import { SiteScopedPermissions } from '../access-control/decorators/site-scoped-
 import { AnyOfPermissions } from '../access-control/decorators/any-of-permissions.decorator';
 import { ReadScopePermissions } from '../access-control/decorators/read-scope-permissions.decorator';
 import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
+import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { NonRealizationCausesService } from './services/non-realization-causes.service';
@@ -210,6 +211,7 @@ export class WfmController {
 
   @Post('operating-window/resolve')
   @Permissions(AccessPermissionKey.WFM_PLANNING_READ)
+  @AuditOmitResponseFields('reason')
   @ApiOperation({ summary: 'Resolver la ventana operativa efectiva para una fecha local' })
   async resolveOperatingWindow(
     @Body() dto: ResolveOperatingWindowDto,
@@ -282,6 +284,11 @@ export class WfmController {
       'Sin wfm.schedule.manage de empresa ni de la sede indicada, u origen distinto de CRM sin wfm.dispatch.read de empresa.',
   })
   @ApiResponse({ status: 409, description: 'Ya hay trabajo activo para el mismo origen.' })
+  @ApiResponse({
+    status: 422,
+    description:
+      'TASK_REFERENCE_NOT_FOUND: la referencia de origen Tareas no es una tarea de la empresa. TICKET_REFERENCE_NOT_FOUND: ticketId no es un ticket de la empresa.',
+  })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async createVisitRequest(
@@ -334,12 +341,16 @@ export class WfmController {
   @ApiResponse({
     status: 403,
     description:
-      'Sin wfm.visit_requests.manage de empresa ni de la sede actual y la nueva, u origen distinto de CRM sin wfm.dispatch.read de empresa.',
+      'Sin wfm.visit_requests.manage de empresa ni de la sede actual y la nueva, u origen distinto de CRM sin wfm.dispatch.read de empresa, o cambiar o quitar ticketId sin wfm.dispatch.read de empresa.',
   })
   @ApiResponse({
     status: 409,
     description:
       'VISIT_REQUEST_REFERENCES_LOCKED (la visita en pendientes ya tiene orden de trabajo y no cambia de cliente, oportunidad, ticket ni contrato), o la sede cambió entre la lectura y la escritura.',
+  })
+  @ApiResponse({
+    status: 422,
+    description: 'TICKET_REFERENCE_NOT_FOUND: el ticketId nuevo no es un ticket de la empresa.',
   })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
@@ -389,6 +400,11 @@ export class WfmController {
   @ApiResponse({ status: 201, description: 'Solicitud agendada' })
   @ApiResponse({ status: 400, description: 'Datos inválidos o ' + INSTALL_REJECTION })
   @ApiResponse({ status: 404, description: 'La solicitud o la oportunidad no existe.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Conflicto con la orden de trabajo. En DUPLICATE_ACTIVE_WORK, activeExecutionOrderId y executionOrderNumber solo salen con wfm.dispatch.read.',
+  })
   async scheduleVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ScheduleVisitRequestDto,
@@ -491,7 +507,22 @@ export class WfmController {
     status: 400,
     description: 'Conflicto de agenda, datos invalidos o ' + INSTALL_REJECTION,
   })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Sin wfm.visit_requests.manage; o sin wfm.dispatch.read al enlazar una orden existente (executionOrderId), al enviar una Work Order embebida de origen Tareas o al enviar ticketId.',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Conflicto con la orden de trabajo. En DUPLICATE_ACTIVE_WORK, activeExecutionOrderId y executionOrderNumber solo salen con wfm.dispatch.read.',
+  })
   @ApiResponse({ status: 404, description: 'La oportunidad no existe.' })
+  @ApiResponse({
+    status: 422,
+    description:
+      'TASK_REFERENCE_NOT_FOUND: la referencia de origen Tareas no es una tarea de la empresa. TICKET_REFERENCE_NOT_FOUND: ticketId no es un ticket de la empresa.',
+  })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async createEvent(
@@ -500,7 +531,7 @@ export class WfmController {
     @RequestPermissions() permissions: readonly string[] | undefined,
   ) {
     return projectScheduleEventSubscriberData(
-      await this.scheduleEventsService.create(toCreateScheduleEventInput(dto), actor),
+      await this.scheduleEventsService.create(toCreateScheduleEventInput(dto), actor, permissions),
       permissions,
       'record',
       actor.sub,
@@ -693,6 +724,7 @@ export class WfmController {
   // Sub-ruta especifica antes de /:id
   @Patch('work-orders/:id/status')
   @Permissions(AccessPermissionKey.WFM_WORK_ORDERS_EXECUTE)
+  @AuditOmitResponseFields('summary', 'notes')
   @ApiOperation({ summary: 'Transicionar estado de Work Order' })
   @ApiParam({ name: 'id', format: 'uuid' })
   transitionWorkOrderStatus(
@@ -737,6 +769,7 @@ export class WfmController {
 
   @Post('technicians/availability')
   @Permissions(AccessPermissionKey.WFM_DISPATCH_MANAGE)
+  @AuditOmitResponseFields('reason')
   @ApiOperation({ summary: 'Registrar disponibilidad o bloqueo de responsable operativo' })
   @ApiResponse({ status: 201, description: 'Registro creado' })
   createAvailability(
@@ -750,6 +783,7 @@ export class WfmController {
 
   @Post('operational-eventualities')
   @Permissions(AccessPermissionKey.WFM_EVENTUALITIES_MANAGE)
+  @AuditOmitResponseFields('reason', 'origin')
   @ApiOperation({ summary: 'Crear eventualidad operativa puntual' })
   @ApiResponse({ status: 201, description: 'Eventualidad creada' })
   createOperationalEventuality(
@@ -782,6 +816,7 @@ export class WfmController {
 
   @Patch('operational-eventualities/:id/status')
   @Permissions(AccessPermissionKey.WFM_EVENTUALITIES_MANAGE)
+  @AuditOmitResponseFields('reason', 'origin')
   @ApiOperation({ summary: 'Actualizar estado de eventualidad operativa' })
   @ApiParam({ name: 'id', format: 'uuid' })
   updateOperationalEventualityStatus(

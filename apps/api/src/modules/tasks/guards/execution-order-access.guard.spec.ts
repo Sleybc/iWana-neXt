@@ -1,7 +1,7 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
-import { isFieldExecutor, restrictsTaskTargets } from '../services/execution-orders.service';
+import { isFieldExecutor } from '../services/execution-orders.service';
 import { ExecutionOrderAccessGuard } from './execution-order-access.guard';
 import { EXECUTION_ORDER_TENANT_SCOPED_KEY } from './execution-order-tenant-scoped.decorator';
 
@@ -269,21 +269,5 @@ describe('isFieldExecutor (D-3, SR4-04)', () => {
         K.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
       ),
     ).toBe(false);
-  });
-});
-
-describe('restrictsTaskTargets (cascada de cierre)', () => {
-  const K = AccessPermissionKey;
-  it('limita los destinos solo con transition_assigned sin transition, y sin permisos', () => {
-    expect(restrictsTaskTargets(undefined)).toBe(true);
-    expect(restrictsTaskTargets(new Set<string>([K.OPERATIONS_TASKS_TRANSITION_ASSIGNED]))).toBe(
-      true,
-    );
-    expect(
-      restrictsTaskTargets(
-        new Set<string>([K.OPERATIONS_TASKS_TRANSITION_ASSIGNED, K.OPERATIONS_TASKS_TRANSITION]),
-      ),
-    ).toBe(false);
-    expect(restrictsTaskTargets(new Set<string>())).toBe(false);
   });
 });

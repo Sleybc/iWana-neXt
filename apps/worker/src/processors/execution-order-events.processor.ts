@@ -1274,11 +1274,10 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       const taskId = order.rows[0]?.task_id;
       if (!taskId) return;
 
-      // Validar formato de task_id: solo UUID o strings alfanuméricos con guiones
-      if (!/^[a-zA-Z0-9_-]+$/.test(taskId)) {
-        this.logger.warn(
-          `[execution-events] task_id inválido para OT ${executionOrderId}: ${taskId}`,
-        );
+      // `task_id` es texto libre y `operational_tasks.id` es UUID: se valida antes de consultar, porque
+      // un 22P02 aborta la transacción aunque se capture. El valor no va al log.
+      if (!safeUuid(taskId)) {
+        this.logger.warn(`[execution-events] task_id inválido para OT ${executionOrderId}`);
         return;
       }
 

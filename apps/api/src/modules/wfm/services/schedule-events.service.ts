@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
   ServiceUnavailableException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ZodError } from 'zod';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -74,14 +75,20 @@ import {
 import {
   managesAllDispatch,
   seesAllDispatch,
+  TICKET_LINK_FORBIDDEN_MESSAGE,
   type WfmActorPermissions,
 } from './wfm-actor-permissions';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { AuditService } from '../../audit/audit.service';
 import { UsersService } from '../../users/users.service';
 import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
+import {
+  AssuranceTicketReferenceReadPort,
+  requireTicketId,
+} from '../../assurance/ports/assurance-ticket-reference-read.port';
 import { originExpedienteId } from '../privacy/visit-request-titular-link';
 import { assertInstallationExpedientes } from './assert-installation-expedientes';
+import { assertTaskReference } from './assert-task-reference';
 
 /** Estados terminales — no se puede editar ni transicionar desde aqui. */
 const TERMINAL_STATUSES: ScheduleEventStatus[] = [
@@ -161,6 +168,12 @@ function isSameExecutionOrderSchedule(
   );
 }
 
+// Lo muestra el portal: sin la clave técnica del permiso.
+const TASK_ORIGIN_FORBIDDEN_MESSAGE =
+  'No tienes permiso para agendar trabajo originado en una tarea. Pídelo a quien coordina la agenda.';
+const EXISTING_ORDER_FORBIDDEN_MESSAGE =
+  'No tienes permiso para agendar una orden de trabajo que ya existe. Pídelo a quien coordina la agenda.';
+
 @Injectable()
 export class ScheduleEventsService {
   constructor(
@@ -180,6 +193,8 @@ export class ScheduleEventsService {
     private readonly usersService: UsersService,
     @Inject(CrmInstallationSchedulingReadPort)
     private readonly installationSchedulingPort: CrmInstallationSchedulingReadPort,
+    @Optional()
+    private readonly ticketReferenceReadPort?: AssuranceTicketReferenceReadPort,
   ) {}
 
   /** Inyectado lazy para evitar dependencia circular — se setea desde WfmModule */
@@ -381,12 +396,31 @@ export class ScheduleEventsService {
   }
 
   /** Crea un evento de agenda con deteccion de conflictos y Work Order embebida opcional. */
-  async create(input: CreateScheduleEventInput, actor: JwtPayload): Promise<ScheduleEvent> {
+  async create(
+    input: CreateScheduleEventInput,
+    actor: JwtPayload,
+    permissions: WfmActorPermissions,
+  ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateScheduleEventSchema.parse(input);
     const startAt = new Date(validated.scheduledStartAt);
     const endAt = new Date(validated.scheduledEndAt);
     const organizationSiteId = validated.organizationSiteId ?? null;
+
+    // Antes de buscar la tarea: sin permiso, la respuesta no revela si existe.
+    if (
+      validated.workOrder?.sourceContext === WorkOrderSourceContext.TASKS &&
+      !seesAllDispatch(permissions)
+    ) {
+      throw new ForbiddenException(TASK_ORIGIN_FORBIDDEN_MESSAGE);
+    }
+    // Antes de leer la orden: el mismo 403 exista o no, también al repetir un alta guardada.
+    if (validated.executionOrderId && !seesAllDispatch(permissions)) {
+      throw new ForbiddenException(EXISTING_ORDER_FORBIDDEN_MESSAGE);
+    }
+    if (validated.ticketId?.trim() && !seesAllDispatch(permissions)) {
+      throw new ForbiddenException(TICKET_LINK_FORBIDDEN_MESSAGE);
+    }
 
     // Validar duracion minima
     const startMs = startAt.getTime();
@@ -442,6 +476,27 @@ export class ScheduleEventsService {
         return existingExecutionOrderEvent;
       }
 
+      // Antes de escribir; con `executionOrderId` la orden de trabajo enviada no se usa.
+      if (
+        !validated.executionOrderId &&
+        validated.workOrder?.sourceContext === WorkOrderSourceContext.TASKS
+      ) {
+        await assertTaskReference(
+          this.executionOrdersService,
+          qr.manager,
+          tenantId,
+          validated.workOrder.sourceRef,
+        );
+      }
+
+      // Con `executionOrderId` el ticket no llega a la orden: queda en el evento como se envió.
+      let ticketId = validated.ticketId ?? null;
+      if (!validated.executionOrderId) {
+        ticketId = ticketId?.trim()
+          ? await requireTicketId(this.ticketReferenceReadPort, ticketId, qr)
+          : null;
+      }
+
       // Vínculo directo y origen comercial de la orden, si nombran oportunidades distintas ambas.
       const installationExpedientes =
         validated.type === WfmWorkType.INSTALLATION
@@ -477,7 +532,7 @@ export class ScheduleEventsService {
         longitude: validated.longitude !== undefined ? String(validated.longitude) : null,
         expedienteId: validated.expedienteId ?? null,
         subscriberId: validated.subscriberId ?? null,
-        ticketId: validated.ticketId ?? null,
+        ticketId,
         contractId: validated.contractId ?? null,
         workOrderId: null,
         executionOrderId: null,
@@ -550,7 +605,7 @@ export class ScheduleEventsService {
             organizationSiteId: savedEvent.organizationSiteId,
             assignedTechnicianId: validated.assignedUserId,
             originContext: WorkOrderSourceContext.MANUAL,
-            originRefId: validated.ticketId ?? validated.expedienteId ?? null,
+            originRefId: ticketId ?? validated.expedienteId ?? null,
             taskId: null,
             ticketId: savedEvent.ticketId ?? null,
             subscriberId: savedEvent.subscriberId ?? null,
@@ -565,6 +620,7 @@ export class ScheduleEventsService {
             plannedWindowEndAt: validated.scheduledEndAt,
           },
           actor,
+          seesAllDispatch(permissions),
         );
 
         if (executionOrder?.id) {
@@ -612,6 +668,7 @@ export class ScheduleEventsService {
             plannedWindowEndAt: validated.scheduledEndAt,
           },
           actor,
+          seesAllDispatch(permissions),
         );
 
         if (executionOrder?.id) {

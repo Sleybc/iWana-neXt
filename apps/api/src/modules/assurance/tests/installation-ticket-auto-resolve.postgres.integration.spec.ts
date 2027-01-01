@@ -12,6 +12,7 @@ import {
   TicketSubjectType,
   TicketTimelineEventType,
   TicketType,
+  WfmWorkType,
 } from '@iwana/shared';
 import { AssuranceExecutionOrderNotifierAdapter } from '../ports/assurance-execution-order-notifier.adapter';
 import { SlaService } from '../services/sla.service';
@@ -41,7 +42,11 @@ describeWithDb('Ticket de instalación — resolución automática en PostgreSQL
   let dataSource: DataSource;
   let adapter: AssuranceExecutionOrderNotifierAdapter;
 
-  async function insertTicket(type: TicketType, subjectType: TicketSubjectType): Promise<string> {
+  async function insertTicket(
+    type: TicketType,
+    subjectType: TicketSubjectType,
+    subjectRefId: string = randomUUID(),
+  ): Promise<string> {
     const id = randomUUID();
     await dataSource.query(
       `INSERT INTO ${quotedSchema}.support_tickets (
@@ -60,7 +65,7 @@ describeWithDb('Ticket de instalación — resolución automática en PostgreSQL
         'Fixture sintético de instalación',
         TicketRequesterType.INTERNAL_USER,
         subjectType,
-        randomUUID(),
+        subjectRefId,
         SlaBreachStatus.OK,
         TicketFieldDecision.NOT_REQUIRED,
         actorId,
@@ -89,9 +94,15 @@ describeWithDb('Ticket de instalación — resolución automática en PostgreSQL
     return rows.map((row) => row.event_type).sort();
   }
 
-  const close = (ticketId: string, result: ExecutionOrderResult) =>
+  const close = (
+    ticketId: string,
+    result: ExecutionOrderResult,
+    order: { workType?: WfmWorkType; expedienteId?: string | null } = {},
+  ) =>
     adapter.notifyClosed({
       ticketId,
+      workType: order.workType ?? WfmWorkType.INSTALLATION,
+      expedienteId: order.expedienteId ?? null,
       executionOrderId: randomUUID(),
       result,
       tenantId,
@@ -179,6 +190,48 @@ describeWithDb('Ticket de instalación — resolución automática en PostgreSQL
 
     expect((await ticketRow(id)).status).toBe(TicketStatus.OPEN);
     expect(await eventTypes(id)).toEqual([TicketTimelineEventType.EXECUTION_ORDER_CLOSED]);
+  });
+
+  it.each([
+    ['una orden de soporte', () => ({ workType: WfmWorkType.SUPPORT })],
+    ['una orden de otra oportunidad', () => ({ expedienteId: randomUUID() })],
+  ])('%s no resuelve el ticket de instalación', async (_name, order) => {
+    const id = await insertTicket(TicketType.OPERATIONAL_TASK, TicketSubjectType.EXPEDIENTE);
+
+    await close(id, ExecutionOrderResult.EXECUTED, order());
+
+    expect((await ticketRow(id)).status).toBe(TicketStatus.OPEN);
+    expect(await eventTypes(id)).toEqual([TicketTimelineEventType.EXECUTION_ORDER_CLOSED]);
+  });
+
+  it('la orden de la misma oportunidad sí lo resuelve', async () => {
+    const expedienteId = randomUUID();
+    const id = await insertTicket(
+      TicketType.OPERATIONAL_TASK,
+      TicketSubjectType.EXPEDIENTE,
+      expedienteId,
+    );
+
+    await close(id, ExecutionOrderResult.EXECUTED, { expedienteId });
+
+    expect((await ticketRow(id)).status).toBe(TicketStatus.RESOLVED);
+  });
+
+  it.each([
+    ['no es un UUID', 'TCK-sintético-0001'],
+    ['no corresponde a ningún ticket', randomUUID()],
+  ])('si la referencia %s, cierra sin escribir historial', async (_name, reference) => {
+    const count = async () =>
+      (
+        (await dataSource.query(
+          `SELECT COUNT(*)::int AS total FROM ${quotedSchema}.ticket_timeline_events`,
+        )) as Array<{ total: number }>
+      )[0]!.total;
+    const before = await count();
+
+    await expect(close(reference, ExecutionOrderResult.EXECUTED)).resolves.toBeUndefined();
+
+    expect(await count()).toBe(before);
   });
 
   it('no resuelve el ticket de un cliente aunque su orden cierre como ejecutada', async () => {

@@ -264,6 +264,10 @@ export class ExecutionOrdersController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Despachar OT de ejecución sin cita (origen + sitio)' })
   @ApiOkResponse({ type: DispatchExecutionOrderReceiptDto })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'TASK_REFERENCE_NOT_FOUND: la referencia de la tarea (originRefId con origen Tareas, o taskId) no es una tarea de la empresa. TICKET_REFERENCE_NOT_FOUND: ticketId no es un ticket de la empresa.',
+  })
   async dispatch(
     @Body(new ZodValidationPipe(DispatchExecutionOrderSchema))
     dto: DispatchExecutionOrderDto & DispatchExecutionOrderInput,
@@ -560,7 +564,6 @@ export class ExecutionOrdersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(CloseExecutionOrderSchema)) dto: CloseExecutionOrderDto,
     @CurrentUser() actor: JwtPayload,
-    @RequestPermissions() permissions: readonly AccessPermissionKey[] | undefined,
     @Headers('if-match') ifMatch?: string,
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-correlation-id') correlationId?: string,
@@ -570,7 +573,6 @@ export class ExecutionOrdersController {
       dto,
       actor,
       this.commandContext(ifMatch, idempotencyKey, correlationId),
-      permissions ? new Set<string>(permissions) : undefined,
     );
   }
 

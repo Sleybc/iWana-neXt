@@ -21,6 +21,7 @@ import {
 } from '@iwana/shared';
 import { categoryKeys } from '../../access-control/tests/category-keys';
 import { CrmInstallationSchedulingReadPort } from '../../crm/ports/crm-installation-scheduling-read.port';
+import { AssuranceTicketReferenceReadPort } from '../../assurance/ports/assurance-ticket-reference-read.port';
 
 /** Permisos efectivos de la plantilla del rol del actor (ADR-120 ola 8). */
 const permsOf = (actor: { role?: string }): string[] => [...categoryKeys(actor.role as UserRole)];
@@ -191,6 +192,13 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
         { provide: EffectivePermissionScopePort, useValue: { evaluateSite: jest.fn() } },
         { provide: OrganizationSiteReadPort, useValue: { findReferenceById: jest.fn() } },
         { provide: EXECUTION_ORDER_SCHEDULING_PORT, useValue: executionOrdersService },
+        // Aquí se prueba la unicidad por origen: todo ticket nombrado existe.
+        {
+          provide: AssuranceTicketReferenceReadPort,
+          useValue: {
+            findTicketReference: jest.fn(async (id: string) => ({ id, number: id })),
+          },
+        },
       ],
     }).compile();
 

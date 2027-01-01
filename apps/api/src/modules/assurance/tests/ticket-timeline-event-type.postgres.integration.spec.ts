@@ -6,7 +6,19 @@ import {
   SupportTicket,
   TicketTimelineEvent,
 } from '@iwana/db';
-import { ExecutionOrderResult, TicketTimelineEventType } from '@iwana/shared';
+import {
+  ExecutionOrderResult,
+  SlaBreachStatus,
+  TicketFieldDecision,
+  TicketPriority,
+  TicketRequesterType,
+  TicketSource,
+  TicketStatus,
+  TicketSubjectType,
+  TicketTimelineEventType,
+  TicketType,
+  WfmWorkType,
+} from '@iwana/shared';
 import { AssuranceExecutionOrderNotifierAdapter } from '../ports/assurance-execution-order-notifier.adapter';
 import { SlaService } from '../services/sla.service';
 import { TimelineService } from '../services/timeline.service';
@@ -96,10 +108,33 @@ describeWithDb('Assurance historial del ticket — enum de eventos en PostgreSQL
     );
     const ticketId = randomUUID();
     const executionOrderId = randomUUID();
+    await dataSource.query(
+      `INSERT INTO ${quotedSchema}.support_tickets (
+         id, tenant_id, ticket_number, type, status, priority, source, subject,
+         requester_type, subject_type, subject_ref_id,
+         sla_breach_status, field_decision, created_by_user_id
+       ) VALUES ($1, $2, 'IT-HISTORIAL', $3, $4, $5, $6, 'Fixture sintético', $7, $8, $9, $10, $11, $12)`,
+      [
+        ticketId,
+        tenantId,
+        TicketType.CUSTOMER_INCIDENT,
+        TicketStatus.OPEN,
+        TicketPriority.NORMAL,
+        TicketSource.INTERNAL,
+        TicketRequesterType.INTERNAL_USER,
+        TicketSubjectType.SUBSCRIBER,
+        randomUUID(),
+        SlaBreachStatus.OK,
+        TicketFieldDecision.NOT_REQUIRED,
+        randomUUID(),
+      ],
+    );
 
     await adapter.notifyClosed({
       ticketId,
       executionOrderId,
+      workType: WfmWorkType.SUPPORT,
+      expedienteId: null,
       result: ExecutionOrderResult.EXECUTED,
       tenantId,
       schemaName,

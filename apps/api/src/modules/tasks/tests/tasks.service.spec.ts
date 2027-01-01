@@ -819,45 +819,93 @@ describe('TasksService', () => {
     expect(task.status).toBe(TaskStatus.OPEN);
   });
 
-  it('cascada de cierre: con destinos limitados el paso a READY responde 403; sin límite se aplica', async () => {
-    const techActor: JwtPayload = { ...actor, sub: 'tech-001', role: UserRole.TECHNICIAN };
-    const makeTask = () => ({
-      id: 'task-001',
-      tenantId: 'tenant-001',
-      status: TaskStatus.OPEN,
-      responsibleType: TaskResponsibleType.USER,
-      responsibleRefId: techActor.sub,
-    });
-    const manager = (task: object) =>
-      ({
-        findOne: jest.fn().mockResolvedValue(task),
-        save: jest.fn().mockImplementation(async (_e: unknown, t: unknown) => t),
-        create: jest.fn((_e: unknown, p: unknown) => p),
-      }) as never;
+  it('la ruta manual sigue rechazando IN_PROGRESS -> READY', async () => {
+    const save = jest.fn();
+    const task = { id: 'task-001', tenantId: 'tenant-001', status: TaskStatus.IN_PROGRESS };
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
+      fn({ manager: { findOne: jest.fn().mockResolvedValue(task), save } } as never),
+    );
 
     await expect(
-      service.transitionStatusWithManager(
-        manager(makeTask()),
+      service.transitionStatus('task-001', { status: TaskStatus.READY }, actor, 'ALL'),
+    ).rejects.toThrow('La transición IN_PROGRESS -> READY no está permitida para esta tarea.');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  describe('applyExecutionOrderClosureWithManager (ADR-068 §2)', () => {
+    const makeManager = (task: object | null) => ({
+      findOne: jest.fn().mockResolvedValue(task),
+      save: jest.fn().mockImplementation(async (_entity: unknown, data: unknown) => data),
+    });
+    const apply = (manager: ReturnType<typeof makeManager>, status: TaskStatus) =>
+      service.applyExecutionOrderClosureWithManager(
+        manager as never,
         'tenant-001',
         'task-001',
-        { status: TaskStatus.READY },
-        techActor,
-        'ASSIGNED',
-        { restrictTargets: true },
-      ),
-    ).rejects.toThrow(ForbiddenException);
+        { status, executionOrderId: 'eo-001' },
+        actor,
+      );
+    const previous = new Date('2026-01-01T00:00:00.000Z');
 
-    const free = makeTask();
-    await service.transitionStatusWithManager(
-      manager(free),
-      'tenant-001',
-      'task-001',
-      { status: TaskStatus.READY },
-      techActor,
-      'ASSIGNED',
-      { restrictTargets: false },
+    it.each([
+      [TaskStatus.IN_PROGRESS, TaskStatus.READY, TaskTimelineEventType.STATUS_CHANGED],
+      [TaskStatus.OPEN, TaskStatus.RESOLVED, TaskTimelineEventType.RESOLVED],
+      [TaskStatus.CANCELLED, TaskStatus.RESOLVED, TaskTimelineEventType.RESOLVED],
+      [TaskStatus.RESOLVED, TaskStatus.READY, TaskTimelineEventType.STATUS_CHANGED],
+    ])(
+      'lleva una tarea ajena de %s a %s y lo registra en la línea de tiempo',
+      async (from, to, eventType) => {
+        const task = {
+          id: 'task-001',
+          tenantId: 'tenant-001',
+          status: from,
+          responsibleType: TaskResponsibleType.USER,
+          responsibleRefId: 'otro-usuario',
+          resolvedAt: previous,
+          closedAt: previous,
+        };
+        const manager = makeManager(task);
+
+        const saved = await apply(manager, to);
+
+        expect(saved?.status).toBe(to);
+        expect(saved?.closedAt).toBeNull();
+        if (to === TaskStatus.RESOLVED) {
+          expect(saved?.resolvedAt?.getTime()).toBeGreaterThan(previous.getTime());
+        } else {
+          expect(saved?.resolvedAt).toBeNull();
+        }
+        expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), {
+          where: { id: 'task-001', tenantId: 'tenant-001' },
+        });
+        expect(timelineService.recordWithManager).toHaveBeenCalledWith(manager, {
+          taskId: 'task-001',
+          tenantId: 'tenant-001',
+          eventType,
+          payload: { to, executionOrderId: 'eo-001' },
+          actorUserId: actor.sub,
+        });
+      },
     );
-    expect(free.status).toBe(TaskStatus.READY);
+
+    it('no reescribe ni agrega línea de tiempo si la tarea ya está en ese estado', async () => {
+      const task = { status: TaskStatus.RESOLVED, resolvedAt: previous, closedAt: null };
+      const manager = makeManager(task);
+
+      const result = await apply(manager, TaskStatus.RESOLVED);
+
+      expect(result?.resolvedAt).toBe(previous);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(timelineService.recordWithManager).not.toHaveBeenCalled();
+    });
+
+    it('devuelve null y no escribe si la tarea no existe en el tenant', async () => {
+      const manager = makeManager(null);
+
+      await expect(apply(manager, TaskStatus.READY)).resolves.toBeNull();
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(timelineService.recordWithManager).not.toHaveBeenCalled();
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════

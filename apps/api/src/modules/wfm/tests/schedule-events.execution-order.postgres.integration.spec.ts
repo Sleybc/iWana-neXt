@@ -40,6 +40,7 @@ import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { AuditService } from '../../audit/audit.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import type { DispatchExecutionOrderInput } from '../../tasks/dto/execution-orders.dto';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const integrationTenantSlug = process.env['E2E_TENANT_SLUG'];
@@ -319,6 +320,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
             executionOrderId: orderId,
           },
           actor,
+          [...permissionsFor(actor)],
         ),
       );
     };
@@ -349,6 +351,53 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
     const event = await link(manualOrder.id, 12);
     createdEventIds.push(event.id);
     expect(event.executionOrderId).toBe(manualOrder.id);
+  });
+
+  it('SEC-01: sin ver todo el despacho no se liga una orden, exista o no, ni se repite un alta', async () => {
+    const siteId = randomUUID();
+    const order = await TenantContext.run(tenantContext(), () =>
+      executionOrders.dispatchFromCoordination(buildDispatch(siteId, `E3-${randomUUID()}`), actor),
+    );
+    createdOrderIds.push(order.id);
+    const window = futureWindow(15);
+    const input = {
+      type: WfmWorkType.SUPPORT,
+      title: 'Vinculación por rol sintética',
+      scheduledStartAt: window.start,
+      scheduledEndAt: window.end,
+      assignedUserId: randomUUID(),
+      organizationSiteId: siteId,
+      executionOrderId: order.id,
+    };
+    const link = (role: UserRole, overrides: Partial<typeof input> = {}, keys = true) =>
+      TenantContext.run(tenantContext(), () =>
+        scheduleEvents.create(
+          { ...input, ...overrides },
+          { ...actor, role },
+          keys ? [...permissionsFor({ role })] : undefined,
+        ),
+      ).catch((error: unknown) => error);
+    const before = await readOrder(order.id);
+    const denied = { status: 403 };
+
+    const errors = [
+      await link(UserRole.SALES),
+      await link(UserRole.SALES, { executionOrderId: randomUUID() }),
+      await link(UserRole.NOC, {}, false),
+    ];
+    for (const error of errors) expect(error).toMatchObject(denied);
+    expect(new Set(errors.map((error) => (error as Error).message)).size).toBe(1);
+    expect(await readOrder(order.id)).toEqual(before);
+    expect(await countEventsForOrder(order.id)).toBe(0);
+
+    const linked = (await link(UserRole.SUPPORT)) as ScheduleEvent;
+    createdEventIds.push(linked.id);
+    expect(linked.executionOrderId).toBe(order.id);
+
+    // Repetición exacta de un alta ya guardada: tampoco se la devuelve a ventas.
+    expect(await link(UserRole.SALES)).toMatchObject(denied);
+    expect(await link(UserRole.NOC)).toMatchObject({ id: linked.id });
+    expect(await countEventsForOrder(order.id)).toBe(1);
   });
 
   it('CA-09/10/11: niega por conflicto y luego vincula, reagenda y propaga cancelación', async () => {
@@ -407,6 +456,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
             executionOrderId: order.id,
           },
           actor,
+          [...permissionsFor(actor)],
         )
         .then(
           () => null,
@@ -438,7 +488,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
       executionOrderId: order.id,
     };
     const event = await TenantContext.run(tenantContext(), () =>
-      scheduleEvents.create(scheduleInput, actor),
+      scheduleEvents.create(scheduleInput, actor, [...permissionsFor(actor)]),
     );
     createdEventIds.push(event.id);
     expect(event.executionOrderId).toBe(order.id);
@@ -464,6 +514,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
           executionOrderId: scheduleInput.executionOrderId.toUpperCase(),
         },
         actor,
+        [...permissionsFor(actor)],
       ),
     );
     expect(replay.id).toBe(event.id);
@@ -488,6 +539,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
             scheduledEndAt: differentWindow.end,
           },
           actor,
+          [...permissionsFor(actor)],
         )
         .then(
           () => null,
@@ -570,6 +622,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
             executionOrderId: order.id,
           },
           actor,
+          [...permissionsFor(actor)],
         ),
       );
       createdEventIds.push(event.id);
@@ -648,6 +701,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
               executionOrderId: order.id,
             },
             actor,
+            [...permissionsFor(actor)],
           )
           .then(
             () => null,

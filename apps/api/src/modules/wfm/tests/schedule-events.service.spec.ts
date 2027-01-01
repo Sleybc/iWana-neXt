@@ -17,6 +17,7 @@ import { WorkOrdersService } from '../services/work-orders.service';
 import type { AuditService } from '../../audit/audit.service';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { categoryKeys } from '../../access-control/tests/category-keys';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 // ADR-120 ola 8 (D-1): el servicio decide con los permisos del request; cada actor usa los de la
 // plantilla de su categoría.
@@ -69,6 +70,7 @@ describe('ScheduleEventsService', () => {
 
   let mockExecutionOrdersService: {
     createFromSchedulingWithManager: jest.Mock;
+    taskReferenceExistsWithManager: jest.Mock;
     linkFromSchedulingWithManager: jest.Mock;
     rescheduleFromSchedulingWithManager: jest.Mock;
     cancelFromSchedulingWithManager: jest.Mock;
@@ -157,6 +159,7 @@ describe('ScheduleEventsService', () => {
     } as any;
 
     mockExecutionOrdersService = {
+      taskReferenceExistsWithManager: jest.fn().mockResolvedValue(true),
       createFromSchedulingWithManager: jest.fn(),
       linkFromSchedulingWithManager: jest
         .fn()
@@ -218,7 +221,9 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      const result = await service.create(validCreateInput, adminActor as any);
+      const result = await service.create(validCreateInput, adminActor as any, [
+        ...permissionsFor(adminActor),
+      ]);
       expect(result.id).toBe('evt-001');
       expect(mockConflictService.hasConflictWithManager).toHaveBeenCalledWith(
         expect.anything(),
@@ -251,7 +256,7 @@ describe('ScheduleEventsService', () => {
         fn({ manager } as any),
       );
 
-      await service.create(validCreateInput, adminActor as any);
+      await service.create(validCreateInput, adminActor as any, [...permissionsFor(adminActor)]);
 
       expect(mockAuditService.logWithin).toHaveBeenCalledTimes(1);
       const [entry, auditManager] = mockAuditService.logWithin.mock.calls[0];
@@ -308,6 +313,7 @@ describe('ScheduleEventsService', () => {
           executionOrderId: '88888888-8888-4888-8888-888888888888',
         },
         adminActor as any,
+        [...permissionsFor(adminActor)],
       );
 
       expect(result.id).toBe('evt-replay');
@@ -325,9 +331,9 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await expect(service.create(validCreateInput, adminActor as any)).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.create(validCreateInput, adminActor as any, [...permissionsFor(adminActor)]),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('CA-09: checks conflicts before linking a dispatched order and never creates a second one', async () => {
@@ -347,7 +353,9 @@ describe('ScheduleEventsService', () => {
         fn({ manager } as any),
       );
 
-      await expect(service.create(input, adminActor as any)).rejects.toThrow(BadRequestException);
+      await expect(
+        service.create(input, adminActor as any, [...permissionsFor(adminActor)]),
+      ).rejects.toThrow(BadRequestException);
 
       expect(mockConflictService.hasConflictWithManager).toHaveBeenCalledTimes(1);
       expect(mockConflictService.hasConflictWithManager).toHaveBeenCalledWith(
@@ -381,7 +389,9 @@ describe('ScheduleEventsService', () => {
         fn({ manager } as any),
       );
 
-      const result = await service.create(input, adminActor as any);
+      const result = await service.create(input, adminActor as any, [
+        ...permissionsFor(adminActor),
+      ]);
 
       expect(result.executionOrderId).toBe('eo-linked');
       expect(mockExecutionOrdersService.linkFromSchedulingWithManager).toHaveBeenCalledWith(
@@ -447,7 +457,9 @@ describe('ScheduleEventsService', () => {
         fn({ manager } as any),
       );
 
-      const result = await service.create(input, adminActor as any);
+      const result = await service.create(input, adminActor as any, [
+        ...permissionsFor(adminActor),
+      ]);
 
       expect(result).toBe(existingEvent);
       expect(mockConflictService.hasConflictWithManager).toHaveBeenCalledWith(
@@ -471,16 +483,18 @@ describe('ScheduleEventsService', () => {
         scheduledEndAt: '2026-06-01T09:10:00Z', // solo 10 minutos
       };
 
-      await expect(service.create(shortInput, adminActor as any)).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.create(shortInput, adminActor as any, [...permissionsFor(adminActor)]),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should reject schedules in the past', async () => {
       jest.setSystemTime(new Date('2026-06-10T12:00:00Z'));
       mockRunInTenantSchema.mockClear();
 
-      await expect(service.create(validCreateInput, adminActor as any)).rejects.toThrow(
+      await expect(
+        service.create(validCreateInput, adminActor as any, [...permissionsFor(adminActor)]),
+      ).rejects.toThrow(
         'No se pueden agendar tareas en una fecha u hora anterior al momento actual',
       );
       expect(mockRunInTenantSchema).not.toHaveBeenCalled();
@@ -503,9 +517,9 @@ describe('ScheduleEventsService', () => {
 
       mockRunInTenantSchema.mockClear();
 
-      await expect(service.create(outOfRangeInput, adminActor as any)).rejects.toThrow(
-        'La instalación debe quedar dentro del horario operativo configurado.',
-      );
+      await expect(
+        service.create(outOfRangeInput, adminActor as any, [...permissionsFor(adminActor)]),
+      ).rejects.toThrow('La instalación debe quedar dentro del horario operativo configurado.');
       expect(mockRunInTenantSchema).not.toHaveBeenCalled();
     });
 
@@ -513,7 +527,9 @@ describe('ScheduleEventsService', () => {
       const unresolved =
         'No se pudo determinar el día de la instalación. Revisa la fecha y la zona horaria de la empresa.';
       mockTenantService.getTimezone.mockResolvedValueOnce(null);
-      await expect(service.create(validCreateInput, adminActor as any)).rejects.toThrow(unresolved);
+      await expect(
+        service.create(validCreateInput, adminActor as any, [...permissionsFor(adminActor)]),
+      ).rejects.toThrow(unresolved);
       await expect(
         findInstallationWindowViolation({} as never, {} as never, {
           tenantId: 'tenant-001',
@@ -549,7 +565,7 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      await service.create(inputWithWo as any, adminActor as any);
+      await service.create(inputWithWo as any, adminActor as any, [...permissionsFor(adminActor)]);
       expect(mockWorkOrdersService.createWithinManager).toHaveBeenCalled();
     });
 
@@ -576,7 +592,9 @@ describe('ScheduleEventsService', () => {
         return fn(mockQr as any);
       });
 
-      const result = await service.create(inputWithSite, adminActor as any);
+      const result = await service.create(inputWithSite, adminActor as any, [
+        ...permissionsFor(adminActor),
+      ]);
 
       expect(result.organizationSiteId).toBe('99999999-9999-4999-8999-999999999999');
     });
@@ -611,7 +629,9 @@ describe('ScheduleEventsService', () => {
       run(manager);
 
       await expect(
-        service.create({ ...validCreateInput, ...link } as never, adminActor as any),
+        service.create({ ...validCreateInput, ...link } as never, adminActor as any, [
+          ...permissionsFor(adminActor),
+        ]),
       ).rejects.toThrow('sin requisitos');
 
       expect(installationPort.assertCanScheduleInstallation).toHaveBeenCalledWith(
@@ -635,7 +655,9 @@ describe('ScheduleEventsService', () => {
       run(manager);
 
       await expect(
-        service.create({ ...validCreateInput, ...link } as never, adminActor as any),
+        service.create({ ...validCreateInput, ...link } as never, adminActor as any, [
+          ...permissionsFor(adminActor),
+        ]),
       ).rejects.toThrow('llegó a escribir');
       expect(installationPort.assertCanScheduleInstallation).not.toHaveBeenCalled();
     });
@@ -652,6 +674,7 @@ describe('ScheduleEventsService', () => {
         service.create(
           { ...validCreateInput, expedienteId: eligible, ...origin('CRM', expedienteId) } as never,
           adminActor as any,
+          [...permissionsFor(adminActor)],
         ),
       ).rejects.toThrow('sin requisitos');
 
@@ -693,6 +716,7 @@ describe('ScheduleEventsService', () => {
             ...(requested ? { expedienteId: requested } : {}),
           } as never,
           adminActor as any,
+          [...permissionsFor(adminActor)],
         );
 
         if (checked.includes(expedienteId)) await expect(result).rejects.toThrow('sin requisitos');

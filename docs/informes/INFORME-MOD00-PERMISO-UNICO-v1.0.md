@@ -499,7 +499,7 @@ Encargo: [PROMPT-MOD00-PERMISO-UNICO-OLA4-v1.0](../prompts/PROMPT-MOD00-PERMISO-
 | --- | --- |
 | Base de integración `iwana_it_g7_ola4` en lugar de `iwana_it_ola4` | Con el otro nombre, y sin Redis, la integración api saltaba 88 pruebas en lugar de 19, entre ellas las de tasks, privacy y PQR |
 | Se divide `supervise` y nace `reconcile` (SR4-02) | `GET :id/reconciliation` tenía techo ADMIN y NOC, y SUPPORT con `supervise` habría ganado acceso |
-| La cascada de cierre conserva la restricción de destinos: con `transition_assigned` sin `transition`, o sin permisos, la tarea no pasa a `READY` | Equivalencia con `8d911fbc`, donde ese cierre daba 403. Si un técnico debe poder devolver la tarea a `READY` es decisión de producto (backlog) |
+| La cascada de cierre conserva la restricción de destinos: con `transition_assigned` sin `transition`, o sin permisos, la tarea no pasa a `READY` | Equivalencia con `8d911fbc`, donde ese cierre daba 403. Si un técnico debe poder devolver la tarea a `READY` es decisión de producto (backlog). **Superada el 2027-01-01** por la enmienda del [ADR-068](../adrs/ADR-068-Sincronizacion-OT-Ejecucion-Proyecciones-Operativas.md) |
 | La escritura de comentarios internos no se restringe con `internal_comments.read` (SEC4-03) | Es el comportamiento de hoy y no expone nada; la clave solo gobierna la lectura |
 | `permissions.guard.ts:98` no fija `effectivePermissions` cuando hay sede | Decisión SEC-2. La única ruta de OT con sede es el listado, que solo usa el alcance; hay pruebas de que sin permisos no hay acciones ni enlaces y el guard responde 404 |
 | Las descripciones de `read_assigned` y `manage_assigned` dicen «cuyo responsable asignado es el usuario», sin nombrar el campo | Es texto visible para el administrador |

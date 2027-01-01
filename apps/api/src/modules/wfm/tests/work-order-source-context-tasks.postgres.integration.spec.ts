@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AuditLog,
+  OperationalTask,
   resolveMigrationDbCredentials,
   TenantContext,
   VisitRequest,
@@ -11,6 +12,7 @@ import { AccessPermissionKey, UserRole, WfmWorkType, WorkOrderSourceContext } fr
 import { DataSource } from 'typeorm';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { AuditService } from '../../audit/audit.service';
+import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
 import { WorkOrdersService } from '../services/work-orders.service';
 import {
@@ -67,7 +69,7 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
       username: credentials.username,
       password: credentials.password,
       database: databaseName,
-      entities: [AuditLog, VisitRequest, WorkOrder, WorkOrderTask],
+      entities: [AuditLog, OperationalTask, VisitRequest, WorkOrder, WorkOrderTask],
       migrations: [],
       synchronize: false,
       logging: false,
@@ -106,6 +108,7 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
       {} as never,
       {} as never,
       {} as never,
+      new ExecutionOrdersService(dataSource),
     );
   }, 180_000);
 
@@ -122,6 +125,15 @@ describeWithDb('WFM — origen TASKS sobre el schema tenant migrado', () => {
 
   it('crea una solicitud de visita con origen TASKS por el servicio de dominio', async () => {
     const taskRef = randomUUID();
+    // La referencia de una solicitud de origen Tareas debe ser una tarea de la empresa.
+    await dataSource.query(
+      `INSERT INTO ${q}.operational_tasks
+         (id, tenant_id, task_number, type, title, origin_context, responsible_type,
+          responsible_ref_id, recipient_type, execution_mode, created_by_user_id)
+       VALUES ($1, $2, 'REF-TASKS-1', 'INSTALLATION', 'Tarea sintética', 'MANUAL', 'USER',
+               $3, 'SUBSCRIBER', 'FIELD_SERVICE', $4)`,
+      [taskRef, tenantId, actorId, actorId],
+    );
 
     const created = await inTenant(() =>
       visitRequests.createVisitRequest(

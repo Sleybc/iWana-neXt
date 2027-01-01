@@ -293,12 +293,16 @@ export const WORK_ORDER_PRIORITY_OPTIONS: SelectOption<WorkOrderPriority>[] = Ob
 ).map(([value, meta]) => ({ value: value as WorkOrderPriority, label: meta.label }));
 
 /**
- * Orígenes que se pueden elegir al crear. `MIGRATION` solo lo asigna la importación de UISP: no es
- * una opción de entrada (su etiqueta sigue en `sourceContextLabels` para mostrar OT importadas).
+ * Orígenes que se pueden elegir al crear. `MIGRATION` solo lo asigna la importación de UISP y
+ * `TASKS` exige el id interno de una tarea, que el usuario no ve: ninguno es opción de entrada
+ * (sus etiquetas siguen en `sourceContextLabels` para mostrar registros existentes).
  */
 export const WORK_ORDER_SOURCE_CONTEXT_OPTIONS: SelectOption<WorkOrderSourceContext>[] =
   Object.entries(sourceContextLabels)
-    .filter(([value]) => value !== WorkOrderSourceContext.MIGRATION)
+    .filter(
+      ([value]) =>
+        value !== WorkOrderSourceContext.MIGRATION && value !== WorkOrderSourceContext.TASKS,
+    )
     .map(([value, label]) => ({
       value: value as WorkOrderSourceContext,
       label,

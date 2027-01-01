@@ -89,6 +89,7 @@ describe('ExecutionOrdersService', () => {
   it('creates an execution order from scheduling context', async () => {
     const manager = {
       findOne: jest.fn().mockResolvedValue(null),
+      existsBy: jest.fn().mockResolvedValue(true),
       query: jest.fn().mockResolvedValue([]),
       createQueryBuilder: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnThis(),
@@ -112,7 +113,7 @@ describe('ExecutionOrdersService', () => {
         assignedTechnicianId: '33333333-3333-4333-8333-333333333333',
         originContext: 'TASKS',
         originRefId: 'task-001',
-        taskId: 'task-uuid',
+        taskId: '44444444-4444-4444-8444-444444444444',
         ticketId: 'ticket-uuid',
         subscriberId: 'sub-uuid',
         customerDisplayLabel: 'Cliente Torre Norte',
@@ -130,7 +131,7 @@ describe('ExecutionOrdersService', () => {
     expect(result.status).toBe(ExecutionOrderStatus.ASSIGNED);
     expect(result.scheduleEventId).toBe('22222222-2222-4222-8222-222222222222');
     expect(result.assignedTechnicianId).toBe('33333333-3333-4333-8333-333333333333');
-    expect(result.taskId).toBe('task-uuid');
+    expect(result.taskId).toBe('44444444-4444-4444-8444-444444444444');
     expect(result.ticketId).toBe('ticket-uuid');
     expect(result.subscriberId).toBe('sub-uuid');
     // Aviso durable de la cita (spec MOD05 2026-12-21, R6): solo identificadores y tiempos.
@@ -1615,15 +1616,14 @@ describe('ExecutionOrdersService', () => {
     );
   });
 
-  // ADR-120 ola 4 (H1/I-2): en 8d911fbc el cierre NOT_EXECUTED de un técnico llevaba la tarea a
-  // READY y la tarea respondía 403 («El rol técnico no puede ejecutar esta transición»), que
-  // anulaba el cierre. La cascada conserva ese filtro para quien solo tiene `transition_assigned`.
-  describe('cascada de cierre sobre la tarea vinculada (equivalencia con 8d911fbc)', () => {
-    const closeNotExecuted = async (
-      who: JwtPayload,
-      permissions: ReadonlySet<string> | undefined,
-    ) => {
-      const tasksService = { transitionStatusWithManager: jest.fn().mockResolvedValue(undefined) };
+  // ADR-068 §2: el cierre proyecta el resultado sobre la tarea; quien ya fue autorizado a cerrar la
+  // OT no necesita permiso sobre ella.
+  describe('proyección del cierre sobre la tarea vinculada (ADR-068 §2)', () => {
+    const TASK_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const closeNotExecuted = async (taskId: string, projected: object | null = {}) => {
+      const tasksService = {
+        applyExecutionOrderClosureWithManager: jest.fn().mockResolvedValue(projected),
+      };
       service = withValidCause(
         new ExecutionOrdersService({} as DataSource, inventoryService, tasksService as never),
       );
@@ -1631,7 +1631,7 @@ describe('ExecutionOrdersService', () => {
         findOne: jest.fn().mockResolvedValue({
           id: 'eo-001',
           tenantId: 'tenant-001',
-          taskId: 'task-uuid',
+          taskId,
           ticketId: null,
           status: ExecutionOrderStatus.IN_PROGRESS,
           templateRequirementsSnapshot: [],
@@ -1648,7 +1648,7 @@ describe('ExecutionOrdersService', () => {
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
         fn({ manager } as never),
       );
-      await service.close(
+      const closed = await service.close(
         'eo-001',
         {
           result: ExecutionOrderResult.NOT_EXECUTED,
@@ -1656,57 +1656,40 @@ describe('ExecutionOrdersService', () => {
           summary: 'No se pudo ejecutar. Reprogramar.',
           closeNotes: 'No se pudo ejecutar. Reprogramar.',
         },
-        who,
-        undefined,
-        permissions,
-      );
-      return { tasksService, manager };
-    };
-    const asRole = (role: UserRole, sub: string): JwtPayload => ({ ...actor, role, sub });
-
-    it('técnico: la tarea va a READY con alcance «asignados» y destinos limitados (la tarea responde 403)', async () => {
-      const tech = asRole(UserRole.TECHNICIAN, 'tech-001');
-      const { tasksService, manager } = await closeNotExecuted(tech, permissionsFor(tech));
-      expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
-        manager,
-        'tenant-001',
-        'task-uuid',
-        { status: TaskStatus.READY },
-        tech,
-        'ASSIGNED',
-        { restrictTargets: true },
-      );
-    });
-
-    it('contratista: sin `transition_assigned` no se limitan los destinos, como antes con su rol', async () => {
-      const contractor = asRole(UserRole.CONTRACTOR, 'con-001');
-      const { tasksService, manager } = await closeNotExecuted(
-        contractor,
-        permissionsFor(contractor),
-      );
-      expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
-        manager,
-        'tenant-001',
-        'task-uuid',
-        { status: TaskStatus.READY },
-        contractor,
-        'ASSIGNED',
-        { restrictTargets: false },
-      );
-    });
-
-    it('sin permisos en el request se cierra por el lado seguro: destinos limitados', async () => {
-      const { tasksService } = await closeNotExecuted(actor, undefined);
-      expect(tasksService.transitionStatusWithManager).toHaveBeenCalledWith(
-        expect.anything(),
-        'tenant-001',
-        'task-uuid',
-        { status: TaskStatus.READY },
         actor,
-        'ASSIGNED',
-        { restrictTargets: true },
+      );
+      return { tasksService, manager, closed };
+    };
+
+    it('la tarea recibe el estado del resultado y la OT que lo produce', async () => {
+      const { tasksService, manager } = await closeNotExecuted(TASK_ID);
+      expect(tasksService.applyExecutionOrderClosureWithManager).toHaveBeenCalledWith(
+        manager,
+        'tenant-001',
+        TASK_ID,
+        { status: TaskStatus.READY, executionOrderId: 'eo-001' },
+        actor,
       );
     });
+
+    it.each([
+      ['no es un UUID', 'referencia libre sintética', 0],
+      ['no corresponde a ninguna tarea', TASK_ID, 1],
+    ])(
+      'si la referencia %s, cierra y avisa con el id de la OT sin volcarla',
+      async (_name, taskId, queries) => {
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        try {
+          const { tasksService, closed } = await closeNotExecuted(taskId, null);
+          expect(closed.status).toBe(ExecutionOrderStatus.NOT_EXECUTED);
+          expect(tasksService.applyExecutionOrderClosureWithManager).toHaveBeenCalledTimes(queries);
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining('eo-001'));
+          expect(warn.mock.calls.flat().join(' ')).not.toContain(taskId);
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
   });
 
   // ─── CA-00-01: BOLA (Broken Object Level Authorization) ────────────────

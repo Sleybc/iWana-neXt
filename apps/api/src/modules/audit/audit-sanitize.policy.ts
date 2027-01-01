@@ -92,6 +92,18 @@ export const AUDIT_ALWAYS_OMITTED_KEYS = new Set([
   // SEC-P1 H-6 — texto libre de adquisición; puede identificar a un tercero
   'sourcedetail',
   'source_detail',
+  // D13: nombre del cliente o destinatario y texto libre de órdenes y tareas. Solo desde la
+  // escritura; lo ya guardado no se redacta aquí (el predicado SQL no cambia).
+  'customerdisplaylabel',
+  'customer_display_label',
+  'recipientlabel',
+  'recipient_label',
+  'workinstructions',
+  'work_instructions',
+  'closenotes',
+  'close_notes',
+  'worksummary',
+  'work_summary',
 ]);
 
 export const AUDIT_NEVER_OMITTED_KEYS = new Set(['actorname', 'piiaaccess']);

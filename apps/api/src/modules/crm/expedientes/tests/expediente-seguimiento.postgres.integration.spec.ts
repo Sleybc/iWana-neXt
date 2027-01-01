@@ -49,6 +49,7 @@ import {
 } from '../../../../../../../packages/database/src/migrations/tenant/runner';
 import { AddExpedienteNextContactAt2430000000243 } from '../../../../../../../packages/database/src/migrations/tenant/243_add_expediente_next_contact_at';
 import { ephemeralSchemaName } from '../../../../../../../packages/database/test/ephemeral-schema';
+import { permissionsFor } from '../../../access-control/tests/role-permissions';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -439,6 +440,7 @@ describeWithDb('Seguimiento de la oportunidad — PostgreSQL real', () => {
           expedienteId: id,
         } as never,
         dispatcher,
+        [...permissionsFor(dispatcher)],
       ),
     );
     await query('DELETE FROM consent_records WHERE id = $1', [readiness!.id]);

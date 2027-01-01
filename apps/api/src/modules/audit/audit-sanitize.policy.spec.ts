@@ -41,6 +41,27 @@ describe('sanitizeAuditPayload (SEC-P1)', () => {
     ).toEqual({ id: 'x', cancelReasonLength: 5 });
   });
 
+  it('omite cliente, destinatario y texto libre de órdenes y tareas en ambas grafías (D13)', () => {
+    const keys = [
+      'customerDisplayLabel',
+      'customer_display_label',
+      'recipientLabel',
+      'recipient_label',
+      'workInstructions',
+      'work_instructions',
+      'closeNotes',
+      'close_notes',
+      'workSummary',
+      'work_summary',
+    ];
+    const payload = {
+      id: 'x',
+      anidado: [Object.fromEntries(keys.map((key) => [key, 'valor sintético']))],
+    };
+
+    expect(sanitizeAuditPayload(payload)).toEqual({ id: 'x', anidado: [{}] });
+  });
+
   it('omite fullName, latitude y longitude (string y number) del payload', () => {
     const sanitized = sanitizeAuditPayload({
       id: 'evt-synth-1',

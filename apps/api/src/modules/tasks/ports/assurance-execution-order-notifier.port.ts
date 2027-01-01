@@ -1,26 +1,22 @@
-import { ExecutionOrderResult } from '@iwana/shared';
+import { ExecutionOrderResult, WfmWorkType } from '@iwana/shared';
 import { EntityManager } from 'typeorm';
 
-export interface AssuranceExecutionOrderNotifierPort {
-  notifyClosed(input: {
-    ticketId: string;
-    executionOrderId: string;
-    result: ExecutionOrderResult;
-    tenantId: string;
-    schemaName: string;
-    actorUserId: string;
-  }): Promise<void>;
+/** Hecho del cierre que Assurance necesita para dejar historial y decidir si resuelve. */
+export interface ClosedExecutionOrderNotice {
+  ticketId: string;
+  executionOrderId: string;
+  result: ExecutionOrderResult;
+  workType: WfmWorkType;
+  /** Oportunidad que nombra la orden (origen CRM); `null` si no lleva una. */
+  expedienteId: string | null;
+  tenantId: string;
+  actorUserId: string;
+}
 
-  notifyClosedWithManager(
-    manager: EntityManager,
-    input: {
-      ticketId: string;
-      executionOrderId: string;
-      result: ExecutionOrderResult;
-      tenantId: string;
-      actorUserId: string;
-    },
-  ): Promise<void>;
+export interface AssuranceExecutionOrderNotifierPort {
+  notifyClosed(input: ClosedExecutionOrderNotice & { schemaName: string }): Promise<void>;
+
+  notifyClosedWithManager(manager: EntityManager, input: ClosedExecutionOrderNotice): Promise<void>;
 }
 
 export const ASSURANCE_EXECUTION_ORDER_NOTIFIER_PORT = 'ASSURANCE_EXECUTION_ORDER_NOTIFIER_PORT';

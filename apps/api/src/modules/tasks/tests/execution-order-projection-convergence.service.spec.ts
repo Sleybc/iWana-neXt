@@ -16,6 +16,9 @@ jest.mock('@iwana/db', () => ({
   },
 }));
 
+/** `operational_tasks.id` es UUID: con otro valor no se consulta la tarea. */
+const LINKED_TASK_ID = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1';
+
 describe('ExecutionOrderProjectionConvergenceService', () => {
   let service: ExecutionOrderProjectionConvergenceService;
   let queryRunner: { query: jest.Mock; manager: Record<string, unknown> };
@@ -283,7 +286,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
         ])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
-        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
 
       const result = await service.reconcileOrder('eo-001');
@@ -302,7 +305,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
         ])
         .mockResolvedValueOnce([{ status: 'RESCHEDULED' }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
-        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
 
       const result = await service.reconcileOrder('eo-001');
@@ -324,7 +327,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
           ])
           .mockResolvedValueOnce([{ status: 'SCHEDULED', removed }])
           .mockResolvedValueOnce([{ status: visitStatus }])
-          .mockResolvedValueOnce([{ task_id: 'task-001' }])
+          .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
           .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
 
         expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(hasDiscrepancy);
@@ -338,7 +341,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
         ])
         .mockResolvedValueOnce([{ status: 'RESCHEDULED' }])
         .mockResolvedValueOnce([{ status: 'IN_EXECUTION' }])
-        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
         .mockResolvedValueOnce([{ status: 'IN_PROGRESS' }]);
 
       expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(true);
@@ -356,7 +359,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
         ])
         .mockResolvedValueOnce([{ status: 'COMPLETED' }])
         .mockResolvedValueOnce([{ status: 'CLOSED' }])
-        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
         .mockResolvedValueOnce([{ status: 'RESOLVED' }]);
 
       const result = await service.reconcileOrder('eo-001');
@@ -381,7 +384,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
           ])
           .mockResolvedValueOnce([{ status: scheduleStatus }])
           .mockResolvedValueOnce([{ status: 'REQUIRES_RESCHEDULE' }])
-          .mockResolvedValueOnce([{ task_id: 'task-001' }])
+          .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
           .mockResolvedValueOnce([{ status: 'READY' }]);
 
         const result = await service.reconcileOrder('eo-001');
@@ -401,7 +404,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
         ])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
-        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
 
       const result = await service.reconcileOrder('eo-001');
@@ -418,7 +421,7 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
           { id: 'eo-001', status: 'CREATED', result: null, schedule_event_id: null },
         ])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
-        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ task_id: LINKED_TASK_ID }])
         .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
 
       const result = await service.reconcileOrder('eo-001');
@@ -428,6 +431,23 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
       expect(result.expectedScheduleStatus).toBeNull();
       expect(
         queryRunner.query.mock.calls.some(([sql]) => String(sql).includes('FROM schedule_events')),
+      ).toBe(false);
+    });
+
+    it('no consulta la tarea cuando `task_id` no es un UUID', async () => {
+      queryRunner.query
+        .mockResolvedValueOnce([
+          { id: 'eo-001', status: 'CANCELLED', result: 'CANCELLED', schedule_event_id: null },
+        ])
+        .mockResolvedValueOnce([{ status: 'CANCELLED' }])
+        .mockResolvedValueOnce([{ task_id: 'TSK-123' }])
+        .mockResolvedValue([]);
+
+      const result = await service.reconcileOrder('eo-001');
+
+      expect(result.taskStatus).toBeNull();
+      expect(
+        queryRunner.query.mock.calls.some(([sql]) => /FROM operational_tasks/.test(String(sql))),
       ).toBe(false);
     });
 

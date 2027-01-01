@@ -44,6 +44,7 @@ jest.mock('@iwana/db', () => ({
  */
 describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
   const SITE_ID = '11111111-1111-4111-8111-111111111111';
+  const TASK_ID = '77777777-7777-4777-8777-777777777777';
 
   const supervisor: JwtPayload = {
     sub: 'coord-001',
@@ -86,6 +87,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
   interface DispatchHarness {
     manager: {
       findOne: jest.Mock;
+      existsBy: jest.Mock;
       query: jest.Mock;
       createQueryBuilder: jest.Mock;
       create: jest.Mock;
@@ -103,6 +105,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
     let qbCalls = 0;
     const manager = {
       findOne: jest.fn().mockResolvedValue(null),
+      existsBy: jest.fn().mockResolvedValue(true),
       query: jest.fn().mockImplementation(async (sql: string, params?: unknown[]) => {
         if (typeof params?.[0] === 'string') lockKeys.push(params[0]);
         return [];
@@ -159,6 +162,12 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
   // MOD11 H1: el puerto de alcance va siempre inyectado; por defecto autoriza
   // (equivale a "quien supervisa la sede despacha igual que antes"). Los casos
   // de negación lo deniegan explícitamente. Sin puerto, fail-closed (404).
+  const TICKET_ID = '99999999-9999-4999-8999-999999999999';
+  const ticketPort = {
+    findTicketReference: jest.fn(async (id: string) =>
+      id === TICKET_ID ? { id: TICKET_ID, number: 'TCK-2026-0100' } : null,
+    ),
+  };
   const buildService = (port?: { canSuperviseExecutionOrder: jest.Mock } | null) => {
     const built = new ExecutionOrdersService(
       {} as DataSource,
@@ -173,6 +182,7 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
         ? { canSuperviseExecutionOrder: jest.fn().mockResolvedValue(true) }
         : port) as never,
     );
+    (built as unknown as { ticketReferenceReadPort: unknown }).ticketReferenceReadPort = ticketPort;
     // Asignar un técnico nuevo valida a la persona por el puerto de agenda; aquí no es lo que se prueba.
     (built as unknown as { eventAssignment: unknown }).eventAssignment = {
       resolveTimezone: async () => null,
@@ -630,17 +640,26 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
       harness,
       buildDispatchInput({
         originContext: WorkOrderSourceContext.TASKS,
-        originRefId: 'task-operativa-77',
-        ticketId: 'TK-100',
+        originRefId: TASK_ID,
+        ticketId: TICKET_ID,
       }),
     );
 
     // Pérdida aceptada a un salto (§3.8): el origen de primer nivel
     // (BILLING/SYSTEM) vive en la tarea; la OT apunta a la tarea.
     expect(receipt.originContext).toBe(WorkOrderSourceContext.TASKS);
-    expect(savedPayload['taskId']).toBe('task-operativa-77');
-    expect(savedPayload['originRefId']).toBe('task-operativa-77');
-    expect(savedPayload['ticketId']).toBe('TK-100');
+    expect(savedPayload['taskId']).toBe(TASK_ID);
+    expect(savedPayload['originRefId']).toBe(TASK_ID);
+    expect(savedPayload['ticketId']).toBe(TICKET_ID);
+  });
+
+  it('un ticket que no es de la empresa responde 422 y no crea la orden', async () => {
+    const harness = buildDispatchManager();
+
+    await expect(
+      runDispatch(buildService(), harness, buildDispatchInput({ ticketId: 'TK-100' })),
+    ).rejects.toMatchObject({ status: 422, response: { code: 'TICKET_REFERENCE_NOT_FOUND' } });
+    expect(harness.manager.save).not.toHaveBeenCalled();
   });
 
   // ─── Consola viva ──────────────────────────────────────────────────────

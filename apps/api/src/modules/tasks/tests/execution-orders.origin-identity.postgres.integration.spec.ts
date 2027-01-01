@@ -166,8 +166,8 @@ describeWithDb('Execution Orders E1 — unicidad por origen contra PostgreSQL re
       const originRef = `E1-CA3-${Date.now()}-${round}`;
       const settled = await TenantContext.run(tenantContext(), () =>
         Promise.allSettled([
-          service.createFromScheduling(buildInput(originRef, randomUUID()), actor),
-          service.createFromScheduling(buildInput(originRef, randomUUID()), actor),
+          service.createFromScheduling(buildInput(originRef, randomUUID()), actor, true),
+          service.createFromScheduling(buildInput(originRef, randomUUID()), actor, true),
         ]),
       );
 

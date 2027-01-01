@@ -55,6 +55,10 @@ import { TicketsService } from './modules/assurance/services/tickets.service';
 import { ContractAutoCreationPort } from './modules/crm/ports/contract-auto-creation.port';
 import { ExpedienteService } from './modules/crm/expedientes/expediente.service';
 import { PortalSearchProviderRegistry } from './modules/search/portal/portal-search-provider.registry';
+import { ExecutionOrdersService } from './modules/tasks/services/execution-orders.service';
+import { TasksModule } from './modules/tasks/tasks.module';
+import { ScheduleEventsService } from './modules/wfm/services/schedule-events.service';
+import { VisitRequestsService } from './modules/wfm/services/visit-requests.service';
 
 describe('AppModule boot', () => {
   const syntheticEnv: Record<string, string> = {
@@ -139,6 +143,19 @@ describe('AppModule boot', () => {
       'equipment',
       'user',
     ]);
+    // Sin el puerto de tickets, agendar, crear la visita y despachar con un ticket dan 503.
+    for (const writer of [ScheduleEventsService, VisitRequestsService]) {
+      const service = moduleRef.get(writer, { strict: false }) as unknown as Record<
+        string,
+        unknown
+      >;
+      expect(service['ticketReferenceReadPort']).toBeDefined();
+    }
+    // Hay dos instancias de órdenes: solo la de Tareas despacha.
+    const dispatcher = moduleRef
+      .select(TasksModule)
+      .get(ExecutionOrdersService, { strict: true }) as unknown as Record<string, unknown>;
+    expect(dispatcher['ticketReferenceReadPort']).toBeDefined();
     await moduleRef.close();
   }, 120_000);
 });

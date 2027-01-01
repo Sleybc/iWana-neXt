@@ -68,6 +68,7 @@ import { ScheduleEventAssignmentService } from '../services/schedule-event-assig
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
 import { WorkOrdersService } from '../services/work-orders.service';
+import { permissionsFor } from '../../access-control/tests/role-permissions';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -206,6 +207,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
         scheduleEvents.create(
           { type, title: 'Visita sintética', ...range(day, hour), assignedUserId: person },
           actor,
+          [...permissionsFor(actor)],
         ),
       )
     ).id;
@@ -834,6 +836,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
             organizationSiteId,
           },
           actor,
+          [...permissionsFor(actor)],
         ),
       );
     };

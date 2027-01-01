@@ -707,6 +707,67 @@ describe('WfmController HTTP', () => {
         .expect(201);
     });
 
+    const fromTask = {
+      ...validPayload,
+      type: 'SUPPORT',
+      workOrder: {
+        summary: 'Trabajo sintético',
+        sourceContext: 'TASKS',
+        sourceRef: '88888888-8888-4888-8888-888888888888',
+      },
+    };
+
+    it('entrega al servicio los permisos efectivos del actor', async () => {
+      scheduleEventsServiceMock.create.mockResolvedValue({ ...mockEvent, id: EVENT_UUID });
+
+      await request(app.getHttpServer())
+        .post('/api/v1/wfm/events')
+        .set('Authorization', 'Bearer sales-token')
+        .send(validPayload)
+        .expect(201);
+
+      expect(scheduleEventsServiceMock.create).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ sub: 'sales-001' }),
+        [...categoryKeys(UserRole.SALES)],
+      );
+    });
+
+    it('ventas no agenda trabajo originado en una tarea: 403 con mensaje para el usuario', async () => {
+      const createQueryRunner = jest.fn();
+      const real = new ScheduleEventsService(
+        { createQueryRunner } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        undefined,
+        {} as never,
+        {} as never,
+      );
+      scheduleEventsServiceMock.create.mockImplementation((...args: unknown[]) =>
+        TenantContext.run(
+          { tenantId: 'tenant-001', schemaName: 'tenant_001', tenantSlug: 'test' },
+          () => (real.create as (...a: unknown[]) => Promise<unknown>)(...args),
+        ),
+      );
+
+      await request(app.getHttpServer())
+        .post('/api/v1/wfm/events')
+        .set('Authorization', 'Bearer sales-token')
+        .send(fromTask)
+        .expect(403)
+        .expect(({ body }) => {
+          expect(body.message).toBe(
+            'No tienes permiso para agendar trabajo originado en una tarea. Pídelo a quien coordina la agenda.',
+          );
+          expect(JSON.stringify(body)).not.toContain('wfm.');
+        });
+      expect(createQueryRunner).not.toHaveBeenCalled();
+    });
+
     it('returns 400 when service detects a schedule conflict', async () => {
       scheduleEventsServiceMock.create.mockRejectedValue(
         new BadRequestException(

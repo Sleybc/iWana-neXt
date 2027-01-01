@@ -121,7 +121,10 @@ describe('VisitRequestsService', () => {
   let tenantService: { getTimezone: jest.Mock };
   let operatingWindowResolver: { resolveWithManager: jest.Mock };
   let usersService: { findAll: jest.Mock; findAccountStateWithManager: jest.Mock };
-  let executionOrdersService: { createFromSchedulingWithManager: jest.Mock };
+  let executionOrdersService: {
+    createFromSchedulingWithManager: jest.Mock;
+    taskReferenceExistsWithManager: jest.Mock;
+  };
   let crmSubscriberReadPort: { findExpedienteId: jest.Mock };
   let auditService: { logWithin: jest.Mock };
   const installationPort = { assertCanScheduleInstallation: jest.fn() };
@@ -178,6 +181,7 @@ describe('VisitRequestsService', () => {
 
     executionOrdersService = {
       createFromSchedulingWithManager: jest.fn(),
+      taskReferenceExistsWithManager: jest.fn().mockResolvedValue(true),
     };
     crmSubscriberReadPort = {
       findExpedienteId: jest.fn().mockResolvedValue(null),
@@ -373,6 +377,7 @@ describe('VisitRequestsService', () => {
         scheduleEventId: 'se-001',
       }),
       expect.objectContaining({ sub: 'support-001' }),
+      true,
     );
     expect(result.executionOrderId).toBe('eo-001');
   });
@@ -2376,6 +2381,7 @@ describe('VisitRequestsService', () => {
           TENANT_CONTEXT.tenantId,
           expect.objectContaining({ customerDisplayLabel: 'Cliente por expediente' }),
           admin,
+          true,
         );
       });
 

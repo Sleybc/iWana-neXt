@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
 import { ExecutionOrderEventsProcessor } from './execution-order-events.processor';
@@ -67,6 +68,9 @@ function setupHappyPath(
   return poolClient.query;
 }
 
+/** `operational_tasks.id` es UUID: con otro valor el procesador no consulta la tarea. */
+const LINKED_TASK_ID = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1';
+
 describe('ExecutionOrderEventsProcessor', () => {
   let processor: ExecutionOrderEventsProcessor;
   let poolClient: {
@@ -94,6 +98,29 @@ describe('ExecutionOrderEventsProcessor', () => {
     (processor as unknown as { pool: { connect: jest.Mock } }).pool = {
       connect: jest.fn().mockResolvedValue(poolClient),
     } as never;
+  });
+
+  it('con una referencia de tarea que no es UUID no la consulta, confirma y no la escribe en el log', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    setupHappyPath(poolClient)
+      .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE schedule_events
+      .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE visit_requests
+      .mockResolvedValueOnce({ rows: [{ task_id: 'TSK-123' }] } as never) // SELECT task_id
+      .mockResolvedValue({ rows: [], rowCount: 1 } as never);
+
+    await processor.process({
+      data: {
+        tenantId: 't0000000-0000-4000-8000-000000000001',
+        envelope: makeEnvelope({ aggregateVersion: 1, eventType: 'ExecutionOrderStartedV1' }),
+      },
+    } as Job<{ tenantId: string; envelope: OperationalEventEnvelopeV1 }>);
+
+    const queries = poolClient.query.mock.calls.map((call: unknown[]) => call[0] as string);
+    expect(queries.some((sql) => sql?.includes('UPDATE operational_tasks'))).toBe(false);
+    expect(queries).toContain('COMMIT');
+    expect(warn).toHaveBeenCalled();
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('TSK-123');
+    warn.mockRestore();
   });
 
   describe('deduplicación por inbox', () => {
@@ -178,7 +205,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       async (eventType, payload) => {
         setupHappyPath(poolClient, null)
           .mockResolvedValueOnce({ rowCount: 1 }) // Update VisitRequest
-          .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] }) // Read linked Task
+          .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] }) // Read linked Task
           .mockResolvedValueOnce({ rowCount: 1 }) // Update Task
           .mockResolvedValueOnce({ rowCount: 1 }) // Mark inbox processed
           .mockResolvedValueOnce(undefined); // COMMIT
@@ -217,7 +244,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       setupHappyPath(poolClient)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE schedule_events
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE visit_requests
-        .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] }) // Read linked Task
+        .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] }) // Read linked Task
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE Task
         .mockResolvedValueOnce({ rowCount: 1 }) // Mark inbox processed
         .mockResolvedValueOnce(undefined); // COMMIT
@@ -386,7 +413,7 @@ describe('ExecutionOrderEventsProcessor', () => {
               return Promise.resolve({ rows: [{ id: 'inbox-1' }], rowCount: 1 });
             }
             if (text.includes('task_id')) {
-              return Promise.resolve({ rows: [{ task_id: 'task-001' }], rowCount: 1 });
+              return Promise.resolve({ rows: [{ task_id: LINKED_TASK_ID }], rowCount: 1 });
             }
             return Promise.resolve({ rows: [], rowCount: 1 });
           }),
@@ -548,7 +575,7 @@ describe('ExecutionOrderEventsProcessor', () => {
         // 6: UPDATE visit_requests
         .mockResolvedValueOnce({ rowCount: 1 })
         // 7: SELECT task_id from execution_orders
-        .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+        .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
         // 8: UPDATE operational_tasks
         .mockResolvedValueOnce({ rowCount: 1 })
         // 9: UPDATE inbox processed_at
@@ -599,7 +626,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       setupHappyPath(poolClient)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE schedule_events COMPLETED
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE visit_requests CLOSED
-        .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never) // SELECT task_id
+        .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never) // SELECT task_id
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE operational_tasks RESOLVED
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE inbox processed_at
         .mockResolvedValueOnce(undefined); // COMMIT
@@ -645,7 +672,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       setupHappyPath(poolClient)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE schedule_events CANCELLED
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE visit_requests REQUIRES_RESCHEDULE
-        .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+        .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE operational_tasks READY
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE inbox processed_at
         .mockResolvedValueOnce(undefined); // COMMIT
@@ -693,7 +720,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       setupHappyPath(poolClient)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE schedule_events CANCELLED
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE visit_requests CANCELLED
-        .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+        .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE operational_tasks CANCELLED
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE inbox processed_at
         .mockResolvedValueOnce(undefined); // COMMIT
@@ -734,7 +761,7 @@ describe('ExecutionOrderEventsProcessor', () => {
       setupHappyPath(poolClient)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE schedule_events (touch)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE visit_requests IN_EXECUTION
-        .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+        .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE operational_tasks BLOCKED
         .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE inbox processed_at
         .mockResolvedValueOnce(undefined); // COMMIT
@@ -775,7 +802,7 @@ describe('ExecutionOrderEventsProcessor', () => {
     setupHappyPath(poolClient)
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+      .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce(undefined);
@@ -814,7 +841,7 @@ describe('ExecutionOrderEventsProcessor', () => {
     setupHappyPath(poolClient)
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+      .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce(undefined);
@@ -869,7 +896,7 @@ describe('ExecutionOrderEventsProcessor', () => {
           })
           .mockResolvedValueOnce({ rowCount: 1 })
           .mockResolvedValueOnce({ rowCount: 1 })
-          .mockResolvedValueOnce({ rows: [{ task_id: 'task-001' }] } as never)
+          .mockResolvedValueOnce({ rows: [{ task_id: LINKED_TASK_ID }] } as never)
           .mockResolvedValueOnce({ rowCount: 1 })
           .mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
           .mockResolvedValueOnce(undefined),

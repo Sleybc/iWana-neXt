@@ -202,6 +202,10 @@ const dashboardSummarySchema = {
 @ApiTags('assurance')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
+// D16: la respuesta de las mutaciones llega a `audit_logs`, inmutable y fuera de la supresión de
+// titulares. El asunto (el de instalación lleva el nombre del cliente), el texto de comentarios y
+// notas y el nombre de los adjuntos no se copian. Un decorador igual en un método sustituye a este.
+@AuditOmitResponseFields('subject', 'body', 'notes', 'filename')
 @Controller('assurance')
 @TenantAudience()
 export class AssuranceController {
@@ -339,7 +343,6 @@ export class AssuranceController {
     all: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE,
     assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
   })
-  @AuditOmitResponseFields('filename')
   // S-3: hasta 110 MB por petición en memoria; acotado como la subida de medios.
   @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
   @UseInterceptors(

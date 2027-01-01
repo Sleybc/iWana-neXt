@@ -5,6 +5,7 @@ import {
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
+  OperationalTask,
 } from '@iwana/db';
 import { EXECUTION_ORDER_SCHEDULING_PORT } from './ports/execution-order-scheduling.port';
 import { EXECUTION_ORDER_READ_PORT } from './ports/execution-order-read.port';
@@ -31,6 +32,7 @@ import { ExecutionOrdersService } from './services/execution-orders.service';
       ExecutionOrderTemplate,
       ExecutionOrderTemplateVersion,
       ExecutionOrderTemplateRequirement,
+      OperationalTask,
     ]),
   ],
   providers: [

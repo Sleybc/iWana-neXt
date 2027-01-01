@@ -97,6 +97,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../../packages/database/test/ephemeral-schema';
+import { permissionsFor } from '../../../access-control/tests/role-permissions';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const describeWithDb = dbAvailable ? describe : describe.skip;
@@ -1022,6 +1023,7 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
             },
           },
           dispatcher,
+          [...permissionsFor(dispatcher)],
         ),
       );
     const cancelVisit = (eventId: string) =>

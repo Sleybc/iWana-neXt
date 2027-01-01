@@ -24,6 +24,7 @@ import {
   ExecutionOrderOutboxEvent,
   ExecutionOrderStatusTransition,
   ExecutionOrderTemplateRequirement as DbTemplateRequirement,
+  OperationalTask,
   TenantContext,
   runInTenantSchema,
   summarizeErrorForLog,
@@ -85,6 +86,10 @@ import {
   ASSURANCE_EXECUTION_ORDER_NOTIFIER_PORT,
   AssuranceExecutionOrderNotifierPort,
 } from '../ports/assurance-execution-order-notifier.port';
+import {
+  AssuranceTicketReferenceReadPort,
+  requireTicketId,
+} from '../../assurance/ports/assurance-ticket-reference-read.port';
 import { TasksService } from './tasks.service';
 import type { ReadAccessScope } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { UsersService } from '../../users/users.service';
@@ -106,10 +111,11 @@ import {
   escapeLikePattern,
   type ExecutionOrderQueueContext,
 } from './execution-order-queues';
-import type {
-  CancelExecutionOrderFromScheduleOptions,
-  LinkExecutionOrderToScheduleInput,
-  RescheduleExecutionOrderInput,
+import {
+  taskReferenceNotFound,
+  type CancelExecutionOrderFromScheduleOptions,
+  type LinkExecutionOrderToScheduleInput,
+  type RescheduleExecutionOrderInput,
 } from '../ports/execution-order-scheduling.port';
 import type {
   ExecutionOrderReadPort,
@@ -171,18 +177,6 @@ const TERMINAL_ORIGIN_STATUSES = new Set([
  * `sortBy`/`sortDir` y se conserva el orden por defecto.
  */
 const EXECUTION_ORDER_LIST_SORTABLE_FIELDS: string[] = [];
-
-/**
- * El cierre de una OT mueve la tarea vinculada con los destinos limitados a quien solo tiene
- * `transition_assigned`; quien tiene `transition` o ninguna de las dos claves no los limita.
- */
-export function restrictsTaskTargets(permissions: ReadonlySet<string> | undefined): boolean {
-  if (!permissions) return true;
-  return (
-    permissions.has(AccessPermissionKey.OPERATIONS_TASKS_TRANSITION_ASSIGNED) &&
-    !permissions.has(AccessPermissionKey.OPERATIONS_TASKS_TRANSITION)
-  );
-}
 
 /**
  * Ejecuta en lo técnico (D-3, SR4-04): `execute` y `read_assigned` sin `read` ni `supervise`. Quien
@@ -433,6 +427,9 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     @Optional()
     @Inject(NON_REALIZATION_CAUSE_READ_PORT)
     private readonly nonRealizationCauses?: NonRealizationCauseReadPort,
+    // Valida el ticket que escribe el despacho; el módulo fino de scheduling no despacha.
+    @Optional()
+    private readonly ticketReferenceReadPort?: AssuranceTicketReferenceReadPort,
   ) {}
 
   async getById(id: string): Promise<ExecutionOrder> {
@@ -1417,13 +1414,20 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
   async createFromScheduling(
     input: CreateExecutionOrderFromSchedulingInput,
     actor: JwtPayload,
+    revealsDuplicate = false,
   ): Promise<ExecutionOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     for (let attempt = 0; attempt < EXECUTION_ORDER_NUMBER_RETRY_LIMIT; attempt += 1) {
       try {
         return await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-          this.createFromSchedulingWithManager(qr.manager, tenantId, input, actor),
+          this.createFromSchedulingWithManager(
+            qr.manager,
+            tenantId,
+            input,
+            actor,
+            revealsDuplicate,
+          ),
         );
       } catch (error) {
         // MOD11 E1: una violación del índice de origen que escape hasta aquí
@@ -1518,6 +1522,13 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       }
     }
 
+    const normalizedRef = input.originRefId?.trim() ? input.originRefId.trim() : null;
+    // Con origen Tareas, `task_id` espeja la referencia (como el camino por agenda).
+    const taskReference =
+      input.originContext === WorkOrderSourceContext.TASKS
+        ? normalizedRef
+        : input.taskId?.trim() || null;
+
     // MOD11 H1: la sede la aporta el cliente y la ruta no lleva `:id`, así
     // que el guard no comprueba nada (retorna por `@ExecutionOrderTenantScoped`).
     // El servicio valida el alcance aquí, antes de insertar: sin alcance (o
@@ -1526,6 +1537,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     // sobre la topología de alcances—. La OT aún no existe, así que la
     // comprobación se hace sobre la sede declarada, no sobre una fila.
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const ticketReference = input.ticketId?.trim() || null;
+    let ticketId: string | null = null;
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       await this.assertSupervisionScope(
         qr.manager,
@@ -1533,9 +1546,17 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         { organizationSiteId: input.organizationSiteId } as ExecutionOrder,
         actor,
       );
+      if (
+        taskReference &&
+        !(await this.taskReferenceExistsWithManager(qr.manager, tenantId, taskReference))
+      ) {
+        throw taskReferenceNotFound();
+      }
+      if (ticketReference) {
+        ticketId = await requireTicketId(this.ticketReferenceReadPort, ticketReference, qr);
+      }
     });
 
-    const normalizedRef = input.originRefId?.trim() ? input.originRefId.trim() : null;
     const order = await this.createFromScheduling(
       {
         visitRequestId: null,
@@ -1545,13 +1566,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         assignedCrewId: null,
         originContext: input.originContext,
         originRefId: normalizedRef,
-        // Precedente del camino por agenda (visit-requests/schedule-events):
-        // con origen TASKS, `task_id` espeja la referencia de la tarea.
-        taskId:
-          input.originContext === WorkOrderSourceContext.TASKS
-            ? normalizedRef
-            : (input.taskId?.trim() ?? null),
-        ticketId: input.ticketId?.trim() ?? null,
+        taskId: taskReference,
+        ticketId,
         subscriberId: input.subscriberId ?? null,
         customerDisplayLabel: input.customerDisplayLabel.trim(),
         serviceAddress: input.serviceAddress?.trim() ?? null,
@@ -1564,6 +1580,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         plannedWindowEndAt: null,
       },
       actor,
+      // Despachar exige supervisar: el duplicado sí se identifica.
+      true,
     );
 
     const toIso = (value: Date | string): string =>
@@ -1581,11 +1599,23 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     };
   }
 
+  async taskReferenceExistsWithManager(
+    manager: EntityManager,
+    tenantId: string,
+    reference: string,
+  ): Promise<boolean> {
+    // Formato antes de consultar: un 22P02 aborta la transacción de quien llama.
+    return (
+      UUID_PATTERN.test(reference) && manager.existsBy(OperationalTask, { id: reference, tenantId })
+    );
+  }
+
   async createFromSchedulingWithManager(
     manager: EntityManager,
     tenantId: string,
     input: CreateExecutionOrderFromSchedulingInput,
     actor: JwtPayload,
+    revealsDuplicate = false,
   ): Promise<ExecutionOrder> {
     // La serialización debe preceder a la lectura idempotente de scheduleEventId:
     // dos transacciones pueden haber leído "no existe" antes de competir por
@@ -1624,8 +1654,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         throw new ConflictException({
           error: 'DUPLICATE_ACTIVE_WORK',
           originRef: normalizedOriginRefId,
-          activeExecutionOrderId: duplicateOrigin.id,
-          executionOrderNumber: duplicateOrigin.executionOrderNumber,
+          ...(revealsDuplicate
+            ? {
+                activeExecutionOrderId: duplicateOrigin.id,
+                executionOrderNumber: duplicateOrigin.executionOrderNumber,
+              }
+            : {}),
         });
       }
     }
@@ -1682,6 +1716,15 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       }
     }
 
+    // Una referencia ya guardada que no es tarea no detiene la agenda: la OT nace sin tarea.
+    // En minúsculas: `task_id` se compara como texto con el id de la tarea.
+    const requestedTaskId = input.taskId?.trim().toLowerCase() || null;
+    const taskId =
+      requestedTaskId &&
+      (await this.taskReferenceExistsWithManager(manager, tenantId, requestedTaskId))
+        ? requestedTaskId
+        : null;
+
     const executionOrderNumber = await this.generateExecutionOrderNumber(manager, tenantId);
     const entity = manager.create(ExecutionOrder, {
       tenantId,
@@ -1696,7 +1739,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       // compara. Sin esto, 'ABC ' y 'ABC' serían la misma unidad con filas
       // distintas bajo el índice.
       originRefId: normalizedOriginRefId,
-      taskId: input.taskId ?? null,
+      taskId,
       ticketId: input.ticketId ?? null,
       subscriberId: input.subscriberId ?? null,
       customerDisplayLabel: input.customerDisplayLabel,
@@ -1745,6 +1788,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         });
       }
       throw error;
+    }
+
+    if (requestedTaskId && !taskId) {
+      this.logger.warn(
+        `OT ${saved.id}: creada sin tarea, la referencia no es una tarea de la empresa (solicitud ${saved.visitRequestId ?? 'sin solicitud'}).`,
+      );
     }
 
     // Sin cita (despacho, ADR-091 D5) no hay visita agendada que informar.
@@ -2564,7 +2613,6 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     input: CloseExecutionOrderInput,
     actor: JwtPayload,
     context?: ExecutionOrderCommandContext,
-    permissions?: ReadonlySet<string>,
   ): Promise<ExecutionOrder> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     if (
@@ -2840,18 +2888,22 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       if (order.taskId && this.tasksService) {
         const nextTaskStatus = this.mapCloseResultToTaskStatus(validated.result);
         if (nextTaskStatus) {
-          await this.tasksService.transitionStatusWithManager(
-            qr.manager,
-            tenantId,
-            order.taskId,
-            { status: nextTaskStatus },
-            actor,
-            // El cierre lo hace quien ejecuta: la tarea debe ser suya (D-2). Quien transita solo con
-            // `transition_assigned` conserva el filtro de destinos de la ruta (equivale al del rol
-            // técnico antes de ADR-120); sin permisos en el request se cierra por el lado seguro.
-            'ASSIGNED',
-            { restrictTargets: restrictsTaskTargets(permissions) },
-          );
+          // La referencia llega como texto libre desde la visita: se valida antes de consultar,
+          // porque un 22P02 dejaría la transacción abortada.
+          const projected = UUID_PATTERN.test(order.taskId)
+            ? await this.tasksService.applyExecutionOrderClosureWithManager(
+                qr.manager,
+                tenantId,
+                order.taskId,
+                { status: nextTaskStatus, executionOrderId: order.id },
+                actor,
+              )
+            : null;
+          if (!projected) {
+            this.logger.warn(
+              `OT ${order.id}: cierre sin proyectar, la referencia no es una tarea de la empresa.`,
+            );
+          }
         }
       }
       if (order.ticketId) {
@@ -2860,13 +2912,14 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
             ticketId: order.ticketId,
             executionOrderId: order.id,
             result: validated.result,
+            workType: order.workType,
+            expedienteId:
+              order.originContext === WorkOrderSourceContext.CRM ? order.originRefId : null,
             tenantId,
             actorUserId: actor.sub,
           });
         } else {
-          this.logger.warn(
-            `No hay notificador de assurance para ticketId=${order.ticketId} executionOrderId=${order.id}`,
-          );
+          this.logger.warn(`OT ${order.id}: cierre sin avisar al ticket, falta el notificador.`);
         }
       }
 

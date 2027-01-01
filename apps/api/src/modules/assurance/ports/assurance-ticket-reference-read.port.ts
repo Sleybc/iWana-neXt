@@ -1,3 +1,4 @@
+import { ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import type { QueryRunner } from 'typeorm';
 
 /** Referencia mínima de un ticket para enlazarlo desde otro módulo: sin datos del cliente. */
@@ -17,4 +18,26 @@ export abstract class AssuranceTicketReferenceReadPort {
     ticketId: string,
     qr: QueryRunner,
   ): Promise<AssuranceTicketReference | null>;
+}
+
+/**
+ * Id canónico del ticket de la empresa que nombra una referencia escrita por el llamante; si no
+ * es uno, 422 sin repetir lo recibido (el portal muestra el mensaje). Sin puerto, falla cerrado.
+ */
+export async function requireTicketId(
+  port: AssuranceTicketReferenceReadPort | undefined,
+  reference: string,
+  qr: QueryRunner,
+): Promise<string> {
+  if (!port) {
+    throw new ServiceUnavailableException('No fue posible comprobar el ticket. Intenta de nuevo.');
+  }
+  const ticket = await port.findTicketReference(reference.trim(), qr);
+  if (!ticket) {
+    throw new UnprocessableEntityException({
+      code: 'TICKET_REFERENCE_NOT_FOUND',
+      message: 'No encontramos un ticket con esa referencia. Revísala antes de continuar.',
+    });
+  }
+  return ticket.id;
 }
