@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PartyStatus } from '@iwana/shared';
 import { purchasingApi } from '@/lib/api-client';
@@ -53,7 +53,11 @@ describe('SupplierPicker', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Escribe al menos 2 caracteres')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('group', { name: 'Resultados de proveedores' })).getByText(
+          'Escribe al menos 2 caracteres',
+        ),
+      ).toBeInTheDocument();
     });
     expect(purchasingApiMock.searchSuppliers).not.toHaveBeenCalled();
   });
@@ -113,7 +117,11 @@ describe('SupplierPicker', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/No fue posible cargar proveedores/i)).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('group', { name: 'Resultados de proveedores' })).getByText(
+          /No fue posible cargar proveedores/i,
+        ),
+      ).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();

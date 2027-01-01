@@ -1,8 +1,8 @@
 # Contrato DS — `SearchablePicker` / `SearchableMultiPicker`
 
-**Versión:** 1.1  
+**Versión:** 1.3  
 **Estado:** **Vigente** — congela API + estados + tokens para E-4 (fase 3 del plan); enmienda v1.1 (§11) vigente desde 2026-09-09  
-**Fecha:** 2026-07-25 · Enmienda v1.1: 2026-09-09  
+**Fecha:** 2026-07-25 · Enmienda v1.1: 2026-09-09 · Enmienda v1.2: 2027-01-01 (§5 y §7: `listbox` solo con opciones; regla por fase en el [contrato de lenguaje visual](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.41.1, v2.70) · Enmienda v1.3: 2027-01-01 (§7, foco S5; ídem, v2.71)  
 **Autor:** AI-DS-OWNER  
 **Aprobación:** carril rápido DS (componente + estados; sin alcance UX nuevo, sin contrato de datos HTTP, sin boundary de módulo, **cero tokens nuevos**)  
 **Relaciona:** [spec UX](2026-07-25-picker-typeahead-servidor-ux.md) (CA-PICK-01…16, S0–S6) · [plan remediación](../plans/2026-07-24-pickers-softcap-remediacion.md) · [ADR-065](../adrs/ADR-065-Paginacion-Numerada-Tablas-Operativas.md) §Excepciones · [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md) §2  
@@ -209,16 +209,16 @@ export interface SearchableMultiPickerProps extends SearchablePickerBaseProps {
 
 ## 5. Mapeo de estados S0–S6
 
-Un solo estado dominante en el listbox (S6 es banda dentro de S3).
+Un solo estado dominante en la superficie flotante (S6 es banda dentro de S3). **v1.2:** solo S3/S6 es un `listbox`; S1, S2, S4 y S5 son la misma superficie como panel de mensaje, sin ese rol (contrato de lenguaje visual §3.41.1). Donde §3 y §6 dicen «listbox» de la superficie, se refieren a su aspecto.
 
 | ID | Condición en el primitive | UI contratada | Props / slots |
 | --- | --- | --- | --- |
-| **S0** | Listbox cerrado | Campo muestra `selectedItem.label` (single) o chips + placeholder (multi); Limpiar si hay valor | `value` / `selectedItem` / chips |
+| **S0** | Superficie cerrada | Campo muestra `selectedItem.label` (single) o chips + placeholder (multi); Limpiar si hay valor | `value` / `selectedItem` / chips |
 | **S1** | Abierto y `q.trim().length < minChars` | Mensaje umbral; **sin** request | copy `labels.threshold` |
-| **S2** | Texto en umbral aún sin respuesta y sin opciones que mostrar (debounce), o request en vuelo | Skeleton **con forma de filas** (3 filas típicas); `aria-busy` | `SkeletonBlock` / `PortalSkeletonBlock` |
+| **S2** | Texto en umbral aún sin respuesta y sin opciones que mostrar (debounce), o request en vuelo | Skeleton **con forma de filas** (3 filas típicas); `aria-busy` en el panel de mensaje | `SkeletonBlock` / `PortalSkeletonBlock` |
 | **S3** | `items.length ≥ 1` y no error | Listbox con ítem activo; foco permanece en combobox; las opciones de un texto anterior se ven, pero no se eligen (`aria-disabled`; mientras tanto `aria-activedescendant` no apunta a ninguna) | `aria-activedescendant` |
 | **S4** | OK **del texto actual** y `items.length === 0` | Copy vacío de búsqueda (≠ S1) | `labels.empty` |
-| **S5** | Rechazo de `onSearch` | Mensaje + `Button` «Reintentar»; listbox/panel abierto | `labels.error` / `retry`; foco: ver §7 |
+| **S5** | Rechazo de `onSearch` | Mensaje + `Button` «Reintentar»; panel de mensaje abierto | `labels.error` / `retry`; foco: ver §7 |
 | **S6** | S3 y `total > items.length` | Banda no bloqueante + anuncio en live region | `labels.truncated` |
 
 Estados de control (siempre aplicables al campo):
@@ -278,15 +278,15 @@ Patrón **WAI-ARIA Combobox** (list autocomplete):
 
 | Pieza | Contrato |
 | --- | --- |
-| Campo | `role="combobox"`, `aria-expanded`, `aria-controls={listboxId}`, `aria-autocomplete="list"`, `aria-activedescendant` → id del option activo (cuando S3) |
-| Lista | `role="listbox"`, `aria-label` = `Resultados de {plural}`; multi: `aria-multiselectable="true"` |
+| Campo | `role="combobox"`, `aria-autocomplete="list"`. **v1.2:** `aria-expanded="true"` y `aria-controls={listboxId}` solo en S3/S6 (en el resto, `false` y sin `aria-controls`); `aria-activedescendant` → id del option activo (cuando S3) |
+| Lista | Solo S3/S6: `role="listbox"`, `aria-label` = `Resultados de {plural}`; multi: `aria-multiselectable="true"`. **v1.2:** panel de mensaje (S1, S2, S4, S5): `role="group"` con el mismo nombre |
 | Opción | `role="option"`, `aria-selected`, id estable por `item.id` |
-| Busy | `aria-busy="true"` en el listbox durante S2 |
-| Live | Región `aria-live="polite"` (sr-only): un anuncio por consulta **estable** (post-debounce + resolución); incluye texto S6 si aplica. No por tecla. |
+| Busy | **v1.2:** `aria-busy="true"` en el panel de mensaje durante S2 |
+| Live | Región `aria-live="polite"` (sr-only), una por campo y siempre en el DOM. Recuento: un anuncio por consulta **estable** (post-debounce + resolución), también con 0; incluye texto S6 si aplica. **v1.2:** además anuncia `threshold` (S1), `searching` (S2) y `error` (S5); vacía al cerrar. No por tecla. |
 | Limpiar | `aria-label="Limpiar selección"` |
 | Quitar chip | `aria-label={`Quitar ${label}`}` |
 | Teclado | Exacto UX §5.3: ↑↓, Home/End, Enter, Escape, Tab; multi: Backspace con campo vacío quita último chip si `backspaceRemovesLast` |
-| Foco S5 | Primer error → foco permanece en combobox; tras pulsar Reintentar y fallar de nuevo → foco a Reintentar |
+| Foco S5 | Primer error → foco permanece en combobox. **v1.3:** Tab desde el campo lleva a Reintentar; al activarlo, el foco vuelve al campo; si ese reintento falla y el foco sigue en el campo con el mismo texto → foco a Reintentar. Teclas y CA: contrato de lenguaje visual §3.41.1 |
 | Cierre | Nunca mover foco a `<body>`; restaurar label seleccionado en single al Escape si había `value` |
 
 Contraste: texto de fila `gray-700` / dark `gray-200`; sublabel `gray-500` (≥4.5:1 sobre blanco); seleccionado `iwana-secondary-700` (no `iwana-secondary` crudo).

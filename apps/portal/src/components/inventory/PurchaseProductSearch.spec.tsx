@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { InventoryItemCategory, InventoryItemKind } from '@iwana/shared';
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
@@ -40,11 +40,15 @@ const catalogOptions: InventoryCatalogOptionRecord[] = [
   },
 ];
 
+/** Panel de mensaje: la superficie abierta sin opciones (DS §3.41.1). */
+const PANEL = { name: 'Resultados de Buscar producto' } as const;
+
 describe('PurchaseProductSearch', () => {
   it('no muestra resultados hasta que se escribe una búsqueda', () => {
     render(<PurchaseProductSearch catalogOptions={catalogOptions} onSelect={jest.fn()} />);
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', PANEL)).not.toBeInTheDocument();
   });
 
   it('filtra por nombre y muestra los resultados coincidentes', async () => {
@@ -69,6 +73,7 @@ describe('PurchaseProductSearch', () => {
     expect(onSelect).toHaveBeenCalledWith(catalogOptions[0]);
     expect(input).toHaveValue('');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', PANEL)).not.toBeInTheDocument();
   });
 
   it('permite seleccionar con teclado (flecha abajo + Enter)', async () => {
@@ -125,7 +130,7 @@ describe('PurchaseProductSearch', () => {
       await advance(2500);
 
       expect(screen.queryByText(/No hay productos que coincidan/i)).not.toBeInTheDocument();
-      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByRole('group', PANEL)).toHaveAttribute('aria-busy', 'true');
 
       await advance(600);
 
@@ -202,7 +207,9 @@ describe('PurchaseProductSearch', () => {
       await user.type(box(), 'router');
       await advance(300);
 
-      expect(screen.getByText('No fue posible buscar en el catálogo.')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('group', PANEL)).getByText('No fue posible buscar en el catálogo.'),
+      ).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Reintentar' }));
       await advance(0);
 

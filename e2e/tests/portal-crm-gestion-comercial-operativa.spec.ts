@@ -151,6 +151,8 @@ async function pickSearchableUser(
     await page.keyboard.press('Escape');
   }
   await expect(listbox).toBeHidden();
+  // La superficie sin opciones ya no es `listbox` ni lleva ese id: también debe haberse cerrado.
+  await expect(page.getByRole('group', { name: 'Resultados de usuarios' })).toHaveCount(0);
 }
 
 async function setupMocks(page: import('@playwright/test').Page) {

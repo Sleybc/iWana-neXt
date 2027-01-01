@@ -3,6 +3,7 @@ import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { pressKey, typeText } from '../lib/keyboard-testing';
+import { listboxSurfaceClassName } from '../lib/listbox';
 import {
   Combobox,
   ComboboxMulti,
@@ -12,6 +13,7 @@ import {
 } from './Combobox';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './Dialog';
 import { FormField } from './FormField';
+import { OperationalSidePeek } from './OperationalSidePeek';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,6 +47,9 @@ afterEach(() => {
 const render = (node: ReactNode) => act(() => root.render(node));
 const input = () => document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
 const listbox = () => document.querySelector<HTMLElement>('[role="listbox"]');
+/** La caja flotante en cualquier fase: `listbox` con opciones y panel de mensaje sin ellas. */
+const surface = () =>
+  document.querySelector<HTMLElement>('[role="listbox"], [role="group"][aria-label="Resultados"]');
 const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
 const flush = (ms: number) =>
   act(async () => {
@@ -165,7 +170,7 @@ describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
     await typeAndSettle('a', 600);
 
     expect(onSearch).not.toHaveBeenCalled();
-    expect(listbox()?.textContent).toContain('Escribe al menos 2 caracteres');
+    expect(surface()?.textContent).toContain('Escribe al menos 2 caracteres');
   });
 
   it('minChars y debounceMs se pueden cambiar (defectos 2 y 300)', async () => {
@@ -185,8 +190,8 @@ describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
 
     await typeAndSettle('al');
 
-    expect(listbox()?.getAttribute('aria-busy')).toBe('true');
-    expect(listbox()?.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+    expect(surface()?.getAttribute('aria-busy')).toBe('true');
+    expect(surface()?.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
   });
 
   it('sin coincidencias muestra «Sin resultados»', async () => {
@@ -194,7 +199,7 @@ describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
 
     await typeAndSettle('zz');
 
-    expect(listbox()?.textContent).toContain('Sin resultados');
+    expect(surface()?.textContent).toContain('Sin resultados');
   });
 
   it('con hasMore, la banda «Afina la búsqueda» no sustituye la lista', async () => {
@@ -203,7 +208,7 @@ describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
     await typeAndSettle('al');
 
     expect(options()).toHaveLength(2);
-    expect(listbox()?.textContent).toContain('Mostrando los 2 más relevantes. Afina la búsqueda.');
+    expect(surface()?.textContent).toContain('Mostrando los 2 más relevantes. Afina la búsqueda.');
   });
 
   it('CA 6: un error deja el campo editable y ofrece «Reintentar»', async () => {
@@ -215,11 +220,11 @@ describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
 
     await typeAndSettle('al');
 
-    expect(listbox()?.textContent).toContain('No fue posible buscar.');
+    expect(surface()?.textContent).toContain('No fue posible buscar.');
     expect(input().disabled).toBe(false);
     expect(input().readOnly).toBe(false);
     expect(document.activeElement).toBe(input());
-    const retry = Array.from(listbox()!.querySelectorAll('button')).find(
+    const retry = Array.from(surface()!.querySelectorAll('button')).find(
       (button) => button.textContent === 'Reintentar',
     )!;
     await act(async () => retry.click());
@@ -235,7 +240,7 @@ describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
 
     await typeAndSettle('al');
     const retry = () =>
-      Array.from(listbox()!.querySelectorAll('button')).find(
+      Array.from(surface()!.querySelectorAll('button')).find(
         (button) => button.textContent === 'Reintentar',
       )!;
     expect(document.activeElement).toBe(input());
@@ -272,7 +277,7 @@ describe('Combobox: teclado y ARIA (§3.41.1, CA 3, 4 y 5)', () => {
     await flush(0);
     focusField();
     pressKey('Escape');
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
 
     pressKey('ArrowDown');
 
@@ -288,7 +293,7 @@ describe('Combobox: teclado y ARIA (§3.41.1, CA 3, 4 y 5)', () => {
     pressKey('Enter');
 
     expect(onValueChange).toHaveBeenCalledWith(ITEMS[1]);
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(input().value).toBe('Beta');
     expect(document.activeElement).toBe(input());
   });
@@ -303,7 +308,7 @@ describe('Combobox: teclado y ARIA (§3.41.1, CA 3, 4 y 5)', () => {
 
     pressKey('Escape');
 
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
@@ -314,7 +319,7 @@ describe('Combobox: teclado y ARIA (§3.41.1, CA 3, 4 y 5)', () => {
 
     pressKey('Tab');
 
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
@@ -376,7 +381,7 @@ describe('Combobox: teclado y ARIA (§3.41.1, CA 3, 4 y 5)', () => {
 
     act(() => void document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
 
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
   });
 
   it('renderOption pinta el contenido de la opción', async () => {
@@ -443,7 +448,7 @@ describe('Combobox: estados y campo (§3.41.1, CA 7 y 8)', () => {
     await typeAndSettle('al', 600);
 
     expect(input().disabled).toBe(true);
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onSearch).not.toHaveBeenCalled();
   });
 
@@ -456,7 +461,7 @@ describe('Combobox: estados y campo (§3.41.1, CA 7 y 8)', () => {
 
     expect(input().readOnly).toBe(true);
     expect(input().value).toBe('Beta');
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onSearch).not.toHaveBeenCalled();
     expect(document.querySelector('button[aria-label="Limpiar selección"]')).toBeNull();
   });
@@ -534,7 +539,7 @@ describe('ComboboxMulti', () => {
     act(() => options()[0]!.click());
 
     expect(onValueChange).toHaveBeenCalledWith([ITEMS[0]]);
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(input().value).toBe('');
     expect(document.querySelector('button[aria-label="Quitar Alfa"]')).not.toBeNull();
 
@@ -560,7 +565,7 @@ describe('ComboboxMulti', () => {
     focusField();
     await flush(600);
 
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onSearch).not.toHaveBeenCalled();
   });
 
@@ -620,14 +625,14 @@ describe('ComboboxMulti', () => {
 
     pressKey('Escape');
 
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onValueChange).not.toHaveBeenCalled();
   });
 });
 
 describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () => {
   const NOTHING: ComboboxResult<Supplier> = { items: [] };
-  const busy = () => listbox()?.getAttribute('aria-busy') === 'true';
+  const busy = () => surface()?.getAttribute('aria-busy') === 'true';
   const announced = () => document.querySelector('[aria-live="polite"]')?.textContent;
 
   async function type(text: string) {
@@ -648,12 +653,12 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     await flush(100);
     expect(onSearch).not.toHaveBeenCalled();
     expect(busy()).toBe(true);
-    expect(listbox()?.textContent).not.toContain('Sin resultados');
+    expect(surface()?.textContent).not.toContain('Sin resultados');
     expect(announced()).toBe('');
 
     await flush(200);
     expect(busy()).toBe(false);
-    expect(listbox()?.textContent).toContain('Sin resultados');
+    expect(surface()?.textContent).toContain('Sin resultados');
     expect(announced()).toBe('0 resultados');
   });
 
@@ -665,11 +670,11 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     await type('zzz');
 
     expect(busy()).toBe(true);
-    expect(listbox()?.textContent).not.toContain('Sin resultados');
+    expect(surface()?.textContent).not.toContain('Sin resultados');
     expect(announced()).toBe('0 resultados');
 
     await flush(300);
-    expect(listbox()?.textContent).toContain('Sin resultados');
+    expect(surface()?.textContent).toContain('Sin resultados');
   });
 
   it('múltiple: cerrar durante la espera y reabrir busca y termina', async () => {
@@ -682,7 +687,7 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
       pressKey('Escape');
     });
     await flush(1000);
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(onSearch).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -690,7 +695,7 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     });
     expect(busy()).toBe(true);
     await flush(300);
-    expect(listbox()?.textContent).toContain('Sin resultados');
+    expect(surface()?.textContent).toContain('Sin resultados');
   });
 
   it('simple: cerrar durante la espera y reabrir vuelve al umbral, sin quedar cargando', async () => {
@@ -707,7 +712,7 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     });
 
     expect(busy()).toBe(false);
-    expect(listbox()?.textContent).toContain('Escribe al menos 2 caracteres');
+    expect(surface()?.textContent).toContain('Escribe al menos 2 caracteres');
     expect(onSearch).not.toHaveBeenCalled();
   });
 
@@ -717,7 +722,7 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     await type('zz');
     await flush(300);
     await type('z');
-    expect(listbox()?.textContent).toContain('Escribe al menos 2 caracteres');
+    expect(surface()?.textContent).toContain('Escribe al menos 2 caracteres');
     await type('zz');
 
     expect(busy()).toBe(true);
@@ -731,12 +736,12 @@ describe('Combobox: «vacío» solo tras buscar ese texto (§5, S2 y S4)', () =>
     await type('zz ');
     await flush(1000);
     expect(busy()).toBe(false);
-    expect(listbox()?.textContent).toContain('No fue posible buscar.');
+    expect(surface()?.textContent).toContain('No fue posible buscar.');
 
     await type('zza');
     expect(busy()).toBe(true);
     await flush(300);
-    expect(listbox()?.textContent).toContain('No fue posible buscar.');
+    expect(surface()?.textContent).toContain('No fue posible buscar.');
   });
 });
 
@@ -880,7 +885,7 @@ describe('Combobox: Enter mientras se espera la respuesta a lo escrito', () => {
     await flush(200);
     expect(onSearch).toHaveBeenCalledTimes(1);
     expect(await consumed()).toBe(true);
-    expect(listbox()).not.toBeNull();
+    expect(surface()).not.toBeNull();
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
@@ -900,7 +905,7 @@ describe('Combobox: Enter mientras se espera la respuesta a lo escrito', () => {
     await act(async () => {
       pressKey('Escape');
     });
-    expect(listbox()).toBeNull();
+    expect(surface()).toBeNull();
     expect(await consumed()).toBe(false);
   });
 
@@ -920,7 +925,472 @@ describe('Combobox: Enter mientras se espera la respuesta a lo escrito', () => {
     render(<Single onSearch={never()} minChars={0} />);
     await focusField();
 
-    expect(listbox()?.getAttribute('aria-busy')).toBe('true');
+    expect(surface()?.getAttribute('aria-busy')).toBe('true');
     expect(await consumed()).toBe(false);
+  });
+});
+
+// --- Superficie por fase (§3.41.1 v2.70, CA 11 a 14) --------------------------------------------
+
+const liveRegion = () => document.querySelector<HTMLElement>('[aria-live]')!;
+const never = () =>
+  jest.fn((_query: string, _signal: AbortSignal) => new Promise<never>(() => undefined));
+const FIELDS: Array<[string, typeof Single | typeof Multi]> = [
+  ['simple', Single],
+  ['múltiple', Multi],
+];
+
+async function write(text: string, ms = 300) {
+  await act(async () => {
+    typeText(input(), text);
+  });
+  await flush(ms);
+}
+async function press(key: string) {
+  await act(async () => {
+    pressKey(key);
+  });
+}
+
+type SearchFn = NonNullable<ComboboxProps<Supplier>['onSearch']>;
+const PHASES: Array<[string, string, () => SearchFn, string]> = [
+  ['threshold', 'a', () => search(), 'Escribe al menos 2 caracteres'],
+  ['loading', 'al', never, 'Buscando…'],
+  ['results', 'al', () => search(), '3 resultados'],
+  ['empty', 'al', () => search({ items: [] }), '0 resultados'],
+  ['error', 'al', () => search(new Error('red')), 'No fue posible buscar.'],
+];
+
+describe.each(FIELDS)('%s: superficie por fase (§3.41.1, CA 11 a 14)', (_, Field) => {
+  it.each(PHASES)(
+    '%s: rol, ARIA del campo y región viva',
+    async (phase, text, makeSearch, said) => {
+      render(<Field onSearch={makeSearch()} />);
+      const region = liveRegion();
+      await focusField();
+      await write(text);
+
+      const isList = phase === 'results';
+      expect(surface()?.getAttribute('role')).toBe(isList ? 'listbox' : 'group');
+      expect(surface()?.tagName).toBe(isList ? 'UL' : 'DIV');
+      expect(surface()?.getAttribute('aria-busy')).toBe(phase === 'loading' ? 'true' : null);
+      expect(listbox() !== null).toBe(isList);
+      expect(input().getAttribute('aria-expanded')).toBe(String(isList));
+      expect(input().getAttribute('aria-controls')).toBe(isList ? surface()!.id : null);
+      expect(input().hasAttribute('aria-activedescendant')).toBe(isList);
+      expect(liveRegion()).toBe(region);
+      expect(region.textContent).toBe(said);
+      // La misma caja anclada en todas las fases, y pulsar en ella no cuenta como pulsar fuera.
+      expect(surface()!.className).toBe(listboxSurfaceClassName);
+      expect(surface()!.style.position).toBe('fixed');
+      act(() => void surface()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+      expect(surface()).not.toBeNull();
+      if (!isList) {
+        expect(surface()!.id).toBe('');
+        expect(
+          surface()!.querySelector('[aria-live], [role="status"], [role="alert"], li'),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it.each(PHASES.filter(([phase]) => phase !== 'results'))(
+    '%s: Escape cierra la superficie sin cerrar el diálogo; la segunda sí lo cierra (CA 14)',
+    async (_phase, text, makeSearch) => {
+      render(
+        <Dialog defaultOpen>
+          <DialogContent size="md">
+            <DialogHeader>
+              <DialogTitle>Despacho</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <Field onSearch={makeSearch()} />
+            </DialogBody>
+          </DialogContent>
+        </Dialog>,
+      );
+      await focusField();
+      await write(text);
+      expect(surface()).not.toBeNull();
+
+      await press('Escape');
+      expect(surface()).toBeNull();
+      expect(liveRegion().textContent).toBe('');
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+      await press('Escape');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    },
+  );
+
+  it('Escape desde «Reintentar» cierra y vuelve al campo', async () => {
+    render(<Field onSearch={search(new Error('red'))} />);
+    await focusField();
+    await write('al');
+    act(() => surface()!.querySelector('button')!.focus());
+
+    await press('Escape');
+
+    expect(surface()).toBeNull();
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('bajo el mínimo no cambia con cada tecla y al reabrir vuelve a anunciar', async () => {
+    render(<Field onSearch={search()} minChars={3} />);
+    await focusField();
+    await write('a', 0);
+    const said = liveRegion().firstChild;
+    expect(said?.textContent).toBe('Escribe al menos 3 caracteres');
+
+    await write('ab', 0);
+    expect(liveRegion().firstChild).toBe(said);
+
+    await press('Escape');
+    expect(liveRegion().textContent).toBe('');
+    await press('ArrowDown');
+    expect(liveRegion().textContent).toBe('Escribe al menos 3 caracteres');
+  });
+
+  it('en la espera previa, tras cerrar o tras un error la región queda vacía', async () => {
+    const onSearch = jest
+      .fn<(query: string, signal: AbortSignal) => Promise<ComboboxResult<Supplier>>>()
+      .mockResolvedValueOnce({ items: [] })
+      .mockRejectedValueOnce(new Error('red'));
+    render(<Field onSearch={onSearch} />);
+    await focusField();
+    await write('al');
+    await write('alf', 100);
+    expect(liveRegion().textContent).toBe('0 resultados');
+    await press('Escape');
+    await press('ArrowDown');
+    // El simple sin selección vacía el texto al cerrar; el múltiple lo conserva.
+    await write('alf', 0);
+    expect(liveRegion().textContent).toBe('');
+
+    await flush(300);
+    expect(liveRegion().textContent).toBe('No fue posible buscar.');
+    await write('alfa', 100);
+    expect(liveRegion().textContent).toBe('');
+  });
+});
+
+describe('Combobox: región viva cerrada y con la precarga (§3.41.1, CA 13)', () => {
+  it('cerrada queda vacía con la precarga en curso; al abrir, cargando', async () => {
+    render(<Single onSearch={never()} minChars={0} />);
+    await flush(0);
+    expect(liveRegion().textContent).toBe('');
+
+    await focusField();
+    expect(liveRegion().textContent).toBe('Buscando…');
+  });
+
+  it.each([
+    ['disabled', { disabled: true }],
+    ['readOnly', { readOnly: true }],
+  ])('%s queda vacía aunque la precarga responda', async (_, state) => {
+    render(<Single onSearch={search()} minChars={0} {...state} />);
+    await flush(0);
+    await focusField();
+    await press('ArrowDown');
+
+    expect(liveRegion().textContent).toBe('');
+  });
+
+  it('valor puesto desde fuera y sin ninguna búsqueda: al enfocar no anuncia recuento', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} value={ITEMS[0]!} />);
+    await focusField();
+    await flush(600);
+
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(liveRegion().textContent).toBe('');
+  });
+
+  it('con la precarga vacía sí anuncia el 0', async () => {
+    render(<Single onSearch={search({ items: [] })} minChars={0} value={ITEMS[0]!} />);
+    await flush(0);
+    await focusField();
+
+    expect(liveRegion().textContent).toBe('0 resultados');
+  });
+
+  it('tras elegir y volver a enfocar anuncia el recuento de las opciones cargadas', async () => {
+    render(<Single onSearch={search()} />);
+    await focusField();
+    await write('al');
+    await press('Enter');
+    // `queueMicrotask` va con los temporizadores falsos: sin avanzarlos, el foco no reabre.
+    await flush(0);
+    await act(async () => input().blur());
+    await focusField();
+
+    expect(liveRegion().textContent).toBe('3 resultados');
+  });
+
+  it('al abrir con opciones ya cargadas anuncia el recuento y elegir la vacía', async () => {
+    render(<Single onSearch={search()} minChars={0} />);
+    await flush(0);
+    expect(liveRegion().textContent).toBe('');
+
+    await focusField();
+    expect(liveRegion().textContent).toBe('3 resultados');
+    await press('Enter');
+    expect(liveRegion().textContent).toBe('');
+  });
+});
+
+// --- Foco y «Reintentar» (§3.41.1 v2.71, CA 15 a 19) --------------------------------------------
+
+/** Cajón abierto de verdad: si Escape lo cerrara, desaparecería. */
+function Drawer({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <OperationalSidePeek open={open} onOpenChange={setOpen} title="Despacho">
+      {children}
+    </OperationalSidePeek>
+  );
+}
+
+describe.each(FIELDS)('%s: foco y «Reintentar» (§3.41.1 v2.71)', (_, Field) => {
+  // `queueMicrotask` real, como en el navegador: corre antes de que React vuelva a pintar.
+  beforeEach(() => {
+    jest.useRealTimers();
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+  });
+
+  const button = (name: string) =>
+    Array.from(document.querySelectorAll('button')).find((node) => node.textContent === name)!;
+  const retry = () => button('Reintentar');
+  const focused = () => document.activeElement;
+  async function tab(shiftKey = false) {
+    await act(async () => {
+      pressKey('Tab', { shiftKey });
+    });
+  }
+  /** Activar un botón: la persona lo enfoca y el navegador emite `click` (también con Enter y Espacio). */
+  async function activate(node: HTMLButtonElement) {
+    await act(async () => node.focus());
+    await act(async () => node.click());
+  }
+
+  function deferred() {
+    const pending: Array<{
+      resolve: (result: ComboboxResult<Supplier>) => void;
+      reject: (error: Error) => void;
+    }> = [];
+    const onSearch = jest.fn(
+      (_query: string, _signal: AbortSignal) =>
+        new Promise<ComboboxResult<Supplier>>((resolve, reject) => {
+          pending.push({ resolve, reject });
+        }),
+    );
+    return {
+      onSearch,
+      fail: () => act(async () => pending.at(-1)!.reject(new Error('red'))),
+      answer: () => act(async () => pending.at(-1)!.resolve({ items: ITEMS })),
+    };
+  }
+
+  const PLACES: Array<[string, (node: ReactNode) => ReactNode]> = [
+    ['suelto', (node) => node],
+    [
+      'en un diálogo',
+      (node) => (
+        <Dialog defaultOpen>
+          <DialogContent size="md">
+            <DialogBody>{node}</DialogBody>
+          </DialogContent>
+        </Dialog>
+      ),
+    ],
+    ['en un cajón', (node) => <Drawer>{node}</Drawer>],
+  ];
+
+  describe.each(PLACES)('%s', (place, wrap) => {
+    /** Monta y deja que la capa ponga su foco inicial antes de actuar. */
+    async function mount(node: ReactNode) {
+      render(wrap(node));
+      await flush(100);
+    }
+
+    async function failedSearch(onSearch: SearchFn) {
+      await mount(
+        <>
+          <button type="button">Antes</button>
+          <Field onSearch={onSearch} />
+          <button type="button">Después</button>
+        </>,
+      );
+      await focusField();
+      await write('al');
+      expect(surface()?.textContent).toContain('No fue posible buscar.');
+    }
+
+    it('CA 15: activar «Reintentar» lleva el foco al campo y deja la superficie abierta', async () => {
+      const server = deferred();
+      await mount(<Field onSearch={server.onSearch} />);
+      await focusField();
+      await write('al');
+      await server.fail();
+      expect(focused()).toBe(input());
+      await act(async () => retry().focus());
+      expect(pressKey('Enter')).toBe(false);
+      expect(pressKey(' ')).toBe(false);
+
+      await activate(retry());
+
+      expect(focused()).toBe(input());
+      expect(surface()?.getAttribute('aria-busy')).toBe('true');
+      expect(server.onSearch).toHaveBeenCalledTimes(2);
+
+      await server.answer();
+      expect(focused()).toBe(input());
+      expect(options()).toHaveLength(3);
+    });
+
+    it('CA 16: si falla el reintento, el foco pasa a «Reintentar» y Escape no cierra la capa', async () => {
+      await failedSearch(search(new Error('red')));
+      expect(focused()).toBe(input());
+
+      await activate(retry());
+      expect(focused()).toBe(retry());
+
+      await activate(retry());
+      expect(focused()).toBe(retry());
+
+      await press('Escape');
+      expect(surface()).toBeNull();
+      expect(focused()).toBe(input());
+      expect(document.querySelector('[role="dialog"]') !== null).toBe(place !== 'suelto');
+    });
+
+    it('CA 17: Tab entra a «Reintentar», Mayús+Tab vuelve y desde el campo va al anterior', async () => {
+      const onSearch = search(new Error('red'));
+      await failedSearch(onSearch);
+
+      await tab();
+      expect(focused()).toBe(retry());
+      expect(surface()).not.toBeNull();
+
+      await tab(true);
+      expect(focused()).toBe(input());
+      expect(surface()).not.toBeNull();
+      await flush(600);
+      expect(onSearch).toHaveBeenCalledTimes(1);
+
+      await tab(true);
+      expect(surface()).toBeNull();
+      expect(focused()).toBe(button('Antes'));
+    });
+
+    it('CA 18: Tab desde «Reintentar» cierra y sigue al control posterior sin reabrir', async () => {
+      await failedSearch(search(new Error('red')));
+      await tab();
+
+      await tab();
+
+      expect(surface()).toBeNull();
+      expect(focused()).toBe(button('Después'));
+    });
+
+    it('con el campo como único control, Mayús+Tab cierra y el foco no se pierde (trampa de foco)', async () => {
+      await mount(<Field onSearch={search(new Error('red'))} />);
+      await focusField();
+      await write('al');
+
+      await tab(true);
+
+      expect(surface()).toBeNull();
+      expect(focused()).not.toBe(document.body);
+    });
+
+    it('CA 19: Escape desde «Reintentar» cierra solo la superficie, sin reabrir', async () => {
+      await failedSearch(search(new Error('red')));
+      await tab();
+
+      await press('Escape');
+
+      expect(surface()).toBeNull();
+      expect(focused()).toBe(input());
+      expect(document.querySelector('[role="dialog"]') !== null).toBe(place !== 'suelto');
+
+      // La segunda pulsación ya sigue su camino y cierra la capa.
+      await press('Escape');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+  });
+
+  it('si la persona movió el foco durante el reintento, no se le quita', async () => {
+    const server = deferred();
+    render(
+      <>
+        <Field onSearch={server.onSearch} />
+        <button type="button">Después</button>
+      </>,
+    );
+    await focusField();
+    await write('al');
+    await server.fail();
+    await activate(retry());
+    await act(async () => button('Después').focus());
+
+    await server.fail();
+
+    expect(retry()).toBeDefined();
+    expect(focused()).toBe(button('Después'));
+  });
+
+  it('si la persona cambió el texto durante el reintento, el foco sigue en el campo', async () => {
+    const server = deferred();
+    render(<Field onSearch={server.onSearch} />);
+    await focusField();
+    await write('al');
+    await server.fail();
+    await activate(retry());
+
+    await write('alf', 0);
+    await server.fail();
+    expect(focused()).toBe(input());
+
+    await flush(300);
+    await server.fail();
+    expect(focused()).toBe(input());
+  });
+
+  it('un texto nuevo que falla tras un reintento fallido no mueve el foco', async () => {
+    render(<Field onSearch={search(new Error('red'))} />);
+    await focusField();
+    await write('al');
+    await activate(retry());
+    await act(async () => input().focus());
+
+    await write('alf');
+
+    expect(surface()?.textContent).toContain('No fue posible buscar.');
+    expect(focused()).toBe(input());
+  });
+});
+
+describe('Combobox: reintento de la precarga con selección (§3.41.1 v2.71, CA 16 y 18)', () => {
+  beforeEach(() => {
+    jest.useRealTimers();
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+  });
+
+  it('falla y enfoca «Reintentar»; Tab cierra y deja el foco en «Limpiar selección»', async () => {
+    render(<Single onSearch={search(new Error('red'))} minChars={0} value={ITEMS[0]!} />);
+    await flush(0);
+    await focusField();
+    const retry = () => surface()!.querySelector('button')!;
+
+    await act(async () => retry().focus());
+    await act(async () => retry().click());
+    expect(document.activeElement).toBe(retry());
+
+    await act(async () => {
+      pressKey('Tab');
+    });
+    expect(surface()).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Limpiar selección');
   });
 });

@@ -4,7 +4,7 @@
  * HTTP simulado; datos ficticios; sin PII.
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { mockCompanyZone } from './helpers/company-time';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
@@ -382,7 +382,24 @@ test.describe('Detalle de la tarea', () => {
 
       await page.getByRole('button', { name: /Más filtros/u }).click();
       found.push(...(await violations('filtros')));
+
+      // Contrato DS §3.41.1, CA 14 y 17: en un cajón, la trampa de Tab no saca el foco de «Reintentar».
+      const failSearch = (route: Route) => route.fulfill({ status: 500, json: {} });
+      await page.route(/\/api\/v1\/users\/search/u, failSearch);
+      const filters = page.getByRole('dialog', { name: 'Más filtros' });
+      await filters.getByRole('combobox', { name: 'Responsable' }).fill('Falla');
+      const retryFilter = page.getByRole('button', { name: 'Reintentar' });
+      await expect(retryFilter).toBeVisible();
+      found.push(...(await violations('filtros con error')));
+      await page.keyboard.press('Tab');
+      await expect(retryFilter).toBeFocused();
       await page.keyboard.press('Escape');
+      await expect(retryFilter).toHaveCount(0);
+      await expect(filters).toBeVisible();
+      await page.unroute(/\/api\/v1\/users\/search/u, failSearch);
+
+      await page.keyboard.press('Escape');
+      await expect(filters).toHaveCount(0);
       await rowTitle(page, 1).click();
       await expect(dialog(page).getByRole('link', { name: 'Ver visita' })).toBeVisible();
       found.push(...(await violations('detalle')));
@@ -404,9 +421,12 @@ test.describe('Detalle de la tarea', () => {
       const held = new Promise<void>((resolve) => {
         release = resolve;
       });
+      // Y el reintento de «Falla», para ver dónde está el foco mientras busca.
+      let retryHeld: Promise<void> | undefined;
       await page.route(/\/api\/v1\/users\/search/u, async (route) => {
         const query = new URL(route.request().url()).searchParams.get('q');
         if (query === 'Persona') await held;
+        if (query === 'Falla') await retryHeld;
         const data =
           query === 'Persona'
             ? [{ id: uid(10), label: 'Técnico de ejemplo B', sublabel: null }]
@@ -456,6 +476,30 @@ test.describe('Detalle de la tarea', () => {
       await expect(panel.getByRole('button', { name: 'Reintentar' })).toBeVisible();
       await audit('error');
       expect(found).toEqual([]);
+
+      // Contrato DS §3.41.1 v2.71: «Reintentar» por teclado, con un motivo ya escrito.
+      const reason = reassign.getByRole('textbox', { name: 'Motivo (opcional)' });
+      const retry = panel.getByRole('button', { name: 'Reintentar' });
+      await reason.fill('Cambio de turno');
+      await search.focus();
+      await page.keyboard.press('Tab');
+      await expect(retry).toBeFocused();
+
+      let failAgain = () => {};
+      retryHeld = new Promise<void>((resolve) => {
+        failAgain = resolve;
+      });
+      await page.keyboard.press('Enter');
+      await expect(panel).toHaveAttribute('aria-busy', 'true');
+      await expect(search).toBeFocused();
+      failAgain();
+      await expect(retry).toBeFocused();
+
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await expect(search).toBeFocused();
+      await expect(reassign).toBeVisible();
+      await expect(reason).toHaveValue('Cambio de turno');
     });
   }
 });

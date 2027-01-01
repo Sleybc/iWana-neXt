@@ -119,7 +119,6 @@ type Phase = 'closed' | 'threshold' | 'loading' | 'results' | 'empty' | 'error';
 
 interface LookupOptions<T> {
   onSearch: ComboboxBaseProps<T>['onSearch'];
-  labels: ComboboxLabels<T>;
   minChars: number;
   debounceMs: number;
   disabled: boolean;
@@ -129,11 +128,11 @@ interface LookupOptions<T> {
   searchable: boolean;
   /** Con `minChars` 0, carga la lista al montar para mostrarla al abrir. */
   preload: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
 }
 
 function useLookup<T>({
   onSearch,
-  labels,
   minChars,
   debounceMs,
   disabled,
@@ -141,6 +140,7 @@ function useLookup<T>({
   trimmed,
   searchable,
   preload,
+  inputRef,
 }: LookupOptions<T>) {
   const [items, setItems] = React.useState<T[]>([]);
   const [hasMore, setHasMore] = React.useState(false);
@@ -148,17 +148,17 @@ function useLookup<T>({
   const [error, setError] = React.useState(false);
   /** Texto de la última búsqueda que respondió bien: solo de ella puede salir «vacío». */
   const [settledQuery, setSettledQuery] = React.useState<string | null>(null);
-  const [announcement, setAnnouncement] = React.useState('');
   const retryRef = React.useRef<HTMLButtonElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
   /** El precargado no lo aborta el efecto de búsqueda al cerrar. */
   const preloadAbortRef = React.useRef<AbortController | null>(null);
   const requestIdRef = React.useRef(0);
-  const failedRetriesRef = React.useRef(0);
+  /** Reintentos que fallaron sin que cambiara el texto: cada uno lleva el foco a «Reintentar». */
+  const [retryFailures, setRetryFailures] = React.useState(0);
+  const trimmedRef = React.useRef(trimmed);
+  trimmedRef.current = trimmed;
   const onSearchRef = React.useRef(onSearch);
   onSearchRef.current = onSearch;
-  const labelsRef = React.useRef(labels);
-  labelsRef.current = labels;
 
   const meetsThreshold = trimmed.length >= minChars;
 
@@ -183,8 +183,9 @@ function useLookup<T>({
   }, [abortPending]);
 
   const execute = React.useCallback(
-    async (query: string, kind: 'user' | 'preload' = 'user') => {
-      if (kind === 'user') {
+    async (query: string, kind: 'user' | 'preload' | 'retry' = 'user') => {
+      const fieldText = trimmedRef.current;
+      if (kind !== 'preload') {
         abortPending();
       }
       const controller = new AbortController();
@@ -197,7 +198,6 @@ function useLookup<T>({
 
       setLoading(true);
       setError(false);
-      setAnnouncement(labelsRef.current.searching);
 
       try {
         const result = await onSearchRef.current(query, controller.signal);
@@ -209,8 +209,6 @@ function useLookup<T>({
         setSettledQuery(query);
         setHasMore(more);
         setLoading(false);
-        setAnnouncement(labelsRef.current.count({ items: result.items, hasMore: more }));
-        failedRetriesRef.current = 0;
       } catch (err) {
         if (controller.signal.aborted || requestId !== requestIdRef.current) {
           return;
@@ -223,10 +221,8 @@ function useLookup<T>({
         setHasMore(false);
         setLoading(false);
         setError(true);
-        setAnnouncement('');
-        // CA-PICK: el primer fallo deja el foco en el campo; el segundo lo lleva a «Reintentar».
-        if (failedRetriesRef.current > 0) {
-          queueMicrotask(() => retryRef.current?.focus());
+        if (kind === 'retry' && trimmedRef.current === fieldText) {
+          setRetryFailures((failures) => failures + 1);
         }
       }
     },
@@ -249,7 +245,6 @@ function useLookup<T>({
     if (!meetsThreshold) {
       abortPending();
       reset();
-      setAnnouncement('');
       return;
     }
     if (debounceMs <= 0) {
@@ -278,26 +273,32 @@ function useLookup<T>({
 
   const retry = React.useCallback(
     (query: string) => {
-      failedRetriesRef.current += 1;
-      void execute(query);
+      void execute(query, 'retry');
     },
     [execute],
   );
+
+  // En un efecto: el botón ya está montado. Solo si la persona sigue en el campo.
+  React.useEffect(() => {
+    if (retryFailures > 0 && document.activeElement === inputRef.current) {
+      retryRef.current?.focus();
+    }
+  }, [retryFailures, inputRef]);
 
   return {
     items,
     hasMore,
     loading,
     error,
-    announcement,
     meetsThreshold,
+    /** Alguna búsqueda (o la precarga) respondió bien y sigue vigente. */
+    answered: settledQuery !== null,
     /** El texto a buscar todavía no tiene respuesta (espera previa o petición en curso). */
     unsearched: searchable && settledQuery !== trimmed,
     retryRef,
     abortPending,
     cancel,
     setError,
-    setAnnouncement,
     reset,
     retry,
   };
@@ -318,6 +319,69 @@ function phaseOf(
   return lookup.unsearched ? 'loading' : 'empty';
 }
 
+// --- Anuncio y ARIA por fase (§3.41.1, «Superficie por fase») ----------------------------------
+
+/** Texto de la región viva. */
+function useAnnouncement<T>(
+  phase: Phase,
+  {
+    items,
+    hasMore,
+    loading,
+    answered,
+  }: { items: readonly T[]; hasMore: boolean; loading: boolean; answered: boolean },
+  labels: ComboboxLabels<T>,
+): string {
+  /** Recuento que se conserva durante la espera previa a la consulta siguiente. */
+  const countRef = React.useRef('');
+  // Sin respuesta no hay recuento: una selección puesta desde fuera llega a «vacío» sin buscar.
+  if (phase === 'results' || (phase === 'empty' && answered)) {
+    countRef.current = labels.count({ items, hasMore });
+    return countRef.current;
+  }
+  if (phase === 'loading' && !loading) return countRef.current;
+  countRef.current = '';
+  if (phase === 'threshold') return labels.minChars;
+  if (phase === 'error') return labels.error;
+  return phase === 'loading' ? labels.searching : '';
+}
+
+/** El campo solo se declara expandido, y apunta a la lista, cuando hay `listbox`. */
+function popupAria(phase: Phase, listboxId: string) {
+  const expanded = phase === 'results';
+  return { 'aria-expanded': expanded, 'aria-controls': expanded ? listboxId : undefined };
+}
+
+// --- Foco y «Reintentar» (§3.41.1 v2.71) -------------------------------------------------------
+
+/**
+ * Tab desde el campo: en error entra a «Reintentar»; en lo demás cierra ya, antes de que la trampa
+ * de foco de la capa cuente el botón que se va a desmontar.
+ */
+function tabFromField(
+  event: React.KeyboardEvent,
+  phase: Phase,
+  retry: HTMLButtonElement | null,
+  close: () => void,
+): void {
+  if (phase === 'error' && !event.shiftKey && retry) {
+    event.preventDefault();
+    retry.focus();
+    return;
+  }
+  flushSync(close);
+}
+
+/** Teclas con el foco en «Reintentar», lo único enfocable de la superficie. */
+function keyFromRetry(event: React.KeyboardEvent, close: () => void, focusField: () => void): void {
+  if (event.key !== 'Escape' && event.key !== 'Tab') return;
+  // Mayús+Tab vuelve al campo con la superficie abierta; Tab sigue su camino desde el campo.
+  const backToField = event.key === 'Tab' && event.shiftKey;
+  if (!backToField) flushSync(close);
+  if (backToField || event.key === 'Escape') event.preventDefault();
+  focusField();
+}
+
 // --- Lista -------------------------------------------------------------------------------------
 
 function optionDomId(listboxId: string, key: string): string {
@@ -331,9 +395,9 @@ interface ListboxProps<T> {
   label: string;
   multi: boolean;
   anchorRef: React.RefObject<HTMLElement | null>;
-  /** Cierra la lista y devuelve el foco al campo (Escape o Tab con el foco dentro de la lista). */
-  onDismiss: (key: 'Escape' | 'Tab') => void;
-  listRef: React.RefObject<HTMLUListElement | null>;
+  /** Teclas que llegan de «Reintentar». */
+  onKeyDown: (event: React.KeyboardEvent) => void;
+  listRef: React.RefObject<HTMLElement | null>;
   phase: Phase;
   /** Las opciones son de un texto anterior: se ven, pero no se eligen. */
   stale: boolean;
@@ -352,13 +416,16 @@ interface ListboxProps<T> {
   onRetry: () => void;
 }
 
-/** Lista flotante: en la capa modal si la hay (la trampa de Tab de la capa la ve) y si no, en `body`. */
+/**
+ * Superficie flotante: en la capa modal si la hay (la trampa de Tab de la capa la ve) y si no, en
+ * `body`. Es `listbox` solo con opciones; sin ellas, un panel de mensaje (`group`).
+ */
 function ComboboxListbox<T>({
   id,
   label,
   multi,
   anchorRef,
-  onDismiss,
+  onKeyDown,
   listRef,
   phase,
   stale,
@@ -382,50 +449,41 @@ function ComboboxListbox<T>({
     return null;
   }
 
+  const isList = phase === 'results';
+  const Surface: React.ElementType = isList ? 'ul' : 'div';
+
   return createPortal(
-    <ul
-      ref={listRef}
-      id={id}
-      role="listbox"
+    <Surface
+      ref={(node: HTMLElement | null) => {
+        listRef.current = node;
+      }}
+      id={isList ? id : undefined}
+      role={isList ? 'listbox' : 'group'}
       aria-label={label}
-      aria-multiselectable={multi ? true : undefined}
+      aria-multiselectable={isList && multi ? true : undefined}
       aria-busy={phase === 'loading' || undefined}
       className={listboxSurfaceClassName}
       style={style}
-      onKeyDown={(event) => {
-        // El foco llega aquí solo con «Reintentar»: Escape y Tab cierran y vuelven al campo.
-        if (event.key === 'Escape' || event.key === 'Tab') {
-          if (event.key === 'Escape') event.preventDefault();
-          onDismiss(event.key);
-        }
-      }}
+      onKeyDown={onKeyDown}
     >
-      {phase === 'threshold' ? (
-        <li role="presentation" className={messageClassName}>
-          {labels.minChars}
-        </li>
-      ) : null}
+      {phase === 'threshold' ? <div className={messageClassName}>{labels.minChars}</div> : null}
       {phase === 'loading' ? (
-        <li role="presentation" className="space-y-2 px-3 py-3" aria-hidden="true">
+        <div className="space-y-2 px-3 py-3" aria-hidden="true">
           <SkeletonBlock className="h-4 w-3/4" />
           <SkeletonBlock className="h-4 w-1/2" />
           <SkeletonBlock className="h-4 w-2/3" />
-        </li>
+        </div>
       ) : null}
-      {phase === 'empty' ? (
-        <li role="presentation" className={messageClassName}>
-          {labels.empty}
-        </li>
-      ) : null}
+      {phase === 'empty' ? <div className={messageClassName}>{labels.empty}</div> : null}
       {phase === 'error' ? (
-        <li role="presentation" className="space-y-2 px-3 py-3">
+        <div className="space-y-2 px-3 py-3">
           <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {labels.error}
           </p>
           <Button ref={retryRef} type="button" variant="secondary" size="sm" onClick={onRetry}>
             {labels.retry}
           </Button>
-        </li>
+        </div>
       ) : null}
       {phase === 'results'
         ? items.map((item, index) => {
@@ -477,7 +535,7 @@ function ComboboxListbox<T>({
           {labels.truncated(items.length)}
         </li>
       ) : null}
-    </ul>,
+    </Surface>,
     portalContainer ?? document.body,
   );
 }
@@ -520,7 +578,7 @@ export function Combobox<T>({
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
-  const listRef = React.useRef<HTMLUListElement | null>(null);
+  const listRef = React.useRef<HTMLElement | null>(null);
   const optionRefs = React.useRef<Array<HTMLDivElement | null>>([]);
   /** Evita reabrir la lista cuando elegir o limpiar devuelve el foco al campo. */
   const suppressOpenOnFocusRef = React.useRef(false);
@@ -539,7 +597,6 @@ export function Combobox<T>({
 
   const lookup = useLookup<T>({
     onSearch,
-    labels,
     minChars,
     debounceMs,
     disabled: !interactive,
@@ -547,8 +604,9 @@ export function Combobox<T>({
     trimmed,
     searchable: userEdited,
     preload: true,
+    inputRef,
   });
-  const { items, hasMore, retryRef, setError, setAnnouncement } = lookup;
+  const { items, hasMore, retryRef, setError } = lookup;
 
   // Un resultado nuevo (o la lista vacía) devuelve la opción activa a la primera.
   React.useEffect(() => {
@@ -562,8 +620,9 @@ export function Combobox<T>({
     setUserEdited(false);
   }, [valueLabel, editing]);
 
-  const phase = phaseOf(open, lookup);
   const showList = open && interactive;
+  const phase = phaseOf(showList, lookup);
+  const announcement = useAnnouncement(phase, lookup, labels);
   const activeItem = phase === 'results' ? items[activeIndex] : undefined;
   const activeDescendant =
     activeItem && !lookup.unsearched ? optionDomId(listboxId, getKey(activeItem)) : undefined;
@@ -622,7 +681,6 @@ export function Combobox<T>({
     setEditing(false);
     setOpen(false);
     lookup.reset();
-    setAnnouncement('');
     lookup.abortPending();
     focusInputWithoutOpening();
   }
@@ -674,14 +732,8 @@ export function Combobox<T>({
       return;
     }
     if (event.key === 'Tab') {
-      closeList(true);
+      tabFromField(event, phase, retryRef.current, () => closeList(true));
     }
-  }
-
-  function dismissFromList(key: 'Escape' | 'Tab') {
-    flushSync(() => closeList(true));
-    if (key === 'Escape') focusInputWithoutOpening();
-    else inputRef.current?.focus();
   }
 
   return (
@@ -691,8 +743,7 @@ export function Combobox<T>({
         id={inputId}
         label={label}
         role="combobox"
-        aria-expanded={showList}
-        aria-controls={listboxId}
+        {...popupAria(phase, listboxId)}
         aria-activedescendant={activeDescendant}
         aria-autocomplete="list"
         aria-describedby={mergeAriaDescribedBy(describedBy, liveId)}
@@ -735,7 +786,7 @@ export function Combobox<T>({
       />
 
       <div id={liveId} className="sr-only" aria-live="polite" aria-atomic="true">
-        {lookup.announcement}
+        {announcement}
       </div>
 
       {showList ? (
@@ -744,7 +795,9 @@ export function Combobox<T>({
           label={labels.listbox}
           multi={false}
           anchorRef={inputRef}
-          onDismiss={dismissFromList}
+          onKeyDown={(event) =>
+            keyFromRetry(event, () => closeList(true), focusInputWithoutOpening)
+          }
           listRef={listRef}
           phase={phase}
           stale={lookup.unsearched}
@@ -760,7 +813,11 @@ export function Combobox<T>({
           isSelected={(item) => value !== null && getKey(item) === getKey(value)}
           onPick={pick}
           retryRef={retryRef}
-          onRetry={() => lookup.retry(userEdited ? trimmed : '')}
+          onRetry={() => {
+            // Antes de que el botón se desmonte, para que el foco no caiga en `<body>`.
+            focusInputWithoutOpening();
+            lookup.retry(userEdited ? trimmed : '');
+          }}
         />
       ) : null}
     </div>
@@ -802,7 +859,7 @@ export function ComboboxMulti<T>({
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
-  const listRef = React.useRef<HTMLUListElement | null>(null);
+  const listRef = React.useRef<HTMLElement | null>(null);
   const optionRefs = React.useRef<Array<HTMLDivElement | null>>([]);
   const suppressOpenOnFocusRef = React.useRef(false);
 
@@ -816,7 +873,6 @@ export function ComboboxMulti<T>({
 
   const lookup = useLookup<T>({
     onSearch,
-    labels,
     minChars,
     debounceMs,
     disabled: !interactive,
@@ -824,6 +880,7 @@ export function ComboboxMulti<T>({
     trimmed,
     searchable: true,
     preload: false,
+    inputRef,
   });
   const { items, hasMore, retryRef, setError } = lookup;
 
@@ -831,8 +888,9 @@ export function ComboboxMulti<T>({
     setActiveIndex(0);
   }, [items]);
 
-  const phase = phaseOf(open, lookup);
   const showList = open && interactive;
+  const phase = phaseOf(showList, lookup);
+  const announcement = useAnnouncement(phase, lookup, labels);
   const activeItem = phase === 'results' ? items[activeIndex] : undefined;
   const activeDescendant =
     activeItem && !lookup.unsearched ? optionDomId(listboxId, getKey(activeItem)) : undefined;
@@ -938,14 +996,8 @@ export function ComboboxMulti<T>({
       return;
     }
     if (event.key === 'Tab') {
-      closeList();
+      tabFromField(event, phase, retryRef.current, closeList);
     }
-  }
-
-  function dismissFromList(key: 'Escape' | 'Tab') {
-    flushSync(() => closeList());
-    if (key === 'Escape') focusInputWithoutOpening();
-    else inputRef.current?.focus();
   }
 
   return (
@@ -977,8 +1029,7 @@ export function ComboboxMulti<T>({
         ref={inputRef}
         id={inputId}
         role="combobox"
-        aria-expanded={showList}
-        aria-controls={listboxId}
+        {...popupAria(phase, listboxId)}
         aria-activedescendant={activeDescendant}
         aria-autocomplete="list"
         aria-describedby={mergeAriaDescribedBy(describedBy, liveId)}
@@ -1005,7 +1056,7 @@ export function ComboboxMulti<T>({
       />
 
       <div id={liveId} className="sr-only" aria-live="polite" aria-atomic="true">
-        {lookup.announcement}
+        {announcement}
       </div>
 
       {showList ? (
@@ -1014,7 +1065,7 @@ export function ComboboxMulti<T>({
           label={labels.listbox}
           multi
           anchorRef={inputRef}
-          onDismiss={dismissFromList}
+          onKeyDown={(event) => keyFromRetry(event, closeList, focusInputWithoutOpening)}
           listRef={listRef}
           phase={phase}
           stale={lookup.unsearched}
@@ -1030,7 +1081,10 @@ export function ComboboxMulti<T>({
           isSelected={(item) => selectedKeys.has(getKey(item))}
           onPick={toggle}
           retryRef={retryRef}
-          onRetry={() => lookup.retry(trimmed)}
+          onRetry={() => {
+            focusInputWithoutOpening();
+            lookup.retry(trimmed);
+          }}
         />
       ) : null}
     </div>

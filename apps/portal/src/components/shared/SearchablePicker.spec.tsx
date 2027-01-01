@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import {
   SearchableMultiPicker,
   SearchablePicker,
@@ -25,6 +26,13 @@ function mockSearch(
   }
   return jest.fn(async (_q: string, _signal: AbortSignal) => result);
 }
+
+const PANEL = { name: 'Resultados de proveedores' } as const;
+
+/** Panel de mensaje: la superficie abierta sin opciones (DS §3.41.1). */
+const messagePanel = () => screen.getByRole('group', PANEL);
+/** La superficie abierta en cualquier fase. */
+const surface = () => screen.queryByRole('listbox') ?? screen.queryByRole('group', PANEL);
 
 describe('SearchablePicker', () => {
   beforeEach(() => {
@@ -64,8 +72,8 @@ describe('SearchablePicker', () => {
     await flushDebounce(500);
 
     expect(onSearch).not.toHaveBeenCalled();
-    expect(screen.getByText('Escribe al menos 2 caracteres')).toBeInTheDocument();
-    expect(screen.getByRole('listbox')).toHaveAttribute('aria-label', 'Resultados de proveedores');
+    expect(within(messagePanel()).getByText('Escribe al menos 2 caracteres')).toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
   it('CA-PICK-02: debounce 300 ms antes de onSearch', async () => {
@@ -146,10 +154,10 @@ describe('SearchablePicker', () => {
     await typeQuery(screen.getByRole('combobox', { name: 'Proveedor' }), 'al');
     await flushDebounce();
 
-    const listbox = screen.getByRole('listbox');
-    expect(listbox).toHaveAttribute('aria-busy', 'true');
+    expect(messagePanel()).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByText('No hay proveedores que coincidan')).not.toBeInTheDocument();
-    expect(within(listbox).queryByRole('option')).not.toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
 
     await act(async () => {
       resolveSearch({ items: [ITEMS[0]!], total: 1 });
@@ -183,7 +191,7 @@ describe('SearchablePicker', () => {
       option.click();
     });
     expect(onChange).toHaveBeenCalledWith(ITEMS[0]);
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(surface()).not.toBeInTheDocument();
   });
 
   it('S4: vacío de búsqueda distinto del umbral', async () => {
@@ -224,9 +232,12 @@ describe('SearchablePicker', () => {
     await typeQuery(screen.getByRole('combobox', { name: 'Proveedor' }), 'al');
     await flushDebounce();
 
-    expect(await screen.findByText('No fue posible cargar proveedores.')).toBeInTheDocument();
+    const panel = await screen.findByRole('group', PANEL);
+    expect(
+      await within(panel).findByText('No fue posible cargar proveedores.'),
+    ).toBeInTheDocument();
     const retry = screen.getByRole('button', { name: 'Reintentar' });
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 
     await act(async () => {
       retry.click();
@@ -288,7 +299,7 @@ describe('SearchablePicker', () => {
     await flushDebounce();
     await screen.findByRole('listbox');
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(surface()).not.toBeInTheDocument();
   });
 
   it('a11y: combobox + aria-activedescendant + live region tras estabilizar', async () => {
@@ -413,14 +424,18 @@ describe('SearchablePicker', () => {
     );
 
     await waitFor(() => {
-      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(surface()).not.toBeInTheDocument();
     });
 
     await act(async () => {
       fireEvent.focus(screen.getByRole('combobox', { name: 'Proveedor' }));
     });
 
-    expect(await screen.findByText('No fue posible cargar proveedores.')).toBeInTheDocument();
+    expect(
+      await within(await screen.findByRole('group', PANEL)).findByText(
+        'No fue posible cargar proveedores.',
+      ),
+    ).toBeInTheDocument();
     await act(async () => {
       screen.getByRole('button', { name: 'Reintentar' }).click();
     });
@@ -449,7 +464,7 @@ describe('SearchablePicker', () => {
     expect(input).toBeDisabled();
     await flushDebounce(500);
     expect(onSearch).not.toHaveBeenCalled();
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(surface()).not.toBeInTheDocument();
   });
 });
 
@@ -503,7 +518,7 @@ describe('SearchableMultiPicker', () => {
 
     // Sin S1 tapando las acciones del formulario padre tras añadir.
     expect(input).toHaveValue('');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(surface()).not.toBeInTheDocument();
     expect(screen.queryByText('Escribe al menos 2 caracteres')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quitar Proveedor Alfa' })).toBeInTheDocument();
 
@@ -531,7 +546,7 @@ describe('SearchableMultiPicker', () => {
 
     await user.click(screen.getByRole('combobox'));
 
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(surface()).not.toBeInTheDocument();
     expect(screen.queryByText('Escribe al menos 2 caracteres')).not.toBeInTheDocument();
     expect(onSearch).not.toHaveBeenCalled();
   });
@@ -555,5 +570,71 @@ describe('SearchableMultiPicker', () => {
     await user.click(input);
     await user.keyboard('{Backspace}');
     expect(onChange).toHaveBeenCalledWith([ITEMS[0]]);
+  });
+});
+
+describe('SearchablePicker y SearchableMultiPicker: axe por fase (DS §3.41.1, CA 11)', () => {
+  const pending = () => new Promise<SearchablePickerSearchResult>(() => undefined);
+  const PHASES: Array<[string, string, () => Promise<SearchablePickerSearchResult>]> = [
+    ['threshold', 'p', pending],
+    ['loading', 'pr', pending],
+    ['results', 'pr', async () => ({ items: ITEMS, total: 40 })],
+    ['empty', 'pr', async () => ({ items: [], total: 0 })],
+    [
+      'error',
+      'pr',
+      async () => {
+        throw new Error('network');
+      },
+    ],
+  ];
+  // Espera por contenido, no por rol: así es axe quien juzga la superficie.
+  const READY: Record<string, () => unknown> = {
+    threshold: () => screen.getAllByText('Escribe al menos 2 caracteres'),
+    loading: () => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull(),
+    results: () => screen.getByRole('option', { name: /Proveedor Alfa/i }),
+    empty: () => screen.getAllByText('No hay proveedores que coincidan'),
+    error: () => screen.getByRole('button', { name: 'Reintentar' }),
+  };
+
+  async function expectNoViolations(phase: string, text: string) {
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox', { name: 'Proveedor' }), text);
+    await waitFor(() => READY[phase]!());
+
+    // `region` juzga la página entera, no el componente: la superficie va en un portal a `body`.
+    expect(
+      await axe(document.body, { rules: { region: { enabled: false } } }),
+    ).toHaveNoViolations();
+  }
+
+  it.each(PHASES)('simple, %s: sin violaciones', async (phase, text, onSearch) => {
+    render(
+      <SearchablePicker
+        resource={RESOURCE}
+        value={null}
+        onChange={jest.fn()}
+        onSearch={onSearch}
+        label="Proveedor"
+        debounceMs={0}
+      />,
+    );
+
+    await expectNoViolations(phase, text);
+  });
+
+  it.each(PHASES)('múltiple, %s: sin violaciones', async (phase, text, onSearch) => {
+    render(
+      <SearchableMultiPicker
+        resource={RESOURCE}
+        value={[]}
+        onChange={jest.fn()}
+        onSearch={onSearch}
+        label="Proveedor"
+        debounceMs={0}
+      />,
+    );
+
+    await expectNoViolations(phase, text);
   });
 });

@@ -1,5 +1,9 @@
 # Contrato DS — lenguaje visual único (formularios, contenedores, botones, avisos, diálogos, dashboard, menús, submenús, tablas y listados)
 
+**Versión 2.71 — 2027-01-01 (foco de «Reintentar» en `Combobox` y `ComboboxMulti`; **no aditiva** en el Tab de la fase de error de §3.41.1; sin cambio visual, de API, de textos ni de tokens; autorizada por el usuario; veredicto de `ds-owner`):** «Reintentar» se alcanza con Tab y ni activarlo ni un segundo fallo dejan el foco en `<body>`. Notificar a fe-platform y sr-qa vía el orquestador.
+
+**Versión 2.70 — 2027-01-01 (superficie flotante de `Combobox` y `ComboboxMulti` sin opciones; **no aditiva** en teclado y ARIA de §3.41.1; sin cambio visual, de API, de textos ni de tokens; veredicto de `ds-owner`):** solo con resultados hay `listbox` (antes, sin opciones, axe daba `aria-required-children`, crítica); regla por fase en §3.41.1. Notificar a fe-platform y sr-qa vía el orquestador.
+
 **Versión 2.69 — 2026-12-28 (navegación de Configuración, MOD00; **no aditiva** en §3.18; sin API, primitives ni tokens nuevos en `@iwana/ui`; decisión del dueño del 2026-12-28; veredicto de `ds-owner`):** `SettingsLayout` retira el raíl en todos los anchos y pone retorno, selector de grupo y pestañas (§3.18). Notificar a fe-platform y sr-qa vía el orquestador.
 
 **Versión 2.68 — 2026-12-28 (indicadores de Inventario, MOD12; aditiva en `@iwana/ui`: `MetricGrid columns`; **no aditiva en pantalla**; sin tokens ni valores de marca nuevos; decisión del dueño del 2026-12-28 sobre `docs/prototipo/prototipo_inventario_indicadores.html`, con «cuatro y avisos» y valor abreviado; veredicto de `ds-owner`):** receta en §3.33, «Inventario»; se cierra el formato de importes desde mil millones («$ 3.483 M»). Notificar a fe-platform, sr-backend y sr-qa vía el orquestador.
@@ -6358,19 +6362,55 @@ _Aprobada por el dueño el 2026-12-15 (decisiones textuales en el encabezado de 
 - **API.** `Combobox<T>`: `value: T | null`, `onValueChange`, `getKey`, `getLabel`, `renderOption?`, `onSearch(query, signal) => Promise<{ items: T[]; hasMore?: boolean }>`, `minChars` (2), `debounceMs` (300), `placeholder`, `disabled`, `invalid`, `readOnly`, `labels` (buscando, vacío, error, reintentar, mínimo de caracteres, «N resultados»); `id` y `aria-describedby` los pone el `FormField`. `ComboboxMulti`: `value: T[]`. Los nombres y los valores por defecto son los de `SearchablePicker.tsx` (`SearchablePickerProps`, `SearchableMultiPickerProps`); `ComboboxMulti` tiene 4 consumidores (`CommercialInterestSection.tsx:239,253`, `CreateContractDialog.tsx:595,604`).
 - **Receta.** Campo = `Input` de §3.2 sin cambio. Lista = la superficie y `ListboxOption` de `Select` (§3.10): `rounded-2xl`, sombra de popover, opción activa y elegida como en `Select`. Ancho = el del campo; tope = ancho útil del viewport menos 1 rem. Sin valores nuevos.
 - **Estados.** Reposo, foco, hover de opción, activa, elegida, `disabled`, `readOnly`, `invalid`, cargando (`aria-busy`, «Buscando…»), vacío («Sin resultados» y, bajo `minChars`, la pista del mínimo) y error de búsqueda (texto y «Reintentar»).
-- **Teclado y ARIA.** `role="combobox"` en el `input`, `aria-expanded`, `aria-controls`, `aria-autocomplete="list"`, `aria-activedescendant`; lista `role="listbox"`, opciones `role="option"` con `aria-selected`. ↓ abre y baja, ↑ sube, Inicio y Fin, Enter elige y cierra, Escape cierra sin cambiar el valor, Tab cierra sin elegir. Una sola región viva `polite` anuncia el recuento tras la búsqueda.
+- **Teclado y ARIA (v2.70).** `role="combobox"` en el `input` y `aria-autocomplete="list"`; `aria-expanded`, `aria-controls`, `aria-activedescendant` y el rol de la superficie según la fase (tabla siguiente); opciones `role="option"` con `aria-selected`. ↓ abre y baja, ↑ sube, Inicio y Fin, Enter elige y cierra, Escape cierra sin cambiar el valor, Tab cierra sin elegir (en error, ver «Foco y Reintentar»). Una sola región viva `polite` por campo, siempre en el DOM (antes de cambiar de texto) y enlazada por `aria-describedby`.
+- **Superficie por fase (v2.70; igual en simple y múltiple).** La misma caja, posición, capa de portal y clases en las cinco fases abiertas.
+
+  | Fase | Superficie | `aria-busy` | `aria-expanded` · `aria-controls` · `aria-activedescendant` | Texto de la región viva |
+  | --- | --- | --- | --- | --- |
+  | Cerrada (también `disabled` y `readOnly`) | No se monta | — | `false` · ausente · ausente | Vacío (también con precarga en curso) |
+  | Bajo `minChars` (S1) | Panel de mensaje | — | `false` · ausente · ausente | `labels.minChars`, al abrir o al bajar del mínimo; no cambia con cada tecla |
+  | Cargando (S2) | Panel de mensaje | `"true"` | `false` · ausente · ausente | `labels.searching` cuando sale la consulta. Durante la espera previa no se escribe nada: tras S3 o S4 conserva el recuento; tras cerrar, S1 o S5, vacío |
+  | Con opciones (S3, S6) | `ul role="listbox"`, nombre `labels.listbox`; en múltiple, `aria-multiselectable="true"` | — | `true` · id de la lista · id de la opción activa (ausente si las opciones son de un texto anterior) | `labels.count` (con `hasMore`, dice que hay más); al abrir con opciones ya cargadas, también |
+  | Sin coincidencias (S4) | Panel de mensaje | — | `false` · ausente · ausente | `labels.count` con 0; `labels.empty` queda visible en el panel |
+  | Error (S5) | Panel de mensaje | — | `false` · ausente · ausente | `labels.error` |
+
+  - **Panel de mensaje:** `div role="group"` con nombre `labels.listbox`; sin rol de `listbox`, `option`, `status` ni `alert`, sin `aria-live` y sin el id de la lista. Conserva el manejo de Escape y Tab y cuenta como parte del campo en el clic fuera.
+  - **Banda de truncado (S6):** `li role="presentation"` dentro del `listbox`, sin cambio; su información la da además `labels.count`.
+- **Foco y «Reintentar» (v2.71; igual en simple y múltiple, dentro y fuera de un diálogo).**
+
+  | Foco y fase | Tecla o acción | Resultado |
+  | --- | --- | --- |
+  | Campo, error | Tab | Foco a «Reintentar»; la superficie sigue abierta |
+  | Campo, error | Mayús+Tab | Cierra; foco al control anterior |
+  | Campo, otra fase abierta | Tab o Mayús+Tab | Cierra sin elegir; control siguiente o anterior |
+  | Campo, cualquier fase abierta | Escape | Cierra; foco en el campo |
+  | «Reintentar» | Enter, Espacio o clic | Foco al campo antes de desmontarse el botón; la superficie sigue abierta |
+  | «Reintentar» | Tab | Cierra y sigue como un Tab desde el campo con la superficie cerrada; no reabre |
+  | «Reintentar» | Mayús+Tab | Foco al campo; la superficie sigue abierta, sin consulta nueva |
+  | «Reintentar» | Escape | Cierra solo la superficie; foco al campo; no reabre |
+
+  El foco pasa por sí solo a «Reintentar» únicamente si falla la consulta que lanzó «Reintentar», con la superficie abierta, el foco todavía en el campo y el texto sin cambios; se mueve cuando el botón ya está montado. Ningún otro fallo mueve el foco, y este nunca queda en `<body>`.
 - **390 px y temas.** La lista no pasa del viewport; con puntero grueso la opción mide 44 px. Solo tokens de §3.10, sin `gray-*`. **Contraste:** sin pares nuevos (todo de §3.10 y §2.8).
 - **CA.**
   1. Escribir «abc» sin pausa lanza una sola búsqueda tras `debounceMs`, y una consulta nueva cancela la anterior con `AbortSignal`.
   2. Bajo `minChars` no se consulta y se muestra la pista.
   3. ↓ abre y mueve la opción activa; el foco real no sale del `input`.
-  4. Escape cierra sin tocar `value`; Tab cierra sin elegir.
+  4. Escape cierra sin tocar `value`; Tab cierra sin elegir (v2.71: desde el campo en error va antes a «Reintentar», CA 17).
   5. El recuento se anuncia una vez por búsqueda en una sola región viva.
   6. Un error de la búsqueda deja el campo editable y ofrece «Reintentar».
   7. Con `invalid`, `aria-invalid` y el borde de error de §3.2.
   8. A 390 px la lista no genera desplazamiento horizontal de la página.
   9. Los 10 CA-PICK de `docs/specs/2026-07-25-searchable-picker-ds-contrato.md` siguen cumpliéndose.
   10. 0 hallazgos `U1` y `U2` en los archivos migrados.
+  11. (v2.70) axe sin violaciones en las cinco fases abiertas, en simple y en múltiple; `role="listbox"` existe solo si contiene al menos una opción.
+  12. (v2.70) `aria-expanded="true"` y `aria-controls` solo con el `listbox` presente, y `aria-controls` es su id.
+  13. (v2.70) La región viva es el mismo nodo en todas las fases y lleva el texto de la tabla; bajo `minChars`, más teclas no la cambian y al reabrir vuelve a anunciar.
+  14. (v2.70) Con el campo dentro de un diálogo, Escape cierra la superficie en cualquier fase sin cerrar el diálogo; una segunda pulsación sigue su camino.
+  15. (v2.71) Al activar «Reintentar» (clic, Enter o Espacio), el foco está en el campo durante la búsqueda y después, y la superficie sigue abierta.
+  16. (v2.71, en navegador) Si ese reintento falla, el foco está en «Reintentar»; si la persona cambió el texto o movió el foco, no se mueve; el fallo de un texto nuevo tampoco lo mueve.
+  17. (v2.71) En error, Tab desde el campo enfoca «Reintentar» sin cerrar y Mayús+Tab vuelve al campo; Mayús+Tab desde el campo cierra y va al control anterior.
+  18. (v2.71) Tab desde «Reintentar» cierra y deja el foco en el control posterior al campo («Limpiar selección», si existe), sin reabrir.
+  19. (v2.71) Escape desde «Reintentar» cierra solo la superficie y deja el foco en el campo, sin reabrir; dentro de un diálogo, este sigue abierto.
 - **Retira.** `shared/CatalogPicker.tsx` **se borra con su spec** (no tiene importador de producción; solo `CatalogPicker.spec.tsx`): 2 `U1:button` (:57, :285), 2 `U1:input` (:122, :332), 3 `U2` (:135, :247, :343) y 1 `U4:h-arbitrary` (:264). `shared/SearchablePicker.tsx` (1174 líneas): 4 `U1:button` (:645, :704, :1060, :1135), 3 `U2` (:198, :628, :1077) y la clase declarada `listboxSurfaceClassName` (:177). `inventory/PurchaseProductSearch.tsx`: 2 `U2` (:152, :204). Los 14 wrappers por recurso (`InventoryItemPicker`, `SupplierPicker`, `OperationsUserPicker`, …) no cambian de API: `SearchablePicker` queda como envoltura delgada de `Combobox` (recomendado) o se borra, a elección de fe-platform.
 - **Adopción.** No cambia lo que se ve si se cumplen los CA-PICK. `PurchaseProductSearch` pasa a `Combobox` (`CounterPurchasePanel.tsx:500`, `PurchaseLinesEditor.tsx:196`).
 

@@ -4,7 +4,7 @@
 // (Salida 2): el 403 del endpoint para perfiles sin acceso al buscador NUNCA
 // se degrada en silencio — se mapea a un aviso visible y accionable.
 import type { ComponentProps } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError, usersApi } from '@/lib/api-client';
 import { OperationsUserPicker } from './OperationsUserPicker';
@@ -108,7 +108,8 @@ describe('OperationsUserPicker', () => {
 
     await user.type(screen.getByRole('combobox'), 'car');
 
-    expect(await screen.findByText('No fue posible cargar personas.')).toBeInTheDocument();
+    const panel = await screen.findByRole('group', { name: 'Resultados de personas' });
+    expect(await within(panel).findByText('No fue posible cargar personas.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
     expect(screen.queryByText(UNAVAILABLE_TITLE)).not.toBeInTheDocument();
   });

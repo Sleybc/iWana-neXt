@@ -1,8 +1,8 @@
 # Spec UX — Picker con búsqueda tipo-ahead contra servidor (E-4)
 
-**Versión:** 1.0  
+**Versión:** 1.1  
 **Estado:** **Congelada** — desbloquea DS-OWNER (contrato) y FE-PLATFORM (migración)  
-**Fecha:** 2026-07-25  
+**Fecha:** 2026-07-25 · Enmienda v1.1: 2027-01-01 (§5.3 y §5.5, foco de «Reintentar»)  
 **Autor:** AI-PROD-UX  
 **Escalación:** [E-4](../plans/2026-07-24-escalaciones-abiertas-paginacion.md#e-4--pickers-con-soft-cap-silencioso--deuda-p1-independiente) · [plan remediación](../plans/2026-07-24-pickers-softcap-remediacion.md)  
 **ADR:** [ADR-065](../adrs/ADR-065-Paginacion-Numerada-Tablas-Operativas.md) §Excepciones («Pickers y selectores en modal») · cota [ADR-064](../adrs/ADR-064-Paginacion-Tablas-Operativas-Portal.md) §8  
@@ -140,7 +140,7 @@ Al borrar por debajo de `minChars`: cerrar resultados previos, volver a S1, limp
 | `Home` / `End` (con listbox abierto) | Primer / último ítem |
 | `Enter` | Confirma el ítem activo (si hay lista) |
 | `Escape` | Cierra listbox; conserva texto de búsqueda o restaura label seleccionado (single: preferir restaurar label del valor si había selección) |
-| `Tab` | Cierra y mueve el foco al siguiente control del formulario |
+| `Tab` | Cierra y mueve el foco al siguiente control del formulario. En S5, desde el campo lleva antes a «Reintentar» (v1.1; [contrato DS](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.41.1) |
 | `Backspace` en multi con campo vacío | Quita el último chip (si el módulo habilita chips) |
 
 Foco visible en campo e ítem activo. Targets de fila ≥ 44×44 px. Ninguna acción solo en hover.
@@ -155,7 +155,7 @@ Foco visible en campo e ítem activo. Targets de fila ≥ 44×44 px. Ninguna acc
 ### 5.5 Foco y modal/drawer padre
 
 - Abrir el picker **no** atrapa el foco fuera del diálogo padre: el foco cicla dentro del modal/drawer según el shell existente.
-- «Reintentar» recibe foco al aparecer el error solo si el fallo ocurrió tras una acción explícita de reintento previo; en el primer error, el foco permanece en el campo de búsqueda.
+- «Reintentar» recibe foco al aparecer el error solo si falla el reintento y la persona sigue en el campo sin cambiar el texto (v1.1); en el primer error, el foco permanece en el campo de búsqueda.
 - Nunca mover el foco al `<body>` al cerrar el listbox.
 
 ---

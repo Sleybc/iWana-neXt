@@ -117,7 +117,7 @@ export function OperationalSidePeek({
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab' || !layer.isTop()) return;
+      if (event.defaultPrevented || event.key !== 'Tab' || !layer.isTop()) return;
       const items = focusables();
       const panel = panelRef.current;
       if (!panel || items.length === 0) {
