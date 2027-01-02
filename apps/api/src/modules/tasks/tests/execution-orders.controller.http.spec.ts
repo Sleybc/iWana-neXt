@@ -321,6 +321,7 @@ describe('ExecutionOrdersController HTTP', () => {
     }),
     getSyncState: jest.fn().mockResolvedValue('IN_SYNC' as const),
     getLastBlock: jest.fn().mockResolvedValue(null),
+    getHistoryRetention: jest.fn().mockResolvedValue(null),
     getSupervisionContext: jest
       .fn()
       .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
@@ -970,6 +971,11 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
       status: ExecutionOrderStatus.IN_PROGRESS,
       version: 2,
     }),
+    extendRetention: jest.fn().mockResolvedValue({
+      id: ORDER_UUID,
+      status: ExecutionOrderStatus.COMPLETED,
+      version: 2,
+    }),
     unblockSupervised: jest.fn().mockResolvedValue({
       id: ORDER_UUID,
       status: ExecutionOrderStatus.IN_PROGRESS,
@@ -1003,6 +1009,7 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
     }),
     getSyncState: jest.fn().mockResolvedValue('IN_SYNC' as const),
     getLastBlock: jest.fn().mockResolvedValue(null),
+    getHistoryRetention: jest.fn().mockResolvedValue(null),
     getSupervisionContext: jest
       .fn()
       .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
@@ -1207,6 +1214,59 @@ describe('ExecutionOrdersController HTTP — permisos por capacidad', () => {
         note: 'x'.repeat(501),
       }).expect(400);
       expect(response.body.details.fieldErrors).toEqual({ note: [expect.any(String)] });
+    });
+  });
+
+  describe('POST :id/extend-retention', () => {
+    const extend = (token: string, body: object) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/tasks/execution-orders/${ORDER_UUID}/extend-retention`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('If-Match', '1')
+        .set('Idempotency-Key', `extend-retention-${Date.now()}`)
+        .send(body);
+    const valid = { months: 6, reason: 'WARRANTY' };
+
+    it('con supervise pasa el cuerpo y la versión, y responde solo el recibo', async () => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      ]);
+      const response = await extend('coordinator-token', valid).expect(200);
+      expect(response.body).toEqual({
+        id: ORDER_UUID,
+        status: ExecutionOrderStatus.COMPLETED,
+        version: 2,
+      });
+      expect(serviceMock.extendRetention).toHaveBeenCalledWith(
+        ORDER_UUID,
+        valid,
+        expect.anything(),
+        expect.objectContaining({
+          ifMatch: '1',
+          idempotencyKey: expect.stringMatching(/^extend-retention-/),
+        }),
+      );
+    });
+
+    it('sin supervise responde 403: ni leer ni ejecutar bastan', async () => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE,
+      ]);
+      await extend('tech-token', valid).expect(403);
+      expect(serviceMock.extendRetention).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { months: 24, reason: 'WARRANTY' },
+      { months: 6, reason: 'Texto libre' },
+      { ...valid, note: 'Nota sintética' },
+    ])('cuerpo no válido responde 400 (%#)', async (body) => {
+      effectivePermissionsMock.mockResolvedValue([
+        AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE,
+      ]);
+      await extend('coordinator-token', body).expect(400);
+      expect(serviceMock.extendRetention).not.toHaveBeenCalled();
     });
   });
 
@@ -1896,6 +1956,7 @@ describe('ExecutionOrdersController HTTP — puerta de despacho (E2)', () => {
               getCompletion: jest.fn().mockResolvedValue({ progress: 0, completed: 0, total: 0 }),
               getSyncState: jest.fn().mockResolvedValue('IN_SYNC' as const),
               getLastBlock: jest.fn().mockResolvedValue(null),
+              getHistoryRetention: jest.fn().mockResolvedValue(null),
               getSupervisionContext: jest
                 .fn()
                 .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),

@@ -103,6 +103,7 @@ export const MIGRATIONS_REQUIRING_DESTRUCTIVE_FLAG: readonly string[] = [
   'SeedInventoryCostsPermission2490000000249',
   'AddWarehouseUserRole2530000000253',
   'MobileUnits2550000000255',
+  'ExtendExecutionOrderRetention2580000000258',
 ];
 
 /** Migraciones cuyo down() cuenta filas incompatibles y aborta antes de alterar el schema. */

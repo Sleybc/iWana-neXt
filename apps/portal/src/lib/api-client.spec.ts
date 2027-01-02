@@ -1735,6 +1735,56 @@ describe('tasksApi.executionOrders.list — colas y búsqueda (v1.1)', () => {
   });
 });
 
+describe('tasksApi.executionOrders — historial (v1.11 / listado v1.3)', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const mockFetch = () => {
+    const fetchMock = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      createJsonResponse(200, { data: [], meta: { total: 0 } }),
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  it('serializa historyRetention en el listado', async () => {
+    const fetchMock = mockFetch();
+
+    const { tasksApi } = await import('./api-client');
+    await tasksApi.executionOrders.list({ historyRetention: 'EXPIRING_30_DAYS' }, 'isp-demo');
+
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://portal.local');
+    expect(url.searchParams.get('historyRetention')).toBe('EXPIRING_30_DAYS');
+  });
+
+  it('amplía el plazo con versión, clave y cuerpo', async () => {
+    const fetchMock = mockFetch();
+
+    const { tasksApi } = await import('./api-client');
+    await tasksApi.executionOrders.extendRetention(
+      'eo-1',
+      { months: 12, reason: 'CLAIM_IN_PROGRESS' },
+      4,
+      'clave-1',
+      'isp-demo',
+    );
+
+    const [input, init] = fetchMock.mock.calls[0]!;
+    expect(String(input)).toContain('/tasks/execution-orders/eo-1/extend-retention');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ months: 12, reason: 'CLAIM_IN_PROGRESS' }));
+    const headers = new Headers(init?.headers);
+    expect(headers.get('If-Match')).toContain('4');
+    expect(headers.get('Idempotency-Key')).toBe('clave-1');
+  });
+});
+
 describe('api-client cierre de sesión fallido', () => {
   beforeEach(() => {
     jest.resetModules();

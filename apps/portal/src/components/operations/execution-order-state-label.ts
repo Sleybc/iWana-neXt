@@ -23,6 +23,9 @@ export function getExecutionOrderStateLabel({
   switch (status) {
     case ExecutionOrderStatus.CREATED:
       return { label: 'Creada', variant: 'neutral' };
+    // En progreso es ámbar, como la tarea en curso.
+    case ExecutionOrderStatus.IN_PROGRESS:
+      return { label: EXECUTION_ORDER_STATUS_LABELS[status], variant: 'warning' };
     case ExecutionOrderStatus.BLOCKED:
       return { label: 'Bloqueada', variant: 'warning' };
     case ExecutionOrderStatus.COMPLETED:

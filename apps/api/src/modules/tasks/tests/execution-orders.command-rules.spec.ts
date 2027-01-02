@@ -2,6 +2,7 @@ import {
   AccessPermissionKey,
   ExecutionOrderStatus,
   WfmWorkType,
+  type ExecutionOrderHistoryRetention,
   type ExecutionOrderLastBlock,
 } from '@iwana/shared';
 import {
@@ -12,6 +13,7 @@ import {
 } from '@iwana/db';
 import type { DataSource } from 'typeorm';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { ExtendExecutionOrderRetentionSchema } from '../dto/execution-orders.dto';
 import { ExecutionOrdersController } from '../execution-orders.controller';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 
@@ -52,11 +54,30 @@ const buildOrder = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** Fila de la lectura del vencimiento: sin ampliar (`0`) y cada ampliación que cabe. */
+const retentionRow = (months: number, day: string, available = true) => ({
+  months,
+  expiresAt: new Date(`${day}T10:00:00.000Z`),
+  maxExpiresAt: new Date('2030-08-28T10:00:00.000Z'),
+  available,
+});
+const RETENTION = [
+  retentionRow(0, '2028-08-28'),
+  retentionRow(6, '2029-02-28'),
+  retentionRow(12, '2029-08-28'),
+];
+
 /** Estados, notas y efectos de los comandos de la consola (plan 2027-01-01, C2 y C4 a C9). */
 describe('ExecutionOrdersService — reglas de los comandos de la consola', () => {
   const harness = (
     order: ReturnType<typeof buildOrder>,
-    options: { relocked?: Record<string, unknown>; supervises?: boolean; replay?: boolean } = {},
+    options: {
+      relocked?: Record<string, unknown>;
+      supervises?: boolean;
+      replay?: boolean;
+      retention?: ReturnType<typeof retentionRow>[];
+      withoutAudit?: boolean;
+    } = {},
   ) => {
     const calls: string[] = [];
     const seats: Array<Record<string, unknown>> = [];
@@ -73,6 +94,11 @@ describe('ExecutionOrdersService — reglas de los comandos de la consola', () =
         return payload;
       }),
       create: jest.fn((_entity: unknown, payload: unknown) => payload),
+      query: jest.fn(async (sql: string, _params: unknown[]) => {
+        if (sql.startsWith('UPDATE')) return [[], 1];
+        calls.push('retention');
+        return options.retention ?? [];
+      }),
     };
     jest
       .mocked(runInTenantSchema)
@@ -112,7 +138,7 @@ describe('ExecutionOrdersService — reglas de los comandos de la consola', () =
       assignment as never,
       undefined,
       undefined,
-      audit as never,
+      options.withoutAudit ? undefined : (audit as never),
     );
     return { service, seats, outbox, calls, assignment, reliability, manager, audit };
   };
@@ -309,6 +335,209 @@ describe('ExecutionOrdersService — reglas de los comandos de la consola', () =
     });
   });
 
+  describe('ampliar el plazo del historial', () => {
+    const closed = (overrides: Record<string, unknown> = {}) =>
+      buildOrder({ status: S.COMPLETED, retentionExtensionMonths: 6, ...overrides });
+    const extend = (service: ExecutionOrdersService, months: 6 | 12 = 6, ifMatch?: string) =>
+      service.extendRetention(ORDER_ID, { months, reason: 'WARRANTY' }, actor, {
+        ...context,
+        ...(ifMatch ? { ifMatch } : {}),
+      });
+    const updates = (manager: ReturnType<typeof harness>['manager']) =>
+      manager.query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE'));
+
+    it('escribe solo meses, versión y autor, y audita código, meses y fechas', async () => {
+      const { service, manager, audit, seats, outbox, calls } = harness(closed(), {
+        retention: RETENTION,
+      });
+      await expect(extend(service)).resolves.toEqual({
+        id: ORDER_ID,
+        status: S.COMPLETED,
+        version: 4,
+      });
+      // La comprobación va después del bloqueo de la orden y no toca la visita.
+      expect(calls).toEqual(['order', 'retention']);
+      expect(updates(manager)).toHaveLength(1);
+      const [sql, params] = updates(manager)[0]!;
+      expect(sql.replace(/\s+/gu, ' ')).toBe(
+        'UPDATE execution_orders SET retention_extension_months = $3, version = $4, updated_by_user_id = $5 WHERE id = $1 AND tenant_id = $2',
+      );
+      expect(params).toEqual([ORDER_ID, 'tenant-001', 12, 4, SUPERVISOR_ID]);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect([...seats, ...outbox]).toEqual([]);
+      expect(audit.logWithin.mock.calls).toEqual([
+        [
+          {
+            tenantId: 'tenant-001',
+            schemaName: 'tenant_001',
+            userId: SUPERVISOR_ID,
+            action: 'UPDATE',
+            entityType: 'ExecutionOrders',
+            entityId: ORDER_ID,
+            oldValue: { historyExpiresAt: '2028-08-28T10:00:00.000Z' },
+            newValue: {
+              historyExpiresAt: '2029-02-28T10:00:00.000Z',
+              months: 6,
+              reasonCode: 'WARRANTY',
+            },
+          },
+          manager,
+        ],
+      ]);
+    });
+
+    it.each([
+      ['abierta o sin cierre calculable', [], 6, 'EXECUTION_ORDER_STATUS_NOT_ALLOWED'],
+      [
+        'con el historial borrado o vencido',
+        RETENTION.map((row) => ({ ...row, available: false })),
+        6,
+        'EXECUTION_ORDER_HISTORY_PURGED',
+      ],
+      [
+        'sin margen para 12 meses',
+        RETENTION.slice(0, 2),
+        12,
+        'EXECUTION_ORDER_RETENTION_LIMIT_REACHED',
+      ],
+    ] as const)('una orden %s responde 409 sin cambios', async (_name, retention, months, code) => {
+      const { service, manager, audit } = harness(closed(), { retention: [...retention] });
+      await expect(extend(service, months)).rejects.toMatchObject({
+        status: 409,
+        response: { code },
+      });
+      expect(updates(manager)).toEqual([]);
+      expect(audit.logWithin).not.toHaveBeenCalled();
+    });
+
+    it('sin supervisar la sede responde 404 antes de gastar la clave de idempotencia', async () => {
+      const { service, calls, reliability } = harness(closed(), {
+        supervises: false,
+        retention: RETENTION,
+      });
+      await expect(extend(service)).rejects.toMatchObject({ status: 404 });
+      expect(reliability.beginIdempotent).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+    });
+
+    it('compara la versión con la de la fila bloqueada', async () => {
+      const { service, manager } = harness(closed(), {
+        relocked: { version: 4 },
+        retention: RETENTION,
+      });
+      await expect(extend(service, 6, '3')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'VERSION_CONFLICT' },
+      });
+      expect(updates(manager)).toEqual([]);
+    });
+
+    it('la repetición no vuelve a sumar meses ni deja otra entrada', async () => {
+      const { service, manager, audit } = harness(closed(), {
+        replay: true,
+        retention: RETENTION,
+      });
+      await expect(extend(service)).resolves.toMatchObject({ version: 3 });
+      expect(updates(manager)).toEqual([]);
+      expect(audit.logWithin).not.toHaveBeenCalled();
+    });
+
+    it('sin el servicio de auditoría no amplía', async () => {
+      const { service, manager } = harness(closed(), { withoutAudit: true, retention: RETENTION });
+      await expect(extend(service)).rejects.toMatchObject({ status: 503 });
+      expect(updates(manager)).toEqual([]);
+    });
+
+    it('si la auditoría falla, el comando falla y no completa la idempotencia', async () => {
+      const { service, audit, reliability } = harness(closed(), { retention: RETENTION });
+      audit.logWithin.mockRejectedValue(new Error('auditoría caída'));
+      await expect(extend(service)).rejects.toThrow('auditoría caída');
+      expect(reliability.completeIdempotency).not.toHaveBeenCalled();
+    });
+
+    it('el detalle publica las fechas y lo que cabe; en una orden abierta ni consulta', async () => {
+      const { service, manager } = harness(closed(), { retention: RETENTION });
+      await expect(service.getHistoryRetention(closed() as never)).resolves.toEqual({
+        expiresAt: '2028-08-28T10:00:00.000Z',
+        maxExpiresAt: '2030-08-28T10:00:00.000Z',
+        available: true,
+        options: [
+          { months: 6, expiresAt: '2029-02-28T10:00:00.000Z' },
+          { months: 12, expiresAt: '2029-08-28T10:00:00.000Z' },
+        ],
+      });
+      manager.query.mockClear();
+      await expect(service.getHistoryRetention(buildOrder() as never)).resolves.toBeNull();
+      expect(manager.query).not.toHaveBeenCalled();
+    });
+
+    describe('acción EXTEND_RETENTION', () => {
+      const available = {
+        expiresAt: '2028-08-28T10:00:00.000Z',
+        maxExpiresAt: '2030-08-28T10:00:00.000Z',
+        available: true,
+        options: [{ months: 6 as const, expiresAt: '2029-02-28T10:00:00.000Z' }],
+      };
+      const offered = (
+        status: ExecutionOrderStatus,
+        retention: typeof available | null,
+        options: { supervisesSite?: boolean; permissions?: AccessPermissionKey[] } = {},
+      ) =>
+        harness(closed())
+          .service.computeAllowedActions(
+            closed({ status }) as never,
+            actor,
+            new Set<string>(
+              options.permissions ?? [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE],
+            ),
+            false,
+            {
+              supervisesSite: options.supervisesSite ?? true,
+              canReturnToScheduling: false,
+            },
+            retention,
+          )
+          .includes('EXTEND_RETENTION');
+
+      it.each(Object.values(S))('en %s', (status) => {
+        expect(offered(status, available)).toBe(!open.includes(status));
+      });
+
+      it('no se ofrece sin permiso, sin la sede, sin margen ni sin vencimiento', () => {
+        expect(offered(S.COMPLETED, available, { supervisesSite: false })).toBe(false);
+        expect(
+          offered(S.COMPLETED, available, {
+            permissions: [AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE],
+          }),
+        ).toBe(false);
+        expect(offered(S.COMPLETED, { ...available, options: [] })).toBe(false);
+        expect(offered(S.COMPLETED, null)).toBe(false);
+      });
+    });
+
+    it.each([
+      { months: 6 },
+      { reason: 'WARRANTY' },
+      { months: 7, reason: 'WARRANTY' },
+      { months: '6', reason: 'WARRANTY' },
+      { months: 6, reason: 'OTHER' },
+      { months: 6, reason: 'WARRANTY', note: 'Texto sintético' },
+    ])('el cuerpo %j no es válido', (body) => {
+      expect(ExtendExecutionOrderRetentionSchema.safeParse(body).success).toBe(false);
+    });
+
+    it.each(['CLAIM_IN_PROGRESS', 'WARRANTY', 'INTERNAL_REVIEW', 'AUTHORITY_REQUEST'])(
+      'acepta 6 y 12 meses con el motivo %s',
+      (reason) => {
+        for (const months of [6, 12]) {
+          expect(ExtendExecutionOrderRetentionSchema.safeParse({ months, reason }).success).toBe(
+            true,
+          );
+        }
+      },
+    );
+  });
+
   describe('anular con visita (C2)', () => {
     const annul = (service: ExecutionOrdersService) =>
       service.annul(ORDER_ID, { reason: 'Motivo sintético' }, actor, context);
@@ -363,7 +592,7 @@ describe('ExecutionOrdersController — recibos y último bloqueo', () => {
     updatedAt: STARTED_AT,
   };
 
-  it.each(['assign', 'annul', 'block', 'unblock', 'unblockSupervised'] as const)(
+  it.each(['assign', 'annul', 'block', 'unblock', 'unblockSupervised', 'extendRetention'] as const)(
     '%s devuelve solo id, estado y versión (C9)',
     async (name) => {
       const controller = new ExecutionOrdersController(
@@ -385,12 +614,14 @@ describe('ExecutionOrdersController — recibos y último bloqueo', () => {
     permissions: string[],
     lastBlock: ExecutionOrderLastBlock | null,
     names: Map<string, string>,
+    historyRetention: ExecutionOrderHistoryRetention | null = null,
   ) => {
     const service = {
       getById: jest.fn().mockResolvedValue(order),
       getCompletion: jest.fn().mockResolvedValue({ progress: 0 }),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
       getLastBlock: jest.fn().mockResolvedValue(lastBlock),
+      getHistoryRetention: jest.fn().mockResolvedValue(historyRetention),
       getSupervisionContext: jest
         .fn()
         .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
@@ -453,6 +684,20 @@ describe('ExecutionOrdersController — recibos y último bloqueo', () => {
       new Set(supervise),
       false,
       { supervisesSite: true, canReturnToScheduling: false },
+      null,
     );
+  });
+
+  it('publica el vencimiento del historial, lo usa en las acciones y lo omite si no aplica', async () => {
+    const retention: ExecutionOrderHistoryRetention = {
+      expiresAt: '2028-08-28T10:00:00.000Z',
+      maxExpiresAt: '2030-08-28T10:00:00.000Z',
+      available: false,
+      options: [],
+    };
+    const { body, service } = await detail([], null, new Map(), retention);
+    expect(body.historyRetention).toEqual(retention);
+    expect(service.computeAllowedActions.mock.calls[0]?.[5]).toEqual(retention);
+    expect((await detail([], null, new Map())).body).not.toHaveProperty('historyRetention');
   });
 });

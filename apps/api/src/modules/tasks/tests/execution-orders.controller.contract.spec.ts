@@ -32,6 +32,7 @@ describe('ExecutionOrdersController detail contract', () => {
       getCompletion: jest.fn().mockResolvedValue({ progress: 40, completed: 2, total: 5 }),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
       getLastBlock: jest.fn().mockResolvedValue(null),
+      getHistoryRetention: jest.fn().mockResolvedValue(null),
       getSupervisionContext: jest
         .fn()
         .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
@@ -90,6 +91,7 @@ describe('ExecutionOrdersController detail contract', () => {
       getCompletion: jest.fn().mockResolvedValue({ progress: 0, completed: 0, total: 3 }),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
       getLastBlock: jest.fn().mockResolvedValue(null),
+      getHistoryRetention: jest.fn().mockResolvedValue(null),
       getSupervisionContext: jest
         .fn()
         .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),

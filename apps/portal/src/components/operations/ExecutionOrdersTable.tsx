@@ -25,11 +25,9 @@
 'use client';
 
 import {
-  Badge,
   Button,
   DataList,
   DataListItem,
-  InfoHint,
   Table,
   TableBody,
   TableCell,
@@ -42,12 +40,16 @@ import type { ExecutionOrderListItem } from '@/lib/api-client';
 import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
 import { EXECUTION_ORDER_WORK_TYPE_LABELS } from './operations-labels';
-import { getExecutionOrderStateLabel } from './execution-order-state-label';
+import { ExecutionOrderStatusBadge } from './ExecutionOrderStatusBadge';
+import { ROW_LINK_CLASS_NAME } from './TasksTable';
 import { getExecutionOrderWindowAbsence } from './execution-order-window-copy';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatExecutionOrderWindow } from './execution-order-window-relative';
 
-const ORDERS_RESOURCE = { singular: 'orden de trabajo', plural: 'órdenes de trabajo' } as const;
+export const ORDERS_RESOURCE = {
+  singular: 'orden de trabajo',
+  plural: 'órdenes de trabajo',
+} as const;
 const ORDERS_COLUMN_COUNT = 6;
 /** Tope de filas skeleton de la carga inicial (contrato §6.5). */
 const SKELETON_ROW_LIMIT = 8;
@@ -126,7 +128,7 @@ export function ExecutionOrdersTable({
                   </TableCell>
                   {/* Una sola etiqueta: estado, resultado y anulación (spec 2027-01-01 §5.2). */}
                   <TableCell className="whitespace-nowrap">
-                    <OrderStatus order={order} />
+                    <ExecutionOrderStatusBadge order={order} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <WindowValue order={order} />
@@ -153,7 +155,7 @@ export function ExecutionOrdersTable({
                 onActivate={() => onOpenRow(order)}
                 title={<OrderNumberLink order={order} onOpenRow={onOpenRow} />}
                 subtitle={`Tipo de trabajo: ${EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType]}`}
-                meta={<OrderStatus order={order} />}
+                meta={<ExecutionOrderStatusBadge order={order} />}
                 fields={[
                   { label: 'Ventana', value: <WindowValue order={order} /> },
                   { label: 'Asignado a', value: order.assignee?.displayLabel ?? 'Sin asignar' },
@@ -188,37 +190,40 @@ function OrderNumberLink({
   onOpenRow: (order: ExecutionOrderListItem) => void;
 }) {
   return (
-    <Button type="button" variant="link" onClick={() => onOpenRow(order)}>
-      <span className="font-mono text-xs">{order.number}</span>
+    <Button type="button" variant="bare" onClick={() => onOpenRow(order)}>
+      <span className={`${ROW_LINK_CLASS_NAME} font-mono`}>{order.number}</span>
     </Button>
   );
 }
 
-function OrderStatus({ order }: { order: ExecutionOrderListItem }) {
-  const { label, variant } = getExecutionOrderStateLabel(order);
-  return <Badge variant={variant}>{label}</Badge>;
-}
-
 /**
- * Ventana planificada (contrato v1.2 §7.2 col. 5; spec 2026-11-19 §3 E). Con
- * ventana: día y hora relativos («Hoy 14:00», «Mañana 9:00», fecha si está más
- * lejos), en mono técnico, con el intervalo exacto en `title`. Sin ventana:
- * texto del estado publicado (fuente única `execution-order-window-copy.ts`),
- * sin mono: no es una fecha. En la tarjeta el fin de la ventana queda visible.
+ * Celda de hora (contrato DS §3.28; spec 2027-01-01 §11 V4): el día y debajo el intervalo en mono,
+ * en tabla y tarjeta. Sin ventana, el texto del estado publicado (fuente única
+ * `execution-order-window-copy.ts`), sin mono: no es una fecha.
  */
 function WindowValue({ order }: { order: ExecutionOrderListItem }) {
   const timeZone = useOptionalCompanyTimeZone();
   const window = order.schedule.window;
 
-  if (!window) return <>{getExecutionOrderWindowAbsence(order.status).label}</>;
+  if (!window) {
+    const { label, help } = getExecutionOrderWindowAbsence(order.status);
+    return (
+      <span className={help ? 'font-medium' : 'text-iwana-neutral-700 dark:text-iwana-neutral-400'}>
+        {label}
+      </span>
+    );
+  }
 
-  const { label, title, endLabel } = formatExecutionOrderWindow(window, timeZone);
+  const { day, time } = formatExecutionOrderWindow(window, timeZone);
 
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-normal font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-      <span>{label}</span>
-      {endLabel ? <span className="md:hidden">{endLabel}</span> : null}
-      <InfoHint label={`Consultar ventana de trabajo de ${order.number}`}>{title}</InfoHint>
+    <span className="inline-flex flex-col">
+      <span>{day}</span>
+      {time ? (
+        <span className="font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {time}
+        </span>
+      ) : null}
     </span>
   );
 }

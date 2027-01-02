@@ -53,6 +53,9 @@ const PERSON_CLASS_NAME = 'block min-w-24 @min-[62.5rem]:min-w-40';
 const MUTED_TEXT_CLASS_NAME = 'block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400';
 /** Tope de filas skeleton de la carga inicial (contrato §6.5). */
 const SKELETON_ROW_LIMIT = 8;
+/** `row-link` del contrato DS §3.12: el nombre de la fila en las bandejas de Operaciones. */
+export const ROW_LINK_CLASS_NAME =
+  'text-sm font-semibold text-iwana-primary underline-offset-4 group-hover/row:underline hover:underline dark:text-white/90';
 
 const DUE_TONE_CLASS_NAME: Record<TaskDueTone, string> = {
   neutral: 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
@@ -240,11 +243,13 @@ function TaskTitle({
     <Button
       id={id}
       type="button"
-      variant="link"
-      className="max-w-full justify-start text-left whitespace-normal"
+      variant="bare"
+      className="max-w-full"
       onClick={() => onOpenRow(task)}
     >
-      <span className="line-clamp-2 min-w-0 wrap-anywhere">{task.title}</span>
+      <span className={`${ROW_LINK_CLASS_NAME} line-clamp-2 min-w-0 wrap-anywhere`}>
+        {task.title}
+      </span>
     </Button>
   );
 }

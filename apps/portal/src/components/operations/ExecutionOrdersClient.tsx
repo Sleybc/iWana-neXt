@@ -16,8 +16,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Button,
+  Card,
   FilterChip,
-  Panel,
   Alert,
   AlertTitle,
   AlertDescription,
@@ -36,7 +36,7 @@ import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-m
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
 import { ExecutionOrderDrawer } from './ExecutionOrderDrawer';
-import { ExecutionOrdersTable } from './ExecutionOrdersTable';
+import { ExecutionOrdersTable, ORDERS_RESOURCE } from './ExecutionOrdersTable';
 import { ExecutionOrdersToolbar } from './ExecutionOrdersToolbar';
 import { useExecutionOrderConsole } from './use-execution-order-console';
 import { mapOperationsError } from './execution-order-requirements';
@@ -102,6 +102,7 @@ function buildExecutionOrdersListParams(
       ? { windowTo: windowDateToIso(query.windowTo, 'end', timeZone) }
       : {}),
     ...(query.number ? { number: query.number } : {}),
+    ...(query.historyRetention ? { historyRetention: query.historyRetention } : {}),
     page,
     limit,
   };
@@ -169,6 +170,7 @@ function ExecutionOrdersInbox() {
   // de resultados. La apertura por fila conserva el retorno al disparador.
   const resultsHeaderRef = useRef<HTMLHeadingElement | null>(null);
   const openedFromRowRef = useRef(false);
+  const moreFiltersRef = useRef<HTMLButtonElement>(null);
 
   // La query se deriva del STRING de la URL (no de la identidad del objeto
   // `useSearchParams()`), de modo que un re-render sin navegación no
@@ -284,9 +286,12 @@ function ExecutionOrdersInbox() {
   // ADR-065 §9: página → push (Atrás vuelve); filtro/tamaño → replace + página 1.
   const handleFilterChange = useCallback(
     (patch: ExecutionOrdersQueryPatch) => {
-      updateQuery({ ...patch, page: undefined }, 'replace');
+      // Al activar «Historial por vencer» la cola pasa a «Todas»: sus órdenes están terminadas y
+      // no salen en las colas activas.
+      const showAll = patch.historyRetention && !query.historyRetention;
+      updateQuery({ ...(showAll ? { queue: 'ALL' } : {}), ...patch, page: undefined }, 'replace');
     },
-    [updateQuery],
+    [query.historyRetention, updateQuery],
   );
   const handlePageChange = useCallback(
     (page: number) => {
@@ -300,6 +305,11 @@ function ExecutionOrdersInbox() {
     },
     [updateQuery],
   );
+  // Los botones del vacío desaparecen al usarlos: el foco va a «Más filtros», como al quitar chips.
+  const leaveEmptyState = (clear: () => void) => {
+    clear();
+    moreFiltersRef.current?.focus();
+  };
   const handleClearFilters = useCallback(() => {
     const cleared: ExecutionOrdersQueryPatch = Object.fromEntries(
       EXECUTION_ORDER_FILTER_KEYS.map((key) => [key, undefined]),
@@ -335,6 +345,11 @@ function ExecutionOrdersInbox() {
   );
 
   const hasActiveFilters = EXECUTION_ORDER_FILTER_KEYS.some((key) => Boolean(query[key]));
+  // Su vacío propio solo vale si nada más recorta la lista.
+  const noHistoryExpiring =
+    Boolean(query.historyRetention) &&
+    activeQueue === 'ALL' &&
+    EXECUTION_ORDER_FILTER_KEYS.every((key) => key === 'historyRetention' || !query[key]);
 
   // E6 (UX spec §6.3): el enlace llegó con un identificador que no se pudo
   // abrir. La alerta la compone el contenedor —no el drawer— con la salida a la
@@ -435,23 +450,17 @@ function ExecutionOrdersInbox() {
         </Alert>
       )}
 
-      <Panel
-        density="compact"
-        title="Bandeja de órdenes de trabajo"
-        // Bajo `md` el título queda solo para lectores y la cabecera se compacta (spec §5).
-        className="max-md:[&>div:first-child]:py-2 max-md:[&>div:first-child_h2]:sr-only"
-        titleRef={resultsHeaderRef}
-        actions={
-          isLoading ? null : (
-            <span className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {ordersMeta.total} en total
-            </span>
-          )
-        }
-      >
-        <div className="space-y-3">
-          {/* B · Colas: escriben su filtro en la URL (CA-3). */}
-          <div className="overflow-x-auto overscroll-x-contain md:overflow-x-visible">
+      {/* Destino del foco al cerrar un detalle abierto por enlace (spec §2). El total va en el
+          pie (ADR-065 §4). */}
+      <h2 ref={resultsHeaderRef} tabIndex={-1} className="sr-only">
+        Bandeja de órdenes de trabajo
+      </h2>
+
+      <Card padding="none" className="overflow-hidden">
+        {/* B · Colas: escriben su filtro en la URL (CA-3). */}
+        {/* El desplazamiento va por dentro del margen, como en Tareas. */}
+        <div className="px-4 pt-3 md:px-5">
+          <div className="max-w-full min-w-0 overflow-x-auto overscroll-x-contain py-1 md:overflow-x-visible">
             <div
               role="group"
               aria-label="Colas de trabajo"
@@ -470,93 +479,139 @@ function ExecutionOrdersInbox() {
               ))}
             </div>
           </div>
+        </div>
 
-          <ExecutionOrdersToolbar
-            filters={query}
-            onFilterChange={handleFilterChange}
-            onClearFilters={handleClearFilters}
-            onRefresh={() => void loadOrders()}
-            isRefreshing={isRefreshing}
-            assigneeLabel={assigneeLabel}
-          />
+        <ExecutionOrdersToolbar
+          filters={query}
+          onFilterChange={handleFilterChange}
+          onClearFilters={handleClearFilters}
+          onRefresh={() => void loadOrders()}
+          isRefreshing={isRefreshing}
+          assigneeLabel={assigneeLabel}
+          moreFiltersRef={moreFiltersRef}
+          // En «Cargar más» no hay pie con conteo: va en la franja (ADR-064 §3).
+          {...(!randomAccess && !isLoading && ordersMeta.total > 0
+            ? {
+                loadMoreCount: {
+                  shown: orders.length,
+                  total: ordersMeta.total,
+                  resource: ORDERS_RESOURCE,
+                },
+              }
+            : {})}
+        />
 
-          {/* Carga inicial: filas skeleton con forma de tabla dentro del shell
+        {query.historyRetention ? (
+          <p className="px-4 pb-2 text-sm text-iwana-neutral-800 md:px-5 dark:text-iwana-neutral-300">
+            Órdenes terminadas cuyo historial vence en los próximos 30 días, primero la más próxima.
+            Incluye las anuladas.
+          </p>
+        ) : null}
+
+        {/* Carga inicial: filas skeleton con forma de tabla dentro del shell
               (contrato de componente §6.5); sin datos reales aún. */}
-          {!isLoading && orders.length === 0 ? (
-            /* El error no co-renderiza el vacío (§6.7): sin filas previas, la
+        {!isLoading && orders.length === 0 ? (
+          /* El error no co-renderiza el vacío (§6.7): sin filas previas, la
                alerta superior ES el estado de la bandeja. */
-            error ? null : hasActiveFilters ? (
-              <EmptyState
-                variant="block"
-                icon={<Info />}
-                title="No hay órdenes con estos filtros"
-                message="Prueba con otros filtros o límpialos para ver todas las órdenes."
-                action={
-                  <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
-                    Limpiar filtros
-                  </Button>
-                }
-              />
-            ) : queueEmptyWithOthers ? (
-              <EmptyState
-                variant="block"
-                icon={<Info />}
-                title="No hay órdenes en esta cola"
-                message="Las demás órdenes, incluidas las terminadas, están en «Todas»."
-                action={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => selectQueue('ALL')}
-                  >
-                    Ver todas
-                  </Button>
-                }
-              />
-            ) : (
-              <EmptyState
-                variant="block"
-                icon={<Info />}
-                title="Todavía no hay órdenes de trabajo"
-                message={
-                  isFieldRole
-                    ? 'Cuando te asignen una orden de trabajo, la verás aquí.'
-                    : 'Las órdenes nacen de las visitas programadas. Cuando Programación agende una visita, su orden aparecerá aquí.'
-                }
-                action={
-                  isFieldRole ? (
+          error ? null : (
+            <div className="border-t border-line-subtle p-4">
+              {noHistoryExpiring ? (
+                <EmptyState
+                  variant="block"
+                  icon={<Info />}
+                  title="No hay historiales por vencer"
+                  message="Ninguna orden terminada tiene un historial que venza en los próximos 30 días."
+                  action={
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => void loadOrders()}
+                      onClick={() =>
+                        leaveEmptyState(() => handleFilterChange({ historyRetention: undefined }))
+                      }
                     >
-                      Actualizar
+                      Quitar filtro
                     </Button>
-                  ) : (
-                    <Button asChild={true} variant="secondary" size="sm">
-                      <Link href="/dashboard/scheduling">Ir a Programación</Link>
+                  }
+                />
+              ) : hasActiveFilters ? (
+                <EmptyState
+                  variant="block"
+                  icon={<Info />}
+                  title="No hay órdenes con estos filtros"
+                  message="Prueba con otros filtros o límpialos para ver todas las órdenes."
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => leaveEmptyState(handleClearFilters)}
+                    >
+                      Limpiar filtros
                     </Button>
-                  )
-                }
-              />
-            )
-          ) : (
-            <ExecutionOrdersTable
-              orders={orders}
-              total={ordersMeta.total}
-              isLoading={isLoading}
-              refreshing={isRefreshing || isLoadingMore}
-              from={from}
-              to={to}
-              onOpenRow={handleOpenRow}
-              activeRowId={executionOrderId}
-              pagination={pagination}
-            />
-          )}
-        </div>
-      </Panel>
+                  }
+                />
+              ) : queueEmptyWithOthers ? (
+                <EmptyState
+                  variant="block"
+                  icon={<Info />}
+                  title="No hay órdenes en esta cola"
+                  message="Las demás órdenes, incluidas las terminadas, están en «Todas»."
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => selectQueue('ALL')}
+                    >
+                      Ver todas
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  variant="block"
+                  icon={<Info />}
+                  title="Todavía no hay órdenes de trabajo"
+                  message={
+                    isFieldRole
+                      ? 'Cuando te asignen una orden de trabajo, la verás aquí.'
+                      : 'Las órdenes nacen de las visitas programadas. Cuando Programación agende una visita, su orden aparecerá aquí.'
+                  }
+                  action={
+                    isFieldRole ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void loadOrders()}
+                      >
+                        Actualizar
+                      </Button>
+                    ) : (
+                      <Button asChild={true} variant="secondary" size="sm">
+                        <Link href="/dashboard/scheduling">Ir a Programación</Link>
+                      </Button>
+                    )
+                  }
+                />
+              )}
+            </div>
+          )
+        ) : (
+          <ExecutionOrdersTable
+            orders={orders}
+            total={ordersMeta.total}
+            isLoading={isLoading}
+            refreshing={isRefreshing || isLoadingMore}
+            from={from}
+            to={to}
+            onOpenRow={handleOpenRow}
+            activeRowId={executionOrderId}
+            pagination={pagination}
+          />
+        )}
+      </Card>
 
       <ExecutionOrderDrawer
         open={Boolean(orderConsole.selectedExecutionOrder) || orderConsole.isLoadingExecutionOrder}

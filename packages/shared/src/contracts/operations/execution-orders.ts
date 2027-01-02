@@ -16,7 +16,7 @@ import { z } from 'zod';
  * - ADR-068: Sincronización de OT de ejecución y proyecciones operativas.
  * - Spec API: docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md
  *
- * Este archivo es la fuente de verdad del contrato v1.10. Los DTOs del controlador
+ * Este archivo es la fuente de verdad del contrato v1.11. Los DTOs del controlador
  * y el OpenAPI máquina-legible se derivan de aquí. No modificar sin versionar.
  *
  * Historial:
@@ -66,6 +66,9 @@ import { z } from 'zod';
  *   `ExecutionOrderDetail` gana `lastBlock`; asignar, anular, bloquear y desbloquear
  *   devuelven `ExecutionOrderCommandReceipt`. `reason` de `ExecutionOrderAnnulledV1`
  *   pasa a opcional y deja de emitirse: el motivo es texto libre y vive en la orden.
+ * - v1.11 (2027-01-01, MOD11 ampliar el plazo del historial): acción `EXTEND_RETENTION`,
+ *   `ExtendExecutionOrderRetentionCommand` con lista cerrada de motivos, y
+ *   `ExecutionOrderDetail` gana `historyRetention`, opcional. Ningún campo existente cambia.
  */
 
 /** Acciones que el servidor puede ofrecer a la UI según política; no reemplazan la autorización. */
@@ -83,7 +86,8 @@ export type ExecutionOrderAllowedAction =
   | 'CLOSE'
   | 'CREATE_FOLLOW_UP'
   | 'OPEN'
-  | 'REVERSE_ITEM_USAGE';
+  | 'REVERSE_ITEM_USAGE'
+  | 'EXTEND_RETENTION';
 
 export interface ExecutionOrderTemplateReference {
   id: string;
@@ -323,7 +327,41 @@ export interface ExecutionOrderLastBlock {
   } | null;
 }
 
-/** Recibo de asignar, anular, bloquear y desbloquear (v1.10). */
+/** Meses que se pueden sumar en cada ampliación del plazo del historial (v1.11). */
+export const EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS = [6, 12] as const;
+
+export type ExecutionOrderRetentionExtensionMonths =
+  (typeof EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS)[number];
+
+/** Tope de meses ampliados por orden (v1.11); el CHECK de la base fija el mismo. */
+export const EXECUTION_ORDER_RETENTION_MAX_EXTENSION_MONTHS = 24;
+
+/** Motivos para ampliar el plazo del historial (v1.11). Lista cerrada, sin texto libre. */
+export const EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES = [
+  'CLAIM_IN_PROGRESS',
+  'WARRANTY',
+  'INTERNAL_REVIEW',
+  'AUTHORITY_REQUEST',
+] as const;
+
+export type ExecutionOrderRetentionExtensionReasonCode =
+  (typeof EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES)[number];
+
+/**
+ * Hasta cuándo conserva el historial motivos, autores y notas (v1.11). Las fechas las calcula el
+ * servidor: el cliente no suma meses.
+ */
+export interface ExecutionOrderHistoryRetention {
+  expiresAt: string;
+  /** Vencimiento con el tope de meses ampliados. */
+  maxExpiresAt: string;
+  /** `false` si ya se borró algo o el plazo venció, aunque el borrado diario aún no haya corrido. */
+  available: boolean;
+  /** Ampliaciones que caben bajo el tope, con la fecha que resulta; vacía si no está disponible. */
+  options: Array<{ months: ExecutionOrderRetentionExtensionMonths; expiresAt: string }>;
+}
+
+/** Recibo de asignar, anular, bloquear, desbloquear (v1.10) y ampliar el plazo del historial (v1.11). */
 export interface ExecutionOrderCommandReceipt {
   id: string;
   status: ExecutionOrderStatus;
@@ -362,6 +400,8 @@ export interface ExecutionOrderDetail {
   visit?: ExecutionOrderVisitLink | null;
   /** v1.10: último bloqueo y su solución; `null` si la orden nunca se bloqueó. */
   lastBlock?: ExecutionOrderLastBlock | null;
+  /** v1.11: se omite si la orden está abierta o su cierre no se puede calcular. */
+  historyRetention?: ExecutionOrderHistoryRetention;
 }
 
 export interface AssignExecutionOrderCommand {
@@ -436,6 +476,12 @@ export interface UnblockSupervisedExecutionOrderCommand {
   note: string;
 }
 
+/** Ampliar el plazo del historial de una orden terminada (v1.11). */
+export interface ExtendExecutionOrderRetentionCommand {
+  months: ExecutionOrderRetentionExtensionMonths;
+  reason: ExecutionOrderRetentionExtensionReasonCode;
+}
+
 export interface CloseExecutionOrderCommand {
   result: ExecutionOrderResult;
   reasonCode?: string;
@@ -460,6 +506,8 @@ export interface ExecutionOrderError {
     | 'EXECUTION_ORDER_EVENT_MISMATCH'
     | 'REASSIGN_REASON_REQUIRED'
     | 'FOLLOW_UP_NOT_ALLOWED'
+    | 'EXECUTION_ORDER_HISTORY_PURGED'
+    | 'EXECUTION_ORDER_RETENTION_LIMIT_REACHED'
     | 'IDEMPOTENCY_CONFLICT'
     | 'IDEMPOTENCY_EXPIRED'
     | 'TRANSITION_CONFLICT'

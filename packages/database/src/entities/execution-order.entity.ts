@@ -121,6 +121,10 @@ export class ExecutionOrder {
   @Column({ name: 'close_notes', type: 'text', nullable: true })
   closeNotes: string | null;
 
+  /** Meses sumados a los 24 tras los que se vacían motivo, autor y nota del historial (258). */
+  @Column({ name: 'retention_extension_months', type: 'smallint', default: 0 })
+  retentionExtensionMonths: number;
+
   // ── Template reference (frozen snapshot on OT creation) ─────────────
 
   /** ID de la plantilla aplicada (referencia al catálogo). */

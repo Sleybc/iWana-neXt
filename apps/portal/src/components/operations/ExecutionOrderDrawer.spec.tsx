@@ -31,10 +31,7 @@ import {
   expectOnlyIndexNavigation,
   selectRequirementLine,
 } from './execution-order-index.test-helper';
-import {
-  EXECUTION_ORDER_RESULT_VARIANTS,
-  EXECUTION_ORDER_STATUS_VARIANTS,
-} from './operations-labels';
+import { EXECUTION_ORDER_RESULT_VARIANTS } from './operations-labels';
 
 // ---------------------------------------------------------------------------
 // Mock factories
@@ -328,8 +325,7 @@ const allStatuses = [...editableStatuses, ...terminalStatuses];
 describe('ExecutionOrderDrawer', () => {
   const noop = async () => undefined;
 
-  it('usa lima para el estado Ejecutada y reserva éxito para el resultado Ejecutada', () => {
-    expect(EXECUTION_ORDER_STATUS_VARIANTS[ExecutionOrderStatus.COMPLETED]).toBe('lime');
+  it('reserva éxito para el resultado Ejecutada', () => {
     expect(EXECUTION_ORDER_RESULT_VARIANTS[ExecutionOrderResult.EXECUTED]).toBe('success');
   });
 
@@ -637,6 +633,25 @@ describe('ExecutionOrderDrawer', () => {
       ).toBeInTheDocument();
     });
 
+    it('con la lista del servidor visible no repite «Requisitos pendientes» en el cierre', () => {
+      renderDrawer({
+        order: detailFactory({
+          status: ExecutionOrderStatus.IN_PROGRESS,
+          completion: { progress: 0, completed: 0, total: 5 },
+        }),
+        missingRequirements: [
+          {
+            requirementId: 'req-photo-install',
+            label: 'Foto de instalación',
+            kind: 'EVIDENCE',
+            reason: 'Adjunta una foto de la instalación.',
+          },
+        ],
+      });
+
+      expect(screen.getAllByText('Requisitos pendientes')).toHaveLength(1);
+    });
+
     it('shows actionable closure gaps without exposing internal identifiers', () => {
       renderDrawer({
         order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
@@ -653,6 +668,13 @@ describe('ExecutionOrderDrawer', () => {
       expect(screen.getByRole('alert', { name: 'Requisitos pendientes' })).toHaveTextContent(
         'Adjunta una foto de la instalación.',
       );
+      // §11 V10: aviso con título y lista, anunciado una sola vez.
+      const pending = screen.getByRole('alert', { name: 'Requisitos pendientes' });
+      expect(
+        within(pending).getByRole('heading', { name: 'Requisitos pendientes' }),
+      ).toBeInTheDocument();
+      expect(within(pending).getByRole('listitem')).toHaveTextContent('Foto de instalación');
+      expect(screen.getAllByRole('alert', { name: 'Requisitos pendientes' })).toHaveLength(1);
       expect(screen.queryByText('req-photo-install')).not.toBeInTheDocument();
     });
   });
@@ -925,7 +947,9 @@ describe('ExecutionOrderDrawer', () => {
       const closeButton = await screen.findByRole('button', { name: 'Cerrar orden' });
       await waitFor(() => expect(closeButton).not.toBeDisabled());
       await user.click(closeButton);
-      await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cerrar orden' }),
+      );
 
       expect(onCloseOrder).toHaveBeenCalledWith({
         result: ExecutionOrderResult.EXECUTED,
@@ -958,7 +982,11 @@ describe('ExecutionOrderDrawer', () => {
       const closeButton = screen.getByRole('button', { name: 'Cerrar orden' });
       await waitFor(() => expect(closeButton).not.toBeDisabled());
       await user.click(closeButton);
-      await user.click(await screen.findByRole('button', { name: 'Confirmar cierre' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Cerrar orden',
+        }),
+      );
 
       expect(onCloseOrder).toHaveBeenCalledWith({
         result: ExecutionOrderResult.EXECUTED,
@@ -998,7 +1026,11 @@ describe('ExecutionOrderDrawer', () => {
       await waitFor(() => expect(methodSelect).toHaveTextContent('Firma'));
       await waitFor(() => expect(closeButton).not.toBeDisabled());
       await user.click(closeButton);
-      await user.click(await screen.findByRole('button', { name: 'Confirmar cierre' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Cerrar orden',
+        }),
+      );
 
       expect(onCloseOrder).toHaveBeenCalledWith({
         result: ExecutionOrderResult.EXECUTED,
@@ -1539,8 +1571,46 @@ describe('ExecutionOrderDrawer', () => {
       // Click the close button to open confirmation
       await user.click(closeBtn);
 
-      // Verify confirmation dialog appeared by checking the cancel button
-      expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
+      const dialog = screen.getByRole('alertdialog', {
+        name: '¿Cerrar la orden OTE-20260727-001?',
+      });
+      expect(dialog).toHaveAccessibleDescription(
+        'Esta acción es definitiva. No podrás editar la orden después del cierre.',
+      );
+      expect(onCloseOrder).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(onCloseOrder).not.toHaveBeenCalled();
+      expect(closeBtn).toHaveFocus();
+    });
+
+    it('la confirmación queda ocupada mientras envía y se cierra al terminar', async () => {
+      let finish = () => {};
+      const onCloseOrder = jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const user = userEvent.setup();
+      renderDrawer({
+        order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
+        onCloseOrder,
+      });
+      await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Listo');
+      await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
+      const dialog = screen.getByRole('alertdialog');
+      const confirm = within(dialog).getByRole('button', { name: 'Cerrar orden' });
+      await user.click(confirm);
+
+      expect(confirm).toHaveAttribute('aria-busy', 'true');
+      expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+      await user.click(confirm);
+      expect(onCloseOrder).toHaveBeenCalledTimes(1);
+
+      finish();
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     });
 
     describe('cierre «No ejecutada»', () => {
@@ -1579,7 +1649,9 @@ describe('ExecutionOrderDrawer', () => {
         }
         await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
         await user.click(await screen.findByRole('button', { name: 'Cerrar orden' }));
-        await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+        await user.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cerrar orden' }),
+        );
       }
 
       it('sube la foto antes del cierre y envía la causa en reasonCode con la nota', async () => {

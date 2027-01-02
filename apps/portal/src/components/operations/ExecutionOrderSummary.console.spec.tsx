@@ -167,3 +167,20 @@ describe('Cabecera de la consola — ventana sin programar (defecto 4)', () => {
     );
   });
 });
+
+describe('Datos clave — ventana planificada', () => {
+  const renderWindow = (endAt: string) =>
+    renderConsole(
+      order({ schedule: { eventId: EVENT_ID, window: { startAt: '2026-11-18T15:00:00', endAt } } }),
+    );
+  const windowText = (header: HTMLElement) =>
+    within(header).getByText('Ventana planificada').closest('div')?.textContent ?? '';
+
+  it('mismo día: el fin es solo la hora', () => {
+    expect(windowText(renderWindow('2026-11-18T17:00:00')).match(/2026/g)).toHaveLength(1);
+  });
+
+  it('dos días: inicio y fin llevan su fecha', () => {
+    expect(windowText(renderWindow('2026-11-19T17:00:00')).match(/2026/g)).toHaveLength(2);
+  });
+});

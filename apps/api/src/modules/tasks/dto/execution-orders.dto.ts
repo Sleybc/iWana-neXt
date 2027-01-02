@@ -8,8 +8,11 @@ import {
   EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
   EXECUTION_ORDER_BLOCK_REASON_CODES,
   EXECUTION_ORDER_BLOCK_RESOLUTION_CODES,
+  EXECUTION_ORDER_HISTORY_RETENTION_FILTERS,
   EXECUTION_ORDER_NUMBER_SEARCH_MAX_LENGTH,
   EXECUTION_ORDER_QUEUES,
+  EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS,
+  EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES,
   ExecutionOrderItemAction,
   ExecutionOrderNumberSearchSchema,
   ExecutionOrderQueueSchema,
@@ -25,7 +28,11 @@ import type {
   ExecutionOrderBlockReasonCode,
   ExecutionOrderBlockResolutionCode,
   ExecutionOrderCommandReceipt,
+  ExecutionOrderHistoryRetention,
+  ExecutionOrderHistoryRetentionFilter,
   ExecutionOrderLastBlock,
+  ExecutionOrderRetentionExtensionMonths,
+  ExecutionOrderRetentionExtensionReasonCode,
   ExecutionOrderTemplateRequirement,
   InventoryReversalRejectionReasonCode,
 } from '@iwana/shared';
@@ -389,7 +396,28 @@ export class UnblockSupervisedExecutionOrderDto {
   note!: string;
 }
 
-/** Recibo de asignar, anular, bloquear y desbloquear (contrato v1.10). */
+export const ExtendExecutionOrderRetentionSchema = z
+  .object({
+    months: z.literal(EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS),
+    reason: z.enum(EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES),
+  })
+  .strict();
+
+export class ExtendExecutionOrderRetentionDto {
+  @ApiProperty({
+    type: 'integer',
+    enum: EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS,
+    description: 'Meses que se suman al vencimiento actual.',
+  })
+  @Allow()
+  months!: ExecutionOrderRetentionExtensionMonths;
+
+  @ApiProperty({ enum: EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES })
+  @Allow()
+  reason!: ExecutionOrderRetentionExtensionReasonCode;
+}
+
+/** Recibo de asignar, anular, bloquear, desbloquear (v1.10) y ampliar el plazo (v1.11). */
 export class ExecutionOrderCommandReceiptDto implements ExecutionOrderCommandReceipt {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -785,6 +813,35 @@ export class ExecutionOrderLastBlockResponseDto implements ExecutionOrderLastBlo
   resolution!: ExecutionOrderBlockResolutionResponseDto | null;
 }
 
+/** Ampliación que cabe bajo el tope (contrato v1.11). */
+export class ExecutionOrderRetentionOptionResponseDto {
+  @ApiProperty({ type: 'integer', enum: EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS })
+  months!: ExecutionOrderRetentionExtensionMonths;
+
+  @ApiProperty({ format: 'date-time' })
+  expiresAt!: string;
+}
+
+/** Hasta cuándo conserva el historial motivos, autores y notas (contrato v1.11). */
+export class ExecutionOrderHistoryRetentionResponseDto implements ExecutionOrderHistoryRetention {
+  @ApiProperty({ format: 'date-time' })
+  expiresAt!: string;
+
+  @ApiProperty({ format: 'date-time', description: 'Vencimiento con el tope de meses ampliados.' })
+  maxExpiresAt!: string;
+
+  @ApiProperty({
+    description: 'Falso si ya se borró algo o el plazo venció, aunque falte el borrado diario.',
+  })
+  available!: boolean;
+
+  @ApiProperty({
+    type: [ExecutionOrderRetentionOptionResponseDto],
+    description: 'Ampliaciones que caben bajo el tope; vacía si el historial no está disponible.',
+  })
+  options!: ExecutionOrderRetentionOptionResponseDto[];
+}
+
 /** Respuesta tipada del detalle de una OT; una OT puede no tener plantilla. */
 export class ExecutionOrderDetailResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -876,6 +933,12 @@ export class ExecutionOrderDetailResponseDto {
     description: 'Último bloqueo y su solución; nulo si la orden nunca se bloqueó.',
   })
   lastBlock?: ExecutionOrderLastBlockResponseDto | null;
+
+  @ApiPropertyOptional({
+    type: ExecutionOrderHistoryRetentionResponseDto,
+    description: 'Se omite si la orden está abierta o su cierre no se puede calcular.',
+  })
+  historyRetention?: ExecutionOrderHistoryRetentionResponseDto;
 }
 
 export class EvidenceAssetUploadIntentDto {
@@ -954,6 +1017,7 @@ export const ListExecutionOrdersQuerySchema = z
     // v1.1 (spec 2026-11-19 colas §3 H/J): aditivos; sin ellos el listado no cambia.
     queue: ExecutionOrderQueueSchema.optional(),
     number: ExecutionOrderNumberSearchSchema.optional(),
+    historyRetention: z.enum(EXECUTION_ORDER_HISTORY_RETENTION_FILTERS).optional(),
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(20),
     sortBy: z.string().optional(),
@@ -1026,6 +1090,13 @@ export class ListExecutionOrdersQueryDto {
   @Allow()
   number?: string;
 
+  @ApiPropertyOptional({
+    enum: EXECUTION_ORDER_HISTORY_RETENTION_FILTERS,
+    description: 'Historial que vence en los próximos 30 días; anuladas, solo para quien ve todas.',
+  })
+  @Allow()
+  historyRetention?: ExecutionOrderHistoryRetentionFilter;
+
   @ApiPropertyOptional({ minimum: 1, default: 1, description: 'Número de página (1-based).' })
   @Allow()
   page?: number;
@@ -1097,9 +1168,8 @@ export class ExecutionOrderListItemDto {
   status!: ExecutionOrderStatus;
 
   /**
-   * MOD11 T2 (CA-09): en la bandeja siempre es false (el WHERE excluye
-   * anuladas); existe para que la fila no sea confundible si llega por otra
-   * vía con el discriminador activo.
+   * MOD11 T2 (CA-09): en la bandeja solo puede ser true con el filtro
+   * `historyRetention` y viendo todas las órdenes; si no, el WHERE las excluye.
    */
   @ApiProperty()
   annulled!: boolean;

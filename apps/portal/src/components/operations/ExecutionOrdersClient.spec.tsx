@@ -51,6 +51,8 @@ jest.mock('next/navigation', () => ({
 let mockCurrentUser: { id: string; role: UserRole } = { id: 'user-123', role: UserRole.ADMIN };
 // Técnico de campo real: además de leer lo asignado, ejecuta.
 let mockTechnicianExecutes = false;
+// «Historial por vencer» solo se ofrece a quien supervisa.
+let mockSupervises = false;
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   // ctx-inestable-intencional: el valor depende de estado mutable que cambia por prueba.
@@ -67,7 +69,8 @@ jest.mock('@/components/access-control/permissions-context', () => ({
         ? permission === 'operations.execution_orders.read_assigned' ||
           (mockTechnicianExecutes && permission === 'operations.execution_orders.execute')
         : permission === 'operations.execution_orders.read' ||
-          permission === 'operations.execution_orders.execute',
+          permission === 'operations.execution_orders.execute' ||
+          (mockSupervises && permission === 'operations.execution_orders.supervise'),
     hasAnyPermission: () => false,
   }),
 }));
@@ -186,7 +189,7 @@ describe('ExecutionOrdersClient', () => {
   });
 
   describe('encabezado y colas (spec 2026-11-19 §3 A y B)', () => {
-    it('A: un solo bloque con título y total, sin segundo título ni descripciones', async () => {
+    it('A: un solo bloque con título, sin total repetido, segundo título ni descripciones', async () => {
       render(<ExecutionOrdersClient />);
 
       expect(
@@ -198,7 +201,8 @@ describe('ExecutionOrdersClient', () => {
           'Las órdenes por programar aparecen primero; luego, la ventana planificada más reciente.',
         ),
       ).toBeNull();
-      expect(await screen.findByText('0 en total')).toBeInTheDocument();
+      expect(await screen.findByText('Todavía no hay órdenes de trabajo')).toBeInTheDocument();
+      expect(screen.queryByText(/en total/)).toBeNull();
     });
 
     function queueButton(name: string | RegExp) {
@@ -270,7 +274,7 @@ describe('ExecutionOrdersClient', () => {
       mockListWithCounts({ ALL: 'muchas' });
       render(<ExecutionOrdersClient />);
 
-      expect(await screen.findByText('0 en total')).toBeInTheDocument();
+      expect(await screen.findByText('Todavía no hay órdenes de trabajo')).toBeInTheDocument();
       expect(queueButton('Activas')).toHaveAttribute('aria-pressed', 'true');
       expect(queueButton('Todas')).toHaveAttribute('aria-pressed', 'false');
     });
@@ -438,6 +442,130 @@ describe('ExecutionOrdersClient', () => {
     });
   });
 
+  describe('filtro «Historial por vencer» (spec 2027-01-01 ampliar plazo §2)', () => {
+    const NOTICE =
+      'Órdenes terminadas cuyo historial vence en los próximos 30 días, primero la más próxima. Incluye las anuladas.';
+    const lastParams = () =>
+      jest.mocked(tasksApi.executionOrders.list).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+    beforeEach(() => {
+      mockSupervises = true;
+    });
+    afterEach(() => {
+      mockSupervises = false;
+    });
+
+    it('al activarlo desde la entrada por defecto pasa a «Todas» y queda en la URL', async () => {
+      const user = userEvent.setup();
+      render(<ExecutionOrdersClient />);
+      await user.click(screen.getByRole('button', { name: /^Más filtros/ }));
+      const panel = within(await screen.findByRole('dialog', { name: 'Más filtros' }));
+
+      panel.getByRole('checkbox', { name: 'Historial por vencer' }).focus();
+      await user.keyboard(' ');
+      await user.click(panel.getByRole('button', { name: 'Aplicar' }));
+
+      expect(mockReplace).toHaveBeenLastCalledWith(
+        `${CANONICAL_PATH}?queue=ALL&historyRetention=EXPIRING_30_DAYS`,
+        { scroll: false },
+      );
+    });
+
+    it('desde la URL pide el filtro en «Todas», lo explica y tiene vacío propio', async () => {
+      const user = userEvent.setup();
+      searchParamsMock = new URLSearchParams('historyRetention=EXPIRING_30_DAYS');
+      render(<ExecutionOrdersClient />);
+
+      expect(await screen.findByText('No hay historiales por vencer')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Ninguna orden terminada tiene un historial que venza en los próximos 30 días.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+      expect(lastParams()).toEqual(
+        expect.objectContaining({ queue: 'ALL', historyRetention: 'EXPIRING_30_DAYS' }),
+      );
+      expect(
+        screen.getByRole('button', { name: 'Quitar filtro: Historial por vencer' }),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Quitar filtro' }));
+      expect(mockReplace).toHaveBeenLastCalledWith(`${CANONICAL_PATH}?queue=ALL`, {
+        scroll: false,
+      });
+    });
+
+    it.each([
+      ['Quitar filtro', 'historyRetention=EXPIRING_30_DAYS', 'No hay historiales por vencer'],
+      ['Limpiar filtros', 'status=CANCELLED', 'No hay órdenes con estos filtros'],
+    ])('«%s» del vacío, con teclado, deja el foco en «Más filtros»', async (name, url, title) => {
+      const user = userEvent.setup();
+      searchParamsMock = new URLSearchParams(url);
+      const view = render(<ExecutionOrdersClient />);
+      await screen.findByText(title);
+      // El del vacío va después de la tira de filtros activos, que ofrece el mismo rótulo.
+      const action = screen.getAllByRole('button', { name }).at(-1) as HTMLElement;
+
+      action.focus();
+      await user.keyboard('{Enter}');
+      view.rerender(<ExecutionOrdersClient />);
+
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      expect(screen.getByRole('button', { name: /^Más filtros/ })).toHaveFocus();
+    });
+
+    it('con otro filtro además usa el vacío general', async () => {
+      searchParamsMock = new URLSearchParams('status=CANCELLED&historyRetention=EXPIRING_30_DAYS');
+      render(<ExecutionOrdersClient />);
+
+      expect(await screen.findByText('No hay órdenes con estos filtros')).toBeInTheDocument();
+      expect(screen.queryByText('No hay historiales por vencer')).toBeNull();
+    });
+
+    it('muestra las anuladas con su etiqueta', async () => {
+      jest.mocked(tasksApi.executionOrders.list).mockResolvedValue({
+        data: [
+          {
+            id: 'eo-9',
+            number: 'OTE-HIS-009',
+            status: 'CANCELLED',
+            annulled: true,
+            workType: WfmWorkType.TECHNICAL_VISIT,
+            schedule: { eventId: null, window: null },
+            customerDisplayLabel: 'Cliente ficticio',
+          },
+        ],
+        meta: {
+          nextCursor: null,
+          total: 1,
+          totalIsEstimate: false,
+          page: 1,
+          limit: 20,
+          totalPages: 1,
+          hasMore: false,
+          mode: 'page',
+          capabilities: { randomAccess: true, sortableFields: [] },
+          sort: null,
+        },
+      } as never);
+      searchParamsMock = new URLSearchParams('historyRetention=EXPIRING_30_DAYS');
+      render(<ExecutionOrdersClient />);
+
+      await findInTable('OTE-HIS-009');
+      expect(ordersTable().getByText('Anulada')).toBeInTheDocument();
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    });
+
+    it('sin el filtro no lo envía ni explica nada', async () => {
+      render(<ExecutionOrdersClient />);
+
+      expect(await screen.findByText('Todavía no hay órdenes de trabajo')).toBeInTheDocument();
+      expect(lastParams()).not.toHaveProperty('historyRetention');
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    });
+  });
+
   describe('ADR-077 — causas de no realización en el cierre', () => {
     const cause = {
       id: 'cause-1',
@@ -561,10 +689,14 @@ describe('ExecutionOrdersClient', () => {
       await user.click(screen.getByText('El cliente no estaba'));
       await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
       await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
-      await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cerrar orden' }),
+      );
 
       expect(await screen.findByText(message)).toBeInTheDocument();
       expect(screen.getByText('No se pudo cerrar la orden')).toBeInTheDocument();
+      // El error queda en la sección: la confirmación ya se cerró.
+      expect(screen.queryByRole('alertdialog')).toBeNull();
       await waitFor(() => expect(wfmApi.nonRealizationCauses.list).toHaveBeenCalledTimes(loads));
     });
 
@@ -597,7 +729,9 @@ describe('ExecutionOrdersClient', () => {
       await user.upload(input, new File(['x'], 'sitio.jpg', { type: 'image/jpeg' }));
       await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
       await user.click(screen.getByRole('button', { name: 'Cerrar orden' }));
-      await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cerrar orden' }),
+      );
 
       expect(await screen.findByText(message)).toBeInTheDocument();
       expect(screen.getByText('No se pudo cerrar la orden')).toBeInTheDocument();
@@ -991,6 +1125,22 @@ describe('ExecutionOrdersClient', () => {
       view.rerender(<ExecutionOrdersClient />);
       expect(await footer(50)).toBeInTheDocument();
       expect(requested()).toEqual(expect.objectContaining({ limit: 50 }));
+    });
+
+    it('«Cargar más»: sin pie numerado, el total va en la franja (ADR-064 §3)', async () => {
+      jest.mocked(tasksApi.executionOrders.list).mockResolvedValue({
+        data: [buildListOrder(1)],
+        meta: {
+          ...buildListMeta(45),
+          hasMore: true,
+          capabilities: { randomAccess: false, sortableFields: [] },
+        },
+      } as never);
+
+      render(<ExecutionOrdersClient />);
+
+      expect(await screen.findByText('1 de 45 órdenes de trabajo')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
     });
 
     it('DS P1-1: un fallo de refresco conserva las filas y no co-renderiza el vacío', async () => {

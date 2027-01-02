@@ -175,7 +175,8 @@ test.describe('R2 evidencia y firma (backend simulado, navegador real)', () => {
     await trigger.click();
     await sign(page);
 
-    await drawer.getByRole('heading', { level: 4 }).focus();
+    // «Aceptación del cliente» también es un h4 desde la spec 2027-01-01 §11 V11.
+    await drawer.getByRole('heading', { name: 'Capturar firma del cliente' }).focus();
     await page.keyboard.press('Tab');
     await expect(drawer.getByRole('button', { name: 'Limpiar' })).toBeFocused();
     await page.keyboard.press('Tab');

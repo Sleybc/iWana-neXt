@@ -88,6 +88,8 @@ export function useExecutionOrderCloseForm({
   >('');
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [closeValidationError, setCloseValidationError] = useState<string | null>(null);
+  // La confirmación sigue abierta y ocupada mientras sale el cierre.
+  const [isClosing, setIsClosing] = useState(false);
   // ADR-077 — cierre con causa de no realización
   const [selectedNonRealizationCauseId, setSelectedNonRealizationCauseId] = useState('');
   const [nonRealizationNote, setNonRealizationNote] = useState('');
@@ -215,42 +217,47 @@ export function useExecutionOrderCloseForm({
     }
 
     setCloseValidationError(null);
-    setCloseConfirmOpen(false);
+    setIsClosing(true);
     const draft = draftRef.current;
-    // La foto se registra antes del cierre: si falla, el cierre no sale y el handler ya mostró el error.
-    if (
-      nonRealizationRequiresEvidence &&
-      nonRealizationEvidenceFile &&
-      onUploadNonRealizationEvidence &&
-      (registeredPhotoRef.current?.orderId !== orderId ||
-        registeredPhotoRef.current?.file !== nonRealizationEvidenceFile)
-    ) {
-      const registered = await onUploadNonRealizationEvidence(nonRealizationEvidenceFile);
-      if (registered === false) return;
-      registeredPhotoRef.current = { orderId, file: nonRealizationEvidenceFile };
-      // La foto queda registrada en su orden, pero el cierre abandonado no sale.
-      if (draftRef.current !== draft) return;
-    }
-    const payload: CloseExecutionOrderDto = {
-      result: closeResult,
-      summary: closeSummary.trim(),
-    };
-    if (isNotExecuted && selectedNonRealizationCauseId) {
-      payload.reasonCode = selectedNonRealizationCauseId;
-      if (closeNotes) payload.closeNotes = closeNotes;
-      if (selectedNonRealizationCause) {
-        payload.followUp = {
-          reasonCode: selectedNonRealizationCause.code,
+    try {
+      // La foto se registra antes del cierre: si falla, el cierre no sale y el handler ya mostró el error.
+      if (
+        nonRealizationRequiresEvidence &&
+        nonRealizationEvidenceFile &&
+        onUploadNonRealizationEvidence &&
+        (registeredPhotoRef.current?.orderId !== orderId ||
+          registeredPhotoRef.current?.file !== nonRealizationEvidenceFile)
+      ) {
+        const registered = await onUploadNonRealizationEvidence(nonRealizationEvidenceFile);
+        if (registered === false) return;
+        registeredPhotoRef.current = { orderId, file: nonRealizationEvidenceFile };
+        // La foto queda registrada en su orden, pero el cierre abandonado no sale.
+        if (draftRef.current !== draft) return;
+      }
+      const payload: CloseExecutionOrderDto = {
+        result: closeResult,
+        summary: closeSummary.trim(),
+      };
+      if (isNotExecuted && selectedNonRealizationCauseId) {
+        payload.reasonCode = selectedNonRealizationCauseId;
+        if (closeNotes) payload.closeNotes = closeNotes;
+        if (selectedNonRealizationCause) {
+          payload.followUp = {
+            reasonCode: selectedNonRealizationCause.code,
+          };
+        }
+      }
+      if (acceptanceComplete) {
+        payload.customerAcceptance = {
+          artifactId,
+          method: 'SIGNATURE',
         };
       }
+      await onCloseOrder(payload);
+    } finally {
+      setIsClosing(false);
+      setCloseConfirmOpen(false);
     }
-    if (acceptanceComplete) {
-      payload.customerAcceptance = {
-        artifactId,
-        method: 'SIGNATURE',
-      };
-    }
-    await onCloseOrder(payload);
   }, [
     closeResult,
     closeSummary,
@@ -281,6 +288,7 @@ export function useExecutionOrderCloseForm({
     setCustomerAcceptanceMethod,
     closeConfirmOpen,
     setCloseConfirmOpen,
+    isClosing,
     closeValidationError,
     setCloseValidationError,
     selectedNonRealizationCauseId,

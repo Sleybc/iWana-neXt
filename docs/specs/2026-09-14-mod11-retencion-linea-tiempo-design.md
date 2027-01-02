@@ -52,7 +52,7 @@ Consecuencia: una OT de hace tres años seguirá diciendo cuánto duró y cuánt
 
 Es la parte que distingue esta purga de las existentes: **no es un corte por antigüedad de la fila**, sino una condición correlacionada con el estado de la OT padre.
 
-- Vence a los **24 meses** del cierre o cancelación de la orden: el último asiento de cierre o cancelación, y en su defecto `closedAt`.
+- Vence a los **24 meses** del cierre o cancelación de la orden: el último asiento de cierre o cancelación, y en su defecto `closedAt`. Desde el 2027-01-01 se puede [ampliar orden por orden](2027-01-01-mod11-ampliar-plazo-historial-orden.md), hasta 48 meses en total.
 - **Una OT abierta nunca vence**, por antigua que sea. Prohibido inventar cierres para que el plazo corra (spec hermana §4.5).
 - Una corrección aditiva **no reinicia** el plazo de su OT.
 - Las OT huérfanas —abiertas indefinidamente— se revisan una vez al año y se reportan a AI-EM-ARCH. No se cierran solas.

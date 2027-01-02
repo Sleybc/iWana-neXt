@@ -17,7 +17,7 @@ import { getVisitRequestStatusLabel } from '@/components/scheduling/pending-visi
 import { getScheduleEventStatusLabel } from '@/components/scheduling/scheduling-ui';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import type { OperationalTaskRecord } from '@/lib/api-client';
-import { getExecutionOrderStateLabel } from './execution-order-state-label';
+import { ExecutionOrderStatusBadge } from './ExecutionOrderStatusBadge';
 import { formatTaskDateTime } from './operations-labels';
 import { taskTypeAllowsVisit } from './task-detail-actions';
 import type { TaskDetailData, TaskLinkBlocks, TaskLinkKey } from './use-task-detail-data';
@@ -219,10 +219,8 @@ export function TaskLinks({ task, data, canRequestVisit, onRowGone }: TaskLinksP
             >
               {order.state === 'FOUND' ? (
                 <>
-                  <span>
-                    <span className="font-mono">{order.number}</span> (
-                    {getExecutionOrderStateLabel({ status: order.status }).label})
-                  </span>
+                  <span className="font-mono">{order.number}</span>
+                  <ExecutionOrderStatusBadge order={{ status: order.status }} />
                   {orderHref ? <TaskLink href={orderHref}>Abrir orden</TaskLink> : null}
                   {(order.total ?? 0) > 1 && isUuid(task.id) ? (
                     <TaskLink

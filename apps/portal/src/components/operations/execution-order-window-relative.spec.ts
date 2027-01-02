@@ -1,6 +1,6 @@
-// Ventana relativa de la bandeja de OT (spec 2026-11-19 bandeja con colas §3 E): «Hoy 14:00»,
-// «Mañana 9:00» o la fecha si está más lejos; el texto exacto queda para el `title`. El día y la
-// hora son los de la empresa (Bogotá aquí), no los del navegador.
+// Celda de hora de la bandeja de OT (contrato DS §3.28; spec 2027-01-01 §11 V4): día relativo o
+// fecha y, aparte, el intervalo en 24 h. El día y la hora son los de la empresa (Bogotá aquí), no
+// los del navegador.
 import { formatExecutionOrderWindow } from './execution-order-window-relative';
 
 const BOGOTA = 'America/Bogota';
@@ -10,7 +10,6 @@ const bogota = (day: number, hour: number, minute = 0) =>
   new Date(Date.UTC(2026, 10, day, hour + 5, minute)).toISOString();
 const fmt = new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'medium',
-  timeStyle: 'short',
   timeZone: BOGOTA,
 });
 const window = (startAt: string, endAt: string | null = null) => ({ startAt, endAt });
@@ -19,54 +18,51 @@ const text = (win: ReturnType<typeof window>, timeZone: string | null = BOGOTA, 
 
 describe('formatExecutionOrderWindow', () => {
   it('hoy: «Hoy» y la hora en 24 h', () => {
-    expect(text(window(bogota(19, 14))).label).toBe('Hoy 14:00');
+    expect(text(window(bogota(19, 14)))).toEqual({ day: 'Hoy', time: '14:00' });
   });
 
-  it('mañana: «Mañana» y la hora sin cero inicial', () => {
-    expect(text(window(bogota(20, 9))).label).toBe('Mañana 9:00');
+  it('mañana y ayer: el día relativo y la hora con dos cifras', () => {
+    expect(text(window(bogota(20, 9)))).toEqual({ day: 'Mañana', time: '09:00' });
+    expect(text(window(bogota(18, 8)))).toEqual({ day: 'Ayer', time: '08:00' });
   });
 
-  it('más lejos (o ayer): la fecha de inicio', () => {
+  it('más lejos: la fecha de inicio sin hora, que va aparte', () => {
     const start = bogota(25, 8, 15);
-    expect(text(window(start)).label).toBe(fmt.format(new Date(start)));
-    const yesterday = bogota(18, 8);
-    expect(text(window(yesterday)).label).toBe(fmt.format(new Date(yesterday)));
+    expect(text(window(start))).toEqual({ day: fmt.format(new Date(start)), time: '08:15' });
   });
 
-  it('el título lleva el intervalo exacto (fin solo si difiere)', () => {
+  it('un día: el intervalo `hh:mm–hh:mm`; sin fin distinto, solo el inicio', () => {
     const start = bogota(19, 14);
-    const end = bogota(19, 16);
-    expect(text(window(start, end)).title).toBe(
-      `${fmt.format(new Date(start))} – ${fmt.format(new Date(end))}`,
-    );
-    expect(text(window(start, start)).title).toBe(fmt.format(new Date(start)));
+    expect(text(window(start, bogota(19, 16))).time).toBe('14:00–16:00');
+    expect(text(window(start, start)).time).toBe('14:00');
+    expect(text(window(start)).time).toBe('14:00');
   });
 
-  it('P-1: el fin visible es «hasta» la hora si es el mismo día, si no la fecha; nulo sin fin distinto', () => {
-    const start = bogota(19, 14);
-    expect(text(window(start, bogota(19, 16))).endLabel).toBe('hasta 16:00');
-    const nextDay = bogota(20, 9);
-    expect(text(window(start, nextDay)).endLabel).toBe(`hasta ${fmt.format(new Date(nextDay))}`);
-    expect(text(window(start, start)).endLabel).toBeNull();
-    expect(text(window(start)).endLabel).toBeNull();
+  it('dos días: el fin lleva su día', () => {
+    const start = bogota(19, 22);
+    expect(text(window(start, bogota(20, 2))).time).toBe('22:00–Mañana 02:00');
+    const end = bogota(25, 9);
+    expect(text(window(start, end))).toEqual({
+      day: 'Hoy',
+      time: `22:00–${fmt.format(new Date(end))} 09:00`,
+    });
   });
 
   it('«Hoy» es el de la empresa: a las 20:00 de Bogotá el navegador en UTC ya vive en «mañana»', () => {
     const night = new Date('2026-11-20T01:00:00.000Z'); // 20:00 del 19 en Bogotá
-    expect(text(window(bogota(19, 21)), BOGOTA, night).label).toBe('Hoy 21:00');
-    expect(text(window(bogota(20, 8)), BOGOTA, night).label).toBe('Mañana 8:00');
+    expect(text(window(bogota(19, 21)), BOGOTA, night).day).toBe('Hoy');
+    expect(text(window(bogota(20, 8)), BOGOTA, night).day).toBe('Mañana');
   });
 
   it('la hora es la de la zona recibida, no la del navegador', () => {
     // 14:00 en Bogotá son las 11:00 en Los Ángeles (UTC−8 en noviembre).
-    expect(text(window(bogota(19, 14)), 'America/Los_Angeles').label).toBe('Hoy 11:00');
+    expect(text(window(bogota(19, 14)), 'America/Los_Angeles').time).toBe('11:00');
   });
 
   it('sin la zona de la empresa no pinta hora ni día relativo', () => {
     expect(text(window(bogota(19, 14), bogota(19, 16)), null)).toEqual({
-      label: 'Hora no disponible',
-      title: 'Hora no disponible',
-      endLabel: null,
+      day: 'Hora no disponible',
+      time: null,
     });
   });
 });

@@ -4,14 +4,15 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import {
   Badge,
   Button,
+  Card,
+  CardContent,
   ProgressMeter,
-  SectionHeader,
   SkeletonBlock,
   Alert,
   AlertTitle,
   AlertDescription,
 } from '@iwana/ui';
-import { ListChecks, AlertCircle, Info } from 'lucide-react';
+import { AlertCircle, Check, CircleHelp, Clock, Info } from 'lucide-react';
 
 import type { RequirementChecklistItem as EvaluatedItem } from './execution-order-requirement-status';
 import {
@@ -180,22 +181,36 @@ export function RequirementChecklist({
           }
         : null,
     ].filter((note): note is { id: string; text: string } => note !== null);
+    const StateIcon =
+      item.state === 'satisfied' ? Check : item.state === 'unknown' ? CircleHelp : Clock;
     const head = (
-      <>
-        <span className="text-sm font-medium text-iwana-primary dark:text-white">{item.label}</span>
-        <span className="sr-only">, </span>
-        <Badge variant={item.requiredLabel && item.state === 'unknown' ? 'info' : 'neutral'}>
-          {requiredLabel}
-        </Badge>
-        <span className="sr-only">, </span>
+      <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        {/* La insignia baja de línea antes que partir una palabra del nombre. */}
+        <span className="flex max-w-full flex-1 flex-wrap items-baseline gap-x-2 break-words">
+          <span className="text-sm font-medium text-iwana-primary dark:text-white">
+            {item.label}
+          </span>
+          <span className="sr-only">, </span>
+          {requiredLabel ? (
+            <>
+              <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {requiredLabel}
+              </span>
+              <span className="sr-only">, </span>
+            </>
+          ) : null}
+        </span>
         <Badge
+          className="ml-auto shrink-0"
           variant={
             item.state === 'satisfied' ? 'lime' : item.state === 'unknown' ? 'info' : 'neutral'
           }
         >
+          {/* `!`: el botón de la fila agranda sus iconos; este mide como el de la orden. */}
+          <StateIcon aria-hidden="true" className="size-3!" />
           {state}
         </Badge>
-      </>
+      </span>
     );
     return (
       <li
@@ -227,7 +242,7 @@ export function RequirementChecklist({
                   : 'border-transparent hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3'
               }`}
             >
-              <span className="flex flex-wrap items-center gap-2">{head}</span>
+              {head}
               {notes.map((note) => (
                 <span
                   key={note.id}
@@ -241,7 +256,7 @@ export function RequirementChecklist({
           </Button>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">{head}</div>
+            {head}
             {notes.map((note) => (
               <p
                 key={note.id}
@@ -260,19 +275,26 @@ export function RequirementChecklist({
   });
 
   return (
-    <section aria-label="Requisitos" aria-busy={loading || refreshing} className="space-y-2">
-      {/* Defecto 1 (opción C): ayuda y avance comparten la fila del título; el avance
-          conserva rótulo, porcentaje y barra con su nombre accesible. */}
-      <div data-requirements-header>
-        <SectionHeader
-          icon={ListChecks}
-          title="Requisitos"
-          headingLevel={3}
-          size="sm"
-          className="flex-wrap gap-y-2"
-          {...(description ? { description } : {})}
-          actions={
-            !loading && progress !== undefined ? (
+    <section aria-label="Requisitos" aria-busy={loading || refreshing}>
+      <Card density="compact">
+        <CardContent className="space-y-2">
+          {/* Defecto 1 (opción C): ayuda y avance comparten la fila del título; el avance
+              conserva rótulo, porcentaje y barra con su nombre accesible. */}
+          <div
+            data-requirements-header
+            className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
+          >
+            <div className="min-w-0 flex-1 basis-64">
+              <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                Requisitos
+              </h3>
+              {description ? (
+                <div className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {description}
+                </div>
+              ) : null}
+            </div>
+            {!loading && progress !== undefined ? (
               <div className="w-full space-y-1 sm:w-56">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm font-semibold text-iwana-primary dark:text-white/90">
@@ -289,49 +311,49 @@ export function RequirementChecklist({
                   ariaLabel="Avance de requisitos de la orden"
                 />
               </div>
-            ) : undefined
-          }
-        />
-      </div>
-      {loading ? (
-        <SkeletonBlock className="h-48" />
-      ) : (
-        <>
-          {error && (
-            <Alert
-              variant="error"
-              icon={<AlertCircle />}
-              live="assertive"
-              action={<Button onClick={error.onRetry}>Reintentar</Button>}
-            >
-              <AlertTitle>No pudimos consultar los requisitos</AlertTitle>
-              <AlertDescription>{error.message}</AlertDescription>
-            </Alert>
-          )}
-          {items.some((item) => item.state === 'unknown' && !item.stateLabel) && (
-            <Alert variant="primary" icon={<Info />} live="polite">
-              <AlertTitle>Estado de requisitos no disponible</AlertTitle>
-              <AlertDescription>
-                No pudimos consultar el estado de los requisitos. Intenta actualizar la orden.
-              </AlertDescription>
-            </Alert>
-          )}
-          {indexMode ? (
-            <nav aria-label="Requisitos de la orden">
-              <ol className="space-y-0.5">{lines}</ol>
-            </nav>
+            ) : null}
+          </div>
+          {loading ? (
+            <SkeletonBlock className="h-48" />
           ) : (
-            <ul className="divide-y divide-line-subtle" aria-label="Requisitos de la orden">
-              {lines}
-            </ul>
+            <>
+              {error && (
+                <Alert
+                  variant="error"
+                  icon={<AlertCircle />}
+                  live="assertive"
+                  action={<Button onClick={error.onRetry}>Reintentar</Button>}
+                >
+                  <AlertTitle>No pudimos consultar los requisitos</AlertTitle>
+                  <AlertDescription>{error.message}</AlertDescription>
+                </Alert>
+              )}
+              {items.some((item) => item.state === 'unknown' && !item.stateLabel) && (
+                <Alert variant="primary" icon={<Info />} live="polite">
+                  <AlertTitle>Estado de requisitos no disponible</AlertTitle>
+                  <AlertDescription>
+                    No pudimos consultar el estado de los requisitos. Intenta actualizar la orden.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {indexMode ? (
+                <nav aria-label="Requisitos de la orden">
+                  <ol className="space-y-0.5">{lines}</ol>
+                </nav>
+              ) : (
+                <ul className="divide-y divide-line-subtle" aria-label="Requisitos de la orden">
+                  {lines}
+                </ul>
+              )}
+              {activeItem ? (
+                <div className="border-t border-line-subtle pt-3">{renderBody(activeItem)}</div>
+              ) : null}
+              {unattributedConsumptionHistory}
+              {historyFooter}
+            </>
           )}
-          {activeItem ? (
-            <div className="rounded-2xl border border-line p-3">{renderBody(activeItem)}</div>
-          ) : null}
-          {unattributedConsumptionHistory}
-          {historyFooter}
-        </>
-      )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

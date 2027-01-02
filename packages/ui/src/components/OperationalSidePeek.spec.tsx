@@ -111,6 +111,28 @@ describe('OperationalSidePeek titleRef (v2.39, D)', () => {
   });
 });
 
+describe('OperationalSidePeek: cabecera', () => {
+  it.each([
+    [undefined, 'items-center'],
+    ['Detalle', 'items-start'],
+  ])('con descripción %s alinea el título y la × con %s', (description, expected) => {
+    act(() =>
+      root.render(
+        <OperationalSidePeek
+          open
+          onOpenChange={() => undefined}
+          title="Panel"
+          description={description}
+        >
+          <p>Contenido</p>
+        </OperationalSidePeek>,
+      ),
+    );
+    const header = document.querySelector('h2')?.parentElement?.parentElement;
+    expect(header?.className.split(' ')).toContain(expected);
+  });
+});
+
 describe('OperationalSidePeek: cuerpo desplazable con teclado (WCAG 2.1.1)', () => {
   // jsdom no maqueta: el desborde se simula sobre el prototipo y ResizeObserver se dispara a mano.
   let overflow = true;

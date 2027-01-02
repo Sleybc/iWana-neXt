@@ -2,7 +2,7 @@
 
 **Fecha:** 2027-01-01 · **Autor:** AI-EM-ARCH
 **Spec:** [2027-01-01-mod11-bandeja-tareas-ux](../specs/2027-01-01-mod11-bandeja-tareas-ux.md) (aprobada por el usuario) · **Planes:** [paso 1, portal](../plans/2027-01-01-mod11-bandeja-tareas.md) · [paso 2, servidor y pantallas](../plans/2027-01-01-mod11-bandeja-tareas-api.md)
-**Veredicto:** paso 1 en git (commit local `592c0f49`, que incluye también la entrega A de órdenes). Paso 2 (servidor y pantallas) en `4f150acd`. Publicado en `main`; G6.5 GO el 2027-01-01: corrida de CI [53208787222](https://github.com/Sleybc/iWana-neXt/actions/runs/53208787222) sobre `1b743f1c`, 23 de 23 jobs en verde. Instalada en el estable el 2027-01-01 (`c2877cfc` → `1b743f1c`, migración 256, unos 5 s sin servicio). CA-11 92/93: falla C7 porque Docker no puede leer entero el log de nginx (bytes nulos); con `--tail` no aparece ninguna IP de Docker. Falta recorrerlo con sesión y datos reales.
+**Veredicto:** paso 1 en git (commit local `592c0f49`, que incluye también la entrega A de órdenes). Paso 2 (servidor y pantallas) en `4f150acd`. Publicado en `main`; G6.5 GO el 2027-01-01: corrida de CI [53208787222](https://github.com/Sleybc/iWana-neXt/actions/runs/53208787222) sobre `1b743f1c`, 23 de 23 jobs en verde. Instalada en el estable el 2027-01-01 (`c2877cfc` → `1b743f1c`, migración 256, unos 5 s sin servicio). CA-11 93/93 tras recrear nginx, cuyo log estaba dañado (primera corrida, 92/93). Falta recorrerlo con sesión y datos reales.
 
 ---
 

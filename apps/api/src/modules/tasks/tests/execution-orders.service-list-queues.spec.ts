@@ -14,6 +14,7 @@ import { ExecutionOrdersService } from '../services/execution-orders.service';
 import {
   buildExecutionOrderQueuePredicate,
   escapeLikePattern,
+  EXECUTION_ORDER_HISTORY_EXPIRY_SQL,
   EXECUTION_ORDER_QUEUE_SORT,
 } from '../services/execution-order-queues';
 
@@ -217,6 +218,28 @@ describe('ExecutionOrdersService.list — colas y búsqueda por número (v1.1)',
     expect(call[1]).toEqual({ numberPattern: '%ote-2026\\_1%' });
     expect(qb.clone).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['ALL', false],
+    ['ASSIGNED', true],
+  ] as const)('historial por vencer con alcance %s: sin anuladas = %s', async (scope, excluded) => {
+    const { qb } = buildQb([order], {});
+    await buildService(port).list(
+      { historyRetention: 'EXPIRING_30_DAYS', queue: 'ALL' },
+      actor,
+      scope,
+    );
+
+    const sqls = qb.andWhere.mock.calls.map((call) => String(call[0]));
+    expect(sqls.some((sql) => /is_annulled/u.test(sql))).toBe(excluded);
+    expect(sqls.some((sql) => /actorSub/u.test(sql))).toBe(scope === 'ASSIGNED');
+    const filter = qb.andWhere.mock.calls.find((c) => /history_expires_at/u.test(String(c[0])))!;
+    expect(filter[1]).toEqual({
+      historyTerminalStatuses: [...EXECUTION_ORDER_TERMINAL_STATUSES],
+    });
+    expect(qb.orderBy).toHaveBeenLastCalledWith(EXECUTION_ORDER_HISTORY_EXPIRY_SQL, 'ASC');
+    expect(qb.addOrderBy).toHaveBeenLastCalledWith('order.id', 'ASC');
+  });
 });
 
 describe('ListExecutionOrdersQuerySchema v1.1', () => {
@@ -230,6 +253,14 @@ describe('ListExecutionOrdersQuerySchema v1.1', () => {
 
   it.each(['a%b', 'a b', "x' OR 1=1", 'x'.repeat(41), '   '])('rechaza la búsqueda %p', (n) => {
     expect(ListExecutionOrdersQuerySchema.safeParse({ number: n }).success).toBe(false);
+  });
+
+  it('historial por vencer: solo acepta EXPIRING_30_DAYS', () => {
+    const accepts = (historyRetention: string) =>
+      ListExecutionOrdersQuerySchema.safeParse({ historyRetention }).success;
+    expect(accepts('EXPIRING_30_DAYS')).toBe(true);
+    expect(accepts('EXPIRED')).toBe(false);
+    expect(accepts('')).toBe(false);
   });
 
   it('recorta espacios de la búsqueda y la acepta', () => {

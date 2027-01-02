@@ -37,6 +37,7 @@ import {
 } from '@nestjs/swagger';
 import {
   AccessPermissionKey,
+  EXECUTION_ORDER_HISTORY_RETENTION_FILTERS,
   EXECUTION_ORDER_QUEUES,
   ExecutionOrderResult,
   ExecutionOrderStatus,
@@ -84,6 +85,8 @@ import {
   UnblockExecutionOrderSchema,
   UnblockSupervisedExecutionOrderDto,
   UnblockSupervisedExecutionOrderSchema,
+  ExtendExecutionOrderRetentionDto,
+  ExtendExecutionOrderRetentionSchema,
   RegisterEvidenceDto,
   RegisterEvidenceSchema,
   ListExecutionOrderEvidencesQueryDto,
@@ -256,6 +259,13 @@ export class ExecutionOrdersController {
     type: String,
     description: 'Búsqueda parcial por número de OT (v1.1). Solo el número, nunca el cliente.',
   })
+  @ApiQuery({
+    name: 'historyRetention',
+    required: false,
+    enum: EXECUTION_ORDER_HISTORY_RETENTION_FILTERS,
+    description:
+      'Historial por vencer (v1.3): órdenes terminadas cuyo historial vence después de ahora y dentro de 30 días, contando las ampliaciones. Incluye las anuladas solo para quien ve todas las órdenes y ordena por vencimiento ascendente, también con `queue`.',
+  })
   @ApiQuery({ name: 'page', required: false, type: Number, minimum: 1, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, minimum: 1, maximum: 100, example: 20 })
   @ApiOkResponse({ type: ExecutionOrderListPageDto })
@@ -358,6 +368,7 @@ export class ExecutionOrdersController {
     const supervision = permissions.has(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
       ? await this.executionOrdersService.getSupervisionContext(order, actor)
       : undefined;
+    const historyRetention = await this.executionOrdersService.getHistoryRetention(order);
     const lastBlock = await this.executionOrdersService.getLastBlock(order.id);
     const labels = await this.resolveDisplayLabels([order.assignedTechnicianId]);
     const names = await this.resolveDisplayLabels(
@@ -408,8 +419,10 @@ export class ExecutionOrdersController {
         permissions,
         hasReversibleUsage,
         supervision,
+        historyRetention,
       ),
       lastBlock: this.labelLastBlock(lastBlock, names),
+      ...(historyRetention ? { historyRetention } : {}),
       createdAt: this.dateOrString(order.createdAt) ?? '',
       updatedAt: this.dateOrString(order.updatedAt) ?? '',
       ...(this.consoleLinksService
@@ -857,6 +870,43 @@ export class ExecutionOrdersController {
   ): Promise<ExecutionOrderCommandReceiptDto> {
     return toCommandReceipt(
       await this.executionOrdersService.unblockSupervised(
+        id,
+        dto,
+        actor,
+        this.commandContext(ifMatch, key, correlationId),
+      ),
+    );
+  }
+
+  @Post(':id/extend-retention')
+  @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Ampliar el plazo del historial de una orden terminada (supervisión)',
+    description:
+      'Suma 6 o 12 meses al plazo tras el que se borran motivos, autores y notas, hasta 24 por orden.',
+  })
+  @ApiOkResponse({ type: ExecutionOrderCommandReceiptDto })
+  @ApiBadRequestResponse({ description: 'Meses distintos de 6 o 12, o motivo fuera de la lista.' })
+  @ApiNotFoundResponse({ description: 'La orden no existe o el actor no supervisa su sede.' })
+  @ApiConflictResponse({
+    description:
+      'EXECUTION_ORDER_STATUS_NOT_ALLOWED: la orden no está terminada. ' +
+      'EXECUTION_ORDER_HISTORY_PURGED: el historial ya se borró o su plazo venció. ' +
+      'EXECUTION_ORDER_RETENTION_LIMIT_REACHED: supera los 24 meses ampliados. ' +
+      'VERSION_CONFLICT: otro actor la modificó.',
+  })
+  async extendRetention(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ExtendExecutionOrderRetentionSchema))
+    dto: ExtendExecutionOrderRetentionDto,
+    @CurrentUser() actor: JwtPayload,
+    @Headers('if-match') ifMatch?: string,
+    @Headers('idempotency-key') key?: string,
+    @Headers('x-correlation-id') correlationId?: string,
+  ): Promise<ExecutionOrderCommandReceiptDto> {
+    return toCommandReceipt(
+      await this.executionOrdersService.extendRetention(
         id,
         dto,
         actor,

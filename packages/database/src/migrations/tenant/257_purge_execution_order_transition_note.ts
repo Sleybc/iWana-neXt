@@ -2,7 +2,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 import { TRANSITION_RETENTION_ANONYMIZED_SENTINEL } from './134_anonymize_execution_order_transition_retention';
 
 /** Función de purga tal como la dejó la 134; con `clearNote`, el paso 6 vacía además la nota. */
-const purgeFunctionSql = (clearNote: boolean): string => `
+export const purgeFunctionSql = (clearNote: boolean): string => `
       CREATE OR REPLACE FUNCTION purge_execution_order_retention_batch(batch_size INTEGER DEFAULT 500)
        RETURNS TABLE (
          idempotency_records_deleted BIGINT,

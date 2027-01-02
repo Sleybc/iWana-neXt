@@ -10,6 +10,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
+import { X } from 'lucide-react';
 import { Button } from './Button';
 import { ModalLayer } from './ModalLayer';
 import { overlayEdgeClassName } from './ModalLayer';
@@ -177,7 +178,13 @@ export function OperationalSidePeek({
           className,
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-border">
+        <div
+          className={cn(
+            'flex shrink-0 justify-between gap-3 border-b border-line-subtle px-5 py-4',
+            // Un título solo se centra con la ×; con más líneas, arriba.
+            eyebrow || description ? 'items-start' : 'items-center',
+          )}
+        >
           <div className="min-w-0">
             {eyebrow ? <p className="portal-eyebrow">{eyebrow}</p> : null}
             <h2
@@ -219,9 +226,7 @@ export function OperationalSidePeek({
               disabled={busy}
               onClick={() => void requestClose()}
             >
-              <span aria-hidden="true" className="text-lg leading-none">
-                ×
-              </span>
+              <X aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -241,9 +246,7 @@ export function OperationalSidePeek({
           </PortalContainerProvider>
         </div>
         {footer ? (
-          <div className="shrink-0 border-t border-gray-100 px-5 py-4 dark:border-dark-border">
-            {footer}
-          </div>
+          <div className="shrink-0 border-t border-line-subtle px-5 py-4">{footer}</div>
         ) : null}
       </div>
     </ModalLayer>

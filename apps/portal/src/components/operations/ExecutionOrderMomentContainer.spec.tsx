@@ -398,6 +398,17 @@ describe('Checklist como índice con cuatro estados (UX §3.2)', () => {
     ).toHaveLength(0);
   });
 
+  it('cada línea lleva una sola etiqueta de estado, con icono', () => {
+    renderDrawer({ order: detail() });
+    const checklist = screen.getByRole('region', { name: 'Requisitos' });
+    for (const item of within(checklist).getAllByRole('listitem')) {
+      expect(item.querySelectorAll('svg')).toHaveLength(1);
+    }
+    // Sin lectura de aprovisionamiento, el estado no se repite como obligatoriedad.
+    const provisioning = stateOf('Aprovisionamiento certificado');
+    expect(within(provisioning).getByText('Estado no disponible')).toBeInTheDocument();
+  });
+
   it('un requisito opcional cumplido se lee «Cumplido», no «Sin registrar»', () => {
     const evaluations = pendingEvaluations().map((evaluation) =>
       evaluation.requirementId === 'installation-activity'
@@ -935,8 +946,7 @@ describe('Descripción del panel', () => {
   it('en una orden anulada no invita a registrar trabajo', () => {
     renderDrawer({ order: detail({ status: ExecutionOrderStatus.CANCELLED, annulled: true }) });
 
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
-      'Consulta los datos de la orden',
-    );
+    // §11 V8: la cabecera dice el tipo de trabajo; en una anulada no invita a registrar nada.
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Instalación');
   });
 });

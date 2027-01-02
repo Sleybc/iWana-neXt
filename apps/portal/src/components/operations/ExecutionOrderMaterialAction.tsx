@@ -530,6 +530,7 @@ export function ExecutionOrderMaterialAction({
       ) : itemOptions.length === 0 ? (
         <EmptyState
           variant="block"
+          size="compact"
           icon={<Info />}
           title={
             itemCategoryName
@@ -551,6 +552,7 @@ export function ExecutionOrderMaterialAction({
           {serializedAssets.length === 0 ? (
             <EmptyState
               variant="block"
+              size="compact"
               icon={<Info />}
               title="No hay equipos de esta categoría en tu custodia."
               message="Contacta a supervisión para revisar la disponibilidad."
@@ -673,12 +675,13 @@ export function ExecutionOrderMaterialAction({
           {consumableRows.length === 0 ? (
             <EmptyState
               variant="block"
+              size="compact"
               icon={<Info />}
               title="No hay materiales disponibles para registrar."
               message="Contacta a supervisión para revisar los materiales de tu custodia."
             />
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-line-subtle">
               {consumableRows.map(({ item, itemId, available, damaged }) => {
                 const quantity = Math.min(available, Math.max(0, quantities[itemId] ?? 0));
                 const result = results[`item:${itemId}`];
@@ -692,10 +695,7 @@ export function ExecutionOrderMaterialAction({
                 const precision = getQuantityPrecision(unitCode);
                 const quantityStep = precision === 0 ? 1 : 1 / 10 ** precision;
                 return (
-                  <article
-                    key={itemId}
-                    className="rounded-xl border border-line bg-white p-3 dark:bg-dark-surface-2"
-                  >
+                  <article key={itemId} className="py-3">
                     <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                       {item.name} · disponible {formatInventoryQuantity(available)} {availableUnit}
                     </p>
@@ -887,7 +887,7 @@ export function ExecutionOrderMaterialAction({
         ) : null}
         <Button
           type="button"
-          variant="ghost"
+          variant="secondary"
           className="min-h-11"
           disabled={isSubmitting}
           onClick={onClose}
@@ -924,12 +924,10 @@ export function ExecutionOrderMaterialHistory({
         {requirementUsages.length > 0 ? (
           <MaterialUsageRecords usages={requirementUsages} order={order} context={context} />
         ) : usageHistoryComplete ? (
-          <EmptyState
-            variant="block"
-            icon={<Info />}
-            title="Todavía no hay consumos registrados para este requisito"
-            message="Los equipos y materiales registrados aparecerán aquí."
-          />
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            <span>Todavía no hay consumos registrados para este requisito</span>.{' '}
+            <span>Los equipos y materiales registrados aparecerán aquí.</span>
+          </p>
         ) : null}
       </div>
     </section>
@@ -1061,7 +1059,7 @@ function MaterialUsageRecords({
   }, []);
 
   return (
-    <ul className="space-y-2" aria-label="Registros de consumo">
+    <ul className="divide-y divide-line-subtle" aria-label="Registros de consumo">
       {usages.map((usage) => (
         <MaterialUsageRecord
           key={usage.id}
@@ -1141,7 +1139,7 @@ function MaterialUsageRecord({
 
   return (
     <li>
-      <article className="rounded-xl border border-line p-3">
+      <article className="py-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
@@ -1312,7 +1310,7 @@ function MaterialUsageRecord({
               <DialogFooter>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   disabled={isReversing}
                   onClick={() => handleDialogOpenChange(false)}
                 >

@@ -99,6 +99,13 @@ function sendExecutionOrderCommand(
         version,
         idempotencyKey,
       );
+    case 'extendRetention':
+      return api.extendRetention(
+        id,
+        { months: command.months, reason: command.reason },
+        version,
+        idempotencyKey,
+      );
     case 'annul':
       return api.annul(id, { reason: command.reason }, version, idempotencyKey);
     case 'followUp':

@@ -338,15 +338,14 @@ export function ExecutionOrderProvisioningBody({
     <section
       id="execution-order-provisioning"
       aria-labelledby="execution-order-provisioning-heading"
-      className="space-y-4 rounded-2xl border border-line bg-white p-4 shadow-iwana-soft dark:bg-dark-surface-2"
+      className="space-y-4"
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="portal-eyebrow-muted">Servicio técnico</p>
           <h3
             id="execution-order-provisioning-heading"
             tabIndex={-1}
-            className="text-base font-semibold text-iwana-primary dark:text-white/90"
+            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
           >
             {heading}
           </h3>
@@ -354,8 +353,9 @@ export function ExecutionOrderProvisioningBody({
         {!loading && !loadError ? (
           <Button
             type="button"
-            variant="ghost"
-            className="min-h-11"
+            variant="secondary"
+            size="sm"
+            className="max-md:min-h-11"
             onClick={() => void loadContext()}
           >
             <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -404,7 +404,7 @@ export function ExecutionOrderProvisioningBody({
               ? 'Esta orden todavía no tiene una dirección reservada.'
               : 'Consulta el estado del servicio técnico asignado a esta orden.'}
           </p>
-          <dl className="grid gap-3 rounded-xl bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3 sm:grid-cols-2">
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">Estado</dt>
               <dd className="mt-1 font-medium text-iwana-primary dark:text-white/90">
@@ -459,7 +459,7 @@ export function ExecutionOrderProvisioningBody({
               <AlertDescription>{success}</AlertDescription>
             </Alert>
           ) : null}
-          <dl className="grid gap-3 rounded-xl bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3 sm:grid-cols-2">
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {showOrderFacts ? (
               <>
                 <div>
@@ -544,9 +544,9 @@ export function ExecutionOrderProvisioningBody({
           ) : null}
 
           {provisioning ? (
-            <div className="space-y-3 rounded-xl border border-line p-4">
+            <div className="space-y-3 border-t border-line-subtle pt-3">
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="font-semibold text-iwana-primary dark:text-white/90">
+                <h4 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                   Servicio técnico
                 </h4>
                 <ProvisioningStatusBadge status={provisioning.status} size="md" />
@@ -595,7 +595,7 @@ export function ExecutionOrderProvisioningBody({
                 </div>
               </dl>
               {provisioning.routerInstruction?.mode === 'MANUAL' ? (
-                <div className="space-y-2 rounded-xl bg-iwana-neutral-50 p-3 dark:bg-dark-surface-3">
+                <div className="space-y-2 border-t border-line-subtle pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h5 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                       Instrucción manual del router
@@ -675,8 +675,9 @@ export function ExecutionOrderProvisioningBody({
                 <div className="border-t border-line-subtle pt-3">
                   <Button
                     type="button"
-                    variant="ghost"
-                    className="min-h-11"
+                    variant="secondary"
+                    size="sm"
+                    className="max-md:min-h-11"
                     onClick={() => {
                       setReleaseReason('');
                       setReleaseOpen(true);
@@ -688,8 +689,8 @@ export function ExecutionOrderProvisioningBody({
               ) : null}
             </div>
           ) : canReserve ? (
-            <div className="space-y-4 rounded-xl border border-line p-4">
-              <h4 className="font-semibold text-iwana-primary dark:text-white/90">
+            <div className="space-y-4 border-t border-line-subtle pt-3">
+              <h4 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                 Reservar dirección IP
               </h4>
               {catalogError ? (
@@ -717,7 +718,7 @@ export function ExecutionOrderProvisioningBody({
                   <SkeletonBlock className="h-36 rounded-xl" />
                 </div>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Select
                     id="provisioning-router"
                     label="Router"
@@ -900,7 +901,7 @@ export function ExecutionOrderProvisioningBody({
           <DialogFooter>
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               className="min-h-11"
               disabled={saving}
               onClick={() => setReleaseOpen(false)}

@@ -79,7 +79,7 @@ Si la visita ya no se hará, se cierra como «No ejecutada», no se bloquea.
 
 ## 4. Seguimiento
 
-No se ofrece ni se promete hasta decidir D1. Textos de supervisión en `execution-order-commitment-copy.ts`: Antes de iniciar: «Asigna o cambia el responsable desde aquí. El inicio lo registra el técnico en campo.» En curso: «La ejecución está en curso. Sigue el avance en la lista de requisitos.» Cerrada: «La orden está cerrada. Puedes consultar el resultado, los requisitos y el historial.» Quien ejecuta, en Bloqueada y con `UNBLOCK`: «Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.»
+No se ofrece ni se promete hasta decidir D1. Textos de supervisión en `execution-order-commitment-copy.ts`: Antes de iniciar: «Asigna o cambia el responsable desde aquí. El inicio lo registra el técnico en campo.» En curso: «La ejecución está en curso. Sigue el avance en la lista de requisitos.» Cerrada: sin texto aquí; lo dice «Cierre» (§5.3 y §11 V11). Quien ejecuta, en Bloqueada y con `UNBLOCK`: «Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.»
 
 La API no crea ninguna orden: avisa a la agenda, que completa la visita, deja la solicitud por reprogramar y la tarea en pendiente interno; la orden no cambia. Antes de la B lo ofrecía en tres estados donde respondía 409.
 
@@ -111,18 +111,19 @@ Por qué (a): según el código (no probado en ejecución), al reagendar esa sol
 
 Igual en tabla, tarjeta y consola. Tonos: variantes actuales de `Badge`.
 
-| Estado                           | Resultado                              | Texto                       | Tono          |
-| -------------------------------- | -------------------------------------- | --------------------------- | ------------- |
-| Creada                           | —                                      | Creada                      | `neutral`     |
-| Asignada · En ruta · En progreso | —                                      | el del estado               | `primary`     |
-| Bloqueada                        | —                                      | Bloqueada                   | `warning`     |
-| Completada                       | Ejecutada o sin dato                   | Ejecutada                   | `success`     |
-| Completada con observaciones     | Ejecutada con observaciones o sin dato | Ejecutada con observaciones | `warning`     |
-| Completada con observaciones     | Requiere seguimiento                   | Requiere seguimiento        | `warning`     |
-| No ejecutada                     | No ejecutada o sin dato                | No ejecutada                | `error`       |
-| Cancelada, no anulada            | Cancelada o sin dato                   | Cancelada                   | `error`       |
-| Cancelada, anulada               | cualquiera                             | Anulada                     | `neutral`     |
-| Combinación no listada           | —                                      | el del estado, uno solo     | el del estado |
+| Estado                        | Resultado                              | Texto                       | Tono          |
+| ----------------------------- | -------------------------------------- | --------------------------- | ------------- |
+| Creada                        | —                                      | Creada                      | `neutral`     |
+| Asignada · En ruta            | —                                      | el del estado               | `primary`     |
+| En progreso (§11, 2027-01-02) | —                                      | En progreso                 | `warning`     |
+| Bloqueada                     | —                                      | Bloqueada                   | `warning`     |
+| Completada                    | Ejecutada o sin dato                   | Ejecutada                   | `success`     |
+| Completada con observaciones  | Ejecutada con observaciones o sin dato | Ejecutada con observaciones | `warning`     |
+| Completada con observaciones  | Requiere seguimiento                   | Requiere seguimiento        | `warning`     |
+| No ejecutada                  | No ejecutada o sin dato                | No ejecutada                | `error`       |
+| Cancelada, no anulada         | Cancelada o sin dato                   | Cancelada                   | `error`       |
+| Cancelada, anulada            | cualquiera                             | Anulada                     | `neutral`     |
+| Combinación no listada        | —                                      | el del estado, uno solo     | el del estado |
 
 El filtro Estado dice «Ejecutada con observaciones», no «Completada con observaciones». El filtro Resultado se conserva; es la forma de aislar «Requiere seguimiento».
 
@@ -201,3 +202,26 @@ Resueltas el 2027-01-01 con la recomendación. La enmienda de ADR-068 decisión 
 | D4  | Supervisión sobre una Bloqueada                        | Permitir desbloquear y reasignar, con motivo                              |
 | D5  | Si «Atrasadas» cuenta las En progreso                  | Sí, y también las Bloqueadas                                              |
 | D6  | Término visible                                        | «Orden de trabajo»                                                        |
+
+## 11. Enmienda 2027-01-02: alineación visual con la identidad iWana
+
+Pedida por el usuario («que esté acorde al diseño iWana»). Revisión a 1440 px (claro y oscuro) y 375 px contra el [contrato visual](2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.11, §3.12, §3.14 a §3.16 y §3.28. Modelo ya aprobado: la bandeja y el detalle de Tareas. **No cambian** permisos, acciones, parámetros de URL, API ni filtros a la vista (§5). De los tonos (§5.2) solo cambia «En progreso».
+
+| #   | Hoy                                                                                                                                   | Queda                                                                                                                                                                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1  | Listado de órdenes en `Panel` con título «Bandeja de…», total repetido y tabla con margen doble                                       | La misma `Card padding="none"` de Tareas: colas, barra y tabla de borde a borde. `h2` solo para lectores (sigue recibiendo el foco). El total queda solo en el pie (ADR-065 §4; sustituye «y el total» de §5)                   |
+| V2  | El número no lleva lupa; «Desde» y «Hasta» son campos nativos; los filtros del panel son listas en Órdenes y píldoras en Tareas       | Lupa en el número; `DatePicker`; Resultado, Tipo de trabajo y (bajo `md`) Estado en píldoras, como Tareas. Sede y Asignado a siguen como lista                                                                                  |
+| V3  | Etiquetas de estado con icono en Tareas y sin icono en Órdenes                                                                        | Una pieza `ExecutionOrderStatusBadge` con texto, tono de §5.2 e icono de §3.28, en tabla, tarjeta, consola y vínculos de la tarea                                                                                               |
+| V4  | Ventana en una línea con un botón de ayuda por fila para ver la hora final                                                            | Celda de hora de §3.28: el día y debajo `inicio–fin` en mono; sin botón                                                                                                                                                         |
+| V5  | Nombre de la fila en lima                                                                                                             | `row-link` de §3.12: oscuro y seminegrita, subrayado al pasar, en Tareas y Órdenes (el número, en mono)                                                                                                                         |
+| V6  | «Nueva tarea» sin icono; «Cancelar» sin borde en los diálogos de la orden; «Más acciones» sin flecha en la consola                    | `Plus` en «Nueva tarea»; «Cancelar» `secondary` (§3.16); flecha en «Más acciones», como en Tareas                                                                                                                               |
+| V7  | Consola: datos sueltos, tarjetas de 12 px sin sombra, «Requisitos» fuera de tarjeta y tarjetas dentro de tarjetas                     | Etiquetas `md` arriba y tarjetas `Card` como el detalle de la tarea: «Datos clave» (`DescriptionList`), «Siguiente paso», «Último bloqueo», «Requisitos», «Cierre». Dentro de una tarjeta se separa con línea, no con otra caja |
+| V8  | Descripción genérica en la cabecera; «Sincronizada» siempre visible; la línea del historial suelta                                    | La cabecera dice el tipo de trabajo (deja de ser etiqueta); el estado de sincronización se ve solo si hay algo que avisar; la línea del historial va en «Datos clave»                                                           |
+| V9  | Requisitos: dos píldoras por línea pegadas al texto; «Estado no disponible» dos veces; vacío de 250 px                                | Línea con nombre a la izquierda y una sola etiqueta con icono a la derecha; «Obligatorio» u «Opcional» como texto secundario; vacío en una línea                                                                                |
+| V10 | Aviso de requisitos pendientes sin ningún estilo                                                                                      | `Alert` de error con su lista                                                                                                                                                                                                   |
+| V11 | Cierre: recuadros punteados, resumen en una sola línea, confirmación como aviso dentro del formulario y dos frases que dicen lo mismo | Subsecciones con título y línea; «Resumen de cierre» en `Textarea`; `ConfirmDialog` «¿Cerrar la orden {número}?»; una sola frase                                                                                                |
+| V12 | El × del panel lateral es el carácter «×»                                                                                             | Icono `X` de `DialogHeader` y líneas `line-subtle` en `OperationalSidePeek` (pieza común: cambia en todos los paneles)                                                                                                          |
+
+**Se conserva** de la [spec de densidad](2026-11-18-mod11-consola-orden-densidad-y-enlaces-ux.md): a 1440×900, en una instalación en progreso se ven sin desplazar «Siguiente paso» y el primer requisito pendiente (CA-2), y el alto total no pasa de 1300 px (CA-3). Si una medida no cabe, se compacta «Datos clave», no se quita contenido.
+
+**Decisión del usuario (2027-01-02):** «En progreso» es ámbar (`warning`) en Tareas y en Órdenes; antes, azul en Órdenes. Se separa de «Bloqueada», también ámbar, por icono y texto.

@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { OperationsLoadMore } from './OperationsLoadMore';
 import type { ExecutionOrderActivity, RegisterActivityCommand } from '@iwana/shared';
-import { Alert, AlertDescription, Button, EmptyState, Input, Select } from '@iwana/ui';
+import { Alert, AlertDescription, Button, Input, Select } from '@iwana/ui';
 import { collectionCountLabel } from './execution-order-collections';
 import { canInteract } from './execution-order-moment';
 import type {
@@ -12,7 +12,7 @@ import type {
 } from './execution-order-slots';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatTaskDateTime } from './operations-labels';
-import { AlertCircle, Info } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 
 // B0 — acción ACTIVITY completa (encargo §2.4): variante `activity` de la hoja
 // con `activityType` preseleccionado desde el requisito y su historial bajo el
@@ -70,10 +70,7 @@ export function ExecutionOrderActivityAction({
   });
 
   return (
-    <form
-      data-requirement-submit
-      className="mt-4 space-y-3 rounded-xl border border-dashed border-line p-3"
-    >
+    <form data-requirement-submit className="mt-3 space-y-3 border-t border-line-subtle pt-3">
       <p className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
         Registrar nueva actividad
       </p>
@@ -203,154 +200,156 @@ export function ExecutionOrderActivityHistory({
           </p>
         ) : null}
         {requirementActivities.length === 0 ? (
-          <EmptyState
-            variant="block"
-            icon={<Info />}
-            title="Todavía no hay actividades registradas"
-            message="Registra el trabajo realizado para conservar la trazabilidad de la ejecución."
-          />
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            <span>Todavía no hay actividades registradas</span>.{' '}
+            <span>
+              Registra el trabajo realizado para conservar la trazabilidad de la ejecución.
+            </span>
+          </p>
         ) : (
-          requirementActivities.map((activity) => {
-            const isEditing = editingId === activity.id;
-            const isDeleting = deletingId === activity.id;
-            return (
-              <article key={activity.id} className="rounded-xl border border-line p-3">
-                {isEditing ? (
-                  <form onSubmit={saveEdit} className="space-y-3">
-                    <Select
-                      id={`eo-edit-activity-type-${activity.id}`}
-                      label="Tipo de actividad"
-                      value={editType}
-                      options={ACTIVITY_TYPE_OPTIONS}
-                      disabled={isSubmitting}
-                      onChange={(event) => setEditType(event.target.value)}
-                    />
-                    <Input
-                      id={`eo-edit-activity-description-${activity.id}`}
-                      label="Descripción"
-                      value={editDescription}
-                      disabled={isSubmitting}
-                      onChange={(event) => setEditDescription(event.target.value)}
-                    />
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant={editNovelty ? 'secondary' : 'ghost'}
-                        aria-pressed={editNovelty}
+          <div className="divide-y divide-line-subtle">
+            {requirementActivities.map((activity) => {
+              const isEditing = editingId === activity.id;
+              const isDeleting = deletingId === activity.id;
+              return (
+                <article key={activity.id} className="py-2">
+                  {isEditing ? (
+                    <form onSubmit={saveEdit} className="space-y-3">
+                      <Select
+                        id={`eo-edit-activity-type-${activity.id}`}
+                        label="Tipo de actividad"
+                        value={editType}
+                        options={ACTIVITY_TYPE_OPTIONS}
                         disabled={isSubmitting}
-                        onClick={() => setEditNovelty((current) => !current)}
-                      >
-                        Marcar como novedad
-                      </Button>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={isSubmitting || editDescription.trim().length === 0}
-                      >
-                        Guardar
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
+                        onChange={(event) => setEditType(event.target.value)}
+                      />
+                      <Input
+                        id={`eo-edit-activity-description-${activity.id}`}
+                        label="Descripción"
+                        value={editDescription}
                         disabled={isSubmitting}
-                        onClick={cancelEdit}
-                      >
-                        Cancelar
-                      </Button>
-                    </div>
-                  </form>
-                ) : (
-                  <>
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
-                        {activityTypeLabel(activity.activityType)}
+                        onChange={(event) => setEditDescription(event.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant={editNovelty ? 'secondary' : 'ghost'}
+                          aria-pressed={editNovelty}
+                          disabled={isSubmitting}
+                          onClick={() => setEditNovelty((current) => !current)}
+                        >
+                          Marcar como novedad
+                        </Button>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={isSubmitting || editDescription.trim().length === 0}
+                        >
+                          Guardar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={isSubmitting}
+                          onClick={cancelEdit}
+                        >
+                          Cancelar
+                        </Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                          {activityTypeLabel(activity.activityType)}
+                        </p>
+                        <span className="shrink-0 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {formatTaskDateTime(activity.occurredAt ?? activity.createdAt, timeZone)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {activity.description}
                       </p>
-                      <span className="shrink-0 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                        {formatTaskDateTime(activity.occurredAt ?? activity.createdAt, timeZone)}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                      {activity.description}
-                    </p>
-                    {activity.measurements && activity.measurements.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-2">
-                        {activity.measurements.map((measurement, index) => (
-                          <span
-                            key={index}
-                            className="rounded-full bg-iwana-neutral-100 px-2 py-0.5 text-xs text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300"
-                          >
-                            {measurementLabel(measurement.value, measurement.unit)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {canModify && (
-                      <div className="mt-2 flex gap-2">
-                        {onUpdateActivity && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={isSubmitting}
-                            onClick={() => startEdit(activity)}
-                          >
-                            Modificar
-                          </Button>
-                        )}
-                        {onDeleteActivity && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={isSubmitting}
-                            onClick={() => setDeletingId(activity.id)}
-                          >
-                            Eliminar
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                    {isDeleting && (
-                      <Alert
-                        variant="error"
-                        icon={<AlertCircle />}
-                        live="off"
-                        className="mt-3"
-                        action={
-                          <div className="flex gap-2">
-                            <Button
-                              type="button"
-                              variant="softDestructive"
-                              size="sm"
-                              disabled={isSubmitting}
-                              onClick={() => void confirmDelete(activity.id)}
+                      {activity.measurements && activity.measurements.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {activity.measurements.map((measurement, index) => (
+                            <span
+                              key={index}
+                              className="rounded-full bg-iwana-neutral-100 px-2 py-0.5 text-xs text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300"
                             >
-                              Confirmar
-                            </Button>
+                              {measurementLabel(measurement.value, measurement.unit)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {canModify && (
+                        <div className="mt-2 flex gap-2">
+                          {onUpdateActivity && (
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
                               disabled={isSubmitting}
-                              onClick={() => setDeletingId(null)}
+                              onClick={() => startEdit(activity)}
                             >
-                              Cancelar
+                              Modificar
                             </Button>
-                          </div>
-                        }
-                      >
-                        <AlertDescription>
-                          ¿Eliminar este trabajo realizado? Esta acción no se puede deshacer.
-                        </AlertDescription>
-                      </Alert>
-                    )}
-                  </>
-                )}
-              </article>
-            );
-          })
+                          )}
+                          {onDeleteActivity && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isSubmitting}
+                              onClick={() => setDeletingId(activity.id)}
+                            >
+                              Eliminar
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      {isDeleting && (
+                        <Alert
+                          variant="error"
+                          icon={<AlertCircle />}
+                          live="off"
+                          className="mt-3"
+                          action={
+                            <div className="flex gap-2">
+                              <Button
+                                type="button"
+                                variant="softDestructive"
+                                size="sm"
+                                disabled={isSubmitting}
+                                onClick={() => void confirmDelete(activity.id)}
+                              >
+                                Confirmar
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={isSubmitting}
+                                onClick={() => setDeletingId(null)}
+                              >
+                                Cancelar
+                              </Button>
+                            </div>
+                          }
+                        >
+                          <AlertDescription>
+                            ¿Eliminar este trabajo realizado? Esta acción no se puede deshacer.
+                          </AlertDescription>
+                        </Alert>
+                      )}
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
         )}
         <OperationsLoadMore
           hasMore={activitiesMeta?.hasMore === true}

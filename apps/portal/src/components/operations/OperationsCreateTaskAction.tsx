@@ -10,6 +10,7 @@
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Button } from '@iwana/ui';
+import { Plus } from 'lucide-react';
 import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
@@ -39,7 +40,10 @@ export function OperationsCreateTaskAction() {
 
   return (
     <Button asChild={true} variant="primary">
-      <Link href={href}>Nueva tarea</Link>
+      <Link href={href}>
+        <Plus aria-hidden="true" />
+        Nueva tarea
+      </Link>
     </Button>
   );
 }

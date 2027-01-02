@@ -214,6 +214,7 @@ import { PrivacyReviewTasks2540000000254 } from './254_privacy_review_tasks';
 import { MobileUnits2550000000255 } from './255_mobile_units';
 import { AddExecutionOrderTransitionNote2560000000256 } from './256_add_execution_order_transition_note';
 import { PurgeExecutionOrderTransitionNote2570000000257 } from './257_purge_execution_order_transition_note';
+import { ExtendExecutionOrderRetention2580000000258 } from './258_extend_execution_order_retention';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -509,6 +510,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   MobileUnits2550000000255,
   AddExecutionOrderTransitionNote2560000000256,
   PurgeExecutionOrderTransitionNote2570000000257,
+  ExtendExecutionOrderRetention2580000000258,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

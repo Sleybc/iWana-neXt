@@ -9,7 +9,7 @@
 // `DataList`; en jsdom ambas están en el árbol (el CSS oculta una), así que los
 // casos de la tabla consultan dentro de ella y los de la tarjeta, dentro de la lista.
 import type { ComponentProps } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   addCivilDays,
@@ -164,6 +164,10 @@ describe('ExecutionOrdersTable', () => {
     expect(within(row).getAllByRole('cell')[1]).toHaveTextContent(new RegExp(`^${label}$`));
     expect(getList().getByText(label)).toBeInTheDocument();
     expect(getList().queryAllByText(label)).toHaveLength(1);
+    // §11 V3: la etiqueta lleva icono decorativo además del texto, en tabla y tarjeta.
+    for (const view of [getTable(), getList()]) {
+      expect(view.getByText(label).querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    }
     expect(screen.queryByText('Resultado:')).not.toBeInTheDocument();
   });
 
@@ -211,31 +215,40 @@ describe('ExecutionOrdersTable', () => {
       expect(terminal.querySelector('.font-mono')).toBeNull();
     });
 
-    it('con ventana conserva el intervalo exacto en el aviso y el mono técnico, sin texto de estado', () => {
-      const onOpenRow = jest.fn();
-      renderTable({
-        onOpenRow,
-        orders: [buildOrder({ status: ExecutionOrderStatus.CREATED })],
-      });
+    it('ventana de un día: fecha y, debajo, el intervalo en mono, sin botón ni texto de estado', () => {
+      renderTable({ orders: [buildOrder({ status: ExecutionOrderStatus.CREATED })] });
 
       const row = getTable().getByRole('row', { name: /OT-0001/ });
       const cell = within(row).getAllByRole('cell')[2] as HTMLElement;
       // La ventana se pinta en la zona de la empresa (Bogotá en estas pruebas), no en la del navegador.
-      const fmt = new Intl.DateTimeFormat('es-CO', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: COMPANY_ZONE,
-      });
-      const label = 'Consultar ventana de trabajo de OT-0001';
-      fireEvent.click(within(cell).getByRole('button', { name: label }));
-      expect(screen.getByRole('dialog', { name: label })).toHaveTextContent(
-        `${fmt.format(new Date('2026-09-13T14:00:00.000Z'))} – ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`,
-      );
-      expect(cell).toHaveTextContent(fmt.format(new Date('2026-09-13T14:00:00.000Z')));
-      expect(cell.querySelector('.font-mono')).not.toBeNull();
+      const day = companyDay('2026-09-13T14:00:00.000Z');
+      expect(within(cell).getByText(day)).toBeInTheDocument();
+      expect(within(cell).getByText('09:00–11:00')).toHaveClass('font-mono');
+      expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
       expect(cell).not.toHaveTextContent('Por programar');
       expect(cell).not.toHaveTextContent('Sin ventana planificada');
-      expect(onOpenRow).not.toHaveBeenCalled();
+      // La tarjeta lleva el mismo intervalo, con su fin a la vista.
+      expect(getList().getByText('09:00–11:00')).toBeVisible();
+    });
+
+    it('ventana de dos días: el fin lleva su día en tabla y tarjeta', () => {
+      renderTable({
+        orders: [
+          buildOrder({
+            schedule: {
+              eventId: 'event-003',
+              window: {
+                startAt: '2026-09-13T14:00:00.000Z',
+                endAt: '2026-09-14T16:00:00.000Z',
+              },
+            },
+          }),
+        ],
+      });
+
+      const time = `09:00–${companyDay('2026-09-14T16:00:00.000Z')} 11:00`;
+      expect(getTable().getByText(time)).toBeInTheDocument();
+      expect(getList().getByText(time)).toBeInTheDocument();
     });
 
     it('pinta el orden recibido del servidor: sin ventana primero, sin reordenar localmente', () => {
@@ -278,38 +291,6 @@ describe('ExecutionOrdersTable', () => {
     expect(getTable().getByText('Sin asignar')).toBeInTheDocument();
   });
 
-  it('formatea la ventana planificada con su fecha de inicio (y fin si difiere)', () => {
-    const expected = new Intl.DateTimeFormat('es-CO', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: COMPANY_ZONE,
-    });
-    const start = expected.format(new Date('2026-09-13T14:00:00.000Z'));
-
-    renderTable();
-    expect(getTable().getByText(new RegExp(escapeRegExp(start)))).toBeInTheDocument();
-    cleanup();
-
-    renderTable({
-      orders: [
-        buildOrder({
-          schedule: {
-            eventId: 'event-002',
-            window: {
-              startAt: '2026-09-14T14:00:00.000Z',
-              endAt: '2026-09-14T14:00:00.000Z',
-            },
-          },
-        }),
-      ],
-    });
-    expect(
-      getTable().getAllByText(
-        new RegExp(escapeRegExp(expected.format(new Date('2026-09-14T14:00:00.000Z')))),
-      ).length,
-    ).toBeGreaterThanOrEqual(1);
-  });
-
   it('ventana de hoy o mañana: día relativo y hora (spec 2026-11-19 §3 E)', () => {
     // «Hoy» y «Mañana» son los de la empresa, no los del navegador.
     const todayDay = todayKey(COMPANY_ZONE);
@@ -338,8 +319,16 @@ describe('ExecutionOrdersTable', () => {
       ],
     });
 
-    expect(getTable().getByText('Hoy 14:00')).toBeInTheDocument();
-    expect(getTable().getByText('Mañana 9:00')).toBeInTheDocument();
+    // El día y la hora van en la celda de su propia orden (§11 V4).
+    for (const [number, day, time] of [
+      ['OT-HOY', 'Hoy', '14:00'],
+      ['OT-MANANA', 'Mañana', '09:00'],
+    ] as const) {
+      const row = getTable().getByRole('row', { name: new RegExp(number) });
+      const cell = within(row).getAllByRole('cell')[2] as HTMLElement;
+      expect(within(cell).getByText(day)).toBeInTheDocument();
+      expect(within(cell).getByText(time)).toBeInTheDocument();
+    }
   });
 
   it('la fila entera abre la consola una sola vez (spec 2026-11-19 §3 D)', async () => {
@@ -393,23 +382,6 @@ describe('ExecutionOrdersTable', () => {
     const clientCell = cells[4] as HTMLElement;
     expect(clientCell.className).not.toMatch(/whitespace-nowrap|truncate|line-clamp/);
     expect(clientCell).toHaveTextContent('Cliente Ejemplo');
-  });
-
-  it('P-1: en la tarjeta el fin de la ventana queda visible', () => {
-    renderTable();
-
-    const fmt = new Intl.DateTimeFormat('es-CO', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone: COMPANY_ZONE,
-    });
-    const text = `hasta ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`;
-    const end = getList().getByText(text);
-    // Visible bajo 768 px y oculto desde md (allí se consulta en el aviso).
-    expect(end.className).toMatch(/(^|\s)md:hidden(\s|$)/);
-    expect(end.className).not.toMatch(/sr-only/);
-    expect(end.closest('[aria-hidden="true"]')).toBeNull();
   });
 
   it('P-3: cada dato de la tarjeta lleva su rótulo, sin cambiar el contenido del cliente', () => {
@@ -518,6 +490,8 @@ describe('ExecutionOrdersTable', () => {
   });
 });
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function companyDay(value: string): string {
+  return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: COMPANY_ZONE }).format(
+    new Date(value),
+  );
 }

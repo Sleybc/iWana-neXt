@@ -10,7 +10,6 @@ import {
   getInProgressHelp,
   getPreStartHelp,
   getStartAlertDescription,
-  getTerminalHelp,
   isPreStartStatus,
   shouldRenderStartAlert,
 } from './execution-order-commitment-copy';
@@ -193,22 +192,5 @@ describe('copy por rol y estado (verbatim tabla AI-PROD-UX)', () => {
     expect(copy.description).toBe(
       'Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.',
     );
-  });
-
-  it('terminal ofrece solo lectura por lente', () => {
-    expect(
-      getTerminalHelp({
-        status: ExecutionOrderStatus.COMPLETED,
-        allowedActions: [],
-        assigneePresent: true,
-      }),
-    ).toMatch(/resumen, los requisitos y el historial/);
-    expect(
-      getTerminalHelp({
-        status: ExecutionOrderStatus.COMPLETED,
-        allowedActions: ['CREATE_FOLLOW_UP'],
-        assigneePresent: true,
-      }),
-    ).toBe('La orden está cerrada. Puedes consultar el resultado, los requisitos y el historial.');
   });
 });

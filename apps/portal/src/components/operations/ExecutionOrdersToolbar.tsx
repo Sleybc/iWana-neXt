@@ -5,16 +5,21 @@
 // `ExecutionOrdersClient` (ADR-065 §9).
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
 import {
   Button,
+  Checkbox,
   Input,
+  DatePicker,
   ListToolbar,
   OperationalSidePeek,
+  Radio,
+  RadioGroup,
   Select,
   TableResultsStrip,
   useMediaQuery,
   type TableActiveFilter,
+  type TableLoadMoreCount,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -23,10 +28,12 @@ import {
   ExecutionOrderStatus,
   WfmWorkType,
 } from '@iwana/shared';
+import { Search } from 'lucide-react';
 import type { ListExecutionOrdersQuery, OrganizationSiteSummary } from '@/lib/api-client';
 import { organizationApi } from '@/lib/api-client';
 import { formatDateOnlyEsCo } from '@/lib/format-date';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { toDateFromLocalDateValue, toLocalDateValue } from '@/components/inventory/inventory-date';
 import { OperationsUserPicker } from './OperationsUserPicker';
 import {
   loadExecutionOrderAssignees,
@@ -53,6 +60,10 @@ export interface ExecutionOrdersToolbarProps {
   isRefreshing?: boolean;
   /** Etiqueta del asignado filtrado, resuelta de las filas cargadas. */
   assigneeLabel: string | null;
+  /** Botón «Más filtros»: recibe el foco al quitar filtros, también desde el vacío. */
+  moreFiltersRef: RefObject<HTMLButtonElement | null>;
+  /** Solo en modo «Cargar más»: el conteo va en la franja. */
+  loadMoreCount?: TableLoadMoreCount;
 }
 
 const STATUS_OPTIONS = Object.values(ExecutionOrderStatus).map((status) => ({
@@ -76,6 +87,7 @@ const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const WINDOW_HELP_ID = 'execution-orders-window-help';
 const ASSIGNEE_FIELD_ID = 'execution-orders-assignee-filter';
+const HISTORY_HELP_ID = 'execution-orders-history-help';
 
 type PanelDraft = Record<
   | 'status'
@@ -84,7 +96,8 @@ type PanelDraft = Record<
   | 'assigneeId'
   | 'organizationSiteId'
   | 'windowFrom'
-  | 'windowTo',
+  | 'windowTo'
+  | 'historyRetention',
   string
 >;
 
@@ -96,6 +109,7 @@ const EMPTY_DRAFT: PanelDraft = {
   organizationSiteId: '',
   windowFrom: '',
   windowTo: '',
+  historyRetention: '',
 };
 
 interface AssigneeList {
@@ -201,6 +215,8 @@ export function ExecutionOrdersToolbar({
   onRefresh,
   isRefreshing = false,
   assigneeLabel,
+  moreFiltersRef,
+  loadMoreCount,
 }: ExecutionOrdersToolbarProps) {
   // Estado y Asignado a viven en un solo sitio: la fila desde `md`, el panel por debajo.
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
@@ -209,9 +225,10 @@ export function ExecutionOrdersToolbar({
     permissionsStatus === 'ready' &&
     !hasPermission(AccessPermissionKey.USERS_READ) &&
     hasPermission(AccessPermissionKey.WFM_PLANNING_READ);
+  // «Historial por vencer» sirve a quien puede ampliar el plazo.
+  const canSupervise = hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_SUPERVISE);
   const caseNumber = useTaskCaseNumber(filters.ticketId ?? null);
   const [sites, setSites] = useState<OrganizationSiteSummary[]>([]);
-  const moreFiltersRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [assigneeUsed, setAssigneeUsed] = useState(false);
   // La lista se pide al usar el campo, o para nombrar a quien ya viene en la URL.
@@ -271,6 +288,7 @@ export function ExecutionOrdersToolbar({
     organizationSiteId: filters.organizationSiteId ?? '',
     windowFrom: filters.windowFrom ?? '',
     windowTo: filters.windowTo ?? '',
+    historyRetention: filters.historyRetention ?? '',
   };
   const draft = edits ?? current;
   const updateDraft = (patch: Partial<PanelDraft>) => setEdits({ ...draft, ...patch });
@@ -321,6 +339,8 @@ export function ExecutionOrdersToolbar({
   if (filters.windowTo) {
     addChip('windowTo', `Ventana hasta: ${formatDateOnlyEsCo(filters.windowTo)}`, true);
   }
+  // El chip sale aunque el perfil no vea el campo: así se puede quitar si llegó por enlace.
+  if (filters.historyRetention) addChip('historyRetention', 'Historial por vencer', true);
   // Los que llegan por enlace no tienen campo: nunca se muestra su identificador.
   if (filters.ticketId) {
     addChip('ticketId', caseNumber ? `Caso ${caseNumber}` : 'Caso vinculado');
@@ -347,6 +367,12 @@ export function ExecutionOrdersToolbar({
       organizationSiteId: draft.organizationSiteId || undefined,
       windowFrom: dateOnly(draft.windowFrom),
       windowTo: dateOnly(draft.windowTo),
+      ...(canSupervise
+        ? {
+            historyRetention: (draft.historyRetention ||
+              undefined) as ExecutionOrdersFilterPatch['historyRetention'],
+          }
+        : {}),
     });
     close();
   }
@@ -356,12 +382,13 @@ export function ExecutionOrdersToolbar({
   return (
     <div>
       {/* `items-start`: el error del número crece hacia abajo sin mover los demás controles. */}
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2 px-4 py-2 md:px-5">
         <Input
           id="execution-orders-number-search"
           type="search"
           aria-label="Número de orden"
           placeholder="Número de orden"
+          startIcon={<Search className="size-4" />}
           autoComplete="off"
           containerClassName="min-w-0 basis-full md:flex-1 md:basis-40"
           value={numberDraft}
@@ -418,7 +445,8 @@ export function ExecutionOrdersToolbar({
 
       {/* Siempre montada: al quitar el último chip devuelve el foco a «Más filtros». */}
       <TableResultsStrip
-        className={chips.length > 0 ? 'border-t-0 p-0 pt-3 md:px-0' : 'border-t-0 p-0 md:px-0'}
+        className={chips.length > 0 || loadMoreCount ? '' : 'border-t-0 p-0 md:px-0'}
+        {...(loadMoreCount ? { loadMoreCount } : {})}
         activeFilters={chips}
         onClearFilters={onClearFilters}
         focusAfterClear={moreFiltersRef}
@@ -446,28 +474,40 @@ export function ExecutionOrdersToolbar({
       >
         <div className="flex min-w-0 flex-col gap-4">
           {isDesktop ? null : (
-            <Select
-              id="execution-orders-status-filter"
-              label="Estado"
+            <RadioGroup
+              legend="Estado"
+              appearance="chip"
               value={draft.status}
-              options={statusOptions}
-              onChange={(event) => updateDraft({ status: event.target.value })}
-            />
+              onValueChange={(value) => updateDraft({ status: value })}
+            >
+              <Radio value="" label="Todos los estados" />
+              {STATUS_OPTIONS.map((option) => (
+                <Radio key={option.value} value={option.value} label={option.label} />
+              ))}
+            </RadioGroup>
           )}
-          <Select
-            id="execution-orders-result-filter"
-            label="Resultado"
+          <RadioGroup
+            legend="Resultado"
+            appearance="chip"
             value={draft.result}
-            options={[{ value: '', label: 'Todos los resultados' }, ...RESULT_OPTIONS]}
-            onChange={(event) => updateDraft({ result: event.target.value })}
-          />
-          <Select
-            id="execution-orders-work-type-filter"
-            label="Tipo de trabajo"
+            onValueChange={(value) => updateDraft({ result: value })}
+          >
+            <Radio value="" label="Todos los resultados" />
+            {RESULT_OPTIONS.map((option) => (
+              <Radio key={option.value} value={option.value} label={option.label} />
+            ))}
+          </RadioGroup>
+          <RadioGroup
+            legend="Tipo de trabajo"
+            appearance="chip"
             value={draft.workType}
-            options={[{ value: '', label: 'Todos los tipos' }, ...WORK_TYPE_OPTIONS]}
-            onChange={(event) => updateDraft({ workType: event.target.value })}
-          />
+            onValueChange={(value) => updateDraft({ workType: value })}
+          >
+            <Radio value="" label="Todos los tipos" />
+            {WORK_TYPE_OPTIONS.map((option) => (
+              <Radio key={option.value} value={option.value} label={option.label} />
+            ))}
+          </RadioGroup>
           {isDesktop ? null : (
             <AssigneeField
               onUse={markAssigneeUsed}
@@ -491,29 +531,29 @@ export function ExecutionOrdersToolbar({
             ]}
             onChange={(event) => updateDraft({ organizationSiteId: event.target.value })}
           />
-          <div role="group" aria-labelledby="execution-orders-window-label">
+          <div
+            role="group"
+            aria-labelledby="execution-orders-window-label"
+            aria-describedby={WINDOW_HELP_ID}
+          >
             <span
               id="execution-orders-window-label"
-              className="mb-1 block text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
+              className="mb-1 block text-sm font-medium text-iwana-primary dark:text-white/90"
             >
               Ventana planificada
             </span>
             <div className="flex flex-col gap-3">
-              <Input
+              <DatePicker
                 id="execution-orders-window-from"
-                type="date"
                 label="Desde"
-                aria-describedby={WINDOW_HELP_ID}
-                value={draft.windowFrom}
-                onChange={(event) => updateDraft({ windowFrom: event.target.value })}
+                value={toDateFromLocalDateValue(draft.windowFrom)}
+                onChange={(date) => updateDraft({ windowFrom: toLocalDateValue(date) })}
               />
-              <Input
+              <DatePicker
                 id="execution-orders-window-to"
-                type="date"
                 label="Hasta"
-                aria-describedby={WINDOW_HELP_ID}
-                value={draft.windowTo}
-                onChange={(event) => updateDraft({ windowTo: event.target.value })}
+                value={toDateFromLocalDateValue(draft.windowTo)}
+                onChange={(date) => updateDraft({ windowTo: toLocalDateValue(date) })}
               />
             </div>
             {/* P-4: ayuda visible de §7.2 y descripción de ambos campos. */}
@@ -524,6 +564,28 @@ export function ExecutionOrdersToolbar({
               Filtra por la fecha de inicio planificada.
             </p>
           </div>
+          {canSupervise ? (
+            <div>
+              <Checkbox
+                id="execution-orders-history-filter"
+                label="Historial por vencer"
+                aria-describedby={HISTORY_HELP_ID}
+                checked={draft.historyRetention !== ''}
+                onChange={(event) =>
+                  updateDraft({
+                    historyRetention: event.target.checked ? 'EXPIRING_30_DAYS' : '',
+                  })
+                }
+              />
+              <p
+                id={HISTORY_HELP_ID}
+                className="mt-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300"
+              >
+                Órdenes terminadas cuyo historial vence en los próximos 30 días. Se muestran en la
+                cola «Todas».
+              </p>
+            </div>
+          ) : null}
         </div>
       </OperationalSidePeek>
     </div>

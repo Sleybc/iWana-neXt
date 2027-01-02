@@ -838,6 +838,7 @@
     "route POST /tasks/execution-orders/:id/close :: @Roles",
     "route POST /tasks/execution-orders/:id/evidence :: @Roles",
     "route POST /tasks/execution-orders/:id/evidence-assets :: @Roles",
+    "route POST /tasks/execution-orders/:id/extend-retention :: added",
     "route POST /tasks/execution-orders/:id/field-work :: @Roles",
     "route POST /tasks/execution-orders/:id/follow-ups :: @Roles",
     "route POST /tasks/execution-orders/:id/item-usage :: @Roles",

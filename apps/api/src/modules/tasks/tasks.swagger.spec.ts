@@ -189,7 +189,7 @@ describe('TasksController Swagger', () => {
       };
     };
     expect(published.openapi).toBe('3.0.3');
-    expect(published.info.version).toBe('1.7.0');
+    expect(published.info.version).toBe('1.8.0');
     // v1.6.0 (contrato shared v1.8): enlaces de la consola, opcionales y nulables.
     const detail = published.components?.schemas?.['ExecutionOrderDetail'];
     for (const field of ['subscriber', 'sourceTicket', 'visit']) {
@@ -284,6 +284,7 @@ describe('TasksController Swagger', () => {
       '/tasks/execution-orders/{id}/unblock',
       '/tasks/execution-orders/{id}/unblock-supervised',
       '/tasks/execution-orders/{id}/annul',
+      '/tasks/execution-orders/{id}/extend-retention',
       '/tasks/execution-orders/{id}/follow-ups',
     ])
       expect(published.paths[path]).toBeDefined();

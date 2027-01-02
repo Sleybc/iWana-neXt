@@ -6,6 +6,7 @@
 // Scaffold F2: helpers puros sin cableado del endpoint — el listado de OT y
 // su adopción por `ExecutionOrdersClient` son F5 (orden de despacho OLA2 §3).
 import {
+  EXECUTION_ORDER_HISTORY_RETENTION_FILTERS,
   EXECUTION_ORDER_QUEUES,
   ExecutionOrderNumberSearchSchema,
   ExecutionOrderResult,
@@ -13,6 +14,7 @@ import {
   WfmWorkType,
 } from '@iwana/shared';
 import type {
+  ExecutionOrderHistoryRetentionFilter,
   ExecutionOrderQueue,
   ExecutionOrderQueueCounts,
   ListExecutionOrdersQuery,
@@ -80,6 +82,10 @@ export function parseExecutionOrdersQuery(params: URLSearchParams): ListExecutio
   const windowTo = optionalDateOnly(params.get('windowTo'));
   const queue = optionalEnumValue<ExecutionOrderQueue>(params.get('queue'), EXECUTION_ORDER_QUEUES);
   const number = optionalNumberSearch(params.get('number'));
+  const historyRetention = optionalEnumValue<ExecutionOrderHistoryRetentionFilter>(
+    params.get('historyRetention'),
+    EXECUTION_ORDER_HISTORY_RETENTION_FILTERS,
+  );
   const page = optionalPositiveInt(params.get('page'));
   const limit = optionalPositiveInt(params.get('limit'));
 
@@ -95,6 +101,7 @@ export function parseExecutionOrdersQuery(params: URLSearchParams): ListExecutio
   if (windowTo) query.windowTo = windowTo;
   if (queue) query.queue = queue;
   if (number) query.number = number;
+  if (historyRetention) query.historyRetention = historyRetention;
   if (page) query.page = page;
   // Tope del contrato: un tamaño mayor haría fallar la bandeja entera.
   if (limit && limit <= 100) query.limit = limit;
@@ -125,6 +132,7 @@ export function serializeExecutionOrdersQuery(query: ExecutionOrdersQueryPatch):
   if (query.windowTo) next.set('windowTo', query.windowTo);
   if (query.queue) next.set('queue', query.queue);
   if (query.number) next.set('number', query.number);
+  if (query.historyRetention) next.set('historyRetention', query.historyRetention);
   if (query.page && query.page > 1) next.set('page', String(query.page));
   if (query.limit && query.limit !== 20) next.set('limit', String(query.limit));
   return next.toString();
@@ -147,6 +155,7 @@ export const EXECUTION_ORDER_FILTER_KEYS = [
   'windowFrom',
   'windowTo',
   'number',
+  'historyRetention',
 ] as const;
 
 /**

@@ -93,6 +93,16 @@ export const EXECUTION_ORDER_QUEUE_SORT: Record<
   OVERDUE: { column: 'order.planned_window_end_at' },
 };
 
+/** Vencimiento del historial: el mismo cálculo que usa la purga (migración 258). */
+export const EXECUTION_ORDER_HISTORY_EXPIRY_SQL =
+  'execution_order_history_expires_at(order.tenant_id, order.id, order.closed_at, order.retention_extension_months)';
+
+/** Filtro `EXPIRING_30_DAYS`: terminada, y vence después de ahora y dentro de 30 días. */
+// atajo: recorre todas las terminadas, ~0,3 s con 5.000 y ~3,3 s con 50.000; prefiltrar por closed_at al pasar de 10.000
+export const EXECUTION_ORDER_HISTORY_EXPIRING_SQL =
+  `(order.status IN (:...historyTerminalStatuses) AND ${EXECUTION_ORDER_HISTORY_EXPIRY_SQL} > now()` +
+  ` AND ${EXECUTION_ORDER_HISTORY_EXPIRY_SQL} <= now() + interval '30 days')`;
+
 /** Escapa `\`, `%` y `_` para un `LIKE … ESCAPE '\'`. */
 export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/gu, (char) => `\\${char}`);

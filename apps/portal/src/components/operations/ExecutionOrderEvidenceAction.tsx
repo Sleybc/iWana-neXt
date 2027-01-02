@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, FileText, MapPin, AlertTriangle, Info } from 'lucide-react';
+import { Camera, CheckCircle2, FileText, MapPin, AlertTriangle } from 'lucide-react';
 import { OperationsLoadMore } from './OperationsLoadMore';
 import type { ExecutionOrderEvidence } from '@iwana/shared';
 import {
@@ -11,7 +11,6 @@ import {
   Alert,
   AlertTitle,
   AlertDescription,
-  EmptyState,
   FileDropzone,
 } from '@iwana/ui';
 import { collectionCountLabel } from './execution-order-collections';
@@ -306,13 +305,11 @@ export function ExecutionOrderEvidenceHistory({
       aria-labelledby={`eo-evidence-heading-${requirement.key}-history`}
       className="space-y-3"
     >
-      <h3
-        id={`eo-evidence-heading-${requirement.key}-history`}
-        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
-      >
+      {/* Solo nombra la región: el título visible es el del requisito. */}
+      <h3 id={`eo-evidence-heading-${requirement.key}-history`} className="sr-only">
         Evidencia y conformidad
       </h3>
-      <div className="mt-3 space-y-2">
+      <div className="space-y-2">
         {evidenceState === 'unavailable' ? (
           <Alert
             variant="warning"
@@ -339,15 +336,13 @@ export function ExecutionOrderEvidenceHistory({
           </div>
         ) : requirementEvidence.length === 0 &&
           evidenceState === 'unavailable' ? null : requirementEvidence.length === 0 ? (
-          <EmptyState
-            variant="block"
-            icon={<Info />}
-            title="Todavía no hay evidencias para este requisito"
-            message={
-              HISTORY_EMPTY_DESCRIPTION[requirement.evidenceType] ??
-              'Las evidencias que guardes aparecerán aquí.'
-            }
-          />
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            <span>Todavía no hay evidencias para este requisito</span>.{' '}
+            <span>
+              {HISTORY_EMPTY_DESCRIPTION[requirement.evidenceType] ??
+                'Las evidencias que guardes aparecerán aquí.'}
+            </span>
+          </p>
         ) : (
           <>
             {evidenceMeta && evidenceMeta.total > 0 ? (
@@ -358,33 +353,32 @@ export function ExecutionOrderEvidenceHistory({
                 {collectionCountLabel(requirementEvidence.length, evidenceMeta.total, 'evidencias')}
               </p>
             ) : null}
-            {requirementEvidence.map((entry) => (
-              <article
-                key={entry.id}
-                className="flex items-start gap-3 rounded-xl border border-line p-3"
-              >
-                <EvidenceTypeIcon evidenceType={entry.evidenceType} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
-                    {evidenceTypeLabel(entry.evidenceType)} · {requirementLabel}
-                  </p>
-                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                    {formatTaskDateTime(entry.capturedAt ?? entry.receivedAt, timeZone)}
-                  </p>
-                </div>
-                <Badge
-                  variant={
-                    entry.status === 'AVAILABLE'
-                      ? 'success'
-                      : entry.status === 'REJECTED' || entry.status === 'EXPIRED'
-                        ? 'error'
-                        : 'warning'
-                  }
-                >
-                  {EVIDENCE_STATUS_LABELS[entry.status] ?? 'Estado no disponible'}
-                </Badge>
-              </article>
-            ))}
+            <div className="divide-y divide-line-subtle">
+              {requirementEvidence.map((entry) => (
+                <article key={entry.id} className="flex items-start gap-3 py-2">
+                  <EvidenceTypeIcon evidenceType={entry.evidenceType} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                      {evidenceTypeLabel(entry.evidenceType)} · {requirementLabel}
+                    </p>
+                    <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      {formatTaskDateTime(entry.capturedAt ?? entry.receivedAt, timeZone)}
+                    </p>
+                  </div>
+                  <Badge
+                    variant={
+                      entry.status === 'AVAILABLE'
+                        ? 'success'
+                        : entry.status === 'REJECTED' || entry.status === 'EXPIRED'
+                          ? 'error'
+                          : 'warning'
+                    }
+                  >
+                    {EVIDENCE_STATUS_LABELS[entry.status] ?? 'Estado no disponible'}
+                  </Badge>
+                </article>
+              ))}
+            </div>
             <OperationsLoadMore
               hasMore={evidenceMeta?.hasMore === true}
               onLoadMore={() => void onLoadMoreEvidence()}

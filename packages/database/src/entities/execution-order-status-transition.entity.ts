@@ -84,7 +84,7 @@ export class ExecutionOrderStatusTransition {
   /**
    * Nota libre del bloqueo o del desbloqueo (migración 256). Puede nombrar al cliente: no sale en
    * eventos, logs, recibos ni `audit_logs`. La borran la supresión del titular y la purga de
-   * retención, junto con el motivo y el autor (24 meses post-cierre, migración 257).
+   * retención, junto con el motivo y el autor (24 meses post-cierre más los ampliados, migración 258).
    */
   @Column({ name: 'note', type: 'varchar', length: 500, nullable: true })
   note: string | null;

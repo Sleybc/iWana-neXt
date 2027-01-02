@@ -51,6 +51,7 @@ describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () =
       hasReversibleItemUsage: jest.fn().mockResolvedValue(false),
       getSyncState: jest.fn().mockResolvedValue('IN_SYNC'),
       getLastBlock: jest.fn().mockResolvedValue(null),
+      getHistoryRetention: jest.fn().mockResolvedValue(null),
       getSupervisionContext: jest
         .fn()
         .mockResolvedValue({ supervisesSite: true, canReturnToScheduling: false }),
@@ -138,6 +139,7 @@ describe('ExecutionOrdersController.getById — enlaces v1.8 y site.label', () =
       new Set(),
       false,
       undefined,
+      null,
     );
     expect(service.getSupervisionContext).not.toHaveBeenCalled();
     expect(detail.allowedActions).toEqual([]);

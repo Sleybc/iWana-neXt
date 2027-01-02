@@ -54,6 +54,8 @@ export interface ExecutionOrderRequirementIndexProps {
     /** Cuerpo de la línea: el panel de aprovisionamiento con sus datos y acciones. */
     body?: ReactNode;
   };
+  /** Aviso del contenedor que cierra la tarjeta (p. ej. plantilla no disponible). */
+  notice?: ReactNode;
   /** Requisito activo del índice (vive en el shell); `null` = ninguno. */
   activeRequirementKey?: string | null;
   onActivateRequirement?: (requirementKey: string) => void;
@@ -98,11 +100,8 @@ function provisioningItem(provisioning: ProvisioningRequirement): RequirementChe
     kind: 'PROVISIONING',
     required: provisioning.required,
     state: !known ? 'unknown' : provisioning.certified ? 'satisfied' : 'pending',
-    requiredLabel: !known
-      ? 'Estado no disponible'
-      : provisioning.required
-        ? 'Obligatorio'
-        : 'No requerido',
+    // Sin lectura no se afirma si es obligatorio: la línea lleva una sola etiqueta.
+    requiredLabel: !known ? '' : provisioning.required ? 'Obligatorio' : 'No requerido',
     stateLabel,
     ariaLabel: `Aprovisionamiento certificado: ${
       !known
@@ -157,6 +156,7 @@ export function ExecutionOrderRequirementIndex({
   selectedAction,
   onSelectAction,
   provisioningRequirement,
+  notice = null,
   activeRequirementKey,
   onActivateRequirement,
 }: ExecutionOrderRequirementIndexProps) {
@@ -290,7 +290,12 @@ export function ExecutionOrderRequirementIndex({
       progress={order.completion.progress}
       description={getInProgressHelpForOrder(order, canSupervise)}
       unattributedConsumptionHistory={unattributedHistory}
-      historyFooter={historyFooter}
+      historyFooter={
+        <>
+          {historyFooter}
+          {notice ? <div className="border-t border-line-subtle">{notice}</div> : null}
+        </>
+      }
       mode={moment === 'in-progress' ? 'action' : 'readonly'}
       showPreStartHints={moment === 'pre-start'}
       offline={offline}

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { seedSession, setupMocks } from './helpers/consola-ot-fixtures';
+import { requirementLine, seedSession, setupMocks } from './helpers/consola-ot-fixtures';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { chooseSelectOption } from './helpers/select-option';
 
@@ -56,6 +56,7 @@ type Status =
   | 'ASSIGNED'
   | 'IN_PROGRESS'
   | 'BLOCKED'
+  | 'COMPLETED'
   | 'COMPLETED_WITH_OBSERVATIONS'
   | 'CANCELLED';
 
@@ -301,7 +302,7 @@ async function openApi(
     await route.fulfill(json(detailOf(state)));
   });
   await page.route(
-    /\/api\/v1\/tasks\/execution-orders\/eo-acc\/(assign|block|unblock|unblock-supervised|annul|follow-ups)$/,
+    /\/api\/v1\/tasks\/execution-orders\/eo-acc\/(assign|block|unblock|unblock-supervised|annul|follow-ups|close)$/,
     async (route) => {
       const request = route.request();
       const command = new URL(request.url()).pathname.split('/').pop() ?? '';
@@ -362,6 +363,7 @@ async function openApi(
         state.status = 'CANCELLED';
         state.annulled = true;
       }
+      if (command === 'close') state.status = 'COMPLETED';
       if (command === 'follow-ups') {
         state.canReturn = false;
         await route.fulfill(
@@ -760,7 +762,7 @@ test.describe('Acciones de la orden (HTTP simulado)', () => {
     await expect(consola(page).getByText('Cancelada', { exact: true })).toHaveCount(0);
     await expect(siguientePaso(page)).toHaveCount(0);
     await expect(consola(page).getByRole('region', { name: 'Cierre' })).toHaveCount(0);
-    await expect(consola(page)).toContainText('Consulta los datos de la orden');
+    await expect(consola(page)).toHaveAccessibleDescription('Instalación');
     await expect(consola(page)).not.toContainText('registra el trabajo realizado');
   });
 });
@@ -1257,7 +1259,8 @@ test.describe('Cola «Atrasadas» (HTTP simulado)', () => {
     await expect(page).toHaveURL(/queue=OVERDUE/);
     await expect(pill).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => state.listQueries.at(-1)?.get('queue')).toBe('OVERDUE');
-    await expect(page.getByText('3 en total', { exact: true })).toBeVisible();
+    // El total va en el pie (spec 2027-01-01 §11 V1).
+    await expect(page.getByText('3 órdenes de trabajo', { exact: true })).toBeVisible();
     const rows = page.getByRole('table').locator('tbody tr');
     await expect(rows).toHaveCount(3);
     for (const [index, item] of overdue.entries()) {
@@ -1386,11 +1389,28 @@ test.describe('Bandeja de órdenes (HTTP simulado)', () => {
       await page.keyboard.press('Enter');
       const panel = dialogo(page, 'Más filtros');
       await expect(panel).toBeVisible();
-      await chooseSelectOption(page, panel, 'Resultado', 'Requiere seguimiento');
-      await chooseSelectOption(page, panel, 'Tipo de trabajo', { index: 1 });
+      // Resultado y Tipo de trabajo son píldoras (spec §11 V2); la 0 es «Todos».
+      await panel.getByRole('radio', { name: 'Requiere seguimiento' }).check();
+      await panel
+        .getByRole('radiogroup', { name: 'Tipo de trabajo' })
+        .getByRole('radio')
+        .nth(1)
+        .check();
       await chooseSelectOption(page, panel, 'Sede', 'Sede de prueba');
-      await panel.getByLabel('Desde').fill('2027-01-01');
-      await panel.getByLabel('Hasta').fill('2027-01-31');
+      // `DatePicker`: se elige en el mes que abre el calendario, el actual.
+      const today = new Date();
+      const year = today.getFullYear();
+      const month = String(today.getMonth() + 1).padStart(2, '0');
+      const monthName = new Intl.DateTimeFormat('es-CO', { month: 'long' }).format(today);
+      for (const [field, day] of [
+        ['Desde', 1],
+        ['Hasta', 27],
+      ] as const) {
+        await panel.getByLabel(field).click();
+        await page
+          .getByRole('button', { name: new RegExp(`, ${day} de ${monthName} de ${year}`) })
+          .click();
+      }
       await expectNoClippedText(panel);
       await panel.getByRole('button', { name: 'Aplicar' }).click();
       await expect(panel).toHaveCount(0);
@@ -1404,10 +1424,13 @@ test.describe('Bandeja de órdenes (HTTP simulado)', () => {
           assigneeId: 'person-ada',
           result: 'REQUIRES_FOLLOW_UP',
           organizationSiteId: 'site-1',
-          windowFrom: '2027-01-01T05:00:00.000Z',
+          windowFrom: `${year}-${month}-01T05:00:00.000Z`,
         });
       expect(state.listQueries.at(-1)?.get('workType')).toBeTruthy();
-      expect(state.listQueries.at(-1)?.get('windowTo')).toMatch(/^2027-02-01T04:59:59/);
+      // El fin del día 27 en Bogotá es la madrugada UTC del 28.
+      expect(state.listQueries.at(-1)?.get('windowTo')).toMatch(
+        new RegExp(`^${year}-${month}-28T04:59:59`),
+      );
       // Cuatro del panel: Estado y Asignado a viven en la fila a este ancho.
       await expect(more).toContainText('5');
       await expectNoClippedText(page.getByRole('main'));
@@ -1447,7 +1470,8 @@ test.describe('Bandeja de órdenes (HTTP simulado)', () => {
     await page.keyboard.press('Enter');
     const panel = dialogo(page, 'Más filtros');
     await expect(panel.locator(':focus')).toHaveCount(1);
-    await tabTo(page, panel.getByRole('combobox', { name: 'Resultado' }));
+    // El grupo de píldoras entra al tabulador por su opción marcada.
+    await tabTo(page, panel.getByRole('radio', { name: 'Todos los resultados' }));
     await tabTo(page, panel.getByRole('button', { name: 'Aplicar' }));
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
@@ -1552,6 +1576,21 @@ const openDialog =
     await expect(dialog.getByRole('combobox')).toBeVisible();
     return dialog;
   };
+const cierre = (page: Page) => consola(page).getByRole('region', { name: 'Cierre' });
+const cerrarOrden = (page: Page) =>
+  cierre(page).getByRole('button', { name: 'Cerrar orden', exact: true });
+const confirmacionCierre = (page: Page) =>
+  page.getByRole('alertdialog', { name: `¿Cerrar la orden ${ORDER_NUMBER}?` });
+
+async function openCloseConfirm(page: Page) {
+  await cierre(page)
+    .getByRole('textbox', { name: 'Resumen de cierre' })
+    .fill('Trabajo de prueba terminado');
+  await cerrarOrden(page).click();
+  await expect(confirmacionCierre(page)).toBeVisible();
+  return confirmacionCierre(page);
+}
+
 const campo = (status: Status) => () =>
   apiState({ permissions: CAMPO, status, assigneeId: 'person-ada' });
 const assigned = () => apiState({ status: 'ASSIGNED', assigneeId: 'person-ada' });
@@ -1695,6 +1734,12 @@ const SURFACES: Surface[] = [
     },
   },
   {
+    name: 'confirmación de cierre',
+    state: campo('IN_PROGRESS'),
+    path: CONSOLA,
+    open: openCloseConfirm,
+  },
+  {
     name: 'menú «Más acciones»',
     state: () =>
       apiState({
@@ -1790,4 +1835,312 @@ test.describe('320 px con puntero grueso', () => {
       expect(small).toEqual([]);
     });
   }
+});
+
+// ─── Alineación visual (spec 2027-01-01 §11 y cotas de la spec de densidad) ─
+
+test.describe('Confirmación de cierre (§11 V11, HTTP simulado)', () => {
+  test('cancelar devuelve el foco sin enviar y confirmar envía una sola vez', async ({ page }) => {
+    const state = apiState({
+      permissions: CAMPO,
+      status: 'IN_PROGRESS',
+      assigneeId: 'person-ada',
+      commandDelayMs: 1_500,
+    });
+    await openApi(page, state);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CONSOLA);
+    await cierre(page)
+      .getByRole('textbox', { name: 'Resumen de cierre' })
+      .fill('Trabajo de prueba terminado');
+
+    const dialog = confirmacionCierre(page);
+    const cancel = dialog.getByRole('button', { name: 'Cancelar' });
+    for (const leave of [() => page.keyboard.press('Escape'), () => cancel.click()]) {
+      await cerrarOrden(page).focus();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator(':focus')).toHaveCount(1);
+      await leave();
+      await expect(dialog).toHaveCount(0);
+      await expect(cerrarOrden(page)).toBeFocused();
+    }
+    expect(state.sent).toEqual([]);
+
+    await cerrarOrden(page).click();
+    const confirm = dialog.getByRole('button', { name: 'Cerrar orden', exact: true });
+    await confirm.dblclick();
+    await expect(confirm).toHaveAttribute('aria-busy', 'true');
+    await expect(cancel).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(cierre(page)).toContainText('La orden está cerrada y solo puede consultarse.');
+    await expectFocusInsideConsole(page);
+    expect(state.sent.map((sent) => sent.command)).toEqual(['close']);
+  });
+
+  test('si el cierre falla, el error queda a la vista con el resumen intacto', async ({ page }) => {
+    const state = apiState({
+      permissions: CAMPO,
+      status: 'IN_PROGRESS',
+      assigneeId: 'person-ada',
+      failures: [{ status: 503, code: 'SERVICE_UNAVAILABLE' }],
+    });
+    await openApi(page, state);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CONSOLA);
+    const dialog = await openCloseConfirm(page);
+    await dialog.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(cierre(page).getByText('No se pudo cerrar la orden')).toBeInViewport();
+    await expect(cierre(page).getByRole('textbox', { name: 'Resumen de cierre' })).toHaveValue(
+      'Trabajo de prueba terminado',
+    );
+    await expect(cerrarOrden(page)).toBeEnabled();
+    await expectFocusInsideConsole(page);
+  });
+});
+
+test('píldoras y calendario de «Más filtros» se operan solo con teclado (§11 V2)', async ({
+  page,
+}) => {
+  await openApi(page, apiState(), { rows: LABEL_ROWS });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${BANDEJA}?queue=ALL`);
+  const more = page.getByRole('button', { name: /Más filtros/ });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const panel = dialogo(page, 'Más filtros');
+  await expect(panel).toBeVisible();
+
+  for (const [group, all] of [
+    ['Resultado', 'Todos los resultados'],
+    ['Tipo de trabajo', 'Todos los tipos'],
+  ]) {
+    await tabTo(page, panel.getByRole('radio', { name: all }));
+    await page.keyboard.press('ArrowRight');
+    const chosen = panel.getByRole('radiogroup', { name: group }).getByRole('radio').nth(1);
+    await expect(chosen).toBeChecked();
+    await expect(chosen).toBeFocused();
+  }
+
+  const from = panel.getByLabel('Desde');
+  const calendar = page.getByRole('dialog', { name: 'Calendario de desde' });
+  await tabTo(page, from);
+  await page.keyboard.press('Enter');
+  await expect(calendar.locator(':focus')).toHaveCount(1);
+  // Escape cierra solo el calendario y el foco vuelve a su campo.
+  await page.keyboard.press('Escape');
+  await expect(calendar).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(from).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(calendar.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(calendar).toHaveCount(0);
+  await expect(from).toBeFocused();
+  await expect(from).toHaveText(/\d{2}\/\d{2}\/\d{4}/);
+
+  await tabTo(page, panel.getByRole('button', { name: 'Aplicar' }));
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveCount(0);
+  for (const param of ['result', 'workType', 'windowFrom']) {
+    await expect(page).toHaveURL(new RegExp(`[?&]${param}=`));
+  }
+});
+
+/** Nada visible fuera del ancho ni contenedores con desplazamiento lateral (salvo las colas). */
+async function expectNoSidewaysOverflow(page: Page, scope: Locator, width: number) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    width,
+  );
+  const problems = await scope.evaluate((root, limit) => {
+    return [root as HTMLElement, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]
+      .filter((element) => {
+        if (element.closest('[aria-label="Colas de trabajo"]')) return false;
+        const box = element.getBoundingClientRect();
+        if (box.width <= 1 || box.height <= 1) return false;
+        if (element.querySelector('[aria-label="Colas de trabajo"]')) return false;
+        const scrolls =
+          ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) &&
+          element.tagName !== 'INPUT' &&
+          element.tagName !== 'TEXTAREA' &&
+          element.scrollWidth > element.clientWidth + 1;
+        return scrolls || box.right > limit + 1 || box.left < -1;
+      })
+      .map((element) => `${element.tagName} ${(element.textContent ?? '').slice(0, 60)}`);
+  }, width);
+  expect(problems).toEqual([]);
+}
+
+for (const width of [375, 320]) {
+  test(`a ${width} px no hay desborde en bandeja, filtros, consola ni confirmación de cierre`, async ({
+    page,
+  }) => {
+    await openApi(page, campo('IN_PROGRESS')(), { rows: LABEL_ROWS });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 812 });
+
+    await page.goto(`${BANDEJA}?queue=ALL`);
+    await expect(page.getByRole('list', { name: 'Órdenes de trabajo' })).toBeVisible();
+    await expectNoSidewaysOverflow(page, page.getByRole('main'), width);
+
+    await page.getByRole('button', { name: /Más filtros/ }).click();
+    await expect(dialogo(page, 'Más filtros')).toBeVisible();
+    await settleAnimations(page);
+    await expectNoSidewaysOverflow(page, dialogo(page, 'Más filtros'), width);
+
+    await page.goto(CONSOLA);
+    await openConsole(page);
+    await settleAnimations(page);
+    await expectNoSidewaysOverflow(page, consola(page), width);
+
+    const dialog = await openCloseConfirm(page);
+    await settleAnimations(page);
+    await expectNoSidewaysOverflow(page, dialog, width);
+  });
+}
+
+/** Detalle propio sobre la API simulada; se registra después y tiene prioridad. */
+async function overrideDetail(page: Page, detail: Record<string, unknown>) {
+  await page.route(/\/api\/v1\/tasks\/execution-orders\/eo-acc(\?.*)?$/, (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify(detail) }),
+  );
+}
+
+function detailWith(
+  state: ApiState,
+  requirements: Array<{ key: string; label: string; kind: string; required: boolean }>,
+  satisfied: number,
+) {
+  return {
+    ...detailOf(state),
+    template: { id: 'tpl', key: 'INSTALACION', version: 2, label: 'Instalación v2', requirements },
+    completion: {
+      progress: Math.round((satisfied / requirements.length) * 100),
+      completed: satisfied,
+      total: requirements.length,
+      requirements: requirements.map((requirement, index) => ({
+        requirementId: requirement.key,
+        label: requirement.label,
+        kind: requirement.kind,
+        satisfied: index < satisfied,
+      })),
+    },
+  };
+}
+
+/** Los cinco de la plantilla de instalación vigente (migración 131). */
+const INSTALL_REQUIREMENTS = [
+  {
+    key: 'installed-equipment',
+    label: 'Equipos instalados en el sitio del cliente',
+    kind: 'MATERIAL',
+    required: true,
+    itemCategory: 'CPE',
+    finalDisposition: 'INSTALLED_AT_CUSTOMER',
+  },
+  {
+    key: 'service-test',
+    label: 'Prueba de servicio en el sitio',
+    kind: 'EVIDENCE',
+    required: true,
+    evidenceType: 'PHOTO',
+  },
+  {
+    key: 'work-photo',
+    label: 'Fotos del trabajo realizado',
+    kind: 'EVIDENCE',
+    required: true,
+    evidenceType: 'PHOTO',
+  },
+  {
+    key: 'CUSTOMER_SIGNATURE',
+    label: 'Acta de conformidad firmada por el cliente',
+    kind: 'EVIDENCE',
+    required: true,
+    evidenceType: 'SIGNATURE',
+  },
+  {
+    key: 'installation-activity',
+    label: 'Registro de la actividad en bitácora',
+    kind: 'ACTIVITY',
+    required: false,
+    activityType: 'INSTALLATION',
+  },
+];
+
+test('CA-2 y CA-3: a 1440×900 una instalación en progreso mide ≤1300 px y deja a la vista lo que falta', async ({
+  page,
+}) => {
+  // El perfil con el que se fijó la cota: administración (supervisa, no ejecuta).
+  const state = apiState({
+    permissions: [...SUPERVISION, 'crm.subscribers.read'],
+    status: 'IN_PROGRESS',
+    assigneeId: 'person-ada',
+    actions: ['ANNUL'],
+  });
+  await openApi(page, state);
+  await overrideDetail(page, {
+    ...detailWith(state, INSTALL_REQUIREMENTS, 0),
+    subscriber: {
+      id: 'subscriber-prueba',
+      displayName: 'Cliente de prueba',
+      serviceAddress: 'Dirección de prueba 1',
+      municipality: 'Municipio de prueba',
+    },
+    sourceTicket: { id: 'ticket-prueba', number: 'TK-2027-000001' },
+    visit: { scheduleEventId: `event-${ORDER_ID}` },
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(CONSOLA);
+  await openConsole(page);
+
+  await expect(siguientePaso(page).getByRole('button').first()).toBeInViewport({ ratio: 1 });
+  await expect(
+    requirementLine(consola(page), 'Equipos instalados en el sitio del cliente'),
+  ).toBeInViewport({ ratio: 1 });
+  await settleAnimations(page);
+  const height = await consola(page).evaluate((root) => {
+    const body = Array.from(root.querySelectorAll<HTMLElement>('*'))
+      .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY))
+      .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+    return body ? root.getBoundingClientRect().height - body.clientHeight + body.scrollHeight : 0;
+  });
+  test.info().annotations.push({ type: 'alto-consola-px', description: String(height) });
+  console.log(`alto de la consola: ${height} px`);
+  expect(height).toBeGreaterThan(0);
+  expect(height).toBeLessThanOrEqual(1300);
+});
+
+test('a 320 px la barra de cierre dice «1 de 3 obligatorios cumplidos» entera (§11)', async ({
+  page,
+}) => {
+  const state = apiState({ permissions: CAMPO, status: 'IN_PROGRESS', assigneeId: 'person-ada' });
+  await openApi(page, state);
+  // Mantenimiento: sin aprovisionamiento, que sumaría un cuarto obligatorio.
+  await overrideDetail(page, {
+    ...detailWith(state, INSTALL_REQUIREMENTS.slice(1, 4), 1),
+    workType: 'MAINTENANCE',
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(CONSOLA);
+
+  const progress = consola(page).getByText('1 de 3 obligatorios cumplidos', { exact: true });
+  await expect(progress).toBeInViewport({ ratio: 1 });
+  const fit = await progress.evaluate((element) => ({
+    cut:
+      element.scrollWidth > element.clientWidth + 1 ||
+      element.scrollHeight > element.clientHeight + 1,
+    right: element.getBoundingClientRect().right,
+  }));
+  expect(fit.cut).toBe(false);
+  const button = await consola(page).getByRole('button', { name: 'Ir al cierre' }).boundingBox();
+  expect(button).not.toBeNull();
+  expect(button!.x + button!.width).toBeLessThanOrEqual(320);
+  expect(fit.right).toBeLessThanOrEqual(button!.x);
 });

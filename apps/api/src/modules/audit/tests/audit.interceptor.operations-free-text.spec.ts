@@ -89,7 +89,14 @@ describe('AuditInterceptor — órdenes de ejecución sin datos del cliente ni t
     ['close', [ID, {}, actor]],
   ];
   /** Comandos que responden `{ id, status, version }` (contrato v1.10). */
-  const RECEIPT_ROUTES = ['annul', 'assign', 'block', 'unblock', 'unblockSupervised'];
+  const RECEIPT_ROUTES = [
+    'annul',
+    'assign',
+    'block',
+    'extendRetention',
+    'unblock',
+    'unblockSupervised',
+  ];
   /** Rutas que no devuelven la orden: recibos, ids y actividades (`description` ya se omite). */
   const OTHER_MUTATIONS = [
     'createEvidenceAsset',
@@ -136,6 +143,7 @@ describe('AuditInterceptor — órdenes de ejecución sin datos del cliente ni t
           'plannedWindowEndAt',
           'plannedWindowStartAt',
           'result',
+          'retentionExtensionMonths',
           'scheduleEventId',
           'startedAt',
           'status',

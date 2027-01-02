@@ -291,7 +291,9 @@ describe('W0 consola de OT — acta de conformidad firmada', () => {
     const close = screen.getByRole('button', { name: 'Cerrar orden' });
     await waitFor(() => expect(close).toBeEnabled());
     await user.click(close);
-    await user.click(await screen.findByRole('button', { name: 'Confirmar cierre' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cerrar orden' }),
+    );
 
     expect(onCloseOrder).toHaveBeenCalledWith(
       expect.objectContaining({

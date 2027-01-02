@@ -50,7 +50,10 @@ import {
   OperationalEventTypeV1,
   type DispatchExecutionOrderReceipt,
   type ExecutionOrderAllowedAction,
+  type ExecutionOrderHistoryRetention,
   type ExecutionOrderLastBlock,
+  type ExecutionOrderRetentionExtensionMonths,
+  type ExtendExecutionOrderRetentionCommand,
   type ExecutionOrderCompletionView,
   type ExecutionOrderRequirementStatus,
   type ExecutionOrderTemplateRequirement,
@@ -67,6 +70,9 @@ import {
   EXECUTION_ORDER_BLOCK_REASON_CODES,
   EXECUTION_ORDER_BLOCK_RESOLUTION_CODES,
   EXECUTION_ORDER_QUEUES,
+  EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS,
+  EXECUTION_ORDER_RETENTION_MAX_EXTENSION_MONTHS,
+  EXECUTION_ORDER_TERMINAL_STATUSES,
   NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
   OPERATION_PROJECTION_CONSUMER,
   type ExecutionOrderQueueCounts,
@@ -123,6 +129,8 @@ import { WfmEventAssignmentPort } from '../../wfm/ports/wfm-event-assignment.por
 import {
   buildExecutionOrderQueuePredicate,
   escapeLikePattern,
+  EXECUTION_ORDER_HISTORY_EXPIRING_SQL,
+  EXECUTION_ORDER_HISTORY_EXPIRY_SQL,
   EXECUTION_ORDER_QUEUE_SORT,
   type ExecutionOrderQueueContext,
 } from './execution-order-queues';
@@ -1302,8 +1310,17 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       // MOD11 T2 (ADR-090 §D3): la OT anulada sale de la bandeja operativa
       // para todos los roles y permanece consultable por id. No es scoping
       // del pool reclamable (que ya la excluía por estado): es la salida
-      // de bandeja de un registro que no debió existir.
-      qb.andWhere('order.is_annulled = :annulledExcluded', { annulledExcluded: false });
+      // de bandeja de un registro que no debió existir. Su historial vence
+      // igual: con «Historial por vencer» la lista quien ve todas las órdenes;
+      // con alcance limitado saldrían por el pool las de cualquier sede.
+      if (validated.historyRetention) {
+        qb.andWhere(EXECUTION_ORDER_HISTORY_EXPIRING_SQL, {
+          historyTerminalStatuses: [...EXECUTION_ORDER_TERMINAL_STATUSES],
+        });
+      }
+      if (!validated.historyRetention || scope !== 'ALL') {
+        qb.andWhere('order.is_annulled = :annulledExcluded', { annulledExcluded: false });
+      }
 
       if (validated.status) {
         qb.andWhere('order.status = :status', { status: validated.status });
@@ -1380,6 +1397,10 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
           const { column, nulls } = EXECUTION_ORDER_QUEUE_SORT[validated.queue];
           qb.orderBy(column, 'ASC', nulls).addOrderBy('order.id', 'ASC');
         }
+      }
+
+      if (validated.historyRetention) {
+        qb.orderBy(EXECUTION_ORDER_HISTORY_EXPIRY_SQL, 'ASC').addOrderBy('order.id', 'ASC');
       }
 
       qb.skip((page - 1) * limit).take(limit);
@@ -3205,6 +3226,161 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     });
   }
 
+  /**
+   * Amplía el plazo tras el que la purga vacía motivo, autor y nota (spec 2027-01-01 §3). Todo se
+   * comprueba con la orden bloqueada: si la purga ganó, aquí ya se ven sus asientos vaciados.
+   */
+  async extendRetention(
+    id: string,
+    input: ExtendExecutionOrderRetentionCommand,
+    actor: JwtPayload,
+    context?: ExecutionOrderCommandContext,
+  ): Promise<Pick<ExecutionOrder, 'id' | 'status' | 'version'>> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const found = await this.requireOrder(qr.manager, tenantId, id);
+      await this.assertSupervisionScope(qr.manager, tenantId, found, actor);
+      const receipt = await this.beginCommand(
+        qr.manager,
+        tenantId,
+        actor,
+        'execution_order.extend_retention',
+        { executionOrderId: id, input },
+        context,
+      );
+      const order = await this.relockOrder(qr.manager, tenantId, id, found.scheduleEventId);
+      if (receipt?.replay) return order;
+      this.assertVersion(order, context?.ifMatch);
+      const retention = await this.readHistoryRetention(qr.manager, tenantId, id);
+      if (!retention) {
+        throw new ConflictException({
+          code: 'EXECUTION_ORDER_STATUS_NOT_ALLOWED',
+          message: 'Solo se amplía el plazo del historial de una orden terminada.',
+        });
+      }
+      if (!retention.available) {
+        throw new ConflictException({
+          code: 'EXECUTION_ORDER_HISTORY_PURGED',
+          message: 'El historial ya no conserva motivos, autores ni notas.',
+        });
+      }
+      const option = retention.options.find(({ months }) => months === input.months);
+      if (!option) {
+        throw new ConflictException({
+          code: 'EXECUTION_ORDER_RETENTION_LIMIT_REACHED',
+          message: `El plazo del historial se amplía como máximo ${EXECUTION_ORDER_RETENTION_MAX_EXTENSION_MONTHS} meses por orden.`,
+        });
+      }
+      // Ampliar sin dejar constancia no está permitido: sin auditoría se revierte todo.
+      if (!this.auditService) {
+        throw new ServiceUnavailableException({
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'La auditoría no está disponible temporalmente.',
+        });
+      }
+      const version = (order.version ?? 1) + 1;
+      // Sin `persistOrderOptimistically`: reescribiría las notas de cierre, que pueden estar suprimidas.
+      await qr.manager.query(
+        `UPDATE execution_orders
+            SET retention_extension_months = $3, version = $4, updated_by_user_id = $5
+          WHERE id = $1 AND tenant_id = $2`,
+        [id, tenantId, order.retentionExtensionMonths + input.months, version, actor.sub],
+      );
+      await this.auditService.logWithin(
+        {
+          tenantId,
+          schemaName,
+          userId: actor.sub,
+          action: AuditAction.UPDATE,
+          entityType: 'ExecutionOrders',
+          entityId: id,
+          oldValue: { historyExpiresAt: retention.expiresAt },
+          newValue: {
+            historyExpiresAt: option.expiresAt,
+            months: input.months,
+            reasonCode: input.reason,
+          },
+        },
+        qr.manager,
+      );
+      await this.finishCommand(
+        qr.manager,
+        tenantId,
+        actor,
+        'execution_order.extend_retention',
+        id,
+        version,
+        context,
+        receipt,
+      );
+      return { id, status: order.status, version };
+    });
+  }
+
+  /** Vencimiento del historial para el detalle; nulo si la orden está abierta. */
+  async getHistoryRetention(order: ExecutionOrder): Promise<ExecutionOrderHistoryRetention | null> {
+    if (!isOneOf(order.status, EXECUTION_ORDER_TERMINAL_STATUSES)) return null;
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      this.readHistoryRetention(qr.manager, tenantId, order.id),
+    );
+  }
+
+  /**
+   * Única lectura del vencimiento para el detalle, las acciones y el comando. Nulo si la orden está
+   * abierta o su cierre no se puede calcular. Trae una fila por ampliación que cabe, y la de 0 meses.
+   */
+  private async readHistoryRetention(
+    manager: EntityManager,
+    tenantId: string,
+    executionOrderId: string,
+  ): Promise<ExecutionOrderHistoryRetention | null> {
+    const expiry = (months: string) =>
+      `execution_order_history_expires_at(o.tenant_id, o.id, o.closed_at, ${months})`;
+    const [current, ...options] = (await manager.query(
+      `SELECT extra.months AS "months",
+              ${expiry('o.retention_extension_months + extra.months')} AS "expiresAt",
+              ${expiry('$4::int')} AS "maxExpiresAt",
+              ${expiry('o.retention_extension_months')} > clock_timestamp()
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM execution_order_status_transitions t
+                   WHERE t.tenant_id = o.tenant_id
+                     AND t.execution_order_id = o.id
+                     AND t.changed_by = $5
+                ) AS "available"
+         FROM execution_orders o
+        CROSS JOIN unnest($3::int[]) AS extra(months)
+        WHERE o.id = $1
+          AND o.tenant_id = $2
+          AND o.status::text = ANY($6::text[])
+          AND o.retention_extension_months + extra.months <= $4::int
+        ORDER BY extra.months`,
+      [
+        executionOrderId,
+        tenantId,
+        [0, ...EXECUTION_ORDER_RETENTION_EXTENSION_MONTHS],
+        EXECUTION_ORDER_RETENTION_MAX_EXTENSION_MONTHS,
+        TRANSITION_RETENTION_ANONYMIZED_SENTINEL,
+        [...EXECUTION_ORDER_TERMINAL_STATUSES],
+      ],
+    )) as Array<{
+      months: ExecutionOrderRetentionExtensionMonths;
+      expiresAt: Date | null;
+      maxExpiresAt: Date | null;
+      available: boolean;
+    }>;
+    if (!current?.expiresAt || !current.maxExpiresAt) return null;
+    return {
+      expiresAt: current.expiresAt.toISOString(),
+      maxExpiresAt: current.maxExpiresAt.toISOString(),
+      available: current.available,
+      options: current.available
+        ? options.map(({ months, expiresAt }) => ({ months, expiresAt: expiresAt!.toISOString() }))
+        : [],
+    };
+  }
+
   async block(
     id: string,
     input: { reasonCode: string; note?: string | null },
@@ -4022,7 +4198,8 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
    * Una acción se ofrece solo si el actor tiene la clave de su ruta y el alcance sobre la OT (D-4):
    * ejecutar pide `execute` como técnico de campo (`isFieldExecutor`), y revertir un consumo pide
    * `supervise`. Asignar, reasignar, anular, desbloquear por supervisión y devolver a programación
-   * piden además supervisar la sede (`supervision`); sin ese dato no se ofrecen. Es política pura;
+   * piden además supervisar la sede (`supervision`); sin ese dato no se ofrecen. Ampliar el plazo del
+   * historial pide también que quepa alguna ampliación (`historyRetention`). Es política pura;
    * no reemplaza la autorización por guardas.
    *
    * Nadie recibe a la vez `UNBLOCK` y `UNBLOCK_SUPERVISED`: `isFieldExecutor` excluye a quien supervisa.
@@ -4033,6 +4210,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     permissions: ReadonlySet<string>,
     hasReversibleUsage = false,
     supervision: ExecutionOrderSupervisionContext = NO_SUPERVISION,
+    historyRetention: ExecutionOrderHistoryRetention | null = null,
   ): ExecutionOrderAllowedAction[] {
     const isAssigned = order.assignedTechnicianId === actor.sub;
     const isUnassigned = !order.assignedTechnicianId && !order.assignedCrewId;
@@ -4055,9 +4233,10 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
     const supervisesSite = isSupervisor && supervision.supervisesSite;
 
-    // ── Estados terminales: solo devolver a programación (ver `createFollowUp`) ────
+    // ── Estados terminales: devolver a programación y ampliar el plazo del historial ────
     if (isTerminal) {
       if (supervisesSite && supervision.canReturnToScheduling) actions.push('CREATE_FOLLOW_UP');
+      if (supervisesSite && historyRetention?.options.length) actions.push('EXTEND_RETENTION');
       return actions;
     }
 

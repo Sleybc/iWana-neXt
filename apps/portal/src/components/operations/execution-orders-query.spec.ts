@@ -196,3 +196,18 @@ describe('execution-orders-query — colas y búsqueda (v1.1)', () => {
     });
   });
 });
+
+describe('execution-orders-query — historial por vencer (v1.3)', () => {
+  it('lee y escribe el filtro en la URL y el enlace se respeta en «Todas»', () => {
+    const params = new URLSearchParams('historyRetention=EXPIRING_30_DAYS');
+    const query = parseExecutionOrdersQuery(params);
+
+    expect(query).toEqual({ historyRetention: 'EXPIRING_30_DAYS' });
+    expect(serializeExecutionOrdersQuery(query)).toBe('historyRetention=EXPIRING_30_DAYS');
+    expect(resolveExecutionOrderQueue(params)).toBe('ALL');
+  });
+
+  it('ignora un valor desconocido', () => {
+    expect(parseExecutionOrdersQuery(new URLSearchParams('historyRetention=SIEMPRE'))).toEqual({});
+  });
+});

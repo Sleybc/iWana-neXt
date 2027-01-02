@@ -216,6 +216,7 @@ import {
   type BlockExecutionOrderCommand,
   type UnblockExecutionOrderCommand,
   type UnblockSupervisedExecutionOrderCommand,
+  type ExtendExecutionOrderRetentionCommand,
   type ExecutionOrderCommandReceipt,
   type FollowUpReceipt,
   type EvidenceAssetReceipt,
@@ -8607,6 +8608,10 @@ export const tasksApi = {
       // busca solo por número de OT.
       if (params?.queue) searchParams.set('queue', params.queue);
       if (params?.number) searchParams.set('number', params.number);
+      // v1.3: vencimiento del historial; el servidor ordena por él e incluye anuladas.
+      if (params?.historyRetention) {
+        searchParams.set('historyRetention', params.historyRetention);
+      }
       if (params?.page) searchParams.set('page', String(params.page));
       if (params?.limit) searchParams.set('limit', String(params.limit));
       const query = searchParams.toString();
@@ -8881,6 +8886,24 @@ export const tasksApi = {
     ) =>
       request<ExecutionOrderCommandReceipt>(
         `/tasks/execution-orders/${id}/annul`,
+        {
+          method: 'POST',
+          headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),
+          body: JSON.stringify(dto),
+          returnFullResponse: true,
+        },
+        tenantSlug,
+      ),
+
+    extendRetention: (
+      id: string,
+      dto: ExtendExecutionOrderRetentionCommand,
+      currentVersion: number,
+      idempotencyKey: string,
+      tenantSlug?: string,
+    ) =>
+      request<ExecutionOrderCommandReceipt>(
+        `/tasks/execution-orders/${id}/extend-retention`,
         {
           method: 'POST',
           headers: buildExecutionOrderCommandHeaders(currentVersion, idempotencyKey),

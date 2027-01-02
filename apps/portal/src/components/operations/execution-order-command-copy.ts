@@ -4,11 +4,17 @@
 import {
   EXECUTION_ORDER_BLOCK_REASON_CODES,
   EXECUTION_ORDER_BLOCK_RESOLUTION_CODES,
+  EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES,
   type ExecutionOrderAllowedAction,
   type ExecutionOrderBlockReasonCode,
   type ExecutionOrderBlockResolutionCode,
+  type ExecutionOrderHistoryRetention,
+  type ExecutionOrderRetentionExtensionMonths,
+  type ExecutionOrderRetentionExtensionReasonCode,
 } from '@iwana/shared';
+import { dayKeyOf } from '@/lib/agenda-time';
 import { ApiError } from '@/lib/api-client';
+import { formatDateOnlyEsCo, formatDateOnlyLongEsCo } from '@/lib/format-date';
 
 export type ExecutionOrderCommand =
   | { kind: 'assign' | 'reassign'; assigneeId: string; reason?: string }
@@ -16,7 +22,12 @@ export type ExecutionOrderCommand =
   | { kind: 'unblock'; resolutionCode: ExecutionOrderBlockResolutionCode; note?: string }
   | { kind: 'unblockSupervised'; resolutionCode: ExecutionOrderBlockResolutionCode; note: string }
   | { kind: 'annul'; reason: string }
-  | { kind: 'followUp' };
+  | { kind: 'followUp' }
+  | {
+      kind: 'extendRetention';
+      months: ExecutionOrderRetentionExtensionMonths;
+      reason: ExecutionOrderRetentionExtensionReasonCode;
+    };
 
 export type ExecutionOrderCommandKind = ExecutionOrderCommand['kind'];
 
@@ -69,6 +80,12 @@ export const EXECUTION_ORDER_COMMAND_COPY: Readonly<
     confirm: 'Devolver a programación',
     success: 'Visita devuelta a programación.',
   },
+  extendRetention: {
+    action: 'EXTEND_RETENTION',
+    title: 'Ampliar plazo',
+    confirm: 'Ampliar plazo',
+    success: 'Plazo del historial ampliado.',
+  },
 };
 
 /** Único motivo que envía «Devolver a programación»; nunca se ve. */
@@ -105,6 +122,54 @@ export const EXECUTION_ORDER_BLOCK_RESOLUTIONS = EXECUTION_ORDER_BLOCK_RESOLUTIO
   (value) => ({ value, label: BLOCK_RESOLUTION_LABELS[value] }),
 );
 
+const RETENTION_REASON_LABELS: Readonly<
+  Record<ExecutionOrderRetentionExtensionReasonCode, string>
+> = {
+  CLAIM_IN_PROGRESS: 'Reclamo en curso',
+  WARRANTY: 'Garantía',
+  INTERNAL_REVIEW: 'Revisión interna',
+  AUTHORITY_REQUEST: 'Requerimiento de una autoridad',
+};
+
+export const EXECUTION_ORDER_RETENTION_REASONS =
+  EXECUTION_ORDER_RETENTION_EXTENSION_REASON_CODES.map((value) => ({
+    value,
+    label: RETENTION_REASON_LABELS[value],
+  }));
+
+/** Vencimiento en la fecha de la empresa; `null` si todavía no se conoce su zona. */
+function historyExpiryDate(
+  expiresAt: string,
+  timeZone: string | null,
+  format: (dayKey: string) => string,
+): string | null {
+  return timeZone ? format(dayKeyOf(expiresAt, timeZone)) : null;
+}
+
+/** Línea del detalle (spec 2027-01-01 ampliar plazo §2). Habla solo del historial. */
+export function executionOrderHistoryLine(
+  retention: ExecutionOrderHistoryRetention,
+  timeZone: string | null,
+): string {
+  if (!retention.available) return 'El historial ya no conserva motivos, autores ni notas.';
+  const date = historyExpiryDate(retention.expiresAt, timeZone, formatDateOnlyLongEsCo);
+  return date
+    ? `El historial conserva motivos, autores y notas hasta el ${date}.`
+    : 'El historial conserva motivos, autores y notas. La fecha límite no está disponible.';
+}
+
+/**
+ * Cada tiempo con la fecha que resulta, tal como la calcula el servidor. Fecha corta: con la larga
+ * el año se cortaba en el campo a 375 px.
+ */
+export function executionOrderRetentionOptionLabel(
+  option: ExecutionOrderHistoryRetention['options'][number],
+  timeZone: string | null,
+): string {
+  const date = historyExpiryDate(option.expiresAt, timeZone, formatDateOnlyEsCo);
+  return `${option.months} meses · ${date ? `hasta el ${date}` : 'fecha no disponible'}`;
+}
+
 export const EXECUTION_ORDER_ASSIGN_NEEDS_PLANNING =
   'Para asignar desde aquí necesitas acceso a la planificación de la agenda. Pídelo a quien administra los accesos.';
 export const EXECUTION_ORDER_ACTION_GONE = 'La orden cambió y esta acción ya no está disponible.';
@@ -133,6 +198,8 @@ export function executionOrderCommandNeedsReread(error: unknown): boolean {
       'EXECUTION_ORDER_STATUS_NOT_ALLOWED',
       'REASSIGN_REASON_REQUIRED',
       'FOLLOW_UP_NOT_ALLOWED',
+      'EXECUTION_ORDER_HISTORY_PURGED',
+      'EXECUTION_ORDER_RETENTION_LIMIT_REACHED',
     ].includes(error.code)
   );
 }
@@ -161,6 +228,14 @@ export function describeExecutionOrderCommandError(
     case 'EXECUTION_ORDER_STATUS_NOT_ALLOWED':
     case 'FOLLOW_UP_NOT_ALLOWED':
       return { message: EXECUTION_ORDER_ACTION_GONE, closeOnly: true };
+    case 'EXECUTION_ORDER_HISTORY_PURGED':
+      return {
+        message:
+          'El historial ya no conserva motivos, autores ni notas, así que el plazo no se puede ampliar.',
+        closeOnly: true,
+      };
+    case 'EXECUTION_ORDER_RETENTION_LIMIT_REACHED':
+      return { message: 'Ese tiempo supera el máximo que admite esta orden. Elige otro.' };
     case 'REASSIGN_REASON_REQUIRED':
       return { message: 'Escribe el motivo: la orden está bloqueada.', field: 'reason' };
     case 'VALIDATION_ERROR': {

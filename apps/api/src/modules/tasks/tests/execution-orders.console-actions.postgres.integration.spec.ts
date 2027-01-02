@@ -990,26 +990,26 @@ describeWithDb('Acciones de la consola de órdenes (PostgreSQL real)', () => {
       ExecutionOrderResult.REQUIRES_FOLLOW_UP,
     ])('%s: de la orden cerrada a una visita y una orden nuevas', async (result) => {
       const ids = await closed(result);
-      // Antes de proyectar el cierre la solicitud no está cerrada.
-      expect(await allowedActions(ids.orderId)).toEqual([]);
+      // Antes de proyectar el cierre la solicitud no está cerrada; el plazo del historial sí se amplía.
+      expect(await allowedActions(ids.orderId)).toEqual(['EXTEND_RETENTION']);
       expect(await rejectionOf(() => giveBack(ids.orderId))).toEqual({
         status: 409,
         code: 'FOLLOW_UP_NOT_ALLOWED',
       });
 
       await project(ids.orderId);
-      expect(await allowedActions(ids.orderId)).toEqual(['CREATE_FOLLOW_UP']);
+      expect(await allowedActions(ids.orderId)).toEqual(['CREATE_FOLLOW_UP', 'EXTEND_RETENTION']);
       const receipt = await giveBack(ids.orderId);
       expect(receipt.status).toBe('ACCEPTED');
       // Con la devolución en curso ni se ofrece ni se repite.
-      expect(await allowedActions(ids.orderId)).toEqual([]);
+      expect(await allowedActions(ids.orderId)).toEqual(['EXTEND_RETENTION']);
       expect(await rejectionOf(() => giveBack(ids.orderId))).toMatchObject({ status: 409 });
 
       await project(ids.orderId);
       expect(await row('visit_requests', ids.requestId)).toMatchObject({
         status: VisitRequestStatus.REQUIRES_RESCHEDULE,
       });
-      expect(await allowedActions(ids.orderId)).toEqual([]);
+      expect(await allowedActions(ids.orderId)).toEqual(['EXTEND_RETENTION']);
 
       const again = await schedule(ids.requestId, ids.technician.sub);
       expect(again['status']).toBe(VisitRequestStatus.SCHEDULED);
@@ -1018,7 +1018,7 @@ describeWithDb('Acciones de la consola de órdenes (PostgreSQL real)', () => {
       expect(fresh).toMatchObject({ status: 'ASSIGNED', visit_request_id: ids.requestId });
 
       // Ya reagendada: la solicitud apunta a la orden nueva y la vieja no la puede devolver.
-      expect(await allowedActions(ids.orderId)).toEqual([]);
+      expect(await allowedActions(ids.orderId)).toEqual(['EXTEND_RETENTION']);
       expect(await rejectionOf(() => giveBack(ids.orderId))).toMatchObject({
         code: 'FOLLOW_UP_NOT_ALLOWED',
       });
@@ -1052,7 +1052,7 @@ describeWithDb('Acciones de la consola de órdenes (PostgreSQL real)', () => {
         `UPDATE ${q('visit_requests')} SET execution_order_id = NULL WHERE id = $1`,
         [ids.requestId],
       );
-      expect(await allowedActions(ids.orderId)).toEqual([]);
+      expect(await allowedActions(ids.orderId)).toEqual(['EXTEND_RETENTION']);
       expect(await rejectionOf(() => giveBack(ids.orderId))).toMatchObject({ status: 409 });
     });
   });

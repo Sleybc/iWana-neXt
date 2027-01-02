@@ -62,7 +62,7 @@ export function ExecutionOrderClosureBar({
   return (
     <div className="flex items-center justify-between gap-3 pb-[env(safe-area-inset-bottom)]">
       <div className="min-w-0" role="status" aria-live="polite">
-        <p className="truncate text-sm font-medium text-iwana-primary dark:text-white/90">
+        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
           {unknown
             ? 'No pudimos consultar el estado de los requisitos'
             : missing.length === 0
@@ -89,7 +89,13 @@ export function ExecutionOrderClosureBar({
           </p>
         ) : null}
       </div>
-      <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onGoToClose}>
+      <Button
+        type="button"
+        variant="secondary"
+        size="lg"
+        className="shrink-0"
+        onClick={onGoToClose}
+      >
         Ir al cierre
       </Button>
     </div>

@@ -3,6 +3,10 @@ import { useId } from 'react';
 import {
   Badge,
   Button,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
   ProgressMeter,
   SkeletonBlock,
   Alert,
@@ -13,8 +17,11 @@ import {
 import { ExecutionOrderStatus } from '@iwana/shared';
 import type { ExecutionOrderDetailResponse, ExecutionOrderRecord } from '@/lib/api-client';
 import { EXECUTION_ORDER_WORK_TYPE_LABELS, formatTaskDateTime } from './operations-labels';
+import { executionOrderHistoryLine } from './execution-order-command-copy';
+import { ExecutionOrderStatusBadge } from './ExecutionOrderStatusBadge';
 import { getExecutionOrderStateLabel } from './execution-order-state-label';
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import { dayKeyOf, formatInstant } from '@/lib/agenda-time';
 import {
   executionOrderSourceTicketHref,
   executionOrderSubscriberHref,
@@ -33,7 +40,7 @@ import {
 } from './execution-order-sync-copy';
 import { AlertCircle, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 
-/** `console`: cabecera compacta de la consola; el número ya va en el título del panel. */
+/** `console`: datos de la consola; número y tipo de trabajo ya van en la cabecera del panel. */
 export type ExecutionOrderSummaryVariant = 'full' | 'agenda-compact' | 'console';
 
 export interface ExecutionOrderSummaryProps {
@@ -222,71 +229,68 @@ export function ExecutionOrderSummary({
       : { value: 0, label: '0%', isComplete: false };
   const template = isDetail(order)
     ? order.template
-      ? `${order.template.label} · v${order.template.version}`
+      ? // En la consola no se repite la versión que el nombre ya trae.
+        variant === 'console' && order.template.label.endsWith(` v${order.template.version}`)
+        ? order.template.label
+        : `${order.template.label} · v${order.template.version}`
       : 'Plantilla no disponible'
     : 'Plantilla de instalación aplicada';
   const formatWindowPoint = (value: string) => formatTaskDateTime(value, timeZone);
   const resolvedSyncState = syncState ?? detailSyncState(order);
+  // En la consola, si la ventana empieza y termina el mismo día el fin es solo la hora.
+  const formatConsoleWindowEnd = (startAt: string, endAt: string) =>
+    timeZone && dayKeyOf(startAt, timeZone) === dayKeyOf(endAt, timeZone)
+      ? formatInstant(endAt, timeZone, { timeStyle: 'short' })
+      : formatWindowPoint(endAt);
 
   const isAgendaCompact = variant === 'agenda-compact';
-  const isConsole = variant === 'console';
-  // P2 (spec §3 G–H): cliente y enlaces solo en la consola y solo si el campo
-  // llega; nunca se sustituye el cliente por el sitio ni por otra etiqueta.
-  const subscriber = isConsole && isDetail(order) ? (order.subscriber ?? null) : null;
-  const subscriberName = subscriber?.displayName?.trim() || null;
-  const subscriberHref = executionOrderSubscriberHref(subscriber);
-  const serviceAddress = subscriber
-    ? [subscriber.serviceAddress?.trim(), subscriber.municipality?.trim()]
-        .filter((part): part is string => Boolean(part))
-        .join(', ') || null
-    : null;
-  const ticket = isConsole && isDetail(order) ? (order.sourceTicket ?? null) : null;
-  const ticketHref = executionOrderSourceTicketHref(ticket);
-  const visitHref =
-    isConsole && isDetail(order)
+  if (variant === 'console') {
+    // P2 (spec §3 G–H): cliente y enlaces solo si el campo llega; nunca se sustituye
+    // el cliente por el sitio ni por otra etiqueta.
+    const subscriber = isDetail(order) ? (order.subscriber ?? null) : null;
+    const subscriberName = subscriber?.displayName?.trim() || null;
+    const subscriberHref = executionOrderSubscriberHref(subscriber);
+    const serviceAddress = subscriber
+      ? [subscriber.serviceAddress?.trim(), subscriber.municipality?.trim()]
+          .filter((part): part is string => Boolean(part))
+          .join(', ') || null
+      : null;
+    const ticket = isDetail(order) ? (order.sourceTicket ?? null) : null;
+    const ticketHref = executionOrderSourceTicketHref(ticket);
+    const visitHref = isDetail(order)
       ? executionOrderVisitHref(order.visit ?? null, order.schedule.window?.startAt, timeZone)
       : null;
-  const windowText = window
-    ? `${formatWindowPoint(window.startAt)} – ${formatWindowPoint(window.endAt)}`
-    : windowAbsence.label;
-
-  return (
-    <section
-      aria-label="Resumen de la orden de trabajo"
-      className={isConsole ? 'space-y-2' : 'space-y-4'}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        {isConsole ? null : (
-          <Badge variant="neutral">
-            <span className="font-mono">{number}</span>
-          </Badge>
-        )}
-        <Badge variant="primary">{workType}</Badge>
-        <Badge variant={state.variant}>{state.label}</Badge>
-        {ticketHref || visitHref ? (
-          <span className="ml-auto flex flex-wrap items-center gap-x-4">
-            {ticketHref && ticket ? (
-              <Button asChild variant="link">
-                <Link href={ticketHref}>Ticket {ticket.number}</Link>
-              </Button>
-            ) : null}
-            {visitHref ? (
-              <Button asChild variant="link">
-                <Link href={visitHref}>Ver visita en la agenda</Link>
-              </Button>
-            ) : null}
-          </span>
-        ) : null}
-      </div>
-      {isConsole ? (
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
-          {subscriber ? (
-            <>
-              <div className="flex min-w-0 gap-2">
-                <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  Cliente
-                </dt>
-                <dd className="min-w-0 [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90">
+    const historyRetention = isDetail(order) ? order.historyRetention : null;
+    return (
+      <section aria-label="Resumen de la orden de trabajo" className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <ExecutionOrderStatusBadge
+            order={{ status, result: order.result, annulled: isDetail(order) && order.annulled }}
+            size="md"
+          />
+          {ticketHref || visitHref ? (
+            <span className="ml-auto flex flex-wrap items-center gap-x-4">
+              {ticketHref && ticket ? (
+                <Button asChild variant="link">
+                  <Link href={ticketHref}>Ticket {ticket.number}</Link>
+                </Button>
+              ) : null}
+              {visitHref ? (
+                <Button asChild variant="link">
+                  <Link href={visitHref}>Ver visita en la agenda</Link>
+                </Button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+        <Card density="compact" className="@container">
+          <CardContent>
+            <h3 className="mb-2 text-sm font-semibold text-iwana-primary dark:text-white/90">
+              Datos clave
+            </h3>
+            <DescriptionList className="gap-x-4 gap-y-2 @2xl:grid-cols-4">
+              {subscriber ? (
+                <DescriptionItem label="Cliente" className="min-w-0 [overflow-wrap:anywhere]">
                   {subscriberHref ? (
                     <Button asChild variant="link">
                       <Link href={subscriberHref}>
@@ -296,52 +300,64 @@ export function ExecutionOrderSummary({
                   ) : (
                     (subscriberName ?? 'Sin nombre disponible')
                   )}
-                </dd>
-              </div>
+                </DescriptionItem>
+              ) : null}
               {serviceAddress ? (
-                <div className="flex min-w-0 gap-2">
-                  <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                    Dirección
-                  </dt>
-                  <dd className="min-w-0 [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90">
-                    {serviceAddress}
-                  </dd>
-                </div>
+                <DescriptionItem label="Dirección" className="min-w-0 [overflow-wrap:anywhere]">
+                  {serviceAddress}
+                </DescriptionItem>
               ) : null}
-            </>
-          ) : null}
-          {[
-            { term: 'Sitio', value: site ?? 'Sitio autorizado' },
-            {
-              term: 'Ventana planificada',
-              value: windowText,
-              help: !window ? windowAbsence.help : undefined,
-            },
-            { term: 'Responsable', value: assignee ?? 'Sin responsable asignado' },
-            { term: 'Plantilla', value: template },
-          ].map((entry) => (
-            <div key={entry.term} className="flex min-w-0 flex-wrap gap-x-2">
-              <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                {entry.term}
-              </dt>
-              <dd
-                className="min-w-0 [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90"
-                aria-describedby={entry.help ? windowHelpId : undefined}
+              <DescriptionItem label="Sitio" className="min-w-0 [overflow-wrap:anywhere]">
+                {site ?? 'Sitio autorizado'}
+              </DescriptionItem>
+              <DescriptionItem
+                label="Ventana planificada"
+                secondary={
+                  !window && windowAbsence.help ? (
+                    <span id={windowHelpId}>{windowAbsence.help}</span>
+                  ) : undefined
+                }
               >
-                {entry.value}
-              </dd>
-              {entry.help ? (
-                <p
-                  id={windowHelpId}
-                  className="basis-full text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                >
-                  {entry.help}
-                </p>
-              ) : null}
-            </div>
-          ))}
-        </dl>
-      ) : isAgendaCompact ? (
+                <span aria-describedby={!window && windowAbsence.help ? windowHelpId : undefined}>
+                  {window
+                    ? `${formatWindowPoint(window.startAt)} – ${formatConsoleWindowEnd(window.startAt, window.endAt)}`
+                    : windowAbsence.label}
+                </span>
+              </DescriptionItem>
+              <DescriptionItem label="Responsable" className="min-w-0 [overflow-wrap:anywhere]">
+                {assignee ?? 'Sin responsable asignado'}
+              </DescriptionItem>
+              <DescriptionItem label="Plantilla" className="min-w-0 [overflow-wrap:anywhere]">
+                {template}
+              </DescriptionItem>
+            </DescriptionList>
+            {historyRetention ? (
+              <p className="mt-2 border-t border-line-subtle pt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {executionOrderHistoryLine(historyRetention, timeZone)}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+        {/* Solo se ve si hay algo que avisar. */}
+        {resolvedSyncState !== 'synced' ? (
+          <p role="status" className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {syncCopy(resolvedSyncState)}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label="Resumen de la orden de trabajo" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="neutral">
+          <span className="font-mono">{number}</span>
+        </Badge>
+        <Badge variant="primary">{workType}</Badge>
+        <Badge variant={state.variant}>{state.label}</Badge>
+      </div>
+      {isAgendaCompact ? (
         <div className="rounded-2xl border border-line bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3">
           <p className="portal-eyebrow-muted">Plantilla</p>
           <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">{template}</p>

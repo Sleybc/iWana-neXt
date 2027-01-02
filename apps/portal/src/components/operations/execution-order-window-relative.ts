@@ -1,25 +1,22 @@
 // apps/portal/src/components/operations/execution-order-window-relative.ts
 //
-// Ventana planificada de la bandeja de OT en forma relativa (spec 2026-11-19
-// bandeja con colas §3 E): «Hoy 14:00», «Mañana 9:00» o la fecha de inicio si
-// está más lejos. El intervalo exacto se muestra en el aviso de la ventana. La ausencia de ventana
-// no pasa por aquí: su texto vive en `execution-order-window-copy.ts` (E4).
-// El día y la hora son los de la empresa (`timeZone`), no los del navegador, igual que el
-// «Hoy» que el servidor resuelve para la cola. Sin zona no se pinta hora.
+// Ventana planificada de la bandeja de OT como celda de hora (contrato DS §3.28): el día («Hoy»,
+// «Mañana», «Ayer» o la fecha) y el intervalo `hh:mm–hh:mm`; si la ventana cruza de día, el fin
+// lleva también el suyo. La ausencia de ventana no pasa por aquí: su texto vive en
+// `execution-order-window-copy.ts` (E4). El día y la hora son los de la empresa (`timeZone`), no
+// los del navegador, igual que el «Hoy» que el servidor resuelve para la cola. Sin zona no se
+// pinta hora.
 import { addCivilDays } from '@iwana/shared';
 import { dayKeyOf, formatInstant, TIME_UNAVAILABLE_LABEL, todayKey } from '@/lib/agenda-time';
 import { formatTaskDateTime } from './operations-labels';
 
-const CLOCK_24H = { hour: 'numeric', minute: '2-digit', hourCycle: 'h23' } as const;
+const CLOCK_24H = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
 
 export interface ExecutionOrderWindowText {
-  /** Texto visible de la celda. */
-  label: string;
-  /** Intervalo exacto para el aviso de la ventana. */
-  title: string;
-  /** P-1: fin visible en la tarjeta móvil («hasta 16:00» o la fecha si cambia
-   * de día); nulo si no hay fin distinto del inicio. */
-  endLabel: string | null;
+  /** Día de inicio. */
+  day: string;
+  /** Intervalo en 24 h; nulo si no se puede decir la hora. */
+  time: string | null;
 }
 
 export function formatExecutionOrderWindow(
@@ -27,38 +24,27 @@ export function formatExecutionOrderWindow(
   timeZone: string | null,
   now: Date = new Date(),
 ): ExecutionOrderWindowText {
-  if (!timeZone) {
-    return { label: TIME_UNAVAILABLE_LABEL, title: TIME_UNAVAILABLE_LABEL, endLabel: null };
-  }
+  if (!timeZone) return { day: TIME_UNAVAILABLE_LABEL, time: null };
   const start = new Date(window.startAt);
-  const exactStart = formatTaskDateTime(window.startAt, timeZone);
-  const title =
-    window.endAt && window.endAt !== window.startAt
-      ? `${exactStart} – ${formatTaskDateTime(window.endAt, timeZone)}`
-      : exactStart;
-
-  const end = window.endAt && window.endAt !== window.startAt ? new Date(window.endAt) : null;
-  const endLabel =
-    end && !Number.isNaN(end.getTime())
-      ? `hasta ${
-          !Number.isNaN(start.getTime()) && dayKeyOf(end, timeZone) === dayKeyOf(start, timeZone)
-            ? formatInstant(end, timeZone, CLOCK_24H)
-            : formatTaskDateTime(window.endAt as string, timeZone)
-        }`
-      : null;
-
   if (Number.isNaN(start.getTime())) {
-    return { label: exactStart, title, endLabel };
+    return { day: formatTaskDateTime(window.startAt, timeZone), time: null };
   }
 
   const today = todayKey(timeZone, now);
-  const startDay = dayKeyOf(start, timeZone);
-  const time = formatInstant(start, timeZone, CLOCK_24H);
-  const label =
-    startDay === today
-      ? `Hoy ${time}`
-      : startDay === addCivilDays(today, 1)
-        ? `Mañana ${time}`
-        : exactStart;
-  return { label, title, endLabel };
+  const dayLabel = (date: Date) => {
+    const key = dayKeyOf(date, timeZone);
+    if (key === today) return 'Hoy';
+    if (key === addCivilDays(today, 1)) return 'Mañana';
+    if (key === addCivilDays(today, -1)) return 'Ayer';
+    return formatInstant(date, timeZone, { dateStyle: 'medium' });
+  };
+  const clock = (date: Date) => formatInstant(date, timeZone, CLOCK_24H);
+
+  const end = window.endAt && window.endAt !== window.startAt ? new Date(window.endAt) : null;
+  let time = clock(start);
+  if (end && !Number.isNaN(end.getTime())) {
+    const sameDay = dayKeyOf(end, timeZone) === dayKeyOf(start, timeZone);
+    time += `–${sameDay ? '' : `${dayLabel(end)} `}${clock(end)}`;
+  }
+  return { day: dayLabel(start), time };
 }

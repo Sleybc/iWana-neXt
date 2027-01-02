@@ -23,7 +23,8 @@ import { Observable, tap } from 'rxjs';
 // execution-order-etag-representation.spec.ts.
 // v1.9 (2026-12-21): solo eventos (VisitScheduledV1 y VisitWindowChangedV1 ya se producen).
 // v1.10 (2027-01-01): `lastBlock` y acciones de supervisión.
-export const EXECUTION_ORDER_CONTRACT_VERSION = '1.10';
+// v1.11 (2027-01-01): `historyRetention` y `EXTEND_RETENTION`.
+export const EXECUTION_ORDER_CONTRACT_VERSION = '1.11';
 
 /**
  * Compone el ETag de una representación de OT: `"<contrato>-<versión>"`.

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ExecutionOrderBlockActor, ExecutionOrderLastBlock as LastBlock } from '@iwana/shared';
+import { Card, CardContent, DescriptionItem, DescriptionList } from '@iwana/ui';
 
 import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import {
@@ -54,26 +55,29 @@ export function ExecutionOrderLastBlock({ block }: { block: LastBlock }) {
   ];
 
   return (
-    <section
-      aria-labelledby="eo-last-block-heading"
-      className="rounded-2xl border border-line bg-white p-3 dark:bg-dark-surface-2"
-    >
-      <h3
-        id="eo-last-block-heading"
-        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
-      >
-        Último bloqueo
-      </h3>
-      <dl className="mt-2 space-y-1 text-sm">
-        {entries.map(({ term, value }) => (
-          <div key={term} className="flex min-w-0 flex-wrap gap-x-2">
-            <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">{term}</dt>
-            <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+    <section aria-labelledby="eo-last-block-heading">
+      <Card density="compact" className="@container">
+        <CardContent>
+          <h3
+            id="eo-last-block-heading"
+            className="mb-2 text-sm font-semibold text-iwana-primary dark:text-white/90"
+          >
+            Último bloqueo
+          </h3>
+          <DescriptionList className="gap-x-4 gap-y-2">
+            {entries.map(({ term, value }) => (
+              <DescriptionItem
+                key={term}
+                label={term}
+                wide={term === 'Nota' || term === 'Nota de la solución'}
+                className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
+              >
+                {value}
+              </DescriptionItem>
+            ))}
+          </DescriptionList>
+        </CardContent>
+      </Card>
     </section>
   );
 }

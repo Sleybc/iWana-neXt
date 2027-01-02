@@ -1,6 +1,6 @@
 # ADR-094: Modelo de protección de datos personales (Habeas Data) para iWana neXt
 
-**Versión:** 1.5
+**Versión:** 1.6
 **Estado:** Aprobado
 **Aprobado por:** CTO — 2026-10-14, sin cambios de contenido. Con la aprobación se adopta la **retención de prospectos sin contrato en 24 meses** (§D7, §7.2). El número de módulo de `privacy` queda pendiente del roadmap. Los puntos ⚠ siguen pendientes de dictamen jurídico y **bloquean producción**, no la construcción
 **Enmienda 1.1:** aprobada por el CTO el 2026-11-08. Añade a §D7 la retención del expediente de vinculación y la renuncia al cobro por ISP. Se basa en el criterio jurídico contrastado en [INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0](../informes/INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0.md) §8. Ese texto **no tiene firma de abogado registrada**: el CTO asume el criterio, y la firma sigue pendiente para `docs/legal/`
@@ -8,6 +8,7 @@
 **Enmienda 1.3:** aprobada por el dueño el 2026-12-29. En §D7, sobre una ficha bloqueada se admite quitar el rol de proveedor vigente. ⚠ Es una decisión de producto, **sin criterio jurídico propio**
 **Enmienda 1.4:** aprobada por el dueño el 2026-12-29. En §D7, la anonimización por vencimiento la decide una persona, y un prospecto se conserva mientras la misma persona tenga un deber vigente. ⚠ Es una decisión de producto, **sin criterio jurídico propio**: ver §7, punto 3
 **Enmienda 1.5:** aprobada por el dueño el 2026-12-31 («Sí, constrúyelo»). En §D7, la huella que conserva la solicitud sirve para no volver a crear a un titular suprimido. ⚠ Es una decisión de producto, **sin criterio jurídico propio**: ver §7, punto 3
+**Enmienda 1.6:** aprobada por el dueño el 2027-01-01. En §D7, el historial de una orden de trabajo es una excepción a la enmienda 1.4: se borra solo al vencer, con plazo ampliable orden por orden. ⚠ Es una decisión de producto, **sin criterio jurídico propio**: ver §7, punto 3
 **Fecha:** 2026-10-14
 **Modo activo:** Architect + Product Architect
 **Autor:** AI-EM-ARCH
@@ -207,6 +208,8 @@ Catálogo `retention_policies`, sembrado y editable solo para **alargar** los pl
 **Rol de proveedor en una ficha bloqueada (enmienda 1.3).** Sobre una ficha bloqueada se admite un único cambio operativo: que una persona con el permiso de Terceros quite el rol de proveedor vigente. No permite volver a asignarlo ni modificar otro dato, no ocurre de forma automática y no levanta los demás impedimentos para suprimir. Se audita quién y cuándo, sin datos personales. Es una decisión de producto, sin criterio jurídico propio.
 
 **Vencimiento decidido por una persona (enmienda 1.4).** Ningún proceso automático anonimiza ni minimiza datos personales por vencimiento. La tarea diaria solo identifica lo vencido y lo deja pendiente. Una persona con el permiso de gestión de privacidad decide cada caso; al ejecutarlo se comprueban de nuevo los deberes de conservación, y se audita quién y cuándo, sin datos personales. Sin decisión, el dato se conserva. Donde este ADR dice «al vencer la retención, se anonimiza», se entiende «pasa a decisión».
+
+**Historial de las órdenes de trabajo (enmienda 1.6).** Excepción a la regla anterior: el motivo, el autor y la nota de cada cambio de estado de una orden se borran solos a los 24 meses de su cierre. Quien supervisa puede ampliar el plazo orden por orden, hasta 48 meses en total, con motivo de lista cerrada y auditoría. La supresión pedida por el titular prevalece. Detalle: [dictamen B3](../informes/INFORME-MOD11-B3-FINALIDAD-RETENCION-v1.0.md) §3.
 
 **Prospecto con deber vigente (enmienda 1.4).** Los 24 meses son un mínimo. Un prospecto descartado no pasa a decisión mientras la misma persona tenga un contrato abierto o un plazo contractual, fiscal o de PQR vigente, también por una PQR de otra oportunidad con su mismo documento (ADR-104). Si no se sabe si es la misma persona, queda para revisión.
 

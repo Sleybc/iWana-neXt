@@ -64,6 +64,7 @@ jest.mock('@/lib/api-client', () => ({
       unblockSupervised: jest.fn(),
       annul: jest.fn(),
       createFollowUp: jest.fn(),
+      extendRetention: jest.fn(),
     },
   },
 }));
@@ -133,6 +134,7 @@ beforeEach(() => {
   api.unblockSupervised.mockResolvedValue({} as never);
   api.annul.mockResolvedValue({} as never);
   api.createFollowUp.mockResolvedValue({} as never);
+  api.extendRetention.mockResolvedValue({} as never);
   jest
     .mocked(wfmApi.eligibleAssignees.list)
     .mockResolvedValue([
@@ -956,5 +958,298 @@ describe('CA-15 · último bloqueo en la consola', () => {
     });
     expect(section.getByText('Falta material o equipo')).toBeInTheDocument();
     expect(screen.queryByText('Orden bloqueada')).toBeNull();
+  });
+});
+
+describe('Ampliar el plazo del historial (spec 2027-01-01 ampliar plazo §2)', () => {
+  const GONE = 'El historial ya no conserva motivos, autores ni notas.';
+  const CURRENT =
+    'El historial conserva motivos, autores y notas hasta el 22 de diciembre de 2028.';
+  // Fecha corta: la larga se cortaba en el campo a 375 px.
+  const SIX = '6 meses · hasta el 22/06/2029';
+  const TWELVE = '12 meses · hasta el 22/12/2029';
+  // Las 03:00 UTC del 23 son todavía el 22 en la zona de la empresa.
+  const retention = {
+    expiresAt: '2028-12-23T03:00:00.000Z',
+    maxExpiresAt: '2030-12-23T03:00:00.000Z',
+    available: true,
+    options: [
+      { months: 6 as const, expiresAt: '2029-06-23T03:00:00.000Z' },
+      { months: 12 as const, expiresAt: '2029-12-23T03:00:00.000Z' },
+    ],
+  };
+  const purged = { ...retention, available: false, options: [] };
+  const closed = (overrides: Partial<ExecutionOrderDetailResponse> = {}) =>
+    detail({
+      status: ExecutionOrderStatus.COMPLETED,
+      allowedActions: ['EXTEND_RETENTION'],
+      historyRetention: retention,
+      ...overrides,
+    });
+  const peek = async () => within(await screen.findByRole('dialog', { name: 'OTE-ACC-001' }));
+
+  async function openExtend() {
+    const user = userEvent.setup();
+    render(<ExecutionOrdersClient />);
+    await user.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Ampliar plazo' }));
+    const dialog = () => screen.getByRole('dialog', { name: 'Ampliar plazo' });
+    return { user, dialog };
+  }
+
+  async function fill(user: User, months = SIX) {
+    await choose(user, 'Tiempo que se amplía', months);
+    await choose(user, 'Motivo', 'Garantía');
+  }
+
+  beforeEach(() => {
+    server = closed();
+  });
+
+  it('el detalle dice hasta cuándo se conserva, en la fecha de la empresa', async () => {
+    render(<ExecutionOrdersClient />);
+    expect(await (await peek()).findByText(CURRENT)).toBeInTheDocument();
+  });
+
+  it('con el plazo vencido lo dice y no ofrece ampliar', async () => {
+    server = closed({ allowedActions: [], historyRetention: purged });
+    render(<ExecutionOrdersClient />);
+
+    expect(await (await peek()).findByText(GONE)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).toBeNull();
+  });
+
+  it('una orden abierta no habla del historial ni ofrece ampliar', async () => {
+    server = detail();
+    render(<ExecutionOrdersClient />);
+
+    await screen.findByRole('button', { name: 'Reasignar responsable' });
+    expect(screen.queryByText(/El historial (ya no )?conserva/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).toBeNull();
+  });
+
+  it('sin la acción del servidor se ve la fecha pero no el botón, aun con permiso', async () => {
+    server = closed({ allowedActions: [] });
+    render(<ExecutionOrdersClient />);
+
+    expect(await (await peek()).findByText(CURRENT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).toBeNull();
+  });
+
+  it('va en «Más acciones», junto a devolver a programación, y se abre con teclado', async () => {
+    const user = userEvent.setup();
+    server = closed({ allowedActions: ['CREATE_FOLLOW_UP', 'EXTEND_RETENTION'] });
+    render(<ExecutionOrdersClient />);
+    expect(
+      await screen.findByRole('button', { name: 'Devolver a programación' }),
+    ).toBeInTheDocument();
+
+    screen.getByRole('button', { name: 'Más acciones' }).focus();
+    await user.keyboard('{ArrowDown}');
+    const item = await screen.findByRole('menuitem', { name: 'Ampliar plazo' });
+    await waitFor(() => expect(item).toHaveFocus());
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByRole('dialog', { name: 'Ampliar plazo' })).toBeInTheDocument();
+  });
+
+  it('si es la única acción el bloque se titula «Acciones»', async () => {
+    render(<ExecutionOrdersClient />);
+    const drawer = await peek();
+
+    expect(await drawer.findByRole('region', { name: 'Acciones' })).toBeInTheDocument();
+    expect(drawer.queryByText('Siguiente paso')).toBeNull();
+    expect(
+      drawer.getByText(
+        'La orden está cerrada. Solo puedes consultarla y ampliar el plazo de su historial.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('con otra acción además conserva «Siguiente paso»', async () => {
+    server = closed({ allowedActions: ['CREATE_FOLLOW_UP', 'EXTEND_RETENTION'] });
+    render(<ExecutionOrdersClient />);
+    const drawer = await peek();
+
+    expect(await drawer.findByRole('region', { name: 'Siguiente paso' })).toBeInTheDocument();
+    expect(drawer.queryByRole('region', { name: 'Acciones' })).toBeNull();
+  });
+
+  it('sin la acción, «Cierre» conserva su texto', async () => {
+    server = closed({ allowedActions: [] });
+    render(<ExecutionOrdersClient />);
+
+    expect(
+      await (await peek()).findByText('La orden está cerrada y solo puede consultarse.'),
+    ).toBeInTheDocument();
+  });
+
+  it('una anulada también la ofrece y avisa que es lo único que admite', async () => {
+    server = closed({ status: ExecutionOrderStatus.CANCELLED, annulled: true });
+    render(<ExecutionOrdersClient />);
+    const drawer = await peek();
+
+    expect(
+      await drawer.findByText(
+        'Orden anulada porque no debió existir. Solo puedes consultarla y ampliar el plazo de su historial.',
+      ),
+    ).toBeInTheDocument();
+    expect(drawer.getByText(CURRENT)).toBeInTheDocument();
+    expect(drawer.getByRole('region', { name: 'Acciones' })).toBeInTheDocument();
+    expect(drawer.getByRole('button', { name: 'Más acciones' })).toBeInTheDocument();
+  });
+
+  it('pide tiempo y motivo, con las fechas del servidor, y advierte que no se deshace', async () => {
+    const { user, dialog } = await openExtend();
+    expect(within(dialog()).getByText(CURRENT)).toBeInTheDocument();
+    expect(within(dialog()).getByText(/No se puede deshacer\./)).toBeInTheDocument();
+    expect(confirmButton('Ampliar plazo')).toBeDisabled();
+
+    await user.click(screen.getByRole('combobox', { name: 'Tiempo que se amplía' }));
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(
+      expect.arrayContaining([SIX, TWELVE]),
+    );
+    await user.click(screen.getByRole('option', { name: TWELVE }));
+    expect(confirmButton('Ampliar plazo')).toBeDisabled();
+
+    await user.click(screen.getByRole('combobox', { name: 'Motivo' }));
+    for (const name of [
+      'Reclamo en curso',
+      'Garantía',
+      'Revisión interna',
+      'Requerimiento de una autoridad',
+    ]) {
+      expect(await screen.findByRole('option', { name })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('option', { name: 'Requerimiento de una autoridad' }));
+    expect(confirmButton('Ampliar plazo')).toBeEnabled();
+  });
+
+  it('solo ofrece los tiempos que el servidor dice que caben', async () => {
+    server = closed({ historyRetention: { ...retention, options: [retention.options[0]!] } });
+    const { user } = await openExtend();
+
+    await user.click(screen.getByRole('combobox', { name: 'Tiempo que se amplía' }));
+    expect(await screen.findByRole('option', { name: SIX })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^12 meses/ })).toBeNull();
+  });
+
+  it('envía meses, motivo, versión y clave; relee y anuncia', async () => {
+    api.extendRetention.mockImplementationOnce(async () => {
+      server = closed({
+        version: 4,
+        historyRetention: { ...retention, expiresAt: '2029-06-23T03:00:00.000Z' },
+      });
+      return {} as never;
+    });
+    const { user } = await openExtend();
+    await fill(user);
+    await user.click(confirmButton('Ampliar plazo'));
+
+    expect(api.extendRetention).toHaveBeenCalledWith(
+      'eo-1',
+      { months: 6, reason: 'WARRANTY' },
+      3,
+      expect.any(String),
+    );
+    expect(await screen.findByText('Plazo del historial ampliado.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'El historial conserva motivos, autores y notas hasta el 22 de junio de 2029.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Ampliar plazo' })).toBeNull();
+  });
+
+  it('sin respuesta reintenta con la misma clave', async () => {
+    api.extendRetention.mockRejectedValue(new Error('network'));
+    const { user } = await openExtend();
+    await fill(user);
+    await user.click(confirmButton('Ampliar plazo'));
+    await screen.findByText(/No pudimos guardar el cambio/);
+    await user.click(confirmButton('Ampliar plazo'));
+
+    const keys = api.extendRetention.mock.calls.map((call) => call[3]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('VERSION_CONFLICT relee, conserva lo elegido y confirma con la versión nueva', async () => {
+    api.extendRetention.mockImplementationOnce(async () => {
+      server = closed({ version: 8 });
+      throw apiError(409, 'VERSION_CONFLICT');
+    });
+    const { user, dialog } = await openExtend();
+    await fill(user);
+    await user.click(confirmButton('Ampliar plazo'));
+
+    expect(await within(dialog()).findByText(/Ya cargamos la versión actual/)).toBeInTheDocument();
+    await user.click(confirmButton('Ampliar plazo'));
+    expect(api.extendRetention.mock.calls.map((call) => call[2])).toEqual([3, 8]);
+    expect(api.extendRetention.mock.calls[1]![3]).not.toBe(api.extendRetention.mock.calls[0]![3]);
+  });
+
+  it.each([
+    [
+      'EXECUTION_ORDER_HISTORY_PURGED',
+      'El historial ya no conserva motivos, autores ni notas, así que el plazo no se puede ampliar.',
+      closed({ version: 4, allowedActions: [], historyRetention: purged }),
+    ],
+    [
+      'EXECUTION_ORDER_STATUS_NOT_ALLOWED',
+      'La orden cambió y esta acción ya no está disponible.',
+      detail({ version: 4, status: ExecutionOrderStatus.IN_PROGRESS, allowedActions: [] }),
+    ],
+  ])('%s relee y deja solo «Cerrar», sin códigos', async (code, message, next) => {
+    api.extendRetention.mockImplementationOnce(async () => {
+      server = next;
+      throw apiError(409, code);
+    });
+    const { user, dialog } = await openExtend();
+    const reads = api.get.mock.calls.length;
+    await fill(user);
+    await user.click(confirmButton('Ampliar plazo'));
+
+    expect(await within(dialog()).findByText(message)).toBeInTheDocument();
+    expect(api.get.mock.calls.length).toBeGreaterThan(reads);
+    expect(within(dialog()).queryByRole('button', { name: 'Ampliar plazo' })).toBeNull();
+    expect(dialog().textContent).not.toMatch(/mensaje crudo|EXECUTION_/);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog', { name: 'Ampliar plazo' })).toBeNull();
+  });
+
+  it('EXECUTION_ORDER_RETENTION_LIMIT_REACHED relee y pide elegir entre lo que queda', async () => {
+    api.extendRetention.mockImplementationOnce(async () => {
+      server = closed({ historyRetention: { ...retention, options: [retention.options[0]!] } });
+      throw apiError(409, 'EXECUTION_ORDER_RETENTION_LIMIT_REACHED');
+    });
+    const { user, dialog } = await openExtend();
+    await fill(user, TWELVE);
+    await user.click(confirmButton('Ampliar plazo'));
+
+    expect(
+      await within(dialog()).findByText(
+        'Ese tiempo supera el máximo que admite esta orden. Elige otro.',
+      ),
+    ).toBeInTheDocument();
+    // Lo elegido ya no cabe: no se puede confirmar sin elegir de nuevo.
+    expect(confirmButton('Ampliar plazo')).toBeDisabled();
+    await choose(user, 'Tiempo que se amplía', SIX);
+    expect(confirmButton('Ampliar plazo')).toBeEnabled();
+  });
+
+  it('sin conexión con el diálogo abierto dice por qué y no envía', async () => {
+    const { user, dialog } = await openExtend();
+    await fill(user);
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false });
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    expect(
+      await within(dialog()).findByText('Sin conexión; vuelve a intentar cuando recuperes la red.'),
+    ).toBeInTheDocument();
+    expect(confirmButton('Ampliar plazo')).toBeDisabled();
+    expect(api.extendRetention).not.toHaveBeenCalled();
   });
 });

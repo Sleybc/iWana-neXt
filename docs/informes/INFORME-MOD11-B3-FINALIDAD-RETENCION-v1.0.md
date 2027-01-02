@@ -36,6 +36,8 @@ Principio: todo campo personal futuro parte de proyección mínima; añadirlo ex
 
 **24 meses desde el cierre o cancelación de la OT** (último asiento de cierre/cancelación; en su defecto `closedAt`). Vencido: supresión segura del vínculo identificable por schema de tenant (borrado o anonimización irreversible de `actorUserId`/`actorName`/`reason` identificable; agregados anonimizados solo si T3 los define y sec-eng los aprueba). Fundamento: ciclo anual + comparativa interanual del uso aprobado de productividad; techo de proporcionalidad que cierra R4.
 
+**Enmienda 2027-01-01** (decisión del dueño, revisada por `sec-eng`; [spec](../specs/2027-01-01-mod11-ampliar-plazo-historial-orden.md)): 24 meses, ampliables por orden hasta 48 por quien supervisa su sede, con motivo de lista cerrada y auditoría. La supresión del titular prevalece. ⚠ El tope de 48 es una decisión de producto, sin fuente legal. Límite conocido: la supresión no alcanza las órdenes ligadas al titular solo por un ticket o una tarea; en ellas la nota puede durar hasta 48 meses.
+
 1. El plazo **no corre en OT abiertas**; revisión anual de huérfanas con reporte a AI-EM-ARCH; prohibido inventar cierres (spec §4.5).
 2. La corrección (B2) no reinicia el plazo de su OT.
 3. Prohibido en fase 1: uso para jornada/horas extra/efectos laborales (D5); presentar transcurrido como trabajado (R1 — cada consumidor declara qué descontó); leer MOD09 para cómputo (A3); persistir duraciones (D2/R5).

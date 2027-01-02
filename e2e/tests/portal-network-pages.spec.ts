@@ -16,6 +16,7 @@ import {
   TENANT_SLUG,
   regularizedService,
   installMocks,
+  orderContext,
   router,
   syntheticToken,
 } from './helpers/network-pages-mocks';
@@ -586,6 +587,53 @@ test.describe('Servicio técnico en la consola de la orden (§3.29)', () => {
     await expect(panel.getByText('No pudimos copiar')).toBeVisible();
     await expect(panel.getByText('Selecciona el texto y cópialo manualmente.')).toBeVisible();
   });
+});
+
+test.describe('Formulario de reserva en la consola de la orden: reflujo', () => {
+  for (const width of [375, 320]) {
+    test(`a ${width} px ningún control de la consola se sale de su caja`, async ({ page }) => {
+      // Sin servicio y con la orden en curso, la consola pinta «Reservar dirección IP».
+      await installMocks(page);
+      await page.route(`**/api/v1/network/provisioning/orders/${ORDER_ID}/context`, (route) =>
+        route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ...orderContext,
+            executionOrder: { ...orderContext.executionOrder, status: 'IN_PROGRESS' },
+          }),
+        }),
+      );
+      await page.setViewportSize({ width, height: 812 });
+      await page.goto(`/dashboard/operations/execution-orders?executionOrderId=${ORDER_ID}`);
+      const panel = page.locator('#execution-order-provisioning');
+      await expect(panel.getByRole('heading', { name: 'Reservar dirección IP' })).toBeVisible();
+      await expect(panel.getByRole('combobox', { name: 'Red IPv4' })).toContainText(
+        '198.51.100.0/24',
+      );
+
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('button', { name: 'Revisar aprovisionamiento' })).toBeVisible();
+
+      // Cada control del diálogo contra todas sus cajas, no solo contra el diálogo: un botón
+      // puede salirse de su aviso o de su tarjeta sin salirse de la consola.
+      const outside = await dialog.evaluate((root) =>
+        Array.from(root.querySelectorAll<HTMLElement>('[role="combobox"], input, button, a[href]'))
+          .filter((element) => {
+            const { right, width } = element.getBoundingClientRect();
+            if (width <= 1 || element.closest('[aria-hidden="true"], .sr-only')) return false;
+            for (let box = element.parentElement; box; box = box.parentElement) {
+              const { display } = getComputedStyle(box);
+              if (display === 'inline' || display === 'contents') continue;
+              if (right > box.getBoundingClientRect().right + 1) return true;
+              if (box === root) break;
+            }
+            return false;
+          })
+          .map((element) => element.textContent || element.id),
+      );
+      expect(outside).toEqual([]);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------------------------

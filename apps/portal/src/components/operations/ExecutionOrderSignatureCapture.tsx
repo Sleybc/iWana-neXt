@@ -255,7 +255,7 @@ export function ExecutionOrderSignatureCapture({
           {onCancel ? (
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               className="min-h-11"
               disabled={saving}
               onClick={onCancel}

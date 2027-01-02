@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ExecutionOrderResult, WfmWorkType } from '@iwana/shared';
 import {
   Button,
+  ConfirmDialog,
   OperationalSidePeek,
   SkeletonBlock,
   Alert,
@@ -14,7 +15,7 @@ import {
 import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisioning-labels';
 
 import { ExecutionOrderProvisioningBody } from './ExecutionOrderProvisioningPanel';
-import { ExecutionOrderCloseSection } from './ExecutionOrderCloseSection';
+import { ALERT_ACTION_CLASS_NAME, ExecutionOrderCloseSection } from './ExecutionOrderCloseSection';
 import { ExecutionOrderCommandDialog } from './ExecutionOrderCommandDialog';
 import type { ExecutionOrderCommandKind } from './execution-order-command-copy';
 import { ExecutionOrderCommitmentSection } from './ExecutionOrderCommitmentSection';
@@ -31,8 +32,9 @@ import { isEffectiveCustomerInstall } from './execution-order-item-usage';
 import type { RequirementActionDescriptor } from './execution-order-actions';
 import type { ExecutionOrderDrawerProps } from './execution-order-console-types';
 import { contractStepDisabledReason } from './execution-order-contract-signing';
-import { getExecutionOrderMoment, isTerminalStatus } from './execution-order-moment';
+import { canInteract, getExecutionOrderMoment, isTerminalStatus } from './execution-order-moment';
 import { requirementKindLabel } from './execution-order-requirements';
+import { EXECUTION_ORDER_WORK_TYPE_LABELS } from './operations-labels';
 import { syncCopy, toSummarySyncState } from './execution-order-sync-copy';
 import { useExecutionOrderCloseForm } from './use-execution-order-close-form';
 import { useExecutionOrderProvisioning } from './use-execution-order-provisioning';
@@ -93,6 +95,12 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
       return nextStepHeadingRef.current ?? bodyRef.current;
     },
   }));
+  // Al cerrar la confirmación, si su botón ya no existe, el foco va al título del cierre.
+  const [closeFocusFallbackRef] = useState(() => ({
+    get current(): HTMLElement | null {
+      return document.getElementById('eo-close-heading') ?? bodyRef.current;
+    },
+  }));
   const previousOrderState = useRef({ id: order?.id, status: order?.status });
   useEffect(() => {
     const previous = previousOrderState.current;
@@ -127,6 +135,8 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
   // ciclo de montaje del panel anterior (se relee al volver de la carga).
   // Una anulada solo se consulta: sin aprovisionamiento, contrato ni cierre.
   const annulled = order?.annulled === true;
+  // Lo único que admite una anulada además de consultarse.
+  const canExtendRetention = order?.allowedActions?.includes('EXTEND_RETENTION') === true;
   const isInstallation = !annulled && order?.workType === WfmWorkType.INSTALLATION;
   const provisioning = useExecutionOrderProvisioning({
     executionOrderId: order?.id ?? null,
@@ -157,6 +167,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
     provisioningSnapshot.enabled === true &&
     closeForm.closeResult !== ExecutionOrderResult.NOT_EXECUTED;
   const moment = order ? getExecutionOrderMoment(order.status) : null;
+  const missingListVisible = moment !== 'pre-start' && missingRequirements.length > 0;
   // Solo en progreso: en pre-inicio y bloqueada se omite; en terminal no existe (R0 §3).
   const showClosureBar =
     !!order && !isLoading && !forbidden && moment === 'in-progress' && !closeForm.isNotExecuted;
@@ -197,9 +208,9 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
           forbidden || !order ? 'Cerrar detalle de la orden' : `Cerrar detalle de ${order.number}`
         }
         description={
-          annulled
-            ? 'Consulta los datos de la orden'
-            : 'Consulta los requisitos y registra el trabajo realizado en la orden'
+          forbidden || !order
+            ? undefined
+            : (EXECUTION_ORDER_WORK_TYPE_LABELS[order.workType] ?? 'Trabajo operativo')
         }
         size="wide"
         busy={isSubmitting}
@@ -299,7 +310,9 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
             {annulled ? (
               <Alert variant="primary" icon={<Info />} live="polite">
                 <AlertDescription>
-                  Orden anulada porque no debió existir. Solo puedes consultarla.
+                  {canExtendRetention
+                    ? 'Orden anulada porque no debió existir. Solo puedes consultarla y ampliar el plazo de su historial.'
+                    : 'Orden anulada porque no debió existir. Solo puedes consultarla.'}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -308,12 +321,10 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
               order={order}
               syncState={toSummarySyncState(order.syncState)}
               readonly={isTerminalStatus(order.status) || offline || order.syncState !== 'IN_SYNC'}
-              canOpen={false}
-              hideProgress
               variant="console"
             />
 
-            {annulled ? null : (
+            {annulled && !canExtendRetention ? null : (
               <ExecutionOrderCommitmentSection
                 order={order}
                 isSubmitting={isSubmitting}
@@ -333,6 +344,29 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
               onSelectAction={selectAction}
               {...(activeRequirementKey !== undefined ? { activeRequirementKey } : {})}
               onActivateRequirement={activateRequirement}
+              notice={
+                !template && !annulled ? (
+                  <EmptyState
+                    variant="block"
+                    size="compact"
+                    icon={<Info />}
+                    title="Requisitos no disponibles"
+                    message="Revisa la plantilla aplicada antes de cerrar la orden."
+                    action={
+                      onRefreshDetail ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="min-h-11"
+                          onClick={() => void onRefreshDetail()}
+                        >
+                          Actualizar detalle
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : null
+              }
               {...(isInstallation
                 ? {
                     provisioningRequirement: {
@@ -373,30 +407,28 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
                 })}
               />
             ) : null}
-            {getExecutionOrderMoment(order.status) !== 'pre-start' &&
-              missingRequirements.length > 0 && (
-                <div role="alert" aria-label="Requisitos pendientes">
-                  <ul>
-                    {missingRequirements.map((requirement) => (
-                      <li key={requirement.requirementId}>
-                        <p>{requirement.label?.trim() || requirementKindLabel(requirement.kind)}</p>
-                        <p>
-                          {requirement.reason?.trim() ||
-                            'Completa el requisito pendiente antes de cerrar la orden.'}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            {!template && !annulled && (
-              <EmptyState
-                variant="block"
-                icon={<Info />}
-                title="Requisitos no disponibles"
-                message="Revisa la plantilla aplicada antes de cerrar la orden."
-                action={refreshAction}
-              />
+            {missingListVisible && (
+              <Alert
+                variant="error"
+                icon={<AlertCircle />}
+                role="alert"
+                aria-label="Requisitos pendientes"
+              >
+                <AlertTitle>Requisitos pendientes</AlertTitle>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-iwana-neutral-800 [overflow-wrap:anywhere] dark:text-iwana-neutral-200">
+                  {missingRequirements.map((requirement) => (
+                    <li key={requirement.requirementId}>
+                      <p className="font-medium">
+                        {requirement.label?.trim() || requirementKindLabel(requirement.kind)}
+                      </p>
+                      <p>
+                        {requirement.reason?.trim() ||
+                          'Completa el requisito pendiente antes de cerrar la orden.'}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </Alert>
             )}
             {evidenceState === 'unavailable' &&
               !template?.requirements.some((requirement) => requirement.kind === 'EVIDENCE') && (
@@ -414,6 +446,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
                 itemUsage={itemUsage}
                 onRefreshDetail={onRefreshDetail}
                 evidenceUnavailable={evidenceState === 'unavailable'}
+                missingListVisible={missingListVisible}
                 template={template}
                 form={closeForm}
                 isSubmitting={isSubmitting}
@@ -432,7 +465,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
                     <Button
                       type="button"
                       variant="secondary"
-                      className="min-h-11"
+                      className={ALERT_ACTION_CLASS_NAME}
                       onClick={() => focusRequirementBody(installedUsageKey)}
                     >
                       Revisar materiales y equipos
@@ -447,6 +480,28 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
           </div>
         )}
       </OperationalSidePeek>
+      {/* Fuera del cuerpo: releer la orden mientras envía no la desmonta. */}
+      <ConfirmDialog
+        open={
+          closeForm.closeConfirmOpen &&
+          order !== null &&
+          (closeForm.isClosing ||
+            (canInteract(order, offline) && order.allowedActions?.includes('CLOSE') === true))
+        }
+        onOpenChange={closeForm.setCloseConfirmOpen}
+        title={`¿Cerrar la orden ${order?.number ?? ''}?`}
+        description="Esta acción es definitiva. No podrás editar la orden después del cierre."
+        confirmLabel="Cerrar orden"
+        loading={closeForm.isClosing || isSubmitting}
+        onConfirm={() => void closeForm.handleCloseConfirm()}
+        returnFocusFallbackRef={closeFocusFallbackRef}
+      >
+        {closeForm.closeValidationError ? (
+          <Alert variant="error" icon={<AlertCircle />} live="assertive">
+            <AlertDescription>{closeForm.closeValidationError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
       {commandKind && order && onRunCommand ? (
         <ExecutionOrderCommandDialog
           kind={commandKind}

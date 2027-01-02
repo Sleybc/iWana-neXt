@@ -38,19 +38,6 @@ export const EXECUTION_ORDER_RESULT_LABELS: Record<ExecutionOrderResult, string>
   [ExecutionOrderResult.CANCELLED]: 'Cancelada',
 };
 
-export const EXECUTION_ORDER_STATUS_VARIANTS: Record<ExecutionOrderStatus, OperationsBadgeVariant> =
-  {
-    [ExecutionOrderStatus.CREATED]: 'neutral',
-    [ExecutionOrderStatus.ASSIGNED]: 'primary',
-    [ExecutionOrderStatus.EN_ROUTE]: 'primary',
-    [ExecutionOrderStatus.IN_PROGRESS]: 'primary',
-    [ExecutionOrderStatus.BLOCKED]: 'warning',
-    [ExecutionOrderStatus.COMPLETED]: 'lime',
-    [ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS]: 'warning',
-    [ExecutionOrderStatus.NOT_EXECUTED]: 'error',
-    [ExecutionOrderStatus.CANCELLED]: 'error',
-  };
-
 export const EXECUTION_ORDER_RESULT_VARIANTS: Record<ExecutionOrderResult, OperationsBadgeVariant> =
   {
     [ExecutionOrderResult.EXECUTED]: 'success',

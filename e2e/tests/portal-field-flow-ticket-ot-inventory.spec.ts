@@ -1100,7 +1100,10 @@ async function runOperationsCloseFlow(page: import('@playwright/test').Page, sta
     .getByLabel('Resumen de cierre')
     .fill('Instalación finalizada con validación del cliente.');
   await page.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirmar cierre' }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Cerrar orden', exact: true })
+    .click();
 
   await expect(
     page

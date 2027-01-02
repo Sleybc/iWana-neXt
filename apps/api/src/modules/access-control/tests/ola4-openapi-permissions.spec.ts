@@ -66,9 +66,9 @@ const ROUTES = CONTROLLERS.flatMap(routesOf);
 describe('Ola 4: OpenAPI declara la clave y el 403 de cada ruta (B7)', () => {
   // 65 de la ola y las posteriores: `PATCH /assurance/sla-policies/:id` (MOD00 §14.6), las dos
   // de plantillas (§14.3), `POST /tasks/search`,
-  // `GET /tasks/:id/links` y `POST :id/unblock-supervised`.
+  // `GET /tasks/:id/links`, `POST :id/unblock-supervised` y `POST :id/extend-retention`.
   it('son las 65 rutas de la ola y las posteriores, todas con clave', () => {
-    expect(ROUTES).toHaveLength(71);
+    expect(ROUTES).toHaveLength(72);
     expect(ROUTES.filter((route) => route.keys.length === 0)).toEqual([]);
   });
 
@@ -113,6 +113,6 @@ describe('Ola 4: OpenAPI declara la clave y el 403 de cada ruta (B7)', () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(24);
+    expect(checked).toBe(25);
   });
 });

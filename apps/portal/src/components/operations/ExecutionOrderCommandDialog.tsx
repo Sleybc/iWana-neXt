@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH,
   EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH,
@@ -23,6 +23,7 @@ import {
 } from '@iwana/ui';
 import { AlertCircle, AlertTriangle } from 'lucide-react';
 
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import type { ExecutionOrderDetailResponse } from '@/lib/api-client';
 import {
   loadExecutionOrderAssignees,
@@ -34,7 +35,10 @@ import {
   EXECUTION_ORDER_BLOCK_RESOLUTIONS,
   EXECUTION_ORDER_COMMAND_COPY,
   EXECUTION_ORDER_PRIVACY_HELP,
+  EXECUTION_ORDER_RETENTION_REASONS,
   describeExecutionOrderCommandError,
+  executionOrderHistoryLine,
+  executionOrderRetentionOptionLabel,
   type ExecutionOrderCommand,
   type ExecutionOrderCommandFailure,
   type ExecutionOrderCommandKind,
@@ -54,7 +58,7 @@ export interface ExecutionOrderCommandDialogProps {
 
 /** Comandos que se confirman en un `ConfirmDialog`; el resto pide datos en un formulario. */
 type ConfirmKind = 'annul' | 'followUp';
-type FormKind = Exclude<ExecutionOrderCommandKind, ConfirmKind>;
+type FormKind = Exclude<ExecutionOrderCommandKind, ConfirmKind | 'extendRetention'>;
 
 /** Envío común: una sola petición en vuelo, su clave, el rechazo y qué deja hacer la orden. */
 function useExecutionOrderCommandSubmit({
@@ -115,6 +119,7 @@ function useExecutionOrderCommandSubmit({
 
 export function ExecutionOrderCommandDialog(props: ExecutionOrderCommandDialogProps) {
   const { kind } = props;
+  if (kind === 'extendRetention') return <RetentionCommandDialog {...props} />;
   return kind === 'annul' || kind === 'followUp' ? (
     <ConfirmCommandDialog {...props} kind={kind} />
   ) : (
@@ -214,6 +219,158 @@ function ConfirmCommandDialog(props: ExecutionOrderCommandDialogProps & { kind: 
   );
 }
 
+interface CommandFormShellProps {
+  title: string;
+  descriptions: readonly string[];
+  /** Rechazo que no pertenece a un campo. */
+  message: string | undefined;
+  blocked: string | null;
+  submitting: boolean;
+  closeOnly: boolean;
+  ready: boolean;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  returnFocusFallbackRef: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}
+
+/** Armazón de los comandos que piden datos: avisos, campos y pie. */
+function CommandFormShell({
+  title,
+  descriptions,
+  message,
+  blocked,
+  submitting,
+  closeOnly,
+  ready,
+  confirmLabel,
+  onConfirm,
+  onClose,
+  returnFocusFallbackRef,
+  children,
+}: CommandFormShellProps) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent busy={submitting} returnFocusFallbackRef={returnFocusFallbackRef}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {descriptions.length > 0 ? (
+            <DialogDescription>
+              {descriptions.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </DialogDescription>
+          ) : null}
+        </DialogHeader>
+        <DialogBody className="space-y-3">
+          {message ? (
+            <Alert variant="error" icon={<AlertCircle />}>
+              <AlertDescription>{message}</AlertDescription>
+            </Alert>
+          ) : null}
+          {blocked && !closeOnly ? <CommandBlockedAlert message={blocked} /> : null}
+          {children}
+        </DialogBody>
+        <DialogFooter>
+          {closeOnly ? (
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Cerrar
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                loading={submitting}
+                disabled={submitting || !ready || blocked !== null}
+                onClick={onConfirm}
+              >
+                {confirmLabel}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** «Ampliar plazo» (spec 2027-01-01 ampliar plazo §2): tiempo y motivo, ambos de lista cerrada. */
+function RetentionCommandDialog(props: ExecutionOrderCommandDialogProps) {
+  const { order, onClose, returnFocusFallbackRef } = props;
+  const copy = EXECUTION_ORDER_COMMAND_COPY.extendRetention;
+  const timeZone = useOptionalCompanyTimeZone();
+  const [months, setMonths] = useState('');
+  const [reason, setReason] = useState('');
+  const { submitting, closeOnly, message, blocked, submit } = useExecutionOrderCommandSubmit(props);
+
+  const retention = order.historyRetention;
+  // Las fechas son del servidor; si al releer lo elegido ya no cabe, hay que volver a elegir.
+  const options = retention?.options ?? [];
+  const chosen = options.find((option) => String(option.months) === months);
+  const chosenReason = EXECUTION_ORDER_RETENTION_REASONS.find(({ value }) => value === reason);
+  const fieldsLocked = submitting || closeOnly;
+
+  const send = () => {
+    if (!chosen || !chosenReason) return;
+    void submit({ kind: 'extendRetention', months: chosen.months, reason: chosenReason.value });
+  };
+
+  return (
+    <CommandFormShell
+      title={copy.title}
+      descriptions={
+        retention && !closeOnly
+          ? [
+              executionOrderHistoryLine(retention, timeZone),
+              'El tiempo que elijas se suma a ese plazo. No se puede deshacer.',
+            ]
+          : []
+      }
+      message={message}
+      blocked={blocked}
+      submitting={submitting}
+      closeOnly={closeOnly}
+      ready={chosen !== undefined && chosenReason !== undefined}
+      confirmLabel={copy.confirm}
+      onConfirm={send}
+      onClose={onClose}
+      returnFocusFallbackRef={returnFocusFallbackRef}
+    >
+      <Select
+        id="eo-retention-months"
+        label="Tiempo que se amplía"
+        placeholder="Selecciona el tiempo"
+        required
+        requiredIndicator
+        options={options.map((option) => ({
+          value: String(option.months),
+          label: executionOrderRetentionOptionLabel(option, timeZone),
+        }))}
+        value={chosen ? months : ''}
+        disabled={fieldsLocked}
+        onChange={(event) => setMonths(event.target.value)}
+      />
+      <Select
+        id="eo-retention-reason"
+        label="Motivo"
+        placeholder="Selecciona el motivo"
+        required
+        requiredIndicator
+        options={EXECUTION_ORDER_RETENTION_REASONS}
+        value={reason}
+        disabled={fieldsLocked}
+        onChange={(event) => setReason(event.target.value)}
+      />
+    </CommandFormShell>
+  );
+}
+
 type PeopleState =
   | { status: 'loading' | 'error'; items: ExecutionOrderAssignee[] }
   | { status: 'ready'; items: ExecutionOrderAssignee[] };
@@ -298,127 +455,95 @@ function FormCommandDialog(props: ExecutionOrderCommandDialogProps & { kind: For
   ].filter((line): line is string => line !== null);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent busy={submitting} returnFocusFallbackRef={returnFocusFallbackRef}>
-        <DialogHeader>
-          <DialogTitle>{copy.title}</DialogTitle>
-          {descriptions.length > 0 ? (
-            <DialogDescription>
-              {descriptions.map((line) => (
-                <span key={line} className="block">
-                  {line}
-                </span>
-              ))}
-            </DialogDescription>
-          ) : null}
-        </DialogHeader>
-        <DialogBody className="space-y-3">
-          {message && !fieldError ? (
-            <Alert variant="error" icon={<AlertCircle />}>
-              <AlertDescription>{message}</AlertDescription>
-            </Alert>
-          ) : null}
-          {blocked && !closeOnly ? <CommandBlockedAlert message={blocked} /> : null}
-
-          {!needsPerson ? (
-            <Select
-              id="eo-command-choice"
-              label={kind === 'block' ? 'Motivo' : 'Solución'}
-              placeholder="Selecciona una opción"
-              options={options}
-              value={choice}
-              disabled={fieldsLocked}
-              onChange={(event) => setChoice(event.target.value)}
-            />
-          ) : people.status === 'error' ? (
-            <Alert
-              variant="error"
-              icon={<AlertCircle />}
-              action={
-                <Button type="button" variant="secondary" size="sm" onClick={loadPeople}>
-                  Reintentar
-                </Button>
-              }
-            >
-              <AlertDescription>No pudimos cargar las personas.</AlertDescription>
-            </Alert>
-          ) : people.status === 'ready' && selectable.length === 0 ? (
-            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              No hay otras personas que puedan recibir visitas.
-            </p>
-          ) : (
-            <Select
-              id="eo-command-person"
-              label="Persona"
-              placeholder={
-                people.status === 'loading' ? 'Cargando personas…' : 'Selecciona una persona'
-              }
-              options={selectable.map((entry) => ({ value: entry.id, label: entry.label }))}
-              value={person ? choice : ''}
-              disabled={fieldsLocked}
-              onChange={(event) => setChoice(event.target.value)}
-            />
-          )}
-
-          {textField ? (
-            <Textarea
-              ref={textRef}
-              label={
-                textRequired
-                  ? textField === 'reason'
-                    ? 'Motivo'
-                    : 'Nota'
-                  : textField === 'reason'
-                    ? 'Motivo (opcional)'
-                    : 'Nota (opcional)'
-              }
-              requiredIndicator={textRequired}
-              required={textRequired}
-              helperText={
-                textField === 'reason'
-                  ? `El motivo todavía no se muestra en la orden. ${EXECUTION_ORDER_PRIVACY_HELP}`
-                  : EXECUTION_ORDER_PRIVACY_HELP
-              }
-              // El servidor corta o rechaza lo que pase de estos topes.
-              maxLength={
-                textField === 'reason'
-                  ? EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH
-                  : EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH
-              }
-              showCount
-              value={text}
-              readOnly={fieldsLocked}
-              error={fieldError}
-              errorOrigin="submit"
-              onChange={(event) => {
-                setText(event.target.value);
-                if (fieldError) setFailure(null);
-              }}
-            />
-          ) : null}
-        </DialogBody>
-        <DialogFooter>
-          {closeOnly ? (
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cerrar
+    <CommandFormShell
+      title={copy.title}
+      descriptions={descriptions}
+      message={fieldError ? undefined : message}
+      blocked={blocked}
+      submitting={submitting}
+      closeOnly={closeOnly}
+      ready={ready}
+      confirmLabel={copy.confirm}
+      onConfirm={() => void send()}
+      onClose={onClose}
+      returnFocusFallbackRef={returnFocusFallbackRef}
+    >
+      {!needsPerson ? (
+        <Select
+          id="eo-command-choice"
+          label={kind === 'block' ? 'Motivo' : 'Solución'}
+          placeholder="Selecciona una opción"
+          options={options}
+          value={choice}
+          disabled={fieldsLocked}
+          onChange={(event) => setChoice(event.target.value)}
+        />
+      ) : people.status === 'error' ? (
+        <Alert
+          variant="error"
+          icon={<AlertCircle />}
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={loadPeople}>
+              Reintentar
             </Button>
-          ) : (
-            <>
-              <Button type="button" variant="ghost" disabled={submitting} onClick={onClose}>
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                loading={submitting}
-                disabled={submitting || !ready || blocked !== null}
-                onClick={() => void send()}
-              >
-                {copy.confirm}
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          }
+        >
+          <AlertDescription>No pudimos cargar las personas.</AlertDescription>
+        </Alert>
+      ) : people.status === 'ready' && selectable.length === 0 ? (
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          No hay otras personas que puedan recibir visitas.
+        </p>
+      ) : (
+        <Select
+          id="eo-command-person"
+          label="Persona"
+          placeholder={
+            people.status === 'loading' ? 'Cargando personas…' : 'Selecciona una persona'
+          }
+          options={selectable.map((entry) => ({ value: entry.id, label: entry.label }))}
+          value={person ? choice : ''}
+          disabled={fieldsLocked}
+          onChange={(event) => setChoice(event.target.value)}
+        />
+      )}
+
+      {textField ? (
+        <Textarea
+          ref={textRef}
+          label={
+            textRequired
+              ? textField === 'reason'
+                ? 'Motivo'
+                : 'Nota'
+              : textField === 'reason'
+                ? 'Motivo (opcional)'
+                : 'Nota (opcional)'
+          }
+          requiredIndicator={textRequired}
+          required={textRequired}
+          helperText={
+            textField === 'reason'
+              ? `El motivo todavía no se muestra en la orden. ${EXECUTION_ORDER_PRIVACY_HELP}`
+              : EXECUTION_ORDER_PRIVACY_HELP
+          }
+          // El servidor corta o rechaza lo que pase de estos topes.
+          maxLength={
+            textField === 'reason'
+              ? EXECUTION_ORDER_ASSIGN_REASON_MAX_LENGTH
+              : EXECUTION_ORDER_BLOCK_NOTE_MAX_LENGTH
+          }
+          showCount
+          value={text}
+          readOnly={fieldsLocked}
+          error={fieldError}
+          errorOrigin="submit"
+          onChange={(event) => {
+            setText(event.target.value);
+            if (fieldError) setFailure(null);
+          }}
+        />
+      ) : null}
+    </CommandFormShell>
   );
 }

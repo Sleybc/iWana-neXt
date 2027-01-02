@@ -8,7 +8,17 @@ import {
   type ContractDocumentGeneration,
   type ContractSigner,
 } from '@iwana/shared';
-import { Badge, Button, Input, Select, Alert, AlertTitle, AlertDescription } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Select,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+} from '@iwana/ui';
 
 import { ApiError, contractSigningApi } from '@/lib/api-client';
 import { BillingCycleMissingNotice } from '@/components/crm/subscribers/contract-auto-creation-ui';
@@ -396,222 +406,233 @@ export function ExecutionOrderContractStep({
     <section
       aria-labelledby={headingId}
       aria-busy={phase.kind === 'loading' || phase.kind === 'requesting' || signing}
-      className="space-y-3 rounded-xl border border-line p-4"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 id={headingId} className="text-sm font-semibold text-iwana-primary dark:text-white">
-          {COPY.title}
-        </h3>
-        <Badge variant={badge.variant}>{badge.label}</Badge>
-      </div>
-      <p id={statusId} role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-
-      {outcome ? (
-        <div className="space-y-1">
-          <h4
-            ref={signedHeadingRef}
-            tabIndex={-1}
-            className="text-sm font-medium text-iwana-primary outline-none dark:text-white/90"
-          >
-            {outcome.title}
-          </h4>
-          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            {outcome.description}
+      <Card density="compact">
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={headingId} className="text-sm font-semibold text-iwana-primary dark:text-white">
+              {COPY.title}
+            </h3>
+            <Badge variant={badge.variant}>{badge.label}</Badge>
+          </div>
+          <p id={statusId} role="status" aria-live="polite" className="sr-only">
+            {announcement}
           </p>
-        </div>
-      ) : !enabled ? (
-        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          {disabledReason}
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {cycleMissing ? <BillingCycleMissingNotice announce /> : null}
-          {error ? (
-            <Alert
-              variant="error"
-              icon={<AlertCircle />}
-              live="assertive"
-              action={
-                error.kind === 'retry' && phase.kind === 'idle' ? (
-                  <Button type="button" className="min-h-11" onClick={() => void generate()}>
-                    Reintentar
-                  </Button>
-                ) : undefined
-              }
-            >
-              <AlertTitle>{error.message}</AlertTitle>
-            </Alert>
-          ) : null}
 
-          {phase.kind === 'loading' ? (
-            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              Consultando el contrato…
-            </p>
-          ) : null}
-
-          {phase.kind === 'idle' ? (
-            <Button
-              ref={generateButtonRef}
-              type="button"
-              className="min-h-11"
-              onClick={() => void generate()}
-            >
-              {COPY.generate}
-            </Button>
-          ) : null}
-
-          {phase.kind === 'requesting' || phase.kind === 'generating' ? (
-            <div className="space-y-2">
-              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                {COPY.generating}
-              </p>
-              {phase.kind === 'generating' && phase.slow ? (
-                <div className="space-y-2">
-                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                    {COPY.slowGeneration}
-                  </p>
-                  <Button type="button" variant="ghost" className="min-h-11" onClick={checkAgain}>
-                    {COPY.checkAgain}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {failure ? (
-            <Alert
-              variant="error"
-              icon={<AlertCircle />}
-              live="polite"
-              action={
-                <Button type="button" className="min-h-11" onClick={() => void generate()}>
-                  {COPY.retryGeneration}
-                </Button>
-              }
-            >
-              <AlertTitle>{failure.title}</AlertTitle>
-              <div className="mt-1 text-sm">
-                <div className="space-y-2">
-                  {failure.missingFields.length > 0 ? (
-                    <ul aria-label="Datos de la empresa que faltan" className="list-disc pl-5">
-                      {failure.missingFields.map((field) => (
-                        <li key={field}>{field}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <p>{failure.description}</p>
-                </div>
-              </div>
-            </Alert>
-          ) : null}
-
-          {readyGeneration ? (
-            <div className="space-y-4">
+          {outcome ? (
+            <div className="space-y-1">
               <h4
-                ref={documentHeadingRef}
+                ref={signedHeadingRef}
                 tabIndex={-1}
                 className="text-sm font-medium text-iwana-primary outline-none dark:text-white/90"
               >
-                {COPY.documentTitle}
+                {outcome.title}
               </h4>
-              <Alert variant="primary" icon={<Info />} live="off">
-                <AlertTitle>{COPY.readingNotice}</AlertTitle>
-              </Alert>
-              {documentError ? (
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                {outcome.description}
+              </p>
+            </div>
+          ) : !enabled ? (
+            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {disabledReason}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {cycleMissing ? <BillingCycleMissingNotice announce /> : null}
+              {error ? (
+                <Alert
+                  variant="error"
+                  icon={<AlertCircle />}
+                  live="assertive"
+                  action={
+                    error.kind === 'retry' && phase.kind === 'idle' ? (
+                      <Button type="button" className="min-h-11" onClick={() => void generate()}>
+                        Reintentar
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  <AlertTitle>{error.message}</AlertTitle>
+                </Alert>
+              ) : null}
+
+              {phase.kind === 'loading' ? (
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Consultando el contrato…
+                </p>
+              ) : null}
+
+              {phase.kind === 'idle' ? (
+                <Button
+                  ref={generateButtonRef}
+                  type="button"
+                  className="min-h-11"
+                  onClick={() => void generate()}
+                >
+                  {COPY.generate}
+                </Button>
+              ) : null}
+
+              {phase.kind === 'requesting' || phase.kind === 'generating' ? (
+                <div className="space-y-2">
+                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    {COPY.generating}
+                  </p>
+                  {phase.kind === 'generating' && phase.slow ? (
+                    <div className="space-y-2">
+                      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {COPY.slowGeneration}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="min-h-11"
+                        onClick={checkAgain}
+                      >
+                        {COPY.checkAgain}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {failure ? (
                 <Alert
                   variant="error"
                   icon={<AlertCircle />}
                   live="polite"
                   action={
-                    <Button
-                      type="button"
-                      className="min-h-11"
-                      onClick={() => setDocumentAttempt((value) => value + 1)}
-                    >
-                      Reintentar
+                    <Button type="button" className="min-h-11" onClick={() => void generate()}>
+                      {COPY.retryGeneration}
                     </Button>
                   }
                 >
-                  <AlertTitle>{documentError}</AlertTitle>
+                  <AlertTitle>{failure.title}</AlertTitle>
+                  <div className="mt-1 text-sm">
+                    <div className="space-y-2">
+                      {failure.missingFields.length > 0 ? (
+                        <ul aria-label="Datos de la empresa que faltan" className="list-disc pl-5">
+                          {failure.missingFields.map((field) => (
+                            <li key={field}>{field}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      <p>{failure.description}</p>
+                    </div>
+                  </div>
                 </Alert>
-              ) : documentUrl ? (
-                <iframe
-                  title={COPY.documentTitle}
-                  src={`${documentUrl}#toolbar=0&navpanes=0`}
-                  className="h-[70vh] min-h-96 w-full rounded-lg border border-line bg-white"
-                />
-              ) : (
-                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                  Cargando el contrato…
-                </p>
-              )}
+              ) : null}
 
-              <fieldset className="space-y-3">
-                <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
-                  {COPY.signerLegend}
-                </legend>
-                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  {COPY.signerHint}
-                </p>
-                <Input
-                  id={`${baseId}-nombre`}
-                  label={COPY.signerName}
-                  autoComplete="off"
-                  value={signer.fullName}
-                  error={signerErrors.fullName}
-                  disabled={signing}
-                  required
-                  onChange={(event) =>
-                    setSigner((current) => ({ ...current, fullName: event.target.value }))
-                  }
-                />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Select
-                    id={`${baseId}-tipo-documento`}
-                    label={COPY.signerDocumentType}
-                    value={signer.documentType}
-                    options={CONTRACT_SIGNER_DOCUMENT_OPTIONS}
-                    {...(signerErrors.documentType ? { error: signerErrors.documentType } : {})}
-                    disabled={signing}
-                    onChange={(event) =>
-                      setSigner((current) => ({
-                        ...current,
-                        documentType: event.target.value as SignerDraft['documentType'],
-                      }))
-                    }
-                  />
-                  <Input
-                    id={`${baseId}-numero-documento`}
-                    label={COPY.signerDocumentNumber}
-                    autoComplete="off"
-                    inputMode="text"
-                    value={signer.documentNumber}
-                    error={signerErrors.documentNumber}
-                    disabled={signing}
-                    required
-                    onChange={(event) =>
-                      setSigner((current) => ({ ...current, documentNumber: event.target.value }))
-                    }
+              {readyGeneration ? (
+                <div className="space-y-4">
+                  <h4
+                    ref={documentHeadingRef}
+                    tabIndex={-1}
+                    className="text-sm font-medium text-iwana-primary outline-none dark:text-white/90"
+                  >
+                    {COPY.documentTitle}
+                  </h4>
+                  <Alert variant="primary" icon={<Info />} live="off">
+                    <AlertTitle>{COPY.readingNotice}</AlertTitle>
+                  </Alert>
+                  {documentError ? (
+                    <Alert
+                      variant="error"
+                      icon={<AlertCircle />}
+                      live="polite"
+                      action={
+                        <Button
+                          type="button"
+                          className="min-h-11"
+                          onClick={() => setDocumentAttempt((value) => value + 1)}
+                        >
+                          Reintentar
+                        </Button>
+                      }
+                    >
+                      <AlertTitle>{documentError}</AlertTitle>
+                    </Alert>
+                  ) : documentUrl ? (
+                    <iframe
+                      title={COPY.documentTitle}
+                      src={`${documentUrl}#toolbar=0&navpanes=0`}
+                      className="h-[70vh] min-h-96 w-full rounded-lg border border-line bg-white"
+                    />
+                  ) : (
+                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                      Cargando el contrato…
+                    </p>
+                  )}
+
+                  <fieldset className="space-y-3">
+                    <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                      {COPY.signerLegend}
+                    </legend>
+                    <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      {COPY.signerHint}
+                    </p>
+                    <Input
+                      id={`${baseId}-nombre`}
+                      label={COPY.signerName}
+                      autoComplete="off"
+                      value={signer.fullName}
+                      error={signerErrors.fullName}
+                      disabled={signing}
+                      required
+                      onChange={(event) =>
+                        setSigner((current) => ({ ...current, fullName: event.target.value }))
+                      }
+                    />
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Select
+                        id={`${baseId}-tipo-documento`}
+                        label={COPY.signerDocumentType}
+                        value={signer.documentType}
+                        options={CONTRACT_SIGNER_DOCUMENT_OPTIONS}
+                        {...(signerErrors.documentType ? { error: signerErrors.documentType } : {})}
+                        disabled={signing}
+                        onChange={(event) =>
+                          setSigner((current) => ({
+                            ...current,
+                            documentType: event.target.value as SignerDraft['documentType'],
+                          }))
+                        }
+                      />
+                      <Input
+                        id={`${baseId}-numero-documento`}
+                        label={COPY.signerDocumentNumber}
+                        autoComplete="off"
+                        inputMode="text"
+                        value={signer.documentNumber}
+                        error={signerErrors.documentNumber}
+                        disabled={signing}
+                        required
+                        onChange={(event) =>
+                          setSigner((current) => ({
+                            ...current,
+                            documentNumber: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </fieldset>
+
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {COPY.locationNotice}
+                  </p>
+                  <ExecutionOrderSignatureCapture
+                    label="Captura de firma del contrato"
+                    instructions={COPY.signatureInstructions}
+                    saveLabel={COPY.sign}
+                    disabled={signing || documentUrl === null || cycleMissing}
+                    onSave={sign}
                   />
                 </div>
-              </fieldset>
-
-              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                {COPY.locationNotice}
-              </p>
-              <ExecutionOrderSignatureCapture
-                label="Captura de firma del contrato"
-                instructions={COPY.signatureInstructions}
-                saveLabel={COPY.sign}
-                disabled={signing || documentUrl === null || cycleMissing}
-                onSave={sign}
-              />
+              ) : null}
             </div>
-          ) : null}
-        </div>
-      )}
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

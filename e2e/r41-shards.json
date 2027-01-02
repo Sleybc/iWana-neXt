@@ -27,15 +27,15 @@
   },
   "portal": {
     "shards": 4,
-    "specs": 93,
-    "passed": 1391,
+    "specs": 94,
+    "passed": 1445,
     "seconds": {
       "portal-reagendar-visita.spec.ts": 300,
       "portal-crm-oportunidades-tablero.spec.ts": 175,
       "portal-billing-ficha-tarjetas.spec.ts": 165,
       "portal-billing-menu-movil.spec.ts": 150
     },
-    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). 90 specs: se suma portal-users-warehouse-live.spec.ts, que aquí se omite y corre en R4.1. 91: igual con portal-unidades-moviles-live.spec.ts. 92: se suma portal-tareas-bandeja-detalle.spec.ts (bandeja y detalle de tareas, red simulada), con 15 pruebas nuevas: passed pasa de 1.250 a 1.265. 93: se suma portal-operations-acciones-ot.spec.ts (acciones y bandeja de órdenes de trabajo, red simulada), con 52 pruebas nuevas: passed pasa de 1.265 a 1.317. La entrega B (anular, devolver, último bloqueo y «Atrasadas») deja ese archivo en 101 pruebas: passed pasa de 1.317 a 1.366. El paso 2 de la bandeja y el detalle de tareas deja portal-tareas-bandeja-detalle.spec.ts en 40 pruebas: passed pasa de 1.366 a 1.391. Bajar passed o specs exige motivo en este campo."
+    "reason": "ADR-122: corrida 52330069681 (37d30de7): 1.328 pruebas listadas en 89 specs portal-*, 1.250 aprobadas y 78 omitidas en «E2E portal» (las cubre R4.1). 90 specs: se suma portal-users-warehouse-live.spec.ts, que aquí se omite y corre en R4.1. 91: igual con portal-unidades-moviles-live.spec.ts. 92: se suma portal-tareas-bandeja-detalle.spec.ts (bandeja y detalle de tareas, red simulada), con 15 pruebas nuevas: passed pasa de 1.250 a 1.265. 93: se suma portal-operations-acciones-ot.spec.ts (acciones y bandeja de órdenes de trabajo, red simulada), con 52 pruebas nuevas: passed pasa de 1.265 a 1.317. La entrega B (anular, devolver, último bloqueo y «Atrasadas») deja ese archivo en 101 pruebas: passed pasa de 1.317 a 1.366. El paso 2 de la bandeja y el detalle de tareas deja portal-tareas-bandeja-detalle.spec.ts en 40 pruebas: passed pasa de 1.366 a 1.391. 94: se suma portal-operations-ampliar-plazo-ot.spec.ts (ampliar el plazo del historial de una orden, red simulada), con 54 pruebas nuevas: passed pasa de 1.391 a 1.445. Bajar passed o specs exige motivo en este campo."
   },
   "groups": [
     {

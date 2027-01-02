@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "iWana Operations Execution Orders API",
-    "description": "Contrato v1.7.0 para MOD11 — OT de ejecución. Fuentes: ADR-068 y docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md. v1.5.0 (2026-10-06): RegisterItemUsageCommand acepta requirementKey opcional para consumos nuevos; ExecutionOrderItemUsage responde requirementKey como string nullable explícito. Los consumos históricos permanecen null y no se atribuye procedencia retrospectiva. v1.6.0 (2026-11-18, spec 2026-11-18 MOD11 consola §4): ExecutionOrderDetail gana subscriber, sourceTicket y visit, opcionales y nulables; null sin el permiso del módulo destino (crm.subscribers.read, list o read_assigned; assurance.tickets.read o read_assigned; wfm.schedule.read), con titular bloqueado o suprimido, o sin origen. Sin teléfono ni documento. v1.7.0 (2027-01-01, contrato compartido v1.10): acciones ANNUL y UNBLOCK_SUPERVISED, rutas annul y unblock-supervised, lastBlock en ExecutionOrderDetail, listas cerradas de motivos y soluciones del bloqueo, y recibo ExecutionOrderCommandReceipt en lugar del detalle al asignar, anular, bloquear y desbloquear.",
-    "version": "1.7.0"
+    "description": "Contrato v1.8.0 para MOD11 — OT de ejecución. Fuentes: ADR-068 y docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md. v1.5.0 (2026-10-06): RegisterItemUsageCommand acepta requirementKey opcional para consumos nuevos; ExecutionOrderItemUsage responde requirementKey como string nullable explícito. Los consumos históricos permanecen null y no se atribuye procedencia retrospectiva. v1.6.0 (2026-11-18, spec 2026-11-18 MOD11 consola §4): ExecutionOrderDetail gana subscriber, sourceTicket y visit, opcionales y nulables; null sin el permiso del módulo destino (crm.subscribers.read, list o read_assigned; assurance.tickets.read o read_assigned; wfm.schedule.read), con titular bloqueado o suprimido, o sin origen. Sin teléfono ni documento. v1.7.0 (2027-01-01, contrato compartido v1.10): acciones ANNUL y UNBLOCK_SUPERVISED, rutas annul y unblock-supervised, lastBlock en ExecutionOrderDetail, listas cerradas de motivos y soluciones del bloqueo, y recibo ExecutionOrderCommandReceipt en lugar del detalle al asignar, anular, bloquear y desbloquear. v1.8.0 (2027-01-01, contrato compartido v1.11): ruta extend-retention, acción EXTEND_RETENTION e historyRetention en ExecutionOrderDetail, opcional.",
+    "version": "1.8.0"
   },
   "servers": [{ "url": "/api/v1" }],
   "tags": [{ "name": "tasks-execution-orders" }],
@@ -181,6 +181,8 @@
               "EXECUTION_ORDER_EVENT_MISMATCH",
               "REASSIGN_REASON_REQUIRED",
               "FOLLOW_UP_NOT_ALLOWED",
+              "EXECUTION_ORDER_HISTORY_PURGED",
+              "EXECUTION_ORDER_RETENTION_LIMIT_REACHED",
               "IDEMPOTENCY_CONFLICT",
               "IDEMPOTENCY_EXPIRED",
               "TRANSITION_CONFLICT",
@@ -214,6 +216,7 @@
           "ANNUL",
           "CLOSE",
           "CREATE_FOLLOW_UP",
+          "EXTEND_RETENTION",
           "OPEN"
         ]
       },
@@ -391,6 +394,10 @@
             "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderLastBlock" }],
             "nullable": true,
             "description": "v1.7.0. Último bloqueo y su solución; nulo si la orden nunca se bloqueó."
+          },
+          "historyRetention": {
+            "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderHistoryRetention" }],
+            "description": "v1.8.0. Hasta cuándo se conservan motivos, autores y notas; se omite si la orden está abierta o su cierre no se puede calcular."
           }
         }
       },
@@ -640,6 +647,52 @@
           "resolvedBy": {
             "allOf": [{ "$ref": "#/components/schemas/ExecutionOrderBlockActor" }],
             "nullable": true
+          }
+        }
+      },
+      "ExtendExecutionOrderRetentionCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["months", "reason"],
+        "properties": {
+          "months": {
+            "type": "integer",
+            "enum": [6, 12],
+            "description": "Meses que se suman al vencimiento actual."
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["CLAIM_IN_PROGRESS", "WARRANTY", "INTERNAL_REVIEW", "AUTHORITY_REQUEST"]
+          }
+        }
+      },
+      "ExecutionOrderHistoryRetention": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expiresAt", "maxExpiresAt", "available", "options"],
+        "properties": {
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "maxExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Vencimiento con el tope de meses ampliados."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Falso si ya se borró algo o el plazo venció, aunque falte el borrado diario."
+          },
+          "options": {
+            "type": "array",
+            "description": "Ampliaciones que caben bajo el tope; vacía si el historial no está disponible.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["months", "expiresAt"],
+              "properties": {
+                "months": { "type": "integer", "enum": [6, 12] },
+                "expiresAt": { "type": "string", "format": "date-time" }
+              }
+            }
           }
         }
       },
@@ -1677,6 +1730,45 @@
         "responses": {
           "200": {
             "description": "OT anulada.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/tasks/execution-orders/{id}/extend-retention": {
+      "post": {
+        "tags": ["tasks-execution-orders"],
+        "operationId": "extendExecutionOrderRetention",
+        "summary": "Ampliar el plazo del historial de una OT terminada",
+        "x-required-permissions": { "allOf": ["operations.execution_orders.supervise"] },
+        "parameters": [
+          { "$ref": "#/components/parameters/ExecutionOrderId" },
+          { "$ref": "#/components/parameters/IfMatch" },
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/CorrelationId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ExtendExecutionOrderRetentionCommand" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Plazo ampliado.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/ExecutionOrderCommandReceipt" }

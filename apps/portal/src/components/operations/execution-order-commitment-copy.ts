@@ -96,12 +96,6 @@ const BLOCKED_CAN_UNBLOCK_DESCRIPTION =
   'Desbloquéala cuando puedas continuar. Si necesitas ayuda, contacta a supervisión.';
 const BLOCKED_SUPERVISION_DESCRIPTION = 'Coordina el siguiente paso.';
 
-const TERMINAL_ASSIGNED_HELP =
-  'La orden está cerrada. Puedes consultar el resumen, los requisitos y el historial.';
-const TERMINAL_POOL_HELP = 'La orden está cerrada. Puedes consultar el resumen y el historial.';
-const TERMINAL_SUPERVISION_HELP =
-  'La orden está cerrada. Puedes consultar el resultado, los requisitos y el historial.';
-
 const START_ALERT_ASSIGNED_DESCRIPTION = 'El inicio lo registra el técnico en campo.';
 const START_ALERT_POOL_DESCRIPTION =
   'Esta orden aún no tiene responsable asignado. El inicio lo registra el técnico en campo.';
@@ -196,11 +190,4 @@ export function getBlockedCopy(context: CommitmentContext): BlockedCopy {
         ? BLOCKED_SUPERVISION_DESCRIPTION
         : BLOCKED_EXECUTOR_DESCRIPTION,
   };
-}
-
-/** Ayuda terminal en el bloque de cierre de solo lectura. */
-export function getTerminalHelp(context: CommitmentContext): string {
-  const lens = getCommitmentLens(context.allowedActions, context.canSupervise);
-  if (lens === 'supervision') return TERMINAL_SUPERVISION_HELP;
-  return context.assigneePresent ? TERMINAL_ASSIGNED_HELP : TERMINAL_POOL_HELP;
 }

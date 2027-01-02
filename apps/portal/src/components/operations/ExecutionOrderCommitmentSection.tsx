@@ -7,6 +7,8 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  Card,
+  CardContent,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -36,7 +38,7 @@ import {
   getExecutionOrderMoment,
   isTerminalStatus,
 } from './execution-order-moment';
-import { Info } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Info } from 'lucide-react';
 
 // B0 — bloque «Siguiente paso» (spec 2027-01-01 §1 y §5.3): solo ayuda o aviso
 // y las acciones que llegan en `allowedActions`; sin contenido no se pinta.
@@ -72,9 +74,10 @@ export function ExecutionOrderCommitmentSection({
   const canListPeople = hasPermission(AccessPermissionKey.WFM_PLANNING_READ);
   const moment = getExecutionOrderMoment(order.status);
   const interactive = canInteract(order, offline);
-  // El estado solo retira: devolver a programación es de órdenes cerradas y el resto, de vivas.
+  // El estado solo retira: devolver a programación y ampliar el plazo del historial son de
+  // órdenes cerradas y el resto, de vivas.
   const reachable = (action: ExecutionOrderAllowedAction) =>
-    action === 'CREATE_FOLLOW_UP'
+    action === 'CREATE_FOLLOW_UP' || action === 'EXTEND_RETENTION'
       ? isTerminalStatus(order.status) && canReachServer(order, offline)
       : canSendCommand(order, offline);
   const offered = (action: ExecutionOrderAllowedAction) =>
@@ -120,9 +123,15 @@ export function ExecutionOrderCommitmentSection({
   ];
   // Destructiva: siempre dentro del menú, separada de las demás.
   const annul = commandAction('annul')[0];
-  const hasActions = primary !== undefined || secondaries.length > 0 || annul !== undefined;
   const single = secondaries.length === 1 ? secondaries[0] : undefined;
-  const menuItems = single ? [] : secondaries;
+  // Ampliar el plazo va siempre en el menú, aunque sea la única acción.
+  const extend = commandAction('extendRetention');
+  const menuItems = [...(single ? [] : secondaries), ...extend];
+  // Solo ampliar el plazo de una orden terminada no es un «siguiente paso».
+  const onlyExtend =
+    extend.length > 0 && primary === undefined && secondaries.length === 0 && annul === undefined;
+  const hasActions =
+    primary !== undefined || single !== undefined || menuItems.length > 0 || annul !== undefined;
   const needsPlanning = !canListPeople && (offered('ASSIGN') || offered('REASSIGN'));
 
   const context = commitmentContextOf(order, canSupervise);
@@ -137,92 +146,94 @@ export function ExecutionOrderCommitmentSection({
   return (
     <>
       {visible ? (
-        <section
-          aria-labelledby="eo-commitment-heading"
-          className="rounded-2xl border border-line bg-white p-3 dark:bg-dark-surface-2"
-        >
-          <h3
-            id="eo-commitment-heading"
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
-          >
-            Siguiente paso
-          </h3>
-          {blockedCopy ? (
-            <Alert variant="primary" icon={<Info />} live="polite" className="mt-3">
-              <AlertTitle>{blockedCopy.title}</AlertTitle>
-              <AlertDescription>{blockedCopy.description}</AlertDescription>
-            </Alert>
-          ) : null}
-          {needsPlanning ? (
-            <p className="mt-3 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              {EXECUTION_ORDER_ASSIGN_NEEDS_PLANNING}
-            </p>
-          ) : null}
-          {hasActions ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {primary ? (
-                <Button
-                  key={primary.key}
-                  type="button"
-                  disabled={isSubmitting}
-                  loading={primary.loading ?? false}
-                  onClick={primary.run}
-                >
-                  {primary.label}
-                </Button>
+        <section aria-labelledby="eo-commitment-heading">
+          <Card density="compact">
+            <CardContent>
+              <h3
+                id="eo-commitment-heading"
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-sm font-semibold text-iwana-primary dark:text-white/90"
+              >
+                {onlyExtend ? 'Acciones' : 'Siguiente paso'}
+              </h3>
+              {blockedCopy ? (
+                <Alert variant="warning" icon={<AlertTriangle />} live="polite" className="mt-3">
+                  <AlertTitle>{blockedCopy.title}</AlertTitle>
+                  <AlertDescription>{blockedCopy.description}</AlertDescription>
+                </Alert>
               ) : null}
-              {single ? (
-                <Button
-                  key={single.key}
-                  type="button"
-                  variant="secondary"
-                  disabled={isSubmitting}
-                  onClick={single.run}
-                >
-                  {single.label}
-                </Button>
+              {needsPlanning ? (
+                <p className="mt-3 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {EXECUTION_ORDER_ASSIGN_NEEDS_PLANNING}
+                </p>
               ) : null}
-              {menuItems.length > 0 || annul ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="secondary" disabled={isSubmitting}>
-                      Más acciones
+              {hasActions ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {primary ? (
+                    <Button
+                      key={primary.key}
+                      type="button"
+                      disabled={isSubmitting}
+                      loading={primary.loading ?? false}
+                      onClick={primary.run}
+                    >
+                      {primary.label}
                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    {menuItems.map((action) => (
-                      <DropdownMenuItem key={action.key} onClick={action.run}>
-                        {action.label}
-                      </DropdownMenuItem>
-                    ))}
-                    {annul ? (
-                      <>
-                        {menuItems.length > 0 ? <DropdownMenuSeparator /> : null}
-                        <DropdownMenuItem variant="danger" onClick={annul.run}>
-                          {annul.label}
-                        </DropdownMenuItem>
-                      </>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                  ) : null}
+                  {single ? (
+                    <Button
+                      key={single.key}
+                      type="button"
+                      variant="secondary"
+                      disabled={isSubmitting}
+                      onClick={single.run}
+                    >
+                      {single.label}
+                    </Button>
+                  ) : null}
+                  {menuItems.length > 0 || annul ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="secondary" disabled={isSubmitting}>
+                          Más acciones
+                          <ChevronDown aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        {menuItems.map((action) => (
+                          <DropdownMenuItem key={action.key} onClick={action.run}>
+                            {action.label}
+                          </DropdownMenuItem>
+                        ))}
+                        {annul ? (
+                          <>
+                            {menuItems.length > 0 ? <DropdownMenuSeparator /> : null}
+                            <DropdownMenuItem variant="danger" onClick={annul.run}>
+                              {annul.label}
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
-          ) : null}
-          {preStartHelp ? (
-            <p className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              {preStartHelp}
-            </p>
-          ) : null}
-          {showStartAlert ? (
-            <Alert variant="primary" icon={<Info />} live="polite" className="mt-3">
-              <AlertTitle>{START_ALERT_TITLE}</AlertTitle>
-              <AlertDescription>
-                {getStartAlertDescription(order.assignee != null)}
-              </AlertDescription>
-            </Alert>
-          ) : null}
+              {preStartHelp ? (
+                <p className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {preStartHelp}
+                </p>
+              ) : null}
+              {showStartAlert ? (
+                <Alert variant="primary" icon={<Info />} live="polite" className="mt-3">
+                  <AlertTitle>{START_ALERT_TITLE}</AlertTitle>
+                  <AlertDescription>
+                    {getStartAlertDescription(order.assignee != null)}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </CardContent>
+          </Card>
         </section>
       ) : null}
 

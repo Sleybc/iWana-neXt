@@ -11,8 +11,8 @@ import { z } from 'zod';
  * contrato nuevo (spec 2026-09-13 §4.7.1, aprobada por el CTO). Este archivo
  * es la fuente de verdad del contrato de listado (v1.1 desde 2026-11-19:
  * colas y búsqueda por número; v1.2 desde 2027-01-01: cola `OVERDUE` y orden
- * por cola); un cambio posterior se versiona y se notifica a AI-EM-ARCH, nunca se parchea en silencio
- * (protocolo multiagente §3bis regla 1).
+ * por cola; v1.3 desde 2027-01-01: filtro `historyRetention`); un cambio posterior se versiona y se
+ * notifica a AI-EM-ARCH, nunca se parchea en silencio (protocolo multiagente §3bis regla 1).
  *
  * La proyección es deliberadamente más pobre que `ExecutionOrderDetail`:
  * - Sin `completion`, `syncState` ni `inventoryReconciliation` (sub-queries
@@ -32,10 +32,9 @@ export interface ExecutionOrderListItem {
   number: string;
   status: ExecutionOrderStatus;
   /**
-   * Anulación por error (ADR-090 §D3): las filas anuladas no se listan —la
-   * bandeja las excluye—; el campo existe para que ningún consumidor confunda
-   * una cancelación operativa con un error de creación si la recibe por otra
-   * vía (detalle por id).
+   * Anulación por error (ADR-090 §D3): la bandeja solo lista anuladas con el
+   * filtro `historyRetention` (v1.3) y alcance completo. El campo evita confundir una cancelación
+   * operativa con un error de creación, ahí y en el detalle por id.
    */
   annulled: boolean;
   /** Presente solo cuando la OT está cerrada. */
@@ -75,7 +74,8 @@ export interface ExecutionOrderListItem {
 
 /**
  * Colas de la bandeja. Todas se combinan (AND) con los filtros sueltos y con
- * el alcance del actor; ninguna incluye anuladas (la bandeja nunca las lista).
+ * el alcance del actor; ninguna incluye anuladas, salvo con el filtro `historyRetention`
+ * y alcance completo.
  *
  * - `ALL`: sin restricción adicional (equivale a no enviar cola, pero pide conteos).
  * - `ACTIVE`: estado no terminal (fuera de `EXECUTION_ORDER_TERMINAL_STATUSES`).
@@ -126,6 +126,18 @@ export const ExecutionOrderNumberSearchSchema = z
   .max(EXECUTION_ORDER_NUMBER_SEARCH_MAX_LENGTH)
   .regex(/^[A-Za-z0-9._/-]+$/u, 'Solo letras, dígitos y . _ / -');
 
+/**
+ * Filtro por vencimiento del historial (v1.3, spec 2027-01-01 ampliar plazo §2).
+ *
+ * `EXPIRING_30_DAYS`: órdenes terminadas cuyo historial vence después de este instante y dentro de
+ * 30 días, contando las ampliaciones. Incluye las anuladas solo para quien puede ver todas las
+ * órdenes; quien ve solo las asignadas no las recibe. Ordena por vencimiento ascendente, con
+ * desempate por `id`, también si la petición trae `queue`.
+ */
+export const EXECUTION_ORDER_HISTORY_RETENTION_FILTERS = ['EXPIRING_30_DAYS'] as const;
+export type ExecutionOrderHistoryRetentionFilter =
+  (typeof EXECUTION_ORDER_HISTORY_RETENTION_FILTERS)[number];
+
 /** Conteo por cola con el mismo filtro y alcance que el listado de la petición. */
 export type ExecutionOrderQueueCounts = Record<ExecutionOrderQueue, number>;
 
@@ -159,6 +171,8 @@ export interface ListExecutionOrdersQuery {
   queue?: ExecutionOrderQueue;
   /** Búsqueda parcial por número de OT (v1.1); ver `ExecutionOrderNumberSearchSchema`. */
   number?: string;
+  /** Historial por vencer (v1.3); ver `EXECUTION_ORDER_HISTORY_RETENTION_FILTERS`. */
+  historyRetention?: ExecutionOrderHistoryRetentionFilter;
   page?: number;
   limit?: number;
   /** Nombre lógico de campo (ADR-065 §17). Ignorado con lista blanca vacía. */

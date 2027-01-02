@@ -5258,7 +5258,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await chooseSelectOption(screen, screen, /^Referencia de evidencia/, /^Firma del cliente/);
         await chooseSelectOption(screen, screen, /^Forma de aceptación/, 'Firma');
         await screen.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
-        const confirm = screen.getByRole('button', { name: 'Confirmar cierre' });
+        const confirm = screen
+          .getByRole('alertdialog')
+          .getByRole('button', { name: 'Cerrar orden', exact: true });
         await shoot(screen, 'cerrar-orden-con-rechazo', confirm);
         const closed = await submit(
           screen,
@@ -6502,7 +6504,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
           await shoot(screen, 'cierre-con-aviso', warning);
           const reply = await submit(
             screen,
-            screen.getByRole('button', { name: 'Confirmar cierre' }),
+            screen
+              .getByRole('alertdialog')
+              .getByRole('button', { name: 'Cerrar orden', exact: true }),
             `/tasks/execution-orders/${closed.orderId}/close`,
           );
           expect.soft(reply.status).toBeLessThan(300);
@@ -6593,7 +6597,9 @@ test.describe('MOD12 Inventario contra la API real', () => {
         await closing.getByRole('button', { name: 'Cerrar orden', exact: true }).click();
         const reply = await submit(
           screen,
-          closing.getByRole('button', { name: 'Confirmar cierre' }),
+          screen
+            .getByRole('alertdialog')
+            .getByRole('button', { name: 'Cerrar orden', exact: true }),
           `${path}/close`,
         );
         expect.soft(reply.status).toBeLessThan(300);

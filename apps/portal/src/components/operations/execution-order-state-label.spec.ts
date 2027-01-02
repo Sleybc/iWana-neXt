@@ -7,7 +7,7 @@ describe('getExecutionOrderStateLabel', () => {
     [Status.CREATED, null, false, 'Creada', 'neutral'],
     [Status.ASSIGNED, null, false, 'Asignada', 'primary'],
     [Status.EN_ROUTE, null, false, 'En ruta', 'primary'],
-    [Status.IN_PROGRESS, null, false, 'En progreso', 'primary'],
+    [Status.IN_PROGRESS, null, false, 'En progreso', 'warning'],
     [Status.BLOCKED, null, false, 'Bloqueada', 'warning'],
     [Status.COMPLETED, Result.EXECUTED, false, 'Ejecutada', 'success'],
     [Status.COMPLETED, null, false, 'Ejecutada', 'success'],

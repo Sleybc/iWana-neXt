@@ -143,8 +143,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       // con las mismas claves de lectura que `GET /tasks`, solo `added`.
       'route GET /tasks/:id/links :: added',
       'route POST /tasks/search :: added',
-      // MOD11, órdenes: desbloquear supervisando, con `operations.execution_orders.supervise`.
+      // MOD11, órdenes: desbloquear supervisando y ampliar el plazo del historial, con
+      // `operations.execution_orders.supervise`.
       'route POST /tasks/execution-orders/:id/unblock-supervised :: added',
+      'route POST /tasks/execution-orders/:id/extend-retention :: added',
       'route PATCH /assurance/sla-policies/:id :: added',
       'route POST /inventory/movements/execution-order :: removed',
       'route POST /inventory/refurbishments :: added',
